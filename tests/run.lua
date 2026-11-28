@@ -285,6 +285,42 @@ test("observatory history remains bounded", function()
     check(history[1].year == 21 and history[#history].year == 260, "history retention window is not chronological")
 end)
 
+test("schema 2 saves backfill observatory fields without resetting populations", function()
+    local world = EON.WorldGen.generate(424243)
+    world.meta.year = 37
+    world.calendar.year = 37
+    world.planet.biosphere.year = 0
+    world.planet.biosphere.statistics_history = nil
+    world.planet.biosphere.last_migration_events = nil
+    world.planet.biosphere.mutation_log = {
+        { year = 12, species_id = "grazer", trait = "mobility", from = 0.3, to = 0.4 }
+    }
+
+    local expected = {}
+    for _, species in ipairs(world.planet.biosphere.species) do
+        expected[species.id] = species.total_population
+        species.lineage_id = nil
+        species.migration_in = nil
+        species.migration_out = nil
+        species.generation = nil
+        species.mutation_count = nil
+    end
+
+    local migrated, reason = EON.Save.migrate(world)
+    check(migrated ~= nil, "schema 2 additive migration failed: " .. tostring(reason))
+    check(migrated.meta.schema_version == 2, "schema version changed unexpectedly")
+    check(migrated.planet.biosphere.year == 37, "biosphere year was not synchronized")
+    check(migrated.planet.biosphere.statistics_history[1].year == 37, "initial history year mismatch")
+    for _, species in ipairs(migrated.planet.biosphere.species) do
+        check(near(species.total_population, expected[species.id]), "legacy population changed")
+        check(species.lineage_id == species.id, "legacy root lineage not restored")
+        check(#species.migration_in == 128 and #species.migration_out == 128, "migration arrays not backfilled")
+        check(species.generation == 0 and species.mutation_count == 0, "lineage counters not backfilled")
+    end
+    local tree = Observatory.evolution_tree(migrated, "grazer", 24)
+    check(#tree == 2 and tree[2].kind == "mutation", "legacy mutation event is not visible")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)

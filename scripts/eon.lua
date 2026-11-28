@@ -579,6 +579,7 @@ function Save.migrate(world)
     world.planet.ecology = world.planet.ecology or {}
 
     local biosphere = world.planet.biosphere
+    biosphere.year = tonumber(world.meta.year) or tonumber(biosphere.year) or 0
     biosphere.statistics_history = biosphere.statistics_history or {}
     biosphere.last_migration_events = biosphere.last_migration_events or {}
     biosphere.mutation_log = biosphere.mutation_log or {}
