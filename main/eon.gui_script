@@ -497,7 +497,7 @@ local function draw_civilization_panel(self,g)
         if c.politics then
             lines[#lines+1]="ПРАВИТЕЛЬСТВО "..c.politics.government
             lines[#lines+1]="ЛЕГИТИМНОСТЬ "..integer(c.politics.legitimacy*100).."%  НАЛОГ "..number(c.politics.tax_rate)
-            lines[#lines+1]="КАЗНА "..number(c.politics.treasury).."  НЕСТАБИЛЬНОСТЬ "..integer(c.politics.unrest*100).."%
+            lines[#lines+1]="КАЗНА "..number(c.politics.treasury).."  НЕСТАБИЛЬНОСТЬ "..integer(c.politics.unrest*100).."%"
             local relation=c.politics.relations[1]
             if relation then lines[#lines+1]="ДИПЛОМАТИЯ "..relation.treaty.."  ОТНОШЕНИЕ "..number(relation.attitude) end
         end
