@@ -546,12 +546,28 @@ local function diet_overlap(a, b)
     return common / math.max(#a.diet, #b.diet)
 end
 
+local function active_species_by_region(species_list, region_count, snapshot)
+    local result = {}
+    for region_index = 1, region_count do
+        result[region_index] = {}
+        for species_index = 1, #species_list do
+            local species = species_list[species_index]
+            local population = snapshot and snapshot[species.id] and snapshot[species.id][region_index]
+                or species.populations[region_index] or 0
+            if not species.extinct and population > 0.05 then
+                result[region_index][#result[region_index] + 1] = species
+            end
+        end
+    end
+    return result
+end
+
 local function competition_pressure_for(species, region_index, species_list, snapshot, capacity)
     local pressure = 0
     capacity = math.max(1, capacity or 1)
     for index = 1, #species_list do
         local other = species_list[index]
-        if other.id ~= species.id and not other.extinct then
+        if other.id ~= species.id then
             local overlap = diet_overlap(species, other)
             if overlap > 0 then
                 local population = snapshot and snapshot[other.id] and snapshot[other.id][region_index]
@@ -858,6 +874,7 @@ local function update_producers(map, biosphere, scale, recovery_intensity)
             snapshot[species.id][region_index] = species.populations[region_index] or 0
         end
     end
+    local competitors = active_species_by_region(biosphere.species, #map.regions, snapshot)
     for region_index = 1, #map.regions do map.regions[region_index].competition_pressure = 0 end
     for species_index = 1, #biosphere.species do
         local species = biosphere.species[species_index]
@@ -867,7 +884,7 @@ local function update_producers(map, biosphere, scale, recovery_intensity)
                 local population = species.populations[region_index] or 0
                 local fit = fitness(species, region)
                 local capacity = capacity_for(species, region)
-                local pressure = competition_pressure_for(species, region_index, biosphere.species, snapshot, capacity)
+                local pressure = competition_pressure_for(species, region_index, competitors[region_index], snapshot, capacity)
                 local competition_factor = 1 / (1 + pressure * 0.72)
                 region.competition_pressure = math.max(region.competition_pressure or 0, pressure)
                 local recovery_boost = 1 + recovery_intensity * (1 - (region.biomass or 0)) * 0.72
@@ -931,6 +948,7 @@ local function update_consumers(map, biosphere, by_id, scale)
         for region_index = 1, #map.regions do snapshot[species.id][region_index] = species.populations[region_index] or 0 end
     end
 
+    local competitors = active_species_by_region(biosphere.species, #map.regions, snapshot)
     for region_index = 1, #map.regions do
         map.regions[region_index].competition_pressure = map.regions[region_index].competition_pressure or 0
     end
@@ -951,7 +969,7 @@ local function update_consumers(map, biosphere, by_id, scale)
                 end
                 local food_factor = clamp(food / (population * 2.0 + 0.5), 0, 1)
                 local capacity = capacity_for(species, region)
-                local pressure = competition_pressure_for(species, region_index, biosphere.species, snapshot, capacity)
+                local pressure = competition_pressure_for(species, region_index, competitors[region_index], snapshot, capacity)
                 local competition_factor = 1 / (1 + pressure * 0.85)
                 region.competition_pressure = math.max(region.competition_pressure or 0, pressure)
                 if population > 0.05 then competition_sum = competition_sum + pressure; occupied_regions = occupied_regions + 1 end
