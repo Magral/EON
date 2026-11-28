@@ -621,10 +621,15 @@ test("sustained climate divergence automatically produces a new species", functi
     region.biome = "rainforest"
     region.base_temperature, region.base_moisture = 0.95, 0.90
     region.climate_mean_temperature, region.climate_mean_moisture = 0.95, 0.90
+    region.fertility, region.base_fertility, region.capacity = 1, 1, 100
     EON.Biosphere.recalculate(world.planet.map, biosphere)
 
     EON.Biosphere.step(world, EON.RNG.new(1))
-    check(#biosphere.species == 9, "automatic climate-driven speciation did not add a species")
+    check(#biosphere.species == 9,
+        "automatic climate-driven speciation did not add a species; parent_population=" ..
+        tostring(parent.total_population) .. "; adaptations=" .. tostring(parent.adaptation_count) ..
+        "; divergence=" .. tostring(math.abs(parent.traits.thermal_optimum - parent.founder_traits.thermal_optimum) +
+            math.abs(parent.traits.moisture_optimum - parent.founder_traits.moisture_optimum)))
     check(#biosphere.speciation_log == 1, "automatic speciation event was not recorded")
     check(biosphere.species[9].parent_species_id == parent.id, "automatically emerged species has wrong parent")
     check(biosphere.species[9].total_population > 0, "new species has no transferred population")
