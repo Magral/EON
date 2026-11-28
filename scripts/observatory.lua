@@ -1,5 +1,6 @@
 local M = {}
 local Civilization = require "scripts.civilization"
+local Politics = require "scripts.politics"
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -89,7 +90,10 @@ function M.civilization_summary(world, region_index)
     local settlement, society = Civilization.region(world, region_index)
     return {population=c.population, living_societies=c.living_societies, settlement_count=c.settlement_count,
         era_name=c.era_name, settlement=settlement, society=society, minerals=region.minerals,
-        pollution=region.pollution, warming=world.planet.climate.civilization_warming}
+        pollution=region.pollution, warming=world.planet.climate.civilization_warming,
+        politics=settlement and Politics.summary(world,society.id) or nil,
+        trade_routes=#(c.politics and c.politics.trade_routes or {}),
+        diplomatic_events=#(c.politics and c.politics.events or {})}
 end
 
 function M.region_summary(world, region_index, species_id)

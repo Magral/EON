@@ -1008,6 +1008,113 @@ test("civilizations integrate with the biosphere annual cycle",function()
     check(near(history[#history].civilization_population,w.civilization.population),"history missing civilization population")
 end)
 
+
+local function two_civilizations(seed)
+    local w=EON.WorldGen.generate(seed)
+    local map,b=w.planet.map,w.planet.biosphere
+    local first=1
+    local second=map.regions[first].neighbors[1]
+    for _,id in ipairs({first,second}) do
+        local r=map.regions[id]
+        r.biome="grassland"; r.fertility=.8; r.capacity=86; r.disturbance=0; r.pollution=0
+        b.species[1].populations[id]=60
+    end
+    local a,beta=b.species[3],b.species[6]
+    a.extinct,beta.extinct=false,false
+    a.habitats.grassland,beta.habitats.grassland=1,1
+    a.populations[first],beta.populations[second]=8,8
+    EON.Biosphere.recalculate(map,b)
+    EON.Civilization.initialize(w)
+    EON.Politics.initialize(w)
+    local v1=EON.Civilization.found(w,a.id,first,0)
+    local v2=EON.Civilization.found(w,beta.id,second,0)
+    check(v1 and v2,"two founding societies required")
+    EON.Politics.initialize(w)
+    return w,v1,v2,first,second
+end
+
+test("political institutions evolve from tribal council to a city-state and republic",function()
+    local w,source= civilization_fixture(9301)
+    local v=EON.Civilization.found(w,source.id,1,1)
+    check(v~=nil,"founding failed")
+    local c=w.civilization
+    v.tech_level=4; v.culture.cooperation=.8
+    c.settlements[1].population=120
+    c.settlements[2]={id="extra_1",civilization_id=v.id,region_id=2,population=10,food=1,materials=1}
+    c.settlements[3]={id="extra_2",civilization_id=v.id,region_id=3,population=10,food=1,materials=1}
+    EON.Politics.initialize(w)
+    EON.Politics.step(w,1)
+    check(v.government=="Городская республика","republic not established")
+    check(v.legitimacy>=0 and v.legitimacy<=1 and v.treasury>0,"institutions lack legitimacy or treasury")
+    check(EON.Politics.summary(w,v.id).government==v.government,"political summary mismatch")
+end)
+
+test("adjacent settlements exchange surplus food and minerals through trade routes",function()
+    local w,a,b,ra,rb=two_civilizations(9302)
+    local sa,sb=w.civilization.settlements[1],w.civilization.settlements[2]
+    sa.food, sb.food=4,.01
+    sa.materials,sb.materials=2,.01
+    EON.Politics.step(w,1)
+    check(sb.food>.01 and sa.food<4,"food trade did not transfer stocks")
+    check(sb.materials>.01 and sa.materials<2,"material trade did not transfer stocks")
+    check(#w.civilization.politics.trade_routes>0,"trade route not recorded")
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    check(rel and rel.trade_volume>0 and rel.last_trade_year==1,"diplomatic trade not recorded")
+end)
+
+test("sustained trade and trust establish a diplomatic alliance",function()
+    local w,a,b=two_civilizations(9303)
+    local sa,sb=w.civilization.settlements[1],w.civilization.settlements[2]
+    sa.food,sb.food=4,.01
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    rel.attitude=.8
+    rel.trust_years=4
+    EON.Politics.step(w,1)
+    check(rel.treaty=="alliance" and rel.trust_years==5,"alliance threshold not reached")
+    check(w.civilization.politics.events[#w.civilization.politics.events].kind=="alliance","alliance event missing")
+end)
+
+test("resource-border tension can trigger war, attrition and eventual peace",function()
+    local w,a,b=two_civilizations(9304)
+    a.tech_level,b.tech_level=2,2
+    a.population,b.population=100,100
+    local sa,sb=w.civilization.settlements[1],w.civilization.settlements[2]
+    sa.population,sb.population=100,100
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    rel.tension=.95
+    EON.Politics.step(w,1)
+    check(rel.treaty=="war" and sa.population<100 and sb.population<100,"war or attrition missing")
+    for year=2,10 do EON.Politics.step(w,year) end
+    check(rel.treaty=="peace" and rel.war_years>=5,"war did not reach peace settlement")
+    local saw_war,saw_peace=false,false
+    for _,e in ipairs(w.civilization.politics.events) do
+        if e.kind=="war" then saw_war=true elseif e.kind=="peace" then saw_peace=true end
+    end
+    check(saw_war and saw_peace,"diplomatic history incomplete")
+end)
+
+test("political and diplomatic simulation is deterministic and schema 2 safe",function()
+    local a,v1,v2=two_civilizations(9305)
+    local b=EON.WorldGen.generate(9305)
+    local map,bio=b.planet.map,b.planet.biosphere
+    local ra=map.regions[1].neighbors[1]
+    for _,id in ipairs({1,ra}) do map.regions[id].biome="grassland"; bio.species[1].populations[id]=60 end
+    bio.species[3].habitats.grassland,bio.species[6].habitats.grassland=1,1
+    bio.species[3].populations[1],bio.species[6].populations[ra]=8,8
+    EON.Biosphere.recalculate(map,bio)
+    EON.Civilization.initialize(b)
+    EON.Civilization.found(b,bio.species[3].id,1,0)
+    EON.Civilization.found(b,bio.species[6].id,ra,0)
+    EON.Politics.initialize(b)
+    for year=1,12 do EON.Politics.step(a,year); EON.Politics.step(b,year) end
+    check(near(a.civilization.societies[1].treasury,b.civilization.societies[1].treasury),"treasury diverged")
+    check(a.civilization.politics.relations[v1.id.."|"..v2.id].treaty==
+        b.civilization.politics.relations[v1.id.."|"..v2.id].treaty,"treaties diverged")
+    check(EON.Save.migrate(a)~=nil and a.meta.schema_version==2,"schema migration failed")
+    local routes=#a.civilization.politics.trade_routes
+    check(EON.Save.migrate(a)~=nil and #a.civilization.politics.trade_routes==routes,"migration duplicated trade routes")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
