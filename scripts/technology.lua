@@ -27,6 +27,7 @@ local function initialize_society(v)
     if type(t)~="table" then t={} v.technology=t end
     t.era=clamp(math.floor(positive(t.era)),0,4)
     t.research=positive(t.research)
+    t.total_research=positive(t.total_research)
     t.literacy=clamp(tonumber(t.literacy) or .04,0,1)
     t.education=clamp(tonumber(t.education) or .02,0,1)
     t.energy_access=clamp(tonumber(t.energy_access) or .04,0,1)
@@ -101,6 +102,7 @@ local function step_society(world,v,year)
         *access_factor
     if t.era==0 and v.tech_level<4 then research_gain=research_gain*.35 end
     t.research=t.research+research_gain
+    t.total_research=t.total_research+research_gain
 
     -- Industrial energy and extraction have a real planetary cost.
     local emissions=0
@@ -138,8 +140,9 @@ local function step_society(world,v,year)
         local previous=t.era
         t.era=next_era
         t.technologies[#t.technologies+1]=ERAS[next_era+1].id
-        t.history[#t.history+1]={year=year,era=next_era,name=ERAS[next_era+1].name}
+        t.history[#t.history+1]={year=year,era=next_era,name=ERAS[next_era+1].name,research=t.research}
         if #t.history>32 then table.remove(t.history,1) end
+        t.research=0 -- Research progress is specific to the next technological era.
         event(world,year,v,previous,next_era)
         t.energy_source=ERAS[next_era+1].energy
     end
@@ -170,6 +173,7 @@ function M.summary(world,id)
                 energy_reliability=t.energy_reliability,industry=t.industry,
                 infrastructure=t.infrastructure,environmental_load=t.environmental_load,
                 cumulative_emissions=t.cumulative_emissions,mineral_depletion=t.mineral_depletion or 0,
+                total_research=t.total_research,
                 progress=clamp(t.research/(t.era==0 and 1.8 or (t.era==1 and 1.8 or (t.era==2 and 4.2 or 8.5))),0,1),
                 history=t.history,technologies=t.technologies}
         end

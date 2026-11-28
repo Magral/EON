@@ -1304,11 +1304,13 @@ test("technological maturity advances through industrial, scientific, informatio
     local initial_minerals,initial_pollution=r.minerals,r.pollution
     check(EON.Technology.step(w,1),"first technology year failed")
     check(v.technology.era==1,"industrial transition missing")
+    check(v.technology.research==0 and v.technology.total_research>0,"research was not reset for industrial era")
     v.technology.research=1.79
     v.technology.literacy=.30
     v.technology.infrastructure=.3
     EON.Technology.step(w,2)
     check(v.technology.era==2,"scientific transition missing")
+    check(v.technology.research==0,"scientific-era research was not reset")
     v.technology.research=4.19
     v.technology.literacy=.55
     v.technology.infrastructure=.65
@@ -1316,6 +1318,7 @@ test("technological maturity advances through industrial, scientific, informatio
     v.technology.energy_access=.5
     EON.Technology.step(w,3)
     check(v.technology.era==3,"information transition missing")
+    check(v.technology.research==0,"information-era research was not reset")
     v.technology.research=8.49
     v.technology.literacy=.8
     v.technology.energy_access=.8
@@ -1323,6 +1326,7 @@ test("technological maturity advances through industrial, scientific, informatio
     v.technology.industry=.7
     EON.Technology.step(w,4)
     check(v.technology.era==4,"pre-space transition missing")
+    check(v.technology.research==0,"pre-space research was not reset")
     check(#v.technology.history==4 and #v.technology.technologies==4,"era history incomplete")
     check(r.pollution>initial_pollution and r.minerals<initial_minerals,"industrial externalities not simulated")
     check(v.technology.cumulative_emissions>0 and v.technology.environmental_load>0,"environmental accounting missing")
