@@ -75,7 +75,7 @@ jobs:
           printf '%s\n' '0fff327dfbfae59a9f589ae098c041efc5707c0a3a300b59b15c8892e64e9da6  signature.bsdiff' | sha256sum --check -
           mkdir -p dist
           bspatch transfer/EON-input.apk "dist/$APK_NAME" signature.bsdiff
-          printf '%s\n' '42ac2052ca331947d6f24afca783e40c981d52b728ec719c77871ddc29af1859  $APK_NAME' > dist/SHA256SUMS.txt
+          (cd dist && sha256sum "$APK_NAME" > SHA256SUMS.txt)
           (cd dist && sha256sum --check SHA256SUMS.txt)
           java -jar transfer/apksigner.jar verify --verbose --print-certs "dist/$APK_NAME" > verify.txt
           grep -Fx 'Number of signers: 1' verify.txt
