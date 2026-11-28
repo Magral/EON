@@ -1,5 +1,5 @@
 script: "/main/eon.gui_script"
 fonts {
   name: "default"
-  font: "/builtins/fonts/default.font"
+  font: "/assets/fonts/eon_ui.font"
 }
