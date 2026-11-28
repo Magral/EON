@@ -103,7 +103,7 @@ local Biomes = {
 }
 
 local function classify_biome(temperature, moisture, elevation)
-    if elevation < 0.18 then return "ocean" end
+    if elevation < 0.40 then return "ocean" end
     if elevation > 0.88 then return "alpine" end
     if temperature < 0.20 then return "tundra" end
     if moisture > 0.82 and temperature > 0.55 then return "rainforest" end
@@ -397,22 +397,44 @@ end
 local function map_generate(rng)
     local width, height = 16, 8
     local regions = {}
+    local elevation = {}
+    for index = 1, width * height do elevation[index] = rng:float() end
+
+    -- Smooth neighbouring plate heights into connected seas and continents.
+    -- Longitude wraps around the planet; latitude reflects at both poles.
+    for pass = 1, 3 do
+        local smoothed = {}
+        for y = 1, height do
+            for x = 1, width do
+                local id = (y - 1) * width + x
+                local west = (y - 1) * width + ((x - 2) % width) + 1
+                local east = (y - 1) * width + (x % width) + 1
+                local north = y > 1 and id - width or id
+                local south = y < height and id + width or id
+                smoothed[id] = (elevation[id] * 2 + elevation[west] + elevation[east] +
+                    elevation[north] + elevation[south]) / 6
+            end
+        end
+        elevation = smoothed
+    end
+
     for y = 1, height do
         local latitude = math.abs(((y - 0.5) / height) * 2 - 1)
         for x = 1, width do
-            local elevation = rng:float()
-            local temperature = clamp(1 - latitude * 0.76 - math.max(0, elevation - 0.72) * 0.42 + (rng:float() - 0.5) * 0.14, 0, 1)
-            local moisture = clamp(0.48 + (rng:float() - 0.5) * 0.76 + (0.5 - latitude) * 0.12, 0, 1)
-            local biome = classify_biome(temperature, moisture, elevation)
-            local fertility = clamp(Biomes[biome].fertility * 0.55 + moisture * 0.25 + temperature * 0.20, 0.04, 1)
             local id = (y - 1) * width + x
+            local height_noise = (rng:float() - 0.5) * 0.045
+            local height_value = clamp(0.5 + (elevation[id] - 0.5) * 2.75 + height_noise, 0, 1)
+            local temperature = clamp(1 - latitude * 0.76 - math.max(0, height_value - 0.72) * 0.42 + (rng:float() - 0.5) * 0.14, 0, 1)
+            local moisture = clamp(0.48 + (rng:float() - 0.5) * 0.76 + (0.5 - latitude) * 0.12, 0, 1)
+            local biome = classify_biome(temperature, moisture, height_value)
+            local fertility = clamp(Biomes[biome].fertility * 0.55 + moisture * 0.25 + temperature * 0.20, 0.04, 1)
             local neighbors = {}
-            if y > 1 then neighbors[#neighbors + 1] = (y - 2) * width + x end
-            if y < height then neighbors[#neighbors + 1] = y * width + x end
+            if y > 1 then neighbors[#neighbors + 1] = id - width end
+            if y < height then neighbors[#neighbors + 1] = id + width end
             neighbors[#neighbors + 1] = (y - 1) * width + ((x - 2) % width) + 1
             neighbors[#neighbors + 1] = (y - 1) * width + (x % width) + 1
             regions[id] = {
-                id = id, x = x, y = y, biome = biome, elevation = elevation,
+                id = id, x = x, y = y, biome = biome, elevation = height_value,
                 temperature = temperature, moisture = moisture, water = moisture,
                 base_temperature = temperature, base_moisture = moisture,
                 climate_mean_temperature = temperature, climate_mean_moisture = moisture,
