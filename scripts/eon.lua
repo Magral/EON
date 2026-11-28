@@ -7,6 +7,8 @@ local Politics = require "scripts.politics"
 EON.Politics = Politics
 local Creator = require "scripts.creator"
 EON.Creator = Creator
+local Technology = require "scripts.technology"
+EON.Technology = Technology
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -1365,6 +1367,7 @@ function Biosphere.season_step(world, rng)
     Ecology.refresh_diets(world, year)
     Civilization.step(world, year)
     Politics.step(world, year)
+    Technology.step(world, year)
     Creator.step(world, year)
     biosphere.civilization_population = world.civilization.population
     Biosphere.recalculate(map, biosphere)
@@ -1415,6 +1418,7 @@ function WorldGen.generate(seed)
     Ecology.initialize(world)
     Civilization.initialize(world)
     Politics.initialize(world)
+    Technology.initialize(world)
     Creator.initialize(world)
     biosphere.civilization_population = world.civilization.population
     Biosphere.recalculate(map, biosphere)
@@ -1493,6 +1497,7 @@ function Save.migrate(world)
     Ecology.initialize(world)
     Civilization.initialize(world)
     Politics.initialize(world)
+    Technology.initialize(world)
     Creator.initialize(world)
     biosphere.civilization_population = world.civilization.population
     Biosphere.recalculate(world.planet.map, biosphere)

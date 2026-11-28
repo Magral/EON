@@ -1277,6 +1277,131 @@ test("creator biological choices alter infection and inherited adaptation with t
     check(sp.traits.immunity>.5 and sp.traits.efficiency<old,"heritable tradeoff missing")
 end)
 
+
+local function technology_fixture(seed)
+    local w,source,r=civilization_fixture(seed)
+    local v=EON.Civilization.found(w,source.id,1,1)
+    check(v~=nil,"technology society founding failed")
+    local town=w.civilization.settlements[1]
+    town.population=500
+    town.materials=200
+    r.minerals=1000
+    r.pollution=0
+    v.tech_level=4
+    v.knowledge=30
+    v.culture.curiosity=.85
+    v.culture.conservation=.25
+    v.stability=.85
+    v.technology={era=0,research=0,literacy=.3,education=.3,energy_access=.2,
+        energy_reliability=.2,industry=.12,infrastructure=.2,environmental_load=0,
+        cumulative_emissions=0,technologies={},history={},last_year=0}
+    EON.Technology.initialize(w)
+    return w,v,town,r
+end
+
+test("technological maturity advances through industrial, scientific, information and pre-space eras",function()
+    local w,v,town,r=technology_fixture(9501)
+    local initial_minerals,initial_pollution=r.minerals,r.pollution
+    check(EON.Technology.step(w,1),"first technology year failed")
+    check(v.technology.era==1,"industrial transition missing")
+    check(v.technology.research==0 and v.technology.total_research>0,"research was not reset for industrial era")
+    v.technology.research=1.79
+    v.technology.literacy=.30
+    v.technology.infrastructure=.3
+    EON.Technology.step(w,2)
+    check(v.technology.era==2,"scientific transition missing")
+    check(v.technology.research==0,"scientific-era research was not reset")
+    v.technology.research=4.19
+    v.technology.literacy=.55
+    v.technology.infrastructure=.65
+    v.technology.industry=.45
+    v.technology.energy_access=.5
+    EON.Technology.step(w,3)
+    check(v.technology.era==3,"information transition missing")
+    check(v.technology.research==0,"information-era research was not reset")
+    v.technology.research=8.49
+    v.technology.literacy=.8
+    v.technology.energy_access=.8
+    v.technology.infrastructure=.85
+    v.technology.industry=.7
+    EON.Technology.step(w,4)
+    check(v.technology.era==4,"pre-space transition missing")
+    check(v.technology.research==0,"pre-space research was not reset")
+    check(#v.technology.history==4 and #v.technology.technologies==4,"era history incomplete")
+    check(r.pollution>initial_pollution and r.minerals<initial_minerals,"industrial externalities not simulated")
+    check(v.technology.cumulative_emissions>0 and v.technology.environmental_load>0,"environmental accounting missing")
+    check(w.planet.climate.civilization_warming>0,"technology emissions do not affect climate")
+    check(not EON.Technology.step(w,4),"duplicate annual technology update")
+end)
+
+test("technology education, infrastructure and energy remain bounded",function()
+    local w,v,town,r=technology_fixture(9502)
+    local materials=town.materials
+    for year=1,80 do EON.Technology.step(w,year) end
+    local t=v.technology
+    for _,field in ipairs({"literacy","education","energy_access","energy_reliability","industry","infrastructure","environmental_load"}) do
+        check(t[field]>=0 and t[field]<=1,"unbounded technology field "..field)
+    end
+    check(t.literacy>.3 and t.education>0,"education failed to develop")
+    check(t.industry>.12 and t.infrastructure>.2,"industry or infrastructure failed to develop")
+    check(town.materials<=materials,"industrial investment created materials")
+    check(t.research>0 and t.energy_source~="","research or energy system missing")
+end)
+
+test("technology progression is deterministic for identical worlds",function()
+    local a,va,ta,ra=technology_fixture(9503)
+    local b,vb,tb,rb=technology_fixture(9503)
+    for year=1,120 do
+        EON.Technology.step(a,year)
+        EON.Technology.step(b,year)
+    end
+    local x,y=va.technology,vb.technology
+    check(x.era==y.era and near(x.research,y.research),"era/research diverged")
+    check(near(x.literacy,y.literacy) and near(x.energy_access,y.energy_access),"education/energy diverged")
+    check(near(ra.pollution,rb.pollution) and near(ra.minerals,rb.minerals),"environment diverged")
+    check(#x.history==#y.history,"history diverged")
+end)
+
+test("technology schema 2 migration and save round trip preserve mature societies",function()
+    local w,v,town,r=technology_fixture(9504)
+    v.technology.era=3
+    v.technology.research=7.25
+    v.technology.literacy=.77
+    v.technology.energy_access=.72
+    v.technology.industry=.63
+    v.technology.infrastructure=.58
+    v.technology.history={{year=44,era=1,name="Индустриальная"},{year=81,era=2,name="Научная"},{year=115,era=3,name="Информационная"}}
+    w.civilization.technology_last_year=115
+    local previous_sys=_G.sys
+    local storage={}
+    local function clone(value)
+        if type(value)~="table" then return value end
+        local out={}
+        for k,item in pairs(value) do out[k]=clone(item) end
+        return out
+    end
+    _G.sys={save=function(slot,value) storage[slot]=clone(value); return true end,
+        load=function(slot) return clone(storage[slot]) end}
+    check(EON.Save.save(w,"technology"),"technology save failed")
+    local loaded=EON.Save.load("technology")
+    _G.sys=previous_sys
+    check(loaded and loaded.meta.schema_version==2,"technology save did not load")
+    local migrated=loaded.civilization.societies[1].technology
+    check(migrated.era==3 and near(migrated.research,7.25) and near(migrated.literacy,.77),"mature state reset")
+    check(#migrated.history==3 and loaded.civilization.technology_last_year==115,"technology history/year lost")
+    check(EON.Technology.summary(loaded,v.id).name=="Информационная","technology summary mismatch")
+end)
+
+test("legacy societies receive safe agrarian technology defaults",function()
+    local w,v,town,r=technology_fixture(9505)
+    v.technology=nil
+    w.civilization.technology_last_year=nil
+    check(EON.Save.migrate(w),"legacy technology migration failed")
+    check(v.technology and v.technology.era==0 and v.technology.research==0,"legacy technology defaults missing")
+    check(v.technology.literacy>=0 and v.technology.literacy<=1,"legacy literacy invalid")
+    check(w.meta.schema_version==2,"schema changed")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)

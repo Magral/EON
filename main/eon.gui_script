@@ -254,6 +254,7 @@ local function draw_header(self, g)
         { label = "ГРАФИК", action = "view_chart", id = "chart" },
         { label = "ЭВОЛЮЦИЯ", action = "view_tree", id = "tree" },
         { label = "ЦИВИЛ.", action = "view_civilization", id = "civilization" },
+        { label = "ТЕХНО", action = "view_technology", id = "technology" },
         { label = self.world.creator.pending and "ЗНАК!" or "СОЗДАТ.", action = "view_creator", id = "creator" }
     }
     local tab_width = 76
@@ -510,6 +511,54 @@ local function draw_civilization_panel(self,g)
     end
 end
 
+local function draw_technology_panel(self,g)
+    local c=self.world.civilization
+    local x=g.width*.5
+    local w=g.width-2*g.margin
+    local y=g.height-78
+    add_box(self,x,g.height*.48,w,g.height-112,COLORS.panel)
+    add_text(self,x,y,"ТЕХНОЛОГИЧЕСКАЯ ЗРЕЛОСТЬ ПЛАНЕТЫ",.76,COLORS.accent)
+    local active={}
+    for _,v in ipairs(c.societies or {}) do if not v.extinct and v.population>0 then active[#active+1]=v end end
+    table.sort(active,function(a,b) return a.population>b.population end)
+    if #active==0 then
+        add_text(self,x,y-80,"Разумная цивилизация ещё не возникла.",.58,COLORS.muted)
+        add_text(self,x,y-112,"Экономика, образование и энергетика будут развиваться автономно.",.48,COLORS.text)
+        return
+    end
+    local v=active[1]
+    local town_count=0
+    for _,settlement in ipairs(c.settlements) do
+        if settlement.civilization_id==v.id and settlement.population>0 then town_count=town_count+1 end
+    end
+    local t=EON.Technology.summary(self.world,v.id)
+    local era_names={"Аграрная и ремесленная","Индустриальная","Научно-техническая","Информационная","Предкосмическая"}
+    add_text(self,x,y-42,v.name.."  ·  "..era_names[(t.era or 0)+1],.66,COLORS.selected)
+    add_text(self,x,y-70,"НАСЕЛЕНИЕ "..integer(v.population).."   ·   ПОСЕЛЕНИЙ "..integer(town_count),.48,COLORS.text)
+    add_text(self,x,y-100,"ГРАМОТНОСТЬ "..integer(t.literacy*100).."%   ·   ОБРАЗОВАНИЕ "..integer(t.education*100).."%",.54,COLORS.text)
+    add_text(self,x,y-130,"ЭНЕРГИЯ "..integer(t.energy_access*100).."%   ·   НАДЁЖНОСТЬ "..integer(t.energy_reliability*100).."%",.54,COLORS.text)
+    add_text(self,x,y-160,"ПРОМЫШЛЕННОСТЬ "..integer(t.industry*100).."%   ·   ИНФРАСТРУКТУРА "..integer(t.infrastructure*100).."%",.54,COLORS.text)
+    add_text(self,x,y-190,"ИСТОЧНИК: "..t.energy_source,.51,COLORS.text)
+    add_text(self,x,y-220,"ИССЛЕДОВАНИЯ "..number(t.research).."   ·   ПРОГРЕСС "..integer(t.progress*100).."%",.54,COLORS.accent)
+    local bar_width=w*.72
+    add_box(self,x,y-244,bar_width,8,COLORS.panel_alt)
+    add_box(self,x-bar_width*.5+bar_width*t.progress*.5,y-244,bar_width*t.progress,6,COLORS.accent)
+    add_text(self,x,y-275,"ЭКОЛОГИЧЕСКАЯ НАГРУЗКА "..integer(t.environmental_load*100).."%",.54,
+        t.environmental_load>.55 and COLORS.disaster or COLORS.text)
+    add_text(self,x,y-305,"НАКОПЛЕННЫЕ ВЫБРОСЫ "..number(t.cumulative_emissions)..
+        "   ·   ИЗЪЯТО МИНЕРАЛОВ "..number(t.mineral_depletion),.46,COLORS.muted)
+    local history=t.history or {}
+    if #history>0 then
+        local recent=history[#history]
+        add_text(self,x,y-333,"ПОСЛЕДНИЙ ПЕРЕХОД · ГОД "..recent.year.." · "..recent.name,.48,COLORS.selected)
+    else
+        add_text(self,x,y-333,"Переход к индустриальной эпохе требует развитого города, энергии и производства.",.46,COLORS.muted)
+    end
+    if #active>1 then
+        add_text(self,x,y-360,"ЕЩЁ ЦИВИЛИЗАЦИЙ: "..(#active-1).." · Показана крупнейшая по населению.",.44,COLORS.muted)
+    end
+end
+
 local function draw_creator(self,g)
     local c=self.world.creator
     local x=g.width*.5
@@ -563,6 +612,9 @@ local function render(self)
     elseif self.view == "civilization" then
         draw_map(self, g)
         draw_civilization_panel(self, g)
+    elseif self.view == "technology" then
+        clear_particles(self)
+        draw_technology_panel(self,g)
     elseif self.view == "creator" then
         clear_particles(self)
         draw_creator(self,g)
@@ -585,6 +637,8 @@ local function apply_action(self, action)
         self.view = "map"
     elseif action == "view_civilization" then
         self.view = "civilization"
+    elseif action == "view_technology" then
+        self.view = "technology"
     elseif action == "view_creator" then
         self.view = "creator"
         self.creator_status = nil
