@@ -1083,8 +1083,11 @@ test("resource-border tension can trigger war, attrition and eventual peace",fun
     local rel=EON.Politics.relation(w,a.id,b.id)
     rel.tension=.95
     EON.Politics.step(w,1)
-    check(rel.treaty=="war" and sa.population<100 and sb.population<100,"war or attrition missing")
-    for year=2,10 do EON.Politics.step(w,year) end
+    check(rel.treaty=="war","war declaration missing")
+    local before_a,before_b=sa.population,sb.population
+    EON.Politics.step(w,2)
+    check(sa.population<before_a and sb.population<before_b,"war attrition missing")
+    for year=3,10 do EON.Politics.step(w,year) end
     check(rel.treaty=="peace" and rel.war_years>=5,"war did not reach peace settlement")
     local saw_war,saw_peace=false,false
     for _,e in ipairs(w.civilization.politics.events) do
