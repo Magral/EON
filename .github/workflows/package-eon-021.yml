@@ -1,0 +1,46 @@
+name: Package EON 0.2.1 for external signing
+on:
+  push:
+    branches: [release/eon-0.2.1-offline-signing]
+    paths: ['.github/workflows/package-eon-021.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6accf35f2e716c33c85ede66b31756879ac26e0b
+          persist-credentials: false
+      - name: Verify release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fx 'version = 0.2.1' game.project
+          grep -Fx 'version_code = 2' game.project
+          grep -Fx 'package = com.magral.eon' game.project
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build Android ARM64 with Bob
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bob.jar" https://github.com/defold/defold/releases/download/1.14.1/bob.jar
+          java -jar "$RUNNER_TEMP/bob.jar" --platform arm64-android --architectures arm64-android \
+            --variant release --archive --bundle-format apk --bundle-output "$RUNNER_TEMP/eon-bundle" build bundle
+          mkdir -p transfer
+          cp "$RUNNER_TEMP/eon-bundle/EON/EON.apk" transfer/EON-input.apk
+          signer=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner.jar | sort -V | tail -n1)
+          test -s "$signer"
+          cp "$signer" transfer/apksigner.jar
+          (cd transfer && sha256sum EON-input.apk apksigner.jar > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eon-021-signing-input
+          path: transfer/
+          if-no-files-found: error
+          retention-days: 1
