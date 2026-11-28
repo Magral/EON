@@ -143,12 +143,12 @@ local function get_geometry(self)
     local width = gui.get_width()
     local height = gui.get_height()
     local margin = math.max(14, width * 0.018)
-    local gap = math.max(2, width * 0.003)
+    local gap = 0
     local map_max_width = width * 0.67
     local map_max_height = height * 0.62
     local cell = math.min(
-        (map_max_width - gap * 15) / 16,
-        (map_max_height - gap * 7) / 8
+        map_max_width / 16,
+        map_max_height / 8
     )
     local grid_width = cell * 16 + gap * 15
     local grid_height = cell * 8 + gap * 7
@@ -160,6 +160,8 @@ local function get_geometry(self)
         cell = cell,
         grid_width = grid_width,
         grid_height = grid_height,
+        map_columns = 16,
+        map_rows = 8,
         map_left = margin,
         map_bottom = height * 0.47 - grid_height * 0.5,
         side_left = margin + grid_width + 28,
@@ -167,9 +169,16 @@ local function get_geometry(self)
     }
 end
 
+local function region_row_scale(g, region)
+    local latitude = math.abs(((region.y - 0.5) / g.map_rows) * 2 - 1)
+    return math.max(0.46, math.sqrt(1 - latitude * latitude))
+end
+
 local function region_position(g, region)
-    return g.map_left + (region.x - 0.5) * (g.cell + g.gap),
-        g.map_bottom + (8 - region.y + 0.5) * (g.cell + g.gap)
+    local scale = region_row_scale(g, region)
+    return g.map_left + g.grid_width * 0.5 +
+        (region.x - (g.map_columns + 1) * 0.5) * g.cell * scale,
+        g.map_bottom + (g.map_rows - region.y + 0.5) * g.cell
 end
 
 local function sync_migration_particles(self, g)
@@ -279,48 +288,30 @@ local function draw_header(self, g)
 end
 
 local function draw_map(self, g)
-    add_text(self, g.map_left + g.grid_width * 0.5, g.height - 80, "ПОВЕРХНОСТЬ ПЛАНЕТЫ", 0.82, COLORS.accent)
-    local values = Observatory.layer_values(self.world, self.layer, selected_species(self) and selected_species(self).id)
+    add_text(self, g.map_left + g.grid_width * 0.5, g.height - 88,
+        "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ", 0.70, COLORS.muted)
+    local species = selected_species(self)
+    local values = Observatory.layer_values(self.world, self.layer, species and species.id)
     local map = self.world.planet.map
-    local field = self.world.planet.biosphere
-    local populations = {}
-    local population_max = 0
-    for region_index = 1, #map.regions do
-        local amount = 0
-        for species_index = 1, #field.species do
-            amount = amount + math.max(0, field.species[species_index].populations[region_index] or 0)
+    local populations, dominant = {}, {}
+    for index = 1, #map.regions do populations[index], dominant[index] = 0, nil end
+    for _, current in ipairs(self.world.planet.biosphere.species) do
+        if not current.extinct then
+            for index = 1, #map.regions do
+                local amount = math.max(0, current.populations[index] or 0)
+                populations[index] = populations[index] + amount
+                if amount > (dominant[index] and dominant[index].amount or 0) then
+                    dominant[index] = { amount = amount, role = current.role }
+                end
+            end
         end
-        populations[region_index] = amount
-        population_max = math.max(population_max, amount)
-    end
-
-    add_box(self, g.map_left + g.grid_width * 0.5, g.map_bottom + g.grid_height * 0.5,
-        g.grid_width + 14, g.grid_height + 14, vmath.vector4(0.025, 0.16, 0.30, 1))
-    local settlement_list = {}
-    for _, settlement in ipairs(self.world.civilization.settlements or {}) do
-        if settlement.population > 0 then
-            settlement_list[#settlement_list + 1] = settlement
-        end
-    end
-    table.sort(settlement_list, function(a, b) return a.population > b.population end)
-    local marker_types = {}
-    for index = 1, math.min(10, #settlement_list) do
-        marker_types[settlement_list[index].region_id] = "settlement"
-    end
-    local population_order = {}
-    for index = 1, #populations do
-        if populations[index] > 0 and not marker_types[index] then
-            population_order[#population_order + 1] = index
-        end
-    end
-    table.sort(population_order, function(a, b) return populations[a] > populations[b] end)
-    for index = 1, math.min(8, #population_order) do
-        marker_types[population_order[index]] = "population"
     end
 
     for index = 1, #map.regions do
         local region = map.regions[index]
         local x, y = region_position(g, region)
+        local row_scale = region_row_scale(g, region)
+        local cell_width = g.cell * row_scale + 1
         local color = layer_color(self.layer, values[index])
         if self.layer == "biome" and region.biome_transition then
             local transition = region.biome_transition
@@ -331,46 +322,52 @@ local function draw_map(self, g)
         if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
             color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
         end
-        if self.layer == "biome" and region.biome == "ocean" then
-            color = vmath.vector4(0.045, 0.22, 0.40, 1)
-        elseif self.layer == "biome" then
-            local shade = 0.86 + (region.elevation or 0.5) * 0.22
-            color = vmath.vector4(color.x * shade, color.y * shade, color.z * shade, 1)
-        end
-        if index == self.selected_region then
-            color = COLORS.selected
-        end
-        local node
-        if self.layer == "biome" and region.biome ~= "ocean" then
-            node = gui.new_pie_node(vmath.vector3(x, y, 0.04),
-                vmath.vector3(g.cell * 1.38, g.cell * 1.38, 0))
-            gui.set_color(node, color)
-            self.nodes[#self.nodes + 1] = node
-        else
-            node = add_box(self, x, y, g.cell - g.gap * 0.45, g.cell - g.gap * 0.45, color)
-        end
+        if index == self.selected_region then color = COLORS.selected end
+        local node = add_box(self, x, y, cell_width, g.cell + 1, color)
         self.map_nodes[index] = node
 
-        local marker_type = marker_types[index]
-        if marker_type and self.layer ~= "migration" then
-            local ratio = population_max > 0 and populations[index] / population_max or 0
-            local size = g.cell * (marker_type == "settlement" and 0.25 or (0.12 + ratio * 0.23))
-            local mark = gui.new_pie_node(vmath.vector3(x, y, 0.20), vmath.vector3(size, size, 0))
-            gui.set_color(mark, marker_type == "settlement" and COLORS.selected or vmath.vector4(0.93, 0.98, 0.84, 0.92))
-            self.nodes[#self.nodes + 1] = mark
+        local coastal = false
+        if region.biome ~= "ocean" then
+            for _, neighbor_id in ipairs(region.neighbors or {}) do
+                local neighbor = map.regions[neighbor_id]
+                if neighbor and neighbor.biome == "ocean" then coastal = true; break end
+            end
+        end
+        if coastal and self.layer == "biome" and index ~= self.selected_region then
+            gui.set_color(node, blend_color(color, vmath.vector4(0.30, 0.82, 0.90, 1), 0.22))
+        end
+
+        local amount = populations[index]
+        if amount > 0.5 then
+            local marker = dominant[index]
+            local marker_color = marker and marker.role == "producer" and COLORS.producer or
+                (marker and marker.role == "predator" and COLORS.disaster or COLORS.consumer)
+            local size = math.min(g.cell * 0.42, 4 + math.sqrt(amount) * 0.42)
+            add_box(self, x, y, size, size, marker_color)
+        end
+    end
+
+    for _, settlement in ipairs(self.world.civilization.settlements or {}) do
+        if settlement.population > 0 then
+            local region = map.regions[settlement.region_id]
+            if region then
+                local x, y = region_position(g, region)
+                local size = math.min(g.cell * 0.58, 6 + math.sqrt(settlement.population) * 0.55)
+                add_box(self, x, y, size, size, COLORS.selected)
+            end
         end
     end
     sync_migration_particles(self, g)
 
-    local surface = self.layer_label or "БИОМЫ"
     add_text(self, g.map_left + g.grid_width * 0.5, g.map_bottom - 20,
-        surface .. "   ·   СВЕТЛЫЕ ТОЧКИ — ПОПУЛЯЦИИ   ·   ЗОЛОТЫЕ — ПОСЕЛЕНИЯ", 0.60, COLORS.muted)
+        "СЛОЙ: " .. (self.layer_label or "БИОМЫ") .. "   ·   ТОЧКИ: ПОПУЛЯЦИИ   ·   ЗОЛОТОЕ: ПОСЕЛЕНИЯ",
+        0.54, COLORS.muted)
 
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
         local item = LAYERS[index]
-        add_button(self, g.map_left + (index - 0.5) * button_width, 64,
-            button_width - 3, 36, item.label, "layer_" .. item.id, self.layer == item.id)
+        add_button(self, g.map_left + (index - 0.5) * button_width, 73,
+            button_width - 3, 28, item.label, "layer_" .. item.id, self.layer == item.id)
     end
 end
 
