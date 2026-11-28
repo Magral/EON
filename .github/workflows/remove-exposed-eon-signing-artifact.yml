@@ -1,0 +1,34 @@
+name: Remove exposed EON signing artifact
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/remove-exposed-eon-signing-artifact.yml']
+
+permissions: {}
+
+jobs:
+  remove-artifact:
+    if: github.repository == 'Magral/EON'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Delete only the confirmed artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_url="repos/$GITHUB_REPOSITORY/actions/runs/46147284227/artifacts"
+          artifacts=$(gh api --paginate "$run_url")
+          if ! jq -e -s 'any(.[].artifacts[]; .id == 15264366514)' <<< "$artifacts" >/dev/null; then
+            echo 'The artifact is already absent from its run.'
+            exit 0
+          fi
+          jq -e -s 'any(.[].artifacts[]; .id == 15264366514 and .name == "eon-signing-backup")' <<< "$artifacts" >/dev/null
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/15264366514"
+          remaining=$(gh api --paginate "$run_url")
+          jq -e -s 'all(.[].artifacts[]; .id != 15264366514)' <<< "$remaining" >/dev/null
+          echo 'Verified removal of artifact 15264366514.'
