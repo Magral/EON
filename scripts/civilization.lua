@@ -195,8 +195,10 @@ local function develop(world,v,year)
             local source=species_by_id(world,v.species_id)
             local habitat=source and ((source.habitats or {})[r.biome] or .05) or .5
             local target=demand*(1.2+.18*v.tech_level)
-            s.harvest=harvest(world,s.region_id,target/(1+.35*v.tech_level))
-            local production=s.harvest*(1+.35*v.tech_level)
+            local discoveries=v.science and v.science.discoveries or {}
+            local efficiency=(1+.35*v.tech_level)*(discoveries.biology and 1.15 or 1)
+            s.harvest=harvest(world,s.region_id,target/efficiency)
+            local production=s.harvest*efficiency
             local available=s.food+production
             local consumed=math.min(demand,available)
             s.food_security=clamp(consumed/math.max(.001,demand),0,1)
