@@ -2,7 +2,7 @@ name: EON Android Release
 
 on:
   workflow_run:
-    workflows: [EON CI, EON Android signing key vault]
+    workflows: [EON CI]
     types: [completed]
     branches: [main]
 
@@ -14,148 +14,77 @@ concurrency:
 
 env:
   TAG: v0.2.1
-  RELEASE_SHA: ${{ github.sha }}
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
   APK_NAME: EON-0.2.1-arm64.apk
+  PACKAGE_RUN_ID: '46161955997'
 
 jobs:
-  build:
+  publish:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     permissions:
       actions: read
-      contents: read
-    outputs:
-      ready: ${{ steps.guard.outputs.ready }}
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APK_SIGNATURE_DELTA: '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'
     steps:
-      - name: Проверить ветку и отсутствие выпуска
-        id: guard
+      - name: Проверить вершину main и версию
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
-          if [[ "$private" != true ]]; then
-            echo '::error::Релиз использует копию ключа, доступную только в приватном репозитории EON.'
-            exit 1
-          fi
-          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
-          if [[ "$main_sha" != "$RELEASE_SHA" ]]; then
-            echo 'Проверенный коммит больше не является вершиной main.'
-            exit 0
-          fi
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$RELEASE_SHA"
           release_ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
             jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag) | .id')
           if [[ -n "$release_ids" ]]; then
-            echo "Выпуск $TAG уже существует."
-            exit 0
+            echo "Релиз $TAG уже опубликован."
+            exit 1
           fi
-          ci=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
-            --commit "$RELEASE_SHA" --event push --limit 1 --json conclusion --jq '.[0].conclusion // empty')
-          if [[ "$ci" != success ]]; then
-            echo 'Публикация ожидает успешный EON CI на main.'
-            exit 0
-          fi
-          vault_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow signing-key-vault.yml \
-            --branch main --status success --limit 2 --json databaseId --jq '[.[] | select(.databaseId != 46147284227)] | .[0].databaseId // empty')
-          if [[ -z "$vault_run" ]]; then
-            echo 'Публикация ожидает приватную копию ключа из Actions.'
-            exit 0
-          fi
-          echo "vault_run=$vault_run" >> "$GITHUB_OUTPUT"
-          echo 'ready=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
-        if: steps.guard.outputs.ready == 'true'
         with:
           ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
-      - name: Проверить версию игры
-        if: steps.guard.outputs.ready == 'true'
+      - name: Проверить метаданные релиза
         run: |
+          set -euo pipefail
           grep -Fx 'version = 0.2.1' game.project
           grep -Fx 'version_code = 2' game.project
           grep -Fx 'package = com.magral.eon' game.project
-      - uses: actions/setup-java@v4
-        if: steps.guard.outputs.ready == 'true'
-        with:
-          distribution: temurin
-          java-version: '25'
-      - name: Получить приватную копию ключа
-        if: steps.guard.outputs.ready == 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: eon-signing-backup
-          repository: ${{ github.repository }}
-          run-id: ${{ steps.guard.outputs.vault_run }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/eon-signing
-      - name: Собрать и проверить подписанный APK
-        if: steps.guard.outputs.ready == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          signing_dir="$RUNNER_TEMP/eon-signing"
-          trap 'rm -rf -- "$signing_dir"' EXIT
-          expected_fingerprint=$(cat "$signing_dir/certificate-sha256.txt")
-          [[ "$expected_fingerprint" =~ ^[0-9a-f]{64}$ ]]
-          fingerprint=$(keytool -exportcert -alias eon-release \
-            -keystore "$signing_dir/eon-release.jks" \
-            -storepass:file "$signing_dir/keystore-password.txt" | sha256sum | cut -d ' ' -f1)
-          if [[ "$fingerprint" != "$expected_fingerprint" ]]; then
-            echo '::error::Сертификат ключа не совпадает с постоянным сертификатом EON.'
-            exit 1
-          fi
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bob.jar" \
-            https://github.com/defold/defold/releases/download/1.14.1/bob.jar
-          java -jar "$RUNNER_TEMP/bob.jar" --platform arm64-android --architectures arm64-android \
-            --variant release --archive --bundle-format apk --bundle-output "$RUNNER_TEMP/eon-bundle" \
-            --keystore "$signing_dir/eon-release.jks" \
-            --keystore-pass "$signing_dir/keystore-password.txt" --keystore-alias eon-release build bundle
-
-          mkdir -p dist
-          cp "$RUNNER_TEMP/eon-bundle/EON/EON.apk" "dist/$APK_NAME"
-          apksigner=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -n1)
-          test -x "$apksigner"
-          result=$("$apksigner" verify --verbose --print-certs "dist/$APK_NAME")
-          printf '%s\n' "$result"
-          test "$(printf '%s\n' "$result" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')" = "$expected_fingerprint"
-          (cd dist && sha256sum "$APK_NAME" > SHA256SUMS.txt)
-      - name: Удалить временную копию ключа
-        if: always()
-        run: rm -rf -- "$RUNNER_TEMP/eon-signing"
-      - uses: actions/upload-artifact@v4
-        if: steps.guard.outputs.ready == 'true'
-        with:
-          name: eon-signed-apk
-          path: |
-            dist/${{ env.APK_NAME }}
-            dist/SHA256SUMS.txt
-          if-no-files-found: error
-
-  publish:
-    needs: build
-    if: needs.build.outputs.ready == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
       - uses: actions/download-artifact@v4
         with:
-          name: eon-signed-apk
-          path: dist
-      - name: Опубликовать выпуск из проверенного коммита
+          name: eon-021-signing-input
+          repository: Magral/EON
+          run-id: ${{ env.PACKAGE_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: transfer
+      - name: Применить офлайн-подпись и проверить APK
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          printf '%s\\n' \
+            'b437b08f6dd01a8ab849ae39edf367a9d880b9cad05e4cf0052f5338bf111736  transfer/EON-input.apk' \
+            '2defad215d7ff52968a409cde528cdaef7918b115e276b8e3378ca7a178e4180  transfer/apksigner.jar' | sha256sum --check -
+          sudo apt-get update -qq
+          sudo apt-get install -y bsdiff
+          printf '%s' "$APK_SIGNATURE_DELTA" | base64 --decode > signature.bsdiff
+          printf '%s\\n' '0fff327dfbfae59a9f589ae098c041efc5707c0a3a300b59b15c8892e64e9da6  signature.bsdiff' | sha256sum --check -
+          mkdir -p dist
+          bspatch transfer/EON-input.apk "dist/$APK_NAME" signature.bsdiff
+          printf '%s\\n' '42ac2052ca331947d6f24afca783e40c981d52b728ec719c77871ddc29af1859  $APK_NAME' > dist/SHA256SUMS.txt
           (cd dist && sha256sum --check SHA256SUMS.txt)
-          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
-          test "$main_sha" = "$RELEASE_SHA"
+          java -jar transfer/apksigner.jar verify --verbose --print-certs "dist/$APK_NAME" > verify.txt
+          grep -Fx 'Number of signers: 1' verify.txt
+          grep -F 'certificate SHA-256 digest: e2592897c13feacdbe7771bbdebd3c6127d504279c8fee61ed64dde9cb48df32' verify.txt
+      - name: Опубликовать выпуск
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$RELEASE_SHA"
           ref="refs/tags/$TAG"
           tagged_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" |
             jq -r --arg ref "$ref" '.[] | select(.ref == $ref and .object.type == "commit") | .object.sha')
