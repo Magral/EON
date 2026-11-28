@@ -102,8 +102,8 @@ local Biomes = {
     alpine = { name = "Высокогорье", fertility = 0.30 }
 }
 
-local function classify_biome(temperature, moisture, elevation)
-    if elevation < 0.40 then return "ocean" end
+local function classify_biome(temperature, moisture, elevation, ocean_threshold)
+    if elevation < (ocean_threshold or 0.18) then return "ocean" end
     if elevation > 0.88 then return "alpine" end
     if temperature < 0.20 then return "tundra" end
     if moisture > 0.82 and temperature > 0.55 then return "rainforest" end
@@ -224,7 +224,8 @@ function Climate.begin_year(world, year)
         local candidate = classify_biome(
             region.climate_mean_temperature,
             region.climate_mean_moisture,
-            region.elevation or 0.5
+            region.elevation or 0.5,
+            region.ocean_threshold
         )
         if candidate == region.biome then
             region.biome_candidate = candidate
@@ -426,7 +427,7 @@ local function map_generate(rng)
             local height_value = clamp(0.5 + (elevation[id] - 0.5) * 2.75 + height_noise, 0, 1)
             local temperature = clamp(1 - latitude * 0.76 - math.max(0, height_value - 0.72) * 0.42 + (rng:float() - 0.5) * 0.14, 0, 1)
             local moisture = clamp(0.48 + (rng:float() - 0.5) * 0.76 + (0.5 - latitude) * 0.12, 0, 1)
-            local biome = classify_biome(temperature, moisture, height_value)
+            local biome = classify_biome(temperature, moisture, height_value, 0.40)
             local fertility = clamp(Biomes[biome].fertility * 0.55 + moisture * 0.25 + temperature * 0.20, 0.04, 1)
             local neighbors = {}
             if y > 1 then neighbors[#neighbors + 1] = id - width end
@@ -434,7 +435,7 @@ local function map_generate(rng)
             neighbors[#neighbors + 1] = (y - 1) * width + ((x - 2) % width) + 1
             neighbors[#neighbors + 1] = (y - 1) * width + (x % width) + 1
             regions[id] = {
-                id = id, x = x, y = y, biome = biome, elevation = height_value,
+                id = id, x = x, y = y, biome = biome, elevation = height_value, ocean_threshold = 0.40,
                 temperature = temperature, moisture = moisture, water = moisture,
                 base_temperature = temperature, base_moisture = moisture,
                 climate_mean_temperature = temperature, climate_mean_moisture = moisture,
