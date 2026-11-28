@@ -1064,7 +1064,7 @@ function init(self)
         self.smoke_initial_view = self.view
         assert(#self.nodes > 0, "empty observatory view: " .. self.view)
         print("EON SMOKE START year=" .. self.world.meta.year .. " loaded=" .. tostring(loaded ~= nil))
-        print("EON SMOKE VIEW " .. SMOKE_VIEWS[1])
+        print("EON SMOKE VIEW " .. self.view)
     end
     if self.android_probe then
         self.probe_frames = 0
