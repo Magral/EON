@@ -1120,7 +1120,7 @@ function update(self, dt)
                 local ok, reason = save_world(self)
                 if not ok then print("EON SAVE ERROR: " .. tostring(reason)) end
                 if self.android_probe and ok then
-                    print("EON ANDROID SAVED year=" .. self.world.meta.year)
+                    print("EON ANDROID SAVED year=" .. self.world.meta.year .. " slot=" .. self.world_index)
                 end
                 if self.smoke_year == self.world.meta.year then
                     assert(ok, tostring(reason))

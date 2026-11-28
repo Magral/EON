@@ -113,7 +113,9 @@ PY
     wait_log "EON ANDROID VIEW worlds" 2
     tap_game "$slot_x" "$slot1_y"
     wait_log "EON ANDROID WORLD slot=1 seed=104729 "
-    wait_log "EON ANDROID SAVED year=$save_year"
+    wait_log "EON ANDROID SAVED year=$save_year slot=1"
+    adb shell am force-stop "$package"
+    capture
     if grep -Eq 'ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)|EON (.*SAVE ERROR|SAVE BLOCKED)|ANR in com[.]magral[.]eon[.]smoke' "$reports/$phase.log"; then
         tail -n 150 "$reports/$phase.log"
         return 1
@@ -123,4 +125,11 @@ PY
 
 alternate_seed=""
 run landscape-16x9 540x960 0 false 10
-run landscape-20x9 720x1600 10 true 20
+# Switching worlds may save a later checkpoint than the periodic autosave.
+resume_year=$(sed -n  \
+    -e 's/.*EON ANDROID SAVED year=\([0-9]*\) slot=1.*/\1/p'  \
+    -e 's/.*EON ANDROID WORLD slot=1 seed=[0-9]* year=\([0-9]*\).*/\1/p'  \
+    "$reports/landscape-16x9.log" | sort -n | tail -n 1)
+[[ "$resume_year" =~ ^[0-9]+$ ]]
+next_save=$(( (resume_year / 10 + 1) * 10 ))
+run landscape-20x9 720x1600 "$resume_year" true "$next_save"
