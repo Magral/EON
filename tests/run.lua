@@ -1118,6 +1118,165 @@ test("political and diplomatic simulation is deterministic and schema 2 safe",fu
     check(EON.Save.migrate(a)~=nil and #a.civilization.politics.trade_routes==routes,"migration duplicated trade routes")
 end)
 
+
+test("creator offers actual disaster context, limited resources and one decision",function()
+    local w=EON.WorldGen.generate(9401)
+    local c=w.creator
+    local region=w.planet.map.regions[1]
+    region.disturbance=.9
+    w.meta.year=6
+    check(EON.Creator.step(w,6),"annual step failed")
+    check(c.pending and c.pending.kind=="recovery" and c.pending.region_id==1,"disaster offer missing")
+    local id=c.pending.id
+    local before=region.disturbance
+    local balance=c.influence
+    local ok,reason=EON.Creator.choose(w,id,"restore")
+    check(not ok and reason=="insufficient_influence" and c.influence==balance and c.pending.id==id,"unaffordable choice mutated state")
+    c.influence=25
+    check(not EON.Creator.choose(w,id+1,"restore"),"stale event accepted")
+    check(not EON.Creator.choose(w,id,"inspire"),"wrong-context choice accepted")
+    check(EON.Creator.choose(w,id,"restore"),"valid choice failed")
+    check(c.influence==13 and c.pending==nil and #c.effects==1,"influence or effect incorrect")
+    check(region.disturbance<before and c.effects[1].remaining==4,"immediate restoration missing")
+    check(not EON.Creator.choose(w,id,"restore") and c.influence==13,"duplicate choice accepted")
+end)
+
+test("creator consequences survive save and finish exactly once",function()
+    local w=EON.WorldGen.generate(9402)
+    local c=w.creator
+    w.planet.map.regions[1].disturbance=.9
+    w.meta.year=6; EON.Creator.step(w,6)
+    c.influence=42
+    check(EON.Creator.choose(w,c.pending.id,"restore"),"restore failed")
+    local previous_sys=_G.sys
+    local storage={}
+    local function clone(x)
+        if type(x)~="table" then return x end
+        local out={}
+        for k,v in pairs(x) do out[k]=clone(v) end
+        return out
+    end
+    _G.sys={save=function(slot,value) storage[slot]=clone(value); return true end,
+        load=function(slot) return clone(storage[slot]) end}
+    check(EON.Save.save(w,"creator"),"creator save failed")
+    local loaded=EON.Save.load("creator")
+    _G.sys=previous_sys
+    check(loaded and loaded.meta.schema_version==2,"creator load failed")
+    check(loaded.creator.influence==30 and #loaded.creator.effects==1,"effect lost")
+    for year=7,10 do
+        w.meta.year=year; loaded.meta.year=year
+        EON.Creator.step(w,year); EON.Creator.step(loaded,year)
+        local disturbance=loaded.planet.map.regions[1].disturbance
+        check(not EON.Creator.step(loaded,year),"duplicate annual effect")
+        check(near(disturbance,loaded.planet.map.regions[1].disturbance),"duplicate effect changed region")
+    end
+    check(#loaded.creator.effects==0 and #w.creator.effects==0,"effect never ended")
+    check(near(w.planet.map.regions[1].disturbance,loaded.planet.map.regions[1].disturbance),"restoration diverged")
+    check(loaded.creator.log[#loaded.creator.log].kind=="effect_complete","completion missing")
+end)
+
+test("unattended creator events expire without stopping world or spending influence",function()
+    local w=EON.WorldGen.generate(9403)
+    local c=w.creator
+    w.planet.map.regions[1].disturbance=.9
+    w.meta.year=6; EON.Creator.step(w,6)
+    local id=c.pending.id
+    w.meta.year=12; EON.Creator.step(w,12)
+    check(c.pending==nil and c.log[#c.log].kind=="expired","offer did not expire")
+    check(not EON.Creator.choose(w,id,"restore"),"expired offer accepted")
+    check(c.influence>0,"expiry spent influence")
+    w.meta.year=22; EON.Creator.step(w,22)
+    check(c.pending and c.pending.id~=id,"new offer missing")
+    local balance=c.influence
+    check(EON.Creator.choose(w,c.pending.id,"observe") and c.influence==balance and #c.effects==0,"observing was not free")
+    check(EON.Creator.set_level(w,"high") and not EON.Creator.set_level(w,"invalid"),"frequency validation failed")
+    w.meta.year=38; EON.Creator.step(w,38)
+    check(c.next_offer_year==46,"high cadence incorrect")
+    c.influence=99.9; w.meta.year=39; EON.Creator.step(w,39)
+    check(c.influence==100,"influence cap missing")
+end)
+
+test("creator can support a starving settlement without guaranteeing its survival",function()
+    local w,source,r=civilization_fixture(9404)
+    local v=EON.Civilization.found(w,source.id,1,0)
+    check(v~=nil,"founding failed")
+    local s=w.civilization.settlements[1]
+    s.food_security=.05; s.food=0
+    w.meta.year=6; EON.Creator.step(w,6)
+    check(w.creator.pending.kind=="famine","famine context missing")
+    w.creator.influence=30
+    check(EON.Creator.choose(w,w.creator.pending.id,"relief"),"relief failed")
+    check(s.food>0 and v.culture.reverence>0 and #w.creator.effects==1,"relief did not affect stocks and culture")
+    s.population=0
+    w.meta.year=7; EON.Creator.step(w,7)
+    check(s.population==0 and #w.creator.effects==0 and w.creator.log[#w.creator.log].kind=="effect_lost","dead target revived or effect retained")
+end)
+
+test("creator mediates existing diplomatic tensions with bounded consequences",function()
+    local w,a,b=two_civilizations(9405)
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    rel.tension=.95; rel.treaty="war"
+    w.meta.year=6; EON.Creator.step(w,6)
+    check(w.creator.pending and w.creator.pending.kind=="war","war context missing")
+    local before=rel.tension
+    w.creator.influence=30
+    check(EON.Creator.choose(w,w.creator.pending.id,"mediate"),"mediation failed")
+    check(rel.tension<before and rel.attitude>0 and rel.treaty=="war","mediation ignored tension or forced peace")
+end)
+
+test("creator legacy fields and pending choice migrate without resetting state",function()
+    local w=EON.WorldGen.generate(9406)
+    w.creator={influence=42,intervention_level="low"}
+    check(EON.Save.migrate(w) and w.creator.influence==42 and w.creator.intervention_level=="low","legacy creator reset")
+    w.planet.map.regions[1].disturbance=.9
+    w.meta.year=6; EON.Creator.step(w,6)
+    local id=w.creator.pending.id
+    check(EON.Save.migrate(w) and w.creator.pending.id==id and w.creator.next_offer_year==34,"pending offer changed on migration")
+    local options=EON.Creator.options(w)
+    check(#options==3 and options[3].cost==0,"options missing")
+    options[1].cost=0
+    check(EON.Creator.options(w)[1].cost==12,"option definitions mutable")
+end)
+
+test("creator integrates into yearly simulation without automatic intervention",function()
+    local w=EON.WorldGen.generate(9407)
+    local rng=EON.RNG.new(w.rng_states.biosphere)
+    for i=1,3 do EON.Biosphere.season_step(w,rng) end
+    check(w.creator.last_year==0 and w.creator.influence==0,"creator accrued within season")
+    EON.Biosphere.season_step(w,rng)
+    check(w.creator.last_year==1 and w.creator.influence>.0 and #w.creator.effects==0,"annual creator integration missing")
+end)
+
+
+test("creator biological choices alter infection and inherited adaptation with tradeoffs",function()
+    local w=EON.WorldGen.generate(9408)
+    local sp=w.planet.biosphere.species[3]
+    sp.extinct=false
+    sp.populations[1]=5
+    sp.infection[1]=.8
+    sp.parasites[1]=.2
+    w.meta.year=6
+    EON.Creator.step(w,6)
+    check(w.creator.pending and w.creator.pending.kind=="disease" and w.creator.pending.species_id==sp.id,"disease context missing")
+    w.creator.influence=40
+    local before=sp.infection[1]
+    check(EON.Creator.choose(w,w.creator.pending.id,"heal"),"healing failed")
+    check(sp.infection[1]<before and sp.parasites[1]<.2,"health pressures unchanged")
+    w.meta.year=22; EON.Creator.step(w,22)
+    -- Explicit high infection produces a second disease opportunity without inventing a target.
+    if not w.creator.pending or w.creator.pending.kind~="disease" then
+        w.creator.pending=nil; w.creator.next_offer_year=23
+        sp.infection[1]=.9
+        w.meta.year=23; EON.Creator.step(w,23)
+    end
+    check(w.creator.pending and w.creator.pending.kind=="disease","second disease context missing")
+    sp.traits.immunity=.5
+    sp.traits.efficiency=.6
+    local old=sp.traits.efficiency
+    check(EON.Creator.choose(w,w.creator.pending.id,"immunity"),"immunity intervention failed")
+    check(sp.traits.immunity>.5 and sp.traits.efficiency<old,"heritable tradeoff missing")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
