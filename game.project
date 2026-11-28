@@ -1,0 +1,11 @@
+[project]
+title = EON
+version = 0.2.0
+
+[bootstrap]
+main_collection = /main/main.collection
+
+[display]
+width = 960
+height = 540
+high_dpi = 1

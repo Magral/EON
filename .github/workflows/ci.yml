@@ -1,0 +1,25 @@
+name: EON CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  lua-tests:
+    name: Lua 5.1 tests and syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+      - name: Check Lua syntax
+        run: |
+          find scripts main tests -name '*.lua' -print0 | xargs -0 -r -n1 luac5.1 -p
+      - name: Run automated tests
+        run: lua5.1 tests/run.lua
