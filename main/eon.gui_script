@@ -253,7 +253,8 @@ local function draw_header(self, g)
         { label = "КАРТА", action = "view_map", id = "map" },
         { label = "ГРАФИК", action = "view_chart", id = "chart" },
         { label = "ЭВОЛЮЦИЯ", action = "view_tree", id = "tree" },
-        { label = "ЦИВИЛ.", action = "view_civilization", id = "civilization" }
+        { label = "ЦИВИЛ.", action = "view_civilization", id = "civilization" },
+        { label = self.world.creator.pending and "ЗНАК!" or "СОЗДАТ.", action = "view_creator", id = "creator" }
     }
     local tab_width = 76
     local start_x = g.width - g.margin - tab_width * #tabs - 62
@@ -509,6 +510,47 @@ local function draw_civilization_panel(self,g)
     end
 end
 
+local function draw_creator(self,g)
+    local c=self.world.creator
+    local x=g.width*.5
+    local w=g.width-2*g.margin
+    local y=g.height-72
+    add_box(self,x,g.height*.48,w,g.height-110,COLORS.panel)
+    add_text(self,x,y,"СОЗДАТЕЛЬ   /   ЭХО "..number(c.influence).." / 100",.77,COLORS.accent)
+    local modes={{"low","РЕДКО"},{"medium","СРЕДНЕ"},{"high","ЧАСТО"}}
+    for i,m in ipairs(modes) do
+        add_button(self,x+(i-2)*118,y-32,112,24,m[2],"creator_level_"..m[1],c.intervention_level==m[1])
+    end
+    local e=c.pending
+    if e then
+        add_text(self,x,y-67,e.title.."   ·   ГОД "..e.year,.72,COLORS.selected)
+        -- Wrap long Russian context with Defold's native line-break box.
+        local context=add_text(self,x,y-101,e.context,.55,COLORS.text)
+        gui.set_size(context,vmath.vector3(w/.55-32,70,0))
+        gui.set_line_break(context,true)
+        add_text(self,x,y-135,"РЕШЕНИЕ ДО ГОДА "..e.expires_year,.49,COLORS.muted)
+        for i,o in ipairs(EON.Creator.options(self.world)) do
+            local row=y-164-(i-1)*62
+            local affordable=c.influence>=o.cost
+            add_button(self,x,row,w*.78,26,o.label.."  ·  "..o.cost.." ЭХО","creator_choice_"..e.id.."_"..o.id,false)
+            local desc=add_text(self,x,row-22,o.description..(affordable and "" or "  НЕДОСТАТОЧНО ЭХО"),.48,affordable and COLORS.muted or COLORS.disaster)
+            gui.set_size(desc,vmath.vector3(w/.48-32,38,0))
+            gui.set_line_break(desc,true)
+        end
+    else
+        add_text(self,x,y-88,"НЕТ АКТУАЛЬНОГО СОБЫТИЯ",.7,COLORS.muted)
+        add_text(self,x,y-123,"Мир развивается самостоятельно. Следующий знак не раньше года "..c.next_offer_year,.54,COLORS.text)
+        add_text(self,x,y-156,"АКТИВНЫЕ ПОСЛЕДСТВИЯ: "..#c.effects,.59,COLORS.accent)
+        for i=1,math.min(3,#c.effects) do
+            local effect=c.effects[i]
+            add_text(self,x,y-156-i*23,effect.title.." · осталось лет "..effect.remaining,.49,COLORS.text)
+        end
+        local last=c.log[#c.log]
+        if last then add_text(self,x,y-260,"ПОСЛЕДНЯЯ ЗАПИСЬ · ГОД "..last.year.." · "..tostring(last.detail),.49,COLORS.muted) end
+    end
+    if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
+end
+
 local function render(self)
     clear_scene(self)
     local g = get_geometry(self)
@@ -521,6 +563,9 @@ local function render(self)
     elseif self.view == "civilization" then
         draw_map(self, g)
         draw_civilization_panel(self, g)
+    elseif self.view == "creator" then
+        clear_particles(self)
+        draw_creator(self,g)
     elseif self.view == "chart" then
         clear_particles(self)
         draw_chart(self, g)
@@ -540,6 +585,22 @@ local function apply_action(self, action)
         self.view = "map"
     elseif action == "view_civilization" then
         self.view = "civilization"
+    elseif action == "view_creator" then
+        self.view = "creator"
+        self.creator_status = nil
+    elseif string.sub(action,1,14) == "creator_level_" then
+        EON.Creator.set_level(self.world,string.sub(action,15))
+        local ok=EON.Save.save(self.world,"eon_world")
+        self.creator_status=ok and "Частота сохранена" or "Не удалось сохранить частоту"
+    elseif string.sub(action,1,15) == "creator_choice_" then
+        local id,choice=string.match(action,"^creator_choice_(%d+)_(.+)$")
+        local ok,reason=EON.Creator.choose(self.world,tonumber(id),choice)
+        if ok then
+            local saved=EON.Save.save(self.world,"eon_world")
+            self.creator_status=saved and "Решение принято и сохранено" or "Решение принято; ошибка сохранения"
+        else
+            self.creator_status=reason=="insufficient_influence" and "Недостаточно Эхо" or "Решение недоступно"
+        end
     elseif action == "view_chart" then
         self.view = "chart"
     elseif action == "view_tree" then
