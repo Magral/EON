@@ -255,9 +255,10 @@ local function draw_header(self, g)
         { label = "ЭВОЛЮЦИЯ", action = "view_tree", id = "tree" },
         { label = "ЦИВИЛ.", action = "view_civilization", id = "civilization" },
         { label = "ТЕХНО", action = "view_technology", id = "technology" },
+        { label = "ИСТОРИЯ", action = "view_history", id = "history" },
         { label = self.world.creator.pending and "ЗНАК!" or "СОЗДАТ.", action = "view_creator", id = "creator" }
     }
-    local tab_width = 76
+    local tab_width = 70
     local start_x = g.width - g.margin - tab_width * #tabs - 62
     for index = 1, #tabs do
         local item = tabs[index]
@@ -598,6 +599,39 @@ local function draw_science_panel(self,g)
     add_text(self,x,y-332,info.green_policy and "ЭКОЛОГИЧЕСКАЯ ПОЛИТИКА АКТИВНА" or "ЭКОЛОГИЧЕСКАЯ ПОЛИТИКА НЕ АКТИВНА",.49,COLORS.muted)
 end
 
+local function draw_history(self,g)
+    local x,y=g.width*.5,g.height-78
+    local w=g.width-2*g.margin
+    add_box(self,x,g.height*.48,w,g.height-112,COLORS.panel)
+    local filters={{"all","ВСЁ"},{"disaster","БЕДСТВИЯ"},{"civilization","ОБЩЕСТВО"},{"politics","ПОЛИТИКА"},{"creator","СОЗДАТ."},{"lifecycle","ЭПОХИ"}}
+    local filter=self.history_filter or "all"
+    local offset=self.history_offset or 0
+    local entries,total,era=EON.Chronicle.page(self.world,offset,filter,7)
+    if offset>=total and offset>0 then
+        offset=math.max(0,math.floor(math.max(0,total-1)/7)*7)
+        self.history_offset=offset
+        entries,total,era=EON.Chronicle.page(self.world,offset,filter,7)
+    end
+    add_text(self,x,y,"ХРОНИКА · "..era,.66,COLORS.accent)
+    for i,f in ipairs(filters) do
+        add_button(self,x+(i-3.5)*w/6,y-32,w/6-5,24,f[2],"history_filter_"..f[1],filter==f[1])
+    end
+    for i,e in ipairs(entries) do
+        local yy=y-67-(i-1)*42
+        add_text(self,x-w*.41,yy,"ГОД "..e.year.."  #"..e.id,.46,COLORS.muted)
+        add_text(self,x,yy,e.title..(e.related_id and "  ← #"..e.related_id or ""),.55,COLORS.selected)
+        local subject=e.society_id~="" and e.society_id or e.species_id
+        local detail=(subject~="" and subject.." · " or "")..e.detail
+        local node=add_text(self,x,yy-17,detail,.43,COLORS.text)
+        gui.set_size(node,vmath.vector3(w/.43-40,34,0))
+        gui.set_line_break(node,true)
+    end
+    if total==0 then add_text(self,x,y-110,"Пока нет событий в этой категории.",.55,COLORS.muted) end
+    add_button(self,x-155,59,128,26,"НОВЕЕ","history_newer",false)
+    add_text(self,x,59,integer(math.min(total,offset+1)).."–"..integer(math.min(total,offset+7)).." / "..total,.49,COLORS.muted)
+    add_button(self,x+155,59,128,26,"СТАРШЕ","history_older",false)
+end
+
 local function draw_creator(self,g)
     local c=self.world.creator
     local x=g.width*.5
@@ -657,6 +691,9 @@ local function render(self)
     elseif self.view == "science" then
         clear_particles(self)
         draw_science_panel(self,g)
+    elseif self.view == "history" then
+        clear_particles(self)
+        draw_history(self,g)
     elseif self.view == "creator" then
         clear_particles(self)
         draw_creator(self,g)
@@ -689,6 +726,16 @@ local function apply_action(self, action)
             if not v.extinct and v.population>0 then count=count+1 end
         end
         self.technology_selected=(self.technology_selected or 1)%math.max(1,count)+1
+    elseif action == "view_history" then
+        self.view="history"
+        self.history_offset=0
+    elseif string.sub(action,1,15)=="history_filter_" then
+        self.history_filter=string.sub(action,16)
+        self.history_offset=0
+    elseif action=="history_newer" then
+        self.history_offset=math.max(0,(self.history_offset or 0)-7)
+    elseif action=="history_older" then
+        self.history_offset=(self.history_offset or 0)+7
     elseif action == "view_creator" then
         self.view = "creator"
         self.creator_status = nil
@@ -700,6 +747,7 @@ local function apply_action(self, action)
         local id,choice=string.match(action,"^creator_choice_(%d+)_(.+)$")
         local ok,reason=EON.Creator.choose(self.world,tonumber(id),choice)
         if ok then
+            EON.Chronicle.collect(self.world)
             local saved=EON.Save.save(self.world,"eon_world")
             self.creator_status=saved and "Решение принято и сохранено" or "Решение принято; ошибка сохранения"
         else

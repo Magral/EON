@@ -1636,6 +1636,157 @@ test("scientific discoveries improve actual farming and research efficiency",fun
     check(va.technology.research>vb.technology.research,"information discovery has no effect")
 end)
 
+
+test("historical cycles respond to sustained prosperity, stress and recovery",function()
+    local w,v,town,r=technology_fixture(9701)
+    v.population=town.population
+    v.stability=.9; v.unrest=.1; town.food_security=1
+    r.pollution=0; r.disturbance=0
+    for year=1,10 do EON.Chronicle.step(w,year,EON.Civilization) end
+    check(v.lifecycle.stage=="flourishing","prosperity missing")
+    town.food_security=.2
+    for year=11,13 do EON.Chronicle.step(w,year,EON.Civilization) end
+    check(v.lifecycle.stage=="decline","sustained stress not recorded")
+    town.food_security=1
+    for year=14,18 do EON.Chronicle.step(w,year,EON.Civilization) end
+    check(v.lifecycle.stage=="rebuilding","recovery not recorded")
+    for year=19,23 do EON.Chronicle.step(w,year,EON.Civilization) end
+    check(v.lifecycle.stage=="flourishing","society did not recover")
+    EON.Chronicle.collect(w)
+    local list,total=EON.Chronicle.page(w,0,"lifecycle",20)
+    check(total>=4 and #list>=4,"historical phases absent")
+end)
+
+test("collapse preserves heritage and a successor requires viable biological founders",function()
+    local w,v,town,r=technology_fixture(9702)
+    v.knowledge=20; v.technology.literacy=.8; v.culture.conservation=.9
+    v.extinct=true; v.population=0; town.population=0
+    local sp
+    for _,s in ipairs(w.planet.biosphere.species) do if s.id==v.species_id then sp=s end end
+    check(sp~=nil,"source missing")
+    EON.Chronicle.step(w,1,EON.Civilization)
+    check(v.heritage and v.heritage.knowledge==20 and v.lifecycle.stage=="collapsed","heritage missing")
+    check(not EON.Civilization.revive(w,v,15),"cooldown bypassed")
+    sp.extinct=true
+    check(not EON.Civilization.revive(w,v,16),"extinct biological species resurrected")
+    sp.extinct=false; sp.populations[1]=8; sp.total_population=8
+    for i=2,#sp.populations do sp.populations[i]=0 end
+    r.disturbance=0; r.pollution=0
+    local before=sp.populations[1]
+    local child=EON.Civilization.revive(w,v,17)
+    check(child and child.id~=v.id and child.predecessor_id==v.id,"successor missing")
+    check(v.extinct and v.successor_id==child.id,"old civilization revived")
+    check(child.knowledge==9 and child.tech_level==0 and child.technology.literacy>0,"partial inheritance missing")
+    check(near(before,sp.populations[1]+child.population/100),"founders created from nothing")
+    check(not EON.Civilization.revive(w,v,40),"duplicate successor")
+    EON.Chronicle.collect(w)
+    local found=false
+    for _,e in ipairs(w.chronicle.entries) do if e.kind=="revival" then found=e.related_id~=nil end end
+    check(found,"revival not linked to heritage")
+end)
+
+test("political fragmentation transfers an existing settlement and its resources",function()
+    local w,v,town,r=technology_fixture(9703)
+    local other={id="fragment_fixture",civilization_id=v.id,region_id=r.neighbors[1],population=120,
+        food=3,materials=5,food_security=.1}
+    w.civilization.settlements[#w.civilization.settlements+1]=other
+    v.population=town.population+other.population
+    v.stability=.1; v.unrest=.95; v.knowledge=20
+    town.food_security=.4
+    local total=v.population
+    for y=1,8 do EON.Chronicle.step(w,y,EON.Civilization) end
+    local child=w.civilization.societies[2]
+    check(child and child.predecessor_id==v.id and other.civilization_id==child.id,"fragment not formed")
+    check(near(v.population+child.population,total),"fragment duplicated population")
+    check(other.food==3 and other.materials==5,"fragment lost stock")
+    check(child.knowledge==13 and child.tech_level==3,"fragment inheritance incorrect")
+    check(#w.civilization.settlements==2,"fragment created settlement")
+end)
+
+test("chronicle merges real event logs with causal links and idempotent collection",function()
+    local w=EON.WorldGen.generate(9704)
+    local c=w.creator
+    c.log={{year=2,kind="offered",event_id=1,detail="disease"},
+        {year=3,kind="chosen",event_id=1,detail="Помощь"},
+        {year=6,kind="effect_complete",event_id=1,detail="heal"}}
+    w.planet.climate.disaster_log={{year=4,id=1,kind="volcanic_winter",severity=.5,region_ids={1},extinctions={"example"}}}
+    w.planet.biosphere.extinction_log={{year=4,species_id="example"}}
+    local count=EON.Chronicle.collect(w)
+    check(count==5,"missing or duplicate normalized records")
+    local offered,chosen,disaster,extinction,complete
+    for _,e in ipairs(w.chronicle.entries) do
+        if e.kind=="offered" then offered=e elseif e.kind=="chosen" then chosen=e
+        elseif e.kind=="disaster" then disaster=e elseif e.kind=="extinction" then extinction=e
+        elseif e.kind=="effect_complete" then complete=e end
+    end
+    check(chosen.related_id==offered.id and complete.related_id==chosen.id,"creator links missing")
+    check(extinction.related_id==disaster.id,"explicit extinction cause lost")
+    check(EON.Chronicle.collect(w)==0,"duplicate collection")
+    local page,total=EON.Chronicle.page(w,0,"creator",2)
+    check(total==3 and #page==2 and page[1].kind=="effect_complete","pagination or filter incorrect")
+end)
+
+test("chronicle tracks repeated same-year events and bounded history",function()
+    local w=EON.WorldGen.generate(9705)
+    for year=1,420 do
+        w.creator.log[#w.creator.log+1]={year=year,kind="offered",event_id=year,detail="test"}
+        if #w.creator.log>128 then table.remove(w.creator.log,1) end
+        EON.Chronicle.collect(w)
+    end
+    check(#w.chronicle.entries==384 and w.chronicle.sequence==420,"retention or sequence incorrect")
+    w.creator.log[#w.creator.log+1]={year=420,kind="chosen",event_id=420,detail="choice"}
+    table.remove(w.creator.log,1)
+    check(EON.Chronicle.collect(w)==1 and EON.Chronicle.collect(w)==0,"same year append or rotation lost")
+    local last=w.chronicle.entries[#w.chronicle.entries]
+    check(last.id==421 and last.related_id==420,"same year link lost")
+end)
+
+test("chronicle migration preserves old history and saved cursor state",function()
+    local w=EON.WorldGen.generate(9706)
+    w.history={{kind="legacy",year=1}}
+    w.chronicle=nil
+    w.creator.log={{year=2,kind="offered",event_id=5,detail="legacy sign"}}
+    check(EON.Save.migrate(w) and w.meta.schema_version==2,"chronicle schema migration failed")
+    check(w.history[1].kind=="legacy" and #w.chronicle.entries==1,"legacy history or log lost")
+    local function clone(x)
+        if type(x)~="table" then return x end
+        local out={}
+        for k,v in pairs(x) do out[k]=clone(v) end
+        return out
+    end
+    local old=_G.sys
+    local data={}
+    _G.sys={save=function(slot,value) data[slot]=clone(value); return true end,
+        load=function(slot) return clone(data[slot]) end}
+    local ok=EON.Save.save(w,"chronicle")
+    local b=EON.Save.load("chronicle")
+    _G.sys=old
+    check(ok and b and b.chronicle.sequence==1 and #b.chronicle.entries==1,"save replay duplicated events")
+    b.creator.log[#b.creator.log+1]={year=3,kind="observed",event_id=5,detail="declined"}
+    check(EON.Chronicle.collect(b)==1 and b.chronicle.entries[2].related_id==1,"restored cursor/link failed")
+end)
+
+test("planetary historical era follows actual highest living technology",function()
+    local w,v,town,r=technology_fixture(9707)
+    v.population=town.population
+    v.technology.era=4
+    EON.Chronicle.step(w,1,EON.Civilization)
+    local _,_,name=EON.Chronicle.page(w,0,"all",7)
+    check(w.chronicle.era==7 and name=="Предкосмическая зрелость","planetary maturity absent")
+    v.extinct=true; v.population=0; town.population=0
+    EON.Chronicle.step(w,2,EON.Civilization)
+    check(w.chronicle.era==1 and #w.chronicle.era_history==2,"historical regression not recorded")
+end)
+
+test("chronicle lifecycle integrated into annual simulation",function()
+    local w=EON.WorldGen.generate(9708)
+    local rng=EON.RNG.new(w.rng_states.biosphere)
+    for i=1,3 do EON.Biosphere.season_step(w,rng) end
+    check(w.chronicle.last_year==0,"chronicle advanced prematurely")
+    EON.Biosphere.season_step(w,rng)
+    check(w.chronicle.last_year==1,"chronicle not advanced")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
