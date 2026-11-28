@@ -89,7 +89,7 @@ jobs:
       - name: Install virtual display and software OpenGL
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglu1-mesa libopenal1 libvulkan1
       - name: Download stable Defold Bob 1.14.1
         run: curl -fsSL --retry 3 -o bob.jar https://github.com/defold/defold/releases/download/1.14.1/bob.jar
       - name: Bundle the observatory and verify save across launches
