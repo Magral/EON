@@ -635,6 +635,30 @@ test("sustained climate divergence automatically produces a new species", functi
     check(biosphere.species[9].total_population > 0, "new species has no transferred population")
 end)
 
+
+test("viable remnant consumer populations can recover below the competition threshold", function()
+    local world = EON.WorldGen.generate(8201)
+    local biosphere = world.planet.biosphere
+    for index = 1, #biosphere.species do
+        local species = biosphere.species[index]
+        species.extinct = true
+        for region_index = 1, #species.populations do species.populations[region_index] = 0 end
+    end
+    local producer = biosphere.species[1]
+    local grazer = biosphere.species[3]
+    producer.extinct, producer.populations[1] = false, 20
+    grazer.extinct, grazer.populations[1] = false, 0.03
+    local region = world.planet.map.regions[1]
+    region.biome = "grassland"
+    region.base_temperature, region.base_moisture = 0.58, 0.48
+    region.climate_mean_temperature, region.climate_mean_moisture = 0.58, 0.48
+    EON.Biosphere.recalculate(world.planet.map, biosphere)
+    check(not grazer.extinct and grazer.total_population > 0.01, "remnant population was already extinct")
+
+    EON.Biosphere.season_step(world, EON.RNG.new(82011))
+    check(grazer.populations[1] > 0.03, "viable remnant population did not resume growth")
+end)
+
 test("mass extinction starts recovery and accelerates producer recolonization", function()
     local recovering = EON.WorldGen.generate(8103)
     local baseline = EON.WorldGen.generate(8103)

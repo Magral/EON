@@ -964,7 +964,7 @@ local function update_consumers(map, biosphere, by_id, scale)
                 local population = snapshot[species.id][region_index]
                 local fit = fitness(species, region)
                 fitness_sum = fitness_sum + fit
-                if population > 0.05 then
+                if population > 0.0001 then
                     local food = 0
                     for diet_index = 1, #species.diet do
                         local prey_id = species.diet[diet_index]
