@@ -26,7 +26,8 @@ end
 local function validate(world)
     check(world.meta.schema_version == 2, "schema must be 2")
     check(#world.planet.map.regions == 128, "map must contain 128 regions")
-    check(#world.planet.biosphere.species == 8, "expected eight species")
+    check(#world.planet.biosphere.species >= 8 and #world.planet.biosphere.species <= 32,
+        "species count outside the dynamic ecosystem limit")
     for species_index = 1, #world.planet.biosphere.species do
         local species = world.planet.biosphere.species[species_index]
         check(species.total_population >= 0 and species.total_population < math.huge, "invalid species total")
@@ -213,14 +214,17 @@ test("observatory projects biome, climate, biomass and species layers", function
     local biomass_values = Observatory.layer_values(world, "biomass")
     local species = world.planet.biosphere.species[3]
     local species_values = Observatory.layer_values(world, "species", species.id)
+    local competition_values = Observatory.layer_values(world, "competition")
     check(#biome_values == 128 and biome_values[1] == world.planet.map.regions[1].biome, "biome layer mismatch")
     check(#temperature_values == 128 and #moisture_values == 128, "climate layer size mismatch")
-    check(#biomass_values == 128 and #species_values == 128, "biological layer size mismatch")
+    check(#biomass_values == 128 and #species_values == 128 and #competition_values == 128,
+        "biological or competition layer size mismatch")
     for index = 1, 128 do
         check(temperature_values[index] >= 0 and temperature_values[index] <= 1, "temperature outside [0,1]")
         check(moisture_values[index] >= 0 and moisture_values[index] <= 1, "moisture outside [0,1]")
         check(biomass_values[index] >= 0 and biomass_values[index] <= 1, "biomass outside [0,1]")
         check(species_values[index] >= 0 and species_values[index] <= 1, "species density outside [0,1]")
+        check(competition_values[index] >= 0 and competition_values[index] <= 1, "competition pressure outside [0,1]")
     end
     local summary = Observatory.region_summary(world, 1, species.id)
     check(summary.id == 1 and summary.biome == world.planet.map.regions[1].biome, "region summary mismatch")
@@ -268,14 +272,23 @@ test("mutations form parent-child lineage nodes for the evolution tree", functio
     local world = EON.WorldGen.generate(9004)
     for _, species in ipairs(world.planet.biosphere.species) do species.mutation_rate = 1 end
     EON.Biosphere.step(world, EON.RNG.new(555))
-    local event = world.planet.biosphere.mutation_log[1]
+    local event
+    for index = 1, #world.planet.biosphere.mutation_log do
+        local candidate = world.planet.biosphere.mutation_log[index]
+        if candidate.kind == "mutation" then event = candidate end
+    end
     check(event ~= nil, "forced mutations produced no event")
     check(event.parent_lineage_id ~= nil and event.lineage_id ~= nil, "mutation lineage references missing")
     check(event.lineage_id ~= event.parent_lineage_id, "mutation did not create a child lineage")
-    local tree = Observatory.evolution_tree(world, event.species_id, 24)
+    local tree = Observatory.evolution_tree(world, event.species_id, 48)
     check(#tree >= 2 and tree[1].kind == "root", "evolution tree root missing")
-    check(tree[#tree].kind == "mutation", "evolution tree mutation node missing")
-    check(tree[#tree].parent_lineage_id == event.parent_lineage_id, "evolution tree parent mismatch")
+    local found_mutation = false
+    for index = 1, #tree do
+        if tree[index].kind == "mutation" and tree[index].parent_lineage_id == event.parent_lineage_id then
+            found_mutation = true
+        end
+    end
+    check(found_mutation, "evolution tree mutation node missing")
 end)
 
 test("observatory history remains bounded", function()
@@ -306,18 +319,37 @@ test("schema 2 saves backfill observatory fields without resetting populations",
         species.migration_out = nil
         species.generation = nil
         species.mutation_count = nil
+        species.adaptation_count = nil
+        species.speciation_count = nil
+        species.speciation_cooldown = nil
+        species.competition_index = nil
+        species.founder_traits = nil
+        species.traits.moisture_optimum = nil
     end
+    world.planet.biosphere.speciation_log = nil
+    world.planet.biosphere.species_sequence = nil
+    world.planet.biosphere.initial_species_count = nil
+    world.planet.biosphere.peak_living_species = nil
+    world.planet.biosphere.recovery_state = nil
 
     local migrated, reason = EON.Save.migrate(world)
     check(migrated ~= nil, "schema 2 additive migration failed: " .. tostring(reason))
     check(migrated.meta.schema_version == 2, "schema version changed unexpectedly")
     check(migrated.planet.biosphere.year == 37, "biosphere year was not synchronized")
+    check(migrated.planet.biosphere.species_sequence == 8, "species sequence was not backfilled")
+    check(migrated.planet.biosphere.initial_species_count == 8, "initial species count was not backfilled")
+    check(migrated.planet.biosphere.speciation_log ~= nil, "speciation history was not backfilled")
+    check(migrated.planet.biosphere.recovery_state and not migrated.planet.biosphere.recovery_state.active,
+        "ecosystem recovery state was not backfilled")
     check(migrated.planet.biosphere.statistics_history[1].year == 37, "initial history year mismatch")
     for _, species in ipairs(migrated.planet.biosphere.species) do
         check(near(species.total_population, expected[species.id]), "legacy population changed")
         check(species.lineage_id == species.id, "legacy root lineage not restored")
         check(#species.migration_in == 128 and #species.migration_out == 128, "migration arrays not backfilled")
         check(species.generation == 0 and species.mutation_count == 0, "lineage counters not backfilled")
+        check(species.adaptation_count == 0 and species.speciation_count == 0, "evolution counters not backfilled")
+        check(species.traits.moisture_optimum ~= nil and species.founder_traits ~= nil,
+            "heritable climate traits not backfilled")
     end
     local tree = Observatory.evolution_tree(migrated, "grazer", 24)
     check(#tree == 2 and tree[2].kind == "mutation", "legacy mutation event is not visible")
@@ -457,6 +489,250 @@ test("seasonal climate and disaster generation remain deterministic", function()
         local a, b = left.planet.biosphere.species[index], right.planet.biosphere.species[index]
         check(near(a.total_population, b.total_population), "seasonal population diverged")
     end
+end)
+
+
+test("climate adaptation is heritable and creates a new evolutionary species", function()
+    local world = EON.WorldGen.generate(8101)
+    world.meta.year = 5
+    world.planet.biosphere.year = 5
+    local parent = world.planet.biosphere.species[1]
+    local region = world.planet.map.regions[1]
+    region.biome = "rainforest"
+    region.temperature, region.moisture = 0.95, 0.90
+    region.climate_mean_temperature, region.climate_mean_moisture = 0.95, 0.90
+    region.base_temperature, region.base_moisture = 0.95, 0.90
+    parent.traits.thermal_optimum = 0.20
+    parent.traits.moisture_optimum = 0.20
+    parent.founder_traits = { thermal_optimum = 0.20, moisture_optimum = 0.20 }
+    for index = 1, #parent.populations do parent.populations[index] = 0 end
+    parent.populations[1] = 100
+    parent.extinct = false
+    EON.Biosphere.recalculate(world.planet.map, world.planet.biosphere)
+
+    check(EON.Biosphere.adapt_to_climate(world, 6), "climate adaptation API failed")
+    check(parent.traits.thermal_optimum > 0.20, "thermal optimum did not adapt to occupied climate")
+    check(parent.traits.moisture_optimum > 0.20, "moisture optimum did not adapt to occupied climate")
+    check(parent.adaptation_count >= 2, "heritable adaptation events were not counted")
+
+    local before_population = world.planet.biosphere.total_population
+    local child, event = EON.Biosphere.speciate(world, parent.id, { 1 }, "тест климатической изоляции")
+    check(child ~= nil, "speciation failed: " .. tostring(event))
+    check(child.id ~= parent.id and child.parent_species_id == parent.id, "child species ancestry missing")
+    check(child.lineage_id ~= parent.lineage_id, "child lineage was not split")
+    check(child.traits.thermal_optimum > parent.traits.thermal_optimum, "child did not inherit niche adaptation")
+    check(near(child.founder_traits.thermal_optimum, child.traits.thermal_optimum), "child founder traits are not inherited")
+    check(child.populations[1] > 0 and parent.populations[1] < 100, "isolated population was not split")
+    check(near(world.planet.biosphere.total_population, before_population), "speciation did not conserve population")
+    check(#Observatory.latest_speciations(world, 4) == 1, "speciation event missing from observatory")
+    local tree = Observatory.evolution_tree(world, child.id, 24)
+    check(#tree >= 2 and tree[1].kind == "root", "child lineage tree root missing")
+    check(tree[#tree].kind == "speciation", "speciation node missing from evolution tree")
+end)
+
+test("shared-resource and shared-diet competition reduce population growth", function()
+    local competing = EON.WorldGen.generate(8102)
+    local isolated = EON.WorldGen.generate(8102)
+    local function prepare(world, has_competitor)
+        local biosphere = world.planet.biosphere
+        for index = 1, #biosphere.species do
+            local species = biosphere.species[index]
+            species.extinct = true
+            for region_index = 1, #species.populations do species.populations[region_index] = 0 end
+        end
+        local producer_a, producer_b = biosphere.species[1], biosphere.species[2]
+        producer_a.extinct = false
+        producer_a.populations[1] = 10
+        if has_competitor then
+            producer_b.extinct = false
+            producer_b.populations[1] = 20
+        end
+        local region = world.planet.map.regions[1]
+        region.biome = "rainforest"
+        region.base_temperature, region.base_moisture = 0.66, 0.84
+        region.climate_mean_temperature, region.climate_mean_moisture = 0.66, 0.84
+        region.temperature, region.moisture = 0.66, 0.84
+        EON.Biosphere.recalculate(world.planet.map, biosphere)
+    end
+    prepare(competing, true)
+    prepare(isolated, false)
+    local rng_a, rng_b = EON.RNG.new(81021), EON.RNG.new(81021)
+    EON.Biosphere.season_step(competing, rng_a)
+    EON.Biosphere.season_step(isolated, rng_b)
+    local pressure = EON.Biosphere.competition_pressure(
+        competing.planet.map, competing.planet.biosphere, "cyanobacteria", 1)
+    check(pressure > 0, "shared producer niche did not generate competition pressure")
+    check(competing.planet.biosphere.species[1].populations[1] <
+        isolated.planet.biosphere.species[1].populations[1],
+        "competition did not reduce producer growth")
+    local values = Observatory.layer_values(competing, "competition")
+    check(values[1] > 0, "competition layer did not expose regional pressure")
+
+    local consumers = EON.WorldGen.generate(81022)
+    local consumers_isolated = EON.WorldGen.generate(81022)
+    local function prepare_consumers(world, with_competitor)
+        local species = world.planet.biosphere.species
+        for index = 1, #species do
+            species[index].extinct = true
+            for region_index = 1, #species[index].populations do species[index].populations[region_index] = 0 end
+        end
+        species[1].extinct, species[1].populations[1] = false, 20
+        species[2].extinct, species[2].populations[1] = false, 10
+        species[3].extinct, species[3].populations[1] = false, 10
+        if with_competitor then
+            species[4].extinct, species[4].populations[1] = false, 20
+        end
+        local region = world.planet.map.regions[1]
+        region.biome = "grassland"
+        region.base_temperature, region.base_moisture = 0.58, 0.48
+        region.climate_mean_temperature, region.climate_mean_moisture = 0.58, 0.48
+        EON.Biosphere.recalculate(world.planet.map, world.planet.biosphere)
+    end
+    prepare_consumers(consumers, true)
+    prepare_consumers(consumers_isolated, false)
+    EON.Biosphere.season_step(consumers, EON.RNG.new(81023))
+    EON.Biosphere.season_step(consumers_isolated, EON.RNG.new(81023))
+    local diet_pressure = EON.Biosphere.competition_pressure(
+        consumers.planet.map, consumers.planet.biosphere, "grazer", 1)
+    check(diet_pressure > 0, "shared prey niche did not generate competition pressure")
+    check(consumers.planet.biosphere.species[3].populations[1] <
+        consumers_isolated.planet.biosphere.species[3].populations[1],
+        "shared-diet competition did not reduce consumer growth")
+end)
+
+
+test("sustained climate divergence automatically produces a new species", function()
+    local world = EON.WorldGen.generate(8105)
+    local biosphere = world.planet.biosphere
+    for index = 1, #biosphere.species do
+        local species = biosphere.species[index]
+        species.extinct = true
+        for region_index = 1, #species.populations do species.populations[region_index] = 0 end
+    end
+    local parent = biosphere.species[1]
+    parent.extinct = false
+    parent.mutation_rate = 0
+    parent.adaptation_count = 5
+    parent.speciation_cooldown = 0
+    parent.traits.thermal_optimum, parent.traits.moisture_optimum = 0.70, 0.70
+    parent.founder_traits = { thermal_optimum = 0.05, moisture_optimum = 0.05 }
+    parent.populations[1] = 100
+    local region = world.planet.map.regions[1]
+    region.biome = "rainforest"
+    region.base_temperature, region.base_moisture = 0.95, 0.90
+    region.climate_mean_temperature, region.climate_mean_moisture = 0.95, 0.90
+    EON.Biosphere.recalculate(world.planet.map, biosphere)
+
+    EON.Biosphere.step(world, EON.RNG.new(1))
+    check(#biosphere.species == 9, "automatic climate-driven speciation did not add a species")
+    check(#biosphere.speciation_log == 1, "automatic speciation event was not recorded")
+    check(biosphere.species[9].parent_species_id == parent.id, "automatically emerged species has wrong parent")
+    check(biosphere.species[9].total_population > 0, "new species has no transferred population")
+end)
+
+test("mass extinction starts recovery and accelerates producer recolonization", function()
+    local recovering = EON.WorldGen.generate(8103)
+    local baseline = EON.WorldGen.generate(8103)
+    local function prepare(world)
+        world.meta.year = 10
+        world.planet.biosphere.year = 10
+        local species = world.planet.biosphere.species
+        for index = 1, #species do
+            species[index].extinct = true
+            for region_index = 1, #species[index].populations do species[index].populations[region_index] = 0 end
+        end
+        species[1].extinct = false
+        species[1].populations[2] = 8
+        species[2].extinct = false
+        species[2].populations[2] = 7
+        local pioneer_region = world.planet.map.regions[2]
+        pioneer_region.biome = "rainforest"
+        pioneer_region.base_temperature, pioneer_region.base_moisture = 0.66, 0.84
+        pioneer_region.climate_mean_temperature, pioneer_region.climate_mean_moisture = 0.66, 0.84
+        species[3].extinct = false
+        species[3].populations[1] = 0.012
+        species[4].extinct = false
+        species[4].populations[1] = 0.012
+        world.planet.map.regions[1].biome = "grassland"
+        EON.Biosphere.recalculate(world.planet.map, world.planet.biosphere)
+    end
+    prepare(recovering)
+    prepare(baseline)
+    local event_a = EON.Disasters.trigger(recovering, "wildfire", { 1 }, 1)
+    local event_b = EON.Disasters.trigger(baseline, "wildfire", { 1 }, 1)
+    check(event_a and event_b and #event_a.extinctions >= 2, "catastrophe did not cause a mass extinction")
+    local state = recovering.planet.biosphere.recovery_state
+    check(state.active and state.intensity > 0, "mass extinction did not activate recovery")
+    check(state.crisis_count == 1 and state.events[1].extinct_species >= 2, "recovery crisis was not documented")
+
+    baseline.planet.biosphere.recovery_state.active = false
+    baseline.planet.biosphere.recovery_state.intensity = 0
+    local rng_a, rng_b = EON.RNG.new(81031), EON.RNG.new(81031)
+    EON.Biosphere.season_step(recovering, rng_a)
+    EON.Biosphere.season_step(baseline, rng_b)
+    check(recovering.planet.biosphere.species[1].populations[2] >
+        baseline.planet.biosphere.species[1].populations[2],
+        "recovery did not accelerate pioneer producer growth")
+    for index = 1, 3 do
+        EON.Biosphere.season_step(recovering, rng_a)
+        EON.Biosphere.season_step(baseline, rng_b)
+    end
+    check(recovering.planet.biosphere.recovery_state.progress > 0, "ecosystem recovery progress was not measured")
+    check(recovering.planet.ecology.recovery == recovering.planet.biosphere.recovery_state.progress,
+        "recovery projection was not synchronized")
+end)
+
+test("speciation, adaptation and recovery remain deterministic across identical worlds", function()
+    local left, right = EON.WorldGen.generate(8104), EON.WorldGen.generate(8104)
+    for _, world in ipairs({ left, right }) do
+        local parent = world.planet.biosphere.species[1]
+        local region = world.planet.map.regions[1]
+        region.biome = "rainforest"
+        region.temperature, region.moisture = 0.95, 0.90
+        region.climate_mean_temperature, region.climate_mean_moisture = 0.95, 0.90
+        parent.traits.thermal_optimum, parent.traits.moisture_optimum = 0.25, 0.25
+        for index = 1, #parent.populations do parent.populations[index] = 0 end
+        parent.populations[1] = 80
+        EON.Biosphere.recalculate(world.planet.map, world.planet.biosphere)
+        EON.Biosphere.adapt_to_climate(world, 1)
+        local child, reason = EON.Biosphere.speciate(world, parent.id, { 1 }, "детерминированный тест")
+        check(child ~= nil, "deterministic speciation failed: " .. tostring(reason))
+    end
+    local a = left.planet.biosphere.species[#left.planet.biosphere.species]
+    local b = right.planet.biosphere.species[#right.planet.biosphere.species]
+    check(a.id == b.id and a.lineage_id == b.lineage_id, "species lineage IDs diverged")
+    check(near(a.traits.thermal_optimum, b.traits.thermal_optimum), "inherited thermal adaptation diverged")
+    check(near(a.total_population, b.total_population), "speciated population diverged")
+end)
+
+
+test("schema 2 round trip preserves new species lineages and active recovery", function()
+    local world = EON.WorldGen.generate(8106)
+    world.meta.year = 4
+    world.planet.biosphere.year = 4
+    local parent = world.planet.biosphere.species[1]
+    for index = 1, #parent.populations do parent.populations[index] = 0 end
+    parent.populations[1] = 80
+    parent.extinct = false
+    local region = world.planet.map.regions[1]
+    region.biome = "rainforest"
+    region.temperature, region.moisture = 0.94, 0.88
+    region.climate_mean_temperature, region.climate_mean_moisture = 0.94, 0.88
+    EON.Biosphere.recalculate(world.planet.map, world.planet.biosphere)
+    local child, reason = EON.Biosphere.speciate(world, parent.id, { 1 }, "save compatibility")
+    check(child ~= nil, "could not create species for save test: " .. tostring(reason))
+    EON.Biosphere.begin_recovery(world, "save compatibility crisis", 0.65, 2)
+    local child_id = child.id
+    local population = world.planet.biosphere.total_population
+
+    local migrated, migration_reason = EON.Save.migrate(world)
+    check(migrated ~= nil, "schema 2 dynamic save migration failed: " .. tostring(migration_reason))
+    check(migrated.meta.schema_version == 2, "dynamic save migration changed schema")
+    check(migrated.planet.biosphere.species_sequence >= 9, "dynamic species sequence was lost")
+    check(migrated.planet.biosphere.speciation_log[1].child_species_id == child_id, "species ancestry log was lost")
+    check(migrated.planet.biosphere.recovery_state.active, "active ecosystem recovery was lost")
+    check(migrated.planet.ecology.recovery_active == true, "recovery projection was not restored")
+    check(near(migrated.planet.biosphere.total_population, population), "dynamic save migration changed population")
 end)
 
 if failed > 0 then

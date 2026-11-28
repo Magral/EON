@@ -38,6 +38,7 @@ local LAYERS = {
     { id = "biomass", label = "БИОМАССА" },
     { id = "species", label = "ВИД" },
     { id = "migration", label = "МИГРАЦИЯ" },
+    { id = "competition", label = "КОНКУР." },
     { id = "disaster", label = "КАТАКЛИЗМ" }
 }
 
@@ -65,6 +66,8 @@ local function layer_color(layer, value)
         return heat_color(value, vmath.vector3(0.12, 0.17, 0.13), vmath.vector3(0.25, 0.84, 0.42))
     elseif layer == "species" then
         return heat_color(value, vmath.vector3(0.12, 0.15, 0.19), vmath.vector3(0.97, 0.62, 0.22))
+    elseif layer == "competition" then
+        return heat_color(value, vmath.vector3(0.12, 0.18, 0.20), vmath.vector3(0.95, 0.58, 0.20))
     elseif layer == "disaster" then
         return heat_color(value, vmath.vector3(0.12, 0.16, 0.19), vmath.vector3(0.98, 0.20, 0.12))
     end
@@ -236,8 +239,12 @@ local function draw_header(self, g)
     local climate = self.world.planet.climate or {}
     add_text(self, g.margin + 6, g.height - 39,
         "SEED " .. tostring(self.world.meta.seed) .. "   ·   ГОД " .. integer(self.world.meta.year) ..
-        "   ·   " .. tostring(climate.season or "Весна") .. "   ·   ΔT " .. number(climate.global_temperature_anomaly),
-        0.48, COLORS.muted)
+        "   ·   " .. tostring(climate.season or "Весна") .. "   ·   ΔT " .. number(climate.global_temperature_anomaly) ..
+        "   ·   ВИДОВ " .. tostring(self.world.planet.biosphere.living_species or 0) ..
+        (self.world.planet.biosphere.recovery_state and self.world.planet.biosphere.recovery_state.active and
+            "   ·   ВОССТАНОВЛЕНИЕ " .. tostring(math.floor((self.world.planet.biosphere.recovery_state.progress or 0) * 100)) .. "%"
+            or ""),
+        0.43, COLORS.muted)
 
     local tabs = {
         { label = "КАРТА", action = "view_map", id = "map" },
@@ -316,14 +323,20 @@ local function draw_region_panel(self, g)
             "КАТАКЛИЗМ: " .. tostring(summary.disaster_type or "нарушение") .. "  " .. number(summary.disturbance),
             0.50, COLORS.disaster)
     end
+    add_text(self, center, g.height - 314, "КОНКУРЕНЦИЯ  " .. number(summary.competition_pressure), 0.50, COLORS.season)
+    if summary.recovery_active then
+        add_text(self, center, g.height - 335,
+            "ВОССТАНОВЛЕНИЕ  " .. tostring(math.floor((summary.recovery_progress or 0) * 100)) .. "%",
+            0.50, COLORS.accent)
+    end
 
     if species then
-        add_text(self, center, g.height - 320, "ВЫБРАННЫЙ ВИД", 0.52, COLORS.muted)
-        add_text(self, center, g.height - 342, species.name, 0.58, COLORS.text)
-        add_text(self, center, g.height - 364, "ЧИСЛЕННОСТЬ   " .. integer(summary.species_population), 0.56, COLORS.text)
-        add_text(self, center, g.height - 386,
+        add_text(self, center, g.height - 355, "ВЫБРАННЫЙ ВИД", 0.52, COLORS.muted)
+        add_text(self, center, g.height - 377, species.name, 0.58, COLORS.text)
+        add_text(self, center, g.height - 399, "ЧИСЛЕННОСТЬ   " .. integer(summary.species_population), 0.56, COLORS.text)
+        add_text(self, center, g.height - 421,
             "МИГРАЦИЯ  +" .. number(summary.migration_in) .. " / -" .. number(summary.migration_out), 0.52, COLORS.migration)
-        add_text(self, center, g.height - 408,
+        add_text(self, center, g.height - 443,
             "ПОПУЛЯЦИЯ ВИДА  " .. integer(species.total_population), 0.54, COLORS.muted)
     end
 
@@ -380,14 +393,20 @@ local function draw_tree(self, g)
         local item = tree[index]
         if y < 112 then break end
         local indent = item.kind == "root" and 8 or math.min(60, (item.generation or 1) * 5)
-        local color = item.kind == "root" and COLORS.accent or COLORS.consumer
+        local color = item.kind == "root" and COLORS.accent or
+            (item.kind == "speciation" and COLORS.season or COLORS.consumer)
         add_box(self, left + indent + 5, y, 9, 9, color)
         if item.kind == "root" then
-            add_text(self, left + 22, y, "ОСНОВАТЕЛЬ: " .. item.label, 0.55, COLORS.accent)
+            add_text(self, left + 22, y, "ВИД: " .. item.label, 0.55, COLORS.accent)
+        elseif item.kind == "speciation" then
+            add_text(self, left + indent + 22, y,
+                "ГОД " .. tostring(item.year) .. "  ·  НОВЫЙ ВИД " .. tostring(item.label) ..
+                "  +" .. number(item.transferred_population), 0.49, COLORS.season)
         else
-            local label = "ГОД " .. tostring(item.year) .. "  ·  " .. tostring(item.trait) ..
+            local prefix = item.kind == "adaptation" and "АДАПТАЦИЯ" or "МУТАЦИЯ"
+            local label = "ГОД " .. tostring(item.year) .. "  ·  " .. prefix .. " " .. tostring(item.trait) ..
                 "  " .. number(item.from) .. " → " .. number(item.to)
-            add_text(self, left + indent + 22, y, label, 0.50, COLORS.text)
+            add_text(self, left + indent + 22, y, label, 0.49, COLORS.text)
         end
         y = y - row_height
     end
@@ -397,7 +416,9 @@ local function draw_tree(self, g)
     end
     add_text(self, left + width * 0.5, 92,
         "ПОКОЛЕНИЕ " .. tostring(species.generation or 0) ..
-        "   ·   МУТАЦИЙ " .. tostring(species.mutation_count or 0), 0.54, COLORS.accent)
+        "   ·   МУТАЦИЙ " .. tostring(species.mutation_count or 0) ..
+        "   ·   АДАПТАЦИЙ " .. tostring(species.adaptation_count or 0) ..
+        "   ·   ВИДОВ " .. tostring(#self.world.planet.biosphere.species), 0.50, COLORS.accent)
 end
 
 local function draw_species_panel(self, g)
@@ -412,13 +433,21 @@ local function draw_species_panel(self, g)
         add_text(self, center, g.height - 204, "ПОКОЛЕНИЕ  " .. tostring(species.generation or 0), 0.58, COLORS.text)
         add_text(self, center, g.height - 231, "МУТАЦИИ  " .. tostring(species.mutation_count or 0), 0.58, COLORS.text)
         add_text(self, center, g.height - 258, "СРЕДА  " .. number(species.mean_fitness), 0.58, COLORS.text)
-        local events = Observatory.latest_migrations(self.world, species.id, 4)
-        add_text(self, center, g.height - 300, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.50, COLORS.muted)
+        add_text(self, center, g.height - 282, "КОНКУРЕНЦИЯ  " .. number(species.competition_index), 0.50, COLORS.season)
+        add_text(self, center, g.height - 303,
+            "АДАПТАЦИЯ  " .. tostring(species.adaptation_count or 0) .. "  ·  T " ..
+            number(species.traits.thermal_optimum) .. " / M " .. number(species.traits.moisture_optimum),
+            0.48, COLORS.muted)
+        if species.parent_species_id then
+            add_text(self, center, g.height - 324, "ПРОИЗОШЁЛ ОТ  " .. tostring(species.parent_species_id), 0.46, COLORS.accent)
+        end
+        local events = Observatory.latest_migrations(self.world, species.id, 3)
+        add_text(self, center, g.height - 350, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.50, COLORS.muted)
         for index = 1, #events do
             local event = events[index]
-            add_text(self, center, g.height - 322 - (index - 1) * 20,
+            add_text(self, center, g.height - 372 - (index - 1) * 18,
                 "#" .. tostring(event.from_region) .. " → #" .. tostring(event.to_region) ..
-                "   " .. number(event.amount), 0.48, COLORS.migration)
+                "   " .. number(event.amount), 0.46, COLORS.migration)
         end
     end
     add_button(self, center - g.side_width * 0.34, 93, 54, 27, "◀ ВИД", "species_prev", false)

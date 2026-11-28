@@ -49,6 +49,9 @@ function M.layer_values(world, layer, species_id)
         elseif layer == "disaster" then
             value = clamp(region.disturbance or 0, 0, 1)
             maximum = math.max(maximum, value)
+        elseif layer == "competition" then
+            value = clamp(region.competition_pressure or 0, 0, 1)
+            maximum = math.max(maximum, value)
         elseif layer == "migration" then
             if species then
                 value = (species.migration_in and species.migration_in[index] or 0) +
@@ -99,9 +102,14 @@ function M.region_summary(world, region_index, species_id)
         climate_mean_temperature = region.climate_mean_temperature or region.temperature or 0,
         climate_mean_moisture = region.climate_mean_moisture or region.moisture or 0,
         disturbance = region.disturbance or 0,
+        competition_pressure = region.competition_pressure or 0,
         disaster_type = region.disaster_type,
         season = world.planet.climate and world.planet.climate.season or "Весна",
-        biome_transition = region.biome_transition
+        biome_transition = region.biome_transition,
+        recovery_active = biosphere.recovery_state and biosphere.recovery_state.active or false,
+        recovery_progress = biosphere.recovery_state and biosphere.recovery_state.progress or 0,
+        species_count = #biosphere.species,
+        living_species = biosphere.living_species or 0
     }
 end
 
@@ -146,27 +154,28 @@ function M.evolution_tree(world, species_id, limit)
             result[#result + 1] = {
                 kind = "root",
                 species_id = species.id,
-                lineage_id = species.id,
-                generation = 0,
-                year = 0,
+                parent_species_id = species.parent_species_id,
+                lineage_id = species.lineage_id or species.id,
+                generation = species.generation or 0,
+                year = species.origin_year or 0,
                 label = species.name or species.id
             }
         end
     end
 
-    local events = biosphere.mutation_log or {}
-    local first = math.max(1, #events - (limit or 24) + 1)
-    for index = first, #events do
-        local event = events[index]
+    local events = {}
+    local mutations = biosphere.mutation_log or {}
+    local first = math.max(1, #mutations - (limit or 24) + 1)
+    for index = first, #mutations do
+        local event = mutations[index]
         local species = species_lookup[event.species_id]
         if species and (not species_id or event.species_id == species_id) then
-            local parent = event.parent_lineage_id or event.species_id
-            local lineage = event.lineage_id or (parent .. "/legacy-" .. tostring(event.year or index) .. "-" .. tostring(index))
-            result[#result + 1] = {
-                kind = "mutation",
+            events[#events + 1] = {
+                kind = event.kind == "adaptation" and "adaptation" or "mutation",
                 species_id = event.species_id,
-                parent_lineage_id = parent,
-                lineage_id = lineage,
+                parent_lineage_id = event.parent_lineage_id or event.species_id,
+                lineage_id = event.lineage_id or (event.parent_lineage_id or event.species_id) ..
+                    "/legacy-" .. tostring(event.year or index) .. "-" .. tostring(index),
                 generation = event.generation or (species.generation or 1),
                 year = event.year or 0,
                 trait = event.trait or "unknown",
@@ -177,6 +186,48 @@ function M.evolution_tree(world, species_id, limit)
         end
     end
 
+    local speciations = biosphere.speciation_log or {}
+    for index = 1, #speciations do
+        local event = speciations[index]
+        if not species_id or event.parent_species_id == species_id or event.child_species_id == species_id then
+            local child = species_lookup[event.child_species_id]
+            events[#events + 1] = {
+                kind = "speciation",
+                species_id = event.child_species_id,
+                parent_species_id = event.parent_species_id,
+                parent_lineage_id = event.parent_lineage_id,
+                lineage_id = event.child_lineage_id,
+                generation = child and child.generation or 1,
+                year = event.year or 0,
+                transferred_population = event.transferred_population or 0,
+                reason = event.reason or "разделение линии",
+                label = child and child.name or tostring(event.child_species_id)
+            }
+        end
+    end
+
+    table.sort(events, function(a, b)
+        if a.year == b.year then
+            if a.kind == "speciation" then return false end
+            if b.kind == "speciation" then return true end
+            return tostring(a.trait) < tostring(b.trait)
+        end
+        return a.year < b.year
+    end)
+    local event_limit = limit or 24
+    local start = math.max(1, #events - event_limit + 1)
+    for index = start, #events do result[#result + 1] = events[index] end
+    return result
+end
+
+function M.latest_speciations(world, limit)
+    local result = {}
+    if not world or not world.planet or not world.planet.biosphere then return result end
+    local events = world.planet.biosphere.speciation_log or {}
+    for index = #events, 1, -1 do
+        result[#result + 1] = events[index]
+        if #result >= (limit or 8) then break end
+    end
     return result
 end
 
