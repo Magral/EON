@@ -195,6 +195,9 @@ local function biosphere_generate(map, rng)
     for definition_index = 1, #DEFINITIONS do
         local definition = clone(DEFINITIONS[definition_index])
         definition.populations = {}
+        definition.migration_in = {}
+        definition.migration_out = {}
+        definition.lineage_id = definition.id
         definition.generation = 0
         definition.mutation_count = 0
         definition.extinct = false
@@ -207,6 +210,8 @@ local function biosphere_generate(map, rng)
             local population = fit >= 0.08 and base * fit * (0.75 + rng:float() * 0.50) or 0
             population = math.floor(population * 100 + 0.5) / 100
             definition.populations[region_index] = population
+            definition.migration_in[region_index] = 0
+            definition.migration_out[region_index] = 0
             total = total + population
         end
         definition.total_population = total
@@ -214,11 +219,49 @@ local function biosphere_generate(map, rng)
     end
     return {
         year = 0, species = species, total_population = 0, living_species = #species,
-        biomass_index = 0, migration_total = 0, extinction_log = {}, mutation_log = {}
+        biomass_index = 0, migration_total = 0, extinction_log = {}, mutation_log = {},
+        statistics_history = {}, last_migration_events = {}
     }
 end
 
 local Biosphere = {}
+
+local function push_bounded(list, value, limit)
+    list[#list + 1] = value
+    while #list > limit do
+        table.remove(list, 1)
+    end
+end
+
+local function record_statistics(map, biosphere)
+    local species_populations = {}
+    for species_index = 1, #biosphere.species do
+        local species = biosphere.species[species_index]
+        local population = species.total_population
+        if population == nil then
+            population = 0
+            for region_index = 1, #map.regions do
+                population = population + math.max(0, species.populations[region_index] or 0)
+            end
+        end
+        species_populations[species.id] = population
+    end
+
+    local snapshot = {
+        year = biosphere.year or 0,
+        total_population = biosphere.total_population or 0,
+        living_species = biosphere.living_species or 0,
+        biomass_index = biosphere.biomass_index or 0,
+        species_populations = species_populations
+    }
+    biosphere.statistics_history = biosphere.statistics_history or {}
+    local history = biosphere.statistics_history
+    if #history > 0 and history[#history].year == snapshot.year then
+        history[#history] = snapshot
+    else
+        push_bounded(history, snapshot, 240)
+    end
+end
 
 local function species_total(species)
     local total = 0
@@ -268,10 +311,17 @@ end
 
 function Biosphere.migrate(map, biosphere)
     local moved_total = 0
+    biosphere.last_migration_events = {}
     for species_index = 1, #biosphere.species do
         local species = biosphere.species[species_index]
         local deltas = {}
-        for region_index = 1, #map.regions do deltas[region_index] = 0 end
+        species.migration_in = species.migration_in or {}
+        species.migration_out = species.migration_out or {}
+        for region_index = 1, #map.regions do
+            deltas[region_index] = 0
+            species.migration_in[region_index] = 0
+            species.migration_out[region_index] = 0
+        end
         local mobility = species.traits.mobility or 0
 
         if mobility > 0 and not species.extinct then
@@ -300,6 +350,16 @@ function Biosphere.migrate(map, biosphere)
                         if amount > 0 then
                             deltas[region_index] = deltas[region_index] - amount
                             deltas[best_index] = deltas[best_index] + amount
+                            species.migration_out[region_index] = species.migration_out[region_index] + amount
+                            species.migration_in[best_index] = species.migration_in[best_index] + amount
+                            if #biosphere.last_migration_events < 256 then
+                                biosphere.last_migration_events[#biosphere.last_migration_events + 1] = {
+                                    species_id = species.id,
+                                    from_region = region_index,
+                                    to_region = best_index,
+                                    amount = amount
+                                }
+                            end
                             moved_total = moved_total + amount
                         end
                     end
@@ -413,10 +473,21 @@ local function mutate(species, rng, year)
     local old_value = species.traits[trait] or 0.5
     local minimum = trait == "thermal_optimum" and 0 or 0.05
     local new_value = clamp(old_value + (rng:float() - 0.5) * 0.10, minimum, 1)
+    local parent_lineage_id = species.lineage_id or species.id
     species.traits[trait] = new_value
-    species.generation = species.generation + 1
-    species.mutation_count = species.mutation_count + 1
-    return { year = year, species_id = species.id, trait = trait, from = old_value, to = new_value }
+    species.generation = (species.generation or 0) + 1
+    species.mutation_count = (species.mutation_count or 0) + 1
+    species.lineage_id = parent_lineage_id .. "/" .. tostring(species.generation)
+    return {
+        year = year,
+        species_id = species.id,
+        trait = trait,
+        from = old_value,
+        to = new_value,
+        generation = species.generation,
+        parent_lineage_id = parent_lineage_id,
+        lineage_id = species.lineage_id
+    }
 end
 
 function Biosphere.step(world, rng)
@@ -443,6 +514,7 @@ function Biosphere.step(world, rng)
     world.meta.year = year
     if world.calendar then world.calendar.year = year end
     Biosphere.recalculate(map, biosphere)
+    record_statistics(map, biosphere)
     world.planet.ecology = world.planet.ecology or {}
     world.planet.ecology.biomass = biosphere.biomass_index
     world.planet.ecology.biodiversity = biosphere.living_species / math.max(1, #biosphere.species)
@@ -473,6 +545,7 @@ function WorldGen.generate(seed)
     Biosphere.recalculate(map, biosphere)
     world.planet.ecology.biomass = biosphere.biomass_index
     world.planet.ecology.biodiversity = biosphere.living_species / #biosphere.species
+    record_statistics(map, biosphere)
     return world
 end
 
@@ -504,8 +577,31 @@ function Save.migrate(world)
     world.meta.year = tonumber(world.meta.year) or (world.calendar and tonumber(world.calendar.year)) or 0
     world.rng_states = world.rng_states or {}
     world.planet.ecology = world.planet.ecology or {}
-    Biosphere.recalculate(world.planet.map, world.planet.biosphere)
-    world.planet.ecology.biomass = world.planet.biosphere.biomass_index
+
+    local biosphere = world.planet.biosphere
+    biosphere.year = tonumber(world.meta.year) or tonumber(biosphere.year) or 0
+    biosphere.statistics_history = biosphere.statistics_history or {}
+    biosphere.last_migration_events = biosphere.last_migration_events or {}
+    biosphere.mutation_log = biosphere.mutation_log or {}
+    biosphere.extinction_log = biosphere.extinction_log or {}
+    for species_index = 1, #biosphere.species do
+        local species = biosphere.species[species_index]
+        species.generation = tonumber(species.generation) or 0
+        species.mutation_count = tonumber(species.mutation_count) or 0
+        species.lineage_id = species.lineage_id or species.id
+        species.migration_in = species.migration_in or {}
+        species.migration_out = species.migration_out or {}
+        for region_index = 1, #world.planet.map.regions do
+            species.migration_in[region_index] = tonumber(species.migration_in[region_index]) or 0
+            species.migration_out[region_index] = tonumber(species.migration_out[region_index]) or 0
+        end
+    end
+
+    Biosphere.recalculate(world.planet.map, biosphere)
+    if #biosphere.statistics_history == 0 then
+        record_statistics(world.planet.map, biosphere)
+    end
+    world.planet.ecology.biomass = biosphere.biomass_index
     world.planet.ecology.biodiversity = world.planet.biosphere.living_species / math.max(1, #world.planet.biosphere.species)
     return world
 end
