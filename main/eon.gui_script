@@ -238,9 +238,10 @@ end
 
 local function draw_header(self, g)
     add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
-    add_text(self, g.margin + 6, g.height - 20, "EON  /  НАБЛЮДАТЕЛЬНАЯ ПЛАНЕТА", 0.82, COLORS.accent)
+    local title = add_text(self, g.margin + 6, g.height - 16, "EON / ЖИВАЯ ПЛАНЕТА", 0.72, COLORS.accent)
+    gui.set_pivot(title, gui.PIVOT_W)
     local climate = self.world.planet.climate or {}
-    add_text(self, g.margin + 6, g.height - 39,
+    local subtitle = add_text(self, g.margin + 6, g.height - 39,
         "SEED " .. tostring(self.world.meta.seed) .. "   ·   ГОД " .. integer(self.world.meta.year) ..
         "   ·   " .. tostring(climate.season or "Весна") .. "   ·   ΔT " .. number(climate.global_temperature_anomaly) ..
         "   ·   ВИДОВ " .. tostring(self.world.planet.biosphere.living_species or 0) ..
@@ -248,6 +249,7 @@ local function draw_header(self, g)
             "   ·   ВОССТАНОВЛЕНИЕ " .. tostring(math.floor((self.world.planet.biosphere.recovery_state.progress or 0) * 100)) .. "%"
             or ""),
         0.43, COLORS.muted)
+    gui.set_pivot(subtitle, gui.PIVOT_W)
 
     local tabs = {
         { label = "КАРТА", action = "view_map", id = "map" },
@@ -754,9 +756,10 @@ local function render(self)
         draw_species_panel(self, g)
     end
 
-    add_text(self, g.margin + 6, 22,
+    local footer = add_text(self, g.margin + 6, 22,
         "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or ""), 0.48, COLORS.muted)
+    gui.set_pivot(footer, gui.PIVOT_W)
 end
 
 local function save_world(self)
@@ -840,6 +843,7 @@ local function apply_action(self, action)
         end
     end
     render(self)
+    if self.android_probe then print("EON ANDROID VIEW " .. self.view) end
 end
 
 function init(self)
@@ -849,9 +853,10 @@ function init(self)
     if self.save_blocked then print("EON SAVE BLOCKED: " .. tostring(reason)) end
     if sys.get_engine_info().is_debug then
         self.smoke_year = sys.get_config_int("eon.smoke_year", 0)
+        self.android_probe = sys.get_config_int("eon.android_probe", 0) == 1
     end
     local smoke = self.smoke_year and self.smoke_year > 0
-    self.world = loaded or EON.WorldGen.generate(smoke and 104729 or os.time())
+    self.world = loaded or EON.WorldGen.generate((smoke or self.android_probe) and 104729 or os.time())
     if not loaded and not self.save_blocked then
         local ok,reason=save_world(self)
         if not ok then print("EON INITIAL SAVE ERROR: "..tostring(reason)) end
@@ -878,6 +883,10 @@ function init(self)
         self.smoke_initial_view = self.view
         print("EON SMOKE START year=" .. self.world.meta.year .. " loaded=" .. tostring(loaded ~= nil))
     end
+    if self.android_probe then
+        self.probe_frames = 0
+        print("EON ANDROID START year=" .. self.world.meta.year .. " loaded=" .. tostring(loaded ~= nil))
+    end
     print("EON OBSERVATORY READY · year=" .. tostring(self.world.meta.year) ..
         " · regions=" .. tostring(#self.world.planet.map.regions))
 end
@@ -888,6 +897,16 @@ local SMOKE_VIEWS = {
 }
 
 function update(self, dt)
+    if self.probe_frames then
+        self.probe_frames = self.probe_frames + 1
+        if self.probe_frames == 31 then
+            self.probe_start = socket.gettime()
+        elseif self.probe_frames == 211 then
+            local fps = 180 / (socket.gettime() - self.probe_start)
+            print(string.format("EON ANDROID FPS frames=180 rate=%.2f", fps))
+            self.probe_frames = nil
+        end
+    end
     if self.smoke_view_index then
         local view = SMOKE_VIEWS[self.smoke_view_index]
         self.view = view or self.smoke_initial_view
@@ -921,6 +940,9 @@ function update(self, dt)
             if self.world.meta.year > previous_year and self.world.meta.year % 10 == 0 then
                 local ok, reason = save_world(self)
                 if not ok then print("EON SAVE ERROR: " .. tostring(reason)) end
+                if self.android_probe and ok then
+                    print("EON ANDROID SAVED year=" .. self.world.meta.year)
+                end
                 if self.smoke_year == self.world.meta.year then
                     assert(ok, tostring(reason))
                     print("EON SMOKE SAVED year=" .. self.world.meta.year)
