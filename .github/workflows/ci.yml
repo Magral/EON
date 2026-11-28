@@ -26,7 +26,7 @@ jobs:
         run: lua5.1 tests/run.lua
 
   defold-arm64:
-    name: Defold ARM64 Android resource build
+    name: Defold ARM64 archive build (no APK)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -39,10 +39,10 @@ jobs:
           java-version: '25'
       - name: Download stable Defold Bob 1.14.1
         run: curl -fsSL --retry 3 -o bob.jar https://github.com/defold/defold/releases/download/1.14.1/bob.jar
-      - name: Resolve and build Android ARM64
+      - name: Build Android ARM64 resources and archive
         run: |
           mkdir -p build/reports
-          java -jar bob.jar --platform arm64-android --archive --build-report-json build/reports/defold-arm64.json resolve build
+          java -jar bob.jar --platform arm64-android --archive --build-report-json build/reports/defold-arm64.json build
       - name: Upload Defold build report
         if: always()
         uses: actions/upload-artifact@v4

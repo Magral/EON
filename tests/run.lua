@@ -1,6 +1,7 @@
 package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local EON = require "scripts.eon"
+local Observatory = require "scripts.observatory"
 local passed, failed = 0, 0
 
 local function check(condition, message)
@@ -202,6 +203,86 @@ test("long-run save preserves regional populations and RNG state", function()
         end
     end
     _G.sys = previous_sys
+end)
+
+test("observatory projects biome, climate, biomass and species layers", function()
+    local world = EON.WorldGen.generate(9001)
+    local biome_values = Observatory.layer_values(world, "biome")
+    local temperature_values = Observatory.layer_values(world, "temperature")
+    local moisture_values = Observatory.layer_values(world, "moisture")
+    local biomass_values = Observatory.layer_values(world, "biomass")
+    local species = world.planet.biosphere.species[3]
+    local species_values = Observatory.layer_values(world, "species", species.id)
+    check(#biome_values == 128 and biome_values[1] == world.planet.map.regions[1].biome, "biome layer mismatch")
+    check(#temperature_values == 128 and #moisture_values == 128, "climate layer size mismatch")
+    check(#biomass_values == 128 and #species_values == 128, "biological layer size mismatch")
+    for index = 1, 128 do
+        check(temperature_values[index] >= 0 and temperature_values[index] <= 1, "temperature outside [0,1]")
+        check(moisture_values[index] >= 0 and moisture_values[index] <= 1, "moisture outside [0,1]")
+        check(biomass_values[index] >= 0 and biomass_values[index] <= 1, "biomass outside [0,1]")
+        check(species_values[index] >= 0 and species_values[index] <= 1, "species density outside [0,1]")
+    end
+    local summary = Observatory.region_summary(world, 1, species.id)
+    check(summary.id == 1 and summary.biome == world.planet.map.regions[1].biome, "region summary mismatch")
+    check(summary.species_id == species.id, "selected species missing from region summary")
+end)
+
+test("population history records reproducible yearly snapshots", function()
+    local world = EON.WorldGen.generate(9002)
+    check(#world.planet.biosphere.statistics_history == 1, "initial snapshot missing")
+    for year = 1, 12 do EON.Biosphere.step(world, EON.RNG.new(1000 + year)) end
+    local history = world.planet.biosphere.statistics_history
+    check(#history == 13, "expected one snapshot per year")
+    check(history[#history].year == 12, "latest snapshot year mismatch")
+    check(near(history[#history].total_population, world.planet.biosphere.total_population), "latest total population mismatch")
+    local series = Observatory.population_series(world, world.planet.biosphere.species[1].id, 48)
+    check(#series == 13 and series[#series].year == 12, "species chart series mismatch")
+    local total_series = Observatory.population_series(world, nil, 48)
+    check(near(total_series[#total_series].value, world.planet.biosphere.total_population), "total chart series mismatch")
+end)
+
+test("migration overlay records regional in and out flows", function()
+    local world = EON.WorldGen.generate(9003)
+    local species = world.planet.biosphere.species[3]
+    local source = world.planet.map.regions[1]
+    source.biome = "ocean"
+    world.planet.map.regions[source.neighbors[1]].biome = "grassland"
+    for index = 1, #species.populations do species.populations[index] = 0 end
+    species.populations[1] = 500
+    EON.Biosphere.migrate(world.planet.map, world.planet.biosphere)
+    local out_total, in_total = 0, 0
+    for index = 1, #world.planet.map.regions do
+        out_total = out_total + species.migration_out[index]
+        in_total = in_total + species.migration_in[index]
+    end
+    check(out_total > 0, "selected species did not migrate")
+    check(near(out_total, in_total, 0.00001), "migration in/out totals differ")
+    local values, maximum = Observatory.layer_values(world, "migration", species.id)
+    check(maximum > 0 and #values == 128, "migration heatmap has no signal")
+    check(#Observatory.latest_migrations(world, species.id, 8) > 0, "migration event list is empty")
+end)
+
+test("mutations form parent-child lineage nodes for the evolution tree", function()
+    local world = EON.WorldGen.generate(9004)
+    for _, species in ipairs(world.planet.biosphere.species) do species.mutation_rate = 1 end
+    EON.Biosphere.step(world, EON.RNG.new(555))
+    local event = world.planet.biosphere.mutation_log[1]
+    check(event ~= nil, "forced mutations produced no event")
+    check(event.parent_lineage_id ~= nil and event.lineage_id ~= nil, "mutation lineage references missing")
+    check(event.lineage_id ~= event.parent_lineage_id, "mutation did not create a child lineage")
+    local tree = Observatory.evolution_tree(world, event.species_id, 24)
+    check(#tree >= 2 and tree[1].kind == "root", "evolution tree root missing")
+    check(tree[#tree].kind == "mutation", "evolution tree mutation node missing")
+    check(tree[#tree].parent_lineage_id == event.parent_lineage_id, "evolution tree parent mismatch")
+end)
+
+test("observatory history remains bounded", function()
+    local world = EON.WorldGen.generate(9005)
+    local rng = EON.RNG.new(world.rng_states.biosphere)
+    for year = 1, 260 do EON.Biosphere.step(world, rng) end
+    local history = world.planet.biosphere.statistics_history
+    check(#history == 240, "history exceeded retention window")
+    check(history[1].year == 21 and history[#history].year == 260, "history retention window is not chronological")
 end)
 
 if failed > 0 then
