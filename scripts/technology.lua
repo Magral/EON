@@ -1,0 +1,181 @@
+-- Planetary technological maturity. Independent of the legacy 0..4 civic-tech ladder.
+local M={}
+local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
+local function positive(x) return math.max(0,tonumber(x) or 0) end
+local ERAS={
+    {id="agrarian",name="Аграрная и ремесленная",energy="Биомасса и механическая энергия"},
+    {id="industrial",name="Индустриальная",energy="Уголь, пар и ранняя электрика"},
+    {id="scientific",name="Научно-техническая",energy="Электрические сети и гидроэнергия"},
+    {id="information",name="Информационная",energy="Распределённая энергосеть"},
+    {id="prespace",name="Предкосмическая",energy="Высокоэффективная смешанная энергетика"}
+}
+local function event(world,year,v,from,to)
+    local events=world.civilization.events
+    events[#events+1]={domain="technology",kind="era_transition",year=year,
+        civilization_id=v.id,region_id=0,detail=ERAS[from+1].name.." → "..ERAS[to+1].name}
+    if #events>128 then table.remove(events,1) end
+end
+local function settlements(world,id)
+    local out={}
+    for _,s in ipairs(world.civilization.settlements) do
+        if s.civilization_id==id and s.population>0 then out[#out+1]=s end
+    end
+    return out
+end
+local function initialize_society(v)
+    local t=v.technology
+    if type(t)~="table" then t={} v.technology=t end
+    t.era=clamp(math.floor(positive(t.era)),0,4)
+    t.research=positive(t.research)
+    t.literacy=clamp(tonumber(t.literacy) or .04,0,1)
+    t.education=clamp(tonumber(t.education) or .02,0,1)
+    t.energy_access=clamp(tonumber(t.energy_access) or .04,0,1)
+    t.energy_reliability=clamp(tonumber(t.energy_reliability) or .05,0,1)
+    t.industry=clamp(tonumber(t.industry) or .02,0,1)
+    t.infrastructure=clamp(tonumber(t.infrastructure) or .03,0,1)
+    t.environmental_load=clamp(tonumber(t.environmental_load) or 0,0,1)
+    t.cumulative_emissions=positive(t.cumulative_emissions)
+    t.technologies=t.technologies or {}
+    t.history=t.history or {}
+    t.last_year=tonumber(t.last_year) or 0
+    t.energy_source=t.energy_source or ERAS[t.era+1].energy
+    return t
+end
+function M.initialize(world)
+    local c=world.civilization
+    for _,v in ipairs(c.societies or {}) do initialize_society(v) end
+    c.technology_events=c.technology_events or {}
+    c.technology_last_year=tonumber(c.technology_last_year) or (world.meta.year or 0)
+    return c
+end
+local function step_society(world,v,year)
+    local t=initialize_society(v)
+    if year<=t.last_year then return 0 end
+    t.last_year=year
+    local towns=settlements(world,v.id)
+    local population,materials,treasury,security=0,0,0,0
+    for _,s in ipairs(towns) do
+        population=population+s.population
+        materials=materials+positive(s.materials)
+        treasury=treasury+positive(v.treasury)
+        security=security+(tonumber(s.food_security) or 0)
+    end
+    if population<=0 or #towns==0 then
+        t.energy_reliability=math.max(0,t.energy_reliability-.02)
+        return 0
+    end
+    security=security/#towns
+    local curiosity=clamp(v.culture.curiosity or .4,0,1)
+    local conservation=clamp(v.culture.conservation or .3,0,1)
+    local stability=clamp(v.stability or .5,0,1)
+    local cooperation=clamp(v.culture.cooperation or .4,0,1)
+
+    -- Education and infrastructure compound slowly and depend on stable food supply.
+    t.education=clamp(.12+t.infrastructure*.48+curiosity*.22+stability*.12,0,1)
+    local literacy_gain=(.0015+t.education*.003+curiosity*.001)*(.45+.55*security)
+    t.literacy=clamp(t.literacy+literacy_gain-.0007*(1-stability),0,.98)
+
+    -- Materials are invested rather than created: industry and infrastructure compete.
+    local per_capita=math.min(.06,materials/math.max(1,population)*.12)
+    local investment=math.min(materials,math.max(0,population/10000)*(.08+.12*cooperation)+per_capita)
+    local infra_share=.48
+    local industry_share=.52
+    local invested=0
+    for _,s in ipairs(towns) do
+        local share=investment*s.population/population
+        local spend=math.min(positive(s.materials),share)
+        s.materials=s.materials-spend
+        invested=invested+spend
+    end
+    local access_factor=(.35+.65*security)*(.55+.45*stability)
+    t.infrastructure=clamp(t.infrastructure+.0008+invested*infra_share*.012*access_factor,0,1)
+    local industrial_factor=t.era>=1 and 1.35 or .65
+    t.industry=clamp(t.industry+.0005+invested*industry_share*.012*industrial_factor*(1-.25*conservation),0,1)
+    local renewables=clamp(.25+t.infrastructure*.28+conservation*.20,0,.85)
+    t.energy_access=clamp(.08+t.infrastructure*.40+t.industry*.32+t.literacy*.12,0,1)
+    t.energy_reliability=clamp(t.energy_reliability*.92+t.energy_access*.08*access_factor,0,1)
+    t.energy_source=ERAS[t.era+1].energy
+
+    local research_gain=(.008+t.literacy*.065+t.education*.025+
+        math.min(2,population/5000)*.018+curiosity*.012+t.energy_reliability*.018)
+        *access_factor
+    if t.era==0 and v.tech_level<4 then research_gain=research_gain*.35 end
+    t.research=t.research+research_gain
+
+    -- Industrial energy and extraction have a real planetary cost.
+    local emissions=0
+    local depleted=0
+    for _,s in ipairs(towns) do
+        local r=world.planet.map.regions[s.region_id]
+        local scale=s.population/math.max(1,population)
+        local industrial_output=t.industry*(.0025+population/50000*.004)*scale
+        local fossil_need=industrial_output*(1-renewables)
+        local extraction=math.min(positive(r.minerals),fossil_need*.35)
+        r.minerals=math.max(0,r.minerals-extraction)
+        depleted=depleted+extraction
+        local local_emissions=industrial_output*(.65+.35*(1-renewables))*(1-.62*conservation)
+        r.pollution=clamp((r.pollution or 0)+local_emissions,0,1)
+        r.fertility=clamp((r.fertility or .5)-local_emissions*.004,.04,1)
+        r.capacity=30+r.fertility*70
+        emissions=emissions+local_emissions
+    end
+    t.environmental_load=clamp(t.environmental_load*.985+emissions*8,0,1)
+    t.cumulative_emissions=t.cumulative_emissions+emissions
+    t.mineral_depletion=positive(t.mineral_depletion)+depleted
+
+    local next_era=t.era
+    if t.era==0 and v.tech_level>=4 and population>=80 and t.industry>=.10 and t.energy_access>=.18 then
+        next_era=1
+    elseif t.era==1 and t.research>=1.8 and t.literacy>=.24 and t.infrastructure>=.12 then
+        next_era=2
+    elseif t.era==2 and t.research>=4.2 and t.literacy>=.52 and t.energy_access>=.42 then
+        next_era=3
+    elseif t.era==3 and t.research>=8.5 and t.literacy>=.76 and t.energy_access>=.70
+        and t.infrastructure>=.55 and t.industry>=.48 then
+        next_era=4
+    end
+    if next_era>t.era then
+        local previous=t.era
+        t.era=next_era
+        t.technologies[#t.technologies+1]=ERAS[next_era+1].id
+        t.history[#t.history+1]={year=year,era=next_era,name=ERAS[next_era+1].name}
+        if #t.history>32 then table.remove(t.history,1) end
+        event(world,year,v,previous,next_era)
+        t.energy_source=ERAS[next_era+1].energy
+    end
+    return emissions
+end
+function M.step(world,year)
+    local c=world.civilization
+    if not c or year<= (c.technology_last_year or 0) then return false end
+    c.technology_last_year=year
+    local emissions=0
+    for _,v in ipairs(c.societies or {}) do
+        if not v.extinct and v.population>0 then emissions=emissions+step_society(world,v,year) end
+    end
+    local climate=world.planet.climate
+    climate.civilization_warming=clamp((climate.civilization_warming or 0)+emissions*.006,0,.18)
+    local total=0
+    for _,r in ipairs(world.planet.map.regions) do total=total+(r.pollution or 0) end
+    c.pollution=total/math.max(1,#world.planet.map.regions)
+    return true
+end
+function M.summary(world,id)
+    for _,v in ipairs(world.civilization.societies or {}) do
+        if v.id==id then
+            local t=initialize_society(v)
+            local era=ERAS[t.era+1]
+            return {era=t.era,name=era.name,energy_source=t.energy_source,research=t.research,
+                literacy=t.literacy,education=t.education,energy_access=t.energy_access,
+                energy_reliability=t.energy_reliability,industry=t.industry,
+                infrastructure=t.infrastructure,environmental_load=t.environmental_load,
+                cumulative_emissions=t.cumulative_emissions,mineral_depletion=t.mineral_depletion or 0,
+                progress=clamp(t.research/(t.era==0 and 1.8 or (t.era==1 and 1.8 or (t.era==2 and 4.2 or 8.5))),0,1),
+                history=t.history,technologies=t.technologies}
+        end
+    end
+end
+function M.eras()
+    return ERAS
+end
+return M
