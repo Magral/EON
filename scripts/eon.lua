@@ -1,4 +1,6 @@
 local EON = {}
+local Ecology = require "scripts.ecology"
+EON.Ecology = Ecology
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -511,6 +513,11 @@ local function record_statistics(map, biosphere)
         extinction_count = #biosphere.extinction_log,
         speciation_count = #((biosphere.speciation_log) or {}),
         recovery_progress = biosphere.recovery_state and biosphere.recovery_state.progress or 0,
+        disease_pressure = biosphere.interactions and biosphere.interactions.disease or 0,
+        parasite_pressure = biosphere.interactions and biosphere.interactions.parasites or 0,
+        symbiosis = biosphere.interactions and biosphere.interactions.symbiosis or 0,
+        niche_pressure = biosphere.interactions and biosphere.interactions.niche_pressure or 0,
+        diet_changes = biosphere.interactions and biosphere.interactions.diet_changes or 0,
         species_populations = species_populations
     }
     biosphere.statistics_history = biosphere.statistics_history or {}
@@ -568,7 +575,7 @@ local function competition_pressure_for(species, region_index, species_list, sna
     for index = 1, #species_list do
         local other = species_list[index]
         if other.id ~= species.id then
-            local overlap = diet_overlap(species, other)
+            local overlap = diet_overlap(species, other) * Ecology.niche_overlap(species, other)
             if overlap > 0 then
                 local population = snapshot and snapshot[other.id] and snapshot[other.id][region_index]
                     or other.populations[region_index] or 0
@@ -912,18 +919,22 @@ local function apply_predation(map, biosphere, by_id, scale)
             for region_index = 1, #map.regions do
                 local predator_count = predator.populations[region_index] or 0
                 if predator_count > 0.05 then
-                    local available = 0
+                    local available, raw_available = 0, 0
                     for diet_index = 1, #predator.diet do
                         local prey = by_id[predator.diet[diet_index]]
-                        if prey then available = available + math.max(0, prey.populations[region_index] or 0) end
+                        if prey then
+                            local n = math.max(0, prey.populations[region_index] or 0)
+                            raw_available = raw_available + n
+                            available = available + n * Ecology.capture(predator, prey)
+                        end
                     end
                     if available > 0 then
                         local budget = predator_count * (0.025 + (predator.traits.efficiency or 0.5) * 0.055) * scale
-                        local consumed = math.min(available, budget)
+                        local consumed = math.min(raw_available, budget * available / math.max(0.000001, raw_available))
                         for diet_index = 1, #predator.diet do
                             local prey = by_id[predator.diet[diet_index]]
                             if prey then
-                                local prey_count = math.max(0, prey.populations[region_index] or 0)
+                                local prey_count = math.max(0, prey.populations[region_index] or 0) * Ecology.capture(predator, prey)
                                 losses[prey.id][region_index] = losses[prey.id][region_index] + consumed * prey_count / available
                             end
                         end
@@ -968,7 +979,7 @@ local function update_consumers(map, biosphere, by_id, scale)
                     local food = 0
                     for diet_index = 1, #species.diet do
                         local prey_id = species.diet[diet_index]
-                        if by_id[prey_id] then food = food + (snapshot[prey_id][region_index] or 0) end
+                        if by_id[prey_id] then food = food + (snapshot[prey_id][region_index] or 0) * Ecology.capture(species, by_id[prey_id]) end
                     end
                     local food_factor = clamp(food / (population * 2.0 + 0.5), 0, 1)
                     local capacity = capacity_for(species, region)
@@ -993,7 +1004,7 @@ local function update_consumers(map, biosphere, by_id, scale)
 end
 
 local function mutate(species, rng, year)
-    local names = { "efficiency", "resilience", "mobility", "thermal_optimum", "moisture_optimum", "tolerance" }
+    local names = { "efficiency", "resilience", "mobility", "thermal_optimum", "moisture_optimum", "tolerance", "attack", "defense", "immunity" }
     local trait = names[rng:int(1, #names)]
     local old_value = species.traits[trait] or 0.5
     local minimum = (trait == "thermal_optimum" or trait == "moisture_optimum") and 0 or 0.05
@@ -1220,6 +1231,7 @@ function Biosphere.speciate(world, species_id, region_indices, reason)
     parent.speciation_count = (parent.speciation_count or 0) + 1
     parent.speciation_cooldown = 12
     biosphere.species_sequence = sequence
+    Ecology.init_species(child, #map.regions, true)
     biosphere.species[#biosphere.species + 1] = child
     local event = {
         id = sequence,
@@ -1320,6 +1332,7 @@ function Biosphere.season_step(world, rng)
     apply_predation(map, biosphere, by_id, 0.25)
     update_consumers(map, biosphere, by_id, 0.25)
     local migration_scale = 0.25 * (1 + (recovery.active and recovery.intensity or 0) * 0.35)
+    Ecology.season(world, 0.25)
     Biosphere.migrate(map, biosphere, migration_scale, season_index ~= 1)
 
     climate.season_index = (season_index % 4) + 1
@@ -1338,9 +1351,11 @@ function Biosphere.season_step(world, rng)
         end
     end
 
+    Ecology.coevolve(world, year)
     try_speciation(world, rng, year)
     Disasters.roll(world, rng)
     Biosphere.recalculate(map, biosphere)
+    Ecology.refresh_diets(world, year)
     update_recovery(world, year)
     biosphere.climate_snapshot = {
         temperature = climate.global_temperature_anomaly or 0,
@@ -1385,6 +1400,7 @@ function WorldGen.generate(seed)
         rng_states = { map = map_rng:get_state(), biosphere = biosphere_rng:get_state() }
     }
     Climate.initialize(world)
+    Ecology.initialize(world)
     Biosphere.recalculate(map, biosphere)
     world.planet.ecology.biomass = biosphere.biomass_index
     world.planet.ecology.biodiversity = biosphere.living_species / #biosphere.species
@@ -1458,6 +1474,7 @@ function Save.migrate(world)
     end
 
     Climate.initialize(world)
+    Ecology.initialize(world)
     Biosphere.recalculate(world.planet.map, biosphere)
     if #biosphere.statistics_history == 0 then
         record_statistics(world.planet.map, biosphere)
