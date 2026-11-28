@@ -9,13 +9,13 @@ on:
 permissions: {}
 
 concurrency:
-  group: eon-android-release-0.2.0
+  group: eon-android-release-0.2.1
   cancel-in-progress: false
 
 env:
-  TAG: v0.2.0
+  TAG: v0.2.1
   RELEASE_SHA: ${{ github.sha }}
-  APK_NAME: EON-0.2.0-arm64.apk
+  APK_NAME: EON-0.2.1-arm64.apk
 
 jobs:
   build:
@@ -75,8 +75,8 @@ jobs:
       - name: Проверить версию игры
         if: steps.guard.outputs.ready == 'true'
         run: |
-          grep -Fx 'version = 0.2.0' game.project
-          grep -Fx 'version_code = 1' game.project
+          grep -Fx 'version = 0.2.1' game.project
+          grep -Fx 'version_code = 2' game.project
           grep -Fx 'package = com.magral.eon' game.project
       - uses: actions/setup-java@v4
         if: steps.guard.outputs.ready == 'true'
@@ -165,5 +165,5 @@ jobs:
             test "$tagged_sha" = "$RELEASE_SHA"
           fi
           gh release create "$TAG" "dist/$APK_NAME" dist/SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title 'EON 0.2.0' --latest \
-            --notes 'Первый выпуск EON для Android ARM64. Процедурные планеты и эволюция биосферы, развитие разумных видов, вмешательства Создателя, планетарные исходы и три слота миров.'
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title 'EON 0.2.1' --latest \
+            --notes 'Обновление EON 0.2.1 для Android ARM64. Переработанная карта планеты с материками, биомами и маркерами популяций и поселений; более читаемая панель развития цивилизаций. Genesis Core сохраняет схему сохранений 2.'
