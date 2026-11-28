@@ -1402,6 +1402,240 @@ test("legacy societies receive safe agrarian technology defaults",function()
     check(w.meta.schema_version==2,"schema changed")
 end)
 
+
+local function science_fixture(seed)
+    local w,v,town,r=technology_fixture(seed)
+    v.technology.era=1
+    v.technology.literacy=.7
+    v.technology.industry=.5
+    v.technology.infrastructure=.7
+    v.culture.curiosity=.8
+    v.population=town.population
+    town.food_security=1
+    EON.Science.initialize(w)
+    return w,v,town,r
+end
+
+test("scientific schools and universities spend materials and produce discoveries",function()
+    local w,v,town,r=science_fixture(9601)
+    local before=town.materials
+    check(EON.Science.step(w,1),"science step missing")
+    check(town.science.institute==1 and v.science.schools==1,"school not established")
+    check(town.materials<before and town.science.knowledge>0,"school has no material cost or output")
+    local id=town.science.focus
+    v.science.progress[id]=11
+    check(EON.Science.step(w,2),"second year failed")
+    check(town.science.institute==2 and v.science.universities==1,"university not established")
+    if id=="information" then
+        check(not v.science.discoveries[id],"information prerequisite bypassed")
+        v.technology.era=2
+        EON.Science.step(w,3)
+    end
+    check(v.science.discoveries[id]~=nil,"scientific breakthrough not registered")
+    check(#EON.Science.summary(w,v.id).fields==4,"science observatory incomplete")
+    check(not EON.Science.step(w,w.civilization.science.last_year),"duplicate annual science update")
+end)
+
+test("procedural specialization responds to culture and produces different discoveries",function()
+    local a,va,ta,ra=science_fixture(9602)
+    local b,vb,tb,rb=science_fixture(9602)
+    for _,v in ipairs({va,vb}) do
+        v.culture.curiosity=.05
+        v.technology.literacy=.35
+        v.technology.industry=.95
+        for k in pairs(v.science.bias) do v.science.bias[k]=0 end
+    end
+    va.culture.conservation=1
+    vb.culture.conservation=0
+    ra.pollution=.5
+    rb.pollution=0
+    EON.Science.step(a,1); EON.Science.step(b,1)
+    check(ta.science.focus=="biology" and tb.science.focus=="engineering","context did not diversify research")
+    va.science.progress.biology=1.59
+    vb.science.progress.engineering=1.99
+    EON.Science.step(a,2); EON.Science.step(b,2)
+    check(va.science.discoveries.biology and vb.science.discoveries.engineering,"different discoveries missing")
+    check(not va.science.discoveries.engineering and not vb.science.discoveries.biology,"paths identical")
+end)
+
+test("knowledge diffuses within a society and across peaceful borders but not through war",function()
+    local w,a,b,ra,rb=two_civilizations(9603)
+    EON.Technology.initialize(w)
+    EON.Science.initialize(w)
+    local c=w.civilization
+    local town_a,town_b=c.settlements[1],c.settlements[2]
+    local third
+    for _,id in ipairs(w.planet.map.regions[ra].neighbors) do
+        if id~=rb then third=id; break end
+    end
+    check(third,"missing neighbor")
+    local extra={id="science_extra",civilization_id=a.id,region_id=third,population=20,
+        materials=0,food=1,food_security=1}
+    c.settlements[#c.settlements+1]=extra
+    a.population=a.population+20
+    EON.Science.initialize(w)
+    town_a.science.knowledge=6
+    town_b.science.knowledge=0
+    extra.science.knowledge=0
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    rel.treaty="peace"; rel.attitude=.4
+    EON.Science.step(w,1)
+    check(town_b.science.knowledge>0 and extra.science.knowledge>0,"knowledge diffusion failed")
+    check(near(town_a.science.knowledge,6),"knowledge copying consumed source")
+    rel.treaty="war"
+    local before=town_b.science.knowledge
+    EON.Science.step(w,2)
+    check(near(town_b.science.knowledge,before) and town_b.science.imported==0,"knowledge crossed active war")
+end)
+
+test("finite fuel causes energy crisis and clean investment enables recovery",function()
+    local w,v,town,r=science_fixture(9604)
+    r.fuel_reserve=.05
+    town.materials=0
+    town.science.clean_capacity=0
+    local before=v.stability
+    EON.Science.step(w,1); EON.Science.step(w,2)
+    check(r.fuel_reserve==0 and v.science.crisis,"fuel exhaustion did not cause crisis")
+    check(v.science.energy_coverage<.72 and v.stability<before,"shortage did not affect society")
+    check(v.science.energy_supply<=v.science.energy_demand,"energy supply exceeds demand")
+    town.materials=100
+    -- Mature clean capacity is a simulated infrastructure stock, not free fuel.
+    town.science.clean_capacity=20
+    for year=3,5 do EON.Science.step(w,year) end
+    check(not v.science.crisis and v.science.clean_share>.99,"clean supply did not restore energy")
+    check(r.fuel_reserve==0,"fuel reserve regenerated")
+    local start,finish=false,false
+    for _,e in ipairs(w.civilization.science.events) do
+        if e.kind=="energy_crisis" then start=true elseif e.kind=="energy_recovery" then finish=true end
+    end
+    check(start and finish,"crisis history missing")
+end)
+
+test("energy shortages reduce subsequent technological research",function()
+    local a,va= science_fixture(9605)
+    local b,vb= science_fixture(9605)
+    for _,v in ipairs({va,vb}) do
+        v.science.energy_demand=1
+        v.technology.research=0
+    end
+    va.science.energy_coverage=.1
+    vb.science.energy_coverage=1
+    EON.Technology.step(a,1); EON.Technology.step(b,1)
+    check(va.technology.research<vb.technology.research,"energy shortage has no research impact")
+    check(va.technology.energy_reliability<vb.technology.energy_reliability,"energy reliability ignores shortage")
+end)
+
+test("urban migration transfers residents and stocks without creating population",function()
+    local w,v,town,r=science_fixture(9606)
+    town.population=500
+    town.food=5; town.materials=0; town.science.urban=.9
+    local region=r.neighbors[1]
+    local rr=w.planet.map.regions[region]
+    rr.pollution=0; rr.disturbance=0
+    r.pollution=0; r.disturbance=0
+    local rural={id="rural_science",civilization_id=v.id,region_id=region,population=100,
+        food=2,materials=0,food_security=1}
+    w.civilization.settlements[#w.civilization.settlements+1]=rural
+    v.population=600
+    EON.Science.initialize(w)
+    rural.science.urban=.02
+    EON.Science.step(w,1)
+    check(town.population>500 and rural.population<100,"urban migration missing")
+    check(near(town.population+rural.population,600),"migration created residents")
+    check(near(town.food+rural.food,7) and near(town.materials+rural.materials,0),"migration created stocks")
+    check(v.science.urbanization>0 and v.science.urbanization<=1,"urbanization invalid")
+end)
+
+test("ecological movements respond to pollution and change conservation culture",function()
+    local w,v,town,r=science_fixture(9607)
+    v.science.movement=.59
+    v.technology.environmental_load=1
+    r.pollution=.9
+    local old=v.culture.conservation
+    EON.Science.step(w,1)
+    check(v.science.green_policy and v.culture.conservation>old,"ecological movement had no policy effect")
+    check(town.science.clean_capacity>.02,"no clean infrastructure investment")
+end)
+
+test("scientific society state and finite fuel survive schema 2 save continuation",function()
+    local a,va,ta,ra=science_fixture(9608)
+    for y=1,4 do EON.Science.step(a,y) end
+    local function clone(x)
+        if type(x)~="table" then return x end
+        local out={}
+        for k,v in pairs(x) do out[k]=clone(v) end
+        return out
+    end
+    local prev=_G.sys
+    local storage={}
+    _G.sys={save=function(slot,value) storage[slot]=clone(value); return true end,
+        load=function(slot) return clone(storage[slot]) end}
+    local ok=EON.Save.save(a,"science")
+    local b=EON.Save.load("science")
+    _G.sys=prev
+    check(ok and b and b.meta.schema_version==2,"science round trip failed")
+    local vb=b.civilization.societies[1]
+    local tb=b.civilization.settlements[1]
+    local rb=b.planet.map.regions[1]
+    check(near(ra.fuel_reserve,rb.fuel_reserve) and ta.science.institute==tb.science.institute,"fuel or institutes lost")
+    check(not EON.Science.step(b,4),"saved annual guard lost")
+    for y=5,20 do EON.Science.step(a,y); EON.Science.step(b,y) end
+    check(near(va.science.energy_coverage,vb.science.energy_coverage) and near(ra.fuel_reserve,rb.fuel_reserve),"energy diverged after save")
+    check(near(ta.science.knowledge,tb.science.knowledge) and va.science.focus==vb.science.focus,"research diverged")
+    check(#a.civilization.science.events==#b.civilization.science.events,"science history diverged")
+end)
+
+test("old schema 2 worlds gain scientific fields and science runs only annually",function()
+    local w=EON.WorldGen.generate(9609)
+    w.civilization.science=nil
+    w.planet.map.regions[1].fuel_reserve=nil
+    check(EON.Save.migrate(w) and w.meta.schema_version==2,"science backfill failed")
+    local fuel=w.planet.map.regions[1].fuel_reserve
+    check(fuel>0 and EON.Save.migrate(w) and w.planet.map.regions[1].fuel_reserve==fuel,"fuel backfill unstable")
+    local rng=EON.RNG.new(w.rng_states.biosphere)
+    for i=1,3 do EON.Biosphere.season_step(w,rng) end
+    check(w.civilization.science.last_year==0,"science ran during season")
+    EON.Biosphere.season_step(w,rng)
+    check(w.civilization.science.last_year==1,"science not integrated")
+end)
+
+
+test("scientific specialization and fuel deposits are reproducible and seed-dependent",function()
+    local a,va=science_fixture(9610)
+    local b,vb=science_fixture(9610)
+    local c,vc=science_fixture(9611)
+    check(near(va.science.bias.energy,vb.science.bias.energy),"seed bias not reproducible")
+    check(not near(va.science.bias.energy,vc.science.bias.energy),"seed has no effect on research bias")
+    check(near(a.planet.map.regions[1].fuel_reserve,b.planet.map.regions[1].fuel_reserve),"fuel seed mismatch")
+    check(not near(a.planet.map.regions[1].fuel_reserve,c.planet.map.regions[1].fuel_reserve),"fuel distribution ignores seed")
+end)
+
+test("funded scientific institutes naturally reach a discovery without forcing progress",function()
+    local w,v,town,r=science_fixture(9612)
+    v.technology.era=2
+    local before=town.materials
+    for y=1,85 do EON.Science.step(w,y) end
+    local discoveries=0
+    for _,year in pairs(v.science.discoveries) do
+        check(year>=1 and year<=85,"invalid discovery date")
+        discoveries=discoveries+1
+    end
+    check(discoveries>=1,"no natural scientific discovery in 85 years")
+    check(town.materials<before and town.science.knowledge>0,"research not funded")
+end)
+
+test("scientific discoveries improve actual farming and research efficiency",function()
+    local a,va,ta,ra=science_fixture(9613)
+    local b,vb,tb,rb=science_fixture(9613)
+    va.science.discoveries.biology=1
+    va.science.discoveries.information=1
+    -- Equal demand and initial biospheres: biology should obtain the same yield with less harvest.
+    EON.Civilization.step(a,1); EON.Civilization.step(b,1)
+    check(ta.harvest<tb.harvest and near(ta.food_security,tb.food_security),"agricultural discovery has no effect")
+    EON.Technology.step(a,1); EON.Technology.step(b,1)
+    check(va.technology.research>vb.technology.research,"information discovery has no effect")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)

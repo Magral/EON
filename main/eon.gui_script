@@ -262,7 +262,7 @@ local function draw_header(self, g)
     for index = 1, #tabs do
         local item = tabs[index]
         add_button(self, start_x + (index - 0.5) * tab_width, g.height - 28,
-            tab_width - 5, 30, item.label, item.action, self.view == item.id)
+            tab_width - 5, 30, item.label, item.action, (self.view == item.id or (self.view=="science" and item.id=="technology")))
     end
     add_button(self, g.width - g.margin - 30, g.height - 28, 54, 30,
         self.paused and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused)
@@ -520,13 +520,16 @@ local function draw_technology_panel(self,g)
     add_text(self,x,y,"ТЕХНОЛОГИЧЕСКАЯ ЗРЕЛОСТЬ ПЛАНЕТЫ",.76,COLORS.accent)
     local active={}
     for _,v in ipairs(c.societies or {}) do if not v.extinct and v.population>0 then active[#active+1]=v end end
-    table.sort(active,function(a,b) return a.population>b.population end)
+    table.sort(active,function(a,b) return a.id<b.id end)
     if #active==0 then
         add_text(self,x,y-80,"Разумная цивилизация ещё не возникла.",.58,COLORS.muted)
         add_text(self,x,y-112,"Экономика, образование и энергетика будут развиваться автономно.",.48,COLORS.text)
         return
     end
-    local v=active[1]
+    self.technology_selected=math.max(1,math.min(#active,self.technology_selected or 1))
+    local v=active[self.technology_selected]
+    add_button(self,g.margin+68,y,120,26,"НАУКА","view_science",false)
+    add_button(self,g.width-g.margin-68,y,120,26,"НАРОД "..self.technology_selected.."/"..#active,"technology_next",false)
     local town_count=0
     for _,settlement in ipairs(c.settlements) do
         if settlement.civilization_id==v.id and settlement.population>0 then town_count=town_count+1 end
@@ -555,8 +558,44 @@ local function draw_technology_panel(self,g)
         add_text(self,x,y-333,"Переход к индустриальной эпохе требует развитого города, энергии и производства.",.46,COLORS.muted)
     end
     if #active>1 then
-        add_text(self,x,y-360,"ЕЩЁ ЦИВИЛИЗАЦИЙ: "..(#active-1).." · Показана крупнейшая по населению.",.44,COLORS.muted)
+        add_text(self,x,y-360,"НАРОД "..self.technology_selected.." ИЗ "..#active,.44,COLORS.muted)
     end
+end
+
+local function draw_science_panel(self,g)
+    local x,y=g.width*.5,g.height-78
+    local w=g.width-2*g.margin
+    add_box(self,x,g.height*.48,w,g.height-112,COLORS.panel)
+    add_button(self,g.margin+68,y,120,26,"ЭПОХИ","view_technology",false)
+    add_text(self,x,y,"НАУКА И ОБЩЕСТВО",.76,COLORS.accent)
+    local active={}
+    for _,v in ipairs(self.world.civilization.societies) do
+        if not v.extinct and v.population>0 then active[#active+1]=v end
+    end
+    table.sort(active,function(a,b) return a.id<b.id end)
+    if #active==0 then
+        add_text(self,x,y-80,"Разумные общества ещё не появились.",.60,COLORS.muted)
+        return
+    end
+    self.technology_selected=math.max(1,math.min(#active,self.technology_selected or 1))
+    local v=active[self.technology_selected]
+    add_button(self,g.width-g.margin-68,y,120,26,"НАРОД "..self.technology_selected.."/"..#active,"technology_next",false)
+    local info=EON.Science.summary(self.world,v.id)
+    add_text(self,x,y-38,v.name,.65,COLORS.selected)
+    if not info then add_text(self,x,y-85,"Научная статистика появится после годового цикла.",.53,COLORS.muted); return end
+    add_text(self,x,y-66,"ИНСТИТУТОВ "..integer(info.schools).." · УНИВЕРСИТЕТОВ "..integer(info.universities).." · ИМПОРТ ЗНАНИЙ "..number(info.exchange),.50,COLORS.text)
+    for i,f in ipairs(info.fields) do
+        local yy=y-96-(i-1)*37
+        add_text(self,x-w*.27,yy,f.name..(info.focus==f.id and " *" or ""),.54,COLORS.text)
+        local bw=w*.22
+        add_box(self,x,yy,bw,8,COLORS.panel_alt)
+        if f.progress>0 then add_box(self,x-bw*.5+bw*f.progress*.5,yy,bw*f.progress,6,COLORS.accent) end
+        add_text(self,x+w*.29,yy,f.year and (f.discovery.." · "..f.year) or (integer(f.progress*100).."%"),.43,f.year and COLORS.selected or COLORS.muted)
+    end
+    add_text(self,x,y-252,"ЭНЕРГООБЕСПЕЧЕНИЕ "..integer(info.energy_coverage*100).."% · ЧИСТАЯ ЭНЕРГИЯ "..integer(info.clean_share*100).."%",.55,COLORS.text)
+    add_text(self,x,y-279,info.crisis and "ЭНЕРГЕТИЧЕСКИЙ КРИЗИС" or "ЭНЕРГЕТИКА: БЕЗ АКТИВНОГО КРИЗИСА",.53,info.crisis and COLORS.disaster or COLORS.accent)
+    add_text(self,x,y-306,"УРБАНИЗАЦИЯ "..integer(info.urbanization*100).."% · ЭКОДВИЖЕНИЕ "..integer(info.movement*100).."%",.54,COLORS.text)
+    add_text(self,x,y-332,info.green_policy and "ЭКОЛОГИЧЕСКАЯ ПОЛИТИКА АКТИВНА" or "ЭКОЛОГИЧЕСКАЯ ПОЛИТИКА НЕ АКТИВНА",.49,COLORS.muted)
 end
 
 local function draw_creator(self,g)
@@ -615,6 +654,9 @@ local function render(self)
     elseif self.view == "technology" then
         clear_particles(self)
         draw_technology_panel(self,g)
+    elseif self.view == "science" then
+        clear_particles(self)
+        draw_science_panel(self,g)
     elseif self.view == "creator" then
         clear_particles(self)
         draw_creator(self,g)
@@ -639,6 +681,14 @@ local function apply_action(self, action)
         self.view = "civilization"
     elseif action == "view_technology" then
         self.view = "technology"
+    elseif action == "view_science" then
+        self.view = "science"
+    elseif action == "technology_next" then
+        local count=0
+        for _,v in ipairs(self.world.civilization.societies) do
+            if not v.extinct and v.population>0 then count=count+1 end
+        end
+        self.technology_selected=(self.technology_selected or 1)%math.max(1,count)+1
     elseif action == "view_creator" then
         self.view = "creator"
         self.creator_status = nil
@@ -679,7 +729,11 @@ end
 function init(self)
     msg.post(".", "acquire_input_focus")
     local loaded = EON.Save.load("eon_world")
-    self.world = loaded or EON.WorldGen.generate(20261128)
+    self.world = loaded or EON.WorldGen.generate(os.time())
+    if not loaded then
+        local ok,reason=EON.Save.save(self.world,"eon_world")
+        if not ok then print("EON INITIAL SAVE ERROR: "..tostring(reason)) end
+    end
     self.rng = EON.RNG.new((self.world.rng_states and self.world.rng_states.biosphere) or self.world.meta.seed)
     self.season_accumulator = 0
     self.season_duration = 0.65

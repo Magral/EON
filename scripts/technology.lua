@@ -70,6 +70,9 @@ local function step_society(world,v,year)
     local conservation=clamp(v.culture.conservation or .3,0,1)
     local stability=clamp(v.stability or .5,0,1)
     local cooperation=clamp(v.culture.cooperation or .4,0,1)
+    local science=v.science or {}
+    local discoveries=science.discoveries or {}
+    local power=science.energy_demand and science.energy_demand>0 and clamp(science.energy_coverage or 1,0,1) or 1
 
     -- Education and infrastructure compound slowly and depend on stable food supply.
     t.education=clamp(.12+t.infrastructure*.48+curiosity*.22+stability*.12,0,1)
@@ -90,16 +93,17 @@ local function step_society(world,v,year)
     end
     local access_factor=(.35+.65*security)*(.55+.45*stability)
     t.infrastructure=clamp(t.infrastructure+.0008+invested*infra_share*.012*access_factor,0,1)
-    local industrial_factor=t.era>=1 and 1.35 or .65
+    local industrial_factor=(t.era>=1 and 1.35 or .65)*(.40+.60*power)*(discoveries.engineering and 1.25 or 1)
     t.industry=clamp(t.industry+.0005+invested*industry_share*.012*industrial_factor*(1-.25*conservation),0,1)
     local renewables=clamp(.25+t.infrastructure*.28+conservation*.20,0,.85)
+    if science.energy_demand and science.energy_demand>0 then renewables=clamp(science.clean_share or 0,0,1) end
     t.energy_access=clamp(.08+t.infrastructure*.40+t.industry*.32+t.literacy*.12,0,1)
-    t.energy_reliability=clamp(t.energy_reliability*.92+t.energy_access*.08*access_factor,0,1)
+    t.energy_reliability=clamp(t.energy_reliability*.92+t.energy_access*.08*access_factor*power,0,1)
     t.energy_source=ERAS[t.era+1].energy
 
     local research_gain=(.008+t.literacy*.065+t.education*.025+
         math.min(2,population/5000)*.018+curiosity*.012+t.energy_reliability*.018)
-        *access_factor
+        *access_factor*(.35+.65*power)*(discoveries.information and 1.25 or 1)
     if t.era==0 and v.tech_level<4 then research_gain=research_gain*.35 end
     t.research=t.research+research_gain
     t.total_research=t.total_research+research_gain
@@ -110,7 +114,7 @@ local function step_society(world,v,year)
     for _,s in ipairs(towns) do
         local r=world.planet.map.regions[s.region_id]
         local scale=s.population/math.max(1,population)
-        local industrial_output=t.industry*(.0025+population/50000*.004)*scale
+        local industrial_output=t.industry*(.0025+population/50000*.004)*scale*(.35+.65*power)
         local fossil_need=industrial_output*(1-renewables)
         local extraction=math.min(positive(r.minerals),fossil_need*.35)
         r.minerals=math.max(0,r.minerals-extraction)
