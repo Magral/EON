@@ -908,22 +908,24 @@ local function apply_predation(map, biosphere, by_id, scale)
 
     for predator_index = 1, #biosphere.species do
         local predator = biosphere.species[predator_index]
-        if predator.role ~= "producer" and #predator.diet > 0 then
+        if predator.role ~= "producer" and not predator.extinct and #predator.diet > 0 then
             for region_index = 1, #map.regions do
                 local predator_count = predator.populations[region_index] or 0
-                local available = 0
-                for diet_index = 1, #predator.diet do
-                    local prey = by_id[predator.diet[diet_index]]
-                    if prey then available = available + math.max(0, prey.populations[region_index] or 0) end
-                end
-                if available > 0 and predator_count > 0 then
-                    local budget = predator_count * (0.025 + (predator.traits.efficiency or 0.5) * 0.055) * scale
-                    local consumed = math.min(available, budget)
+                if predator_count > 0.05 then
+                    local available = 0
                     for diet_index = 1, #predator.diet do
                         local prey = by_id[predator.diet[diet_index]]
-                        if prey then
-                            local prey_count = math.max(0, prey.populations[region_index] or 0)
-                            losses[prey.id][region_index] = losses[prey.id][region_index] + consumed * prey_count / available
+                        if prey then available = available + math.max(0, prey.populations[region_index] or 0) end
+                    end
+                    if available > 0 then
+                        local budget = predator_count * (0.025 + (predator.traits.efficiency or 0.5) * 0.055) * scale
+                        local consumed = math.min(available, budget)
+                        for diet_index = 1, #predator.diet do
+                            local prey = by_id[predator.diet[diet_index]]
+                            if prey then
+                                local prey_count = math.max(0, prey.populations[region_index] or 0)
+                                losses[prey.id][region_index] = losses[prey.id][region_index] + consumed * prey_count / available
+                            end
                         end
                     end
                 end
@@ -962,20 +964,23 @@ local function update_consumers(map, biosphere, by_id, scale)
                 local population = snapshot[species.id][region_index]
                 local fit = fitness(species, region)
                 fitness_sum = fitness_sum + fit
-                local food = 0
-                for diet_index = 1, #species.diet do
-                    local prey_id = species.diet[diet_index]
-                    if by_id[prey_id] then food = food + (snapshot[prey_id][region_index] or 0) end
+                if population > 0.05 then
+                    local food = 0
+                    for diet_index = 1, #species.diet do
+                        local prey_id = species.diet[diet_index]
+                        if by_id[prey_id] then food = food + (snapshot[prey_id][region_index] or 0) end
+                    end
+                    local food_factor = clamp(food / (population * 2.0 + 0.5), 0, 1)
+                    local capacity = capacity_for(species, region)
+                    local pressure = competition_pressure_for(species, region_index, competitors[region_index], snapshot, capacity)
+                    local competition_factor = 1 / (1 + pressure * 0.85)
+                    region.competition_pressure = math.max(region.competition_pressure or 0, pressure)
+                    competition_sum = competition_sum + pressure
+                    occupied_regions = occupied_regions + 1
+                    local births = population * species.base_growth * fit * food_factor * competition_factor * scale
+                    local deaths = population * (species.base_mortality + (1 - food_factor) * 0.12 + (1 - fit) * 0.045 + pressure * 0.008) * scale
+                    species.populations[region_index] = clamp(population + births - deaths, 0, capacity)
                 end
-                local food_factor = clamp(food / (population * 2.0 + 0.5), 0, 1)
-                local capacity = capacity_for(species, region)
-                local pressure = competition_pressure_for(species, region_index, competitors[region_index], snapshot, capacity)
-                local competition_factor = 1 / (1 + pressure * 0.85)
-                region.competition_pressure = math.max(region.competition_pressure or 0, pressure)
-                if population > 0.05 then competition_sum = competition_sum + pressure; occupied_regions = occupied_regions + 1 end
-                local births = population * species.base_growth * fit * food_factor * competition_factor * scale
-                local deaths = population * (species.base_mortality + (1 - food_factor) * 0.12 + (1 - fit) * 0.045 + pressure * 0.008) * scale
-                species.populations[region_index] = clamp(population + births - deaths, 0, capacity)
             end
         else
             for region_index = 1, #map.regions do fitness_sum = fitness_sum + fitness(species, map.regions[region_index]) end
