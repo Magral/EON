@@ -874,23 +874,33 @@ function init(self)
     self.particle_year = nil
     render(self)
     if smoke then
-        local initial_view = self.view
-        for _, view in ipairs({ "map", "chart", "tree", "civilization", "technology",
-            "science", "history", "creator", "outcome" }) do
-            self.view = view
-            render(self)
-            assert(#self.nodes > 0, "empty observatory view: " .. view)
-            print("EON SMOKE VIEW " .. view)
-        end
-        self.view = initial_view
-        render(self)
+        self.smoke_view_index = 1
+        self.smoke_initial_view = self.view
         print("EON SMOKE START year=" .. self.world.meta.year .. " loaded=" .. tostring(loaded ~= nil))
     end
     print("EON OBSERVATORY READY · year=" .. tostring(self.world.meta.year) ..
         " · regions=" .. tostring(#self.world.planet.map.regions))
 end
 
+local SMOKE_VIEWS = {
+    "map", "chart", "tree", "civilization", "technology",
+    "science", "history", "creator", "outcome"
+}
+
 function update(self, dt)
+    if self.smoke_view_index then
+        local view = SMOKE_VIEWS[self.smoke_view_index]
+        self.view = view or self.smoke_initial_view
+        render(self)
+        if view then
+            assert(#self.nodes > 0, "empty observatory view: " .. view)
+            print("EON SMOKE VIEW " .. view)
+            self.smoke_view_index = self.smoke_view_index + 1
+        else
+            self.smoke_view_index = nil
+        end
+        return
+    end
     if not self.paused then
         self.season_accumulator = self.season_accumulator + dt
         while self.season_accumulator >= self.season_duration do
