@@ -66,16 +66,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\\n' \
+          printf '%s\n' \
             'b437b08f6dd01a8ab849ae39edf367a9d880b9cad05e4cf0052f5338bf111736  transfer/EON-input.apk' \
             '2defad215d7ff52968a409cde528cdaef7918b115e276b8e3378ca7a178e4180  transfer/apksigner.jar' | sha256sum --check -
           sudo apt-get update -qq
           sudo apt-get install -y bsdiff
           printf '%s' "$APK_SIGNATURE_DELTA" | base64 --decode > signature.bsdiff
-          printf '%s\\n' '0fff327dfbfae59a9f589ae098c041efc5707c0a3a300b59b15c8892e64e9da6  signature.bsdiff' | sha256sum --check -
+          printf '%s\n' '0fff327dfbfae59a9f589ae098c041efc5707c0a3a300b59b15c8892e64e9da6  signature.bsdiff' | sha256sum --check -
           mkdir -p dist
           bspatch transfer/EON-input.apk "dist/$APK_NAME" signature.bsdiff
-          printf '%s\\n' '42ac2052ca331947d6f24afca783e40c981d52b728ec719c77871ddc29af1859  $APK_NAME' > dist/SHA256SUMS.txt
+          printf '%s\n' '42ac2052ca331947d6f24afca783e40c981d52b728ec719c77871ddc29af1859  $APK_NAME' > dist/SHA256SUMS.txt
           (cd dist && sha256sum --check SHA256SUMS.txt)
           java -jar transfer/apksigner.jar verify --verbose --print-certs "dist/$APK_NAME" > verify.txt
           grep -Fx 'Number of signers: 1' verify.txt
