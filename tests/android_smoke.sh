@@ -30,6 +30,30 @@ wait_log() {
     return 1
 }
 
+
+wait_for_game_focus() {
+    local deadline=$((SECONDS + 45))
+    local focus
+    while (( SECONDS < deadline )); do
+        focus=$(adb shell dumpsys window displays | grep -m1 'mCurrentFocus=' || true)
+        case "$focus" in
+            *'Application Not Responding: com.android.launcher3'*)
+                adb shell am force-stop com.android.launcher3 ;;
+            *'Application Not Responding: com.google.android.apps.nexuslauncher'*)
+                adb shell am force-stop com.google.android.apps.nexuslauncher ;;
+            *"$package/"*) return 0 ;;
+        esac
+        sleep 1
+    done
+    echo "The game did not receive input focus: ${focus:-unknown window}"
+    return 1
+}
+
+tap_game() {
+    wait_for_game_focus
+    adb shell input tap "$@"
+}
+
 run() {
     phase=$1
     local viewport=$2 start_year=$3 loaded=$4 save_year=$5
@@ -42,7 +66,9 @@ run() {
     wait_log "EON ANDROID START year=$start_year loaded=$loaded"
     wait_log "EON OBSERVATORY READY"
     wait_log "EON ANDROID PERF paused=false"
-    grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*'         "$reports/$phase.log"
+    grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
+        "$reports/$phase.log"
+    wait_for_game_focus
     adb exec-out screencap -p > "$reports/$phase-map.png"
     read -r x y pause_x < <(python3 - "$reports/$phase-map.png" <<'PY'
 import struct
@@ -59,14 +85,14 @@ print(round(width / 2 + (471 - 480) * scale), round(height / 2 + (28 - 270) * sc
       round(width / 2 + (913 - 480) * scale))
 PY
 )
-    adb shell input tap "$x" "$y"
+    tap_game "$x" "$y"
     wait_log "EON ANDROID VIEW chart"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-chart.png"
-    adb shell input tap "$pause_x" "$y"
+    tap_game "$pause_x" "$y"
     wait_log "EON ANDROID PAUSED true"
     wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
-    adb shell input tap "$pause_x" "$y"
+    tap_game "$pause_x" "$y"
     wait_log "EON ANDROID PAUSED false"
     wait_log "EON ANDROID SAVED year=$save_year"
     if grep -Eq 'ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)|EON (.*SAVE ERROR|SAVE BLOCKED)|ANR in com[.]magral[.]eon[.]smoke' "$reports/$phase.log"; then
