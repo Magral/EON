@@ -151,6 +151,11 @@ local function suitability(species, region)
     return clamp(habitat * (0.55 + thermal_fit * 0.45) * (0.65 + moisture_fit * 0.35), 0, 1)
 end
 
+EON.Species = {
+    create = function() return clone(DEFINITIONS) end,
+    suitability = suitability
+}
+
 local function species_by_id(biosphere)
     local result = {}
     for index = 1, #biosphere.species do result[biosphere.species[index].id] = biosphere.species[index] end
