@@ -1,6 +1,8 @@
 local EON = {}
 local Ecology = require "scripts.ecology"
 EON.Ecology = Ecology
+local Civilization = require "scripts.civilization"
+EON.Civilization = Civilization
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -166,7 +168,7 @@ function Climate.begin_year(world, year)
     local temperature_anomaly =
         math.sin(phase) * 0.035 +
         math.sin(phase * 0.37 + climate.phase * 0.21) * 0.018 +
-        climate.warming_offset - cooling
+        climate.warming_offset + (climate.civilization_warming or 0) - cooling
     local moisture_anomaly =
         math.cos(phase * 0.83 + climate.phase * 0.13) * 0.035 +
         climate.moisture_offset
@@ -518,6 +520,7 @@ local function record_statistics(map, biosphere)
         symbiosis = biosphere.interactions and biosphere.interactions.symbiosis or 0,
         niche_pressure = biosphere.interactions and biosphere.interactions.niche_pressure or 0,
         diet_changes = biosphere.interactions and biosphere.interactions.diet_changes or 0,
+        civilization_population = biosphere.civilization_population or 0,
         species_populations = species_populations
     }
     biosphere.statistics_history = biosphere.statistics_history or {}
@@ -1356,6 +1359,9 @@ function Biosphere.season_step(world, rng)
     Disasters.roll(world, rng)
     Biosphere.recalculate(map, biosphere)
     Ecology.refresh_diets(world, year)
+    Civilization.step(world, year)
+    biosphere.civilization_population = world.civilization.population
+    Biosphere.recalculate(map, biosphere)
     update_recovery(world, year)
     biosphere.climate_snapshot = {
         temperature = climate.global_temperature_anomaly or 0,
@@ -1401,6 +1407,8 @@ function WorldGen.generate(seed)
     }
     Climate.initialize(world)
     Ecology.initialize(world)
+    Civilization.initialize(world)
+    biosphere.civilization_population = world.civilization.population
     Biosphere.recalculate(map, biosphere)
     world.planet.ecology.biomass = biosphere.biomass_index
     world.planet.ecology.biodiversity = biosphere.living_species / #biosphere.species
@@ -1475,6 +1483,8 @@ function Save.migrate(world)
 
     Climate.initialize(world)
     Ecology.initialize(world)
+    Civilization.initialize(world)
+    biosphere.civilization_population = world.civilization.population
     Biosphere.recalculate(world.planet.map, biosphere)
     if #biosphere.statistics_history == 0 then
         record_statistics(world.planet.map, biosphere)

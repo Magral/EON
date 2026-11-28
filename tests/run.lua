@@ -871,6 +871,143 @@ test("coevolution schema 2 backfill and continuation preserve health and inherit
     end
 end)
 
+
+local function civilization_fixture(seed)
+    local w=EON.WorldGen.generate(seed)
+    local b=w.planet.biosphere
+    local s=b.species[3]
+    local r=w.planet.map.regions[1]
+    r.biome="grassland"; r.fertility=.8; r.capacity=86; r.disturbance=0
+    s.extinct=false; s.populations[1]=8
+    b.species[1].populations[1]=60
+    EON.Biosphere.recalculate(w.planet.map,b)
+    return w,s,r
+end
+
+test("sapience emerges autonomously from a viable wild population",function()
+    local w,s,r=civilization_fixture(9201)
+    local c=w.civilization
+    local before=s.populations[1]
+    c.candidates[s.id]=2
+    check(EON.Civilization.step(w,50),"annual civilization step failed")
+    check(#c.societies==1 and #c.settlements==1,"no autonomous emergence")
+    local v=c.societies[1]
+    local settlement=c.settlements[1]
+    check(v.species_id==s.id and s.sapient,"ancestry missing")
+    check(settlement.population>=20 and settlement.population<=60,"invalid founders")
+    local site=settlement.region_id
+    check(site==1,"unexpected founding site")
+    check(near(s.populations[site]+settlement.population/100,before),"founders created from nothing")
+    check(c.events[1].kind=="founding","founding missing")
+    check(not EON.Civilization.step(w,50),"duplicate annual update")
+end)
+
+test("civilization consumes resources, grows, innovates and changes climate",function()
+    local w,s,r=civilization_fixture(9202)
+    local v=EON.Civilization.found(w,s.id,1,1)
+    check(v~=nil,"founding failed")
+    local c=w.civilization
+    local a=c.settlements[1]
+    local p,minerals,biomass=a.population,r.minerals,w.planet.biosphere.species[1].populations[1]
+    v.knowledge=2; a.materials=1
+    EON.Civilization.step(w,1)
+    check(a.population>p and a.births>a.deaths,"demography failed")
+    check(r.minerals<minerals and a.mined>0,"minerals not extracted")
+    check(w.planet.biosphere.species[1].populations[1]<biomass and a.harvest>0,"harvest not removed")
+    check(v.tech_level==1 and v.technologies[1]=="tools","technology not unlocked")
+    check(r.pollution>0 and w.planet.climate.civilization_warming>0,"environment impact missing")
+    check(v.culture.curiosity>0 and v.culture.curiosity<=1,"culture invalid")
+    local summary=Observatory.civilization_summary(w,1)
+    check(summary.settlement==a and summary.society==v,"settlement projection failed")
+end)
+
+test("settlement expansion transfers population and consumes materials",function()
+    local w,s,r=civilization_fixture(9203)
+    local v=EON.Civilization.found(w,s.id,1,1)
+    local c=w.civilization
+    local a=c.settlements[1]
+    a.population=150; a.food=10; a.materials=3
+    v.tech_level=1; v.technologies={"tools"}
+    local next_id=r.neighbors[1]
+    local next_r=w.planet.map.regions[next_id]
+    next_r.biome="grassland"; next_r.disturbance=0
+    w.planet.biosphere.species[1].populations[next_id]=60
+    EON.Civilization.step(w,1)
+    check(#c.settlements==2,"expansion missing")
+    local child=c.settlements[2]
+    check(child.region_id~=1 and child.population>0,"invalid colony")
+    check(near(a.population+child.population,150+a.births-a.deaths),"expansion duplicated population")
+    check(near(c.population,a.population+child.population),"aggregate population mismatch")
+end)
+
+test("resource starvation can destroy a civilization without resurrecting it",function()
+    local w,s,r=civilization_fixture(9204)
+    local v=EON.Civilization.found(w,s.id,1,1)
+    local c=w.civilization
+    local a=c.settlements[1]
+    for _,sp in ipairs(w.planet.biosphere.species) do
+        if sp.role=="producer" then sp.populations[1]=0 end
+    end
+    a.population=1.1; a.food=0
+    r.disturbance=1
+    EON.Civilization.step(w,1)
+    check(a.food_security==0 and a.population==0 and v.extinct,"collapse missing")
+    check(c.population==0 and c.living_societies==0,"extinct population counted")
+    check(c.events[#c.events].kind=="collapse","collapse not recorded")
+    local revived=EON.Civilization.found(w,s.id,1,2)
+    check(revived==nil,"extinct civilization resurrected")
+end)
+
+test("civilization state migrates idempotently and continues deterministically",function()
+    local a,s=civilization_fixture(9205)
+    local b,t=civilization_fixture(9205)
+    for _,w in ipairs({a,b}) do
+        local sp=w.planet.biosphere.species[3]
+        EON.Civilization.found(w,sp.id,1,1)
+        EON.Civilization.step(w,1)
+    end
+    local function copy(x)
+        if type(x)~="table" then return x end
+        local out={}
+        for k,v in pairs(x) do out[k]=copy(v) end
+        return out
+    end
+    b=copy(b)
+    local stock=b.civilization.settlements[1].food
+    check(EON.Save.migrate(b) and b.meta.schema_version==2,"schema migration failed")
+    check(near(stock,b.civilization.settlements[1].food),"stock lost")
+    for y=2,20 do EON.Civilization.step(a,y); EON.Civilization.step(b,y) end
+    check(near(a.civilization.population,b.civilization.population),"population diverged")
+    check(near(a.civilization.knowledge,b.civilization.knowledge),"knowledge diverged")
+    check(near(a.planet.climate.civilization_warming,b.planet.climate.civilization_warming),"climate diverged")
+    check(#a.civilization.events==#b.civilization.events,"event count diverged")
+end)
+
+test("legacy civilization aggregates survive schema 2 migration",function()
+    local w=EON.WorldGen.generate(9206)
+    w.civilization={population=1234,knowledge=17,era_name="Legacy",social={stability=.8}}
+    local old_history={year=1,kind="legacy"}
+    w.history={old_history}
+    check(EON.Save.migrate(w)~=nil,"legacy migration failed")
+    check(w.civilization.population==1234 and w.civilization.knowledge==17,"legacy aggregates lost")
+    check(w.civilization.era_name=="Legacy" and w.civilization.social.stability==.8,"legacy culture lost")
+    check(w.history[1]==old_history,"legacy history lost")
+    check(EON.Save.migrate(w)~=nil and w.civilization.population==1234,"migration duplicated population")
+end)
+
+test("civilizations integrate with the biosphere annual cycle",function()
+    local w,s,r=civilization_fixture(9207)
+    local v=EON.Civilization.found(w,s.id,1,0)
+    check(v~=nil,"founding failed")
+    local rng=EON.RNG.new(w.rng_states.biosphere)
+    for i=1,3 do EON.Biosphere.season_step(w,rng) end
+    check(w.civilization.last_year==0,"civilization updated before year end")
+    EON.Biosphere.season_step(w,rng)
+    check(w.civilization.last_year==1 and w.civilization.settlements[1].harvest>0,"annual integration failed")
+    local history=w.planet.biosphere.statistics_history
+    check(near(history[#history].civilization_population,w.civilization.population),"history missing civilization population")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)

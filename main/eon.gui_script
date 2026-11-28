@@ -252,10 +252,11 @@ local function draw_header(self, g)
     local tabs = {
         { label = "КАРТА", action = "view_map", id = "map" },
         { label = "ГРАФИК", action = "view_chart", id = "chart" },
-        { label = "ЭВОЛЮЦИЯ", action = "view_tree", id = "tree" }
+        { label = "ЭВОЛЮЦИЯ", action = "view_tree", id = "tree" },
+        { label = "ЦИВИЛ.", action = "view_civilization", id = "civilization" }
     }
     local tab_width = 76
-    local start_x = g.width - g.margin - tab_width * 3 - 10
+    local start_x = g.width - g.margin - tab_width * #tabs - 62
     for index = 1, #tabs do
         local item = tabs[index]
         add_button(self, start_x + (index - 0.5) * tab_width, g.height - 28,
@@ -288,6 +289,13 @@ local function draw_map(self, g)
         end
         local node = add_box(self, x, y, g.cell - 1, g.cell - 1, color)
         self.map_nodes[index] = node
+    end
+    for _, settlement in ipairs(self.world.civilization.settlements or {}) do
+        if settlement.population > 0 then
+            local x, y = region_position(g, map.regions[settlement.region_id])
+            local size = math.min(g.cell * 0.7, 4 + math.sqrt(settlement.population) * 0.6)
+            add_box(self, x, y, size, size, COLORS.selected)
+        end
     end
     sync_migration_particles(self, g)
 
@@ -460,6 +468,38 @@ local function draw_species_panel(self, g)
     add_button(self, center + g.side_width * 0.34, 93, 54, 27, "ВИД ▶", "species_next", false)
 end
 
+local function draw_civilization_panel(self,g)
+    local c=Observatory.civilization_summary(self.world,self.selected_region)
+    local x=g.side_left+g.side_width*.5
+    add_box(self,x,g.height*.49,g.side_width,g.height*.69,COLORS.panel)
+    local lines={
+        "ЦИВИЛИЗАЦИИ",
+        "НАСЕЛЕНИЕ  "..integer(c.population),
+        "НАРОДОВ  "..integer(c.living_societies).."   ПОСЕЛЕНИЙ "..integer(c.settlement_count),
+        c.era_name,
+        "ВКЛАД В КЛИМАТ  "..number(c.warming),
+        "РЕГИОН "..tostring(self.selected_region),
+        "МИНЕРАЛЫ  "..number(c.minerals),
+        "ЗАГРЯЗНЕНИЕ  "..number(c.pollution)
+    }
+    if c.settlement then
+        local s,v=c.settlement,c.society
+        lines[#lines+1]=v.name
+        lines[#lines+1]="ЖИТЕЛЕЙ  "..integer(s.population)
+        lines[#lines+1]="ПИЩА "..number(s.food).."  МАТЕРИАЛЫ "..number(s.materials)
+        lines[#lines+1]="ОБЕСПЕЧЕНИЕ "..integer(s.food_security*100).."%"
+        lines[#lines+1]="ЗНАНИЯ "..number(v.knowledge).."  ТЕХ. "..integer(v.tech_level)
+        lines[#lines+1]="СОТРУДНИЧЕСТВО "..number(v.culture.cooperation)
+        lines[#lines+1]="ЛЮБОЗНАТЕЛЬНОСТЬ "..number(v.culture.curiosity)
+        lines[#lines+1]="ОХРАНА ПРИРОДЫ "..number(v.culture.conservation)
+    else
+        lines[#lines+1]="НЕТ ПОСЕЛЕНИЯ"
+    end
+    for i,line in ipairs(lines) do
+        add_text(self,x,g.height-88-(i-1)*21,line,i==1 and .68 or .48,i==1 and COLORS.accent or COLORS.text)
+    end
+end
+
 local function render(self)
     clear_scene(self)
     local g = get_geometry(self)
@@ -469,6 +509,9 @@ local function render(self)
     if self.view == "map" then
         draw_map(self, g)
         draw_region_panel(self, g)
+    elseif self.view == "civilization" then
+        draw_map(self, g)
+        draw_civilization_panel(self, g)
     elseif self.view == "chart" then
         clear_particles(self)
         draw_chart(self, g)
@@ -486,6 +529,8 @@ end
 local function apply_action(self, action)
     if action == "view_map" then
         self.view = "map"
+    elseif action == "view_civilization" then
+        self.view = "civilization"
     elseif action == "view_chart" then
         self.view = "chart"
     elseif action == "view_tree" then
@@ -565,7 +610,7 @@ function on_input(self, action_id, action)
             end
         end
 
-        if self.view == "map" then
+        if self.view == "map" or self.view == "civilization" then
             for index = 1, #self.map_nodes do
                 local node = self.map_nodes[index]
                 if gui.pick_node(node, action.x, action.y) then

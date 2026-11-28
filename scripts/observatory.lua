@@ -1,4 +1,5 @@
 local M = {}
+local Civilization = require "scripts.civilization"
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -79,6 +80,16 @@ function M.layer_values(world, layer, species_id)
     end
 
     return values, maximum
+end
+
+function M.civilization_summary(world, region_index)
+    local c = world.civilization
+    local region = world.planet.map.regions[region_index]
+    if not c or not region then return nil end
+    local settlement, society = Civilization.region(world, region_index)
+    return {population=c.population, living_societies=c.living_societies, settlement_count=c.settlement_count,
+        era_name=c.era_name, settlement=settlement, society=society, minerals=region.minerals,
+        pollution=region.pollution, warming=world.planet.climate.civilization_warming}
 end
 
 function M.region_summary(world, region_index, species_id)

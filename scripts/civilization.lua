@@ -1,0 +1,297 @@
+-- Autonomous civilization simulation, population counts are people;
+-- one biosphere population unit corresponds to 100 individuals at founding.
+local M = {}
+local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
+local function positive(x) return math.max(0,tonumber(x) or 0) end
+local function unit(x) return clamp(tonumber(x) or 0,0,1) end
+local function event(world, kind, year, civ, region, detail)
+    local e = {domain="civilization",kind=kind,year=year,civilization_id=civ.id,
+        region_id=region or 0,detail=detail or ""}
+    local log = world.civilization.events
+    log[#log+1] = e
+    if #log > 128 then table.remove(log,1) end
+    -- Preserve existing Genesis history; do not truncate records of other domains.
+end
+local function noise(seed,id)
+    return ((math.abs(math.floor(seed or 1)) % 100003 * 48271 + id*7919) % 100003)/100003
+end
+local function species_by_id(world,id)
+    for _, s in ipairs(world.planet.biosphere.species) do if s.id==id then return s end end
+end
+local function occupied(c)
+    local out = {}
+    for _, s in ipairs(c.settlements) do if s.population>0 then out[s.region_id]=s end end
+    return out
+end
+local function local_food(world,r)
+    local n=0
+    for _,s in ipairs(world.planet.biosphere.species) do
+        if s.role=="producer" and not s.extinct then n=n+positive(s.populations[r]) end
+    end
+    return n
+end
+local function aggregate(c)
+    local p,k,count=positive(c.legacy_population),positive(c.legacy_knowledge),0
+    local weighted, living=0,0
+    local best=0
+    for _, v in ipairs(c.societies) do
+        v.population=0
+        for _, s in ipairs(c.settlements) do
+            if s.civilization_id==v.id and s.population>0 then
+                v.population=v.population+s.population
+                count=count+1
+            end
+        end
+        p=p+v.population
+        k=math.max(k,v.knowledge)
+        if v.population>0 then
+            weighted=weighted+v.population*v.stability
+            living=living+v.population
+            best=math.max(best,v.tech_level)
+        end
+    end
+    c.population,c.knowledge,c.settlement_count,c.living_societies=p,k,count,0
+    for _,v in ipairs(c.societies) do if v.population>0 then c.living_societies=c.living_societies+1 end end
+    c.social=c.social or {stability=0.5}
+    if living>0 then c.social.stability=weighted/living end
+    if #c.societies>0 and (c.legacy_population or 0)==0 then
+        c.era_name=({"Доисторическая эпоха","Каменный век","Аграрная эпоха","Металлургия","Ранние города"})[best+1]
+    end
+end
+function M.initialize(world)
+    local c=world.civilization or {}
+    world.civilization=c
+    if c.societies==nil then
+        c.legacy_population=positive(c.population)
+        c.legacy_knowledge=positive(c.knowledge)
+        c.societies={}
+    end
+    -- Legacy fixtures or older saves can carry a population without settlement records.
+    if #c.societies==0 and positive(c.population)>positive(c.legacy_population) then
+        c.legacy_population=positive(c.population)
+        c.legacy_knowledge=positive(c.knowledge)
+    end
+    c.settlements=c.settlements or {}
+    c.events=c.events or {}
+    c.candidates=c.candidates or {}
+    c.sequence=positive(c.sequence)
+    c.settlement_sequence=positive(c.settlement_sequence)
+    c.last_year=tonumber(c.last_year) or (world.meta.year or 0)
+    c.legacy_population=positive(c.legacy_population)
+    c.legacy_knowledge=positive(c.legacy_knowledge)
+    c.era_name=c.era_name or "Доисторическая эпоха"
+    local seed=tonumber(world.meta.seed) or 1
+    for i,r in ipairs(world.planet.map.regions) do
+        if r.minerals==nil then r.minerals=20+80*noise(seed,i)*(.35+.65*(r.elevation or .5)) end
+        r.minerals=positive(r.minerals)
+        r.pollution=unit(r.pollution)
+    end
+    local climate=world.planet.climate
+    climate.civilization_warming=unit(climate.civilization_warming)
+    aggregate(c)
+    return c
+end
+local function new_settlement(c,v,r,p,food,materials)
+    c.settlement_sequence=c.settlement_sequence+1
+    local s={id="settlement_"..c.settlement_sequence,civilization_id=v.id,region_id=r,
+        population=p,food=food or 0,materials=materials or 0,food_security=1,
+        harvest=0,mined=0,births=0,deaths=0}
+    c.settlements[#c.settlements+1]=s
+    return s
+end
+local function founding_site(world,s,used)
+    local best,score=nil,0
+    for i,r in ipairs(world.planet.map.regions) do
+        local n=positive(s.populations[i])
+        local food=local_food(world,i)
+        local habitat=(s.habitats or {})[r.biome] or .05
+        if not used[i] and n>=1 and food>=3 and habitat>=.25 then
+            local value=math.min(n,8)*food*habitat*(.5+.5*r.fertility)*(1-r.disturbance)
+            if value>score then best,score=i,value end
+        end
+    end
+    return best
+end
+function M.found(world,species_id,region_id,year)
+    local c=world.civilization
+    if #c.societies>=4 or #c.settlements>=64 then return nil,"civilization_limit" end
+    local s=species_by_id(world,species_id)
+    if not s or s.extinct or s.role=="producer" then return nil,"invalid_species" end
+    for _,v in ipairs(c.societies) do if v.species_id==species_id then return nil,"already_founded" end end
+    local used=occupied(c)
+    local r=world.planet.map.regions[region_id]
+    if not r or used[region_id] or positive(s.populations[region_id])<1 or local_food(world,region_id)<3
+        or ((s.habitats or {})[r.biome] or .05)<.25 then return nil,"unsuitable_site" end
+    local founders=math.min(60,math.floor(s.populations[region_id]*25))
+    if founders<20 then return nil,"insufficient_founders" end
+    s.populations[region_id]=s.populations[region_id]-founders/100
+    c.sequence=c.sequence+1
+    local v={id="civilization_"..c.sequence,species_id=s.id,name="Народ: "..s.name,
+        origin_year=year, population=founders, knowledge=0,tech_level=0,
+        technologies={},culture={cooperation=.45+unit(s.traits.resilience)*.2,
+            curiosity=.35+unit(s.traits.efficiency)*.3, conservation=.35+unit(s.traits.tolerance)*.3},
+        stability=.7,extinct=false}
+    c.societies[#c.societies+1]=v
+    s.sapient=true
+    new_settlement(c,v,region_id,founders,founders/100*.5,0)
+    event(world,"founding",year,v,region_id,s.id)
+    aggregate(c)
+    return v
+end
+local function emerge(world,year)
+    local c=world.civilization
+    if year<25 or #c.societies>=4 then return end
+    local used=occupied(c)
+    local best,site,best_score=nil,nil,0
+    local founded={}
+    for _,v in ipairs(c.societies) do founded[v.species_id]=true end
+    for i,s in ipairs(world.planet.biosphere.species) do
+        if not s.extinct and s.role~="producer" and not founded[s.id] then
+            local n=positive(s.total_population)
+            local progress=positive(c.candidates[s.id])
+            if n>=8 then
+                local traits=s.traits
+                local potential=.4+.25*unit(traits.efficiency)+.2*unit(traits.mobility)+.15*unit(traits.resilience)
+                progress=math.min(2,progress+potential*(.012+.014*math.min(1,n/60)))
+            else progress=math.max(0,progress-.025) end
+            c.candidates[s.id]=progress
+            local threshold=.60+.55*noise(world.meta.seed,i+500)
+            if progress>=threshold and progress/threshold>best_score then
+                local location=founding_site(world,s,used)
+                if location then best,site,best_score=s,location,progress/threshold end
+            end
+        end
+    end
+    if best then M.found(world,best.id,site,year) end
+end
+local function harvest(world,r,amount)
+    local total=local_food(world,r)
+    local taken=math.min(total*.12,positive(amount))
+    if total>0 then
+        for _,s in ipairs(world.planet.biosphere.species) do
+            if s.role=="producer" and not s.extinct then
+                local n=positive(s.populations[r])
+                s.populations[r]=math.max(0,n-taken*n/total)
+            end
+        end
+    end
+    return taken
+end
+local TECHS={
+    {id="tools",name="Каменные орудия",knowledge=1.5,materials=.3},
+    {id="agriculture",name="Земледелие и разведение",knowledge=5,materials=1.2},
+    {id="metallurgy",name="Металлургия",knowledge=12,materials=3},
+    {id="urbanism",name="Городское хозяйство",knowledge=24,materials=5}
+}
+M.TECHS=TECHS
+local function develop(world,v,year)
+    local c=world.civilization
+    local total,secure,materials,population=0,0,0,0
+    local map=world.planet.map
+    for _,s in ipairs(c.settlements) do
+        if s.civilization_id==v.id and s.population>0 then
+            local r=map.regions[s.region_id]
+            local demand=s.population/100
+            local source=species_by_id(world,v.species_id)
+            local habitat=source and ((source.habitats or {})[r.biome] or .05) or .5
+            local target=demand*(1.2+.18*v.tech_level)
+            s.harvest=harvest(world,s.region_id,target/(1+.35*v.tech_level))
+            local production=s.harvest*(1+.35*v.tech_level)
+            local available=s.food+production
+            local consumed=math.min(demand,available)
+            s.food_security=clamp(consumed/math.max(.001,demand),0,1)
+            s.food=math.min(math.max(0,available-consumed),demand*2+1)
+            s.mined=math.min(r.minerals,demand*(.14+.08*v.tech_level))
+            r.minerals=r.minerals-s.mined
+            s.materials=math.min(100,s.materials+s.mined)
+            local stress=unit(r.disturbance)*.10+unit(r.pollution)*.04+(1-habitat)*.035
+            local births=s.population*.045*s.food_security*(.75+.25*v.culture.cooperation)
+            local deaths=s.population*(.018+(1-s.food_security)*.22+stress)
+            s.births,s.deaths=births,math.min(s.population+births,deaths)
+            s.population=math.max(0,s.population+s.births-s.deaths)
+            if s.population<1 then
+                s.population=0
+                event(world,"abandoned",year,v,s.region_id,"population collapse")
+            end
+            local impact=clamp((s.harvest+s.mined*.5)/math.max(1,r.capacity),0,1)
+            r.pollution=unit(r.pollution+impact*(.22+.13*v.tech_level)*(1-.5*v.culture.conservation))
+            r.fertility=clamp(r.fertility-impact*.025*(1-.6*v.culture.conservation),.04,1)
+            r.capacity=30+r.fertility*70
+            total=total+1
+            secure=secure+s.food_security
+            materials=materials+s.materials
+            population=population+s.population
+        end
+    end
+    if population<=0 then
+        if not v.extinct then event(world,"collapse",year,v,0,"population collapse") end
+        v.extinct=true
+        return
+    end
+    local security=secure/math.max(1,total)
+    v.stability=unit(v.stability+.025*(security-.65)-.012*(1-security))
+    v.culture.cooperation=unit(v.culture.cooperation+.008*(.7-security))
+    v.culture.curiosity=unit(v.culture.curiosity+.006*(security-.4))
+    v.culture.conservation=unit(v.culture.conservation+.004*(1-security)-.001*security)
+    v.knowledge=v.knowledge+(.045+.12*v.culture.curiosity)*security*math.min(3,.5+population/100)
+    local tech=TECHS[v.tech_level+1]
+    if tech and v.knowledge>=tech.knowledge and materials>=tech.materials then
+        local left=tech.materials
+        for _,s in ipairs(c.settlements) do
+            if s.civilization_id==v.id and s.population>0 then
+                local cost=math.min(left,s.materials); s.materials=s.materials-cost; left=left-cost
+            end
+        end
+        v.tech_level=v.tech_level+1
+        v.technologies[#v.technologies+1]=tech.id
+        event(world,"technology",year,v,0,tech.name)
+    end
+    if v.tech_level<1 or #c.settlements>=64 then return end
+    local used=occupied(c)
+    local source=species_by_id(world,v.species_id)
+    local parent,best,best_score=nil,nil,0
+    for _,s in ipairs(c.settlements) do
+        if s.civilization_id==v.id and s.population>=110 and s.food_security>=.85 and s.materials>=1 then
+            for _,i in ipairs(map.regions[s.region_id].neighbors) do
+                local r=map.regions[i]
+                local habitat=source and ((source.habitats or {})[r.biome] or .05) or .5
+                if not used[i] and habitat>=.25 and r.disturbance<.65 then
+                    local score=local_food(world,i)*habitat*(1-r.pollution)
+                    if score>best_score and score>=3 then parent,best,best_score=s,i,score end
+                end
+            end
+        end
+    end
+    if parent then
+        local moved=math.floor(parent.population*.24)
+        local food=parent.food*.24
+        parent.population=parent.population-moved
+        parent.food=parent.food-food
+        parent.materials=parent.materials-1
+        new_settlement(c,v,best,moved,food,.5)
+        event(world,"settlement",year,v,best,"expansion")
+    end
+end
+function M.step(world,year)
+    local c=world.civilization
+    if year<=c.last_year then return false end
+    c.last_year=year
+    for _,r in ipairs(world.planet.map.regions) do r.pollution=unit(r.pollution*.97) end
+    for _,v in ipairs(c.societies) do if not v.extinct then develop(world,v,year) end end
+    emerge(world,year)
+    aggregate(c)
+    local pollution=0
+    for _,r in ipairs(world.planet.map.regions) do pollution=pollution+r.pollution end
+    pollution=pollution/math.max(1,#world.planet.map.regions)
+    local climate=world.planet.climate
+    climate.civilization_warming=clamp(climate.civilization_warming*.99+pollution*.018,0,.18)
+    c.pollution= pollution
+    return true
+end
+function M.region(world,id)
+    local c=world.civilization
+    local settlement=occupied(c)[id]
+    if not settlement then return nil,nil end
+    for _,v in ipairs(c.societies) do if v.id==settlement.civilization_id then return settlement,v end end
+end
+return M
