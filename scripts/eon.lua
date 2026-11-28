@@ -147,6 +147,7 @@ function Climate.initialize(world)
         region.biome_candidate = region.biome_candidate or region.biome
         region.biome_candidate_years = math.max(0, math.floor(tonumber(region.biome_candidate_years) or 0))
         region.disturbance = clamp(tonumber(region.disturbance) or 0, 0, 1)
+        region.competition_pressure = clamp(tonumber(region.competition_pressure) or 0, 0, 4)
         region.disaster_type = region.disaster_type
         region.biome_transition = region.biome_transition
     end
@@ -287,49 +288,49 @@ local DEFINITIONS = {
         id = "cyanobacteria", name = "Сине-зелёные маты", role = "producer", trophic_level = 1, diet = {},
         habitats = { ocean = 1.00, wetland = 0.85, rainforest = 0.72, grassland = 0.45, desert = 0.22 },
         base_growth = 0.22, base_mortality = 0.025, mutation_rate = 0.0015,
-        traits = { thermal_optimum = 0.62, tolerance = 0.72, resilience = 0.70, efficiency = 0.62, mobility = 0.12 }
+        traits = { thermal_optimum = 0.62, moisture_optimum = 0.70, tolerance = 0.72, resilience = 0.70, efficiency = 0.62, mobility = 0.12 }
     },
     {
         id = "spore_fern", name = "Споровый папоротник", role = "producer", trophic_level = 1, diet = {},
         habitats = { boreal_forest = 0.78, temperate_forest = 0.95, rainforest = 1.00, wetland = 0.88, alpine = 0.35 },
         base_growth = 0.16, base_mortality = 0.035, mutation_rate = 0.0015,
-        traits = { thermal_optimum = 0.54, tolerance = 0.60, resilience = 0.58, efficiency = 0.70, mobility = 0.08 }
+        traits = { thermal_optimum = 0.54, moisture_optimum = 0.68, tolerance = 0.60, resilience = 0.58, efficiency = 0.70, mobility = 0.08 }
     },
     {
         id = "grazer", name = "Пастбищник", role = "herbivore", trophic_level = 2, diet = { "cyanobacteria", "spore_fern" },
         habitats = { grassland = 1.00, savanna = 0.90, temperate_forest = 0.62, boreal_forest = 0.40, wetland = 0.38 },
         base_growth = 0.12, base_mortality = 0.055, mutation_rate = 0.0018,
-        traits = { thermal_optimum = 0.58, tolerance = 0.58, resilience = 0.52, efficiency = 0.56, mobility = 0.46 }
+        traits = { thermal_optimum = 0.58, moisture_optimum = 0.48, tolerance = 0.58, resilience = 0.52, efficiency = 0.56, mobility = 0.46 }
     },
     {
         id = "burrower", name = "Почвенный норник", role = "herbivore", trophic_level = 2, diet = { "spore_fern", "cyanobacteria" },
         habitats = { grassland = 0.82, savanna = 0.88, desert = 0.58, temperate_forest = 0.68, alpine = 0.35 },
         base_growth = 0.10, base_mortality = 0.048, mutation_rate = 0.0018,
-        traits = { thermal_optimum = 0.48, tolerance = 0.72, resilience = 0.72, efficiency = 0.48, mobility = 0.30 }
+        traits = { thermal_optimum = 0.48, moisture_optimum = 0.40, tolerance = 0.72, resilience = 0.72, efficiency = 0.48, mobility = 0.30 }
     },
     {
         id = "filter_feeder", name = "Планктонный фильтратор", role = "herbivore", trophic_level = 2, diet = { "cyanobacteria" },
         habitats = { ocean = 1.00, wetland = 0.72, rainforest = 0.28 },
         base_growth = 0.15, base_mortality = 0.065, mutation_rate = 0.0018,
-        traits = { thermal_optimum = 0.66, tolerance = 0.62, resilience = 0.46, efficiency = 0.72, mobility = 0.58 }
+        traits = { thermal_optimum = 0.66, moisture_optimum = 0.72, tolerance = 0.62, resilience = 0.46, efficiency = 0.72, mobility = 0.58 }
     },
     {
         id = "stalker", name = "Странник-охотник", role = "predator", trophic_level = 3, diet = { "grazer", "burrower" },
         habitats = { grassland = 0.85, savanna = 1.00, temperate_forest = 0.76, boreal_forest = 0.48, alpine = 0.32 },
         base_growth = 0.085, base_mortality = 0.072, mutation_rate = 0.0020,
-        traits = { thermal_optimum = 0.60, tolerance = 0.52, resilience = 0.54, efficiency = 0.62, mobility = 0.66 }
+        traits = { thermal_optimum = 0.60, moisture_optimum = 0.43, tolerance = 0.52, resilience = 0.54, efficiency = 0.62, mobility = 0.66 }
     },
     {
         id = "scavenger", name = "Всеядный падальщик", role = "omnivore", trophic_level = 3, diet = { "grazer", "burrower", "spore_fern" },
         habitats = { ocean = 0.30, tundra = 0.58, boreal_forest = 0.74, temperate_forest = 0.82, rainforest = 0.70, grassland = 0.74, savanna = 0.76, desert = 0.42, wetland = 0.60, alpine = 0.52 },
         base_growth = 0.075, base_mortality = 0.060, mutation_rate = 0.0020,
-        traits = { thermal_optimum = 0.50, tolerance = 0.82, resilience = 0.76, efficiency = 0.54, mobility = 0.50 }
+        traits = { thermal_optimum = 0.50, moisture_optimum = 0.52, tolerance = 0.82, resilience = 0.76, efficiency = 0.54, mobility = 0.50 }
     },
     {
         id = "apex", name = "Вершинный хищник", role = "predator", trophic_level = 4, diet = { "stalker", "scavenger", "grazer" },
         habitats = { boreal_forest = 0.70, temperate_forest = 0.82, grassland = 0.72, savanna = 0.78, alpine = 0.66, tundra = 0.50 },
         base_growth = 0.052, base_mortality = 0.082, mutation_rate = 0.0022,
-        traits = { thermal_optimum = 0.46, tolerance = 0.60, resilience = 0.64, efficiency = 0.70, mobility = 0.72 }
+        traits = { thermal_optimum = 0.46, moisture_optimum = 0.45, tolerance = 0.60, resilience = 0.64, efficiency = 0.70, mobility = 0.72 }
     }
 }
 
@@ -339,7 +340,9 @@ local function suitability(species, region)
     local optimum = traits.thermal_optimum or 0.5
     local tolerance = math.max(0.1, traits.tolerance or 0.5)
     local thermal_fit = clamp(1 - math.abs((region.temperature or 0.5) - optimum) / tolerance, 0.05, 1)
-    local moisture_fit = clamp(1 - math.abs((region.moisture or 0.5) - 0.5) * 0.65, 0.25, 1)
+    local moisture_optimum = traits.moisture_optimum or 0.5
+    local moisture_tolerance = math.max(0.28, tolerance * 0.95)
+    local moisture_fit = clamp(1 - math.abs((region.moisture or 0.5) - moisture_optimum) / moisture_tolerance, 0.25, 1)
     return clamp(habitat * (0.55 + thermal_fit * 0.45) * (0.65 + moisture_fit * 0.35), 0, 1)
 end
 
@@ -394,8 +397,16 @@ local function biosphere_generate(map, rng)
         definition.migration_in = {}
         definition.migration_out = {}
         definition.lineage_id = definition.id
+        definition.founder_traits = clone(definition.traits)
+        definition.parent_species_id = nil
+        definition.parent_lineage_id = nil
+        definition.origin_year = 0
         definition.generation = 0
         definition.mutation_count = 0
+        definition.adaptation_count = 0
+        definition.speciation_count = 0
+        definition.speciation_cooldown = 0
+        definition.competition_index = 0
         definition.extinct = false
         definition.mean_fitness = 0
         local total = 0
@@ -416,11 +427,57 @@ local function biosphere_generate(map, rng)
     return {
         year = 0, species = species, total_population = 0, living_species = #species,
         biomass_index = 0, migration_total = 0, extinction_log = {}, mutation_log = {},
-        statistics_history = {}, last_migration_events = {}, climate_snapshot = {}, migration_event_sequence = 0
+        statistics_history = {}, last_migration_events = {}, climate_snapshot = {}, migration_event_sequence = 0,
+        species_sequence = #species, initial_species_count = #species, peak_living_species = #species,
+        speciation_log = {}, recovery_state = {
+            active = false, intensity = 0, progress = 0, crisis_count = 0,
+            recovery_years = 0, last_extinction_count = 0, events = {}
+        }
     }
 end
 
 local Biosphere = {}
+
+local function ensure_recovery_state(biosphere)
+    local state = biosphere.recovery_state
+    if type(state) ~= "table" then state = {}; biosphere.recovery_state = state end
+    state.active = state.active == true
+    state.intensity = clamp(tonumber(state.intensity) or 0, 0, 1)
+    state.progress = clamp(tonumber(state.progress) or 0, 0, 1)
+    state.crisis_count = math.max(0, math.floor(tonumber(state.crisis_count) or 0))
+    state.recovery_years = math.max(0, math.floor(tonumber(state.recovery_years) or 0))
+    state.last_extinction_count = math.max(0, math.floor(tonumber(state.last_extinction_count) or 0))
+    state.events = state.events or {}
+    return state
+end
+
+function Biosphere.begin_recovery(world, cause, severity, extinct_count)
+    if not world or not world.planet or not world.planet.biosphere then return nil end
+    local biosphere = world.planet.biosphere
+    biosphere.extinction_log = biosphere.extinction_log or {}
+    local state = ensure_recovery_state(biosphere)
+    severity = clamp(tonumber(severity) or 0.5, 0, 1)
+    extinct_count = math.max(0, math.floor(tonumber(extinct_count) or 0))
+    state.active = true
+    state.intensity = math.max(state.intensity, clamp(0.22 + severity * 0.48 + extinct_count * 0.08, 0.2, 1))
+    state.progress = 0
+    state.recovery_years = 0
+    state.crisis_year = tonumber(world.meta and world.meta.year) or 0
+    state.crisis_count = state.crisis_count + 1
+    state.last_extinction_count = #biosphere.extinction_log
+    state.events[#state.events + 1] = {
+        year = state.crisis_year,
+        cause = tostring(cause or "экологический кризис"),
+        severity = severity,
+        extinct_species = extinct_count,
+        living_species = biosphere.living_species or 0
+    }
+    while #state.events > 32 do table.remove(state.events, 1) end
+    world.planet.ecology = world.planet.ecology or {}
+    world.planet.ecology.recovery = state.progress
+    world.planet.ecology.recovery_active = true
+    return state
+end
 
 local function push_bounded(list, value, limit)
     list[#list + 1] = value
@@ -452,6 +509,8 @@ local function record_statistics(map, biosphere)
         climate_moisture = biosphere.climate_snapshot and biosphere.climate_snapshot.moisture or 0,
         disaster_count = biosphere.climate_snapshot and biosphere.climate_snapshot.disaster_count or 0,
         extinction_count = #biosphere.extinction_log,
+        speciation_count = #((biosphere.speciation_log) or {}),
+        recovery_progress = biosphere.recovery_state and biosphere.recovery_state.progress or 0,
         species_populations = species_populations
     }
     biosphere.statistics_history = biosphere.statistics_history or {}
@@ -471,6 +530,54 @@ end
 
 local function fitness(species, region)
     return suitability(species, region) * (0.72 + (species.traits.resilience or 0.5) * 0.28)
+end
+
+local function diet_overlap(a, b)
+    if a.role == "producer" or b.role == "producer" then
+        return a.role == b.role and 1 or 0
+    end
+    if a.trophic_level ~= b.trophic_level or #a.diet == 0 or #b.diet == 0 then return 0 end
+    local common = 0
+    for index = 1, #a.diet do
+        for other_index = 1, #b.diet do
+            if a.diet[index] == b.diet[other_index] then common = common + 1; break end
+        end
+    end
+    return common / math.max(#a.diet, #b.diet)
+end
+
+local function active_species_by_region(species_list, region_count, snapshot)
+    local result = {}
+    for region_index = 1, region_count do
+        result[region_index] = {}
+        for species_index = 1, #species_list do
+            local species = species_list[species_index]
+            local population = snapshot and snapshot[species.id] and snapshot[species.id][region_index]
+                or species.populations[region_index] or 0
+            if not species.extinct and population > 0.05 then
+                result[region_index][#result[region_index] + 1] = species
+            end
+        end
+    end
+    return result
+end
+
+local function competition_pressure_for(species, region_index, species_list, snapshot, capacity)
+    local pressure = 0
+    capacity = math.max(1, capacity or 1)
+    for index = 1, #species_list do
+        local other = species_list[index]
+        if other.id ~= species.id then
+            local overlap = diet_overlap(species, other)
+            if overlap > 0 then
+                local population = snapshot and snapshot[other.id] and snapshot[other.id][region_index]
+                    or other.populations[region_index] or 0
+                pressure = pressure + population / capacity * overlap *
+                    (0.65 + (other.traits.efficiency or 0.5) * 0.35)
+            end
+        end
+    end
+    return math.max(0, pressure)
 end
 
 local function capacity_for(species, region)
@@ -511,11 +618,13 @@ function Biosphere.recalculate(map, biosphere)
             if species.role == "producer" then local_producers = local_producers + (species.populations[region_index] or 0) end
         end
         region.biomass = clamp(local_producers / math.max(1, region.capacity * 0.75), 0, 1)
+        region.competition_pressure = clamp(tonumber(region.competition_pressure) or 0, 0, 4)
         capacity_total = capacity_total + region.capacity
     end
 
     biosphere.total_population = total
     biosphere.living_species = living
+    biosphere.peak_living_species = math.max(tonumber(biosphere.peak_living_species) or living, living)
     biosphere.biomass_index = clamp(producers / math.max(1, capacity_total * 0.50), 0, 1)
 end
 
@@ -638,6 +747,9 @@ function Disasters.trigger(world, kind, region_indices, severity)
     end
     event.population_loss = math.max(0, population_before - biosphere.total_population)
     append_limited(climate.disaster_log, event, 80)
+    if #event.extinctions >= 2 then
+        Biosphere.begin_recovery(world, kind, severity, #event.extinctions)
+    end
     return event
 end
 
@@ -751,18 +863,35 @@ function Biosphere.migrate(map, biosphere, scale, accumulate)
     return moved_total
 end
 
-local function update_producers(map, biosphere, scale)
+local function update_producers(map, biosphere, scale, recovery_intensity)
     scale = tonumber(scale) or 1
+    recovery_intensity = clamp(tonumber(recovery_intensity) or 0, 0, 1)
+    local snapshot = {}
     for species_index = 1, #biosphere.species do
         local species = biosphere.species[species_index]
-        if species.role == "producer" then
+        snapshot[species.id] = {}
+        for region_index = 1, #map.regions do
+            snapshot[species.id][region_index] = species.populations[region_index] or 0
+        end
+    end
+    local competitors = active_species_by_region(biosphere.species, #map.regions, snapshot)
+    for region_index = 1, #map.regions do map.regions[region_index].competition_pressure = 0 end
+    for species_index = 1, #biosphere.species do
+        local species = biosphere.species[species_index]
+        if species.role == "producer" and not species.extinct then
             for region_index = 1, #map.regions do
                 local region = map.regions[region_index]
                 local population = species.populations[region_index] or 0
                 local fit = fitness(species, region)
                 local capacity = capacity_for(species, region)
-                local growth = population * species.base_growth * fit * (1 - population / capacity) * scale
+                local pressure = competition_pressure_for(species, region_index, competitors[region_index], snapshot, capacity)
+                local competition_factor = 1 / (1 + pressure * 0.72)
+                region.competition_pressure = math.max(region.competition_pressure or 0, pressure)
+                local recovery_boost = 1 + recovery_intensity * (1 - (region.biomass or 0)) * 0.72
+                local growth = population * species.base_growth * fit * (1 - population / capacity) *
+                    scale * competition_factor * recovery_boost
                 species.populations[region_index] = clamp(population + growth, 0, capacity)
+                species.competition_index = (species.competition_index or 0) * 0.75 + pressure * 0.25
             end
         end
     end
@@ -779,22 +908,24 @@ local function apply_predation(map, biosphere, by_id, scale)
 
     for predator_index = 1, #biosphere.species do
         local predator = biosphere.species[predator_index]
-        if predator.role ~= "producer" and #predator.diet > 0 then
+        if predator.role ~= "producer" and not predator.extinct and #predator.diet > 0 then
             for region_index = 1, #map.regions do
                 local predator_count = predator.populations[region_index] or 0
-                local available = 0
-                for diet_index = 1, #predator.diet do
-                    local prey = by_id[predator.diet[diet_index]]
-                    if prey then available = available + math.max(0, prey.populations[region_index] or 0) end
-                end
-                if available > 0 and predator_count > 0 then
-                    local budget = predator_count * (0.025 + (predator.traits.efficiency or 0.5) * 0.055) * scale
-                    local consumed = math.min(available, budget)
+                if predator_count > 0.05 then
+                    local available = 0
                     for diet_index = 1, #predator.diet do
                         local prey = by_id[predator.diet[diet_index]]
-                        if prey then
-                            local prey_count = math.max(0, prey.populations[region_index] or 0)
-                            losses[prey.id][region_index] = losses[prey.id][region_index] + consumed * prey_count / available
+                        if prey then available = available + math.max(0, prey.populations[region_index] or 0) end
+                    end
+                    if available > 0 then
+                        local budget = predator_count * (0.025 + (predator.traits.efficiency or 0.5) * 0.055) * scale
+                        local consumed = math.min(available, budget)
+                        for diet_index = 1, #predator.diet do
+                            local prey = by_id[predator.diet[diet_index]]
+                            if prey then
+                                local prey_count = math.max(0, prey.populations[region_index] or 0)
+                                losses[prey.id][region_index] = losses[prey.id][region_index] + consumed * prey_count / available
+                            end
                         end
                     end
                 end
@@ -819,38 +950,53 @@ local function update_consumers(map, biosphere, by_id, scale)
         for region_index = 1, #map.regions do snapshot[species.id][region_index] = species.populations[region_index] or 0 end
     end
 
+    local competitors = active_species_by_region(biosphere.species, #map.regions, snapshot)
+    for region_index = 1, #map.regions do
+        map.regions[region_index].competition_pressure = map.regions[region_index].competition_pressure or 0
+    end
     for species_index = 1, #biosphere.species do
         local species = biosphere.species[species_index]
         local fitness_sum = 0
-        if species.role ~= "producer" then
+        local competition_sum, occupied_regions = 0, 0
+        if species.role ~= "producer" and not species.extinct then
             for region_index = 1, #map.regions do
                 local region = map.regions[region_index]
                 local population = snapshot[species.id][region_index]
                 local fit = fitness(species, region)
                 fitness_sum = fitness_sum + fit
-                local food = 0
-                for diet_index = 1, #species.diet do
-                    local prey_id = species.diet[diet_index]
-                    if by_id[prey_id] then food = food + (snapshot[prey_id][region_index] or 0) end
+                if population > 0.05 then
+                    local food = 0
+                    for diet_index = 1, #species.diet do
+                        local prey_id = species.diet[diet_index]
+                        if by_id[prey_id] then food = food + (snapshot[prey_id][region_index] or 0) end
+                    end
+                    local food_factor = clamp(food / (population * 2.0 + 0.5), 0, 1)
+                    local capacity = capacity_for(species, region)
+                    local pressure = competition_pressure_for(species, region_index, competitors[region_index], snapshot, capacity)
+                    local competition_factor = 1 / (1 + pressure * 0.85)
+                    region.competition_pressure = math.max(region.competition_pressure or 0, pressure)
+                    competition_sum = competition_sum + pressure
+                    occupied_regions = occupied_regions + 1
+                    local births = population * species.base_growth * fit * food_factor * competition_factor * scale
+                    local deaths = population * (species.base_mortality + (1 - food_factor) * 0.12 + (1 - fit) * 0.045 + pressure * 0.008) * scale
+                    species.populations[region_index] = clamp(population + births - deaths, 0, capacity)
                 end
-                local food_factor = clamp(food / (population * 2.0 + 0.5), 0, 1)
-                local capacity = capacity_for(species, region)
-                local births = population * species.base_growth * fit * food_factor * scale
-                local deaths = population * (species.base_mortality + (1 - food_factor) * 0.12 + (1 - fit) * 0.045) * scale
-                species.populations[region_index] = clamp(population + births - deaths, 0, capacity)
             end
         else
             for region_index = 1, #map.regions do fitness_sum = fitness_sum + fitness(species, map.regions[region_index]) end
         end
         species.mean_fitness = fitness_sum / #map.regions
+        if species.role ~= "producer" then
+            species.competition_index = occupied_regions > 0 and competition_sum / occupied_regions or 0
+        end
     end
 end
 
 local function mutate(species, rng, year)
-    local names = { "efficiency", "resilience", "mobility", "thermal_optimum", "tolerance" }
+    local names = { "efficiency", "resilience", "mobility", "thermal_optimum", "moisture_optimum", "tolerance" }
     local trait = names[rng:int(1, #names)]
     local old_value = species.traits[trait] or 0.5
-    local minimum = trait == "thermal_optimum" and 0 or 0.05
+    local minimum = (trait == "thermal_optimum" or trait == "moisture_optimum") and 0 or 0.05
     local new_value = clamp(old_value + (rng:float() - 0.5) * 0.10, minimum, 1)
     local parent_lineage_id = species.lineage_id or species.id
     species.traits[trait] = new_value
@@ -858,6 +1004,7 @@ local function mutate(species, rng, year)
     species.mutation_count = (species.mutation_count or 0) + 1
     species.lineage_id = parent_lineage_id .. "/" .. tostring(species.generation)
     return {
+        kind = "mutation",
         year = year,
         species_id = species.id,
         trait = trait,
@@ -867,6 +1014,291 @@ local function mutate(species, rng, year)
         parent_lineage_id = parent_lineage_id,
         lineage_id = species.lineage_id
     }
+end
+
+
+
+local function adapt_to_climate(map, biosphere, year)
+    for species_index = 1, #biosphere.species do
+        local species = biosphere.species[species_index]
+        if not species.extinct and (species.total_population or 0) >= 1 then
+            local temperature_sum, moisture_sum, weight_sum = 0, 0, 0
+            for region_index = 1, #map.regions do
+                local population = species.populations[region_index] or 0
+                if population > 0.05 then
+                    local region = map.regions[region_index]
+                    temperature_sum = temperature_sum + (region.climate_mean_temperature or region.temperature or 0.5) * population
+                    moisture_sum = moisture_sum + (region.climate_mean_moisture or region.moisture or 0.5) * population
+                    weight_sum = weight_sum + population
+                end
+            end
+            if weight_sum > 0 then
+                local resilience = clamp(species.traits.resilience or 0.5, 0, 1)
+                local rate = 0.0028 + resilience * 0.0018
+                local targets = {
+                    { trait = "thermal_optimum", value = temperature_sum / weight_sum },
+                    { trait = "moisture_optimum", value = moisture_sum / weight_sum }
+                }
+                for target_index = 1, #targets do
+                    local trait = targets[target_index].trait
+                    local target = targets[target_index].value
+                    local old_value = tonumber(species.traits[trait]) or 0.5
+                    local delta = clamp(target - old_value, -rate, rate)
+                    if math.abs(delta) >= 0.00025 then
+                        local new_value = clamp(old_value + delta, 0, 1)
+                        species.traits[trait] = new_value
+                        species.adaptation_count = (species.adaptation_count or 0) + 1
+                        push_bounded(biosphere.mutation_log, {
+                            kind = "adaptation",
+                            year = year,
+                            species_id = species.id,
+                            trait = trait,
+                            from = old_value,
+                            to = new_value,
+                            generation = species.generation or 0,
+                            parent_lineage_id = species.lineage_id or species.id,
+                            lineage_id = species.lineage_id or species.id
+                        }, 512)
+                    end
+                end
+            end
+        end
+    end
+end
+
+function Biosphere.adapt_to_climate(world, year)
+    if not world or not world.planet or not world.planet.map or not world.planet.biosphere then return false end
+    Biosphere.recalculate(world.planet.map, world.planet.biosphere)
+    adapt_to_climate(world.planet.map, world.planet.biosphere,
+        tonumber(year) or ((world.meta and world.meta.year or 0) + 1))
+    return true
+end
+
+function Biosphere.competition_pressure(map, biosphere, species_id, region_index)
+    if not map or not biosphere then return 0 end
+    local species
+    for index = 1, #biosphere.species do
+        if biosphere.species[index].id == species_id then species = biosphere.species[index]; break end
+    end
+    if not species or not map.regions[region_index] then return 0 end
+    return competition_pressure_for(species, region_index, biosphere.species, nil, map.regions[region_index].capacity)
+end
+
+function Biosphere.speciate(world, species_id, region_indices, reason)
+    if not world or not world.planet or not world.planet.map or not world.planet.biosphere then
+        return nil, "world_has_no_biosphere"
+    end
+    local map, biosphere = world.planet.map, world.planet.biosphere
+    biosphere.speciation_log = biosphere.speciation_log or {}
+    if #biosphere.species >= 32 then return nil, "species_limit_reached" end
+
+    local parent
+    for index = 1, #biosphere.species do
+        if biosphere.species[index].id == species_id then parent = biosphere.species[index]; break end
+    end
+    if not parent or parent.extinct then return nil, "parent_species_unavailable" end
+    if (parent.total_population or 0) < 4 then return nil, "parent_population_too_small" end
+
+    local selected, selected_lookup = {}, {}
+    if type(region_indices) == "number" then region_indices = { region_indices } end
+    if type(region_indices) == "table" then
+        for index = 1, #region_indices do
+            local region_index = math.floor(tonumber(region_indices[index]) or 0)
+            if map.regions[region_index] and not selected_lookup[region_index] and
+                (parent.populations[region_index] or 0) >= 0.5 then
+                selected_lookup[region_index] = true
+                selected[#selected + 1] = region_index
+            end
+        end
+    else
+        local best_index, best_divergence = nil, 0
+        for index = 1, #map.regions do
+            local region = map.regions[index]
+            local population = parent.populations[index] or 0
+            if population >= 1 then
+                local temperature_gap = math.abs((region.climate_mean_temperature or region.temperature or 0.5) -
+                    (parent.traits.thermal_optimum or 0.5))
+                local moisture_gap = math.abs((region.climate_mean_moisture or region.moisture or 0.5) -
+                    (parent.traits.moisture_optimum or 0.5))
+                local divergence = temperature_gap * 0.65 + moisture_gap * 0.55
+                if divergence > best_divergence then best_divergence, best_index = divergence, index end
+            end
+        end
+        if not best_index or best_divergence < 0.12 then return nil, "no_isolated_climate_niche" end
+        selected[1] = best_index
+        selected_lookup[best_index] = true
+        local target = map.regions[best_index]
+        for neighbor_index = 1, #(target.neighbors or {}) do
+            local candidate_index = target.neighbors[neighbor_index]
+            local candidate = map.regions[candidate_index]
+            if candidate and (parent.populations[candidate_index] or 0) >= 0.5 then
+                local temperature_gap = math.abs((candidate.climate_mean_temperature or candidate.temperature or 0.5) -
+                    (target.climate_mean_temperature or target.temperature or 0.5))
+                local moisture_gap = math.abs((candidate.climate_mean_moisture or candidate.moisture or 0.5) -
+                    (target.climate_mean_moisture or target.moisture or 0.5))
+                if temperature_gap + moisture_gap <= 0.24 and not selected_lookup[candidate_index] then
+                    selected_lookup[candidate_index] = true
+                    selected[#selected + 1] = candidate_index
+                end
+            end
+        end
+    end
+    if #selected == 0 then return nil, "no_viable_isolated_population" end
+
+    local target_temperature, target_moisture, total_weight = 0, 0, 0
+    for index = 1, #selected do
+        local region_index = selected[index]
+        local region = map.regions[region_index]
+        local population = parent.populations[region_index] or 0
+        target_temperature = target_temperature + (region.climate_mean_temperature or region.temperature or 0.5) * population
+        target_moisture = target_moisture + (region.climate_mean_moisture or region.moisture or 0.5) * population
+        total_weight = total_weight + population
+    end
+    if total_weight < 1 then return nil, "isolated_population_too_small" end
+    target_temperature, target_moisture = target_temperature / total_weight, target_moisture / total_weight
+
+    local sequence = math.max(#biosphere.species, tonumber(biosphere.species_sequence) or 0) + 1
+    local child = clone(parent)
+    child.id = parent.id .. "_s" .. tostring(sequence)
+    child.name = (parent.name or parent.id) .. " · экотип " .. tostring(sequence)
+    child.traits = clone(parent.traits)
+    local thermal_shift = clamp((target_temperature - (parent.traits.thermal_optimum or 0.5)) * 0.42, -0.18, 0.18)
+    local moisture_shift = clamp((target_moisture - (parent.traits.moisture_optimum or 0.5)) * 0.42, -0.18, 0.18)
+    if math.abs(thermal_shift) < 0.035 and math.abs(moisture_shift) < 0.035 then
+        if math.abs(target_temperature - (parent.traits.thermal_optimum or 0.5)) >=
+            math.abs(target_moisture - (parent.traits.moisture_optimum or 0.5)) then
+            thermal_shift = (target_temperature >= (parent.traits.thermal_optimum or 0.5)) and 0.035 or -0.035
+        else
+            moisture_shift = (target_moisture >= (parent.traits.moisture_optimum or 0.5)) and 0.035 or -0.035
+        end
+    end
+    child.traits.thermal_optimum = clamp((child.traits.thermal_optimum or 0.5) + thermal_shift, 0, 1)
+    child.traits.moisture_optimum = clamp((child.traits.moisture_optimum or 0.5) + moisture_shift, 0, 1)
+    child.traits.tolerance = clamp((child.traits.tolerance or 0.5) * 0.94, 0.18, 1)
+    child.populations, child.migration_in, child.migration_out = {}, {}, {}
+    child.total_population = 0
+    for index = 1, #map.regions do
+        child.populations[index] = 0
+        child.migration_in[index] = 0
+        child.migration_out[index] = 0
+    end
+
+    local transferred = 0
+    for index = 1, #selected do
+        local region_index = selected[index]
+        local population = parent.populations[region_index] or 0
+        local amount = population * 0.32
+        parent.populations[region_index] = math.max(0, population - amount)
+        child.populations[region_index] = amount
+        transferred = transferred + amount
+    end
+    if transferred < 0.5 then
+        for index = 1, #selected do
+            local region_index = selected[index]
+            local amount = child.populations[region_index] or 0
+            parent.populations[region_index] = (parent.populations[region_index] or 0) + amount
+            child.populations[region_index] = 0
+        end
+        return nil, "isolated_population_too_small"
+    end
+
+    child.parent_species_id = parent.id
+    child.parent_lineage_id = parent.lineage_id or parent.id
+    child.lineage_id = child.parent_lineage_id .. "/S" .. tostring(sequence)
+    child.founder_traits = clone(child.traits)
+    child.origin_year = tonumber(world.meta.year) or tonumber(biosphere.year) or 0
+    child.generation = (parent.generation or 0) + 1
+    child.mutation_count = 0
+    child.adaptation_count = 0
+    child.speciation_count = 0
+    child.speciation_cooldown = 12
+    child.competition_index = 0
+    child.extinct = false
+    child.mean_fitness = 0
+    child.diet = clone(parent.diet or {})
+    child.habitats = clone(parent.habitats or {})
+    parent.speciation_count = (parent.speciation_count or 0) + 1
+    parent.speciation_cooldown = 12
+    biosphere.species_sequence = sequence
+    biosphere.species[#biosphere.species + 1] = child
+    local event = {
+        id = sequence,
+        year = tonumber(world.meta.year) or tonumber(biosphere.year) or 0,
+        parent_species_id = parent.id,
+        child_species_id = child.id,
+        parent_lineage_id = child.parent_lineage_id,
+        child_lineage_id = child.lineage_id,
+        region_ids = {},
+        transferred_population = transferred,
+        thermal_optimum = child.traits.thermal_optimum,
+        moisture_optimum = child.traits.moisture_optimum,
+        reason = tostring(reason or "климатическая изоляция")
+    }
+    for index = 1, #selected do event.region_ids[#event.region_ids + 1] = map.regions[selected[index]].id end
+    push_bounded(biosphere.speciation_log, event, 128)
+    Biosphere.recalculate(map, biosphere)
+    world.planet.ecology = world.planet.ecology or {}
+    world.planet.ecology.biomass = biosphere.biomass_index
+    world.planet.ecology.biodiversity = biosphere.living_species / math.max(1, #biosphere.species)
+    return child, event
+end
+
+local function try_speciation(world, rng, year)
+    local biosphere = world.planet.biosphere
+    if #biosphere.species >= 32 then return end
+    local initial_count = #biosphere.species
+    for index = 1, initial_count do
+        local species = biosphere.species[index]
+        species.speciation_cooldown = math.max(0, (species.speciation_cooldown or 0) - 1)
+        if not species.extinct and (species.total_population or 0) >= 24 and
+            (species.speciation_count or 0) < 2 and (species.speciation_cooldown or 0) == 0 and
+            ((species.adaptation_count or 0) + (species.mutation_count or 0)) >= 5 then
+            local founder = species.founder_traits or species.traits
+            local divergence = math.abs((species.traits.thermal_optimum or 0.5) -
+                (founder.thermal_optimum or 0.5)) +
+                math.abs((species.traits.moisture_optimum or 0.5) - (founder.moisture_optimum or 0.5))
+            local speciation_chance = divergence >= 0.30 and 1 or clamp(0.025 + divergence * 0.35, 0.025, 0.12)
+            if divergence >= 0.075 and rng:chance(speciation_chance) then
+                Biosphere.speciate(world, species.id, nil, "адаптация к климатической нише")
+                if #biosphere.species >= 32 then return end
+            end
+        end
+    end
+end
+
+local function update_recovery(world, year)
+    local biosphere = world.planet.biosphere
+    local state = ensure_recovery_state(biosphere)
+    local extinction_count = #(biosphere.extinction_log or {})
+    local new_extinctions = extinction_count - (state.last_extinction_count or 0)
+    if new_extinctions >= 2 and not state.active then
+        Biosphere.begin_recovery(world, "массовое вымирание", 0.58, new_extinctions)
+        state = ensure_recovery_state(biosphere)
+    end
+    state.last_extinction_count = extinction_count
+    if state.active then
+        state.recovery_years = state.recovery_years + 1
+        local biomass_progress = clamp((biosphere.biomass_index or 0) / 0.52, 0, 1)
+        local baseline = math.max(1, tonumber(biosphere.initial_species_count) or 8)
+        local biodiversity_progress = clamp((biosphere.living_species or 0) / baseline, 0, 1)
+        state.progress = clamp(biomass_progress * 0.62 + biodiversity_progress * 0.38, 0, 1)
+        state.intensity = math.max(0, state.intensity - 0.012)
+        if state.recovery_years >= 3 and state.progress >= 0.82 and state.intensity <= 0.22 then
+            state.active = false
+            state.recovered_year = year
+            push_bounded(state.events, {
+                year = year,
+                cause = "восстановление экосистемы",
+                severity = 0,
+                extinct_species = 0,
+                living_species = biosphere.living_species or 0,
+                progress = state.progress
+            }, 32)
+        end
+    end
+    world.planet.ecology = world.planet.ecology or {}
+    world.planet.ecology.recovery = state.progress
+    world.planet.ecology.recovery_active = state.active
 end
 
 function Biosphere.season_step(world, rng)
@@ -883,10 +1315,12 @@ function Biosphere.season_step(world, rng)
     biosphere.current_season_index = season_index
 
     local by_id = species_by_id(biosphere)
-    update_producers(map, biosphere, 0.25)
+    local recovery = ensure_recovery_state(biosphere)
+    update_producers(map, biosphere, 0.25, recovery.active and recovery.intensity or 0)
     apply_predation(map, biosphere, by_id, 0.25)
     update_consumers(map, biosphere, by_id, 0.25)
-    Biosphere.migrate(map, biosphere, 0.25, season_index ~= 1)
+    local migration_scale = 0.25 * (1 + (recovery.active and recovery.intensity or 0) * 0.35)
+    Biosphere.migrate(map, biosphere, migration_scale, season_index ~= 1)
 
     climate.season_index = (season_index % 4) + 1
     if climate.season_index ~= 1 then return world, false end
@@ -895,16 +1329,19 @@ function Biosphere.season_step(world, rng)
     world.meta.year = year
     if world.calendar then world.calendar.year = year end
     Biosphere.recalculate(map, biosphere)
+    adapt_to_climate(map, biosphere, year)
 
     for species_index = 1, #biosphere.species do
         local species = biosphere.species[species_index]
         if not species.extinct and species.total_population > 0.5 and rng:chance(species.mutation_rate or 0.001) then
-            biosphere.mutation_log[#biosphere.mutation_log + 1] = mutate(species, rng, year)
+            push_bounded(biosphere.mutation_log, mutate(species, rng, year), 512)
         end
     end
 
+    try_speciation(world, rng, year)
     Disasters.roll(world, rng)
     Biosphere.recalculate(map, biosphere)
+    update_recovery(world, year)
     biosphere.climate_snapshot = {
         temperature = climate.global_temperature_anomaly or 0,
         moisture = climate.global_moisture_anomaly or 0,
@@ -940,7 +1377,7 @@ function WorldGen.generate(seed)
 
     local world = {
         meta = { version = "0.2.0", schema_version = 2, seed = seed, year = 0 },
-        planet = { map = map, biosphere = biosphere, climate = {}, ecology = { biomass = 0, biodiversity = 1 } },
+        planet = { map = map, biosphere = biosphere, climate = {}, ecology = { biomass = 0, biodiversity = 1, recovery = 0, recovery_active = false } },
         civilization = { population = 0, knowledge = 0, era_name = "Доисторическая эпоха", social = { stability = 0.5 } },
         creator = { influence = 0, intervention_level = "medium" },
         calendar = { year = 0 },
@@ -991,10 +1428,26 @@ function Save.migrate(world)
     biosphere.migration_event_sequence = tonumber(biosphere.migration_event_sequence) or #biosphere.last_migration_events
     biosphere.mutation_log = biosphere.mutation_log or {}
     biosphere.extinction_log = biosphere.extinction_log or {}
+    biosphere.speciation_log = biosphere.speciation_log or {}
+    biosphere.species_sequence = math.max(#biosphere.species, tonumber(biosphere.species_sequence) or 0)
+    biosphere.initial_species_count = math.max(1, tonumber(biosphere.initial_species_count) or 8)
+    biosphere.peak_living_species = math.max(tonumber(biosphere.peak_living_species) or 0, biosphere.living_species or #biosphere.species)
+    local recovery_state = ensure_recovery_state(biosphere)
+    recovery_state.last_extinction_count = math.max(recovery_state.last_extinction_count, #biosphere.extinction_log)
     for species_index = 1, #biosphere.species do
         local species = biosphere.species[species_index]
         species.generation = tonumber(species.generation) or 0
         species.mutation_count = tonumber(species.mutation_count) or 0
+        species.adaptation_count = tonumber(species.adaptation_count) or 0
+        species.speciation_count = tonumber(species.speciation_count) or 0
+        species.speciation_cooldown = math.max(0, tonumber(species.speciation_cooldown) or 0)
+        species.competition_index = tonumber(species.competition_index) or 0
+        species.origin_year = tonumber(species.origin_year) or 0
+        species.traits = species.traits or {}
+        species.traits.moisture_optimum = tonumber(species.traits.moisture_optimum) or 0.5
+        species.founder_traits = species.founder_traits or clone(species.traits)
+        species.parent_species_id = species.parent_species_id
+        species.parent_lineage_id = species.parent_lineage_id
         species.lineage_id = species.lineage_id or species.id
         species.migration_in = species.migration_in or {}
         species.migration_out = species.migration_out or {}
@@ -1011,6 +1464,8 @@ function Save.migrate(world)
     end
     world.planet.ecology.biomass = biosphere.biomass_index
     world.planet.ecology.biodiversity = world.planet.biosphere.living_species / math.max(1, #world.planet.biosphere.species)
+    world.planet.ecology.recovery = biosphere.recovery_state.progress or 0
+    world.planet.ecology.recovery_active = biosphere.recovery_state.active == true
     return world
 end
 
