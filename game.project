@@ -15,3 +15,7 @@ height = 540
 high_dpi = 1
 update_frequency = 60
 swap_interval = 1
+
+[android]
+package = com.magral.eon
+version_code = 1
