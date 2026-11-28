@@ -86,8 +86,8 @@ def x(value):
 def y(value):
     return round(height / 2 + (value - 270) * scale)
 
-# Button centers in the Defold viewport, measured from the top left.
-print(x(471), y(28), x(913), x(316), y(16), x(819), y(128), y(222))
+# Use the inner half of the pause button to avoid the Android navigation edge.
+print(x(471), y(28), x(900), x(316), y(16), x(819), y(128), y(222))
 PY
 )
     tap_game "$x" "$y"

@@ -19,3 +19,4 @@ swap_interval = 1
 [android]
 package = com.magral.eon
 version_code = 1
+immersive_mode = 1
