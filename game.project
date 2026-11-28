@@ -1,6 +1,7 @@
 [project]
 title = EON
 version = 0.2.0
+custom_resources = assets/fonts/LICENSE-DejaVu.txt
 
 [bootstrap]
 main_collection = /main/main.collectionc

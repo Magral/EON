@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+apk=$(realpath "$1")
+reports=$(realpath -m "$2")
+package=com.magral.eon.smoke
+mkdir -p "$reports"
+capture() {
+    adb logcat -d -v brief > "$reports/$phase.log" || true
+}
+phase=setup
+trap capture EXIT
+# Keep launcher/system ANR dialogs from covering the game on this disposable emulator.
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure anr_show_background 0
+adb install "$apk"
+activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)
+[[ "$activity" == "$package/"* ]]
+
+wait_log() {
+    local pattern=$1
+    local deadline=$((SECONDS + 70))
+    while (( SECONDS < deadline )); do
+        capture
+        if grep -Fq "$pattern" "$reports/$phase.log"; then return; fi
+        sleep 1
+    done
+    echo "Missing runtime marker: $pattern"
+    tail -n 150 "$reports/$phase.log"
+    return 1
+}
+
+run() {
+    phase=$1
+    local viewport=$2 start_year=$3 loaded=$4 save_year=$5
+    adb shell am force-stop "$package"
+    adb shell wm size "$viewport"
+    adb shell wm density 160
+    sleep 2
+    adb logcat -c
+    adb shell am start -W -n "$activity"
+    wait_log "EON ANDROID START year=$start_year loaded=$loaded"
+    wait_log "EON OBSERVATORY READY"
+    wait_log "EON ANDROID FPS"
+    adb exec-out screencap -p > "$reports/$phase-map.png"
+    read -r x y < <(python3 - "$reports/$phase-map.png" <<'PY'
+import struct
+import sys
+
+with open(sys.argv[1], 'rb') as image:
+    header = image.read(24)
+assert header[:8] == b'\x89PNG\r\n\x1a\n', "screencap did not return PNG"
+width, height = struct.unpack('>II', header[16:24])
+assert width > height, (width, height)
+scale = min(width / 960, height / 540)
+# Center of the chart tab in the Defold viewport.
+print(round(width / 2 + (471 - 480) * scale), round(height / 2 + (28 - 270) * scale))
+PY
+)
+    adb shell input tap "$x" "$y"
+    wait_log "EON ANDROID VIEW chart"
+    sleep 1
+    adb exec-out screencap -p > "$reports/$phase-chart.png"
+    wait_log "EON ANDROID SAVED year=$save_year"
+    if grep -Eq 'ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)|EON (.*SAVE ERROR|SAVE BLOCKED)|ANR in com[.]magral[.]eon[.]smoke' "$reports/$phase.log"; then
+        tail -n 150 "$reports/$phase.log"
+        return 1
+    fi
+    grep -E 'EON ANDROID (START|FPS|VIEW|SAVED)' "$reports/$phase.log"
+}
+
+run landscape-16x9 540x960 0 false 10
+run landscape-20x9 720x1600 10 true 20

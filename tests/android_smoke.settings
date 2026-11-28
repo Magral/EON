@@ -1,0 +1,5 @@
+[android]
+package = com.magral.eon.smoke
+
+[eon]
+android_probe = 1
