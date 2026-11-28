@@ -12,3 +12,5 @@ game_binding = /input/game.input_bindingc
 width = 960
 height = 540
 high_dpi = 1
+update_frequency = 60
+vsync = 1

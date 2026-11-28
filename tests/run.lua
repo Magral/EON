@@ -1942,6 +1942,73 @@ test("planetary result participates in actual annual cycle and chronicle",functi
     check(found,"outcome absent from chronicle")
 end)
 
+
+test("RNG exact restore and implicit world stream match uninterrupted simulation",function()
+    local rng=EON.RNG.new(882)
+    for i=1,13 do rng:next_int() end
+    local restored=EON.RNG.from_state(rng:get_state())
+    for i=1,100 do check(rng:next_int()==restored:next_int(),"RNG offset") end
+    local a,b=EON.WorldGen.generate(9881),EON.WorldGen.generate(9881)
+    local explicit=EON.RNG.from_state(a.rng_states.biosphere)
+    for i=1,80 do EON.Biosphere.season_step(a,explicit); EON.Biosphere.season_step(b) end
+    check(a.rng_states.biosphere==b.rng_states.biosphere,"implicit RNG differs")
+    check(near(a.planet.biosphere.total_population,b.planet.biosphere.total_population),"stream diverged")
+end)
+
+test("mid-season save and restore preserves future populations and RNG",function()
+    local a,b=EON.WorldGen.generate(9882),EON.WorldGen.generate(9882)
+    local function clone(x)
+        if type(x)~="table" then return x end
+        local out={}
+        for k,v in pairs(x) do out[k]=clone(v) end
+        return out
+    end
+    local old=_G.sys
+    local data={}
+    _G.sys={get_save_file=function(app,slot) return app.."/"..slot end,
+        save=function(slot,value) data[slot]=clone(value); return true end,
+        load=function(slot) return clone(data[slot] or {}) end}
+    for i=1,43 do EON.Biosphere.season_step(a); EON.Biosphere.season_step(b) end
+    local before=b.planet.biosphere.total_population
+    check(EON.Save.save(b,"resume"),"save failed")
+    check(b.planet.biosphere.total_population==before,"save mutated live aggregates")
+    b=EON.Save.load("resume")
+    _G.sys=old
+    check(b and b.meta.schema_version==2 and data["EON/resume"],"path or save failed")
+    check(a.planet.climate.season_index==b.planet.climate.season_index,"season lost")
+    for i=1,120 do EON.Biosphere.season_step(a); EON.Biosphere.season_step(b) end
+    check(a.rng_states.biosphere==b.rng_states.biosphere,"resumed RNG differs")
+    check(a.meta.year==b.meta.year and #a.planet.biosphere.species==#b.planet.biosphere.species,"timeline diverged")
+    for i,x in ipairs(a.planet.biosphere.species) do
+        local y=b.planet.biosphere.species[i]
+        check(x.id==y.id and near(x.total_population,y.total_population),"species differs")
+        for j,p in ipairs(x.populations) do check(near(p,y.populations[j]),"regional population differs") end
+    end
+end)
+
+test("save adapter handles absent, corrupt, future and legacy relative slots",function()
+    local old=_G.sys
+    local w=EON.WorldGen.generate(9883)
+    _G.sys={get_save_file=function(app,slot) return app.."/"..slot end,
+        load=function(path)
+            if path=="legacy" then return w end
+            if path=="EON/corrupt" then error("corrupt") end
+            if path=="EON/future" then return {meta={schema_version=3},planet={}} end
+            return {}
+        end,
+        save=function() error("disk full") end}
+    local a,ar=EON.Save.load("missing")
+    local b,br=EON.Save.load("corrupt")
+    local c,cr=EON.Save.load("future")
+    local legacy=EON.Save.load("legacy")
+    local ok=EON.Save.save(w,"failed")
+    _G.sys=old
+    check(not a and ar=="save_not_found","missing slot mistaken for corrupt")
+    check(not b and br=="save_read_error","corrupt slot accepted")
+    check(not c and cr=="unsupported_save_schema_3","future slot accepted")
+    check(legacy and legacy.meta.seed==9883 and not ok,"legacy or disk error handling failed")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
