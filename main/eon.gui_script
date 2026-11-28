@@ -13,7 +13,9 @@ local COLORS = {
     selected = vmath.vector4(0.98, 0.78, 0.36, 1),
     producer = vmath.vector4(0.28, 0.72, 0.43, 1),
     consumer = vmath.vector4(0.34, 0.62, 0.88, 1),
-    migration = vmath.vector4(0.32, 0.76, 0.88, 1)
+    migration = vmath.vector4(0.32, 0.76, 0.88, 1),
+    disaster = vmath.vector4(0.96, 0.26, 0.18, 1),
+    season = vmath.vector4(0.93, 0.76, 0.38, 1)
 }
 
 local BIOME_COLORS = {
@@ -35,7 +37,8 @@ local LAYERS = {
     { id = "moisture", label = "ВЛАГА" },
     { id = "biomass", label = "БИОМАССА" },
     { id = "species", label = "ВИД" },
-    { id = "migration", label = "МИГРАЦИЯ" }
+    { id = "migration", label = "МИГРАЦИЯ" },
+    { id = "disaster", label = "КАТАКЛИЗМ" }
 }
 
 local function mix(a, b, amount)
@@ -62,6 +65,8 @@ local function layer_color(layer, value)
         return heat_color(value, vmath.vector3(0.12, 0.17, 0.13), vmath.vector3(0.25, 0.84, 0.42))
     elseif layer == "species" then
         return heat_color(value, vmath.vector3(0.12, 0.15, 0.19), vmath.vector3(0.97, 0.62, 0.22))
+    elseif layer == "disaster" then
+        return heat_color(value, vmath.vector3(0.12, 0.16, 0.19), vmath.vector3(0.98, 0.20, 0.12))
     end
     return heat_color(value, vmath.vector3(0.10, 0.15, 0.22), vmath.vector3(0.25, 0.84, 0.94))
 end
@@ -97,6 +102,25 @@ local function clear_scene(self)
     self.nodes = {}
     self.buttons = {}
     self.map_nodes = {}
+end
+
+local function clear_particles(self)
+    for index = #self.migration_particles, 1, -1 do
+        gui.delete_node(self.migration_particles[index].node)
+    end
+    self.migration_particles = {}
+    self.particle_event_keys = {}
+    self.particle_year = nil
+end
+
+local function blend_color(a, b, amount)
+    amount = math.max(0, math.min(1, amount))
+    return vmath.vector4(
+        mix(a.x, b.x, amount),
+        mix(a.y, b.y, amount),
+        mix(a.z, b.z, amount),
+        1
+    )
 end
 
 local function number(value)
@@ -135,6 +159,70 @@ local function get_geometry(self)
     }
 end
 
+local function region_position(g, region)
+    return g.map_left + (region.x - 0.5) * (g.cell + g.gap),
+        g.map_bottom + (8 - region.y + 0.5) * (g.cell + g.gap)
+end
+
+local function sync_migration_particles(self, g)
+    local year = self.world.meta.year
+    if self.particle_year ~= year then
+        clear_particles(self)
+        self.particle_year = year
+    end
+
+    local events = Observatory.latest_migrations(self.world, nil, 24)
+    local regions = self.world.planet.map.regions
+    for index = 1, #events do
+        local event = events[index]
+        local event_key = tostring(event.id or (
+            tostring(event.species_id) .. ":" .. tostring(event.from_region) .. ":" ..
+            tostring(event.to_region) .. ":" .. string.format("%.3f", event.amount or 0) .. ":" ..
+            tostring(event.season_index or 0)
+        ))
+        if not self.particle_event_keys[event_key] then
+            self.particle_event_keys[event_key] = true
+            local source = regions[event.from_region]
+            local target = regions[event.to_region]
+            if source and target then
+                local from_x, from_y = region_position(g, source)
+                local to_x, to_y = region_position(g, target)
+                local size = math.max(5, g.cell * 0.24)
+                local node = gui.new_box_node(vmath.vector3(from_x, from_y, 0.2), vmath.vector3(size, size, 0))
+                gui.set_color(node, COLORS.migration)
+                self.migration_particles[#self.migration_particles + 1] = {
+                    node = node,
+                    from_x = from_x,
+                    from_y = from_y,
+                    to_x = to_x,
+                    to_y = to_y,
+                    elapsed = 0,
+                    duration = 1.25
+                }
+            end
+        end
+    end
+end
+
+local function update_migration_particles(self, dt)
+    for index = #self.migration_particles, 1, -1 do
+        local particle = self.migration_particles[index]
+        particle.elapsed = particle.elapsed + dt
+        local progress = math.min(1, particle.elapsed / particle.duration)
+        local eased = progress * progress * (3 - 2 * progress)
+        local x = particle.from_x + (particle.to_x - particle.from_x) * eased
+        local y = particle.from_y + (particle.to_y - particle.from_y) * eased
+        gui.set_position(particle.node, vmath.vector3(x, y, 0.2))
+        local pulse = 0.78 + math.sin(particle.elapsed * 13) * 0.22
+        gui.set_scale(particle.node, vmath.vector3(pulse, pulse, 1))
+        gui.set_color(particle.node, vmath.vector4(0.32, 0.76, 0.88, 1 - progress * 0.45))
+        if progress >= 1 then
+            gui.delete_node(particle.node)
+            table.remove(self.migration_particles, index)
+        end
+    end
+end
+
 local function selected_species(self)
     local species = self.world.planet.biosphere.species
     if #species == 0 then return nil end
@@ -145,8 +233,11 @@ end
 local function draw_header(self, g)
     add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
     add_text(self, g.margin + 6, g.height - 20, "EON  /  НАБЛЮДАТЕЛЬНАЯ ПЛАНЕТА", 0.82, COLORS.accent)
+    local climate = self.world.planet.climate or {}
     add_text(self, g.margin + 6, g.height - 39,
-        "SEED " .. tostring(self.world.meta.seed) .. "   ·   ГОД " .. integer(self.world.meta.year), 0.52, COLORS.muted)
+        "SEED " .. tostring(self.world.meta.seed) .. "   ·   ГОД " .. integer(self.world.meta.year) ..
+        "   ·   " .. tostring(climate.season or "Весна") .. "   ·   ΔT " .. number(climate.global_temperature_anomaly),
+        0.48, COLORS.muted)
 
     local tabs = {
         { label = "КАРТА", action = "view_map", id = "map" },
@@ -171,15 +262,24 @@ local function draw_map(self, g)
 
     for index = 1, #map.regions do
         local region = map.regions[index]
-        local x = g.map_left + (region.x - 0.5) * (g.cell + g.gap)
-        local y = g.map_bottom + (8 - region.y + 0.5) * (g.cell + g.gap)
+        local x, y = region_position(g, region)
         local color = layer_color(self.layer, values[index])
+        if self.layer == "biome" and region.biome_transition then
+            local transition = region.biome_transition
+            local from_color = BIOME_COLORS[transition.from] or color
+            local to_color = BIOME_COLORS[transition.to] or color
+            color = blend_color(from_color, to_color, transition.progress or 0)
+        end
+        if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
+            color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
+        end
         if index == self.selected_region then
             color = COLORS.selected
         end
         local node = add_box(self, x, y, g.cell - 1, g.cell - 1, color)
         self.map_nodes[index] = node
     end
+    sync_migration_particles(self, g)
 
     add_text(self, g.map_left + g.grid_width * 0.5, g.map_bottom - 18,
         "СЛОЙ: " .. (self.layer_label or "БИОМЫ") .. "   ·   НАЖМИ НА РЕГИОН", 0.54, COLORS.muted)
@@ -208,14 +308,22 @@ local function draw_region_panel(self, g)
     add_text(self, center, g.height - 191, "ПЛОДОРОДИЕ     " .. number(summary.fertility), 0.58, COLORS.text)
     add_text(self, center, g.height - 214, "БИОМАССА       " .. number(summary.biomass), 0.58, COLORS.text)
     add_text(self, center, g.height - 247, "ВСЕ ПОПУЛЯЦИИ  " .. integer(summary.total_population), 0.58, COLORS.accent)
+    add_text(self, center, g.height - 270,
+        "СРЕДНИЙ КЛИМАТ  " .. number(summary.climate_mean_temperature) .. " / " .. number(summary.climate_mean_moisture),
+        0.50, COLORS.muted)
+    if summary.disturbance > 0 then
+        add_text(self, center, g.height - 293,
+            "КАТАКЛИЗМ: " .. tostring(summary.disaster_type or "нарушение") .. "  " .. number(summary.disturbance),
+            0.50, COLORS.disaster)
+    end
 
     if species then
-        add_text(self, center, g.height - 278, "ВЫБРАННЫЙ ВИД", 0.52, COLORS.muted)
-        add_text(self, center, g.height - 299, species.name, 0.58, COLORS.text)
-        add_text(self, center, g.height - 322, "ЧИСЛЕННОСТЬ   " .. integer(summary.species_population), 0.56, COLORS.text)
-        add_text(self, center, g.height - 345,
+        add_text(self, center, g.height - 320, "ВЫБРАННЫЙ ВИД", 0.52, COLORS.muted)
+        add_text(self, center, g.height - 342, species.name, 0.58, COLORS.text)
+        add_text(self, center, g.height - 364, "ЧИСЛЕННОСТЬ   " .. integer(summary.species_population), 0.56, COLORS.text)
+        add_text(self, center, g.height - 386,
             "МИГРАЦИЯ  +" .. number(summary.migration_in) .. " / -" .. number(summary.migration_out), 0.52, COLORS.migration)
-        add_text(self, center, g.height - 370,
+        add_text(self, center, g.height - 408,
             "ПОПУЛЯЦИЯ ВИДА  " .. integer(species.total_population), 0.54, COLORS.muted)
     end
 
@@ -327,9 +435,11 @@ local function render(self)
         draw_map(self, g)
         draw_region_panel(self, g)
     elseif self.view == "chart" then
+        clear_particles(self)
         draw_chart(self, g)
         draw_species_panel(self, g)
     else
+        clear_particles(self)
         draw_tree(self, g)
         draw_species_panel(self, g)
     end
@@ -367,7 +477,8 @@ function init(self)
     local loaded = EON.Save.load("eon_world")
     self.world = loaded or EON.WorldGen.generate(20261128)
     self.rng = EON.RNG.new((self.world.rng_states and self.world.rng_states.biosphere) or self.world.meta.seed)
-    self.accumulator = 0
+    self.season_accumulator = 0
+    self.season_duration = 0.65
     self.refresh_accumulator = 0
     self.paused = false
     self.view = "map"
@@ -378,6 +489,9 @@ function init(self)
     self.nodes = {}
     self.buttons = {}
     self.map_nodes = {}
+    self.migration_particles = {}
+    self.particle_event_keys = {}
+    self.particle_year = nil
     render(self)
     print("EON OBSERVATORY READY · year=" .. tostring(self.world.meta.year) ..
         " · regions=" .. tostring(#self.world.planet.map.regions))
@@ -385,20 +499,22 @@ end
 
 function update(self, dt)
     if not self.paused then
-        self.accumulator = self.accumulator + dt
-        while self.accumulator >= 1 do
-            EON.Biosphere.step(self.world, self.rng)
+        self.season_accumulator = self.season_accumulator + dt
+        while self.season_accumulator >= self.season_duration do
+            local previous_year = self.world.meta.year
+            EON.Biosphere.season_step(self.world, self.rng)
             self.world.rng_states.biosphere = self.rng:get_state()
-            self.accumulator = self.accumulator - 1
-            if self.world.meta.year % 10 == 0 then
+            self.season_accumulator = self.season_accumulator - self.season_duration
+            if self.world.meta.year > previous_year and self.world.meta.year % 10 == 0 then
                 local ok, reason = EON.Save.save(self.world, "eon_world")
                 if not ok then print("EON SAVE ERROR: " .. tostring(reason)) end
             end
         end
     end
 
+    update_migration_particles(self, dt)
     self.refresh_accumulator = self.refresh_accumulator + dt
-    if self.refresh_accumulator >= 2 then
+    if self.refresh_accumulator >= 0.35 then
         self.refresh_accumulator = 0
         render(self)
     end

@@ -259,7 +259,9 @@ test("migration overlay records regional in and out flows", function()
     check(near(out_total, in_total, 0.00001), "migration in/out totals differ")
     local values, maximum = Observatory.layer_values(world, "migration", species.id)
     check(maximum > 0 and #values == 128, "migration heatmap has no signal")
-    check(#Observatory.latest_migrations(world, species.id, 8) > 0, "migration event list is empty")
+    local events = Observatory.latest_migrations(world, species.id, 8)
+    check(#events > 0, "migration event list is empty")
+    check(events[1].id ~= nil, "migration event sequence ID missing")
 end)
 
 test("mutations form parent-child lineage nodes for the evolution tree", function()
@@ -320,6 +322,137 @@ test("schema 2 saves backfill observatory fields without resetting populations",
     local tree = Observatory.evolution_tree(migrated, "grazer", 24)
     check(#tree == 2 and tree[2].kind == "mutation", "legacy mutation event is not visible")
     check(tree[1].lineage_id == "grazer", "evolution tree root must remain the original species lineage")
+end)
+
+
+test("seasonal simulation advances four seasons per year and affects climate", function()
+    local world = EON.WorldGen.generate(7001)
+    local rng = EON.RNG.new(world.rng_states.biosphere)
+    local region = world.planet.map.regions[64]
+    local annual_temperature = region.climate_mean_temperature
+    local seasons = { "Весна", "Лето", "Осень", "Зима" }
+
+    for index = 1, 4 do
+        local previous_year = world.meta.year
+        EON.Biosphere.season_step(world, rng)
+        check(world.planet.climate.season == seasons[index], "season order mismatch at step " .. tostring(index))
+        if index < 4 then
+            check(world.meta.year == previous_year, "year advanced before winter completed")
+        end
+    end
+
+    check(world.meta.year == 1 and world.calendar.year == 1, "four seasons did not complete one year")
+    check(world.planet.climate.current_season_index == 4, "winter should be the last completed season")
+    check(not near(region.temperature, annual_temperature, 0.000001), "seasonal temperature offset was not applied")
+    check(#world.planet.biosphere.statistics_history == 2, "annual statistics snapshot missing")
+    local climate_series = Observatory.climate_series(world, 4)
+    check(#climate_series == 2 and climate_series[#climate_series].year == 1, "climate history projection missing")
+end)
+
+test("climate-driven biome transitions require three stable years", function()
+    local world = EON.WorldGen.generate(7002)
+    local region = world.planet.map.regions[64]
+    region.elevation = 0.50
+    region.biome = "tundra"
+    region.biome_candidate = "tundra"
+    region.biome_candidate_years = 0
+    region.base_temperature = 0.08
+    region.base_moisture = 0.40
+    world.planet.climate.warming_offset = 0.42
+
+    EON.Climate.begin_year(world, 1)
+    check(region.biome == "tundra", "biome changed before climate stabilized")
+    EON.Climate.begin_year(world, 2)
+    check(region.biome == "tundra", "biome changed before three stable years")
+    EON.Climate.begin_year(world, 3)
+
+    check(region.biome ~= "tundra", "persistent warming did not change biome")
+    check(region.biome_transition ~= nil, "biome transition animation state missing")
+    local changes = Observatory.latest_biome_changes(world, 8)
+    check(#changes > 0 and changes[1].region_id == region.id, "biome change event was not recorded")
+end)
+
+test("natural disasters damage habitats and can cause documented extinctions", function()
+    local world = EON.WorldGen.generate(7003)
+    world.meta.year = 1
+    world.planet.biosphere.year = 1
+    local species = world.planet.biosphere.species[1]
+    for index = 1, #species.populations do species.populations[index] = 0 end
+    species.populations[1] = 0.012
+    species.extinct = false
+    EON.Biosphere.recalculate(world.planet.map, world.planet.biosphere)
+
+    local event, reason = EON.Disasters.trigger(world, "volcanic_winter", { 1 }, 1)
+    check(event ~= nil, "catastrophe failed: " .. tostring(reason))
+    check(world.planet.map.regions[1].disturbance > 0, "habitat disturbance was not applied")
+    check(world.planet.climate.cooling_years == 3, "volcanic cooling duration missing")
+    check(species.extinct == true, "vulnerable species did not become extinct")
+    check(#event.extinctions > 0 and event.extinctions[1] == species.id, "extinction not attached to disaster event")
+    check(event.population_loss > 0, "catastrophe population loss was not measured")
+    EON.Biosphere.step(world, EON.RNG.new(70031))
+    check(species.extinct and species.total_population == 0, "extinct species recovered from residual population")
+    check(#Observatory.latest_disasters(world, 4) >= 1, "disaster event not exposed to observatory")
+    local values = Observatory.layer_values(world, "disaster")
+    check(#values == 128 and values[1] > 0, "disaster overlay missing")
+end)
+
+test("seasonal climate and disaster history survive schema 2 migration", function()
+    local world = EON.WorldGen.generate(7004)
+    local expected = {}
+    for _, species in ipairs(world.planet.biosphere.species) do
+        expected[species.id] = species.total_population
+    end
+    world.meta.year = 12
+    world.calendar.year = 12
+    world.planet.climate = nil
+    world.planet.biosphere.climate_snapshot = nil
+    for _, region in ipairs(world.planet.map.regions) do
+        region.base_temperature = nil
+        region.base_moisture = nil
+        region.climate_mean_temperature = nil
+        region.climate_mean_moisture = nil
+        region.base_fertility = nil
+        region.biome_candidate = nil
+        region.biome_candidate_years = nil
+        region.disturbance = nil
+    end
+
+    local migrated, reason = EON.Save.migrate(world)
+    check(migrated ~= nil, "schema 2 climate migration failed: " .. tostring(reason))
+    check(migrated.meta.schema_version == 2, "climate migration changed save schema")
+    check(migrated.planet.climate ~= nil, "climate state not restored")
+    check(migrated.planet.climate.season_index == 1, "legacy save season default mismatch")
+    check(migrated.planet.climate.disaster_log ~= nil, "disaster history not initialized")
+    check(migrated.planet.biosphere.migration_event_sequence ~= nil, "migration event sequence not backfilled")
+    for _, region in ipairs(migrated.planet.map.regions) do
+        check(region.base_temperature ~= nil and region.base_moisture ~= nil, "region climate baseline missing")
+        check(region.disturbance ~= nil, "region disturbance missing")
+    end
+    for _, species in ipairs(migrated.planet.biosphere.species) do
+        check(near(species.total_population, expected[species.id]), "climate migration changed population")
+    end
+end)
+
+test("seasonal climate and disaster generation remain deterministic", function()
+    local left, right = EON.WorldGen.generate(7005), EON.WorldGen.generate(7005)
+    local left_rng = EON.RNG.new(left.rng_states.biosphere)
+    local right_rng = EON.RNG.new(right.rng_states.biosphere)
+    for index = 1, 160 do
+        EON.Biosphere.season_step(left, left_rng)
+        EON.Biosphere.season_step(right, right_rng)
+    end
+    check(left.meta.year == right.meta.year, "seasonal calendars diverged")
+    check(#left.planet.climate.disaster_log == #right.planet.climate.disaster_log, "disaster counts diverged")
+    check(#left.planet.climate.biome_change_log == #right.planet.climate.biome_change_log, "biome transition counts diverged")
+    for index = 1, #left.planet.map.regions do
+        local a, b = left.planet.map.regions[index], right.planet.map.regions[index]
+        check(a.biome == b.biome, "climate biome diverged")
+        check(near(a.temperature, b.temperature), "seasonal temperature diverged")
+    end
+    for index = 1, #left.planet.biosphere.species do
+        local a, b = left.planet.biosphere.species[index], right.planet.biosphere.species[index]
+        check(near(a.total_population, b.total_population), "seasonal population diverged")
+    end
 end)
 
 if failed > 0 then
