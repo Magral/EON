@@ -11,8 +11,7 @@ function init(self)
         self.world = EON.WorldGen.generate(DEFAULT_SEED)
     end
 
-    local state = self.world.rng_states and self.world.rng_states.biosphere
-    self.rng = EON.RNG.new(state or self.world.meta.seed)
+    self.rng = EON.RNG.for_biosphere(self.world)
     self.accumulator = 0
 
     print("EON Genesis Core " .. tostring(self.world.meta.version) ..

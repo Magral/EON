@@ -50,3 +50,56 @@ jobs:
           name: defold-arm64-build-report
           path: build/reports/defold-arm64.json
           if-no-files-found: ignore
+
+  planetary-balance:
+    name: Planetary balance (worlds ${{ matrix.first }}+)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [1, 17, 33, 49]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LuaJIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit
+      - name: Simulate 16 worlds for 1000 years
+        run: |
+          mkdir -p build/reports
+          luajit tests/balance.lua ${{ matrix.first }} 16 1000 2> >(tee build/reports/summary.txt >&2) | tee build/reports/worlds.tsv
+      - name: Upload planetary statistics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: planetary-balance-${{ matrix.first }}
+          path: build/reports
+
+  defold-smoke:
+    name: Defold runtime smoke (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install virtual display and software OpenGL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: Download stable Defold Bob 1.14.1
+        run: curl -fsSL --retry 3 -o bob.jar https://github.com/defold/defold/releases/download/1.14.1/bob.jar
+      - name: Bundle the observatory and verify save across launches
+        run: |
+          java -jar bob.jar --platform x86_64-linux --variant debug --archive --bundle-output "$RUNNER_TEMP/eon-smoke" build bundle
+          bash tests/defold_smoke.sh "$RUNNER_TEMP/eon-smoke/EON/EON.x86_64" build/reports
+      - name: Upload engine logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: defold-runtime-smoke
+          path: build/reports/defold-smoke-*.log
+          if-no-files-found: ignore

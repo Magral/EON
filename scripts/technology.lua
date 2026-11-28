@@ -129,6 +129,7 @@ local function step_society(world,v,year)
     t.cumulative_emissions=t.cumulative_emissions+emissions
     t.mineral_depletion=positive(t.mineral_depletion)+depleted
 
+    -- The pre-space transition uses measured grid coverage from Science.
     local next_era=t.era
     if t.era==0 and v.tech_level>=4 and population>=80 and t.industry>=.10 and t.energy_access>=.18 then
         next_era=1
@@ -136,8 +137,9 @@ local function step_society(world,v,year)
         next_era=2
     elseif t.era==2 and t.research>=4.2 and t.literacy>=.52 and t.energy_access>=.42 then
         next_era=3
-    elseif t.era==3 and t.research>=8.5 and t.literacy>=.76 and t.energy_access>=.70
-        and t.infrastructure>=.55 and t.industry>=.48 then
+    elseif t.era==3 and t.research>=8.5 and t.literacy>=.76
+        and positive(science.energy_demand)>0 and power>=.90
+        and t.infrastructure>=.55 and t.industry>=.40 then
         next_era=4
     end
     if next_era>t.era then
