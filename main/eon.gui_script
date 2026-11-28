@@ -179,7 +179,7 @@ local function sync_migration_particles(self, g)
         self.particle_year = year
     end
 
-    local events = Observatory.latest_migrations(self.world, nil, 24)
+    local events = Observatory.latest_migrations(self.world, nil, 12)
     local regions = self.world.planet.map.regions
     for index = 1, #events do
         local event = events[index]
@@ -304,7 +304,7 @@ local function draw_map(self, g)
     end
     table.sort(settlement_list, function(a, b) return a.population > b.population end)
     local marker_types = {}
-    for index = 1, math.min(24, #settlement_list) do
+    for index = 1, math.min(10, #settlement_list) do
         marker_types[settlement_list[index].region_id] = "settlement"
     end
     local population_order = {}
@@ -314,7 +314,7 @@ local function draw_map(self, g)
         end
     end
     table.sort(population_order, function(a, b) return populations[a] > populations[b] end)
-    for index = 1, math.min(16, #population_order) do
+    for index = 1, math.min(8, #population_order) do
         marker_types[population_order[index]] = "population"
     end
 
