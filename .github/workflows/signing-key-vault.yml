@@ -1,0 +1,80 @@
+name: EON Android signing key vault
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/signing-key-vault.yml']
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Создать первый ключ или обновить приватную копию
+        type: choice
+        required: true
+        options: [bootstrap, refresh]
+  schedule:
+    - cron: '19 4 1 * *'
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: eon-android-signing-key-vault
+  cancel-in-progress: false
+
+jobs:
+  vault:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Создать или восстановить постоянный ключ EON
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ github.event_name == 'push' && 'bootstrap' || inputs.mode || 'refresh' }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$REPO_PRIVATE" = 'true'
+          signing="$RUNNER_TEMP/eon-signing"
+          mkdir -p "$signing"
+          previous=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=eon-signing-backup&per_page=100" |
+            jq -s '[.[].artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          if [[ -n "$previous" ]]; then
+            gh run download "$previous" --repo "$GITHUB_REPOSITORY" --name eon-signing-backup --dir "$signing"
+          else
+            successful_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow signing-key-vault.yml \
+              --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            existing_tag=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v0.2.0" \
+              --jq '.[] | select(.ref == "refs/tags/v0.2.0") | .ref')
+            if [[ "$MODE" != bootstrap || -n "$successful_run" || -n "$existing_tag" ]]; then
+              echo '::error::Восстановите прежнюю приватную копию ключа EON.'
+              exit 1
+            fi
+            printf '%s' "$(openssl rand -hex 32)" > "$signing/keystore-password.txt"
+            keytool -genkeypair -keystore "$signing/eon-release.jks" -storetype JKS \
+              -alias eon-release -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname 'CN=EON, O=Magral, C=DE' \
+              -storepass:file "$signing/keystore-password.txt" -keypass:file "$signing/keystore-password.txt"
+            keytool -exportcert -keystore "$signing/eon-release.jks" -alias eon-release \
+              -storepass:file "$signing/keystore-password.txt" |
+              sha256sum | cut -d ' ' -f1 > "$signing/certificate-sha256.txt"
+          fi
+          actual=$(keytool -exportcert -keystore "$signing/eon-release.jks" -alias eon-release \
+            -storepass:file "$signing/keystore-password.txt" | sha256sum | cut -d ' ' -f1)
+          test "$actual" = "$(cat "$signing/certificate-sha256.txt")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eon-signing-backup
+          path: ${{ runner.temp }}/eon-signing
+          if-no-files-found: error
+          retention-days: 90
+      - name: Удалить временную копию ключа
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/eon-signing"

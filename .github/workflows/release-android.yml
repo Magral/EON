@@ -2,7 +2,7 @@ name: EON Android Release
 
 on:
   workflow_run:
-    workflows: [EON CI]
+    workflows: [EON CI, EON Android signing key vault]
     types: [completed]
     branches: [main]
 
@@ -14,20 +14,19 @@ concurrency:
 
 env:
   TAG: v0.2.0
-  RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+  RELEASE_SHA: ${{ github.sha }}
   APK_NAME: EON-0.2.0-arm64.apk
-  SIGNER_SHA256: e2592897c13feacdbe7771bbdebd3c6127d504279c8fee61ed64dde9cb48df32
 
 jobs:
   build:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
+      actions: read
       contents: read
     outputs:
       ready: ${{ steps.guard.outputs.ready }}
@@ -37,7 +36,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
+          test "$REPO_PRIVATE" = 'true'
           main_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
           if [[ "$main_sha" != "$RELEASE_SHA" ]]; then
             echo 'Проверенный коммит больше не является вершиной main.'
@@ -49,6 +50,19 @@ jobs:
             echo "Выпуск $TAG уже существует."
             exit 0
           fi
+          ci=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+            --commit "$RELEASE_SHA" --event push --limit 1 --json conclusion --jq '.[0].conclusion // empty')
+          if [[ "$ci" != success ]]; then
+            echo 'Публикация ожидает успешный EON CI на main.'
+            exit 0
+          fi
+          vault_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow signing-key-vault.yml \
+            --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -z "$vault_run" ]]; then
+            echo 'Публикация ожидает приватную копию ключа из Actions.'
+            exit 0
+          fi
+          echo "vault_run=$vault_run" >> "$GITHUB_OUTPUT"
           echo 'ready=true' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.guard.outputs.ready == 'true'
@@ -66,29 +80,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Получить приватную копию ключа
+        if: steps.guard.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: eon-signing-backup
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.guard.outputs.vault_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/eon-signing
       - name: Собрать и проверить подписанный APK
         if: steps.guard.outputs.ready == 'true'
         shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.EON_ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.EON_ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" ]]; then
-            echo '::error::В Secrets репозитория должен быть загружен постоянный ключ EON.'
-            exit 1
-          fi
-          umask 077
-          signing_dir=$(mktemp -d "$RUNNER_TEMP/eon-signing.XXXXXX")
+          signing_dir="$RUNNER_TEMP/eon-signing"
           trap 'rm -rf -- "$signing_dir"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$signing_dir/eon-release.jks"
-          printf '%s' "$KEYSTORE_PASSWORD" > "$signing_dir/keystore-password.txt"
-          unset KEYSTORE_BASE64 KEYSTORE_PASSWORD
-
+          expected_fingerprint=$(cat "$signing_dir/certificate-sha256.txt")
+          [[ "$expected_fingerprint" =~ ^[0-9a-f]{64}$ ]]
           fingerprint=$(keytool -exportcert -alias eon-release \
             -keystore "$signing_dir/eon-release.jks" \
             -storepass:file "$signing_dir/keystore-password.txt" | sha256sum | cut -d ' ' -f1)
-          if [[ "$fingerprint" != "$SIGNER_SHA256" ]]; then
+          if [[ "$fingerprint" != "$expected_fingerprint" ]]; then
             echo '::error::Сертификат ключа не совпадает с постоянным сертификатом EON.'
             exit 1
           fi
@@ -105,8 +118,11 @@ jobs:
           test -x "$apksigner"
           result=$("$apksigner" verify --verbose --print-certs "dist/$APK_NAME")
           printf '%s\n' "$result"
-          test "$(printf '%s\n' "$result" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')" = "$SIGNER_SHA256"
+          test "$(printf '%s\n' "$result" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')" = "$expected_fingerprint"
           (cd dist && sha256sum "$APK_NAME" > SHA256SUMS.txt)
+      - name: Удалить временную копию ключа
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/eon-signing"
       - uses: actions/upload-artifact@v4
         if: steps.guard.outputs.ready == 'true'
         with:
