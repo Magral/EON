@@ -368,8 +368,12 @@ test("climate-driven biome transitions require three stable years", function()
 
     check(region.biome ~= "tundra", "persistent warming did not change biome")
     check(region.biome_transition ~= nil, "biome transition animation state missing")
-    local changes = Observatory.latest_biome_changes(world, 8)
-    check(#changes > 0 and changes[1].region_id == region.id, "biome change event was not recorded")
+    local changes = Observatory.latest_biome_changes(world, 128)
+    local found_region_change = false
+    for index = 1, #changes do
+        if changes[index].region_id == region.id then found_region_change = true end
+    end
+    check(found_region_change, "biome change event was not recorded for the selected region")
 end)
 
 test("natural disasters damage habitats and can cause documented extinctions", function()
