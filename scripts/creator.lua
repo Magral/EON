@@ -25,8 +25,11 @@ local choices={
 }
 local titles={recovery="Раненая биосфера",disease="Болезнь среди живых видов",famine="Поселение на грани голода",
     war="Народы на грани разрушения",insight="Время открытий",evolution="Выживание эволюционной линии"}
-local function log(c,year,kind,id,detail)
-    c.log[#c.log+1]={year=year,kind=kind,event_id=id,detail=detail}
+local function log(c,year,kind,id,detail,cost)
+    local key=({chosen="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[kind]
+    if key and c.accounting then c.accounting[key]=(c.accounting[key] or 0)+1 end
+    if cost and c.accounting then c.accounting.spent=c.accounting.spent+cost end
+    c.log[#c.log+1]={year=year,kind=kind,event_id=id,detail=detail,cost=cost}
     if #c.log>128 then table.remove(c.log,1) end
 end
 local function species(world,id)
@@ -65,6 +68,23 @@ function M.initialize(world)
     c.last_year=number(c.last_year,world.meta.year or 0)
     c.next_offer_year=number(c.next_offer_year,(world.meta.year or 0)+6)
     c.log=c.log or {}
+    if not c.accounting then
+        local a={chosen=0,observed=0,expired=0,completed=0,lost=0,spent=0,partial=c.sequence>0}
+        for _,e in ipairs(c.log) do
+            local key=({chosen="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[e.kind]
+            if key then a[key]=a[key]+1 end
+            if e.kind=="chosen" then
+                local cost=e.cost
+                if not cost then
+                    for _,options in pairs(choices) do
+                        for _,o in ipairs(options) do if o.label==e.detail then cost=o.cost end end
+                    end
+                end
+                a.spent=a.spent+number(cost)
+            end
+        end
+        c.accounting=a
+    end
     c.effects=c.effects or {}
     for _,v in ipairs(world.civilization.societies) do
         v.culture.reverence=clamp(number(v.culture.reverence),0,1)
@@ -224,7 +244,7 @@ function M.choose(world,event_id,choice_id)
     c.influence=c.influence-chosen.cost
     apply(world,effect)
     if effect.remaining>0 then c.effects[#c.effects+1]=effect end
-    log(c,year,"chosen",e.id,chosen.label)
+    log(c,year,"chosen",e.id,chosen.label,chosen.cost)
     c.pending=nil
     return true
 end
