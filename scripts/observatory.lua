@@ -46,6 +46,9 @@ function M.layer_values(world, layer, species_id)
         elseif layer == "species" then
             value = species and (species.populations[index] or 0) / math.max(1, region.capacity or 1) or 0
             value = clamp(value, 0, 1)
+        elseif layer == "disaster" then
+            value = clamp(region.disturbance or 0, 0, 1)
+            maximum = math.max(maximum, value)
         elseif layer == "migration" then
             if species then
                 value = (species.migration_in and species.migration_in[index] or 0) +
@@ -92,7 +95,13 @@ function M.region_summary(world, region_index, species_id)
         species_name = species and species.name or nil,
         species_population = species and (species.populations[region_index] or 0) or 0,
         migration_in = species and species.migration_in and (species.migration_in[region_index] or 0) or 0,
-        migration_out = species and species.migration_out and (species.migration_out[region_index] or 0) or 0
+        migration_out = species and species.migration_out and (species.migration_out[region_index] or 0) or 0,
+        climate_mean_temperature = region.climate_mean_temperature or region.temperature or 0,
+        climate_mean_moisture = region.climate_mean_moisture or region.moisture or 0,
+        disturbance = region.disturbance or 0,
+        disaster_type = region.disaster_type,
+        season = world.planet.climate and world.planet.climate.season or "Весна",
+        biome_transition = region.biome_transition
     }
 end
 
@@ -168,6 +177,46 @@ function M.evolution_tree(world, species_id, limit)
         end
     end
 
+    return result
+end
+
+function M.climate_series(world, limit)
+    local result = {}
+    if not world or not world.planet or not world.planet.biosphere then return result end
+    local history = world.planet.biosphere.statistics_history or {}
+    local first = math.max(1, #history - (limit or 48) + 1)
+    for index = first, #history do
+        local item = history[index]
+        result[#result + 1] = {
+            year = item.year or 0,
+            temperature = item.climate_temperature or 0,
+            moisture = item.climate_moisture or 0,
+            disasters = item.disaster_count or 0,
+            extinctions = item.extinction_count or 0
+        }
+    end
+    return result
+end
+
+function M.latest_disasters(world, limit)
+    local result = {}
+    if not world or not world.planet or not world.planet.climate then return result end
+    local events = world.planet.climate.disaster_log or {}
+    for index = #events, 1, -1 do
+        result[#result + 1] = events[index]
+        if #result >= (limit or 8) then break end
+    end
+    return result
+end
+
+function M.latest_biome_changes(world, limit)
+    local result = {}
+    if not world or not world.planet or not world.planet.climate then return result end
+    local events = world.planet.climate.biome_change_log or {}
+    for index = #events, 1, -1 do
+        result[#result + 1] = events[index]
+        if #result >= (limit or 8) then break end
+    end
     return result
 end
 

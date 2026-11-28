@@ -21,7 +21,7 @@ jobs:
       - name: Check Lua syntax
         run: |
           find scripts tests -name '*.lua' -print0 | xargs -0 -r -n1 luac5.1 -p
-          luac5.1 -p main/main.script
+          luac5.1 -p main/main.script main/eon.gui_script
       - name: Run automated tests
         run: lua5.1 tests/run.lua
 
