@@ -540,8 +540,10 @@ local function draw_technology_panel(self,g)
         if settlement.civilization_id==v.id and settlement.population>0 then town_count=town_count+1 end
     end
     local t=EON.Technology.summary(self.world,v.id)
-    local era_names={"Аграрная и ремесленная","Индустриальная","Научно-техническая","Информационная","Предкосмическая"}
-    add_text(self,x,y-42,v.name.."  ·  "..era_names[(t.era or 0)+1],.66,COLORS.selected)
+    local subsistence, early_technology=EON.Civilization.subsistence_summary(v)
+    local technology_status=v.tech_level>=2 and "Освоено: " or "Раннее открытие: "
+    add_text(self,x,y-42,v.name.."  ·  "..t.name,.66,COLORS.selected)
+    add_text(self,x,y-386,subsistence.."  ·  "..technology_status..early_technology,.50,COLORS.accent)
     add_text(self,x,y-70,"НАСЕЛЕНИЕ "..integer(v.population).."   ·   ПОСЕЛЕНИЙ "..integer(town_count),.48,COLORS.text)
     add_text(self,x,y-100,"ГРАМОТНОСТЬ "..integer(t.literacy*100).."%   ·   ОБРАЗОВАНИЕ "..integer(t.education*100).."%",.54,COLORS.text)
     add_text(self,x,y-130,"ЭНЕРГИЯ "..integer(t.energy_access*100).."%   ·   НАДЁЖНОСТЬ "..integer(t.energy_reliability*100).."%",.54,COLORS.text)

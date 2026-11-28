@@ -21,8 +21,10 @@ local columns = {
 for _, era in ipairs(eras) do
     columns[#columns + 1] = era.id .. "_year"
 end
-print(table.concat(columns, "\t"))
+columns[#columns + 1] = "aquatic_innovations"
+columns[#columns + 1] = "pastoral_innovations"
 io.stdout:setvbuf("line")
+print(table.concat(columns, "\t"))
 
 local totals, reached = {}, {}
 local sapient, surviving = 0, 0
@@ -68,6 +70,14 @@ for index = first, first + count - 1 do
         row[#row + 1] = first_era[era_index] or ""
         reached[era_index] = (reached[era_index] or 0) + (first_era[era_index] and 1 or 0)
     end
+    local aquatic, pastoral = 0, 0
+    for _, society in ipairs(civilization.societies) do
+        local innovation = society.technologies[2]
+        if innovation == "managed_filtration" then aquatic = aquatic + 1 end
+        if innovation == "seasonal_ranges" then pastoral = pastoral + 1 end
+    end
+    row[#row + 1] = aquatic
+    row[#row + 1] = pastoral
     print(table.concat(row, "\t"))
 end
 

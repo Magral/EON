@@ -884,6 +884,41 @@ local function civilization_fixture(seed)
     return w,s,r
 end
 
+test("ocean and steppe societies unlock different subsistence and reduce harvest in adapted biomes",function()
+    local function advance(biome,species_index,use_specialization)
+        local world=EON.WorldGen.generate(9299)
+        local biosphere=world.planet.biosphere
+        local species=biosphere.species[species_index]
+        local region=world.planet.map.regions[1]
+        region.biome,region.disturbance,region.moisture=biome,0,.35
+        species.populations[1]=8
+        biosphere.species[1].populations[1]=60
+        local society=assert(EON.Civilization.found(world,species.id,1,1))
+        local town=world.civilization.settlements[1]
+        if not use_specialization then society.subsistence=nil end
+        society.tech_level,society.knowledge=1,6
+        society.technologies={"tools"}
+        town.materials=2
+        EON.Civilization.step(world,1)
+        check(society.tech_level==2,"early development did not progress")
+        EON.Civilization.step(world,2)
+        return society,town,world
+    end
+    for _,case in ipairs({
+        {"ocean",5,"aquatic","managed_filtration"},
+        {"grassland",3,"pastoral","seasonal_ranges"}
+    }) do
+        local society,town,world=advance(case[1],case[2],true)
+        local previous,previous_town=advance(case[1],case[2],false)
+        check(society.subsistence==case[3] and society.technologies[2]==case[4],"wrong specialization")
+        check(previous.subsistence==nil and previous.technologies[2]=="agriculture","legacy technology changed")
+        check(town.harvest<previous_town.harvest and near(town.food_security,previous_town.food_security),
+            "the invention should feed the same population with less harvest in its own habitat")
+        check(EON.Save.migrate(world) and society.subsistence==case[3]
+            and society.technologies[2]==case[4],"migration lost specialization")
+    end
+end)
+
 test("sapience emerges autonomously from a viable wild population",function()
     local w,s,r=civilization_fixture(9201)
     local c=w.civilization
