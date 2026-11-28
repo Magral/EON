@@ -256,9 +256,10 @@ local function draw_header(self, g)
         { label = "ЦИВИЛ.", action = "view_civilization", id = "civilization" },
         { label = "ТЕХНО", action = "view_technology", id = "technology" },
         { label = "ИСТОРИЯ", action = "view_history", id = "history" },
+        { label = "ИТОГ", action = "view_outcome", id = "outcome" },
         { label = self.world.creator.pending and "ЗНАК!" or "СОЗДАТ.", action = "view_creator", id = "creator" }
     }
-    local tab_width = 70
+    local tab_width = 63
     local start_x = g.width - g.margin - tab_width * #tabs - 62
     for index = 1, #tabs do
         local item = tabs[index]
@@ -632,6 +633,49 @@ local function draw_history(self,g)
     add_button(self,x+155,59,128,26,"СТАРШЕ","history_older",false)
 end
 
+local function draw_outcome(self,g)
+    local info=EON.Planetary.summary(self.world)
+    local x,y=g.width*.5,g.height-76
+    local w=g.width-2*g.margin
+    add_box(self,x,g.height*.48,w,g.height-112,COLORS.panel)
+    local final=info.outcome and not self.outcome_live
+    local s=final and info.outcome.stats or info.current
+    add_text(self,x,y,final and info.outcome.title or "ПЛАНЕТАРНЫЙ ИТОГ · ТЕКУЩЕЕ СОСТОЯНИЕ",.68,COLORS.accent)
+    if info.outcome then
+        add_button(self,g.margin+70,y-30,128,24,final and "ТЕКУЩИЕ" or "ПЕРВЫЙ ИТОГ","outcome_live",false)
+    end
+    add_button(self,g.width-g.margin-70,y-30,128,24,self.outcome_achievements and "КРИТЕРИИ" or "ДОСТИЖЕНИЯ","outcome_achievements",false)
+    add_text(self,x,y-30,"ГОД "..integer(s.year).." · НАРОДОВ "..s.living_societies.." · ЖИТЕЛЕЙ "..integer(s.population),.49,COLORS.text)
+    if self.outcome_achievements then
+        for i,a in ipairs(info.achievements) do
+            local year=final and info.outcome.achievements[a.id] or (not final and a.year or nil)
+            add_text(self,x,y-62-(i-1)*23,(year and ("ГОД "..year.." · ") or "— · ")..a.name,.53,year and COLORS.accent or COLORS.muted)
+        end
+    else
+        local best=s.best
+        if best then
+            add_text(self,x,y-62,best.name.." · "..best.passed.."/"..#best.checks.." условий",.56,COLORS.selected)
+            for i,c in ipairs(best.checks) do
+                add_text(self,x,y-86-(i-1)*24,(c.ok and "ДА · " or "НЕТ · ")..c.name,.50,c.ok and COLORS.accent or COLORS.muted)
+            end
+            if not final then add_text(self,x,y-235,"УСТОЙЧИВОСТЬ "..info.streak.ready.."/10 ЛЕТ · ХРУПКОСТЬ "..info.streak.fragile.."/15 ЛЕТ",.48,COLORS.text) end
+        else
+            add_text(self,x,y-100,"Развитых живых обществ пока нет.",.57,COLORS.muted)
+            add_text(self,x,y-135,"Наблюдение продолжается. Возможны новые общества.",.49,COLORS.text)
+        end
+    end
+    add_text(self,x,y-277,"ВИДОВ "..s.living_species.." · БИОМАССА "..integer(s.biomass*100).."% · ПИК НАСЕЛЕНИЯ "..integer(s.peak_population),.49,COLORS.text)
+    add_text(self,x,y-299,"ПОСЕЛЕНИЙ "..s.settlements.." · ОТКРЫТИЙ "..s.discoveries.." · НАСЛЕДИЙ "..s.heritages,.49,COLORS.text)
+    local a=s.creator
+    add_text(self,x,y-321,a.style.." · РЕШЕНИЙ "..a.chosen.." · ЗАВЕРШЕНО "..a.completed.." · УТРАЧЕНО "..a.lost,.47,COLORS.selected)
+    add_text(self,x,y-342,"ЭХО ПОТРАЧЕНО "..integer(a.spent).." · ОТКАЗОВ "..a.observed.." · ПРОПУЩЕНО "..a.expired..(a.partial and " · ЧАСТИЧНЫЙ УЧЁТ" or ""),.43,COLORS.muted)
+    if info.outcome and not info.observing then
+        add_button(self,x,60,w*.66,28,"ПРОДОЛЖИТЬ БЕСКОНЕЧНОЕ НАБЛЮДЕНИЕ","outcome_continue",false)
+    elseif info.observing then
+        add_text(self,x,60,"БЕСКОНЕЧНОЕ НАБЛЮДЕНИЕ · ПЕРВЫЙ ИТОГ СОХРАНЁН",.48,COLORS.accent)
+    end
+end
+
 local function draw_creator(self,g)
     local c=self.world.creator
     local x=g.width*.5
@@ -691,6 +735,9 @@ local function render(self)
     elseif self.view == "science" then
         clear_particles(self)
         draw_science_panel(self,g)
+    elseif self.view == "outcome" then
+        clear_particles(self)
+        draw_outcome(self,g)
     elseif self.view == "history" then
         clear_particles(self)
         draw_history(self,g)
@@ -726,6 +773,19 @@ local function apply_action(self, action)
             if not v.extinct and v.population>0 then count=count+1 end
         end
         self.technology_selected=(self.technology_selected or 1)%math.max(1,count)+1
+    elseif action == "view_outcome" then
+        self.view="outcome"
+    elseif action=="outcome_live" then
+        self.outcome_live=not self.outcome_live
+    elseif action=="outcome_achievements" then
+        self.outcome_achievements=not self.outcome_achievements
+    elseif action=="outcome_continue" then
+        if EON.Planetary.observe(self.world) then
+            self.paused=false
+            self.season_accumulator=0
+            local ok,reason=EON.Save.save(self.world,"eon_world")
+            if not ok then print("EON OUTCOME SAVE ERROR: "..tostring(reason)) end
+        end
     elseif action == "view_history" then
         self.view="history"
         self.history_offset=0
@@ -758,7 +818,9 @@ local function apply_action(self, action)
     elseif action == "view_tree" then
         self.view = "tree"
     elseif action == "toggle_pause" then
-        self.paused = not self.paused
+        if self.world.planetary.outcome and not self.world.planetary.observing then
+            self.view="outcome"
+        else self.paused = not self.paused end
     elseif action == "species_prev" then
         self.selected_species = self.selected_species - 1
         if self.selected_species < 1 then self.selected_species = #self.world.planet.biosphere.species end
@@ -786,8 +848,8 @@ function init(self)
     self.season_accumulator = 0
     self.season_duration = 0.65
     self.refresh_accumulator = 0
-    self.paused = false
-    self.view = "map"
+    self.paused = self.world.planetary.outcome~=nil and not self.world.planetary.observing
+    self.view = self.paused and "outcome" or "map"
     self.layer = "biome"
     self.layer_label = "БИОМЫ"
     self.selected_region = 1
@@ -811,6 +873,16 @@ function update(self, dt)
             EON.Biosphere.season_step(self.world, self.rng)
             self.world.rng_states.biosphere = self.rng:get_state()
             self.season_accumulator = self.season_accumulator - self.season_duration
+            if self.world.planetary.outcome and not self.world.planetary.observing then
+                self.paused=true
+                self.view="outcome"
+                self.outcome_live=false
+                self.season_accumulator=0
+                local ok,reason=EON.Save.save(self.world,"eon_world")
+                if not ok then print("EON OUTCOME SAVE ERROR: "..tostring(reason)) end
+                render(self)
+                break
+            end
             if self.world.meta.year > previous_year and self.world.meta.year % 10 == 0 then
                 local ok, reason = EON.Save.save(self.world, "eon_world")
                 if not ok then print("EON SAVE ERROR: " .. tostring(reason)) end

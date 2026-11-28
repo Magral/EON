@@ -6,7 +6,7 @@ local function bounded(list,v,limit)
     list[#list+1]=v
     if #list>limit then table.remove(list,1) end
 end
-local names={founding="Основание народа",settlement="Основание поселения",abandoned="Покинутое поселение",
+local names={planetary_outcome="Итог планетарной стадии",founding="Основание народа",settlement="Основание поселения",abandoned="Покинутое поселение",
     collapse="Гибель цивилизации",revival="Возрождение",fragmentation="Распад государства",
     government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",
     technology="Открытие технологии",era_transition="Новая технологическая эпоха",school="Научная школа",

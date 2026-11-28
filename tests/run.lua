@@ -1787,6 +1787,161 @@ test("chronicle lifecycle integrated into annual simulation",function()
     check(w.chronicle.last_year==1,"chronicle not advanced")
 end)
 
+
+local function maturity_fixture(seed)
+    local w,v,town,r=technology_fixture(seed)
+    local second={id="maturity_second",civilization_id=v.id,region_id=r.neighbors[1],
+        population=100,food=4,materials=6,food_security=1}
+    w.civilization.settlements[#w.civilization.settlements+1]=second
+    v.population=town.population+second.population
+    v.technology.era=4
+    v.technology.literacy=.85; v.technology.infrastructure=.8; v.technology.industry=.8
+    v.stability=.85
+    town.food_security=1
+    w.planet.map.regions[second.region_id].pollution=0
+    r.pollution=0
+    w.planet.biosphere.biomass_index=.6; w.planet.biosphere.living_species=8
+    w.planet.climate.civilization_warming=.02
+    EON.Science.initialize(w)
+    v.science.energy_coverage=1; v.science.clean_share=.85
+    v.science.crisis=false; v.science.discoveries.energy=1
+    return w,v,town
+end
+local function planetary_year(w,y)
+    w.meta.year=y
+    return EON.Planetary.step(w,y)
+end
+test("sustainable planetary maturity requires ten consecutive years of all criteria",function()
+    local w,v,town=maturity_fixture(9801)
+    for y=1,9 do check(not planetary_year(w,y),"premature outcome") end
+    v.science.energy_coverage=.4
+    check(not planetary_year(w,10),"energy failure ignored")
+    v.science.energy_coverage=1
+    for y=11,19 do check(not planetary_year(w,y),"streak did not reset") end
+    check(planetary_year(w,20),"sustainable outcome missing")
+    local p=w.planetary
+    check(p.outcome.kind=="sustainable" and p.outcome.year==20,"wrong outcome")
+    check(p.outcome.stats.best.passed==6 and p.outcome.stats.best.id==v.id,"criteria not satisfied")
+    check(p.achievements.prespace and p.achievements.balance and p.achievements.clean,"achievements missing")
+    check(not EON.Planetary.step(w,20),"duplicate year")
+end)
+
+test("pre-space society can achieve fragile maturity under persistent environmental stress",function()
+    local w,v,town=maturity_fixture(9802)
+    w.planet.climate.civilization_warming=.16
+    v.science.energy_coverage=.4
+    for y=1,14 do check(not planetary_year(w,y),"fragile ending premature") end
+    check(planetary_year(w,15) and w.planetary.outcome.kind=="fragile","fragile ending missing")
+    check(w.planetary.outcome.stats.best.passed<6,"fragile world marked sustainable")
+end)
+
+test("planetary ending requires actual absence of society or biosphere over time",function()
+    local a,v,town=maturity_fixture(9803)
+    v.extinct=true; v.population=0
+    for _,s in ipairs(a.civilization.settlements) do s.population=0 end
+    for y=1,24 do check(not planetary_year(a,y),"collapse premature") end
+    check(planetary_year(a,25) and a.planetary.outcome.kind=="collapse","collapse ending missing")
+    local b=EON.WorldGen.generate(9804)
+    b.planet.biosphere.living_species=0
+    for y=1,9 do check(not planetary_year(b,y),"extinction premature") end
+    check(planetary_year(b,10) and b.planetary.outcome.kind=="extinction","extinction ending missing")
+    local c=EON.WorldGen.generate(9805)
+    for y=1,499 do check(not planetary_year(c,y),"no-civilization ending premature") end
+    check(planetary_year(c,500) and c.planetary.outcome.kind=="unrealized","unrealized ending missing")
+end)
+
+test("planetary result is frozen and endless observation continues annual simulation",function()
+    local w,v,town=maturity_fixture(9806)
+    check(not EON.Planetary.observe(w),"observation mode before first result")
+    for y=1,10 do planetary_year(w,y) end
+    check(EON.Planetary.observe(w),"endless mode missing")
+    local outcome=w.planetary.outcome
+    local population=outcome.stats.population
+    local year=outcome.year
+    town.population=town.population+100
+    v.population=v.population+100
+    check(not planetary_year(w,11),"second result replaced first")
+    check(w.planetary.outcome==outcome and outcome.stats.population==population and outcome.year==year,"snapshot mutated")
+    check(w.planetary.peak_population>population,"live stats stopped")
+    local rng=EON.RNG.new(w.rng_states.biosphere)
+    w.planet.biosphere.year=w.meta.year
+    for i=1,4 do EON.Biosphere.season_step(w,rng) end
+    check(w.meta.year==12 and w.planetary.observing and w.planetary.outcome.year==year,"simulation stopped after result")
+end)
+
+test("creator accounting tracks actual chosen costs and completed effects without duplicate payment",function()
+    local w=EON.WorldGen.generate(9807)
+    w.planet.map.regions[1].disturbance=.9
+    w.meta.year=6
+    EON.Creator.step(w,6)
+    w.creator.influence=40
+    local id=w.creator.pending.id
+    check(EON.Creator.choose(w,id,"restore"),"creator choice failed")
+    check(not EON.Creator.choose(w,id,"restore"),"duplicate choice accepted")
+    for y=7,10 do w.meta.year=y; EON.Creator.step(w,y) end
+    local a=EON.Planetary.summary(w).current.creator
+    check(a.chosen==1 and a.spent==12 and a.completed==1 and a.lost==0,"creator accounting incorrect")
+    check(a.style=="Активный Создатель","creator style incorrect")
+end)
+
+test("planetary schema 2 migration and save preserve first outcome and observation mode",function()
+    local w,v=maturity_fixture(9808)
+    for y=1,10 do planetary_year(w,y) end
+    EON.Planetary.observe(w)
+    local function clone(x)
+        if type(x)~="table" then return x end
+        local out={}
+        for k,v in pairs(x) do out[k]=clone(v) end
+        return out
+    end
+    local old=_G.sys
+    local data={}
+    _G.sys={save=function(slot,value) data[slot]=clone(value); return true end,
+        load=function(slot) return clone(data[slot]) end}
+    local ok=EON.Save.save(w,"planetary")
+    local b=EON.Save.load("planetary")
+    _G.sys=old
+    check(ok and b and b.meta.schema_version==2,"planetary save failed")
+    check(b.planetary.outcome.kind=="sustainable" and b.planetary.observing and b.planetary.last_year==10,"result lost")
+    check(not EON.Planetary.step(b,10),"saved annual guard lost")
+    local copy=EON.Planetary.summary(b)
+    copy.outcome.stats.population=0
+    check(b.planetary.outcome.stats.population>0,"summary aliases saved snapshot")
+    local legacy=EON.WorldGen.generate(9809)
+    legacy.planetary=nil; legacy.creator.accounting=nil
+    legacy.creator.sequence=1
+    legacy.creator.log={{kind="chosen",year=5,event_id=1,detail="Восстановить среду"}}
+    check(EON.Save.migrate(legacy) and legacy.planetary and legacy.creator.accounting.spent==12,"legacy migration failed")
+    check(legacy.creator.accounting.partial and legacy.creator.accounting.chosen==1,"legacy estimate not identified")
+    check(EON.Save.migrate(legacy) and legacy.creator.accounting.chosen==1,"migration duplicated choices")
+end)
+
+test("planetary criteria cannot be assembled across different societies",function()
+    local w,a,b,ra,rb=two_civilizations(9810)
+    EON.Technology.initialize(w); EON.Science.initialize(w)
+    a.technology.era=4; a.technology.literacy=.8; a.technology.infrastructure=.8
+    b.science.energy_coverage=1; b.science.clean_share=1
+    a.science.energy_coverage=.2; a.science.clean_share=0
+    local summary=EON.Planetary.summary(w)
+    for _,m in ipairs(summary.current.all) do check(not m.ready,"metrics mixed between societies") end
+    for y=1,10 do check(not planetary_year(w,y),"false maturity") end
+end)
+
+test("planetary result participates in actual annual cycle and chronicle",function()
+    local w=EON.WorldGen.generate(9811)
+    local rng=EON.RNG.new(w.rng_states.biosphere)
+    for i=1,3 do EON.Biosphere.season_step(w,rng) end
+    check(w.planetary.last_year==0,"planetary check ran during season")
+    EON.Biosphere.season_step(w,rng)
+    check(w.planetary.last_year==1,"planetary annual check missing")
+    local a,v=maturity_fixture(9812)
+    for y=1,10 do planetary_year(a,y) end
+    EON.Chronicle.collect(a)
+    local found=false
+    for _,e in ipairs(a.chronicle.entries) do if e.kind=="planetary_outcome" then found=true end end
+    check(found,"outcome absent from chronicle")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
