@@ -1,6 +1,7 @@
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
+local PlanetMap = require "scripts.planet_map"
 
 local COLORS = {
     background = vmath.vector4(0.035, 0.055, 0.075, 1),
@@ -80,6 +81,15 @@ end
 
 local function add_box(self, x, y, width, height, color)
     local node = gui.new_box_node(vmath.vector3(x, y, 0), vmath.vector3(width, height, 0))
+    gui.set_color(node, color)
+    self.nodes[#self.nodes + 1] = node
+    return node
+end
+
+local function add_pie(self, x, y, width, height, color)
+    local node = gui.new_pie_node(vmath.vector3(x, y, 0.1), vmath.vector3(width, height, 0))
+    gui.set_fill_angle(node, 360)
+    gui.set_perimeter_vertices(node, 48)
     gui.set_color(node, color)
     self.nodes[#self.nodes + 1] = node
     return node
@@ -293,8 +303,21 @@ local function draw_map(self, g)
     local species = selected_species(self)
     local values = Observatory.layer_values(self.world, self.layer, species and species.id)
     local map = self.world.planet.map
-    local populations, dominant = {}, {}
-    for index = 1, #map.regions do populations[index], dominant[index] = 0, nil end
+    local colors, populations, dominant = {}, {}, {}
+    for index, region in ipairs(map.regions) do
+        local color = layer_color(self.layer, values[index])
+        if self.layer == "biome" and region.biome_transition then
+            local transition = region.biome_transition
+            color = blend_color(BIOME_COLORS[transition.from] or color,
+                BIOME_COLORS[transition.to] or color, transition.progress or 0)
+        end
+        if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
+            color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
+        end
+        colors[index] = { r = color.x, g = color.y, b = color.z }
+        populations[index], dominant[index] = 0, nil
+    end
+
     for _, current in ipairs(self.world.planet.biosphere.species) do
         if not current.extinct then
             for index = 1, #map.regions do
@@ -307,34 +330,58 @@ local function draw_map(self, g)
         end
     end
 
-    for index = 1, #map.regions do
-        local region = map.regions[index]
-        local x, y = region_position(g, region)
-        local row_scale = region_row_scale(g, region)
-        local cell_width = g.cell * row_scale + 1
-        local color = layer_color(self.layer, values[index])
-        if self.layer == "biome" and region.biome_transition then
-            local transition = region.biome_transition
-            local from_color = BIOME_COLORS[transition.from] or color
-            local to_color = BIOME_COLORS[transition.to] or color
-            color = blend_color(from_color, to_color, transition.progress or 0)
-        end
-        if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
-            color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
-        end
-        if index == self.selected_region then color = COLORS.selected end
-        local node = add_box(self, x, y, cell_width, g.cell + 1, color)
-        self.map_nodes[index] = node
+    local ocean = BIOME_COLORS.ocean
+    local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
+        PlanetMap.WIDTH, PlanetMap.HEIGHT,
+        { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome")
+    local texture_ready
+    if self.planet_texture_ready then
+        texture_ready = gui.set_texture_data("eon_planet_surface", PlanetMap.WIDTH,
+            PlanetMap.HEIGHT, "rgba", buffer, true)
+    else
+        texture_ready = gui.new_texture("eon_planet_surface", PlanetMap.WIDTH,
+            PlanetMap.HEIGHT, "rgba", buffer, true)
+        self.planet_texture_ready = texture_ready
+    end
 
-        local coastal = false
-        if region.biome ~= "ocean" then
-            for _, neighbor_id in ipairs(region.neighbors or {}) do
-                local neighbor = map.regions[neighbor_id]
-                if neighbor and neighbor.biome == "ocean" then coastal = true; break end
-            end
+    local center_x = g.map_left + g.grid_width * 0.5
+    local center_y = g.map_bottom + g.grid_height * 0.5
+    if texture_ready then
+        add_pie(self, center_x, center_y, g.grid_width + 16, g.grid_height + 16,
+            vmath.vector4(0.15, 0.48, 0.62, 0.72))
+        local surface = gui.new_box_node(vmath.vector3(center_x, center_y, 0.05),
+            vmath.vector3(g.grid_width, g.grid_height, 0))
+        gui.set_texture(surface, "eon_planet_surface")
+        gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
+        self.nodes[#self.nodes + 1] = surface
+
+        -- Fine, translucent latitude guides help read the curved planetary surface.
+        for _, latitude in ipairs({ -0.58, 0, 0.58 }) do
+            local half_width = g.grid_width * 0.5 * math.sqrt(1 - latitude * latitude)
+            add_box(self, center_x, center_y + latitude * g.grid_height * 0.5,
+                half_width * 2, 1.2, vmath.vector4(0.72, 0.91, 0.94, 0.20))
         end
-        if coastal and self.layer == "biome" and index ~= self.selected_region then
-            gui.set_color(node, blend_color(color, vmath.vector4(0.30, 0.82, 0.90, 1), 0.22))
+        add_pie(self, center_x, center_y, g.grid_width * 0.995, g.grid_height * 0.995,
+            vmath.vector4(0.72, 0.91, 0.94, 0.12))
+        gui.set_inner_radius(self.nodes[#self.nodes], g.grid_width * 0.493)
+        gui.set_fill_angle(self.nodes[#self.nodes], 360)
+    end
+
+    for index, region in ipairs(map.regions) do
+        local x, y = region_position(g, region)
+        local scale = region_row_scale(g, region)
+        local cell_width = g.cell * scale + 1
+        local color = colors[index]
+        if not texture_ready then
+            self.map_nodes[index] = add_box(self, x, y, cell_width, g.cell + 1,
+                vmath.vector4(color.r, color.g, color.b, 1))
+        else
+            if index == self.selected_region then
+                add_box(self, x, y, cell_width * 0.78, g.cell * 0.78,
+                    vmath.vector4(COLORS.selected.x, COLORS.selected.y, COLORS.selected.z, 0.28))
+            end
+            local hit = add_box(self, x, y, cell_width, g.cell + 1, vmath.vector4(1, 1, 1, 0))
+            self.map_nodes[index] = hit
         end
 
         local amount = populations[index]
@@ -342,27 +389,26 @@ local function draw_map(self, g)
             local marker = dominant[index]
             local marker_color = marker and marker.role == "producer" and COLORS.producer or
                 (marker and marker.role == "predator" and COLORS.disaster or COLORS.consumer)
-            local size = math.min(g.cell * 0.42, 4 + math.sqrt(amount) * 0.42)
-            add_box(self, x, y, size, size, marker_color)
+            local size = math.min(g.cell * scale * 0.42, 4 + math.sqrt(amount) * 0.42)
+            add_pie(self, x, y, size, size, vmath.vector4(0.025, 0.06, 0.08, 0.54))
+            add_pie(self, x, y, size * 0.68, size * 0.68, marker_color)
         end
     end
 
     for _, settlement in ipairs(self.world.civilization.settlements or {}) do
-        if settlement.population > 0 then
-            local region = map.regions[settlement.region_id]
-            if region then
-                local x, y = region_position(g, region)
-                local size = math.min(g.cell * 0.58, 6 + math.sqrt(settlement.population) * 0.55)
-                add_box(self, x, y, size, size, COLORS.selected)
-            end
+        local region = map.regions[settlement.region_id]
+        if settlement.population > 0 and region then
+            local x, y = region_position(g, region)
+            local size = math.min(g.cell * region_row_scale(g, region) * 0.52,
+                6 + math.sqrt(settlement.population) * 0.48)
+            add_pie(self, x, y, size, size, vmath.vector4(0.98, 0.80, 0.36, 1))
         end
     end
     sync_migration_particles(self, g)
 
-    add_text(self, g.map_left + g.grid_width * 0.5, g.map_bottom - 20,
-        "СЛОЙ: " .. (self.layer_label or "БИОМЫ") .. "   ·   ТОЧКИ: ПОПУЛЯЦИИ   ·   ЗОЛОТОЕ: ПОСЕЛЕНИЯ",
-        0.54, COLORS.muted)
-
+    add_text(self, center_x, g.map_bottom - 20,
+        "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
+        "   ·   ЖИЗНЬ: КРУГИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО", 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
         local item = LAYERS[index]
