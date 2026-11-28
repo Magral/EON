@@ -177,6 +177,33 @@ test("same seed and same steps remain identical", function()
     end
 end)
 
+test("long-run save preserves regional populations and RNG state", function()
+    local previous_sys = _G.sys
+    local storage = {}
+    _G.sys = {
+        save = function(slot, value) storage[slot] = value; return true end,
+        load = function(slot) return storage[slot] end
+    }
+    local world = EON.WorldGen.generate(7654321)
+    local rng = EON.RNG.new(world.rng_states.biosphere)
+    for year = 1, 75 do EON.Biosphere.step(world, rng) end
+    world.rng_states.biosphere = rng:get_state()
+    local ok, reason = EON.Save.save(world, "long_run_slot")
+    check(ok, "long-run save failed: " .. tostring(reason))
+    local loaded, load_reason = EON.Save.load("long_run_slot")
+    check(loaded ~= nil, "long-run load failed: " .. tostring(load_reason))
+    check(loaded.rng_states.biosphere == world.rng_states.biosphere, "RNG state changed after save")
+    for species_index = 1, #world.planet.biosphere.species do
+        local a = world.planet.biosphere.species[species_index]
+        local b = loaded.planet.biosphere.species[species_index]
+        check(near(a.total_population, b.total_population), "species total changed after save")
+        for region_index = 1, #a.populations do
+            check(near(a.populations[region_index], b.populations[region_index]), "regional population changed after save")
+        end
+    end
+    _G.sys = previous_sys
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
