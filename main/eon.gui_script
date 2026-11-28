@@ -238,9 +238,10 @@ end
 
 local function draw_header(self, g)
     add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
-    add_text(self, g.margin + 6, g.height - 20, "EON  /  НАБЛЮДАТЕЛЬНАЯ ПЛАНЕТА", 0.82, COLORS.accent)
+    local title=add_text(self, g.margin + 6, g.height - 16, "EON / ЖИВАЯ ПЛАНЕТА", 0.72, COLORS.accent)
+    gui.set_pivot(title,gui.PIVOT_W)
     local climate = self.world.planet.climate or {}
-    add_text(self, g.margin + 6, g.height - 39,
+    local subtitle=add_text(self, g.margin + 6, g.height - 39,
         "SEED " .. tostring(self.world.meta.seed) .. "   ·   ГОД " .. integer(self.world.meta.year) ..
         "   ·   " .. tostring(climate.season or "Весна") .. "   ·   ΔT " .. number(climate.global_temperature_anomaly) ..
         "   ·   ВИДОВ " .. tostring(self.world.planet.biosphere.living_species or 0) ..
@@ -248,6 +249,7 @@ local function draw_header(self, g)
             "   ·   ВОССТАНОВЛЕНИЕ " .. tostring(math.floor((self.world.planet.biosphere.recovery_state.progress or 0) * 100)) .. "%"
             or ""),
         0.43, COLORS.muted)
+    gui.set_pivot(subtitle,gui.PIVOT_W)
 
     local tabs = {
         { label = "КАРТА", action = "view_map", id = "map" },
@@ -263,10 +265,10 @@ local function draw_header(self, g)
     local start_x = g.width - g.margin - tab_width * #tabs - 62
     for index = 1, #tabs do
         local item = tabs[index]
-        add_button(self, start_x + (index - 0.5) * tab_width, g.height - 28,
+        add_button(self, start_x + (index - 0.5) * tab_width, g.height - 16,
             tab_width - 5, 30, item.label, item.action, (self.view == item.id or (self.view=="science" and item.id=="technology")))
     end
-    add_button(self, g.width - g.margin - 30, g.height - 28, 54, 30,
+    add_button(self, g.width - g.margin - 30, g.height - 16, 54, 30,
         self.paused and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused)
 end
 
@@ -754,8 +756,15 @@ local function render(self)
         draw_species_panel(self, g)
     end
 
-    add_text(self, g.margin + 6, 22,
-        "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА"), 0.48, COLORS.muted)
+    local footer=add_text(self, g.margin + 6, 22,
+        "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
+        (self.save_blocked and " · СОХРАНЕНИЕ ЗАБЛОКИРОВАНО" or ""), 0.48, COLORS.muted)
+    gui.set_pivot(footer,gui.PIVOT_W)
+end
+
+local function save_world(self)
+    if self.save_blocked then return false,"save_blocked" end
+    return EON.Save.save(self.world,"eon_world")
 end
 
 local function apply_action(self, action)
@@ -783,7 +792,7 @@ local function apply_action(self, action)
         if EON.Planetary.observe(self.world) then
             self.paused=false
             self.season_accumulator=0
-            local ok,reason=EON.Save.save(self.world,"eon_world")
+            local ok,reason=save_world(self)
             if not ok then print("EON OUTCOME SAVE ERROR: "..tostring(reason)) end
         end
     elseif action == "view_history" then
@@ -801,14 +810,14 @@ local function apply_action(self, action)
         self.creator_status = nil
     elseif string.sub(action,1,14) == "creator_level_" then
         EON.Creator.set_level(self.world,string.sub(action,15))
-        local ok=EON.Save.save(self.world,"eon_world")
+        local ok=save_world(self)
         self.creator_status=ok and "Частота сохранена" or "Не удалось сохранить частоту"
     elseif string.sub(action,1,15) == "creator_choice_" then
         local id,choice=string.match(action,"^creator_choice_(%d+)_(.+)$")
         local ok,reason=EON.Creator.choose(self.world,tonumber(id),choice)
         if ok then
             EON.Chronicle.collect(self.world)
-            local saved=EON.Save.save(self.world,"eon_world")
+            local saved=save_world(self)
             self.creator_status=saved and "Решение принято и сохранено" or "Решение принято; ошибка сохранения"
         else
             self.creator_status=reason=="insufficient_influence" and "Недостаточно Эхо" or "Решение недоступно"
@@ -838,13 +847,15 @@ end
 
 function init(self)
     msg.post(".", "acquire_input_focus")
-    local loaded = EON.Save.load("eon_world")
+    local loaded,load_reason = EON.Save.load("eon_world")
+    self.save_blocked=not loaded and load_reason~="save_not_found"
+    if self.save_blocked then print("EON SAVE BLOCKED: "..tostring(load_reason)) end
     self.world = loaded or EON.WorldGen.generate(os.time())
-    if not loaded then
-        local ok,reason=EON.Save.save(self.world,"eon_world")
+    if not loaded and not self.save_blocked then
+        local ok,reason=save_world(self)
         if not ok then print("EON INITIAL SAVE ERROR: "..tostring(reason)) end
     end
-    self.rng = EON.RNG.new((self.world.rng_states and self.world.rng_states.biosphere) or self.world.meta.seed)
+    self.rng = self.world.rng_states.biosphere and EON.RNG.from_state(self.world.rng_states.biosphere) or EON.RNG.new(self.world.meta.seed)
     self.season_accumulator = 0
     self.season_duration = 0.65
     self.refresh_accumulator = 0
@@ -861,6 +872,8 @@ function init(self)
     self.particle_event_keys = {}
     self.particle_year = nil
     render(self)
+    self.smoke_enabled=sys.get_config("eon.smoke","0")=="1"
+    self.smoke_frame=0
     print("EON OBSERVATORY READY · year=" .. tostring(self.world.meta.year) ..
         " · regions=" .. tostring(#self.world.planet.map.regions))
 end
@@ -878,18 +891,37 @@ function update(self, dt)
                 self.view="outcome"
                 self.outcome_live=false
                 self.season_accumulator=0
-                local ok,reason=EON.Save.save(self.world,"eon_world")
+                local ok,reason=save_world(self)
                 if not ok then print("EON OUTCOME SAVE ERROR: "..tostring(reason)) end
                 render(self)
                 break
             end
             if self.world.meta.year > previous_year and self.world.meta.year % 10 == 0 then
-                local ok, reason = EON.Save.save(self.world, "eon_world")
+                local ok, reason = save_world(self)
                 if not ok then print("EON SAVE ERROR: " .. tostring(reason)) end
             end
         end
     end
 
+    if self.smoke_enabled then
+        self.smoke_frame=self.smoke_frame+1
+        local views={"map","chart","tree","civilization","technology","science","history","creator","outcome"}
+        local index=math.floor(self.smoke_frame/10)
+        if self.smoke_frame%10==0 and index<=#views then
+            self.view=views[index]
+            render(self)
+            assert(#self.nodes>0 and #self.buttons>=8,"empty observatory view")
+            print("EON SMOKE VIEW "..self.view.." nodes="..#self.nodes)
+        end
+        if self.smoke_frame>=100 and self.world.meta.year>=1 and not self.smoke_done then
+            self.smoke_done=true
+            local ok,reason=save_world(self)
+            assert(ok,tostring(reason))
+            local loaded=EON.Save.load("eon_world")
+            assert(loaded and loaded.meta.year==self.world.meta.year,"runtime save round trip failed")
+            print("EON SMOKE PASS year="..self.world.meta.year)
+        end
+    end
     update_migration_particles(self, dt)
     self.refresh_accumulator = self.refresh_accumulator + dt
     if self.refresh_accumulator >= 0.35 then

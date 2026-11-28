@@ -71,7 +71,21 @@ function RNG:get_state()
 end
 
 function RNG:set_state(state)
-    self.state = math.floor(math.abs(tonumber(state) or 1)) % (MODULUS - 1) + 1
+    local value=tonumber(state)
+    assert(value and value>=1 and value<MODULUS and value==math.floor(value),"invalid RNG state")
+    self.state=value
+end
+function RNG.from_state(state)
+    local rng=RNG.new(1)
+    rng:set_state(state)
+    return rng
+end
+local function world_rng(world)
+    local state=world.rng_states and world.rng_states.biosphere
+    if state and tonumber(state) and tonumber(state)>=1 and tonumber(state)<MODULUS and tonumber(state)==math.floor(tonumber(state)) then
+        return RNG.from_state(state)
+    end
+    return RNG.new((world.meta.seed or 1)+(world.meta.year or 0)+1)
 end
 
 EON.RNG = RNG
@@ -1335,7 +1349,7 @@ function Biosphere.season_step(world, rng)
     local biosphere = world.planet.biosphere
     local season_index = climate.season_index or 1
     local year = (world.meta.year or 0) + 1
-    rng = rng or RNG.new((world.meta.seed or 1) + year * 4 + season_index)
+    rng = rng or world_rng(world)
 
     if season_index == 1 then Climate.begin_year(world, year) end
     Climate.apply_season(world, season_index)
@@ -1351,6 +1365,8 @@ function Biosphere.season_step(world, rng)
     Biosphere.migrate(map, biosphere, migration_scale, season_index ~= 1)
 
     climate.season_index = (season_index % 4) + 1
+    world.rng_states = world.rng_states or {}
+    world.rng_states.biosphere = rng:get_state()
     if climate.season_index ~= 1 then return world, false end
 
     biosphere.year = year
@@ -1394,6 +1410,7 @@ function Biosphere.season_step(world, rng)
         moisture = climate.global_moisture_anomaly or 0,
         disaster_count = #climate.disaster_log
     }
+    world.rng_states.biosphere = rng:get_state()
     record_statistics(map, biosphere)
     world.planet.ecology = world.planet.ecology or {}
     world.planet.ecology.biomass = biosphere.biomass_index
@@ -1403,7 +1420,7 @@ end
 
 function Biosphere.step(world, rng)
     assert(world and world.planet and world.planet.map and world.planet.biosphere, "world has no biosphere")
-    rng = rng or RNG.new((world.meta.seed or 1) + (world.meta.year or 0) + 1)
+    rng = rng or world_rng(world)
     for season_index = 1, 4 do
         Biosphere.season_step(world, rng)
     end
@@ -1525,7 +1542,7 @@ function Save.migrate(world)
     Chronicle.collect(world)
     Planetary.initialize(world)
     biosphere.civilization_population = world.civilization.population
-    Biosphere.recalculate(world.planet.map, biosphere)
+    if not world.meta.exact_snapshot then Biosphere.recalculate(world.planet.map, biosphere) end
     if #biosphere.statistics_history == 0 then
         record_statistics(world.planet.map, biosphere)
     end
@@ -1536,19 +1553,34 @@ function Save.migrate(world)
     return world
 end
 
+local function save_path(slot)
+    local name=slot or DEFAULT_SLOT
+    if sys.get_save_file then return sys.get_save_file("EON",name) end
+    return name
+end
 function Save.save(world, slot)
     if not sys or not sys.save then return false, "defold_sys_save_unavailable" end
-    local migrated, reason = Save.migrate(world)
+    -- Migration is performed on a copy, preserving the live state mid-season.
+    local payload=clone(world)
+    if payload.meta and payload.meta.schema_version==2 and payload.planetary and payload.chronicle then
+        payload.meta.exact_snapshot=true
+    end
+    local migrated, reason = Save.migrate(payload)
     if not migrated then return false, reason end
-    local ok, err = sys.save(slot or DEFAULT_SLOT, migrated)
-    if ok == false then return false, err or "save_failed" end
+    local ok, result, err = pcall(sys.save,save_path(slot),payload)
+    if not ok or result==false then return false,tostring(err or result or "save_failed") end
     return true
 end
-
 function Save.load(slot)
     if not sys or not sys.load then return nil, "defold_sys_load_unavailable" end
-    local world = sys.load(slot or DEFAULT_SLOT)
-    if not world then return nil, "save_not_found" end
+    local path=save_path(slot)
+    local ok,world=pcall(sys.load,path)
+    if not ok then return nil,"save_read_error" end
+    if (not world or (type(world)=="table" and next(world)==nil)) and path~=(slot or DEFAULT_SLOT) then
+        ok,world=pcall(sys.load,slot or DEFAULT_SLOT)
+        if not ok then return nil,"save_read_error" end
+    end
+    if not world or (type(world)=="table" and next(world)==nil) then return nil,"save_not_found" end
     return Save.migrate(world)
 end
 
