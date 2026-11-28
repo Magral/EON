@@ -721,8 +721,12 @@ local function draw_creator(self,g)
 end
 
 local function render(self)
+    local profile = self.profile
+    local started = profile and socket.gettime()
     clear_scene(self)
     local g = get_geometry(self)
+    self.scene_width, self.scene_height = g.width, g.height
+    self.scene_dirty = false
     add_box(self, g.width * 0.5, g.height * 0.5, g.width, g.height, COLORS.background)
     draw_header(self, g)
 
@@ -761,6 +765,10 @@ local function render(self)
         "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or ""), 0.48, COLORS.muted)
     gui.set_pivot(footer, gui.PIVOT_W)
+    if profile then
+        profile.gui_calls = profile.gui_calls + 1
+        profile.gui_time = profile.gui_time + socket.gettime() - started
+    end
 end
 
 local function save_world(self)
@@ -844,7 +852,17 @@ local function apply_action(self, action)
         end
     end
     render(self)
-    if self.android_probe then print("EON ANDROID VIEW " .. self.view) end
+    if self.android_probe then
+        print("EON ANDROID VIEW " .. self.view)
+        if action == "toggle_pause" then
+            print("EON ANDROID PAUSED " .. tostring(self.paused))
+            if self.paused then
+                self.probe_frames = 0
+                self.probe_length = 60
+                self.profile = nil
+            end
+        end
+    end
 end
 
 function init(self)
@@ -886,6 +904,7 @@ function init(self)
     end
     if self.android_probe then
         self.probe_frames = 0
+        self.probe_length = 180
         print("EON ANDROID START year=" .. self.world.meta.year .. " loaded=" .. tostring(loaded ~= nil))
     end
     print("EON OBSERVATORY READY · year=" .. tostring(self.world.meta.year) ..
@@ -897,17 +916,28 @@ local SMOKE_VIEWS = {
     "science", "history", "creator", "outcome"
 }
 
-function update(self, dt)
-    if self.probe_frames then
-        self.probe_frames = self.probe_frames + 1
-        if self.probe_frames == 31 then
-            self.probe_start = socket.gettime()
-        elseif self.probe_frames == 211 then
-            local fps = 180 / (socket.gettime() - self.probe_start)
-            print(string.format("EON ANDROID FPS frames=180 rate=%.2f", fps))
-            self.probe_frames = nil
-        end
+local function update_profile(self)
+    if not self.probe_frames then return end
+    self.probe_frames = self.probe_frames + 1
+    if self.probe_frames == 31 then
+        self.profile = {
+            started = socket.gettime(), gui_calls = 0, gui_time = 0,
+            sim_steps = 0, sim_time = 0
+        }
+    elseif self.probe_frames == 31 + self.probe_length then
+        local profile = self.profile
+        local elapsed = socket.gettime() - profile.started
+        print(string.format("EON ANDROID FPS frames=%d rate=%.2f", self.probe_length, self.probe_length / elapsed))
+        print(string.format("EON ANDROID PERF paused=%s gui_calls=%d gui_ms=%.2f sim_steps=%d sim_ms=%.2f",
+            tostring(self.paused), profile.gui_calls, profile.gui_time * 1000,
+            profile.sim_steps, profile.sim_time * 1000))
+        self.probe_frames = nil
+        self.profile = nil
     end
+end
+
+function update(self, dt)
+    if self.android_probe then update_profile(self) end
     if self.smoke_view_index then
         local view = SMOKE_VIEWS[self.smoke_view_index]
         self.view = view or self.smoke_initial_view
@@ -925,8 +955,15 @@ function update(self, dt)
         self.season_accumulator = self.season_accumulator + dt
         while self.season_accumulator >= self.season_duration do
             local previous_year = self.world.meta.year
+            local profile = self.profile
+            local started = profile and socket.gettime()
             EON.Biosphere.season_step(self.world, self.rng)
             self.world.rng_states.biosphere = self.rng:get_state()
+            if profile then
+                profile.sim_steps = profile.sim_steps + 1
+                profile.sim_time = profile.sim_time + socket.gettime() - started
+            end
+            self.scene_dirty = true
             self.season_accumulator = self.season_accumulator - self.season_duration
             if self.world.planetary.outcome and not self.world.planetary.observing then
                 self.paused=true
@@ -935,7 +972,6 @@ function update(self, dt)
                 self.season_accumulator=0
                 local ok,reason=save_world(self)
                 if not ok then print("EON OUTCOME SAVE ERROR: "..tostring(reason)) end
-                render(self)
                 break
             end
             if self.world.meta.year > previous_year and self.world.meta.year % 10 == 0 then
@@ -958,8 +994,11 @@ function update(self, dt)
     self.refresh_accumulator = self.refresh_accumulator + dt
     if self.refresh_accumulator >= 0.35 then
         self.refresh_accumulator = 0
-        render(self)
+        if self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then
+            self.scene_dirty = true
+        end
     end
+    if self.scene_dirty then render(self) end
 end
 
 function on_input(self, action_id, action)

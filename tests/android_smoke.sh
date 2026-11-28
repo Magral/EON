@@ -41,9 +41,10 @@ run() {
     adb shell am start -W -n "$activity"
     wait_log "EON ANDROID START year=$start_year loaded=$loaded"
     wait_log "EON OBSERVATORY READY"
-    wait_log "EON ANDROID FPS"
+    wait_log "EON ANDROID PERF paused=false"
+    grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*'         "$reports/$phase.log"
     adb exec-out screencap -p > "$reports/$phase-map.png"
-    read -r x y < <(python3 - "$reports/$phase-map.png" <<'PY'
+    read -r x y pause_x < <(python3 - "$reports/$phase-map.png" <<'PY'
 import struct
 import sys
 
@@ -54,19 +55,25 @@ width, height = struct.unpack('>II', header[16:24])
 assert width > height, (width, height)
 scale = min(width / 960, height / 540)
 # Center of the chart tab in the Defold viewport.
-print(round(width / 2 + (471 - 480) * scale), round(height / 2 + (28 - 270) * scale))
+print(round(width / 2 + (471 - 480) * scale), round(height / 2 + (28 - 270) * scale),
+      round(width / 2 + (913 - 480) * scale))
 PY
 )
     adb shell input tap "$x" "$y"
     wait_log "EON ANDROID VIEW chart"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-chart.png"
+    adb shell input tap "$pause_x" "$y"
+    wait_log "EON ANDROID PAUSED true"
+    wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
+    adb shell input tap "$pause_x" "$y"
+    wait_log "EON ANDROID PAUSED false"
     wait_log "EON ANDROID SAVED year=$save_year"
     if grep -Eq 'ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)|EON (.*SAVE ERROR|SAVE BLOCKED)|ANR in com[.]magral[.]eon[.]smoke' "$reports/$phase.log"; then
         tail -n 150 "$reports/$phase.log"
         return 1
     fi
-    grep -E 'EON ANDROID (START|FPS|VIEW|SAVED)' "$reports/$phase.log"
+    grep -E 'EON ANDROID (START|FPS|VIEW|SAVED|PERF|PAUSED)' "$reports/$phase.log"
 }
 
 run landscape-16x9 540x960 0 false 10
