@@ -1,6 +1,6 @@
 [project]
 title = EON
-version = 0.2.0
+version = 0.2.1
 custom_resources = assets/fonts/LICENSE-DejaVu.txt
 
 [bootstrap]
@@ -18,4 +18,4 @@ swap_interval = 1
 
 [android]
 package = com.magral.eon
-version_code = 1
+version_code = 2
