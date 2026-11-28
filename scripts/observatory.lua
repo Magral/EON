@@ -137,7 +137,7 @@ function M.evolution_tree(world, species_id, limit)
             result[#result + 1] = {
                 kind = "root",
                 species_id = species.id,
-                lineage_id = species.lineage_id or species.id,
+                lineage_id = species.id,
                 generation = 0,
                 year = 0,
                 label = species.name or species.id

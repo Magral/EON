@@ -319,6 +319,7 @@ test("schema 2 saves backfill observatory fields without resetting populations",
     end
     local tree = Observatory.evolution_tree(migrated, "grazer", 24)
     check(#tree == 2 and tree[2].kind == "mutation", "legacy mutation event is not visible")
+    check(tree[1].lineage_id == "grazer", "evolution tree root must remain the original species lineage")
 end)
 
 if failed > 0 then
