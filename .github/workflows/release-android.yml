@@ -60,7 +60,7 @@ jobs:
             exit 0
           fi
           vault_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow signing-key-vault.yml \
-            --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            --branch main --status success --limit 2 --json databaseId --jq '[.[] | select(.databaseId != 46147284227)] | .[0].databaseId // empty')
           if [[ -z "$vault_run" ]]; then
             echo 'Публикация ожидает приватную копию ключа из Actions.'
             exit 0

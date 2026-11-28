@@ -37,20 +37,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ github.event_name == 'push' && 'bootstrap' || inputs.mode || 'refresh' }}
-          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
           set -euo pipefail
           umask 077
-          test "$REPO_PRIVATE" = 'true'
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" != true ]]; then
+            echo '::error::Хранилище ключа требует приватный репозиторий.'
+            exit 1
+          fi
           signing="$RUNNER_TEMP/eon-signing"
           mkdir -p "$signing"
           previous=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=eon-signing-backup&per_page=100" |
-            jq -s '[.[].artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+            jq -s '[.[].artifacts[] | select(.expired == false and .workflow_run.id != 46147284227)] | sort_by(.created_at) | last | .workflow_run.id // empty')
           if [[ -n "$previous" ]]; then
             gh run download "$previous" --repo "$GITHUB_REPOSITORY" --name eon-signing-backup --dir "$signing"
           else
             successful_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow signing-key-vault.yml \
-              --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+              --status success --limit 2 --json databaseId --jq '[.[] | select(.databaseId != 46147284227)] | .[0].databaseId // empty')
             existing_tag=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v0.2.0" \
               --jq '.[] | select(.ref == "refs/tags/v0.2.0") | .ref')
             if [[ "$MODE" != bootstrap || -n "$successful_run" || -n "$existing_tag" ]]; then
@@ -69,6 +71,10 @@ jobs:
           actual=$(keytool -exportcert -keystore "$signing/eon-release.jks" -alias eon-release \
             -storepass:file "$signing/keystore-password.txt" | sha256sum | cut -d ' ' -f1)
           test "$actual" = "$(cat "$signing/certificate-sha256.txt")"
+      - name: Повторно проверить приватность перед загрузкой
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = 'true'
       - uses: actions/upload-artifact@v4
         with:
           name: eon-signing-backup
