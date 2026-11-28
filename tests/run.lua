@@ -884,6 +884,41 @@ local function civilization_fixture(seed)
     return w,s,r
 end
 
+test("ocean and steppe societies unlock different subsistence and reduce harvest in adapted biomes",function()
+    local function advance(biome,species_index,use_specialization)
+        local world=EON.WorldGen.generate(9299)
+        local biosphere=world.planet.biosphere
+        local species=biosphere.species[species_index]
+        local region=world.planet.map.regions[1]
+        region.biome,region.disturbance,region.moisture=biome,0,.35
+        species.populations[1]=8
+        biosphere.species[1].populations[1]=60
+        local society=assert(EON.Civilization.found(world,species.id,1,1))
+        local town=world.civilization.settlements[1]
+        if not use_specialization then society.subsistence=nil end
+        society.tech_level,society.knowledge=1,6
+        society.technologies={"tools"}
+        town.materials=2
+        EON.Civilization.step(world,1)
+        check(society.tech_level==2,"early development did not progress")
+        EON.Civilization.step(world,2)
+        return society,town,world
+    end
+    for _,case in ipairs({
+        {"ocean",5,"aquatic","managed_filtration"},
+        {"grassland",3,"pastoral","seasonal_ranges"}
+    }) do
+        local society,town,world=advance(case[1],case[2],true)
+        local previous,previous_town=advance(case[1],case[2],false)
+        check(society.subsistence==case[3] and society.technologies[2]==case[4],"wrong specialization")
+        check(previous.subsistence==nil and previous.technologies[2]=="agriculture","legacy technology changed")
+        check(town.harvest<previous_town.harvest and near(town.food_security,previous_town.food_security),
+            "the invention should feed the same population with less harvest in its own habitat")
+        check(EON.Save.migrate(world) and society.subsistence==case[3]
+            and society.technologies[2]==case[4],"migration lost specialization")
+    end
+end)
+
 test("sapience emerges autonomously from a viable wild population",function()
     local w,s,r=civilization_fixture(9201)
     local c=w.civilization
@@ -2005,6 +2040,90 @@ test("mid-season save and reload preserve exact simulation and RNG state", funct
     advance(continuous, rng, 123)
     advance(loaded, resumed_rng, 123)
     compare(continuous, loaded, "world after continuation")
+end)
+
+test("seeded light cycles produce rare outcomes through normal simulation",function()
+    local cases = {
+        {seed=2513496, outcome="extinction", limit=250},
+        {seed=12462751, outcome="collapse", limit=200},
+        {seed=3246599, outcome="unrealized", limit=500}
+    }
+    for _,case in ipairs(cases) do
+        local world=EON.WorldGen.generate(case.seed)
+        local another=EON.WorldGen.generate(case.seed)
+        local climate=world.planet.climate
+        check(climate.orbit and near(climate.insolation,another.planet.climate.insolation),
+            "seed did not reproduce the initial light")
+        for key,value in pairs(climate.orbit) do
+            check(value==another.planet.climate.orbit[key],"seed did not reproduce the orbit")
+        end
+        local rng=EON.RNG.for_biosphere(world)
+        for _=1,case.limit do
+            EON.Biosphere.step(world,rng)
+            if world.planetary.outcome then break end
+        end
+        local outcome=world.planetary.outcome
+        check(outcome and outcome.kind==case.outcome,"missing naturally simulated outcome: "..case.outcome)
+        local light=climate.insolation
+        local orbit=climate.orbit
+        check(EON.Save.migrate(world),"orbit world no longer loads")
+        check(world.planet.climate.orbit==orbit and near(world.planet.climate.insolation,light),
+            "migration regenerated the orbit or changed its phase")
+    end
+end)
+
+test("adding orbital generation does not change the climate of older worlds",function()
+    local world=EON.WorldGen.generate(3246599)
+    local climate=world.planet.climate
+    check(climate.orbit,"test requires an orbital seed")
+    climate.orbit,climate.insolation=nil,nil -- Represent the climate fields from an earlier save.
+    check(EON.Save.migrate(world),"legacy climate no longer loads")
+    EON.Climate.begin_year(world,world.meta.year+1)
+    check(not world.planet.climate.orbit and not world.planet.climate.insolation,
+        "loading assigned an orbital cycle to an existing world")
+end)
+
+test("world slots preserve the original planet and change selection only after a successful save",function()
+    local slots=require "scripts.world_slots"
+    local previous_sys=_G.sys
+    local saved={}
+    local fail_path
+    _G.sys={
+        get_save_file=function(app,slot) return app.."/"..slot end,
+        load=function(path) return saved[path] or {} end,
+        save=function(path,value)
+            if path==fail_path then return false end
+            saved[path]=value
+            return true
+        end
+    }
+    local original=EON.WorldGen.generate(104729)
+    local initial=slots.save(1,original)
+    local selected=slots.active()
+    original.meta.year=37
+    local second=slots.open(2,{active=1,current=original,time=1234})
+    local selected_second=slots.active()
+    local first=slots.open(1,{active=2,current=second,time=1234})
+    local selected_first=slots.active()
+    fail_path="eon/eon_world"
+    local blocked_switch,blocked_reason=slots.open(2,{active=1,current=first,time=1234})
+    local after_blocked=slots.active()
+    fail_path="eon/eon_world_3"
+    local third,reason=slots.open(3,{active=1,current=first,time=1234})
+    local after_failure=slots.active()
+    fail_path=nil
+    local replacement=slots.open(2,{active=1,current=first,time=1234,replace=true})
+    local original_after_replace=slots.load(1)
+    _G.sys=previous_sys
+    check(initial and selected==1,"legacy slot was not the default")
+    check(second and second.meta.seed~=original.meta.seed and selected_second==2,"new slot did not persist")
+    check(first and first.meta.seed==original.meta.seed and first.meta.year==37 and selected_first==1,
+        "switch did not preserve current progress")
+    check(not blocked_switch and blocked_reason=="current_save_failed" and after_blocked==1,
+        "failed save discarded the current world")
+    check(not third and reason=="new_save_failed" and after_failure==1,"failed save changed the active slot")
+    check(replacement and replacement.meta.seed~=second.meta.seed and original_after_replace.meta.year==37,
+        "replacement changed another slot")
 end)
 
 if failed > 0 then

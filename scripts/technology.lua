@@ -3,7 +3,7 @@ local M={}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function positive(x) return math.max(0,tonumber(x) or 0) end
 local ERAS={
-    {id="agrarian",name="Аграрная и ремесленная",energy="Биомасса и механическая энергия"},
+    {id="agrarian",name="Раннее хозяйство и ремёсла",energy="Биомасса и механическая энергия"},
     {id="industrial",name="Индустриальная",energy="Уголь, пар и ранняя электрика"},
     {id="scientific",name="Научно-техническая",energy="Электрические сети и гидроэнергия"},
     {id="information",name="Информационная",energy="Распределённая энергосеть"},

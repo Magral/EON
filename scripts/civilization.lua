@@ -18,6 +18,34 @@ end
 local function species_by_id(world,id)
     for _, s in ipairs(world.planet.biosphere.species) do if s.id==id then return s end end
 end
+local SUBSISTENCE = {
+    general = {name="Смешанное хозяйство", technology="Земледелие и разведение"},
+    aquatic = {name="Водное хозяйство", innovation="managed_filtration", technology="Управляемые фильтрационные угодья",
+        biomes={ocean=true, wetland=true}},
+    pastoral = {name="Маршрутное хозяйство", innovation="seasonal_ranges", technology="Сезонные маршруты выпаса",
+        biomes={grassland=true, savanna=true}}
+}
+
+local function founding_subsistence(species, biome)
+    if SUBSISTENCE.aquatic.biomes[biome] and (species.habitats.ocean or 0) >= .60 then
+        return "aquatic"
+    end
+    if SUBSISTENCE.pastoral.biomes[biome] and species.role == "herbivore"
+        and unit(species.traits.mobility) >= .40 then
+        return "pastoral"
+    end
+    return "general"
+end
+
+local function subsistence_profile(society)
+    return SUBSISTENCE[society.subsistence] or SUBSISTENCE.general
+end
+
+function M.subsistence_summary(society)
+    local profile = subsistence_profile(society)
+    return profile.name, profile.technology
+end
+
 local function occupied(c)
     local out = {}
     for _, s in ipairs(c.settlements) do if s.population>0 then out[s.region_id]=s end end
@@ -55,7 +83,7 @@ local function aggregate(c)
     c.social=c.social or {stability=0.5}
     if living>0 then c.social.stability=weighted/living end
     if #c.societies>0 and (c.legacy_population or 0)==0 then
-        c.era_name=({"Доисторическая эпоха","Каменный век","Аграрная эпоха","Металлургия","Ранние города"})[best+1]
+        c.era_name=({"Доисторическая эпоха","Ранние орудия","Организованное хозяйство","Металлургия","Ранние города"})[best+1]
     end
 end
 function M.initialize(world)
@@ -150,6 +178,7 @@ function M.found(world,species_id,region_id,year,predecessor)
     c.sequence=c.sequence+1
     local v={id="civilization_"..c.sequence,species_id=s.id,name="Народ: "..s.name,
         origin_year=year, population=founders, knowledge=0,tech_level=0,
+        subsistence=founding_subsistence(s,r.biome),
         technologies={},culture={cooperation=.45+unit(s.traits.resilience)*.2,
             curiosity=.35+unit(s.traits.efficiency)*.3, conservation=.35+unit(s.traits.tolerance)*.3},
         stability=.7,extinct=false}
@@ -216,7 +245,7 @@ local function harvest(world,r,amount)
     return taken
 end
 local TECHS={
-    {id="tools",name="Каменные орудия",knowledge=1.5,materials=.3},
+    {id="tools",name="Ранние орудия",knowledge=1.5,materials=.3},
     {id="agriculture",name="Земледелие и разведение",knowledge=5,materials=1.2},
     {id="metallurgy",name="Металлургия",knowledge=12,materials=3},
     {id="urbanism",name="Городское хозяйство",knowledge=24,materials=5}
@@ -226,21 +255,34 @@ local function develop(world,v,year)
     local c=world.civilization
     local total,secure,materials,population=0,0,0,0
     local map=world.planet.map
+    local source=species_by_id(world,v.species_id)
+    local profile=subsistence_profile(v)
+    local specialized=v.tech_level>=2 and profile.innovation~=nil and v.technologies[2]==profile.innovation
     for _,s in ipairs(c.settlements) do
         if s.civilization_id==v.id and s.population>0 then
             local r=map.regions[s.region_id]
             local demand=s.population/100
-            local source=species_by_id(world,v.species_id)
             local habitat=source and ((source.habitats or {})[r.biome] or .05) or .5
             local target=demand*(1.2+.18*v.tech_level)
             local discoveries=v.science and v.science.discoveries or {}
             local efficiency=(1+.35*v.tech_level)*(discoveries.biology and 1.15 or 1)
+            local reserve=2
+            if specialized and profile.biomes[r.biome] then
+                if v.subsistence=="aquatic" then
+                    -- Managed filtration improves yield while drawing from the existing biomass.
+                    efficiency=efficiency*(1+.22*unit(source and source.traits.efficiency))
+                else
+                    -- Route networks sustain production in drier regions and build larger reserves.
+                    efficiency=efficiency*(1+.25*(1-unit(r.moisture))*unit(source and source.traits.mobility))
+                    reserve=3
+                end
+            end
             s.harvest=harvest(world,s.region_id,target/efficiency)
             local production=s.harvest*efficiency
             local available=s.food+production
             local consumed=math.min(demand,available)
             s.food_security=clamp(consumed/math.max(.001,demand),0,1)
-            s.food=math.min(math.max(0,available-consumed),demand*2+1)
+            s.food=math.min(math.max(0,available-consumed),demand*reserve+1)
             s.mined=math.min(r.minerals,demand*(.14+.08*v.tech_level))
             r.minerals=r.minerals-s.mined
             s.materials=math.min(100,s.materials+s.mined)
@@ -283,12 +325,12 @@ local function develop(world,v,year)
             end
         end
         v.tech_level=v.tech_level+1
-        v.technologies[#v.technologies+1]=tech.id
-        event(world,"technology",year,v,0,tech.name)
+        local specialized_technology=v.tech_level==2 and profile.innovation
+        v.technologies[#v.technologies+1]=specialized_technology or tech.id
+        event(world,"technology",year,v,0,specialized_technology and profile.technology or tech.name)
     end
     if v.tech_level<1 then return end
     local used=occupied(c)
-    local source=species_by_id(world,v.species_id)
     local parent,best,best_score=nil,nil,0
     for _,s in ipairs(c.settlements) do
         if s.civilization_id==v.id and s.population>=110 and s.food_security>=.85 and s.materials>=1 then
@@ -297,7 +339,10 @@ local function develop(world,v,year)
                 local habitat=source and ((source.habitats or {})[r.biome] or .05) or .5
                 if not used[i] and habitat>=.25 and r.disturbance<.65 then
                     local score=local_food(world,i)*habitat*(1-r.pollution)
-                    if score>best_score and score>=3 then parent,best,best_score=s,i,score end
+                    if score>=3 then
+                        if profile.biomes and profile.biomes[r.biome] then score=score*1.2 end
+                        if score>best_score then parent,best,best_score=s,i,score end
+                    end
                 end
             end
         end
@@ -357,7 +402,7 @@ function M.fragment(world,parent,year)
     local tech=math.max(0,parent.tech_level-1)
     local v={id="civilization_"..c.sequence,species_id=parent.species_id,name=parent.name.." · преемник "..c.sequence,
         origin_year=year,predecessor_id=parent.id,population=town.population,knowledge=parent.knowledge*.65,
-        tech_level=tech,technologies={},culture=culture,stability=.48,extinct=false}
+        tech_level=tech,technologies={},culture=culture,subsistence=parent.subsistence,stability=.48,extinct=false}
     for i=1,tech do v.technologies[i]=parent.technologies[i] end
     if parent.technology then v.technology={era=math.max(0,parent.technology.era-1),
         literacy=unit(parent.technology.literacy*.8),industry=unit(parent.technology.industry*.65),

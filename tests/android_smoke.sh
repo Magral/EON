@@ -18,16 +18,40 @@ activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r
 [[ "$activity" == "$package/"* ]]
 
 wait_log() {
-    local pattern=$1
+    local pattern=$1 count=${2:-1}
     local deadline=$((SECONDS + 70))
     while (( SECONDS < deadline )); do
         capture
-        if grep -Fq "$pattern" "$reports/$phase.log"; then return; fi
+        if (( $(grep -Fc "$pattern" "$reports/$phase.log" || true) >= count )); then return; fi
         sleep 1
     done
     echo "Missing runtime marker: $pattern"
     tail -n 150 "$reports/$phase.log"
     return 1
+}
+
+
+wait_for_game_focus() {
+    local deadline=$((SECONDS + 45))
+    local focus
+    while (( SECONDS < deadline )); do
+        focus=$(adb shell dumpsys window displays | grep -m1 'mCurrentFocus=' || true)
+        case "$focus" in
+            *'Application Not Responding: com.android.launcher3'*)
+                adb shell am force-stop com.android.launcher3 ;;
+            *'Application Not Responding: com.google.android.apps.nexuslauncher'*)
+                adb shell am force-stop com.google.android.apps.nexuslauncher ;;
+            *"$package/"*) return 0 ;;
+        esac
+        sleep 1
+    done
+    echo "The game did not receive input focus: ${focus:-unknown window}"
+    return 1
+}
+
+tap_game() {
+    wait_for_game_focus
+    adb shell input tap "$@"
 }
 
 run() {
@@ -41,9 +65,12 @@ run() {
     adb shell am start -W -n "$activity"
     wait_log "EON ANDROID START year=$start_year loaded=$loaded"
     wait_log "EON OBSERVATORY READY"
-    wait_log "EON ANDROID FPS"
+    wait_log "EON ANDROID PERF paused=false"
+    grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
+        "$reports/$phase.log"
+    wait_for_game_focus
     adb exec-out screencap -p > "$reports/$phase-map.png"
-    read -r x y < <(python3 - "$reports/$phase-map.png" <<'PY'
+    read -r x y pause_x worlds_x worlds_y slot_x slot1_y slot2_y < <(python3 - "$reports/$phase-map.png" <<'PY'
 import struct
 import sys
 
@@ -53,21 +80,56 @@ assert header[:8] == b'\x89PNG\r\n\x1a\n', "screencap did not return PNG"
 width, height = struct.unpack('>II', header[16:24])
 assert width > height, (width, height)
 scale = min(width / 960, height / 540)
-# Center of the chart tab in the Defold viewport.
-print(round(width / 2 + (471 - 480) * scale), round(height / 2 + (28 - 270) * scale))
+def x(value):
+    return round(width / 2 + (value - 480) * scale)
+
+def y(value):
+    return round(height / 2 + (value - 270) * scale)
+
+# Button centers in the Defold viewport, measured from the top left.
+print(x(471), y(28), x(913), x(316), y(16), x(819), y(128), y(222))
 PY
 )
-    adb shell input tap "$x" "$y"
+    tap_game "$x" "$y"
     wait_log "EON ANDROID VIEW chart"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-chart.png"
-    wait_log "EON ANDROID SAVED year=$save_year"
+    tap_game "$pause_x" "$y"
+    wait_log "EON ANDROID PAUSED true"
+    wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
+    tap_game "$pause_x" "$y"
+    wait_log "EON ANDROID PAUSED false"
+    tap_game "$worlds_x" "$worlds_y"
+    wait_log "EON ANDROID VIEW worlds"
+    adb exec-out screencap -p > "$reports/$phase-worlds.png"
+    tap_game "$slot_x" "$slot2_y"
+    wait_log "EON ANDROID WORLD slot=2 seed="
+    local alternate
+    alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
+    [[ -n "$alternate" ]]
+    if [[ -z "$alternate_seed" ]]; then alternate_seed=$alternate; fi
+    [[ "$alternate" == "$alternate_seed" ]]
+    tap_game "$worlds_x" "$worlds_y"
+    wait_log "EON ANDROID VIEW worlds" 2
+    tap_game "$slot_x" "$slot1_y"
+    wait_log "EON ANDROID WORLD slot=1 seed=104729 "
+    wait_log "EON ANDROID SAVED year=$save_year slot=1"
+    adb shell am force-stop "$package"
+    capture
     if grep -Eq 'ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)|EON (.*SAVE ERROR|SAVE BLOCKED)|ANR in com[.]magral[.]eon[.]smoke' "$reports/$phase.log"; then
         tail -n 150 "$reports/$phase.log"
         return 1
     fi
-    grep -E 'EON ANDROID (START|FPS|VIEW|SAVED)' "$reports/$phase.log"
+    grep -E 'EON ANDROID (START|FPS|VIEW|SAVED|PERF|PAUSED|WORLD)' "$reports/$phase.log"
 }
 
+alternate_seed=""
 run landscape-16x9 540x960 0 false 10
-run landscape-20x9 720x1600 10 true 20
+# Switching worlds may save a later checkpoint than the periodic autosave.
+resume_year=$(sed -n  \
+    -e 's/.*EON ANDROID SAVED year=\([0-9]*\) slot=1.*/\1/p'  \
+    -e 's/.*EON ANDROID WORLD slot=1 seed=[0-9]* year=\([0-9]*\).*/\1/p'  \
+    "$reports/landscape-16x9.log" | sort -n | tail -n 1)
+[[ "$resume_year" =~ ^[0-9]+$ ]]
+next_save=$(( (resume_year / 10 + 1) * 10 ))
+run landscape-20x9 720x1600 "$resume_year" true "$next_save"

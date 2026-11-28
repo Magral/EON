@@ -1,5 +1,6 @@
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
+local WorldSlots = require "scripts.world_slots"
 
 local COLORS = {
     background = vmath.vector4(0.035, 0.055, 0.075, 1),
@@ -241,10 +242,11 @@ local function draw_header(self, g)
     local title = add_text(self, g.margin + 6, g.height - 16, "EON / ЖИВАЯ ПЛАНЕТА", 0.72, COLORS.accent)
     gui.set_pivot(title, gui.PIVOT_W)
     local climate = self.world.planet.climate or {}
+    local light = climate.insolation and "  ·  СВЕТ "..integer(climate.insolation*100).."%" or ""
     local subtitle = add_text(self, g.margin + 6, g.height - 39,
         "SEED " .. tostring(self.world.meta.seed) .. "   ·   ГОД " .. integer(self.world.meta.year) ..
         "   ·   " .. tostring(climate.season or "Весна") .. "   ·   ΔT " .. number(climate.global_temperature_anomaly) ..
-        "   ·   ВИДОВ " .. tostring(self.world.planet.biosphere.living_species or 0) ..
+        "   ·   ВИДОВ " .. tostring(self.world.planet.biosphere.living_species or 0) .. light ..
         (self.world.planet.biosphere.recovery_state and self.world.planet.biosphere.recovery_state.active and
             "   ·   ВОССТАНОВЛЕНИЕ " .. tostring(math.floor((self.world.planet.biosphere.recovery_state.progress or 0) * 100)) .. "%"
             or ""),
@@ -263,6 +265,7 @@ local function draw_header(self, g)
     }
     local tab_width = 63
     local start_x = g.width - g.margin - tab_width * #tabs - 62
+    add_button(self, start_x - 61, g.height - 16, 98, 26, "МИРЫ", "view_worlds", false)
     for index = 1, #tabs do
         local item = tabs[index]
         add_button(self, start_x + (index - 0.5) * tab_width, g.height - 28,
@@ -540,8 +543,10 @@ local function draw_technology_panel(self,g)
         if settlement.civilization_id==v.id and settlement.population>0 then town_count=town_count+1 end
     end
     local t=EON.Technology.summary(self.world,v.id)
-    local era_names={"Аграрная и ремесленная","Индустриальная","Научно-техническая","Информационная","Предкосмическая"}
-    add_text(self,x,y-42,v.name.."  ·  "..era_names[(t.era or 0)+1],.66,COLORS.selected)
+    local subsistence, early_technology=EON.Civilization.subsistence_summary(v)
+    local technology_status=v.tech_level>=2 and "Освоено: " or "Раннее открытие: "
+    add_text(self,x,y-42,v.name.."  ·  "..t.name,.66,COLORS.selected)
+    add_text(self,x,y-386,subsistence.."  ·  "..technology_status..early_technology,.50,COLORS.accent)
     add_text(self,x,y-70,"НАСЕЛЕНИЕ "..integer(v.population).."   ·   ПОСЕЛЕНИЙ "..integer(town_count),.48,COLORS.text)
     add_text(self,x,y-100,"ГРАМОТНОСТЬ "..integer(t.literacy*100).."%   ·   ОБРАЗОВАНИЕ "..integer(t.education*100).."%",.54,COLORS.text)
     add_text(self,x,y-130,"ЭНЕРГИЯ "..integer(t.energy_access*100).."%   ·   НАДЁЖНОСТЬ "..integer(t.energy_reliability*100).."%",.54,COLORS.text)
@@ -720,10 +725,61 @@ local function draw_creator(self,g)
     if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
 end
 
+local function draw_worlds(self, g)
+    local center = g.width * 0.5
+    local width = g.width - g.margin * 4
+    add_text(self, center, g.height - 47, "МИРЫ", .85, COLORS.accent)
+    if self.confirm_slot then
+        add_text(self, center, g.height * .58, "Заменить мир в слоте " .. self.confirm_slot .. "?", .80, COLORS.text)
+        add_text(self, center, g.height * .48, "Его сохранение будет перезаписано.", .60, COLORS.disaster)
+        add_button(self, center - 105, g.height * .32, 180, 42, "ОТМЕНА", "world_cancel", false)
+        add_button(self, center + 105, g.height * .32, 180, 42, "ЗАМЕНИТЬ", "world_replace_yes", false)
+        return
+    end
+
+    add_button(self, g.width - g.margin - 65, g.height - 47, 120, 34, "НАЗАД", "world_close", false)
+    for index, entry in ipairs(self.world_slots) do
+        local y = g.height - 128 - (index - 1) * 94
+        local left = center - width * .5
+        add_box(self, center, y, width, 76, COLORS.panel)
+        local title = add_text(self, left + 22, y + 13,
+            "ПЛАНЕТА " .. index .. (entry.active and "  ·  ТЕКУЩАЯ" or ""), .69, COLORS.accent)
+        gui.set_pivot(title, gui.PIVOT_W)
+        local description = "Свободный слот"
+        if entry.failed then
+            description = "Сохранение недоступно"
+        elseif entry.seed then
+            description = "SEED " .. entry.seed .. "  ·  ГОД " .. entry.year
+        end
+        local detail = add_text(self, left + 22, y - 14, description, .58, COLORS.text)
+        gui.set_pivot(detail, gui.PIVOT_W)
+        local right = center + width * .5
+        if not entry.failed or entry.active then
+            local label = (entry.active or entry.seed) and "ПРОДОЛЖИТЬ" or "НОВЫЙ МИР"
+            add_button(self, right - 106, y, 170, 40, label, "world_open_" .. index, entry.active)
+        end
+        if entry.seed or entry.failed then
+            add_button(self, right - 277, y, 130, 34, "ЗАМЕНИТЬ", "world_replace_" .. index, false)
+        end
+    end
+    if self.world_status then
+        add_text(self, center, 99, self.world_status, .61, COLORS.disaster)
+    end
+end
+
 local function render(self)
+    local profile = self.profile
+    local started = profile and socket.gettime()
     clear_scene(self)
     local g = get_geometry(self)
+    self.scene_width, self.scene_height = g.width, g.height
+    self.scene_dirty = false
     add_box(self, g.width * 0.5, g.height * 0.5, g.width, g.height, COLORS.background)
+    if self.view == "worlds" then
+        clear_particles(self)
+        draw_worlds(self, g)
+        return
+    end
     draw_header(self, g)
 
     if self.view == "map" then
@@ -761,15 +817,81 @@ local function render(self)
         "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or ""), 0.48, COLORS.muted)
     gui.set_pivot(footer, gui.PIVOT_W)
+    if profile then
+        profile.gui_calls = profile.gui_calls + 1
+        profile.gui_time = profile.gui_time + socket.gettime() - started
+    end
 end
 
 local function save_world(self)
     if self.save_blocked then return false, "save_blocked" end
-    return EON.Save.save(self.world, "eon_world")
+    return WorldSlots.save(self.world_index, self.world)
+end
+
+local function set_world(self, world, index, save_blocked)
+    clear_particles(self)
+    self.world, self.world_index, self.save_blocked = world, index, save_blocked
+    self.rng = EON.RNG.for_biosphere(world)
+    self.season_accumulator, self.refresh_accumulator = 0, 0
+    self.paused = world.planetary.outcome ~= nil and not world.planetary.observing
+    self.view = self.paused and "outcome" or "map"
+    self.layer, self.layer_label = "biome", "БИОМЫ"
+    self.selected_region, self.selected_species = 1, 1
+    self.history_offset, self.history_filter = nil, nil
+    self.technology_selected, self.creator_status = nil, nil
+    self.outcome_live, self.outcome_achievements = nil, nil
+end
+
+local WORLD_ERRORS = {
+    world_read_failed = "Не удалось загрузить выбранный мир.",
+    current_save_failed = "Текущий мир не удалось сохранить. Переключение отменено.",
+    new_save_failed = "Не удалось сохранить новый мир.",
+    selection_save_failed = "Не удалось запомнить выбранный мир. Можно выбрать его снова."
+}
+
+local function apply_world_action(self, action)
+    if action == "view_worlds" then
+        self.return_view, self.view = self.view, "worlds"
+        self.confirm_slot, self.world_status = nil, nil
+        self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked)
+    elseif action == "world_close" then
+        self.view = self.return_view
+    elseif action == "world_cancel" then
+        self.confirm_slot = nil
+    else
+        local requested_replace = tonumber(action:match("^world_replace_(%d+)$"))
+        if requested_replace then
+            self.confirm_slot = requested_replace
+            return
+        end
+        local replace = action == "world_replace_yes"
+        local index = replace and self.confirm_slot or tonumber(action:match("^world_open_(%d+)$"))
+        if not index then return end
+        if not replace and index == self.world_index then
+            self.view = self.return_view
+            return
+        end
+        local world, reason = WorldSlots.open(index, {
+            active = self.world_index,
+            current = not self.save_blocked and self.world or nil,
+            time = os.time(),
+            replace = replace
+        })
+        self.confirm_slot = nil
+        if world then
+            set_world(self, world, index, false)
+        else
+            self.world_status = WORLD_ERRORS[reason] or "Не удалось открыть мир."
+            self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked)
+        end
+    end
 end
 
 local function apply_action(self, action)
-    if action == "view_map" then
+    local previous_slot = self.world_index
+    if action == "view_worlds" or self.view == "worlds" then
+        apply_world_action(self, action)
+    elseif action == "view_map" then
         self.view = "map"
     elseif action == "view_civilization" then
         self.view = "civilization"
@@ -844,40 +966,47 @@ local function apply_action(self, action)
         end
     end
     render(self)
-    if self.android_probe then print("EON ANDROID VIEW " .. self.view) end
+    if self.android_probe then
+        print("EON ANDROID VIEW " .. self.view)
+        if previous_slot ~= self.world_index then
+            print("EON ANDROID WORLD slot=" .. self.world_index .. " seed=" .. self.world.meta.seed ..
+                " year=" .. self.world.meta.year)
+        end
+        if action == "toggle_pause" then
+            print("EON ANDROID PAUSED " .. tostring(self.paused))
+            if self.paused then
+                self.probe_frames = 0
+                self.probe_length = 60
+                self.profile = nil
+            end
+        end
+    end
 end
 
 function init(self)
     msg.post(".", "acquire_input_focus")
-    local loaded, reason = EON.Save.load("eon_world")
-    self.save_blocked = not loaded and reason ~= "save_not_found"
-    if self.save_blocked then print("EON SAVE BLOCKED: " .. tostring(reason)) end
+    local index = WorldSlots.active()
+    local loaded, reason = WorldSlots.load(index)
+    local save_blocked = not loaded and reason ~= "save_not_found"
+    if save_blocked then print("EON SAVE BLOCKED: " .. tostring(reason)) end
+    local slots_smoke
     if sys.get_engine_info().is_debug then
         self.smoke_year = sys.get_config_int("eon.smoke_year", 0)
         self.android_probe = sys.get_config_int("eon.android_probe", 0) == 1
+        slots_smoke = sys.get_config_int("eon.world_slots_smoke", 0) == 1
     end
     local smoke = self.smoke_year and self.smoke_year > 0
-    self.world = loaded or EON.WorldGen.generate((smoke or self.android_probe) and 104729 or os.time())
-    if not loaded and not self.save_blocked then
-        local ok,reason=save_world(self)
-        if not ok then print("EON INITIAL SAVE ERROR: "..tostring(reason)) end
-    end
-    self.rng = EON.RNG.for_biosphere(self.world)
-    self.season_accumulator = 0
     self.season_duration = smoke and 0.01 or 0.65
-    self.refresh_accumulator = 0
-    self.paused = self.world.planetary.outcome~=nil and not self.world.planetary.observing
-    self.view = self.paused and "outcome" or "map"
-    self.layer = "biome"
-    self.layer_label = "БИОМЫ"
-    self.selected_region = 1
-    self.selected_species = 1
-    self.nodes = {}
-    self.buttons = {}
-    self.map_nodes = {}
-    self.migration_particles = {}
-    self.particle_event_keys = {}
-    self.particle_year = nil
+    self.nodes, self.buttons, self.map_nodes, self.migration_particles = {}, {}, {}, {}
+    local world = loaded or EON.WorldGen.generate((smoke or self.android_probe) and 104729 or os.time())
+    set_world(self, world, index, save_blocked)
+    if slots_smoke then
+        self.smoke_slots = { step = 1, seed = world.meta.seed, year = world.meta.year }
+    end
+    if not loaded and not save_blocked then
+        local ok, save_reason = save_world(self)
+        if not ok then print("EON INITIAL SAVE ERROR: " .. tostring(save_reason)) end
+    end
     render(self)
     if smoke then
         self.smoke_view_index = 1
@@ -886,6 +1015,7 @@ function init(self)
     end
     if self.android_probe then
         self.probe_frames = 0
+        self.probe_length = 180
         print("EON ANDROID START year=" .. self.world.meta.year .. " loaded=" .. tostring(loaded ~= nil))
     end
     print("EON OBSERVATORY READY · year=" .. tostring(self.world.meta.year) ..
@@ -897,17 +1027,59 @@ local SMOKE_VIEWS = {
     "science", "history", "creator", "outcome"
 }
 
-function update(self, dt)
-    if self.probe_frames then
-        self.probe_frames = self.probe_frames + 1
-        if self.probe_frames == 31 then
-            self.probe_start = socket.gettime()
-        elseif self.probe_frames == 211 then
-            local fps = 180 / (socket.gettime() - self.probe_start)
-            print(string.format("EON ANDROID FPS frames=180 rate=%.2f", fps))
-            self.probe_frames = nil
-        end
+local SMOKE_SLOT_ACTIONS = {
+    "view_worlds", "world_open_2", "view_worlds",
+    "world_replace_2", "world_cancel", "world_open_1"
+}
+
+local function smoke_slots_step(self)
+    local smoke = self.smoke_slots
+    apply_action(self, SMOKE_SLOT_ACTIONS[smoke.step])
+    if smoke.step == 2 then
+        assert(self.world_index==2 and self.world.meta.seed~=smoke.seed,"alternate planet did not open")
+        smoke.alternate = self.world.meta.seed
+    elseif smoke.step == 5 then
+        assert(not self.confirm_slot and self.world.meta.seed==smoke.alternate,"cancel changed the planet")
+    elseif smoke.step == #SMOKE_SLOT_ACTIONS then
+        assert(self.world_index==1 and self.world.meta.seed==smoke.seed and self.world.meta.year==smoke.year,
+            "original planet did not reload")
+        print("EON WORLDS SMOKE PASSED alternate="..smoke.alternate)
+        self.smoke_slots = nil
+        return
     end
+    smoke.step = smoke.step + 1
+end
+
+local function update_profile(self)
+    if not self.probe_frames then return end
+    self.probe_frames = self.probe_frames + 1
+    if self.probe_frames == 31 then
+        self.profile = {
+            started = socket.gettime(), gui_calls = 0, gui_time = 0,
+            sim_steps = 0, sim_time = 0
+        }
+    elseif self.probe_frames == 31 + self.probe_length then
+        local profile = self.profile
+        local elapsed = socket.gettime() - profile.started
+        print(string.format("EON ANDROID FPS frames=%d rate=%.2f", self.probe_length, self.probe_length / elapsed))
+        print(string.format("EON ANDROID PERF paused=%s gui_calls=%d gui_ms=%.2f sim_steps=%d sim_ms=%.2f",
+            tostring(self.paused), profile.gui_calls, profile.gui_time * 1000,
+            profile.sim_steps, profile.sim_time * 1000))
+        self.probe_frames = nil
+        self.profile = nil
+    end
+end
+
+function update(self, dt)
+    if self.smoke_slots then
+        smoke_slots_step(self)
+        return
+    end
+    if self.view == "worlds" then
+        if self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then render(self) end
+        return
+    end
+    if self.android_probe then update_profile(self) end
     if self.smoke_view_index then
         local view = SMOKE_VIEWS[self.smoke_view_index]
         self.view = view or self.smoke_initial_view
@@ -925,8 +1097,15 @@ function update(self, dt)
         self.season_accumulator = self.season_accumulator + dt
         while self.season_accumulator >= self.season_duration do
             local previous_year = self.world.meta.year
+            local profile = self.profile
+            local started = profile and socket.gettime()
             EON.Biosphere.season_step(self.world, self.rng)
             self.world.rng_states.biosphere = self.rng:get_state()
+            if profile then
+                profile.sim_steps = profile.sim_steps + 1
+                profile.sim_time = profile.sim_time + socket.gettime() - started
+            end
+            self.scene_dirty = true
             self.season_accumulator = self.season_accumulator - self.season_duration
             if self.world.planetary.outcome and not self.world.planetary.observing then
                 self.paused=true
@@ -935,14 +1114,13 @@ function update(self, dt)
                 self.season_accumulator=0
                 local ok,reason=save_world(self)
                 if not ok then print("EON OUTCOME SAVE ERROR: "..tostring(reason)) end
-                render(self)
                 break
             end
             if self.world.meta.year > previous_year and self.world.meta.year % 10 == 0 then
                 local ok, reason = save_world(self)
                 if not ok then print("EON SAVE ERROR: " .. tostring(reason)) end
                 if self.android_probe and ok then
-                    print("EON ANDROID SAVED year=" .. self.world.meta.year)
+                    print("EON ANDROID SAVED year=" .. self.world.meta.year .. " slot=" .. self.world_index)
                 end
                 if self.smoke_year == self.world.meta.year then
                     assert(ok, tostring(reason))
@@ -958,8 +1136,11 @@ function update(self, dt)
     self.refresh_accumulator = self.refresh_accumulator + dt
     if self.refresh_accumulator >= 0.35 then
         self.refresh_accumulator = 0
-        render(self)
+        if self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then
+            self.scene_dirty = true
+        end
     end
+    if self.scene_dirty then render(self) end
 end
 
 function on_input(self, action_id, action)
