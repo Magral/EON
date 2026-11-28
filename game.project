@@ -3,7 +3,7 @@ title = EON
 version = 0.2.0
 
 [bootstrap]
-main_collection = /main/main.collection
+main_collection = /main/main.collectionc
 
 [display]
 width = 960
