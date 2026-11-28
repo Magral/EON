@@ -1257,7 +1257,8 @@ local function try_speciation(world, rng, year)
             local divergence = math.abs((species.traits.thermal_optimum or 0.5) -
                 (founder.thermal_optimum or 0.5)) +
                 math.abs((species.traits.moisture_optimum or 0.5) - (founder.moisture_optimum or 0.5))
-            if divergence >= 0.075 and rng:chance(clamp(0.025 + divergence * 0.35, 0.025, 0.12)) then
+            local speciation_chance = divergence >= 0.30 and 1 or clamp(0.025 + divergence * 0.35, 0.025, 0.12)
+            if divergence >= 0.075 and rng:chance(speciation_chance) then
                 Biosphere.speciate(world, species.id, nil, "адаптация к климатической нише")
                 if #biosphere.species >= 32 then return end
             end
