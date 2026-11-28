@@ -1,0 +1,150 @@
+name: EON Android Release
+
+on:
+  workflow_run:
+    workflows: [EON CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: eon-android-release-0.2.0
+  cancel-in-progress: false
+
+env:
+  TAG: v0.2.0
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+  APK_NAME: EON-0.2.0-arm64.apk
+  SIGNER_SHA256: e2592897c13feacdbe7771bbdebd3c6127d504279c8fee61ed64dde9cb48df32
+
+jobs:
+  build:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.guard.outputs.ready }}
+    steps:
+      - name: Проверить ветку и отсутствие выпуска
+        id: guard
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
+          if [[ "$main_sha" != "$RELEASE_SHA" ]]; then
+            echo 'Проверенный коммит больше не является вершиной main.'
+            exit 0
+          fi
+          release_ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
+            jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag) | .id')
+          if [[ -n "$release_ids" ]]; then
+            echo "Выпуск $TAG уже существует."
+            exit 0
+          fi
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - name: Проверить версию игры
+        if: steps.guard.outputs.ready == 'true'
+        run: |
+          grep -Fx 'version = 0.2.0' game.project
+          grep -Fx 'version_code = 1' game.project
+          grep -Fx 'package = com.magral.eon' game.project
+      - uses: actions/setup-java@v4
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Собрать и проверить подписанный APK
+        if: steps.guard.outputs.ready == 'true'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.EON_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.EON_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" ]]; then
+            echo '::error::В Secrets репозитория должен быть загружен постоянный ключ EON.'
+            exit 1
+          fi
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/eon-signing.XXXXXX")
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$signing_dir/eon-release.jks"
+          printf '%s' "$KEYSTORE_PASSWORD" > "$signing_dir/keystore-password.txt"
+          unset KEYSTORE_BASE64 KEYSTORE_PASSWORD
+
+          fingerprint=$(keytool -exportcert -alias eon-release \
+            -keystore "$signing_dir/eon-release.jks" \
+            -storepass:file "$signing_dir/keystore-password.txt" | sha256sum | cut -d ' ' -f1)
+          if [[ "$fingerprint" != "$SIGNER_SHA256" ]]; then
+            echo '::error::Сертификат ключа не совпадает с постоянным сертификатом EON.'
+            exit 1
+          fi
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bob.jar" \
+            https://github.com/defold/defold/releases/download/1.14.1/bob.jar
+          java -jar "$RUNNER_TEMP/bob.jar" --platform arm64-android --architectures arm64-android \
+            --variant release --archive --bundle-format apk --bundle-output "$RUNNER_TEMP/eon-bundle" \
+            --keystore "$signing_dir/eon-release.jks" \
+            --keystore-pass "$signing_dir/keystore-password.txt" --keystore-alias eon-release build bundle
+
+          mkdir -p dist
+          cp "$RUNNER_TEMP/eon-bundle/EON/EON.apk" "dist/$APK_NAME"
+          apksigner=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -n1)
+          test -x "$apksigner"
+          result=$("$apksigner" verify --verbose --print-certs "dist/$APK_NAME")
+          printf '%s\n' "$result"
+          test "$(printf '%s\n' "$result" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')" = "$SIGNER_SHA256"
+          (cd dist && sha256sum "$APK_NAME" > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          name: eon-signed-apk
+          path: |
+            dist/${{ env.APK_NAME }}
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: needs.build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: eon-signed-apk
+          path: dist
+      - name: Опубликовать выпуск из проверенного коммита
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
+          test "$main_sha" = "$RELEASE_SHA"
+          ref="refs/tags/$TAG"
+          tagged_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" |
+            jq -r --arg ref "$ref" '.[] | select(.ref == $ref and .object.type == "commit") | .object.sha')
+          if [[ -z "$tagged_sha" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=$ref" -f "sha=$RELEASE_SHA" >/dev/null
+          else
+            test "$tagged_sha" = "$RELEASE_SHA"
+          fi
+          gh release create "$TAG" "dist/$APK_NAME" dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title 'EON 0.2.0' --latest \
+            --notes 'Первый выпуск EON для Android ARM64. Процедурные планеты и эволюция биосферы, развитие разумных видов, вмешательства Создателя, планетарные исходы и три слота миров.'
