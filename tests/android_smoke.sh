@@ -5,11 +5,23 @@ apk=$(realpath "$1")
 reports=$(realpath -m "$2")
 package=com.magral.eon.smoke
 mkdir -p "$reports"
-capture() {
-    adb logcat -d -v brief > "$reports/$phase.log" || true
+logcat_pid=""
+stop_capture() {
+    if [[ -n "$logcat_pid" ]]; then
+        kill "$logcat_pid" 2>/dev/null || true
+        wait "$logcat_pid" 2>/dev/null || true
+        logcat_pid=""
+    fi
+}
+capture() { :; }
+start_capture() {
+    stop_capture
+    adb logcat -c
+    adb logcat -v brief > "$reports/$phase.log" &
+    logcat_pid=$!
 }
 phase=setup
-trap capture EXIT
+trap stop_capture EXIT
 # Keep launcher/system ANR dialogs from covering the game on this disposable emulator.
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
@@ -18,14 +30,15 @@ activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r
 [[ "$activity" == "$package/"* ]]
 
 wait_log() {
-    local pattern=$1 count=${2:-1}
-    local deadline=$((SECONDS + 70))
+    local pattern=$1 count=${2:-1} timeout=${3:-70}
+    local deadline=$((SECONDS + timeout))
     while (( SECONDS < deadline )); do
         capture
         if (( $(grep -Fc "$pattern" "$reports/$phase.log" || true) >= count )); then return; fi
         sleep 1
     done
     echo "Missing runtime marker: $pattern"
+    stop_capture
     tail -n 150 "$reports/$phase.log"
     return 1
 }
@@ -61,11 +74,11 @@ run() {
     adb shell wm size "$viewport"
     adb shell wm density 160
     sleep 2
-    adb logcat -c
+    start_capture
     adb shell am start -W -n "$activity"
-    wait_log "EON ANDROID START year=$start_year loaded=$loaded"
-    wait_log "EON OBSERVATORY READY"
-    wait_log "EON ANDROID PERF paused=false"
+    wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
+    wait_log "EON OBSERVATORY READY" 1 150
+    wait_log "EON ANDROID PERF paused=false" 1 150
     grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
         "$reports/$phase.log"
     wait_for_game_focus
@@ -115,7 +128,8 @@ PY
     wait_log "EON ANDROID WORLD slot=1 seed=104729 "
     wait_log "EON ANDROID SAVED year=$save_year slot=1"
     adb shell am force-stop "$package"
-    capture
+    sleep 1
+    stop_capture
     if grep -Eq 'ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)|EON (.*SAVE ERROR|SAVE BLOCKED)|ANR in com[.]magral[.]eon[.]smoke' "$reports/$phase.log"; then
         tail -n 150 "$reports/$phase.log"
         return 1
