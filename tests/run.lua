@@ -2072,6 +2072,17 @@ test("seeded light cycles produce rare outcomes through normal simulation",funct
     end
 end)
 
+test("adding orbital generation does not change the climate of older worlds",function()
+    local world=EON.WorldGen.generate(3246599)
+    local climate=world.planet.climate
+    check(climate.orbit,"test requires an orbital seed")
+    climate.orbit,climate.insolation=nil,nil -- Represent the climate fields from an earlier save.
+    check(EON.Save.migrate(world),"legacy climate no longer loads")
+    EON.Climate.begin_year(world,world.meta.year+1)
+    check(not world.planet.climate.orbit and not world.planet.climate.insolation,
+        "loading assigned an orbital cycle to an existing world")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
