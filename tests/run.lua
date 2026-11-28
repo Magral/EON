@@ -1324,14 +1324,18 @@ test("technological maturity advances through industrial, scientific, informatio
     v.technology.energy_access=.8
     v.technology.infrastructure=.85
     v.technology.industry=.7
+    v.science = { energy_demand = 1, energy_coverage = .85 }
     EON.Technology.step(w,4)
+    check(v.technology.era==3,"grid shortage should block pre-space transition")
+    v.science.energy_coverage = .95
+    EON.Technology.step(w,5)
     check(v.technology.era==4,"pre-space transition missing")
     check(v.technology.research==0,"pre-space research was not reset")
     check(#v.technology.history==4 and #v.technology.technologies==4,"era history incomplete")
     check(r.pollution>initial_pollution and r.minerals<initial_minerals,"industrial externalities not simulated")
     check(v.technology.cumulative_emissions>0 and v.technology.environmental_load>0,"environmental accounting missing")
     check(w.planet.climate.civilization_warming>0,"technology emissions do not affect climate")
-    check(not EON.Technology.step(w,4),"duplicate annual technology update")
+    check(not EON.Technology.step(w,5),"duplicate annual technology update")
 end)
 
 test("technology education, infrastructure and energy remain bounded",function()
@@ -1940,6 +1944,67 @@ test("planetary result participates in actual annual cycle and chronicle",functi
     local found=false
     for _,e in ipairs(a.chronicle.entries) do if e.kind=="planetary_outcome" then found=true end end
     check(found,"outcome absent from chronicle")
+end)
+
+test("intermittent maturity criteria cannot delay the first outcome indefinitely", function()
+    local world, society = maturity_fixture(9813)
+    for year = 1, 29 do
+        society.science.energy_coverage = year % 2 == 0 and 1 or .85
+        check(not planetary_year(world, year), "premature ending")
+    end
+    EON.Save.migrate(world)
+    society.science.energy_coverage = .85
+    check(planetary_year(world, 30) and world.planetary.outcome.kind == "fragile",
+        "alternating criteria stalled the outcome")
+end)
+
+test("mid-season save and reload preserve exact simulation and RNG state", function()
+    local function copy(value)
+        if type(value) ~= "table" then return value end
+        local result = {}
+        for key, item in pairs(value) do result[key] = copy(item) end
+        return result
+    end
+    local function compare(a, b, path)
+        check(type(a) == type(b), "type changed at " .. path)
+        if type(a) ~= "table" then
+            check(a == b, "value changed at " .. path)
+            return
+        end
+        for key, value in pairs(a) do compare(value, b[key], path .. "." .. tostring(key)) end
+        for key in pairs(b) do check(a[key] ~= nil, "extra key in " .. path) end
+    end
+    local function advance(world, rng, seasons)
+        for _ = 1, seasons do
+            EON.Biosphere.season_step(world, rng)
+            world.rng_states.biosphere = rng:get_state()
+        end
+    end
+    local world = EON.WorldGen.generate(104729)
+    local rng = EON.RNG.for_biosphere(world)
+    advance(world, rng, 401)
+    check(#world.civilization.societies > 0 and world.planet.climate.season_index == 2,
+        "checkpoint must include a civilization and a partial year")
+    local file, saved
+    local previous_sys = _G.sys
+    _G.sys = {
+        get_save_file = function(app, slot) return app .. "/" .. slot end,
+        save = function(path, data) file, saved = path, copy(data); return true end,
+        load = function(path) return path == file and copy(saved) or {} end
+    }
+    local continuous = copy(world)
+    local ok, reason = EON.Save.save(world)
+    local loaded, load_reason = EON.Save.load()
+    _G.sys = previous_sys
+    check(ok and loaded, tostring(reason or load_reason))
+    check(file == "eon/eon_world", "expected a platform save path")
+    compare(continuous, world, "world after save")
+    compare(continuous, loaded, "world after load")
+    local resumed_rng = EON.RNG.for_biosphere(loaded)
+    check(resumed_rng:get_state() == rng:get_state(), "RNG did not restore its current state")
+    advance(continuous, rng, 123)
+    advance(loaded, resumed_rng, 123)
+    compare(continuous, loaded, "world after continuation")
 end)
 
 if failed > 0 then

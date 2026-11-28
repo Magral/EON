@@ -158,10 +158,12 @@ function M.step(world,year)
     for _,m in ipairs(s.all) do
         local old=p.streaks[m.id] or {}
         local st={ready=m.ready and n(old.ready)+1 or 0,
-            fragile=m.era>=4 and not m.ready and n(old.fragile)+1 or 0}
+            fragile=m.era>=4 and not m.ready and n(old.fragile)+1 or 0,
+            prespace=m.era>=4 and n(old.prespace,math.max(n(old.ready),n(old.fragile)))+1 or 0}
         streaks[m.id]=st
         if st.ready>=10 and not candidate then candidate=m end
-        if st.fragile>=15 and not fragile then fragile=m end
+        -- Allow a near-complete sustainable streak to finish before the fallback.
+        if (st.fragile>=15 or (st.prespace>=30 and not m.ready)) and not fragile then fragile=m end
     end
     p.streaks=streaks
     if p.outcome then return false end

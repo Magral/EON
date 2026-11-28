@@ -71,7 +71,19 @@ function RNG:get_state()
 end
 
 function RNG:set_state(state)
-    self.state = math.floor(math.abs(tonumber(state) or 1)) % (MODULUS - 1) + 1
+    state = tonumber(state)
+    assert(state and state >= 1 and state < MODULUS and state == math.floor(state),
+        "invalid RNG state")
+    self.state = state
+end
+
+function RNG.for_biosphere(world)
+    local rng = RNG.new(world.meta.seed)
+    local state = world.rng_states and tonumber(world.rng_states.biosphere)
+    if state and state >= 1 and state < MODULUS and state == math.floor(state) then
+        rng:set_state(state)
+    end
+    return rng
 end
 
 EON.RNG = RNG
@@ -1536,19 +1548,54 @@ function Save.migrate(world)
     return world
 end
 
+-- Revision 1 preserves the exact running state, including an incomplete year.
+-- Legacy files still pass through the Genesis Core schema migration.
+local function save_path(slot)
+    if sys.get_save_file then return sys.get_save_file("eon", slot) end
+    return slot
+end
+
+local function has_current_world(world)
+    return type(world) == "table" and type(world.meta) == "table"
+        and world.meta.schema_version == 2 and type(world.planet) == "table"
+        and world.planet.map and world.planet.biosphere and world.planetary
+end
+
 function Save.save(world, slot)
     if not sys or not sys.save then return false, "defold_sys_save_unavailable" end
-    local migrated, reason = Save.migrate(world)
-    if not migrated then return false, reason end
-    local ok, err = sys.save(slot or DEFAULT_SLOT, migrated)
-    if ok == false then return false, err or "save_failed" end
+    if not has_current_world(world) then
+        local migrated, reason = Save.migrate(clone(world))
+        if not migrated then return false, reason end
+        world = migrated
+    end
+    local snapshot = {}
+    for key, value in pairs(world) do snapshot[key] = value end
+    snapshot.meta = clone(world.meta)
+    snapshot.meta.save_revision = 1
+    local path_ok, path = pcall(save_path, slot or DEFAULT_SLOT)
+    if not path_ok then return false, path end
+    local ok, result, reason = pcall(sys.save, path, snapshot)
+    if not ok then return false, result end
+    if not result then return false, reason or "save_failed" end
     return true
 end
 
 function Save.load(slot)
     if not sys or not sys.load then return nil, "defold_sys_load_unavailable" end
-    local world = sys.load(slot or DEFAULT_SLOT)
-    if not world then return nil, "save_not_found" end
+    slot = slot or DEFAULT_SLOT
+    local path_ok, path = pcall(save_path, slot)
+    if not path_ok then return nil, path end
+    local ok, world = pcall(sys.load, path)
+    if not ok then return nil, world end
+    if (not world or not next(world)) and path ~= slot then
+        ok, world = pcall(sys.load, slot)
+        if not ok then return nil, world end
+    end
+    if not world or not next(world) then return nil, "save_not_found" end
+    if has_current_world(world) and world.meta.save_revision == 1 then
+        world.meta.save_revision = nil
+        return world
+    end
     return Save.migrate(world)
 end
 

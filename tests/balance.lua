@@ -1,0 +1,81 @@
+-- Usage: lua5.1 tests/balance.lua [first world index] [world count] [years]
+local EON = require "scripts.eon"
+local first = tonumber(arg[1] or "1")
+local count = tonumber(arg[2] or "16")
+local years = tonumber(arg[3] or "1000")
+
+local function is_integer(value, minimum, maximum)
+    return value and value >= minimum and value <= maximum and value % 1 == 0
+end
+
+assert(is_integer(first, 1, 2147483646), "invalid first world index")
+assert(is_integer(count, 1, 2147483647 - first), "invalid world count")
+assert(is_integer(years, 1, 1000), "invalid years")
+
+local eras = EON.Technology.eras()
+local outcomes = { "sustainable", "fragile", "collapse", "extinction", "unrealized", "pending" }
+local columns = {
+    "seed", "sapience_year", "living_at_horizon", "historical_societies", "peak_population",
+    "living_species", "first_outcome", "outcome_year", "longest_without_society_after_emergence"
+}
+for _, era in ipairs(eras) do
+    columns[#columns + 1] = era.id .. "_year"
+end
+print(table.concat(columns, "\t"))
+io.stdout:setvbuf("line")
+
+local totals, reached = {}, {}
+local sapient, surviving = 0, 0
+for index = first, first + count - 1 do
+    -- Permute the positive 31-bit seed space so neighboring indices exercise distant seeds.
+    local seed = index * 104729 % 2147483647
+    local world = EON.WorldGen.generate(seed)
+    local rng = EON.RNG.for_biosphere(world)
+    local first_sapience, first_era = nil, {}
+    local absence, longest_absence = 0, 0
+    for year = 1, years do
+        EON.Biosphere.step(world, rng)
+        assert(world.meta.year == year and world.planetary.last_year == year,
+            string.format("seed %d stopped at year %d", seed, year))
+        local civilization = world.civilization
+        if civilization.living_societies > 0 then
+            first_sapience = first_sapience or year
+            absence = 0
+        elseif first_sapience then
+            absence = absence + 1
+            longest_absence = math.max(longest_absence, absence)
+        end
+        for _, society in ipairs(civilization.societies) do
+            if society.population > 0 and not society.extinct then
+                local era_index = society.technology.era + 1
+                first_era[era_index] = first_era[era_index] or year
+            end
+        end
+        if world.planetary.outcome and not world.planetary.observing then
+            assert(EON.Planetary.observe(world))
+        end
+    end
+    local civilization = world.civilization
+    local outcome = world.planetary.outcome
+    local kind = outcome and outcome.kind or "pending"
+    totals[kind] = (totals[kind] or 0) + 1
+    sapient = sapient + (first_sapience and 1 or 0)
+    surviving = surviving + (civilization.living_societies > 0 and 1 or 0)
+    local row = { seed, first_sapience or "", civilization.living_societies, #civilization.societies,
+        string.format("%.0f", world.planetary.peak_population), world.planet.biosphere.living_species,
+        kind, outcome and outcome.year or "", longest_absence }
+    for era_index = 1, #eras do
+        row[#row + 1] = first_era[era_index] or ""
+        reached[era_index] = (reached[era_index] or 0) + (first_era[era_index] and 1 or 0)
+    end
+    print(table.concat(row, "\t"))
+end
+
+io.stderr:write(string.format("%d worlds over %d years, sapience %d, survivors %d\n",
+    count, years, sapient, surviving))
+for era_index, era in ipairs(eras) do
+    io.stderr:write(string.format("%s: %d\n", era.id, reached[era_index]))
+end
+for _, kind in ipairs(outcomes) do
+    io.stderr:write(string.format("%s: %d\n", kind, totals[kind] or 0))
+end
