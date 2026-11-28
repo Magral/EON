@@ -1,0 +1,97 @@
+name: Publish signed EON 0.2.0
+on:
+  push:
+    branches: [release/eon-0.2.0-delivery]
+    paths: ['.github/workflows/publish-signed-eon-020.yml']
+
+permissions: {}
+
+concurrency:
+  group: eon-android-release-0.2.0
+  cancel-in-progress: false
+
+env:
+  TARGET_SHA: '230a4a8f3fd8588276db487f4395ae5fb1305199'
+  TAG: v0.2.0
+  APK: EON-0.2.0-arm64.apk
+
+jobs:
+  publish:
+    if: github.repository == 'Magral/EON'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Wait for the final main CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$TARGET_SHA"
+          for attempt in $(seq 1 36); do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46151549281")
+            jq -e --arg sha "$TARGET_SHA" '.head_sha == $sha and .head_branch == "main" and .event == "push"' <<< "$run" >/dev/null
+            if jq -e '.status == "completed"' <<< "$run" >/dev/null; then
+              jq -e '.conclusion == "success"' <<< "$run" >/dev/null
+              exit 0
+            fi
+            sleep 10
+          done
+          echo '::error::Main CI did not complete before the publication deadline.'
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: eon-020-signing-input
+          repository: Magral/EON
+          run-id: 46151756939
+          github-token: ${{ github.token }}
+          path: transfer
+      - name: Restore and verify the offline-signed APK
+        shell: bash
+        env:
+          APK_SIGNATURE_DELTA: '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'
+        run: |
+          set -euo pipefail
+          printf '%s\n' '43c5c02ebea3e7654cf7b2e747b1fe7a40998fd757215cb9d72c579dfcb38c84  transfer/EON-input.apk' \
+            '2defad215d7ff52968a409cde528cdaef7918b115e276b8e3378ca7a178e4180  transfer/apksigner.jar' | sha256sum --check -
+          sudo apt-get update -qq
+          sudo apt-get install -y bsdiff
+          printf '%s' "$APK_SIGNATURE_DELTA" | base64 --decode > signature.bsdiff
+          printf '%s\n' 'a6b9316ff53f237725c3744ed449518dd445ff2399bd5aa95b09631d46629ce4  signature.bsdiff' | sha256sum --check -
+          mkdir -p dist
+          bspatch transfer/EON-input.apk "dist/$APK" signature.bsdiff
+          printf '%s  %s\n' '6d858f574e009efca3007425c3f8a27ad144ef5bf5ec49356f5118e6c3e0eb93' "$APK" > dist/SHA256SUMS.txt
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          java -jar transfer/apksigner.jar verify --verbose --print-certs "dist/$APK" > verify.txt
+          grep -Fx 'Number of signers: 1' verify.txt
+          grep -F 'certificate SHA-256 digest: e2592897c13feacdbe7771bbdebd3c6127d504279c8fee61ed64dde9cb48df32' verify.txt
+      - name: Create the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$TARGET_SHA"
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" |
+            jq -r --arg ref "refs/tags/$TAG" '.[] | select(.ref == $ref and .object.type == "commit") | .object.sha')
+          if [[ -z "$tagged" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$TARGET_SHA" >/dev/null
+          else
+            test "$tagged" = "$TARGET_SHA"
+          fi
+          gh release create "$TAG" "dist/$APK" dist/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title 'EON 0.2.0' --latest \
+            --notes 'Первый выпуск EON для Android ARM64. Процедурные планеты, эволюция биосферы и развитие разумных видов. Наблюдай за цивилизациями, вмешивайся в их развитие и сохраняй до трёх миров.'
+
+  remove-transfer:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Remove the signing input
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/15266216528"
