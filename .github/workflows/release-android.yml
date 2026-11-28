@@ -36,9 +36,12 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
-          test "$REPO_PRIVATE" = 'true'
+          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+          if [[ "$private" != true ]]; then
+            echo '::error::Релиз использует копию ключа, доступную только в приватном репозитории EON.'
+            exit 1
+          fi
           main_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
           if [[ "$main_sha" != "$RELEASE_SHA" ]]; then
             echo 'Проверенный коммит больше не является вершиной main.'
