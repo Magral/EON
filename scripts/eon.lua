@@ -11,6 +11,8 @@ local Technology = require "scripts.technology"
 EON.Technology = Technology
 local Science = require "scripts.science"
 EON.Science = Science
+local Chronicle = require "scripts.chronicle"
+EON.Chronicle = Chronicle
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -1375,6 +1377,15 @@ function Biosphere.season_step(world, rng)
     biosphere.civilization_population = world.civilization.population
     Biosphere.recalculate(map, biosphere)
     update_recovery(world, year)
+    if Chronicle.step(world, year, Civilization) then
+        Politics.initialize(world)
+        Technology.initialize(world)
+        Science.initialize(world)
+        Creator.initialize(world)
+        biosphere.civilization_population = world.civilization.population
+        Biosphere.recalculate(map, biosphere)
+    end
+    Chronicle.collect(world)
     biosphere.climate_snapshot = {
         temperature = climate.global_temperature_anomaly or 0,
         moisture = climate.global_moisture_anomaly or 0,
@@ -1424,6 +1435,8 @@ function WorldGen.generate(seed)
     Technology.initialize(world)
     Science.initialize(world)
     Creator.initialize(world)
+    Chronicle.initialize(world)
+    Chronicle.collect(world)
     biosphere.civilization_population = world.civilization.population
     Biosphere.recalculate(map, biosphere)
     world.planet.ecology.biomass = biosphere.biomass_index
@@ -1504,6 +1517,8 @@ function Save.migrate(world)
     Technology.initialize(world)
     Science.initialize(world)
     Creator.initialize(world)
+    Chronicle.initialize(world)
+    Chronicle.collect(world)
     biosphere.civilization_population = world.civilization.population
     Biosphere.recalculate(world.planet.map, biosphere)
     if #biosphere.statistics_history == 0 then

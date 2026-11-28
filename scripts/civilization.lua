@@ -112,18 +112,40 @@ local function founding_site(world,s,used)
     end
     return best
 end
-function M.found(world,species_id,region_id,year)
+local function living_count(c)
+    local count=0
+    for _,v in ipairs(c.societies) do if not v.extinct and v.population>0 then count=count+1 end end
+    return count
+end
+local function room(c)
+    if #c.settlements<64 then return true end
+    for i=1,#c.settlements do
+        if c.settlements[i].population<=0 then table.remove(c.settlements,i); return true end
+    end
+    return false
+end
+local function can_found(c)
+    return living_count(c)<4 and #c.societies<32
+end
+function M.found(world,species_id,region_id,year,predecessor)
     local c=world.civilization
-    if #c.societies>=4 or #c.settlements>=64 then return nil,"civilization_limit" end
+    if not can_found(c) then return nil,"civilization_limit" end
+    if predecessor and (not predecessor.extinct or predecessor.species_id~=species_id or
+        not predecessor.heritage or year<predecessor.heritage.year+15 or predecessor.successor_id) then
+        return nil,"heritage_unavailable"
+    end
     local s=species_by_id(world,species_id)
     if not s or s.extinct or s.role=="producer" then return nil,"invalid_species" end
-    for _,v in ipairs(c.societies) do if v.species_id==species_id then return nil,"already_founded" end end
+    for _,v in ipairs(c.societies) do
+        if v.species_id==species_id and (not predecessor or not v.extinct) then return nil,"already_founded" end
+    end
     local used=occupied(c)
     local r=world.planet.map.regions[region_id]
     if not r or used[region_id] or positive(s.populations[region_id])<1 or local_food(world,region_id)<3
         or ((s.habitats or {})[r.biome] or .05)<.25 then return nil,"unsuitable_site" end
     local founders=math.min(60,math.floor(s.populations[region_id]*25))
     if founders<20 then return nil,"insufficient_founders" end
+    if not room(c) then return nil,"settlement_limit" end
     s.populations[region_id]=s.populations[region_id]-founders/100
     c.sequence=c.sequence+1
     local v={id="civilization_"..c.sequence,species_id=s.id,name="Народ: "..s.name,
@@ -135,12 +157,28 @@ function M.found(world,species_id,region_id,year)
     s.sapient=true
     new_settlement(c,v,region_id,founders,founders/100*.5,0)
     event(world,"founding",year,v,region_id,s.id)
+    if predecessor then
+        local heritage=predecessor.heritage
+        v.predecessor_id=predecessor.id
+        predecessor.successor_id=v.id
+        v.knowledge=math.min(12,heritage.knowledge*.45)
+        for _,k in ipairs({"cooperation","curiosity","conservation","reverence"}) do
+            v.culture[k]=unit((v.culture[k] or 0)*.5+(heritage.culture[k] or 0)*.5)
+        end
+        v.technology={literacy=math.min(.40,heritage.literacy*.45)}
+        v.science={progress={}}
+        for _,k in ipairs({"energy","engineering","biology","information"}) do
+            v.science.progress[k]=math.min(.65,(heritage.research[k] or 0)*.30)
+        end
+        event(world,"revival",year,v,region_id,predecessor.id)
+        c.events[#c.events].predecessor_id=predecessor.id
+    end
     aggregate(c)
     return v
 end
 local function emerge(world,year)
     local c=world.civilization
-    if year<25 or #c.societies>=4 then return end
+    if year<25 or not can_found(c) then return end
     local used=occupied(c)
     local best,site,best_score=nil,nil,0
     local founded={}
@@ -248,7 +286,7 @@ local function develop(world,v,year)
         v.technologies[#v.technologies+1]=tech.id
         event(world,"technology",year,v,0,tech.name)
     end
-    if v.tech_level<1 or #c.settlements>=64 then return end
+    if v.tech_level<1 then return end
     local used=occupied(c)
     local source=species_by_id(world,v.species_id)
     local parent,best,best_score=nil,nil,0
@@ -264,7 +302,7 @@ local function develop(world,v,year)
             end
         end
     end
-    if parent then
+    if parent and room(c) then
         local moved=math.floor(parent.population*.24)
         local food=parent.food*.24
         parent.population=parent.population-moved
@@ -289,6 +327,51 @@ function M.step(world,year)
     climate.civilization_warming=clamp(climate.civilization_warming*.99+pollution*.018,0,.18)
     c.pollution= pollution
     return true
+end
+function M.revive(world,predecessor,year)
+    if not predecessor or not predecessor.extinct or not predecessor.heritage or predecessor.successor_id
+        or year<predecessor.heritage.year+15 or not can_found(world.civilization) then return nil end
+    local s=species_by_id(world,predecessor.species_id)
+    if not s or s.extinct or positive(s.total_population)<8 then return nil end
+    local site=founding_site(world,s,occupied(world.civilization))
+    if not site or world.planet.map.regions[site].disturbance>.35 then return nil end
+    return M.found(world,s.id,site,year,predecessor)
+end
+function M.fragment(world,parent,year)
+    local c=world.civilization
+    if not can_found(c) or parent.extinct or parent.population<80 then return nil end
+    local towns={}
+    for _,s in ipairs(c.settlements) do
+        if s.civilization_id==parent.id and s.population>=20 then towns[#towns+1]=s end
+    end
+    if #towns<2 then return nil end
+    table.sort(towns,function(a,b)
+        if a.food_security==b.food_security then return a.id<b.id end
+        return a.food_security<b.food_security
+    end)
+    local town=towns[1]
+    c.sequence=c.sequence+1
+    local culture={}
+    for _,k in ipairs({"cooperation","curiosity","conservation","reverence"}) do culture[k]=unit(parent.culture[k]) end
+    culture.cooperation=unit(culture.cooperation-.12)
+    local tech=math.max(0,parent.tech_level-1)
+    local v={id="civilization_"..c.sequence,species_id=parent.species_id,name=parent.name.." · преемник "..c.sequence,
+        origin_year=year,predecessor_id=parent.id,population=town.population,knowledge=parent.knowledge*.65,
+        tech_level=tech,technologies={},culture=culture,stability=.48,extinct=false}
+    for i=1,tech do v.technologies[i]=parent.technologies[i] end
+    if parent.technology then v.technology={era=math.max(0,parent.technology.era-1),
+        literacy=unit(parent.technology.literacy*.8),industry=unit(parent.technology.industry*.65),
+        infrastructure=unit(parent.technology.infrastructure*.65)} end
+    v.science={progress={}}
+    for _,k in ipairs({"energy","engineering","biology","information"}) do
+        v.science.progress[k]=math.min(1,((parent.science or {}).progress or {})[k] or 0)*.6
+    end
+    town.civilization_id=v.id
+    c.societies[#c.societies+1]=v
+    event(world,"fragmentation",year,v,town.region_id,parent.id)
+    c.events[#c.events].predecessor_id=parent.id
+    aggregate(c)
+    return v
 end
 function M.region(world,id)
     local c=world.civilization

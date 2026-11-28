@@ -1,0 +1,235 @@
+-- Bounded causal chronicle and autonomous historical cycles.
+local M={}
+local function n(x,d) return tonumber(x) or d or 0 end
+local function unit(x) return math.max(0,math.min(1,n(x))) end
+local function bounded(list,v,limit)
+    list[#list+1]=v
+    if #list>limit then table.remove(list,1) end
+end
+local names={founding="Основание народа",settlement="Основание поселения",abandoned="Покинутое поселение",
+    collapse="Гибель цивилизации",revival="Возрождение",fragmentation="Распад государства",
+    government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",
+    technology="Открытие технологии",era_transition="Новая технологическая эпоха",school="Научная школа",
+    university="Университет",scientific_discovery="Научное открытие",energy_crisis="Энергетический кризис",
+    energy_recovery="Восстановление энергетики",green_movement="Экологическое движение",green_decline="Ослабление движения",
+    urban_majority="Расцвет городов",ruralization="Сокращение городов",disaster="Природная катастрофа",
+    extinction="Вымирание вида",speciation="Новый вид",biome="Изменение биома",recovery="Экологическое восстановление",
+    offered="Знак Создателя",chosen="Решение Создателя",observed="Отказ от вмешательства",expired="Знак истёк",
+    effect_complete="Последствия завершены",effect_lost="Цель вмешательства утрачена",
+    flourishing="Расцвет",decline="Упадок",rebuilding="Восстановление общества",formation="Становление",
+    collapse_record="Наследие погибшего народа",planet_era="Историческая эпоха планеты"}
+local eras={"Биологическая эпоха","Первые общества","Эпоха государств","Индустриальный мир","Научный мир","Информационный мир","Предкосмическая зрелость"}
+function M.initialize(world)
+    local h=world.chronicle or {}
+    world.chronicle=h
+    h.entries=h.entries or {}
+    h.cursors=h.cursors or {}
+    h.sequence=n(h.sequence)
+    h.last_year=n(h.last_year,world.meta.year)
+    h.era=math.max(1,math.min(#eras,n(h.era,1)))
+    h.era_history=h.era_history or {}
+    h.lifecycle_events=h.lifecycle_events or {}
+    for _,v in ipairs(world.civilization.societies) do
+        v.lifecycle=v.lifecycle or {stage=v.extinct and "decline" or "formation",peak=math.max(0,n(v.population)),stress_years=0,good_years=0}
+    end
+    return h
+end
+local function record(world,year,v,kind,detail)
+    bounded(world.chronicle.lifecycle_events,{year=year,kind=kind,civilization_id=v and v.id or "",
+        detail=detail},128)
+end
+local function archive(world,v,year)
+    local t=v.technology or {}
+    local s=v.science or {}
+    local culture,research,sites={},{},{}
+    for _,k in ipairs({"cooperation","curiosity","conservation","reverence"}) do culture[k]=unit((v.culture or {})[k]) end
+    for _,k in ipairs({"energy","engineering","biology","information"}) do research[k]=math.max(0,n((s.progress or {})[k])) end
+    for _,town in ipairs(world.civilization.settlements) do
+        if town.civilization_id==v.id then sites[#sites+1]=town.region_id end
+    end
+    v.heritage={year=year,knowledge=math.max(0,n(v.knowledge)),literacy=unit(t.literacy),
+        culture=culture,research=research,sites=sites,peak=v.lifecycle.peak,era=n(t.era)}
+    v.lifecycle.stage="collapsed"
+    record(world,year,v,"collapse_record","Сохранены знания, культурные признаки и следы поселений")
+end
+local function pressures(world,v)
+    local count,food,disturbance,pollution=0,0,0,0
+    for _,town in ipairs(world.civilization.settlements) do
+        if town.civilization_id==v.id and town.population>0 then
+            local r=world.planet.map.regions[town.region_id]
+            count=count+1
+            food=food+unit(n(town.food_security,1))
+            disturbance=disturbance+unit(r.disturbance)
+            pollution=pollution+unit(r.pollution)
+        end
+    end
+    local d=math.max(1,count)
+    local reasons={}
+    if food/d<.65 then reasons[#reasons+1]="голод" end
+    if disturbance/d>.30 then reasons[#reasons+1]="разрушение среды" end
+    if pollution/d>.55 then reasons[#reasons+1]="загрязнение" end
+    if v.science and v.science.crisis then reasons[#reasons+1]="энергетический кризис" end
+    if n(v.unrest)>.65 or n(v.stability,.5)<.30 then reasons[#reasons+1]="социальная нестабильность" end
+    if v.population< v.lifecycle.peak*.60 and (food/d<.85 or n(v.stability,.5)<.60) then reasons[#reasons+1]="сокращение населения" end
+    return reasons,food/d
+end
+function M.step(world,year,civilization)
+    local h=M.initialize(world)
+    if year<=h.last_year then return false end
+    h.last_year=year
+    local c=world.civilization
+    local initial=#c.societies
+    local changed=false
+    for i=1,initial do
+        local v=c.societies[i]
+        local l=v.lifecycle
+        l.peak=math.max(n(l.peak),n(v.population))
+        if v.extinct or v.population<=0 then
+            if not v.heritage then archive(world,v,year) end
+        else
+            local causes,food=pressures(world,v)
+            if #causes>0 then l.stress_years=n(l.stress_years)+1; l.good_years=0
+            elseif food>=.85 and n(v.stability,.5)>=.60 then l.good_years=n(l.good_years)+1; l.stress_years=0
+            else l.good_years=0; l.stress_years=0 end
+            local old=l.stage
+            if l.stress_years>=3 then l.stage="decline"
+            elseif l.good_years>=5 and old=="decline" then l.stage="rebuilding"
+            elseif l.good_years>=10 and v.population>=80 then l.stage="flourishing" end
+            if l.stage~=old then
+                record(world,year,v,l.stage,#causes>0 and table.concat(causes,", ") or "устойчивое снабжение и стабильность")
+            end
+            if l.stage=="decline" and l.stress_years>=8 and n(v.unrest)>.75 and n(v.stability)<.35
+                and year>=n(l.last_fragment_year,-100)+20 then
+                local child=civilization.fragment(world,v,year)
+                if child then l.last_fragment_year=year; l.stress_years=0; changed=true end
+            end
+        end
+    end
+    for i=1,initial do
+        local v=c.societies[i]
+        if v.extinct and v.heritage and not v.successor_id then
+            local child=civilization.revive(world,v,year)
+            if child then changed=true end
+        end
+    end
+    local current=1
+    for _,v in ipairs(c.societies) do
+        if not v.extinct and v.population>0 then
+            local era=n((v.technology or {}).era)
+            current=math.max(current,era>0 and era+3 or (v.tech_level>=3 and 3 or 2))
+        end
+    end
+    if current~=h.era then
+        local previous=h.era
+        h.era=current
+        bounded(h.era_history,{year=year,from=previous,to=current},64)
+        record(world,year,nil,"planet_era",eras[previous].." → "..eras[current])
+    end
+    return changed
+end
+-- Normalize existing logs without altering the legacy history field.
+local function normalize(source,e)
+    local item={source=source,year=n(e.year),kind=e.kind,region_id=n(e.region_id),
+        society_id=e.civilization_id or e.a_id or "",species_id=e.species_id or "",
+        detail=tostring(e.detail or ""),predecessor_id=e.predecessor_id}
+    if source=="disaster" then
+        item.kind="disaster"; item.detail=tostring(e.kind).." · ущерб "..string.format("%.0f%%",n(e.severity)*100)
+        item.extinctions={}
+        for _,id in ipairs(e.extinctions or {}) do item.extinctions[#item.extinctions+1]=id end
+        item.region_id=(e.region_ids or {})[1] or 0
+        item.ref=tostring(e.id or "")
+    elseif source=="extinction" then item.kind="extinction"; item.detail=item.species_id
+    elseif source=="speciation" then
+        item.kind="speciation"; item.species_id=e.child_species_id or ""
+        item.detail=tostring(e.parent_species_id).." → "..item.species_id.." · "..tostring(e.reason or "")
+        item.region_id=(e.region_ids or {})[1] or 0
+    elseif source=="biome" then item.kind="biome"; item.detail=tostring(e.from).." → "..tostring(e.to)
+    elseif source=="recovery" then item.kind="recovery"; item.detail=tostring(e.cause or "")
+    elseif source=="creator" then item.ref=tostring(e.event_id or "")
+    elseif source=="politics" then item.ref=tostring(e.a_id or "").."|"..tostring(e.b_id or "")
+    end
+    item.kind=item.kind or "legacy"
+    item.title=names[item.kind] or item.kind
+    return item
+end
+local function signature(e)
+    return table.concat({e.kind,e.society_id,e.species_id,tostring(e.region_id),e.detail,e.ref or "",e.predecessor_id or ""},"\31")
+end
+function M.collect(world)
+    local h=M.initialize(world)
+    local b,cl,c=world.planet.biosphere,world.planet.climate,world.civilization
+    local sources={
+        {"disaster",cl.disaster_log},{"extinction",b.extinction_log},{"speciation",b.speciation_log},
+        {"biome",cl.biome_change_log},{"recovery",(b.recovery_state or {}).events},
+        {"civilization",c.events},{"politics",(c.politics or {}).events},
+        {"creator",world.creator.log},{"lifecycle",h.lifecycle_events}
+    }
+    local pending={}
+    for order,source in ipairs(sources) do
+        local key,list=source[1],source[2] or {}
+        local cursor=h.cursors[key] or {year=-1,counts={}}
+        local newest,counts=cursor.year,{}
+        local seen={}
+        for index,e in ipairs(list) do
+            local year=n(e.year)
+            if year>=cursor.year then
+                local item=normalize(key,e)
+                local sig=signature(item)
+                if year>newest then newest=year; counts={} end
+                local token=tostring(year).."\30"..sig
+                seen[token]=(seen[token] or 0)+1
+                if year==newest then counts[sig]=seen[token] end
+                if year>cursor.year or seen[token]>n(cursor.counts[sig]) then
+                    item.order=order; item.index=index
+                    pending[#pending+1]=item
+                end
+            end
+        end
+        if newest==cursor.year then
+            for sig,count in pairs(cursor.counts) do counts[sig]=math.max(count,n(counts[sig])) end
+        end
+        h.cursors[key]={year=newest,counts=counts}
+    end
+    table.sort(pending,function(a,b)
+        if a.year~=b.year then return a.year<b.year end
+        if a.order~=b.order then return a.order<b.order end
+        return a.index<b.index
+    end)
+    for _,e in ipairs(pending) do
+        h.sequence=h.sequence+1
+        e.id=h.sequence
+        e.order=nil; e.index=nil
+        -- Only link actual logged relationships, not guessed correlations.
+        if e.source=="creator" or e.kind=="peace" or e.predecessor_id or e.kind=="extinction" or e.kind=="collapse_record" then
+        for i=#h.entries,1,-1 do
+            local p=h.entries[i]
+            local related=false
+            if e.source=="creator" and p.source=="creator" and e.ref==p.ref then related=true
+            elseif e.kind=="peace" and p.kind=="war" and e.ref==p.ref then related=true
+            elseif e.predecessor_id and p.society_id==e.predecessor_id and
+                (p.kind=="collapse_record" or p.kind=="decline" or p.kind=="founding") then related=true
+            elseif e.kind=="extinction" and p.kind=="disaster" and p.year==e.year then
+                for _,id in ipairs(p.extinctions or {}) do if id==e.species_id then related=true end end
+            elseif e.kind=="collapse_record" and p.kind=="collapse" and p.society_id==e.society_id then related=true end
+            if related then e.related_id=p.id; break end
+        end
+        end
+        bounded(h.entries,e,384)
+    end
+    return #pending
+end
+function M.page(world,offset,filter,limit)
+    local h=world.chronicle
+    local out,total={},0
+    offset=math.max(0,math.floor(n(offset)))
+    limit=math.max(1,math.min(30,math.floor(n(limit,8))))
+    for i=#h.entries,1,-1 do
+        local e=h.entries[i]
+        if not filter or filter=="all" or e.source==filter then
+            total=total+1
+            if total>offset and #out<limit then out[#out+1]=e end
+        end
+    end
+    return out,total,eras[h.era]
+end
+return M
