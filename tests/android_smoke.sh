@@ -87,7 +87,7 @@ def y(value):
     return round(height / 2 + (value - 270) * scale)
 
 # Button centers in the Android viewport, measured from the top left.
-print(x(462), y(28), x(865), x(316), y(16), x(819), y(128), y(222))
+print(x(462), y(28), x(865), x(316), y(26), x(819), y(128), y(222))
 PY
 )
     tap_game "$x" "$y"
