@@ -13,8 +13,6 @@ trap capture EXIT
 # Keep launcher/system ANR dialogs from covering the game on this disposable emulator.
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
-# Acknowledge the one-time system tutorial on the disposable emulator.
-adb shell settings put secure immersive_mode_confirmations confirmed
 adb install "$apk"
 activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)
 [[ "$activity" == "$package/"* ]]
@@ -88,8 +86,8 @@ def x(value):
 def y(value):
     return round(height / 2 + (value - 270) * scale)
 
-# Use the inner half of the pause button to avoid the Android navigation edge.
-print(x(471), y(28), x(900), x(316), y(16), x(819), y(128), y(222))
+# Button centers in the Android viewport, measured from the top left.
+print(x(462), y(28), x(865), x(316), y(16), x(819), y(128), y(222))
 PY
 )
     tap_game "$x" "$y"

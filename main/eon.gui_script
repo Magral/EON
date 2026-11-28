@@ -263,15 +263,17 @@ local function draw_header(self, g)
         { label = "ИТОГ", action = "view_outcome", id = "outcome" },
         { label = self.world.creator.pending and "ЗНАК!" or "СОЗДАТ.", action = "view_creator", id = "creator" }
     }
-    local tab_width = 63
-    local start_x = g.width - g.margin - tab_width * #tabs - 62
+    local navigation_inset = self.android and 48 or 0
+    local controls_right = g.width - g.margin - navigation_inset
+    local tab_width = 63 - navigation_inset / #tabs
+    local start_x = controls_right - tab_width * #tabs - 62
     add_button(self, start_x - 61, g.height - 16, 98, 26, "МИРЫ", "view_worlds", false)
     for index = 1, #tabs do
         local item = tabs[index]
         add_button(self, start_x + (index - 0.5) * tab_width, g.height - 28,
             tab_width - 5, 30, item.label, item.action, (self.view == item.id or (self.view=="science" and item.id=="technology")))
     end
-    add_button(self, g.width - g.margin - 30, g.height - 28, 54, 30,
+    add_button(self, controls_right - 30, g.height - 28, 54, 30,
         self.paused and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused)
 end
 
@@ -984,6 +986,7 @@ local function apply_action(self, action)
 end
 
 function init(self)
+    self.android = sys.get_sys_info().system_name == "Android"
     msg.post(".", "acquire_input_focus")
     local index = WorldSlots.active()
     local loaded, reason = WorldSlots.load(index)
