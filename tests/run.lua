@@ -2083,6 +2083,49 @@ test("adding orbital generation does not change the climate of older worlds",fun
         "loading assigned an orbital cycle to an existing world")
 end)
 
+test("world slots preserve the original planet and change selection only after a successful save",function()
+    local slots=require "scripts.world_slots"
+    local previous_sys=_G.sys
+    local saved={}
+    local fail_path
+    _G.sys={
+        get_save_file=function(app,slot) return app.."/"..slot end,
+        load=function(path) return saved[path] or {} end,
+        save=function(path,value)
+            if path==fail_path then return false end
+            saved[path]=value
+            return true
+        end
+    }
+    local original=EON.WorldGen.generate(104729)
+    local initial=slots.save(1,original)
+    local selected=slots.active()
+    original.meta.year=37
+    local second=slots.open(2,{active=1,current=original,time=1234})
+    local selected_second=slots.active()
+    local first=slots.open(1,{active=2,current=second,time=1234})
+    local selected_first=slots.active()
+    fail_path="eon/eon_world"
+    local blocked_switch,blocked_reason=slots.open(2,{active=1,current=first,time=1234})
+    local after_blocked=slots.active()
+    fail_path="eon/eon_world_3"
+    local third,reason=slots.open(3,{active=1,current=first,time=1234})
+    local after_failure=slots.active()
+    fail_path=nil
+    local replacement=slots.open(2,{active=1,current=first,time=1234,replace=true})
+    local original_after_replace=slots.load(1)
+    _G.sys=previous_sys
+    check(initial and selected==1,"legacy slot was not the default")
+    check(second and second.meta.seed~=original.meta.seed and selected_second==2,"new slot did not persist")
+    check(first and first.meta.seed==original.meta.seed and first.meta.year==37 and selected_first==1,
+        "switch did not preserve current progress")
+    check(not blocked_switch and blocked_reason=="current_save_failed" and after_blocked==1,
+        "failed save discarded the current world")
+    check(not third and reason=="new_save_failed" and after_failure==1,"failed save changed the active slot")
+    check(replacement and replacement.meta.seed~=second.meta.seed and original_after_replace.meta.year==37,
+        "replacement changed another slot")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
