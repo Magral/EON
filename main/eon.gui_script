@@ -89,7 +89,8 @@ local function add_text(self, x, y, value, scale, color)
     local node = gui.new_text_node(vmath.vector3(x, y, 0), tostring(value or ""))
     gui.set_font(node, "default")
     gui.set_color(node, color or COLORS.text)
-    gui.set_scale(node, vmath.vector3(scale or 0.8, scale or 0.8, 1))
+    local readable_scale = (scale or 0.8) * 1.3
+    gui.set_scale(node, vmath.vector3(readable_scale, readable_scale, 1))
     self.nodes[#self.nodes + 1] = node
     return node
 end
@@ -143,8 +144,8 @@ local function get_geometry(self)
     local height = gui.get_height()
     local margin = math.max(14, width * 0.018)
     local gap = math.max(2, width * 0.003)
-    local map_max_width = width * 0.60
-    local map_max_height = height * 0.60
+    local map_max_width = width * 0.67
+    local map_max_height = height * 0.62
     local cell = math.min(
         (map_max_width - gap * 15) / 16,
         (map_max_height - gap * 7) / 8
@@ -160,7 +161,7 @@ local function get_geometry(self)
         grid_width = grid_width,
         grid_height = grid_height,
         map_left = margin,
-        map_bottom = height * 0.49 - grid_height * 0.5,
+        map_bottom = height * 0.47 - grid_height * 0.5,
         side_left = margin + grid_width + 28,
         side_width = math.max(180, width - (margin + grid_width + 28) - margin)
     }
@@ -178,7 +179,7 @@ local function sync_migration_particles(self, g)
         self.particle_year = year
     end
 
-    local events = Observatory.latest_migrations(self.world, nil, 24)
+    local events = Observatory.latest_migrations(self.world, nil, 12)
     local regions = self.world.planet.map.regions
     for index = 1, #events do
         local event = events[index]
@@ -278,9 +279,44 @@ local function draw_header(self, g)
 end
 
 local function draw_map(self, g)
-    add_text(self, g.map_left + g.grid_width * 0.5, g.height - 88, "КАРТА БИОМОВ И СОСТОЯНИЯ БИОСФЕРЫ", 0.62, COLORS.muted)
+    add_text(self, g.map_left + g.grid_width * 0.5, g.height - 80, "ПОВЕРХНОСТЬ ПЛАНЕТЫ", 0.82, COLORS.accent)
     local values = Observatory.layer_values(self.world, self.layer, selected_species(self) and selected_species(self).id)
     local map = self.world.planet.map
+    local field = self.world.planet.biosphere
+    local populations = {}
+    local population_max = 0
+    for region_index = 1, #map.regions do
+        local amount = 0
+        for species_index = 1, #field.species do
+            amount = amount + math.max(0, field.species[species_index].populations[region_index] or 0)
+        end
+        populations[region_index] = amount
+        population_max = math.max(population_max, amount)
+    end
+
+    add_box(self, g.map_left + g.grid_width * 0.5, g.map_bottom + g.grid_height * 0.5,
+        g.grid_width + 14, g.grid_height + 14, vmath.vector4(0.025, 0.16, 0.30, 1))
+    local settlement_list = {}
+    for _, settlement in ipairs(self.world.civilization.settlements or {}) do
+        if settlement.population > 0 then
+            settlement_list[#settlement_list + 1] = settlement
+        end
+    end
+    table.sort(settlement_list, function(a, b) return a.population > b.population end)
+    local marker_types = {}
+    for index = 1, math.min(10, #settlement_list) do
+        marker_types[settlement_list[index].region_id] = "settlement"
+    end
+    local population_order = {}
+    for index = 1, #populations do
+        if populations[index] > 0 and not marker_types[index] then
+            population_order[#population_order + 1] = index
+        end
+    end
+    table.sort(population_order, function(a, b) return populations[a] > populations[b] end)
+    for index = 1, math.min(8, #population_order) do
+        marker_types[population_order[index]] = "population"
+    end
 
     for index = 1, #map.regions do
         local region = map.regions[index]
@@ -295,29 +331,46 @@ local function draw_map(self, g)
         if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
             color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
         end
+        if self.layer == "biome" and region.biome == "ocean" then
+            color = vmath.vector4(0.045, 0.22, 0.40, 1)
+        elseif self.layer == "biome" then
+            local shade = 0.86 + (region.elevation or 0.5) * 0.22
+            color = vmath.vector4(color.x * shade, color.y * shade, color.z * shade, 1)
+        end
         if index == self.selected_region then
             color = COLORS.selected
         end
-        local node = add_box(self, x, y, g.cell - 1, g.cell - 1, color)
+        local node
+        if self.layer == "biome" and region.biome ~= "ocean" then
+            node = gui.new_pie_node(vmath.vector3(x, y, 0.04),
+                vmath.vector3(g.cell * 1.38, g.cell * 1.38, 0))
+            gui.set_color(node, color)
+            self.nodes[#self.nodes + 1] = node
+        else
+            node = add_box(self, x, y, g.cell - g.gap * 0.45, g.cell - g.gap * 0.45, color)
+        end
         self.map_nodes[index] = node
-    end
-    for _, settlement in ipairs(self.world.civilization.settlements or {}) do
-        if settlement.population > 0 then
-            local x, y = region_position(g, map.regions[settlement.region_id])
-            local size = math.min(g.cell * 0.7, 4 + math.sqrt(settlement.population) * 0.6)
-            add_box(self, x, y, size, size, COLORS.selected)
+
+        local marker_type = marker_types[index]
+        if marker_type and self.layer ~= "migration" then
+            local ratio = population_max > 0 and populations[index] / population_max or 0
+            local size = g.cell * (marker_type == "settlement" and 0.25 or (0.12 + ratio * 0.23))
+            local mark = gui.new_pie_node(vmath.vector3(x, y, 0.20), vmath.vector3(size, size, 0))
+            gui.set_color(mark, marker_type == "settlement" and COLORS.selected or vmath.vector4(0.93, 0.98, 0.84, 0.92))
+            self.nodes[#self.nodes + 1] = mark
         end
     end
     sync_migration_particles(self, g)
 
-    add_text(self, g.map_left + g.grid_width * 0.5, g.map_bottom - 18,
-        "СЛОЙ: " .. (self.layer_label or "БИОМЫ") .. "   ·   НАЖМИ НА РЕГИОН", 0.54, COLORS.muted)
+    local surface = self.layer_label or "БИОМЫ"
+    add_text(self, g.map_left + g.grid_width * 0.5, g.map_bottom - 20,
+        surface .. "   ·   СВЕТЛЫЕ ТОЧКИ — ПОПУЛЯЦИИ   ·   ЗОЛОТЫЕ — ПОСЕЛЕНИЯ", 0.60, COLORS.muted)
 
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
         local item = LAYERS[index]
-        add_button(self, g.map_left + (index - 0.5) * button_width, 73,
-            button_width - 3, 28, item.label, "layer_" .. item.id, self.layer == item.id)
+        add_button(self, g.map_left + (index - 0.5) * button_width, 64,
+            button_width - 3, 36, item.label, "layer_" .. item.id, self.layer == item.id)
     end
 end
 
@@ -484,41 +537,36 @@ local function draw_civilization_panel(self,g)
     local c=Observatory.civilization_summary(self.world,self.selected_region)
     local x=g.side_left+g.side_width*.5
     add_box(self,x,g.height*.49,g.side_width,g.height*.69,COLORS.panel)
-    local lines={
-        "ЦИВИЛИЗАЦИИ",
-        "НАСЕЛЕНИЕ  "..integer(c.population),
-        "НАРОДОВ  "..integer(c.living_societies).."   ПОСЕЛЕНИЙ "..integer(c.settlement_count),
-        c.era_name,
-        "ВКЛАД В КЛИМАТ  "..number(c.warming),
-        "РЕГИОН "..tostring(self.selected_region),
-        "МИНЕРАЛЫ  "..number(c.minerals),
-        "ЗАГРЯЗНЕНИЕ  "..number(c.pollution),
-        "ТОРГОВЫХ МАРШРУТОВ  "..integer(c.trade_routes),
-        "ДИПЛОМАТИЧЕСКИХ СОБЫТИЙ  "..integer(c.diplomatic_events)
-    }
-    if c.settlement then
-        local s,v=c.settlement,c.society
-        lines[#lines+1]=v.name
-        lines[#lines+1]="ЖИТЕЛЕЙ  "..integer(s.population)
-        lines[#lines+1]="ПИЩА "..number(s.food).."  МАТЕРИАЛЫ "..number(s.materials)
-        lines[#lines+1]="ОБЕСПЕЧЕНИЕ "..integer(s.food_security*100).."%"
-        lines[#lines+1]="ЗНАНИЯ "..number(v.knowledge).."  ТЕХ. "..integer(v.tech_level)
-        lines[#lines+1]="СОТРУДНИЧЕСТВО "..number(v.culture.cooperation)
-        lines[#lines+1]="ЛЮБОЗНАТЕЛЬНОСТЬ "..number(v.culture.curiosity)
-        lines[#lines+1]="ОХРАНА ПРИРОДЫ "..number(v.culture.conservation)
-        if c.politics then
-            lines[#lines+1]="ПРАВИТЕЛЬСТВО "..c.politics.government
-            lines[#lines+1]="ЛЕГИТИМНОСТЬ "..integer(c.politics.legitimacy*100).."%  НАЛОГ "..number(c.politics.tax_rate)
-            lines[#lines+1]="КАЗНА "..number(c.politics.treasury).."  НЕСТАБИЛЬНОСТЬ "..integer(c.politics.unrest*100).."%"
-            local relation=c.politics.relations[1]
-            if relation then lines[#lines+1]="ДИПЛОМАТИЯ "..relation.treaty.."  ОТНОШЕНИЕ "..number(relation.attitude) end
+    local count = c.settlement_count
+    local y = g.height - 115
+    add_text(self,x,y,"ЦИВИЛИЗАЦИИ",.92,COLORS.accent)
+    add_text(self,x,y-46,integer(c.population),1.25,COLORS.text)
+    add_text(self,x,y-76,integer(c.living_societies).." НАРОДОВ  ·  "..integer(count).." ПОСЕЛЕНИЙ",.70,COLORS.muted)
+    add_box(self,x,y-115,g.side_width*.84,2,COLORS.border)
+    add_text(self,x,y-151,c.era_name,.86,COLORS.selected)
+    add_text(self,x,y-194,"РАЗВИТИЕ",.68,COLORS.accent)
+    local civs=self.world.civilization
+    local societies=civs and civs.societies or {}
+    local row=0
+    for _,society in ipairs(societies) do
+        if row < 5 and (society.population or 0)>0 then
+            row=row+1
+            local yy=y-233-(row-1)*62
+            local share=c.population>0 and society.population/c.population or 0
+            add_box(self,x-g.side_width*.26,yy,math.max(8,g.side_width*.52*share),12,
+                row%2==1 and COLORS.accent or COLORS.consumer)
+            add_text(self,x,yy+24,society.name,.70,COLORS.text)
+            add_text(self,x,yy-25,integer(society.population).." жителей  ·  "..integer(society.tech_level or 0).." тех. уровень",.57,COLORS.muted)
         end
-    else
-        lines[#lines+1]="НЕТ ПОСЕЛЕНИЯ"
     end
-    for i,line in ipairs(lines) do
-        add_text(self,x,g.height-88-(i-1)*21,line,i==1 and .68 or .48,i==1 and COLORS.accent or COLORS.text)
+    if row==0 then
+        add_text(self,x,y-240,"Разумная жизнь ещё не возникла",.72,COLORS.text)
+        add_text(self,x,y-282,"Виды продолжают осваивать материки.",.61,COLORS.muted)
     end
+    add_box(self,x,g.height*.24,g.side_width*.88,2,COLORS.border)
+    add_text(self,x,g.height*.24-31,"ВЫБРАННЫЙ РЕГИОН",.65,COLORS.accent)
+    add_text(self,x,g.height*.24-68,"Регион "..tostring(self.selected_region).."  ·  "..integer(c.minerals).." минералов",.59,COLORS.text)
+    add_text(self,x,g.height*.24-101,"Загрязнение "..number(c.pollution).."  ·  маршрутов "..integer(c.trade_routes),.54,COLORS.muted)
 end
 
 local function draw_technology_panel(self,g)
@@ -1012,9 +1060,11 @@ function init(self)
     end
     render(self)
     if smoke then
-        self.smoke_view_index = 1
+        self.smoke_view_index = 2
         self.smoke_initial_view = self.view
+        assert(#self.nodes > 0, "empty observatory view: " .. self.view)
         print("EON SMOKE START year=" .. self.world.meta.year .. " loaded=" .. tostring(loaded ~= nil))
+        print("EON SMOKE VIEW " .. self.view)
     end
     if self.android_probe then
         self.probe_frames = 0
@@ -1083,16 +1133,22 @@ function update(self, dt)
         return
     end
     if self.android_probe then update_profile(self) end
+    if self.smoke_view_wait then
+        self.smoke_view_wait = nil
+        return
+    end
     if self.smoke_view_index then
         local view = SMOKE_VIEWS[self.smoke_view_index]
-        self.view = view or self.smoke_initial_view
-        render(self)
         if view then
+            self.view = view
+            render(self)
             assert(#self.nodes > 0, "empty observatory view: " .. view)
             print("EON SMOKE VIEW " .. view)
             self.smoke_view_index = self.smoke_view_index + 1
+            self.smoke_view_wait = true
         else
             self.smoke_view_index = nil
+            self.view = self.smoke_initial_view
         end
         return
     end
