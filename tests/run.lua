@@ -764,6 +764,113 @@ test("schema 2 round trip preserves new species lineages and active recovery", f
     check(near(migrated.planet.biosphere.total_population, population), "dynamic save migration changed population")
 end)
 
+
+test("food web rewires to living descendant prey without trophic cycles", function()
+    local w = EON.WorldGen.generate(9101)
+    local b = w.planet.biosphere
+    local parent, grazer = b.species[1], b.species[3]
+    parent.populations[1], grazer.populations[1] = 80, 40
+    EON.Biosphere.recalculate(w.planet.map, b)
+    local child = EON.Biosphere.speciate(w, parent.id, {1}, "test")
+    check(child ~= nil, "child missing")
+    parent.extinct = true
+    EON.Biosphere.recalculate(w.planet.map, b)
+    EON.Ecology.refresh_diets(w, 1)
+    local by_id, found = {}, false
+    for _, s in ipairs(b.species) do by_id[s.id] = s end
+    for _, s in ipairs(b.species) do
+        if not s.extinct then
+            for _, id in ipairs(s.diet) do
+                check(not by_id[id].extinct and by_id[id].trophic_level < s.trophic_level, "invalid dynamic edge")
+                if s == grazer and id == child.id then found = true end
+            end
+        end
+    end
+    check(found and b.interactions.diet_changes > 0, "descendant not recruited as prey")
+end)
+
+test("predator and prey coevolve with inherited attack and defense", function()
+    local w = EON.WorldGen.generate(9102)
+    local b = w.planet.biosphere
+    local predator, prey = b.species[6], b.species[3]
+    predator.populations[1], prey.populations[1] = 100, 100
+    EON.Biosphere.recalculate(w.planet.map, b)
+    local old_attack, old_defense = predator.traits.attack, prey.traits.defense
+    EON.Ecology.coevolve(w, 1)
+    check(predator.traits.attack > old_attack and prey.traits.defense > old_defense, "reciprocal selection absent")
+    local capture = EON.Ecology.capture(predator, prey)
+    prey.traits.defense = 1
+    check(EON.Ecology.capture(predator, prey) < capture, "defense has no effect on capture")
+    local child = EON.Biosphere.speciate(w, prey.id, {1}, "test")
+    check(child and near(child.traits.defense, prey.traits.defense), "defense not inherited")
+    check(child.infection[1] == 0 and child.parasites[1] == 0, "new species shares infection state")
+end)
+
+test("symbiosis is reciprocal and niche crowding favors adapted species", function()
+    local w = EON.WorldGen.generate(9103)
+    local b, r = w.planet.biosphere, w.planet.map.regions[1]
+    for _, s in ipairs(b.species) do
+        for i = 1, #s.populations do s.populations[i] = 0 end
+    end
+    local a, c = b.species[1], b.species[2]
+    a.traits.thermal_optimum, c.traits.thermal_optimum = 0.1, 0.9
+    a.populations[1], c.populations[1] = 8, 8
+    r.capacity, r.biome = 100, "rainforest"
+    EON.Ecology.season(w, 1)
+    check(a.populations[1] > 8 and c.populations[1] > 8 and r.symbiosis > 0, "mutual benefit missing")
+    a.traits.thermal_optimum = c.traits.thermal_optimum
+    a.traits.moisture_optimum = c.traits.moisture_optimum
+    a.habitats.rainforest, c.habitats.rainforest = 1, 0.1
+    a.populations[1], c.populations[1] = 90, 90
+    EON.Ecology.season(w, 1)
+    check(r.niche_pressure > 0 and a.populations[1] > c.populations[1] and c.populations[1] < 90, "niche displacement missing")
+end)
+
+test("fictional disease spreads regionally, immunity protects and parasite burden depends on hosts", function()
+    local w = EON.WorldGen.generate(9104)
+    local b, map = w.planet.biosphere, w.planet.map
+    local a, c = b.species[3], b.species[4]
+    local r, next_r = 1, map.regions[1].neighbors[1]
+    for _, s in ipairs(b.species) do for i = 1, #s.populations do s.populations[i] = 0 end end
+    a.populations[r], c.populations[r], a.populations[next_r] = 25, 25, 10
+    a.traits.immunity, c.traits.immunity = 0, 1
+    a.infection[r], c.infection[r] = 0.6, 0.6
+    EON.Ecology.season(w, 1)
+    check(a.infection[next_r] > 0, "neighbor transmission absent")
+    check(c.infection[r] < a.infection[r] and c.parasites[r] < a.parasites[r], "immunity has no effect")
+    check(map.regions[r].disease_pressure > 0 and a.parasites[r] > 0, "health pressures missing")
+    a.populations[r] = 0
+    EON.Ecology.season(w, 1)
+    check(a.infection[r] == 0 and a.parasites[r] == 0 and a.populations[r] == 0, "hostless burden or resurrection")
+    local values = Observatory.layer_values(w, "disease")
+    check(#values == 128, "disease map absent")
+end)
+
+test("coevolution schema 2 backfill and continuation preserve health and inherited traits", function()
+    local a, b = EON.WorldGen.generate(9105), EON.WorldGen.generate(9105)
+    for _, w in ipairs({a,b}) do
+        local bio = w.planet.biosphere
+        bio.interactions = nil
+        for _, s in ipairs(bio.species) do
+            s.infection, s.parasites = nil, nil
+            s.traits.attack, s.traits.defense, s.traits.immunity = nil,nil,nil
+        end
+        check(EON.Save.migrate(w) ~= nil and w.meta.schema_version == 2, "schema backfill failed")
+        bio.species[3].infection[1] = 0.3
+        bio.species[3].traits.immunity = 0.8
+    end
+    EON.Save.migrate(b)
+    check(b.planet.biosphere.species[3].infection[1] == 0.3, "infection lost during migration")
+    local ra, rb = EON.RNG.new(91051), EON.RNG.new(91051)
+    for i = 1, 8 do EON.Biosphere.season_step(a, ra); EON.Biosphere.season_step(b, rb) end
+    local x, y = a.planet.biosphere, b.planet.biosphere
+    check(#x.species == #y.species and x.interactions.diet_changes == y.interactions.diet_changes, "continuation diverged")
+    for i = 1, #x.species do
+        check(near(x.species[i].total_population, y.species[i].total_population), "population diverged")
+        check(near(x.species[i].traits.immunity, y.species[i].traits.immunity), "trait diverged")
+    end
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)

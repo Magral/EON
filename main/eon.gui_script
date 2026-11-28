@@ -39,6 +39,7 @@ local LAYERS = {
     { id = "species", label = "ВИД" },
     { id = "migration", label = "МИГРАЦИЯ" },
     { id = "competition", label = "КОНКУР." },
+    { id = "disease", label = "БОЛЕЗНИ" },
     { id = "disaster", label = "КАТАКЛИЗМ" }
 }
 
@@ -66,6 +67,8 @@ local function layer_color(layer, value)
         return heat_color(value, vmath.vector3(0.12, 0.17, 0.13), vmath.vector3(0.25, 0.84, 0.42))
     elseif layer == "species" then
         return heat_color(value, vmath.vector3(0.12, 0.15, 0.19), vmath.vector3(0.97, 0.62, 0.22))
+    elseif layer == "disease" then
+        return heat_color(value, vmath.vector3(0.12, 0.18, 0.20), vmath.vector3(0.80, 0.22, 0.70))
     elseif layer == "competition" then
         return heat_color(value, vmath.vector3(0.12, 0.18, 0.20), vmath.vector3(0.95, 0.58, 0.20))
     elseif layer == "disaster" then
@@ -323,7 +326,8 @@ local function draw_region_panel(self, g)
             "КАТАКЛИЗМ: " .. tostring(summary.disaster_type or "нарушение") .. "  " .. number(summary.disturbance),
             0.50, COLORS.disaster)
     end
-    add_text(self, center, g.height - 314, "КОНКУРЕНЦИЯ  " .. number(summary.competition_pressure), 0.50, COLORS.season)
+    add_text(self, center, g.height - 314, "КОНКУР. " .. number(summary.competition_pressure) ..
+        "  БОЛЕЗНИ " .. number(summary.disease_pressure), 0.46, COLORS.season)
     if summary.recovery_active then
         add_text(self, center, g.height - 335,
             "ВОССТАНОВЛЕНИЕ  " .. tostring(math.floor((summary.recovery_progress or 0) * 100)) .. "%",
@@ -441,7 +445,9 @@ local function draw_species_panel(self, g)
         if species.parent_species_id then
             add_text(self, center, g.height - 324, "ПРОИЗОШЁЛ ОТ  " .. tostring(species.parent_species_id), 0.46, COLORS.accent)
         end
-        local events = Observatory.latest_migrations(self.world, species.id, 3)
+        add_text(self, center, g.height - 342, "АТАКА " .. number(species.traits.attack) .. "  ЗАЩИТА " ..
+            number(species.traits.defense) .. "  ИММ. " .. number(species.traits.immunity), 0.43, COLORS.accent)
+        local events = Observatory.latest_migrations(self.world, species.id, 2)
         add_text(self, center, g.height - 350, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.50, COLORS.muted)
         for index = 1, #events do
             local event = events[index]

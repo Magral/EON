@@ -49,6 +49,9 @@ function M.layer_values(world, layer, species_id)
         elseif layer == "disaster" then
             value = clamp(region.disturbance or 0, 0, 1)
             maximum = math.max(maximum, value)
+        elseif layer == "disease" then
+            value = clamp(region.disease_pressure or 0, 0, 1)
+            maximum = math.max(maximum, value)
         elseif layer == "competition" then
             value = clamp(region.competition_pressure or 0, 0, 1)
             maximum = math.max(maximum, value)
@@ -103,6 +106,10 @@ function M.region_summary(world, region_index, species_id)
         climate_mean_moisture = region.climate_mean_moisture or region.moisture or 0,
         disturbance = region.disturbance or 0,
         competition_pressure = region.competition_pressure or 0,
+        disease_pressure = region.disease_pressure or 0,
+        parasite_pressure = region.parasite_pressure or 0,
+        symbiosis = region.symbiosis or 0,
+        niche_pressure = region.niche_pressure or 0,
         disaster_type = region.disaster_type,
         season = world.planet.climate and world.planet.climate.season or "Весна",
         biome_transition = region.biome_transition,
