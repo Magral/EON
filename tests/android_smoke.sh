@@ -13,6 +13,8 @@ trap capture EXIT
 # Keep launcher/system ANR dialogs from covering the game on this disposable emulator.
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
+# Acknowledge the one-time system tutorial on the disposable emulator.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install "$apk"
 activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)
 [[ "$activity" == "$package/"* ]]
