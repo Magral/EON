@@ -241,10 +241,11 @@ local function draw_header(self, g)
     local title = add_text(self, g.margin + 6, g.height - 16, "EON / ЖИВАЯ ПЛАНЕТА", 0.72, COLORS.accent)
     gui.set_pivot(title, gui.PIVOT_W)
     local climate = self.world.planet.climate or {}
+    local light = climate.insolation and "  ·  СВЕТ "..integer(climate.insolation*100).."%" or ""
     local subtitle = add_text(self, g.margin + 6, g.height - 39,
         "SEED " .. tostring(self.world.meta.seed) .. "   ·   ГОД " .. integer(self.world.meta.year) ..
         "   ·   " .. tostring(climate.season or "Весна") .. "   ·   ΔT " .. number(climate.global_temperature_anomaly) ..
-        "   ·   ВИДОВ " .. tostring(self.world.planet.biosphere.living_species or 0) ..
+        "   ·   ВИДОВ " .. tostring(self.world.planet.biosphere.living_species or 0) .. light ..
         (self.world.planet.biosphere.recovery_state and self.world.planet.biosphere.recovery_state.active and
             "   ·   ВОССТАНОВЛЕНИЕ " .. tostring(math.floor((self.world.planet.biosphere.recovery_state.progress or 0) * 100)) .. "%"
             or ""),

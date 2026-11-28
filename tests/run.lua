@@ -2042,6 +2042,36 @@ test("mid-season save and reload preserve exact simulation and RNG state", funct
     compare(continuous, loaded, "world after continuation")
 end)
 
+test("seeded light cycles produce rare outcomes through normal simulation",function()
+    local cases = {
+        {seed=2513496, outcome="extinction", limit=250},
+        {seed=12462751, outcome="collapse", limit=200},
+        {seed=3246599, outcome="unrealized", limit=500}
+    }
+    for _,case in ipairs(cases) do
+        local world=EON.WorldGen.generate(case.seed)
+        local another=EON.WorldGen.generate(case.seed)
+        local climate=world.planet.climate
+        check(climate.orbit and near(climate.insolation,another.planet.climate.insolation),
+            "seed did not reproduce the initial light")
+        for key,value in pairs(climate.orbit) do
+            check(value==another.planet.climate.orbit[key],"seed did not reproduce the orbit")
+        end
+        local rng=EON.RNG.for_biosphere(world)
+        for _=1,case.limit do
+            EON.Biosphere.step(world,rng)
+            if world.planetary.outcome then break end
+        end
+        local outcome=world.planetary.outcome
+        check(outcome and outcome.kind==case.outcome,"missing naturally simulated outcome: "..case.outcome)
+        local light=climate.insolation
+        local orbit=climate.orbit
+        check(EON.Save.migrate(world),"orbit world no longer loads")
+        check(world.planet.climate.orbit==orbit and near(world.planet.climate.insolation,light),
+            "migration regenerated the orbit or changed its phase")
+    end
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)

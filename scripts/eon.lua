@@ -182,6 +182,11 @@ function Climate.initialize(world)
     return climate
 end
 
+local function orbit_light(orbit, year)
+    local phase = orbit.phase + year / orbit.period * math.pi * 2
+    return clamp(orbit.mean + orbit.amplitude * math.cos(phase), 0.04, 1)
+end
+
 function Climate.begin_year(world, year)
     local climate = Climate.initialize(world)
     if not climate then return end
@@ -189,6 +194,10 @@ function Climate.begin_year(world, year)
 
     local phase = ((year + climate.phase) / climate.cycle_period) * math.pi * 2
     local cooling = climate.cooling_years > 0 and climate.cooling_strength or 0
+    if climate.orbit then
+        climate.insolation = orbit_light(climate.orbit, year)
+        cooling = cooling + (1 - climate.insolation) * 0.16
+    end
     local temperature_anomaly =
         math.sin(phase) * 0.035 +
         math.sin(phase * 0.37 + climate.phase * 0.21) * 0.018 +
@@ -417,8 +426,9 @@ local function map_generate(rng)
     return { width = width, height = height, regions = regions }
 end
 
-local function biosphere_generate(map, rng)
+local function biosphere_generate(map, rng, initial_light)
     local species = {}
+    local abundance = initial_light and clamp((initial_light - 0.12) / 0.78, 0.05, 1) or 1
     for definition_index = 1, #DEFINITIONS do
         local definition = clone(DEFINITIONS[definition_index])
         definition.populations = {}
@@ -443,7 +453,7 @@ local function biosphere_generate(map, rng)
             local fit = suitability(definition, region)
             local base = definition.role == "producer" and (13 + region.fertility * 12) or (2.2 + region.fertility * 3.2)
             local population = fit >= 0.08 and base * fit * (0.75 + rng:float() * 0.50) or 0
-            population = math.floor(population * 100 + 0.5) / 100
+            population = math.floor(population * abundance * 100 + 0.5) / 100
             definition.populations[region_index] = population
             definition.migration_in[region_index] = 0
             definition.migration_out[region_index] = 0
@@ -897,9 +907,11 @@ function Biosphere.migrate(map, biosphere, scale, accumulate)
     return moved_total
 end
 
-local function update_producers(map, biosphere, scale, recovery_intensity)
+local function update_producers(map, biosphere, scale, recovery_intensity, insolation)
     scale = tonumber(scale) or 1
     recovery_intensity = clamp(tonumber(recovery_intensity) or 0, 0, 1)
+    local light = insolation or 1
+    local light_deficit = math.max(0, 0.58 - light)
     local snapshot = {}
     for species_index = 1, #biosphere.species do
         local species = biosphere.species[species_index]
@@ -923,8 +935,9 @@ local function update_producers(map, biosphere, scale, recovery_intensity)
                 region.competition_pressure = math.max(region.competition_pressure or 0, pressure)
                 local recovery_boost = 1 + recovery_intensity * (1 - (region.biomass or 0)) * 0.72
                 local growth = population * species.base_growth * fit * (1 - population / capacity) *
-                    scale * competition_factor * recovery_boost
-                species.populations[region_index] = clamp(population + growth, 0, capacity)
+                    scale * competition_factor * recovery_boost * light
+                local light_loss = population * light_deficit * 0.66 * scale
+                species.populations[region_index] = clamp(population + growth - light_loss, 0, capacity)
                 species.competition_index = (species.competition_index or 0) * 0.75 + pressure * 0.25
             end
         end
@@ -1355,7 +1368,7 @@ function Biosphere.season_step(world, rng)
 
     local by_id = species_by_id(biosphere)
     local recovery = ensure_recovery_state(biosphere)
-    update_producers(map, biosphere, 0.25, recovery.active and recovery.intensity or 0)
+    update_producers(map, biosphere, 0.25, recovery.active and recovery.intensity or 0, climate.insolation)
     apply_predation(map, biosphere, by_id, 0.25)
     update_consumers(map, biosphere, by_id, 0.25)
     local migration_scale = 0.25 * (1 + (recovery.active and recovery.intensity or 0) * 0.35)
@@ -1432,11 +1445,25 @@ function WorldGen.generate(seed)
     local map_rng = root:fork("eon.planet.map.v2")
     local biosphere_rng = root:fork("eon.planet.biosphere.v2")
     local map = map_generate(map_rng)
-    local biosphere = biosphere_generate(map, biosphere_rng)
+    local orbit_rng = root:fork("eon.planet.orbit.v1")
+    local climate = {}
+    -- An independent stream keeps stable worlds and old saves on their existing trajectories.
+    if orbit_rng:chance(0.10) then
+        local mean, swing = orbit_rng:float(), orbit_rng:float()
+        local dim = orbit_rng:fork("eon.planet.orbit.dim"):chance(0.25)
+        climate.orbit = {
+            mean = dim and (0.45 + 0.025 * mean) or (0.32 + 0.44 * mean),
+            amplitude = dim and (0.005 + 0.020 * swing) or (0.10 + 0.40 * swing),
+            period = orbit_rng:int(180, 460),
+            phase = 2 * math.pi * orbit_rng:float()
+        }
+        climate.insolation = orbit_light(climate.orbit, 0)
+    end
+    local biosphere = biosphere_generate(map, biosphere_rng, climate.insolation)
 
     local world = {
         meta = { version = "0.2.0", schema_version = 2, seed = seed, year = 0 },
-        planet = { map = map, biosphere = biosphere, climate = {}, ecology = { biomass = 0, biodiversity = 1, recovery = 0, recovery_active = false } },
+        planet = { map = map, biosphere = biosphere, climate = climate, ecology = { biomass = 0, biodiversity = 1, recovery = 0, recovery_active = false } },
         civilization = { population = 0, knowledge = 0, era_name = "Доисторическая эпоха", social = { stability = 0.5 } },
         creator = { influence = 0, intervention_level = "medium" },
         calendar = { year = 0 },

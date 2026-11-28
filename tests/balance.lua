@@ -23,6 +23,8 @@ for _, era in ipairs(eras) do
 end
 columns[#columns + 1] = "aquatic_innovations"
 columns[#columns + 1] = "pastoral_innovations"
+columns[#columns + 1] = "orbital_cycle"
+columns[#columns + 1] = "minimum_light"
 io.stdout:setvbuf("line")
 print(table.concat(columns, "\t"))
 
@@ -33,10 +35,13 @@ for index = first, first + count - 1 do
     local seed = index * 104729 % 2147483647
     local world = EON.WorldGen.generate(seed)
     local rng = EON.RNG.for_biosphere(world)
+    local climate = world.planet.climate
+    local minimum_light = climate.insolation or 1
     local first_sapience, first_era = nil, {}
     local absence, longest_absence = 0, 0
     for year = 1, years do
         EON.Biosphere.step(world, rng)
+        minimum_light = math.min(minimum_light, climate.insolation or 1)
         assert(world.meta.year == year and world.planetary.last_year == year,
             string.format("seed %d stopped at year %d", seed, year))
         local civilization = world.civilization
@@ -78,6 +83,8 @@ for index = first, first + count - 1 do
     end
     row[#row + 1] = aquatic
     row[#row + 1] = pastoral
+    row[#row + 1] = climate.orbit and "yes" or "no"
+    row[#row + 1] = string.format("%.3f", minimum_light)
     print(table.concat(row, "\t"))
 end
 
