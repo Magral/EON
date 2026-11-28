@@ -10,6 +10,9 @@ capture() {
 }
 phase=setup
 trap capture EXIT
+# Keep launcher/system ANR dialogs from covering the game on this disposable emulator.
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure anr_show_background 0
 adb install "$apk"
 activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)
 [[ "$activity" == "$package/"* ]]
@@ -33,6 +36,7 @@ run() {
     adb shell am force-stop "$package"
     adb shell wm size "$viewport"
     adb shell wm density 160
+    sleep 2
     adb logcat -c
     adb shell am start -W -n "$activity"
     wait_log "EON ANDROID START year=$start_year loaded=$loaded"
@@ -58,7 +62,7 @@ PY
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-chart.png"
     wait_log "EON ANDROID SAVED year=$save_year"
-    if grep -Eq 'ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)|EON (.*SAVE ERROR|SAVE BLOCKED)' "$reports/$phase.log"; then
+    if grep -Eq 'ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)|EON (.*SAVE ERROR|SAVE BLOCKED)|ANR in com[.]magral[.]eon[.]smoke' "$reports/$phase.log"; then
         tail -n 150 "$reports/$phase.log"
         return 1
     fi

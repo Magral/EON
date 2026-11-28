@@ -326,7 +326,8 @@ local function draw_region_panel(self, g)
     local panel_y = g.height * 0.49
     add_box(self, center, panel_y, g.side_width, panel_height, COLORS.panel)
     add_text(self, center, g.height - 88, "РЕГИОН " .. tostring(summary.id), 0.70, COLORS.accent)
-    add_text(self, center, g.height - 111, string.upper(summary.biome or "—"), 0.66, COLORS.text)
+    local biome = EON.Biomes[summary.biome]
+    add_text(self, center, g.height - 111, biome and biome.name or "—", 0.66, COLORS.text)
     add_text(self, center, g.height - 145, "ТЕМПЕРАТУРА   " .. number(summary.temperature), 0.58, COLORS.text)
     add_text(self, center, g.height - 168, "ВЛАЖНОСТЬ      " .. number(summary.moisture), 0.58, COLORS.text)
     add_text(self, center, g.height - 191, "ПЛОДОРОДИЕ     " .. number(summary.fertility), 0.58, COLORS.text)
