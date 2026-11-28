@@ -4,7 +4,8 @@ local SAVE_SLOT = "eon_world"
 local DEFAULT_SEED = 20261128
 
 function init(self)
-    local loaded = EON.Save.load(SAVE_SLOT)
+    local loaded, reason = EON.Save.load(SAVE_SLOT)
+    self.save_blocked = not loaded and reason ~= "save_not_found"
     if loaded then
         self.world = loaded
     else
@@ -27,7 +28,7 @@ function update(self, dt)
         self.accumulator = self.accumulator - 1
 
         if self.world.meta.year % 10 == 0 then
-            EON.Save.save(self.world, SAVE_SLOT)
+            if not self.save_blocked then EON.Save.save(self.world, SAVE_SLOT) end
             print("EON YEAR " .. tostring(self.world.meta.year) ..
                 "; population=" .. string.format("%.2f", self.world.planet.biosphere.total_population) ..
                 "; living_species=" .. tostring(self.world.planet.biosphere.living_species))
