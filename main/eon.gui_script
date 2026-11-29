@@ -1119,7 +1119,11 @@ local function apply_action(self, action)
         if self.creator_modal_probe and not self.world.creator.pending then
             install_creator_modal_probe(self)
         end
-        if not open_creator_modal(self) then self.view = "creator" end
+        if open_creator_modal(self) then
+            if self.android_probe then print("EON ANDROID CREATOR MODAL paused=true") end
+        else
+            self.view = "creator"
+        end
     elseif string.sub(action,1,14) == "creator_level_" then
         EON.Creator.set_level(self.world,string.sub(action,15))
         local ok=save_world(self)
