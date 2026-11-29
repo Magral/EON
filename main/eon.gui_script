@@ -1068,7 +1068,7 @@ local function draw_civilization_panel(self,g)
     }
     local row_gap=g.height>=600 and 55 or 44
     local row_top=title_y-159
-    local row_limit=g.height>=600 and 4 or 3
+    local row_limit=g.height>=640 and 4 or (g.height>=520 and 3 or 2)
     for row=1,math.min(#living,row_limit) do
         local society=living[row]
         local yy=row_top-(row-1)*row_gap
@@ -1119,6 +1119,52 @@ local function draw_civilization_panel(self,g)
     end
 
     local region_y=math.max(panel_bottom+g.height*.11,g.height*.23)
+    -- Keep a species population trend inside the civilization illustration panel.
+    -- The leading society is selected by population, while the plotted series stays
+    -- explicitly about its species across the whole planet.
+    local leading=c.society or living[1]
+    if leading then
+        local series=Observatory.population_series(self.world,leading.species_id,18)
+        local last=series[#series] or {year=self.world.meta.year or 0,value=leading.population}
+        local chart_width=g.side_width*.84
+        local chart_height=64
+        local chart_y=region_y+math.min(70,g.height*.10)
+        add_box(self,x,chart_y,chart_width,chart_height,COLORS.panel_alt)
+        add_text(self,x,chart_y+chart_height*.5-12,
+            "ВИД · ВСЯ ПЛАНЕТА · "..integer(last.value),.37,COLORS.selected)
+        local plot_width=chart_width-26
+        local plot_height=21
+        local plot_left=x-plot_width*.5
+        local plot_bottom=chart_y-15
+        local maximum=1
+        for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
+        add_box(self,x,plot_bottom,plot_width,1,COLORS.border)
+        local points={}
+        for index,point in ipairs(series) do
+            local progress=#series>1 and (index-1)/(#series-1) or .5
+            points[index]={
+                x=plot_left+plot_width*progress,
+                y=plot_bottom+plot_height*math.max(0,math.min(1,(point.value or 0)/maximum))
+            }
+        end
+        for index=2,#points do
+            local a,b=points[index-1],points[index]
+            local dx,dy=b.x-a.x,b.y-a.y
+            local length=math.sqrt(dx*dx+dy*dy)
+            if length>1 then
+                local line=add_box(self,(a.x+b.x)*.5,(a.y+b.y)*.5,length,2,COLORS.accent)
+                gui.set_rotation(line,vmath.quat_rotation_z(math.atan2(dy,dx)))
+            end
+        end
+        if #points>0 then
+            add_pie(self,points[#points].x,points[#points].y,6,6,COLORS.season)
+        end
+        local first=series[1] or {year=self.world.meta.year or 0}
+        add_text(self,x-chart_width*.5+8,chart_y-chart_height*.5+5,
+            "ГОД "..integer(first.year),.27,COLORS.muted)
+        add_text(self,x+chart_width*.5-8,chart_y-chart_height*.5+5,
+            "ГОД "..integer(last.year),.27,COLORS.muted)
+    end
     add_box(self,x,region_y+32,g.side_width*.84,2,COLORS.border)
     add_text(self,x,region_y+21,"СРЕДА И КУЛЬТУРА ВЫБРАННОГО РЕГИОНА",.43,COLORS.accent)
     local region=self.world.planet.map.regions[self.selected_region]
@@ -1238,7 +1284,7 @@ local function draw_technology_panel(self,g)
     add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
 
     local eras=EON.Technology.eras()
-    local era_images={"agriculture","industry","science","science","space"}
+    local era_images={"agriculture","industry","science","insight","space"}
     local gap=10
     local card_width=(w-gap*(#eras-1))/#eras
     local card_y=y-132
