@@ -125,6 +125,8 @@ run() {
     fi
     wait_for_game_focus
     wait_log "EON ANDROID PERF paused=false" 1 180
+    sleep 1
+    capture_landscape "$reports/$phase-map.png"
     grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
         "$reports/$phase.log"
     python3 - "$reports/$phase.log" <<'PY'
@@ -144,8 +146,6 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    sleep 1
-    capture_landscape "$reports/$phase-map.png"
     read -r x y pause_x worlds_x worlds_y slot_x slot1_y slot2_y creator_x creator_y modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y < <(python3 - "$reports/$phase-map.png" <<'PY'
 import struct
 import sys

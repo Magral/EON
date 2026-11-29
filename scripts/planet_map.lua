@@ -1,7 +1,7 @@
 local M = {}
 
-M.WIDTH = 256
-M.HEIGHT = 128
+M.WIDTH = 224
+M.HEIGHT = 112
 
 local function clamp(value, low, high)
     return math.max(low, math.min(high, value))
@@ -23,19 +23,18 @@ local function color_at(colors, x, y)
     return colors[(y - 1) * 16 + x]
 end
 
-local function smooth_noise(x, y, seed)
+local function noise_sample(ix, iy, salt)
+    local hash = (ix * 374761 + iy * 668265 + salt) % 2147483647
+    return ((hash * 48271 + 1) % 2147483647) / 2147483647
+end
+
+local function smooth_noise(x, y, salt)
     local gx, gy = math.floor(x / 8), math.floor(y / 8)
     local tx, ty = (x / 8) - gx, (y / 8) - gy
     tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
 
-    local function sample(ix, iy)
-        local hash = (ix * 374761 + iy * 668265 + seed * 144269) % 2147483647
-        hash = (hash * 48271 + 1) % 2147483647
-        return hash / 2147483647
-    end
-
-    local a = sample(gx, gy) * (1 - tx) + sample(gx + 1, gy) * tx
-    local b = sample(gx, gy + 1) * (1 - tx) + sample(gx + 1, gy + 1) * tx
+    local a = noise_sample(gx, gy, salt) * (1 - tx) + noise_sample(gx + 1, gy, salt) * tx
+    local b = noise_sample(gx, gy + 1, salt) * (1 - tx) + noise_sample(gx + 1, gy + 1, salt) * tx
     return a * (1 - ty) + b * ty
 end
 
@@ -53,6 +52,11 @@ end
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer)
     width, height = width or M.WIDTH, height or M.HEIGHT
     seed = math.floor(math.abs(tonumber(seed) or 1)) % 65521
+    local terrain_salt = (seed + 2609) * 144269
+    local detail_salt = (seed + 4099) * 144269
+    local cloud_salt = (seed + 1201) * 144269
+    local coast_salt = (seed + 419) * 144269
+    local shore_salt = (seed + 887) * 144269
     local pixels = {}
     local output = 0
 
@@ -92,11 +96,11 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     land01 * (1 - tx) * ty + land11 * tx * ty
                 -- Share a few deterministic noise fields across relief, water and cloud detail.
                 -- Recomputing many independent fields for every pixel stalled mobile rendering.
-                local terrain = smooth_noise(px * 0.24 + 131, py * 0.24 - 47, seed + 2609)
-                local detail = smooth_noise(px * 0.88 + 89, py * 0.88 + 173, seed + 4099)
-                local cloud = smooth_noise(px * 0.32 + 41, py * 0.32 - 17, seed + 1201)
-                local broad_coast = (smooth_noise(px * 0.52, py * 0.52, seed + 419) - 0.5) * 0.30
-                local broken_coast = (smooth_noise(px * 2.1, py * 2.1, seed + 887) - 0.5) * 0.12
+                local terrain = smooth_noise(px * 0.24 + 131, py * 0.24 - 47, terrain_salt)
+                local detail = smooth_noise(px * 0.88 + 89, py * 0.88 + 173, detail_salt)
+                local cloud = biome_layer and smooth_noise(px * 0.32 + 41, py * 0.32 - 17, cloud_salt) or 0
+                local broad_coast = (smooth_noise(px * 0.52, py * 0.52, coast_salt) - 0.5) * 0.30
+                local broken_coast = (smooth_noise(px * 2.1, py * 2.1, shore_salt) - 0.5) * 0.12
                 local shoreline = 0.5 + broad_coast + broken_coast
 
                 if land < shoreline then
