@@ -109,24 +109,27 @@ local function species_art_role(role)
     return "herbivore"
 end
 
-local function add_species_portrait(self, species, x, y, diameter)
+local function add_species_portrait(self, species, x, y, diameter, slot)
     local seed = self.world.meta.seed
     local key = table.concat({ tostring(seed), tostring(species.id), tostring(species.role),
         tostring(species.mutation_count or 0) }, ":")
-    local name = "eon_selected_organism"
+    local texture_slot = tostring(slot or "selected")
+    local name = "eon_organism_" .. texture_slot
+    local keys = self.species_portrait_keys or {}
+    self.species_portrait_keys = keys
     local size = SpeciesPortrait.SIZE
-    if self.species_portrait_key ~= key then
+    if keys[texture_slot] ~= key then
         local pixels = SpeciesPortrait.rasterize(species, seed)
         local ready
-        if self.species_portrait_key then
+        if keys[texture_slot] then
             ready = gui.set_texture_data(name, size, size, "rgba", pixels, true)
         else
             ready = gui.new_texture(name, size, size, "rgba", pixels, true)
         end
-        if ready then self.species_portrait_key = key end
+        if ready then keys[texture_slot] = key end
     end
 
-    if self.species_portrait_key == key then
+    if keys[texture_slot] == key then
         local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
     else
@@ -1090,7 +1093,7 @@ local function draw_civilization_panel(self,g)
         local left=x-g.side_width*.40
         if species then
             local icon_x=left+17
-            add_atlas_image(self,icon_x,yy+1,32,32,species_art_role(species.role),.25)
+            add_species_portrait(self,species,icon_x,yy+1,36,"society_"..row)
             left=left+40
         end
         local name=add_text(self,left,yy+10,display_name,.57,COLORS.text)
