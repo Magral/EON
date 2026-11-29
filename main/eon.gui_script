@@ -640,11 +640,11 @@ local function draw_map(self, g)
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
             "   ·   ЖИЗНЬ: ПОПУЛЯЦИИ   ·   ВИДЫ: ИКОНКИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
-    add_text(self, center_x, g.map_bottom - 4, legend, 0.54, COLORS.muted)
+    add_text(self, center_x, g.map_bottom + 9, legend, 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
         local item = LAYERS[index]
-        add_button(self, g.map_left + (index - 0.5) * button_width, 43,
+        add_button(self, g.map_left + (index - 0.5) * button_width, 73,
             button_width - 3, 28, item.label, "layer_" .. item.id, self.layer == item.id)
     end
 end
@@ -1002,7 +1002,7 @@ local function draw_species_panel(self, g)
             end
         end
     end
-    local navigation_y = g.height < 600 and 36 or 93
+    local navigation_y = g.height < 600 and 73 or 93
     add_button(self, center - g.side_width * 0.34, navigation_y, 54, 27, "◀ ВИД", "species_prev", false)
     add_button(self, center + g.side_width * 0.34, navigation_y, 54, 27, "ВИД ▶", "species_next", false)
 end
@@ -1699,7 +1699,7 @@ local function render(self)
         draw_species_panel(self, g)
     end
 
-    local footer_y = g.height < 600 and 12 or 22
+    local footer_y = 22
     local footer = add_text(self, g.margin + 6, footer_y,
         "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or ""), 0.48, COLORS.muted)
