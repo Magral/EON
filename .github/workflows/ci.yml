@@ -18,6 +18,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y lua5.1
+      - name: Fetch pinned Visual Core for Lua
+        run: |
+          url=$(sed -n 's/^dependencies#0 = //p' game.project)
+          curl -fsSL --retry 3 "$url" -o "$RUNNER_TEMP/visual-core.zip"
+          unzip -q "$RUNNER_TEMP/visual-core.zip" -d "$RUNNER_TEMP"
+          core=("$RUNNER_TEMP"/Defold-Visual-Core-*)
+          echo "LUA_PATH=${core[0]}/?.lua;;" >> "$GITHUB_ENV"
       - name: Check Lua syntax
         run: |
           find scripts tests -name '*.lua' -print0 | xargs -0 -r -n1 luac5.1 -p
