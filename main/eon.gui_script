@@ -568,7 +568,8 @@ local function draw_map(self, g)
                 local ring = add_pie(self, x, y, diameter, diameter, COLORS.selected)
                 gui.set_inner_radius(ring, diameter * 0.39)
             end
-            local hit = add_box(self, x, y, cell_width, g.cell + 1, vmath.vector4(1, 1, 1, 0))
+            local hit = add_box(self, x, y, cell_width, g.cell + 1, COLORS.background)
+            gui.set_visible(hit, false)
             self.map_nodes[index] = hit
         end
 
@@ -2456,6 +2457,7 @@ function on_input(self, action_id, action)
                 local node = self.map_nodes[index]
                 if gui.pick_node(node, action.x, action.y) then
                     self.selected_region = index
+                    if self.android_probe then print("EON ANDROID REGION id=" .. index) end
                     self.scene_dirty = true
                     return true
                 end
