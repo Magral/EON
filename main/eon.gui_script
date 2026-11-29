@@ -132,9 +132,9 @@ local function add_species_portrait(self, species, x, y, diameter, slot)
     if keys[texture_slot] == key then
         local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
-    else
-        add_atlas_image(self, x, y, diameter, diameter, species_art_role(species.role), .25)
+        return node
     end
+    return add_atlas_image(self, x, y, diameter, diameter, species_art_role(species.role), .25)
 end
 
 local ROLE_LABELS = {
@@ -915,7 +915,9 @@ local function draw_tree(self, g)
             local node_x = left + 34 + graph_width * progress
             for index, item in ipairs(group) do
                 local node_y = top_y - index / (#group + 1) * (top_y - bottom_y)
-                positions[item.id] = { x = node_x, y = node_y, item = item, generation = generation }
+                local spacing = (top_y - bottom_y) / (#group + 1)
+                positions[item.id] = { x = node_x, y = node_y, item = item,
+                    diameter = math.min(60, spacing * .88) }
             end
         end
     end
@@ -943,23 +945,26 @@ local function draw_tree(self, g)
         end
     end
 
-    for _, item in ipairs(visible) do
+    for index, item in ipairs(visible) do
         local point = positions[item.id]
+        local diameter = point.diameter
         local role_color = item.extinct and COLORS.muted or
             (item.role == "producer" and COLORS.producer or
             (item.role == "predator" and COLORS.disaster or
             (item.role == "herbivore" and COLORS.selected or COLORS.consumer)))
         if item.id == selected.id then
-            add_pie(self, point.x, point.y, 48, 48, COLORS.selected)
-            gui.set_inner_radius(self.nodes[#self.nodes], 22)
+            local halo = add_pie(self, point.x, point.y, diameter + 8, diameter + 8, COLORS.selected)
+            gui.set_inner_radius(halo, diameter * .5 + 2)
         end
-        add_pie(self, point.x, point.y, 40, 40, role_color)
-        gui.set_inner_radius(self.nodes[#self.nodes], 17)
-        local portrait = add_atlas_image(self, point.x, point.y, 34, 34,
-            species_art_role(item.role), .25)
+        add_pie(self, point.x, point.y, diameter, diameter,
+            vmath.vector4(role_color.x * .21, role_color.y * .29, role_color.z * .35, 1))
+        local ring = add_pie(self, point.x, point.y, diameter, diameter, role_color)
+        gui.set_inner_radius(ring, math.max(1, diameter * .5 - 2))
+        local portrait = add_species_portrait(self, item, point.x, point.y,
+            diameter - 4, "lineage_" .. index)
         self.buttons[#self.buttons + 1] = { node = portrait, action = "tree_species_" .. tostring(item.id) }
         if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
-        local label_x = point.x + 25
+        local label_x = point.x + diameter * .5 + 5
         local available = math.max(40, left + width - label_x)
         local name = item.name or "безымянный вид"
         local glyphs = {}
@@ -1969,6 +1974,13 @@ local function set_world(self, world, index, save_blocked)
     self.layer, self.layer_label = "biome", "БИОМЫ"
     self.map_layers = {}
     self.selected_region, self.selected_species = 1, 1
+    local most_biomass = -1
+    for _, region in ipairs(world.planet.map.regions) do
+        local biomass = region.biomass or 0
+        if region.biome ~= "ocean" and biomass > most_biomass then
+            self.selected_region, most_biomass = region.id, biomass
+        end
+    end
     self.history_offset, self.history_filter = nil, nil
     self.technology_selected, self.creator_status = nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
