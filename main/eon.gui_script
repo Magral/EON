@@ -338,7 +338,7 @@ local function draw_civilization_trade_routes(self, g, map)
                 local x1, y1 = region_position(g, source)
                 local x2, y2 = region_position(g, target)
                 local distance = math.sqrt((x2 - x1)^2 + (y2 - y1)^2)
-                local dots = math.min(9, math.max(2, math.floor(distance / math.max(6, g.cell * .22))))
+                local dots = math.min(5, math.max(2, math.floor(distance / math.max(6, g.cell * .28))))
                 local size = math.max(3, g.cell * .10)
                 for step = 1, dots do
                     if step % 2 == 1 then
@@ -446,8 +446,7 @@ local function draw_map(self, g)
             local marker_color = marker and marker.role == "producer" and COLORS.producer or
                 (marker and marker.role == "predator" and COLORS.disaster or COLORS.consumer)
             local size = math.min(g.cell * scale * 0.42, 4 + math.sqrt(amount) * 0.42)
-            add_pie(self, x, y, size, size, vmath.vector4(0.025, 0.06, 0.08, 0.54))
-            add_pie(self, x, y, size * 0.68, size * 0.68, marker_color)
+            add_pie(self, x, y, size * 0.78, size * 0.78, marker_color)
         end
     end
 
@@ -482,8 +481,7 @@ local function draw_map(self, g)
             6 + math.sqrt(aggregate.population) * 0.48)
         local color = self.view == "civilization" and
             (society_colors[aggregate.society_id] or COLORS.selected) or COLORS.selected
-        add_pie(self, x, y, size, size, vmath.vector4(.025, .06, .08, .72))
-        add_pie(self, x, y, size * .70, size * .70, color)
+        add_pie(self, x, y, size * .82, size * .82, color)
     end
     draw_civilization_trade_routes(self, g, map)
     sync_migration_particles(self, g)
@@ -870,11 +868,9 @@ local function draw_civilization_panel(self,g)
         local habitat=biome and biome.name or "осваивает разные регионы"
         local left=x-g.side_width*.40
         if species then
-            local icon_x=left+14
-            add_pie(self,icon_x,yy+1,34,34,vmath.vector4(.08,.25,.28,.95))
-            gui.set_inner_radius(self.nodes[#self.nodes],15)
-            add_atlas_image(self,icon_x,yy+1,29,29,species_art_role(species.role),.25)
-            left=left+37
+            local icon_x=left+17
+            add_atlas_image(self,icon_x,yy+1,32,32,species_art_role(species.role),.25)
+            left=left+40
         end
         local name=add_text(self,left,yy+10,display_name,.57,COLORS.text)
         gui.set_pivot(name,gui.PIVOT_W)
