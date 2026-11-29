@@ -238,7 +238,8 @@ local function get_geometry(self)
     local grid_height = math.min(height * 0.68, map_area * 0.59)
     local grid_width = math.min(map_area, grid_height * 1.76)
     -- Preserve the map's 2:1 data while projecting its live surface onto a globe.
-    local planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18)
+    local planet_diameter = math.min(grid_width * 0.72, height * 0.73)
+    local map_center_y = height * 0.537
     local cell_x = planet_diameter / 16
     local cell = planet_diameter / 8
     return {
@@ -248,14 +249,14 @@ local function get_geometry(self)
         cell = cell,
         cell_x = cell_x,
         planet_diameter = planet_diameter,
-        planet_bottom = height * 0.51 - planet_diameter * 0.5,
+        planet_bottom = map_center_y - planet_diameter * 0.5,
         row_height = grid_height / 8,
         grid_width = grid_width,
         grid_height = grid_height,
         map_columns = 16,
         map_rows = 8,
         map_left = margin + (map_area - grid_width) * 0.5,
-        map_bottom = height * 0.51 - grid_height * 0.5,
+        map_bottom = map_center_y - grid_height * 0.5,
         side_left = margin + map_area + 28,
         side_width = math.max(180, width - map_area - margin * 2 - 28)
     }
@@ -473,9 +474,6 @@ local function draw_city(self, aggregate, index, x, y, extent, society, color, c
 end
 
 local function draw_map(self, g)
-    add_text(self, g.map_left + g.grid_width * 0.5, g.height - 62,
-        self.view == "civilization" and "ПОСЕЛЕНИЯ И ПУТИ ОБМЕНА" or "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ",
-        0.70, COLORS.muted)
     local species = selected_species(self)
     local values = Observatory.layer_values(self.world, self.layer, species and species.id)
     local map = self.world.planet.map
@@ -1144,11 +1142,11 @@ local function draw_civilization_panel(self,g)
         local name=add_text(self,left,yy+10,display_name,.57,COLORS.text)
         gui.set_pivot(name,gui.PIVOT_W)
         local descriptor=role.."  ·  "..subsistence
-        local details=add_text(self,left,yy-4,descriptor,.39,COLORS.muted)
+        local details=add_text(self,left,yy-3,descriptor,.36,COLORS.muted)
         gui.set_pivot(details,gui.PIVOT_W)
-        local count_text=add_text(self,x+g.side_width*.39,yy+10,
-            integer(society.population),.42,COLORS.selected)
-        gui.set_pivot(count_text,gui.PIVOT_E)
+        local count_text=add_text(self,left,yy-15,
+            integer(society.population).." жителей",.35,COLORS.selected)
+        gui.set_pivot(count_text,gui.PIVOT_W)
     end
     if #living>row_limit then
         add_text(self,x,row_top-row_limit*row_gap+25,
@@ -1358,7 +1356,7 @@ local function draw_technology_panel(self,g)
     add_text(self,x_right,info_y+info_h*.5-15,v.name.." · "..t.name,.51,COLORS.selected)
     local card_gap=6
     local stat_w=(info_w-24-card_gap*3)/4
-    local stat_y=info_y+39
+    local stat_y=info_y+32
     local stat_x=x_right-info_w*.5+12
     local stats={
         {"ЖИТЕЛИ",integer(v.population),COLORS.text},
