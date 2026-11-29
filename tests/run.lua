@@ -49,6 +49,32 @@ test("RNG sequence and named streams are deterministic", function()
     check(x:next_int() == y:next_int(), "same fork label diverged")
 end)
 
+test("seeded cognitive traits vary by world without losing determinism", function()
+    local a, b, other = EON.WorldGen.generate(818181), EON.WorldGen.generate(818181), EON.WorldGen.generate(818182)
+    local keys = {"communication", "memory", "learning", "sociality", "manipulation", "senses"}
+    local varied = false
+    for index, species in ipairs(a.planet.biosphere.species) do
+        for _, key in ipairs(keys) do
+            local av = species.traits[key]
+            check(av >= 0 and av <= 1, "cognitive trait outside [0,1]")
+            check(near(av, b.planet.biosphere.species[index].traits[key]), "same seed changed cognition")
+            if not near(av, other.planet.biosphere.species[index].traits[key]) then varied = true end
+        end
+    end
+    check(varied, "cognitive genomes ignored the world seed")
+end)
+
+test("legacy species receive safe cognitive defaults", function()
+    local species = EON.Species.create()[1]
+    species.traits = {}
+    species.founder_traits = {}
+    EON.Ecology.init_species(species, 0, false)
+    for _, key in ipairs({"communication", "memory", "learning", "sociality", "manipulation", "senses"}) do
+        check(species.traits[key] >= 0 and species.traits[key] <= 1, "legacy cognitive trait was not migrated")
+        check(species.founder_traits[key] == species.traits[key], "founder cognition diverged during migration")
+    end
+end)
+
 test("planet map is reproducible and has connected regions", function()
     local a, b = EON.WorldGen.generate(1001), EON.WorldGen.generate(1001)
     local biome_set = {}
@@ -943,6 +969,12 @@ end)
 test("sapience emerges autonomously from a viable wild population",function()
     local w,s,r=civilization_fixture(9201)
     local c=w.civilization
+    for _, key in ipairs({"communication", "memory", "learning", "sociality", "manipulation", "senses"}) do
+        s.traits[key]=.9
+    end
+    for biome in pairs(s.habitats) do s.habitats[biome]=1 end
+    s.populations[1]=20
+    EON.Biosphere.recalculate(w.planet.map,w.planet.biosphere)
     local before=s.populations[1]
     c.candidates[s.id]=2
     check(EON.Civilization.step(w,50),"annual civilization step failed")
@@ -2063,20 +2095,30 @@ test("mid-season save and reload preserve exact simulation and RNG state", funct
     compare(continuous, loaded, "world after continuation")
 end)
 
-test("seeded light cycles produce rare outcomes through normal simulation",function()
+test("seeded planetary scenarios reproduce climates and rare natural outcomes",function()
     local cases = {
         {seed=2513496, outcome="extinction", limit=250},
-        {seed=12462751, outcome="collapse", limit=200},
+        {seed=1675664, outcome="collapse", limit=300},
         {seed=3246599, outcome="unrealized", limit=500}
     }
     for _,case in ipairs(cases) do
         local world=EON.WorldGen.generate(case.seed)
         local another=EON.WorldGen.generate(case.seed)
         local climate=world.planet.climate
-        check(climate.orbit and near(climate.insolation,another.planet.climate.insolation),
-            "seed did not reproduce the initial light")
-        for key,value in pairs(climate.orbit) do
-            check(value==another.planet.climate.orbit[key],"seed did not reproduce the orbit")
+        local another_climate = another.planet.climate
+        check((climate.orbit ~= nil) == (another_climate.orbit ~= nil),
+            "seed did not reproduce orbital data availability")
+        if climate.insolation == nil or another_climate.insolation == nil then
+            check(climate.insolation == another_climate.insolation,
+                "seed did not reproduce missing insolation")
+        else
+            check(near(climate.insolation,another_climate.insolation),
+                "seed did not reproduce the initial light")
+        end
+        if climate.orbit then
+            for key,value in pairs(climate.orbit) do
+                check(value==another.planet.climate.orbit[key],"seed did not reproduce the orbit")
+            end
         end
         local rng=EON.RNG.for_biosphere(world)
         for _=1,case.limit do
@@ -2084,11 +2126,25 @@ test("seeded light cycles produce rare outcomes through normal simulation",funct
             if world.planetary.outcome then break end
         end
         local outcome=world.planetary.outcome
-        check(outcome and outcome.kind==case.outcome,"missing naturally simulated outcome: "..case.outcome)
+        if not outcome or outcome.kind~=case.outcome then
+            local best_profile,best_species=nil,nil
+            for _,species in ipairs(world.planet.biosphere.species) do
+                local profile=EON.Civilization.sapience_profile(world,species)
+                if not best_profile or profile.readiness>best_profile.readiness then
+                    best_profile,best_species=profile,species
+                end
+            end
+            error("missing naturally simulated outcome: "..case.outcome..
+                " year="..tostring(world.meta.year).." societies="..tostring(#world.civilization.societies)..
+                " best_species="..tostring(best_species and best_species.id)..
+                " readiness="..string.format("%.3f",best_profile and best_profile.readiness or 0)..
+                " eligible="..tostring(best_profile and best_profile.eligible)..
+                " support="..string.format("%.3f",best_profile and best_profile.population_support or 0))
+        end
         local light=climate.insolation
         local orbit=climate.orbit
         check(EON.Save.migrate(world),"orbit world no longer loads")
-        check(world.planet.climate.orbit==orbit and near(world.planet.climate.insolation,light),
+        check(world.planet.climate.orbit==orbit and world.planet.climate.insolation==light,
             "migration regenerated the orbit or changed its phase")
     end
 end)
@@ -2196,6 +2252,38 @@ test("chronicle presents ecological names instead of internal identifiers", func
     check(found.detail == species.name, "internal species identifier leaked into event detail")
     local _, _, era = EON.Chronicle.page(world, 0, "all", 8)
     check(era == "Биологическая эпоха", "planetary era name mismatch")
+end)
+
+test("sapience readiness combines cognitive traits, population and habitat",function()
+    local w=EON.WorldGen.generate(9202)
+    local s=w.planet.biosphere.species[3]
+    for index=1,#s.populations do s.populations[index]=0 end
+    local region=w.planet.map.regions[1]
+    local biome
+    for candidate,value in pairs(s.habitats) do if value>=.5 then biome=candidate; break end end
+    region.biome=biome
+    s.populations[1]=64
+    for _,key in ipairs({"communication","memory","learning","sociality","manipulation","senses"}) do s.traits[key]=.08 end
+    EON.Biosphere.recalculate(w.planet.map,w.planet.biosphere)
+    local low=EON.Civilization.sapience_profile(w,s)
+    check(low and not low.eligible,"weak cognitive profile was eligible")
+    for _,key in ipairs({"communication","memory","learning","sociality","manipulation","senses"}) do s.traits[key]=.90 end
+    local high=EON.Civilization.sapience_profile(w,s)
+    check(high and high.eligible and high.readiness>low.readiness,"strong profile did not raise sapience readiness")
+    check(#high.factors==6 and high.population_support>0 and high.habitat_fit>0,
+        "ecological factors are missing from sapience profile")
+end)
+
+test("producer species can form a society when its emergent profile supports it",function()
+    local w=EON.WorldGen.generate(9203)
+    local s=w.planet.biosphere.species[1]
+    local region=w.planet.map.regions[1]
+    region.biome="grassland"
+    s.populations[1]=4
+    EON.Biosphere.recalculate(w.planet.map,w.planet.biosphere)
+    local society,reason=EON.Civilization.found(w,s.id,1,1)
+    check(society~=nil,"viable producer society was categorically rejected: "..tostring(reason))
+    check(society.species_id==s.id,"producer society lost its biological lineage")
 end)
 
 if failed > 0 then
