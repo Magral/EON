@@ -1314,12 +1314,30 @@ function update(self, dt)
             EON.Biosphere.season_step(self.world, self.rng)
             self.world.rng_states.biosphere = self.rng:get_state()
             if not creator_was_pending and self.world.creator and self.world.creator.pending then
-                open_creator_modal(self)
-                local ok,reason=save_world(self)
-                if not ok then print("EON CREATOR EVENT SAVE ERROR: "..tostring(reason)) end
-                if self.android_probe then print("EON ANDROID CREATOR MODAL paused=true") end
-                render(self)
-                break
+                if self.smoke_year then
+                    -- Keep the unattended save/reload smoke deterministic when a real
+                    -- Creator event interrupts accelerated simulation.
+                    local event = self.world.creator.pending
+                    local options = EON.Creator.options(self.world)
+                    local selected
+                    for _, option in ipairs(options) do
+                        if option.cost == 0 or self.world.creator.influence >= option.cost then
+                            selected = option
+                            break
+                        end
+                    end
+                    assert(selected, "Creator event has no affordable smoke choice")
+                    local chosen, reason = EON.Creator.choose(self.world, event.id, selected.id)
+                    assert(chosen, tostring(reason))
+                    EON.Chronicle.collect(self.world)
+                else
+                    open_creator_modal(self)
+                    local ok,reason=save_world(self)
+                    if not ok then print("EON CREATOR EVENT SAVE ERROR: "..tostring(reason)) end
+                    if self.android_probe then print("EON ANDROID CREATOR MODAL paused=true") end
+                    render(self)
+                    break
+                end
             end
             if profile then
                 profile.sim_steps = profile.sim_steps + 1
