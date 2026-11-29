@@ -1270,47 +1270,155 @@ local function draw_technology_panel(self,g)
     end
     self.technology_selected=math.max(1,math.min(#active,self.technology_selected or 1))
     local v=active[self.technology_selected]
+    local t=EON.Technology.summary(self.world,v.id)
+    local x_left=x-w*.275
+    local x_right=x+w*.255
     add_button(self,g.margin+68,y,120,26,"НАУКА","view_science",false)
     add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
+
+    local eras=EON.Technology.eras()
+    local era_images={"agriculture","industry","science","science","space"}
+    local gap=10
+    local card_width=(w-gap*(#eras-1))/#eras
+    local card_y=y-132
+    local card_height=94
+    for index,era in ipairs(eras) do
+        local cx=x-w*.5+card_width*.5+(index-1)*(card_width+gap)
+        local achieved=index-1<v.technology.era
+        local current=index-1==v.technology.era
+        local accent=achieved and COLORS.accent or (current and COLORS.season or COLORS.border)
+        add_box(self,cx,card_y,card_width,card_height,
+            current and COLORS.accent_dark or COLORS.panel_alt)
+        add_box(self,cx,card_y+9,card_width-8,48,COLORS.panel)
+        add_atlas_image(self,cx,card_y+9,card_width-10,46,era_images[index],.16)
+        local veil=gui.new_box_node(vmath.vector3(cx,card_y+9,.27),
+            vmath.vector3(card_width-10,46,0))
+        gui.set_color(veil,vmath.vector4(.018,.035,.055,current and .22 or (achieved and .35 or .68)))
+        self.nodes[#self.nodes+1]=veil
+        local title=add_text(self,cx,card_y-20,era.name,.33,
+            current and COLORS.text or (achieved and COLORS.accent or COLORS.muted))
+        gui.set_size(title,vmath.vector3((card_width-12)/(.33*1.3),28,0))
+        gui.set_line_break(title,true)
+        local state=achieved and "✓" or (current and (integer(t.progress*100).."%") or "ЗАКРЫТА")
+        add_text(self,cx,card_y-38,state,.30,accent)
+        if current then
+            local bar_w=card_width-20
+            add_box(self,cx,card_y-card_height*.5+4,bar_w,3,COLORS.border)
+            if t.progress>0 then
+                add_box(self,cx-bar_w*.5+bar_w*t.progress*.5,
+                    card_y-card_height*.5+4,bar_w*t.progress,3,COLORS.season)
+            end
+        end
+    end
+
+    -- A compact population history stays attached to the selected society's species.
+    -- It is supporting context for the planet, not a separate analytics screen.
+    local chart_w=w*.42
+    local chart_h=156
+    local chart_y=168
+    add_box(self,x_left,chart_y,chart_w,chart_h,COLORS.panel_alt)
+    add_text(self,x_left,chart_y+chart_h*.5-15,"ЧИСЛЕННОСТЬ ВИДА",.48,COLORS.accent)
+    local series=Observatory.population_series(self.world,v.species_id,24)
+    local maximum=0
+    for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
+    maximum=math.max(1,maximum)
+    local plot_w=chart_w-38
+    local plot_h=chart_h-58
+    local plot_left=x_left-plot_w*.5
+    local plot_bottom=chart_y-chart_h*.5+20
+    for row=1,3 do
+        local yy=plot_bottom+(row-1)*plot_h*.5
+        add_box(self,x_left,yy,plot_w,1,COLORS.border)
+    end
+    local points={}
+    for index,point in ipairs(series) do
+        local progress=#series>1 and (index-1)/(#series-1) or .5
+        points[index]={
+            x=plot_left+plot_w*progress,
+            y=plot_bottom+plot_h*math.max(0,math.min(1,(point.value or 0)/maximum)),
+            year=point.year or 0,
+            value=point.value or 0
+        }
+    end
+    for index=2,#points do
+        local a,b=points[index-1],points[index]
+        local dx,dy=b.x-a.x,b.y-a.y
+        local length=math.sqrt(dx*dx+dy*dy)
+        if length>1 then
+            local line=add_box(self,(a.x+b.x)*.5,(a.y+b.y)*.5,length,2,COLORS.accent)
+            gui.set_rotation(line,vmath.quat_rotation_z(math.atan2(dy,dx)))
+        end
+    end
+    if #points==1 then
+        add_pie(self,points[1].x,points[1].y,7,7,COLORS.season)
+    elseif #points>1 then
+        for index=1,#points,math.max(1,math.floor(#points/8)) do
+            add_pie(self,points[index].x,points[index].y,4,4,COLORS.season)
+        end
+        add_pie(self,points[#points].x,points[#points].y,7,7,COLORS.season)
+    end
+    local first=series[1] or {year=self.world.meta.year or 0}
+    local last=series[#series] or {year=self.world.meta.year or 0,value=0}
+    add_text(self,x_left-chart_w*.5+8,chart_y-chart_h*.5+7,
+        "ГОД "..integer(first.year),.29,COLORS.muted)
+    add_text(self,x_left+chart_w*.5-8,chart_y-chart_h*.5+7,
+        integer(last.value).." · ГОД "..integer(last.year),.29,COLORS.text)
+    if #series<2 then
+        add_text(self,x_left,chart_y-3,"НАКАПЛИВАЕМ ИСТОРИЮ НАБЛЮДЕНИЙ",.34,COLORS.muted)
+    end
+
     local town_count=0
     for _,settlement in ipairs(c.settlements) do
         if settlement.civilization_id==v.id and settlement.population>0 then town_count=town_count+1 end
     end
-    local t=EON.Technology.summary(self.world,v.id)
-    local subsistence, early_technology=EON.Civilization.subsistence_summary(v)
-    local technology_status=v.tech_level>=2 and "Освоено: " or "Раннее открытие: "
-    local content_x=x+w*.255
-    local art=v.tech_level>=5 and "space" or (v.tech_level>=3 and "science" or
-        (v.tech_level>=2 and "industry" or "agriculture"))
-    add_box(self,x-w*.29,y-202,w*.38,180,COLORS.panel_alt)
-    add_atlas_image(self,x-w*.29,y-202,w*.38,180,art,.18)
-    local caption=add_text(self,x-w*.29,y-296,string.upper(t.name),.48,COLORS.text)
-    gui.set_size(caption,vmath.vector3(w*.36/.48,20,0))
-    add_text(self,content_x,y-42,v.name.."  ·  "..t.name,.62,COLORS.selected)
-    add_text(self,content_x,y-386,subsistence.."  ·  "..technology_status..early_technology,.46,COLORS.accent)
-    add_text(self,content_x,y-70,"НАСЕЛЕНИЕ "..integer(v.population).."   ·   ПОСЕЛЕНИЙ "..integer(town_count),.46,COLORS.text)
-    add_text(self,content_x,y-100,"ЗАПИСЬ ЗНАНИЙ "..integer(t.literacy*100).."%   ·   ПЕРЕДАЧА ЗНАНИЙ "..integer(t.education*100).."%",.47,COLORS.text)
-    add_text(self,content_x,y-130,"ЭНЕРГИЯ "..integer(t.energy_access*100).."%   ·   НАДЁЖНОСТЬ "..integer(t.energy_reliability*100).."%",.47,COLORS.text)
-    add_text(self,content_x,y-160,"ПРОМЫШЛЕННОСТЬ "..integer(t.industry*100).."%   ·   ИНФРАСТРУКТУРА "..integer(t.infrastructure*100).."%",.44,COLORS.text)
-    add_text(self,content_x,y-190,"ИСТОЧНИК: "..t.energy_source,.46,COLORS.text)
-    add_text(self,content_x,y-220,"ИССЛЕДОВАНИЯ "..number(t.research).."   ·   ПРОГРЕСС "..integer(t.progress*100).."%",.45,COLORS.accent)
-    local bar_width=w*.51
-    add_box(self,content_x,y-244,bar_width,8,COLORS.panel_alt)
-    add_box(self,content_x-bar_width*.5+bar_width*t.progress*.5,y-244,bar_width*t.progress,6,COLORS.accent)
-    add_text(self,content_x,y-275,"ЭКОЛОГИЧЕСКАЯ НАГРУЗКА "..integer(t.environmental_load*100).."%",.45,
-        t.environmental_load>.55 and COLORS.disaster or COLORS.text)
-    add_text(self,content_x,y-305,"ВЫБРОСЫ "..number(t.cumulative_emissions)..
-        "   ·   ИЗЪЯТО МИНЕРАЛОВ "..number(t.mineral_depletion),.39,COLORS.muted)
+    local subsistence,early_technology=EON.Civilization.subsistence_summary(v)
+    local info_w=w*.48
+    local info_h=chart_h
+    local info_y=chart_y
+    add_box(self,x_right,info_y,info_w,info_h,COLORS.panel)
+    add_text(self,x_right,info_y+info_h*.5-15,v.name.." · "..t.name,.51,COLORS.selected)
+    local card_gap=6
+    local stat_w=(info_w-24-card_gap*3)/4
+    local stat_y=info_y+39
+    local stat_x=x_right-info_w*.5+12
+    local stats={
+        {"ЖИТЕЛИ",integer(v.population),COLORS.text},
+        {"ПОСЕЛЕНИЯ",integer(town_count),COLORS.accent},
+        {"ОБУЧЕНИЕ",integer(t.education*100).."%",COLORS.selected},
+        {"ЭНЕРГИЯ",integer(t.energy_access*100).."%",COLORS.season}
+    }
+    for index,item in ipairs(stats) do
+        local cx=stat_x+stat_w*.5+(index-1)*(stat_w+card_gap)
+        add_box(self,cx,stat_y,stat_w,42,COLORS.panel_alt)
+        add_text(self,cx,stat_y+7,item[2],.46,item[3])
+        add_text(self,cx,stat_y-11,item[1],.29,COLORS.muted)
+    end
+    local row_x=x_right-info_w*.5+12
+    local row_width=info_w-24
+    add_text(self,row_x,info_y-2,
+        "ЗАПИСЬ ЗНАНИЙ "..integer(t.literacy*100).."%   ·   ПРОМЫШЛЕННОСТЬ "..integer(t.industry*100).."%",
+        .38,COLORS.text)
+    gui.set_pivot(self.nodes[#self.nodes],gui.PIVOT_W)
+    local research=add_text(self,row_x,info_y-24,
+        "ИССЛЕДОВАНИЯ "..number(t.research).."   ·   "..integer(t.progress*100).."% ДО СЛЕДУЮЩЕЙ ЭПОХИ",
+        .37,COLORS.accent)
+    gui.set_pivot(research,gui.PIVOT_W)
+    add_box(self,x_right,info_y-40,row_width,5,COLORS.panel_alt)
+    if t.progress>0 then
+        add_box(self,x_right-row_width*.5+row_width*t.progress*.5,info_y-40,
+            row_width*t.progress,4,COLORS.accent)
+    end
+    local environmental=add_text(self,row_x,info_y-61,
+        "НАГРУЗКА "..integer(t.environmental_load*100).."%  ·  ВЫБРОСЫ "..number(t.cumulative_emissions),
+        .36,t.environmental_load>.55 and COLORS.disaster or COLORS.muted)
+    gui.set_pivot(environmental,gui.PIVOT_W)
     local history=t.history or {}
-    if #history>0 then
-        local recent=history[#history]
-        add_text(self,content_x,y-333,"ПЕРЕХОД · ГОД "..recent.year.." · "..recent.name,.42,COLORS.selected)
-    else
-        add_text(self,content_x,y-333,"Развитие города, энергии и производства ведёт к новой эпохе.",.41,COLORS.muted)
-    end
-    if #active>1 then
-        add_text(self,content_x,y-360,"ОБЩЕСТВО "..self.technology_selected.." ИЗ "..#active,.40,COLORS.muted)
-    end
+    local transition=history[#history]
+    local summary=transition and ("ПЕРЕХОД В "..transition.name.." · ГОД "..transition.year) or
+        (subsistence.." · "..early_technology)
+    local transition_node=add_text(self,x_right,info_y-75,summary,.34,COLORS.muted)
+    gui.set_size(transition_node,vmath.vector3(info_w/.42,18,0))
+
 end
 
 local function draw_science_panel(self,g)
