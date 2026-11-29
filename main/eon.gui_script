@@ -698,6 +698,28 @@ local function draw_map(self, g)
     end
 end
 
+local function draw_region_landscape(self, region, x, y, width, height)
+    local seed = self.world.meta.seed
+    local color = self.biome_colors[region.biome] or self.biome_colors.ocean
+    local key = table.concat({ seed, region.id, region.biome }, ":")
+    local name = "eon_selected_biome"
+    local texture_width, texture_height = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
+    if self.landscape_key ~= key then
+        local pixels = PlanetMap.landscape(region, { r = color.x, g = color.y, b = color.z }, seed)
+        local ready
+        if self.landscape_key then
+            ready = gui.set_texture_data(name, texture_width, texture_height, "rgba", pixels, true)
+        else
+            ready = gui.new_texture(name, texture_width, texture_height, "rgba", pixels, true)
+        end
+        if ready then self.landscape_key = key end
+    end
+    if self.landscape_key == key then
+        local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
+        gui.set_texture(node, name)
+    end
+end
+
 local function draw_region_panel(self, g)
     local species = selected_species(self)
     local summary = Observatory.region_summary(self.world, self.selected_region, species and species.id)
@@ -707,44 +729,44 @@ local function draw_region_panel(self, g)
     local panel_height = g.height * 0.69
     local panel_y = g.height * 0.49
     add_box(self, center, panel_y, g.side_width, panel_height, COLORS.panel)
-    add_text(self, center, g.height - 88, "РЕГИОН " .. tostring(summary.id), 0.70, COLORS.accent)
     local biome = EON.Biomes[summary.biome]
-    add_text(self, center, g.height - 111, biome and biome.name or "—", 0.66, COLORS.text)
-    add_meter(self, center, g.height - 145, g.side_width * 0.84, "ТЕМПЕРАТУРА",
+    add_text(self, center, g.height - 82,
+        "РЕГИОН " .. tostring(summary.id) .. "  ·  " .. (biome and biome.name or "—"), 0.63, COLORS.accent)
+    draw_region_landscape(self, summary, center, g.height - 135, g.side_width - 16, 72)
+    add_meter(self, center, g.height - 190, g.side_width * 0.84, "ТЕМПЕРАТУРА",
         summary.temperature, heat_color(summary.temperature, vmath.vector3(0.10, 0.36, 0.78),
             vmath.vector3(0.91, 0.28, 0.16)))
-    add_meter(self, center, g.height - 168, g.side_width * 0.84, "ВЛАЖНОСТЬ",
+    add_meter(self, center, g.height - 211, g.side_width * 0.84, "ВЛАЖНОСТЬ",
         summary.moisture, COLORS.migration)
-    add_meter(self, center, g.height - 191, g.side_width * 0.84, "ПЛОДОРОДИЕ",
+    add_meter(self, center, g.height - 232, g.side_width * 0.84, "ПЛОДОРОДИЕ",
         summary.fertility, COLORS.producer)
-    add_meter(self, center, g.height - 214, g.side_width * 0.84, "БИОМАССА",
+    add_meter(self, center, g.height - 253, g.side_width * 0.84, "БИОМАССА",
         summary.biomass, COLORS.accent)
-    add_text(self, center, g.height - 247, "ВСЕ ПОПУЛЯЦИИ  " .. integer(summary.total_population), 0.58, COLORS.accent)
-    add_text(self, center, g.height - 270,
+    add_text(self, center, g.height - 273, "ВСЕ ПОПУЛЯЦИИ  " .. integer(summary.total_population), 0.58, COLORS.accent)
+    add_text(self, center, g.height - 292,
         "СРЕДНИЙ КЛИМАТ  " .. number(summary.climate_mean_temperature) .. " / " .. number(summary.climate_mean_moisture),
         0.50, COLORS.muted)
     if summary.disturbance > 0 then
-        add_text(self, center, g.height - 293,
+        add_text(self, center, g.height - 311,
             "КАТАКЛИЗМ: " .. tostring(summary.disaster_type or "нарушение") .. "  " .. number(summary.disturbance),
             0.50, COLORS.disaster)
     end
-    add_text(self, center, g.height - 314, "КОНКУР. " .. number(summary.competition_pressure) ..
+    add_text(self, center, g.height - 330, "КОНКУР. " .. number(summary.competition_pressure) ..
         "  БОЛЕЗНИ " .. number(summary.disease_pressure), 0.46, COLORS.season)
     if summary.recovery_active then
-        add_text(self, center, g.height - 335,
+        add_text(self, center, g.height - 349,
             "ВОССТАНОВЛЕНИЕ  " .. tostring(math.floor((summary.recovery_progress or 0) * 100)) .. "%",
             0.50, COLORS.accent)
     end
 
     if species then
-        add_text(self, center, g.height - 355, "ВЫБРАННЫЙ ВИД", 0.52, COLORS.muted)
-        local portrait_x, portrait_y = g.side_left + 50, g.height - 405
+        local portrait_x, portrait_y = g.side_left + 50, g.height - 394
         add_pie(self, portrait_x, portrait_y, 56, 56, vmath.vector4(.09,.27,.31,1))
         gui.set_inner_radius(self.nodes[#self.nodes], 25)
         add_species_portrait(self, species, portrait_x, portrait_y, 48)
 
         local detail_x = portrait_x + 35
-        local name = add_text(self, detail_x, g.height - 370, species.name, 0.48, COLORS.text)
+        local name = add_text(self, detail_x, g.height - 372, species.name, 0.48, COLORS.text)
         gui.set_pivot(name, gui.PIVOT_W)
         local population = add_text(self, detail_x, g.height - 391,
             "ЧИСЛЕННОСТЬ " .. integer(summary.species_population), 0.46, COLORS.text)

@@ -206,4 +206,68 @@ function M.space(seed)
     return table.concat(pixels)
 end
 
+M.REGION_WIDTH = 192
+M.REGION_HEIGHT = 64
+
+function M.landscape(region, color, seed)
+    local salt = ((seed + region.id * 137) % 65521) * 144269
+    local water = region.biome == "ocean" or region.biome == "wetland"
+    local dry = region.biome == "desert" or region.biome == "savanna"
+    local forest = region.biome == "boreal_forest" or region.biome == "temperate_forest" or
+        region.biome == "rainforest"
+    local high = region.biome == "alpine" or region.biome == "tundra"
+    local pixels = {}
+    local sun_x = 0.24 + salt % 511 / 970
+
+    for px = 0, M.REGION_WIDTH - 1 do
+        local x = px / (M.REGION_WIDTH - 1)
+        local ridge = smooth_noise(px * 0.30, 15, salt)
+        local ridge_detail = smooth_noise(px * 0.77, 61, salt)
+        local horizon = water and 0.42 or 0.34 + ridge * (high and 0.33 or 0.21) + ridge_detail * 0.064
+        local foreground = 0.15 + smooth_noise(px * 0.31, 190, salt) * 0.15
+        local trunk = math.abs(px % 9 - 4)
+        local crown = 1 - math.abs(px % 9 - 4) / 4
+        local canopy = foreground + crown * (0.048 + noise_sample(math.floor(px / 9), 8, salt) * 0.10)
+        for py = 0, M.REGION_HEIGHT - 1 do
+            local y = py / (M.REGION_HEIGHT - 1)
+            local dx, dy = (x - sun_x) * 2.8, y - 0.76
+            local distance = dx * dx + dy * dy
+            local halo = clamp(1 - distance * 4.1, 0, 1) ^ 3
+            local sunlight = clamp((0.005 - distance) * 650, 0, 1)
+            local vapor = smooth_noise(px * 0.35, py * 1.36, salt + 167)
+            local r = 0.07 + (1 - y) * 0.21 + halo * 0.35
+            local g = 0.14 + (1 - y) * 0.28 + halo * 0.25
+            local b = 0.29 + (1 - y) * 0.32 + halo * 0.19
+            if y < horizon then
+                local depth = y / math.max(0.1, horizon)
+                if water then
+                    local reflection = clamp(1 - math.abs(dx + (vapor - 0.5) * 0.16) * 5.7, 0, 1) *
+                        depth * (0.1 + vapor * 0.23)
+                    local wave = math.max(0, math.sin(py * 1.61 + vapor * 3.7) - 0.63)
+                    r = color.r * (0.58 + depth * 0.7) + reflection * 0.30 + wave * 0.15
+                    g = color.g * (0.81 + depth * 0.9) + reflection * 0.29 + wave * 0.20
+                    b = color.b * (0.94 + depth * 0.8) + reflection * 0.17 + wave * 0.25
+                else
+                    local surface = (0.46 + ridge_detail * 0.65 + vapor * 0.42) * (0.48 + depth * 0.57)
+                    local haze = math.max(0, depth - 0.83) * 0.75
+                    r, g, b = color.r * surface + haze, color.g * surface + haze, color.b * surface + haze * 1.6
+                    if y < foreground or (forest and y < canopy + (trunk < 1 and 0.022 or 0)) then
+                        local shadow = 0.40 + vapor * 0.43
+                        r, g, b = r * shadow, g * shadow, b * shadow
+                    elseif high and depth > 0.87 + vapor * 0.12 then
+                        r, g, b = 0.62 + haze, 0.78 + haze, 0.90 + haze
+                    elseif dry then
+                        r, g, b = r + vapor * 0.11, g + vapor * 0.05, b
+                    end
+                end
+            else
+                local cloud = math.max(0, vapor - 0.67) * 0.68
+                r, g, b = r + cloud + sunlight, g + cloud + sunlight * 0.83, b + cloud + sunlight * 0.54
+            end
+            pixels[py * M.REGION_WIDTH + px + 1] = string.char(byte(r), byte(g), byte(b), 255)
+        end
+    end
+    return table.concat(pixels)
+end
+
 return M
