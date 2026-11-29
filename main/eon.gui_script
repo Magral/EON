@@ -1060,7 +1060,7 @@ local function draw_civilization_panel(self,g)
     region_line="РЕГИОН "..tostring(self.selected_region).." · "..region_line..
         " · минералы "..integer(c.minerals)
     local region_text=add_text(self,x,region_y+5,region_line,.40,COLORS.text)
-    gui.set_size(region_text,vmath.vector3(g.side_width/.40-12,22,0))
+    gui.set_size(region_text,vmath.vector3(g.side_width/.52-12,22,0))
     gui.set_line_break(region_text,true)
     local society=c.society
     if society then
@@ -1069,7 +1069,7 @@ local function draw_civilization_panel(self,g)
         local role=species and (ecology_roles[species.role] or species.role) or "неизвестная роль"
         local subsistence=select(1,EON.Civilization.subsistence_summary(society))
         local origin=add_text(self,x,region_y-12,name.." · "..role.." · "..subsistence,.36,COLORS.muted)
-        gui.set_size(origin,vmath.vector3(g.side_width/.36-10,20,0))
+        gui.set_size(origin,vmath.vector3(g.side_width/.48-10,20,0))
         gui.set_line_break(origin,true)
         local culture=society.culture or {}
         local factors={
