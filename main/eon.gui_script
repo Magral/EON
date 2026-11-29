@@ -976,7 +976,7 @@ local function draw_technology_panel(self,g)
     self.technology_selected=math.max(1,math.min(#active,self.technology_selected or 1))
     local v=active[self.technology_selected]
     add_button(self,g.margin+68,y,120,26,"НАУКА","view_science",false)
-    add_button(self,g.width-g.margin-68,y,120,26,"НАРОД "..self.technology_selected.."/"..#active,"technology_next",false)
+    add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
     local town_count=0
     for _,settlement in ipairs(c.settlements) do
         if settlement.civilization_id==v.id and settlement.population>0 then town_count=town_count+1 end
@@ -1035,7 +1035,7 @@ local function draw_science_panel(self,g)
     end
     self.technology_selected=math.max(1,math.min(#active,self.technology_selected or 1))
     local v=active[self.technology_selected]
-    add_button(self,g.width-g.margin-68,y,120,26,"НАРОД "..self.technology_selected.."/"..#active,"technology_next",false)
+    add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
     local info=EON.Science.summary(self.world,v.id)
     add_text(self,x,y-38,v.name,.65,COLORS.selected)
     if not info then add_text(self,x,y-85,"Научная статистика появится после годового цикла.",.53,COLORS.muted); return end
@@ -1116,7 +1116,7 @@ local function draw_outcome(self,g)
         add_button(self,g.margin+70,y-30,128,24,final and "ТЕКУЩИЕ" or "ПЕРВЫЙ ИТОГ","outcome_live",false)
     end
     add_button(self,g.width-g.margin-70,y-30,128,24,self.outcome_achievements and "КРИТЕРИИ" or "ДОСТИЖЕНИЯ","outcome_achievements",false)
-    add_text(self,x,y-30,"ГОД "..integer(s.year).." · НАРОДОВ "..s.living_societies.." · ЖИТЕЛЕЙ "..integer(s.population),.49,COLORS.text)
+    add_text(self,x,y-30,"ГОД "..integer(s.year).." · ОБЩЕСТВ "..s.living_societies.." · ЖИТЕЛЕЙ "..integer(s.population),.49,COLORS.text)
     if self.outcome_achievements then
         for i,a in ipairs(info.achievements) do
             local year=final and info.outcome.achievements[a.id] or (not final and a.year or nil)
