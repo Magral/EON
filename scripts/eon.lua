@@ -1690,6 +1690,8 @@ local function validate_saved_world(world)
         if save_digest(world) ~= world.meta.integrity_checksum then
             return nil, "save_integrity_failed"
         end
+        world.meta.save_revision = nil
+        world.meta.integrity_checksum = nil
     end
     if revision == 1 then world.meta.save_revision = nil end
     return Save.migrate(world)

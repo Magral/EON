@@ -2284,17 +2284,19 @@ local SMOKE_VIEWS = {
 }
 
 local SMOKE_SLOT_ACTIONS = {
-    "view_worlds", "world_open_2", "view_worlds",
+    "view_worlds", "world_open_2",
+    "seed_backspace", "seed_backspace", "seed_backspace", "seed_backspace", "seed_backspace", "seed_backspace",
+    "seed_digit_7", "seed_digit_7", "seed_create", "view_worlds",
     "world_replace_2", "world_cancel", "world_open_1"
 }
 
 local function smoke_slots_step(self)
     local smoke = self.smoke_slots
     apply_action(self, SMOKE_SLOT_ACTIONS[smoke.step])
-    if smoke.step == 2 then
+    if smoke.step == 11 then
         assert(self.world_index==2 and self.world.meta.seed~=smoke.seed,"alternate planet did not open")
         smoke.alternate = self.world.meta.seed
-    elseif smoke.step == 5 then
+    elseif smoke.step == 14 then
         assert(not self.confirm_slot and self.world.meta.seed==smoke.alternate,"cancel changed the planet")
     elseif smoke.step == #SMOKE_SLOT_ACTIONS then
         assert(self.world_index==1 and self.world.meta.seed==smoke.seed and self.world.meta.year==smoke.year,
