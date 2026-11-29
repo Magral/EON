@@ -707,7 +707,7 @@ local function draw_civilization_panel(self,g)
         add_text(self,x,row_top-23,"Условия подходящего вида и среды пока не совпали.",.43,COLORS.muted)
     end
 
-    local region_y=math.max(panel_bottom+g.height*.065,g.height*.205)
+    local region_y=math.max(panel_bottom+g.height*.11,g.height*.23)
     add_box(self,x,region_y+32,g.side_width*.84,2,COLORS.border)
     add_text(self,x,region_y+21,"СРЕДА И КУЛЬТУРА ВЫБРАННОГО РЕГИОНА",.43,COLORS.accent)
     local region=self.world.planet.map.regions[self.selected_region]
