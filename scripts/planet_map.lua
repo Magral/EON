@@ -1,7 +1,7 @@
 local M = {}
 
-M.WIDTH = 256
-M.HEIGHT = 128
+M.WIDTH = 384
+M.HEIGHT = 192
 
 local function clamp(value, low, high)
     return math.max(low, math.min(high, value))
@@ -89,34 +89,60 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 local green = bilerp(c00, c10, c01, c11, tx, ty, "g")
                 local blue = bilerp(c00, c10, c01, c11, tx, ty, "b")
 
-                if biome_layer then
-                    local land00 = r00.biome ~= "ocean" and 1 or 0
-                    local land10 = r10.biome ~= "ocean" and 1 or 0
-                    local land01 = r01.biome ~= "ocean" and 1 or 0
-                    local land11 = r11.biome ~= "ocean" and 1 or 0
-                    local land = land00 * (1 - tx) * (1 - ty) + land10 * tx * (1 - ty) +
-                        land01 * (1 - tx) * ty + land11 * tx * ty
-                    local broad_coast = (smooth_noise(px * 0.72, py * 0.72, seed + 419) - 0.5) * 0.22
-                    local broken_coast = (smooth_noise(px * 3.4, py * 3.4, seed + 887) - 0.5) * 0.08
-                    local shoreline = 0.5 + broad_coast + broken_coast
-                    if land < shoreline then
-                        local shallows = clamp((land - (shoreline - 0.20)) / 0.20, 0, 1)
-                        local tint = shallows * 0.62
-                        red = ocean_color.r * (1 - tint) + 0.025 * tint
-                        green = ocean_color.g * (1 - tint) + 0.34 * tint
-                        blue = ocean_color.b * (1 - tint) + 0.43 * tint
-                    else
-                        local coastal_sand = clamp(1 - (land - shoreline) / 0.12, 0, 1) * 0.10
-                        red = red * (1 - coastal_sand) + 0.72 * coastal_sand
-                        green = green * (1 - coastal_sand) + 0.66 * coastal_sand
-                        blue = blue * (1 - coastal_sand) + 0.40 * coastal_sand
+                local land00 = r00.biome ~= "ocean" and 1 or 0
+                local land10 = r10.biome ~= "ocean" and 1 or 0
+                local land01 = r01.biome ~= "ocean" and 1 or 0
+                local land11 = r11.biome ~= "ocean" and 1 or 0
+                local land = land00 * (1 - tx) * (1 - ty) + land10 * tx * (1 - ty) +
+                    land01 * (1 - tx) * ty + land11 * tx * ty
+                local broad_coast = (smooth_noise(px * 0.72, py * 0.72, seed + 419) - 0.5) * 0.30
+                local broken_coast = (smooth_noise(px * 3.4, py * 3.4, seed + 887) - 0.5) * 0.12
+                local shoreline = 0.5 + broad_coast + broken_coast
+
+                if land < shoreline then
+                    local depth = clamp((shoreline - land) / math.max(0.18, shoreline), 0, 1)
+                    local shallows = clamp(1 - (shoreline - land) / 0.12, 0, 1)
+                    local depth_noise = smooth_noise(px * 0.28 + 57, py * 0.28 - 23, seed + 3911)
+                    local deep_tint = 0.78 + depth * 0.14 + depth_noise * 0.08
+                    local reef = shallows * 0.30
+                    red = ocean_color.r * deep_tint * (1 - reef) + 0.025 * reef
+                    green = ocean_color.g * deep_tint * (1 - reef) + 0.36 * reef
+                    blue = ocean_color.b * deep_tint * (1 - reef) + 0.48 * reef
+                else
+                    local coastal_sand = clamp(1 - (land - shoreline) / 0.12, 0, 1) *
+                        (biome_layer and 0.15 or 0.07)
+                    red = red * (1 - coastal_sand) + 0.78 * coastal_sand
+                    green = green * (1 - coastal_sand) + 0.68 * coastal_sand
+                    blue = blue * (1 - coastal_sand) + 0.42 * coastal_sand
+
+                    if biome_layer then
+                        local elevation = layered_noise(px * 0.24 + 131, py * 0.24 - 47, seed + 2609)
+                        local ridge_noise = smooth_noise(px * 0.38 + 89, py * 0.38 + 173, seed + 4099)
+                        local ridge = 1 - math.abs(ridge_noise * 2 - 1)
+                        local upland = clamp((elevation - 0.43) * 1.65, 0, 0.40)
+                        local peaks = clamp((ridge - 0.74) * 3.1, 0, 0.42) *
+                            clamp((elevation - 0.45) * 2.1, 0, 1)
+                        local relief = 0.78 + elevation * 0.30
+                        local mountain = math.min(0.38, upland * 0.36 + peaks * 0.56)
+                        red, green, blue = red * relief, green * relief, blue * relief
+                        red = red * (1 - mountain) + 0.78 * mountain
+                        green = green * (1 - mountain) + 0.80 * mountain
+                        blue = blue * (1 - mountain) + 0.72 * mountain
+
+                        local river_noise = smooth_noise(px * 0.62 + 251, py * 0.62 - 119, seed + 5411)
+                        local river = clamp((0.022 - math.abs(river_noise - 0.5)) / 0.022, 0, 1) *
+                            clamp((land - shoreline - 0.025) * 6, 0, 1)
+                        river = river * 0.42
+                        red = red * (1 - river) + 0.06 * river
+                        green = green * (1 - river) + 0.64 * river
+                        blue = blue * (1 - river) + 0.78 * river
                     end
                 end
 
                 local normal_z = math.sqrt(math.max(0, edge))
                 local light = clamp(0.69 + normal_z * 0.23 - nx * 0.12 + ny * 0.055, 0.48, 1.05)
                 local terrain = layered_noise(px + 97, py + 31, seed)
-                local texture = 0.88 + terrain * 0.23
+                local texture = 0.80 + terrain * 0.38
                 local cloud = smooth_noise(px * 0.68 + 41, py * 0.68 - 17, seed + 1201)
                 local cloud_alpha = clamp((cloud - 0.73) * 0.58, 0, 0.15)
                 local sun_glint = clamp((smooth_noise(px * 2.1 + 73, py * 2.1 + 11, seed + 1907) - 0.82) * 0.62,
