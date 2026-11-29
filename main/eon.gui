@@ -4,3 +4,7 @@ fonts {
   name: "default"
   font: "/assets/fonts/eon_ui.font"
 }
+textures {
+  name: "creator_events"
+  texture: "/assets/creator_events.atlas"
+}
