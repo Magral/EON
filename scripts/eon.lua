@@ -1692,9 +1692,14 @@ local function validate_saved_world(world)
         end
         world.meta.save_revision = nil
         world.meta.integrity_checksum = nil
+        return world
     end
-    if revision == 1 then world.meta.save_revision = nil end
-    return Save.migrate(world)
+    if revision == 1 then
+        world.meta.save_revision = nil
+        world.meta.generator_version = tonumber(world.meta.generator_version) or 1
+        return world
+    end
+    return nil, "unsupported_save_revision_" .. tostring(revision)
 end
 
 local function safe_validate_saved_world(world)
