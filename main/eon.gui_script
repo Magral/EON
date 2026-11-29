@@ -387,17 +387,25 @@ local function draw_map(self, g)
     end
 
     local ocean = BIOME_COLORS.ocean
-    local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
-        PlanetMap.WIDTH, PlanetMap.HEIGHT,
-        { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome")
-    local texture_ready
-    if self.planet_texture_ready then
-        texture_ready = gui.set_texture_data("eon_planet_surface", PlanetMap.WIDTH,
-            PlanetMap.HEIGHT, "rgba", buffer, true)
-    else
-        texture_ready = gui.new_texture("eon_planet_surface", PlanetMap.WIDTH,
-            PlanetMap.HEIGHT, "rgba", buffer, true)
-        self.planet_texture_ready = texture_ready
+    local texture_key = table.concat({
+        tostring(self.world_index or 1), tostring(self.world.meta.seed),
+        tostring(self.world.meta.year), tostring(self.layer or "biome"),
+        tostring(species and species.id or "")
+    }, ":")
+    local texture_ready = self.planet_texture_ready
+    if self.planet_texture_key ~= texture_key then
+        local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
+            PlanetMap.WIDTH, PlanetMap.HEIGHT,
+            { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome")
+        if texture_ready then
+            texture_ready = gui.set_texture_data("eon_planet_surface", PlanetMap.WIDTH,
+                PlanetMap.HEIGHT, "rgba", buffer, true)
+        else
+            texture_ready = gui.new_texture("eon_planet_surface", PlanetMap.WIDTH,
+                PlanetMap.HEIGHT, "rgba", buffer, true)
+            self.planet_texture_ready = texture_ready
+        end
+        if texture_ready then self.planet_texture_key = texture_key end
     end
 
     local center_x = g.map_left + g.grid_width * 0.5
