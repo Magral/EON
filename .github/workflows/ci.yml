@@ -51,7 +51,7 @@ jobs:
       - name: Build Android ARM64 resources and archive
         run: |
           mkdir -p build/reports
-          java -jar bob.jar --platform arm64-android --archive --build-report-json build/reports/defold-arm64.json build
+          java -jar bob.jar --platform arm64-android --archive --build-report-json build/reports/defold-arm64.json resolve build
       - name: Bundle for ARM64 and verify native libraries
         run: |
           java -jar bob.jar --platform arm64-android --architectures arm64-android \
@@ -118,7 +118,7 @@ jobs:
         run: curl -fsSL --retry 3 -o bob.jar https://github.com/defold/defold/releases/download/1.14.1/bob.jar
       - name: Bundle the observatory and verify save across launches
         run: |
-          java -jar bob.jar --platform x86_64-linux --variant debug --archive --bundle-output "$RUNNER_TEMP/eon-smoke" build bundle
+          java -jar bob.jar --platform x86_64-linux --variant debug --archive --bundle-output "$RUNNER_TEMP/eon-smoke" resolve build bundle
           bash tests/defold_smoke.sh "$RUNNER_TEMP/eon-smoke/EON/EON.x86_64" build/reports
       - name: Upload engine logs
         if: always()
@@ -145,7 +145,7 @@ jobs:
           curl -fsSL --retry 3 -o bob.jar https://github.com/defold/defold/releases/download/1.14.1/bob.jar
           java -jar bob.jar --platform arm64-android --architectures x86_64-android \
             --variant debug --settings tests/android_smoke.settings --archive \
-            --bundle-format apk --bundle-output "$RUNNER_TEMP/eon-android" build bundle
+            --bundle-format apk --bundle-output "$RUNNER_TEMP/eon-android" resolve build bundle
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
