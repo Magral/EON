@@ -105,7 +105,8 @@ function M.rasterize(species, seed)
                     end
                 end
             end
-            pixels[#pixels + 1] = string.char(byte(r), byte(g), byte(b), alpha)
+            local opacity = alpha / 255
+            pixels[#pixels + 1] = string.char(byte(r * opacity), byte(g * opacity), byte(b * opacity), alpha)
         end
     end
     return table.concat(pixels)

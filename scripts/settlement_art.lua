@@ -50,7 +50,7 @@ function M.rasterize(seed, region, era, color, district_count)
                     alpha = 1
                 end
             end
-            pixels[#pixels + 1] = string.char(byte(r), byte(g), byte(b), byte(alpha))
+            pixels[#pixels + 1] = string.char(byte(r * alpha), byte(g * alpha), byte(b * alpha), byte(alpha))
         end
     end
     return table.concat(pixels)

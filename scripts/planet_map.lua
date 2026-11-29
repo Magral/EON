@@ -1,7 +1,7 @@
 local M = {}
 
-M.WIDTH = 224
-M.HEIGHT = 112
+M.WIDTH = 320
+M.HEIGHT = 176
 
 local function clamp(value, low, high)
     return math.max(low, math.min(high, value))
@@ -63,6 +63,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
     for py = 0, height - 1 do
         local v = (py + 0.5) / height
         local ny = (v - 0.5) * 2
+        local detail_y = v * 112
         local row_scale = math.sqrt(1 - ny * ny)
         local map_y = 8.5 - v * 8
         local y0 = math.floor(map_y)
@@ -70,6 +71,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         for px = 0, width - 1 do
             local u = (px + 0.5) / width
             local nx = (u - 0.5) * 2
+            local detail_x = u * 224
             local edge = 1 - nx * nx - ny * ny
             output = output + 1
 
@@ -96,13 +98,13 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     land01 * (1 - tx) * ty + land11 * tx * ty
                 -- Share a few deterministic noise fields across relief, water and cloud detail.
                 -- Recomputing many independent fields for every pixel stalled mobile rendering.
-                local terrain = smooth_noise(px * 0.24 + 131, py * 0.24 - 47, terrain_salt)
-                local detail = smooth_noise(px * 0.88 + 89, py * 0.88 + 173, detail_salt)
-                local cloud = biome_layer and smooth_noise(px * 0.24 + py * 0.13 + 41,
-                    py * 0.58 - 17, cloud_salt) or 0
-                local broad_coast = (smooth_noise(px * 0.52, py * 0.52, coast_salt) - 0.5) * 0.30
-                local broken_coast = (smooth_noise(px * 2.1, py * 2.1, shore_salt) - 0.5) * 0.12
-                local shoreline = 0.5 + broad_coast + broken_coast
+                local terrain = smooth_noise(detail_x * 0.24 + 131, detail_y * 0.24 - 47, terrain_salt)
+                local detail = smooth_noise(detail_x * 0.88 + 89, detail_y * 0.88 + 173, detail_salt)
+                local cloud = biome_layer and smooth_noise(detail_x * 0.24 + detail_y * 0.13 + 41,
+                    detail_y * 0.58 - 17, cloud_salt) or 0
+                local broad_coast = (smooth_noise(detail_x * 0.52, detail_y * 0.52, coast_salt) - 0.5) * 0.30
+                local fine = smooth_noise(detail_x * 2.61, detail_y * 2.61, shore_salt) - 0.5
+                local shoreline = 0.5 + broad_coast + fine * 0.16
 
                 if land < shoreline then
                     local depth = clamp((shoreline - land) / math.max(0.18, shoreline), 0, 1)
@@ -125,7 +127,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local ridge = 1 - math.abs(detail * 2 - 1)
                         local upland = clamp((elevation - 0.48 + (terrain - 0.5) * 0.17) * 2.4, 0, 1)
                         local peaks = clamp((ridge - 0.62) * 2.6, 0, 1) * upland
-                        local relief = 0.66 + terrain * 0.36 + (detail - 0.5) * (0.32 + upland * 0.85)
+                        local relief = 0.66 + terrain * 0.36 + (detail - 0.5) * (0.32 + upland * 0.85) + fine * 0.26
                         local mountain = clamp(upland * 0.27 + peaks * 0.36, 0, 0.65)
                         local frost = clamp((0.38 - temperature + peaks * 0.24) * 3.3, 0, 0.68)
                         red = (red * relief * (1 - mountain) + 0.61 * mountain) * (1 - frost) + 0.75 * frost
@@ -148,7 +150,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 local texture = 0.84 + terrain * 0.30
                 local cloud_alpha = biome_layer and clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, 0.43) or 0
                 local sun_glint = clamp((detail - 0.90) * 1.0, 0, 0.08)
-                local alpha = byte(clamp(edge * 32, 0, 1))
+                local alpha = clamp(edge * 52, 0, 1)
 
                 red, green, blue = red * light * texture, green * light * texture, blue * light * texture
                 red = red * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.12
@@ -157,7 +159,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 red = red * (1 - atmosphere) + 0.29 * atmosphere
                 green = green * (1 - atmosphere) + 0.72 * atmosphere
                 blue = blue * (1 - atmosphere) + atmosphere
-                pixels[output] = string.char(byte(red), byte(green), byte(blue), alpha)
+                -- GUI alpha blending expects premultiplied RGB in dynamic textures.
+                pixels[output] = string.char(byte(red * alpha), byte(green * alpha), byte(blue * alpha), byte(alpha))
             end
         end
     end
