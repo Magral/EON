@@ -39,13 +39,6 @@ local function smooth_noise(x, y, seed)
     return a * (1 - ty) + b * ty
 end
 
-local function layered_noise(x, y, seed)
-    local broad = smooth_noise(x, y, seed)
-    local middle = smooth_noise(x * 2.2 + 13, y * 2.2 + 29, seed + 173)
-    local fine = smooth_noise(x * 4.6 - 19, y * 4.6 + 7, seed + 353)
-    return broad * 0.55 + middle * 0.30 + fine * 0.15
-end
-
 local function byte(value)
     return math.floor(clamp(value, 0, 1) * 255 + 0.5)
 end
@@ -66,6 +59,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
     for py = 0, height - 1 do
         local v = (py + 0.5) / height
         local ny = (v - 0.5) * 2
+        local row_scale = math.sqrt(1 - ny * ny)
         local map_y = 8.5 - v * 8
         local y0 = math.floor(map_y)
         local ty = map_y - y0
@@ -78,7 +72,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
             if edge <= 0 then
                 pixels[output] = string.char(0, 0, 0, 0)
             else
-                local map_x = u * 16 + 0.5
+                -- Match the row-dependent longitude of the interactive map markers.
+                local map_x = 8.5 + nx * 8 / row_scale
                 local x0 = math.floor(map_x)
                 local tx = map_x - x0
                 local r00, r10 = region_at(regions, x0, y0), region_at(regions, x0 + 1, y0)
@@ -107,12 +102,11 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 if land < shoreline then
                     local depth = clamp((shoreline - land) / math.max(0.18, shoreline), 0, 1)
                     local shallows = clamp(1 - (shoreline - land) / 0.12, 0, 1)
-                    local depth_noise = terrain
-                    local deep_tint = 0.78 + depth * 0.14 + depth_noise * 0.08
-                    local reef = shallows * 0.30
-                    red = ocean_color.r * deep_tint * (1 - reef) + 0.025 * reef
-                    green = ocean_color.g * deep_tint * (1 - reef) + 0.36 * reef
-                    blue = ocean_color.b * deep_tint * (1 - reef) + 0.48 * reef
+                    local deep_tint = 0.86 - depth * 0.19 + terrain * 0.14
+                    local reef = shallows * (0.45 + detail * 0.25)
+                    red = ocean_color.r * deep_tint * (1 - reef) + 0.04 * reef
+                    green = ocean_color.g * deep_tint * (1 - reef) + 0.66 * reef
+                    blue = ocean_color.b * deep_tint * (1 - reef) + 0.69 * reef
                 else
                     local coastal_sand = clamp(1 - (land - shoreline) / 0.12, 0, 1) *
                         (biome_layer and 0.15 or 0.07)
@@ -127,7 +121,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local upland = clamp((elevation - 0.43) * 1.65, 0, 0.40)
                         local peaks = clamp((ridge - 0.74) * 3.1, 0, 0.42) *
                             clamp((elevation - 0.45) * 2.1, 0, 1)
-                        local relief = 0.78 + elevation * 0.30
+                        local relief = 0.62 + elevation * 0.54 + (detail - 0.5) * 0.22
                         local mountain = math.min(0.38, upland * 0.36 + peaks * 0.56)
                         red, green, blue = red * relief, green * relief, blue * relief
                         red = red * (1 - mountain) + 0.78 * mountain
@@ -145,9 +139,10 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 end
 
                 local normal_z = math.sqrt(math.max(0, edge))
-                local light = clamp(0.69 + normal_z * 0.23 - nx * 0.12 + ny * 0.055, 0.48, 1.05)
+                local light = clamp(0.63 + normal_z * 0.35 - nx * 0.20 + ny * 0.17, 0.38, 1.12)
+                local atmosphere = (1 - normal_z) ^ 5 * clamp(0.44 - nx * 0.24 + ny * 0.26, 0.12, 0.88)
                 local texture = 0.84 + terrain * 0.30
-                local cloud_alpha = clamp((cloud - 0.76) * 0.56, 0, 0.13)
+                local cloud_alpha = biome_layer and clamp((cloud + detail * 0.25 - 0.82) * 1.30, 0, 0.43) or 0
                 local sun_glint = clamp((detail - 0.90) * 1.0, 0, 0.08)
                 local alpha = byte(clamp(edge * 32, 0, 1))
 
@@ -155,6 +150,9 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 red = red * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.12
                 green = green * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.28
                 blue = blue * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.38
+                red = red * (1 - atmosphere) + 0.29 * atmosphere
+                green = green * (1 - atmosphere) + 0.72 * atmosphere
+                blue = blue * (1 - atmosphere) + atmosphere
                 pixels[output] = string.char(byte(red), byte(green), byte(blue), alpha)
             end
         end

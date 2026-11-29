@@ -452,24 +452,22 @@ local function draw_map(self, g)
     local center_x = g.map_left + g.grid_width * 0.5
     local center_y = g.map_bottom + g.grid_height * 0.5
     if texture_ready then
-        add_pie(self, center_x, center_y, g.grid_width + 16, g.grid_height + 16,
-            vmath.vector4(0.15, 0.48, 0.62, 0.72))
+        -- Stable star positions avoid flicker when the simulation refreshes the map.
+        local star = math.floor(self.world.meta.seed) % 65521
+        for index = 1, 44 do
+            star = (star * 25173 + 13849) % 65521
+            local x = (star / 65521 - 0.5) * g.grid_width
+            star = (star * 25173 + 13849) % 65521
+            local y = (star / 65521 - 0.5) * g.grid_height
+            local size = index % 7 == 0 and 2.4 or 1.2
+            add_box(self, center_x + x, center_y + y, size, size,
+                vmath.vector4(0.56, 0.76, 0.98, 0.28 + (index % 5) * 0.10))
+        end
         local surface = gui.new_box_node(vmath.vector3(center_x, center_y, 0.05),
             vmath.vector3(g.grid_width, g.grid_height, 0))
         gui.set_texture(surface, "eon_planet_surface")
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
-
-        -- Fine, translucent latitude guides help read the curved planetary surface.
-        for _, latitude in ipairs({ -0.58, 0, 0.58 }) do
-            local half_width = g.grid_width * 0.5 * math.sqrt(1 - latitude * latitude)
-            add_box(self, center_x, center_y + latitude * g.grid_height * 0.5,
-                half_width * 2, 1.2, vmath.vector4(0.72, 0.91, 0.94, 0.20))
-        end
-        add_pie(self, center_x, center_y, g.grid_width * 0.995, g.grid_height * 0.995,
-            vmath.vector4(0.72, 0.91, 0.94, 0.12))
-        gui.set_inner_radius(self.nodes[#self.nodes], g.grid_width * 0.493)
-        gui.set_fill_angle(self.nodes[#self.nodes], 360)
     end
 
     for index, region in ipairs(map.regions) do
@@ -501,6 +499,10 @@ local function draw_map(self, g)
             -- Larger, cell-bounded discs make populations legible on mobile. The
             -- selected-species layer sizes each mark from that species alone.
             local size = math.min(g.cell * scale * 0.46, 7 + math.sqrt(amount) * 1.05)
+            if self.layer ~= "species" then
+                size = math.min(size, 2 + math.sqrt(amount) * 0.39)
+                marker_color = vmath.vector4(marker_color.x, marker_color.y, marker_color.z, 0.64)
+            end
             add_pie(self, x, y, size, size, marker_color)
         end
     end
