@@ -491,12 +491,18 @@ local function draw_map(self, g)
         end
 
         local amount = populations[index]
-        if amount > 0.5 then
-            local marker = dominant[index]
-            local marker_color = marker and marker.role == "producer" and COLORS.producer or
-                (marker and marker.role == "predator" and COLORS.disaster or COLORS.consumer)
-            local size = math.min(g.cell * scale * 0.42, 4 + math.sqrt(amount) * 0.42)
-            add_pie(self, x, y, size * 0.78, size * 0.78, marker_color)
+        local marker = dominant[index]
+        if self.layer == "species" and species then
+            amount = math.max(0, species.populations[index] or 0)
+            marker = amount > 0.5 and { role = species.role, amount = amount } or nil
+        end
+        if amount > 0.5 and marker then
+            local marker_color = marker.role == "producer" and COLORS.producer or
+                (marker.role == "predator" and COLORS.disaster or COLORS.consumer)
+            -- Larger, cell-bounded discs make populations legible on mobile. The
+            -- selected-species layer sizes each mark from that species alone.
+            local size = math.min(g.cell * scale * 0.46, 7 + math.sqrt(amount) * 1.05)
+            add_pie(self, x, y, size, size, marker_color)
         end
     end
 
@@ -527,11 +533,11 @@ local function draw_map(self, g)
     end
     for _, aggregate in pairs(settlements_by_region) do
         local x, y = region_position(g, aggregate.region)
-        local size = math.min(g.cell * region_row_scale(g, aggregate.region) * 0.52,
-            6 + math.sqrt(aggregate.population) * 0.48)
+        local size = math.min(g.cell * region_row_scale(g, aggregate.region) * 0.48,
+            8 + math.sqrt(aggregate.population) * 0.72)
         local color = self.view == "civilization" and
             (society_colors[aggregate.society_id] or COLORS.selected) or COLORS.selected
-        add_pie(self, x, y, size * .82, size * .82, color)
+        add_pie(self, x, y, size * .92, size * .92, color)
     end
     draw_civilization_trade_routes(self, g, map)
     sync_migration_particles(self, g)
