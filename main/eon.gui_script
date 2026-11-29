@@ -818,10 +818,66 @@ local function draw_creator(self,g)
     if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
 end
 
+local function draw_world_preview(self, entry, x, y, diameter)
+    local preview = entry.preview
+    local radius = diameter * .5
+    add_pie(self, x, y - 3, diameter + 8, diameter + 8, vmath.vector4(.015, .035, .06, 1))
+    add_pie(self, x, y, diameter, diameter, BIOME_COLORS.ocean)
+
+    if preview and preview.regions then
+        local regions = {}
+        for _, region in ipairs(preview.regions) do
+            regions[region.x .. ":" .. region.y] = region
+        end
+        for row = 1, 8 do
+            local latitude = (4.5 - row) / 4.5
+            local compression = math.sqrt(math.max(0, 1 - latitude * latitude))
+            local py = y - latitude * radius * .76
+            for column = 1, 16, 2 do
+                local region = regions[column .. ":" .. row] or regions[(column + 1) .. ":" .. row]
+                if region then
+                    local longitude = (column - 8.5) / 8
+                    local px = x + longitude * radius * compression
+                    local nx, ny = (px - x) / radius, (py - y) / (radius * .76)
+                    if nx * nx + ny * ny < .92 then
+                        local patch_width = math.max(2, radius * .25 * compression)
+                        local patch_height = math.max(2, diameter * .092)
+                        add_box(self, px, py, patch_width, patch_height,
+                            BIOME_COLORS[region.biome] or COLORS.panel_alt)
+                    end
+                end
+            end
+        end
+    end
+
+    local rim = add_pie(self, x, y, diameter * .98, diameter * .98,
+        vmath.vector4(.62, .88, .92, .38))
+    gui.set_inner_radius(rim, diameter * .465)
+    gui.set_fill_angle(rim, 360)
+end
+
+local function archive_population(value)
+    value = math.floor(tonumber(value) or 0)
+    if value >= 1000000 then return string.format("%.1f млн", value / 1000000) end
+    if value >= 10000 then return string.format("%.0f тыс.", value / 1000) end
+    return integer(value)
+end
+
+local function archive_outcome(preview)
+    if not preview then return "НЕТ ДАННЫХ", COLORS.muted end
+    if preview.outcome == "sustainable" then return "УСТОЙЧИВАЯ ЦИВИЛИЗАЦИЯ", COLORS.accent end
+    if preview.outcome == "fragile" then return "ХРУПКАЯ ЦИВИЛИЗАЦИЯ", COLORS.selected end
+    if preview.outcome == "collapse" then return "КРАХ ЦИВИЛИЗАЦИИ", COLORS.disaster end
+    if preview.outcome == "extinction" then return "ВЫМИРАНИЕ", COLORS.disaster end
+    if preview.outcome == "unrealized" then return "РАЗУМ НЕ ВОЗНИК", COLORS.muted end
+    if (preview.living_societies or 0) > 0 then return "ЦИВИЛИЗАЦИИ АКТИВНЫ", COLORS.accent end
+    return "ДОЦИВИЛЬНАЯ БИОСФЕРА", COLORS.muted
+end
+
 local function draw_worlds(self, g)
-    local center = g.width * 0.5
+    local center = g.width * .5
     local width = g.width - g.margin * 4
-    add_text(self, center, g.height - 47, "МИРЫ", .85, COLORS.accent)
+    add_text(self, center, g.height - 47, "АРХИВ МИРОВ", .85, COLORS.accent)
     if self.confirm_slot then
         add_text(self, center, g.height * .58, "Заменить мир в слоте " .. self.confirm_slot .. "?", .80, COLORS.text)
         add_text(self, center, g.height * .48, "Его сохранение будет перезаписано.", .60, COLORS.disaster)
@@ -831,32 +887,55 @@ local function draw_worlds(self, g)
     end
 
     add_button(self, g.width - g.margin - 65, g.height - 47, 120, 34, "НАЗАД", "world_close", false)
+    local card_height = math.min(112, math.max(78, g.height * .155))
+    local card_gap = math.max(8, g.height * .018)
     for index, entry in ipairs(self.world_slots) do
-        local y = g.height - 128 - (index - 1) * 94
+        local y = g.height * .80 - (index - 1) * (card_height + card_gap)
         local left = center - width * .5
-        add_box(self, center, y, width, 76, COLORS.panel)
-        local title = add_text(self, left + 22, y + 13,
-            "ПЛАНЕТА " .. index .. (entry.active and "  ·  ТЕКУЩАЯ" or ""), .69, COLORS.accent)
-        gui.set_pivot(title, gui.PIVOT_W)
-        local description = "Свободный слот"
-        if entry.failed then
-            description = "Сохранение недоступно"
-        elseif entry.seed then
-            description = "SEED " .. entry.seed .. "  ·  ГОД " .. entry.year
-        end
-        local detail = add_text(self, left + 22, y - 14, description, .58, COLORS.text)
-        gui.set_pivot(detail, gui.PIVOT_W)
         local right = center + width * .5
+        add_box(self, center, y, width, card_height, COLORS.panel)
+        add_box(self, center, y + card_height * .5 - 2, width - 4, 2,
+            entry.active and COLORS.accent or COLORS.border)
+
+        if entry.seed and entry.preview then
+            draw_world_preview(self, entry, left + card_height * .58, y, math.min(86, card_height * .76))
+        else
+            add_pie(self, left + card_height * .58, y, math.min(86, card_height * .76),
+                math.min(86, card_height * .76), vmath.vector4(.12, .17, .22, 1))
+            add_text(self, left + card_height * .58, y, entry.failed and "!" or "+",
+                .72, entry.failed and COLORS.disaster or COLORS.accent)
+        end
+
+        local text_left = left + card_height * 1.18
+        local title = add_text(self, text_left, y + card_height * .27,
+            "ПЛАНЕТА " .. index .. (entry.active and "  ·  ТЕКУЩИЙ МИР" or ""), .66, COLORS.accent)
+        gui.set_pivot(title, gui.PIVOT_W)
+
+        local description = entry.failed and "Сохранение недоступно" or
+            (entry.seed and ("SEED " .. entry.seed .. "   ·   ВОЗРАСТ " .. integer(entry.year) .. " ЛЕТ") or "Свободный слот")
+        local detail = add_text(self, text_left, y + 2, description, .50, COLORS.text)
+        gui.set_pivot(detail, gui.PIVOT_W)
+
+        local preview = entry.preview
+        local status, status_color = archive_outcome(preview)
+        if preview then
+            status = status .. "   ·   ВИДОВ " .. integer(preview.living_species) ..
+                "   ·   ПОПУЛЯЦИЯ " .. archive_population(preview.population) ..
+                "   ·   ОБЩЕСТВ " .. integer(preview.living_societies)
+        end
+        local summary = add_text(self, text_left, y - card_height * .27, status, .43, status_color)
+        gui.set_pivot(summary, gui.PIVOT_W)
+
         if not entry.failed or entry.active then
             local label = (entry.active or entry.seed) and "ПРОДОЛЖИТЬ" or "НОВЫЙ МИР"
-            add_button(self, right - 106, y, 170, 40, label, "world_open_" .. index, entry.active)
+            add_button(self, right - 104, y, 166, 42, label, "world_open_" .. index, entry.active)
         end
         if entry.seed or entry.failed then
-            add_button(self, right - 277, y, 130, 34, "ЗАМЕНИТЬ", "world_replace_" .. index, false)
+            add_button(self, right - 278, y, 128, 36, "ЗАМЕНИТЬ", "world_replace_" .. index, false)
         end
     end
     if self.world_status then
-        add_text(self, center, 99, self.world_status, .61, COLORS.disaster)
+        add_text(self, center, 78, self.world_status, .55, COLORS.disaster)
     end
 end
 
