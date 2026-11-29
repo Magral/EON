@@ -14,6 +14,29 @@ stop_capture() {
     fi
 }
 capture() { :; }
+capture_landscape() {
+    local path=$1
+    for attempt in {1..15}; do
+        adb exec-out screencap -p > "$path"
+        if python3 - "$path" <<'PY'
+import struct
+import sys
+try:
+    with open(sys.argv[1], 'rb') as image:
+        header = image.read(24)
+    width, height = struct.unpack('>II', header[16:24])
+    sys.exit(0 if header[:8] == b'\x89PNG\r\n\x1a\n' and width > height else 1)
+except (OSError, struct.error, IndexError):
+    sys.exit(1)
+PY
+        then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "The game display did not settle into landscape mode"
+    return 1
+}
 start_capture() {
     stop_capture
     adb logcat -c
@@ -79,11 +102,12 @@ run() {
     wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
     wait_log "EON OBSERVATORY READY" 1 150
     wait_for_game_focus
-    adb exec-out screencap -p > "$reports/$phase-map.png"
     wait_log "EON ANDROID PERF paused=false" 1 180
     grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
         "$reports/$phase.log"
-    read -r x y pause_x worlds_x worlds_y slot_x slot1_y slot2_y creator_x creator_y modal_x modal_y civilization_x < <(python3 - "$reports/$phase-map.png" <<'PY'
+    sleep 1
+    capture_landscape "$reports/$phase-map.png"
+    read -r x y pause_x worlds_x worlds_y slot_x slot1_y slot2_y creator_x creator_y modal_x modal_y civilization_x tree_x technology_x history_x outcome_x < <(python3 - "$reports/$phase-map.png" <<'PY'
 import struct
 import sys
 
@@ -100,7 +124,7 @@ def y(value):
     return round(height / 2 + (value - 270) * scale)
 
 # Button centers in the Android viewport, measured from the top left.
-print(x(462), y(28), x(865), x(316), y(26), x(819), y(108), y(202), x(804), y(28), x(740), y(258), x(576))
+print(x(462), y(28), x(865), x(316), y(26), x(819), y(108), y(202), x(804), y(28), x(740), y(258), x(576), x(521), x(632), x(689), x(744))
 PY
 )
     tap_game "$x" "$y"
@@ -111,6 +135,22 @@ PY
     wait_log "EON ANDROID VIEW civilization"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-civilization.png"
+    tap_game "$tree_x" "$y"
+    wait_log "EON ANDROID VIEW tree"
+    sleep 1
+    adb exec-out screencap -p > "$reports/$phase-evolution.png"
+    tap_game "$technology_x" "$y"
+    wait_log "EON ANDROID VIEW technology"
+    sleep 1
+    adb exec-out screencap -p > "$reports/$phase-technology.png"
+    tap_game "$history_x" "$y"
+    wait_log "EON ANDROID VIEW history"
+    sleep 1
+    adb exec-out screencap -p > "$reports/$phase-history.png"
+    tap_game "$outcome_x" "$y"
+    wait_log "EON ANDROID VIEW outcome"
+    sleep 1
+    adb exec-out screencap -p > "$reports/$phase-outcome.png"
     tap_game "$pause_x" "$y"
     wait_log "EON ANDROID PAUSED true"
     wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"

@@ -585,18 +585,23 @@ local function draw_tree(self, g)
         local color = item.kind == "root" and COLORS.accent or
             (item.kind == "speciation" and COLORS.season or COLORS.consumer)
         add_box(self, left + indent + 5, y, 9, 9, color)
+        local label_node
         if item.kind == "root" then
-            add_text(self, left + 22, y, "ВИД: " .. item.label, 0.55, COLORS.accent)
+            label_node = add_text(self, left + 22, y, "ВИД: " .. item.label, 0.55, COLORS.accent)
         elseif item.kind == "speciation" then
-            add_text(self, left + indent + 22, y,
+            label_node = add_text(self, left + indent + 22, y,
                 "ГОД " .. tostring(item.year) .. "  ·  НОВЫЙ ВИД " .. tostring(item.label) ..
                 "  +" .. number(item.transferred_population), 0.49, COLORS.season)
         else
             local prefix = item.kind == "adaptation" and "АДАПТАЦИЯ" or "МУТАЦИЯ"
             local label = "ГОД " .. tostring(item.year) .. "  ·  " .. prefix .. " " .. tostring(item.trait) ..
                 "  " .. number(item.from) .. " → " .. number(item.to)
-            add_text(self, left + indent + 22, y, label, 0.49, COLORS.text)
+            label_node = add_text(self, left + indent + 22, y, label, 0.49, COLORS.text)
         end
+        -- Keep each lineage entry inside the evolution pane instead of centering
+        -- its full label on the indentation point (which clips at 16:9 widths).
+        gui.set_pivot(label_node, gui.PIVOT_W)
+        gui.set_size(label_node, vmath.vector3(math.max(80, width - indent - 30) / 0.49, row_height, 0))
         y = y - row_height
     end
 
@@ -778,6 +783,55 @@ local function draw_technology_panel(self,g)
     if #active==0 then
         add_text(self,x,y-80,"Разумная цивилизация ещё не возникла.",.58,COLORS.muted)
         add_text(self,x,y-112,"Экономика, образование и энергетика будут развиваться автономно.",.48,COLORS.text)
+
+        local species = {}
+        local roles = {
+            producer = "ПРОИЗВОДИТЕЛЬ", herbivore = "ТРАВОЯДНЫЙ", predator = "ХИЩНИК",
+            omnivore = "ВСЕЯДНЫЙ", detritivore = "ДЕТРИТОФАГ", scavenger = "ПАДАЛЬЩИК",
+            consumer = "ПОТРЕБИТЕЛЬ"
+        }
+        for _, item in ipairs(self.world.planet.biosphere.species or {}) do
+            if not item.extinct then species[#species + 1] = item end
+        end
+        table.sort(species, function(a,b)
+            if (a.total_population or 0) == (b.total_population or 0) then
+                return tostring(a.id) < tostring(b.id)
+            end
+            return (a.total_population or 0) > (b.total_population or 0)
+        end)
+
+        add_text(self,x,y-161,"ПУТЬ ОТ БИОСФЕРЫ К ТЕХНОСФЕРЕ",.58,COLORS.accent)
+        local stages = {
+            {"БИОСФЕРА", tostring(#species) .. " ЖИВЫХ ВИДОВ", true},
+            {"РАЗУМ", "ЕЩЁ НЕ ВОЗНИК", false},
+            {"ОБЩЕСТВО", "СРЕДА И КУЛЬТУРА", false},
+            {"ТЕХНОСФЕРА", "ЭНЕРГИЯ И ОТКРЫТИЯ", false}
+        }
+        local card_width, card_gap = w*.215, w*.025
+        local stage_width = card_width*4+card_gap*3
+        local first_x = x-stage_width*.5+card_width*.5
+        for index,stage in ipairs(stages) do
+            local sx = first_x+(index-1)*(card_width+card_gap)
+            local color = stage[3] and COLORS.accent or COLORS.border
+            if index < #stages then
+                add_box(self,sx+card_width*.5+card_gap*.5,y-213,card_gap,2,COLORS.border)
+            end
+            add_box(self,sx,y-213,card_width,54,
+                stage[3] and COLORS.accent_dark or COLORS.panel_alt)
+            add_pie(self,sx-card_width*.36,y-213,10,10,color)
+            add_text(self,sx+card_width*.04,y-205,stage[1],.48,stage[3] and COLORS.accent or COLORS.text)
+            add_text(self,sx,y-223,stage[2],.39,stage[3] and COLORS.text or COLORS.muted)
+        end
+
+        add_text(self,x,y-273,"ЖИВАЯ БИОСФЕРА · ВЕДУЩИЕ ВИДЫ",.51,COLORS.muted)
+        for index=1,math.min(3,#species) do
+            local item=species[index]
+            local sx=x+(index-2)*w*.30
+            local node=add_text(self,sx,y-298,item.name or item.id,.43,COLORS.text)
+            gui.set_size(node,vmath.vector3(w*.28/.43,18,0))
+            add_text(self,sx,y-318,(roles[item.role] or string.upper(item.role or "ВИД"))..
+                " · "..integer(item.total_population),.38,COLORS.muted)
+        end
         return
     end
     self.technology_selected=math.max(1,math.min(#active,self.technology_selected or 1))
@@ -887,6 +941,23 @@ local function draw_history(self,g)
     add_button(self,x+155,59,128,26,"СТАРШЕ","history_older",false)
 end
 
+local function draw_outcome_sparkline(self, series, x, y, width, height, color, title)
+    add_text(self,x+width*.5,y+height+13,title,.43,COLORS.muted)
+    add_box(self,x+width*.5,y,width,1,COLORS.border)
+    local maximum=1
+    for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
+    local gap=2
+    local bar_width=math.max(2,(width-gap*math.max(0,#series-1))/math.max(1,#series))
+    for index,point in ipairs(series) do
+        local bar_height=math.max(2,height*(point.value or 0)/maximum)
+        add_box(self,x+(index-.5)*(bar_width+gap),y+bar_height*.5,bar_width,bar_height,color)
+    end
+    if #series>0 then
+        add_text(self,x+22,y-12,integer(series[1].year),.39,COLORS.muted)
+        add_text(self,x+width-22,y-12,integer(series[#series].year),.39,COLORS.muted)
+    end
+end
+
 local function draw_outcome(self,g)
     local info=EON.Planetary.summary(self.world)
     local x,y=g.width*.5,g.height-76
@@ -917,6 +988,22 @@ local function draw_outcome(self,g)
             add_text(self,x,y-100,"Развитых живых обществ пока нет.",.57,COLORS.muted)
             add_text(self,x,y-135,"Наблюдение продолжается. Возможны новые общества.",.49,COLORS.text)
         end
+    end
+    if not self.outcome_achievements then
+        local bio_history=self.world.planet.biosphere.statistics_history or {}
+        local biomass_series={}
+        local first=math.max(1,#bio_history-23)
+        for index=first,#bio_history do
+            local point=bio_history[index]
+            biomass_series[#biomass_series+1]={year=point.year or 0,value=(point.biomass_index or 0)*100}
+        end
+        local population_series=Observatory.population_series(self.world,nil,24)
+        local chart_width=(w-56)*.5
+        local chart_y=y-253
+        draw_outcome_sparkline(self,population_series,g.margin+20,chart_y,chart_width,48,
+            COLORS.consumer,"ПОПУЛЯЦИЯ БИОСФЕРЫ")
+        draw_outcome_sparkline(self,biomass_series,g.margin+36+chart_width,chart_y,chart_width,48,
+            COLORS.producer,"БИОМАССА")
     end
     add_text(self,x,y-277,"ВИДОВ "..s.living_species.." · БИОМАССА "..integer(s.biomass*100).."% · ПИК НАСЕЛЕНИЯ "..integer(s.peak_population),.49,COLORS.text)
     add_text(self,x,y-299,"ПОСЕЛЕНИЙ "..s.settlements.." · ОТКРЫТИЙ "..s.discoveries.." · НАСЛЕДИЙ "..s.heritages,.49,COLORS.text)
