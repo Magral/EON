@@ -1,0 +1,21 @@
+images {
+  image: "/assets/events/recovery.jpg"
+}
+images {
+  image: "/assets/events/disease.jpg"
+}
+images {
+  image: "/assets/events/famine.jpg"
+}
+images {
+  image: "/assets/events/war.jpg"
+}
+images {
+  image: "/assets/events/insight.jpg"
+}
+images {
+  image: "/assets/events/evolution.jpg"
+}
+margin: 2
+extrude_borders: 2
+inner_padding: 2
