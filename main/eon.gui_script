@@ -1707,6 +1707,7 @@ local function apply_action(self, action)
         for index = 1, #LAYERS do
             if LAYERS[index].id == self.layer then self.layer_label = LAYERS[index].label end
         end
+        if self.android_probe then print("EON ANDROID LAYER " .. self.layer) end
     end
     render(self)
     if self.android_probe then
