@@ -908,12 +908,12 @@ local function draw_worlds(self, g)
 
         local text_left = left + card_height * 1.18
         local title = add_text(self, text_left, y + card_height * .27,
-            "ПЛАНЕТА " .. index .. (entry.active and "  ·  ТЕКУЩИЙ МИР" or ""), .66, COLORS.accent)
+            "ПЛАНЕТА " .. index .. (entry.active and "  ·  ТЕКУЩИЙ МИР" or ""), .78, COLORS.accent)
         gui.set_pivot(title, gui.PIVOT_W)
 
         local description = entry.failed and "Сохранение недоступно" or
             (entry.seed and ("SEED " .. entry.seed .. "   ·   ВОЗРАСТ " .. integer(entry.year) .. " ЛЕТ") or "Свободный слот")
-        local detail = add_text(self, text_left, y + 2, description, .50, COLORS.text)
+        local detail = add_text(self, text_left, y + 2, description, .62, COLORS.text)
         gui.set_pivot(detail, gui.PIVOT_W)
 
         local preview = entry.preview
@@ -923,7 +923,7 @@ local function draw_worlds(self, g)
                 "   ·   ПОПУЛЯЦИЯ " .. archive_population(preview.population) ..
                 "   ·   ОБЩЕСТВ " .. integer(preview.living_societies)
         end
-        local summary = add_text(self, text_left, y - card_height * .27, status, .43, status_color)
+        local summary = add_text(self, text_left, y - card_height * .27, status, .52, status_color)
         gui.set_pivot(summary, gui.PIVOT_W)
 
         if not entry.failed or entry.active then
