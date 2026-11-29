@@ -860,6 +860,72 @@ local function draw_worlds(self, g)
     end
 end
 
+local function draw_creator_decision_modal(self,g)
+    local event = self.world.creator.pending
+    if not self.creator_modal or not event then return end
+
+    -- Block touches beneath the decision sheet and visibly freeze the live world.
+    add_box(self,g.width*.5,g.height*.5,g.width,g.height,vmath.vector4(.015,.025,.055,.82))
+    local blocker=add_box(self,g.width*.5,g.height*.5,g.width,g.height,vmath.vector4(1,1,1,0))
+    self.buttons[#self.buttons+1]={node=blocker,action="creator_modal_block"}
+
+    local w=math.min(g.width*.88,1080)
+    local h=math.min(g.height*.84,700)
+    local x,y=g.width*.5,g.height*.5
+    add_box(self,x,y,w,h,COLORS.panel)
+    add_box(self,x,y+h*.5-2,w-8,3,COLORS.accent)
+    add_text(self,x,y+h*.5-30,"Ⅱ  СИМУЛЯЦИЯ НА ПАУЗЕ",.63,COLORS.selected)
+    add_text(self,x,y+h*.5-68,"✦  ЗНАК СОЗДАТЕЛЯ",.86,COLORS.accent)
+    add_text(self,x,y+h*.5-103,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
+
+    local context=add_text(self,x,y+h*.5-137,event.context,.47,COLORS.muted)
+    gui.set_size(context,vmath.vector3(w/.62-36,46,0))
+    gui.set_line_break(context,true)
+
+    local options=EON.Creator.options(self.world)
+    local count=math.max(1,#options)
+    local gap=12
+    local card_h=math.min(128,h*.31)
+    local card_w=(w-48-gap*(count-1))/count
+    local card_y=y-12
+    local accents={
+        vmath.vector4(.12,.45,.40,1),
+        vmath.vector4(.52,.32,.13,1),
+        vmath.vector4(.34,.25,.54,1)
+    }
+    for i,o in ipairs(options) do
+        local cx=x-w*.5+24+card_w*.5+(i-1)*(card_w+gap)
+        local accent=accents[i] or COLORS.accent_dark
+        local affordable=o.cost==0 or self.world.creator.influence>=o.cost
+        local base=add_box(self,cx,card_y,card_w,card_h,
+            affordable and COLORS.panel_alt or vmath.vector4(.18,.10,.12,1))
+        gui.set_color(base,blend_color(COLORS.panel_alt,accent,.20))
+        self.buttons[#self.buttons+1]={
+            node=base,action="creator_choice_"..tostring(event.id).."_"..o.id
+        }
+        add_box(self,cx,card_y+card_h*.5-2,card_w-4,3,accent)
+        add_pie(self,cx-card_w*.5+26,card_y+card_h*.5-23,28,28,accent)
+        add_text(self,cx-card_w*.5+26,card_y+card_h*.5-23,string.format("%02d",i),.37,COLORS.text)
+        local label=add_text(self,cx,card_y+card_h*.5-49,o.label,.48,affordable and COLORS.text or COLORS.disaster)
+        gui.set_size(label,vmath.vector3(card_w/.64-18,38,0))
+        gui.set_line_break(label,true)
+        local detail=o.description
+        if o.cost>0 then detail=detail.."  ·  "..integer(o.cost).." ЭХО" end
+        if not affordable then detail=detail.."  ·  НЕ ХВАТАЕТ ЭХО" end
+        local desc=add_text(self,cx,card_y-card_h*.5+34,detail,.36,
+            affordable and COLORS.muted or COLORS.disaster)
+        gui.set_size(desc,vmath.vector3(card_w/.48-20,48,0))
+        gui.set_line_break(desc,true)
+    end
+
+    add_text(self,x,y-h*.5+42,
+        "МИР ОСТАНЕТСЯ НА ПАУЗЕ, ПОКА ВЫ НЕ ВЫБЕРЕТЕ ДЕЙСТВИЕ ИЛИ НАБЛЮДЕНИЕ",
+        .43,COLORS.selected)
+    if self.creator_status then
+        add_text(self,x,y-h*.5+18,self.creator_status,.40,COLORS.disaster)
+    end
+end
+
 local function render(self)
     local profile = self.profile
     local started = profile and socket.gettime()
@@ -871,6 +937,7 @@ local function render(self)
     if self.view == "worlds" then
         clear_particles(self)
         draw_worlds(self, g)
+        draw_creator_decision_modal(self,g)
         return
     end
     draw_header(self, g)
@@ -910,6 +977,7 @@ local function render(self)
         "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or ""), 0.48, COLORS.muted)
     gui.set_pivot(footer, gui.PIVOT_W)
+    draw_creator_decision_modal(self,g)
     if profile then
         profile.gui_calls = profile.gui_calls + 1
         profile.gui_time = profile.gui_time + socket.gettime() - started
@@ -926,8 +994,12 @@ local function set_world(self, world, index, save_blocked)
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
     self.rng = EON.RNG.for_biosphere(world)
     self.season_accumulator, self.refresh_accumulator = 0, 0
-    self.paused = world.planetary.outcome ~= nil and not world.planetary.observing
-    self.view = self.paused and "outcome" or "map"
+    local stopped_outcome = world.planetary.outcome ~= nil and not world.planetary.observing
+    local pending_creator = world.creator and world.creator.pending ~= nil
+    self.paused = stopped_outcome or pending_creator
+    self.view = stopped_outcome and "outcome" or "map"
+    self.creator_modal = pending_creator and true or false
+    self.creator_modal_return_view = pending_creator and self.view or nil
     self.layer, self.layer_label = "biome", "БИОМЫ"
     self.selected_region, self.selected_species = 1, 1
     self.history_offset, self.history_filter = nil, nil
@@ -980,7 +1052,28 @@ local function apply_world_action(self, action)
     end
 end
 
+local function open_creator_modal(self)
+    if not (self.world.creator and self.world.creator.pending) then return false end
+    if not self.creator_modal then self.creator_modal_return_view=self.view end
+    self.creator_modal=true
+    self.paused=true
+    self.season_accumulator=0
+    return true
+end
+
+local function install_creator_modal_probe(self)
+    local c=self.world.creator
+    local id=(c.sequence or 0)+1
+    c.sequence=id
+    c.pending={
+        id=id,kind="recovery",region_id=1,year=self.world.meta.year,
+        expires_year=self.world.meta.year+6,title="Проверка решения Создателя",
+        context="Контрольное событие для проверки отдельного меню и паузы симуляции."
+    }
+end
+
 local function apply_action(self, action)
+    if self.creator_modal and action=="creator_modal_block" then return end
     local previous_slot = self.world_index
     if action == "view_worlds" or self.view == "worlds" then
         apply_world_action(self, action)
@@ -1022,8 +1115,11 @@ local function apply_action(self, action)
     elseif action=="history_older" then
         self.history_offset=(self.history_offset or 0)+7
     elseif action == "view_creator" then
-        self.view = "creator"
         self.creator_status = nil
+        if self.creator_modal_probe and not self.world.creator.pending then
+            install_creator_modal_probe(self)
+        end
+        if not open_creator_modal(self) then self.view = "creator" end
     elseif string.sub(action,1,14) == "creator_level_" then
         EON.Creator.set_level(self.world,string.sub(action,15))
         local ok=save_world(self)
@@ -1035,6 +1131,14 @@ local function apply_action(self, action)
             EON.Chronicle.collect(self.world)
             local saved=save_world(self)
             self.creator_status=saved and "Решение принято и сохранено" or "Решение принято; ошибка сохранения"
+            if self.creator_modal then
+                self.creator_modal=false
+                self.paused=false
+                self.view=self.creator_modal_return_view or "map"
+                self.creator_modal_return_view=nil
+                self.season_accumulator=0
+                if self.android_probe then print("EON ANDROID CREATOR RESUMED") end
+            end
         else
             self.creator_status=reason=="insufficient_influence" and "Недостаточно Эхо" or "Решение недоступно"
         end
@@ -1087,6 +1191,7 @@ function init(self)
     if sys.get_engine_info().is_debug then
         self.smoke_year = sys.get_config_int("eon.smoke_year", 0)
         self.android_probe = sys.get_config_int("eon.android_probe", 0) == 1
+        self.creator_modal_probe = sys.get_config_int("eon.creator_modal_probe", 0) == 1
         slots_smoke = sys.get_config_int("eon.world_slots_smoke", 0) == 1
     end
     local smoke = self.smoke_year and self.smoke_year > 0
@@ -1199,10 +1304,19 @@ function update(self, dt)
         self.season_accumulator = self.season_accumulator + dt
         while self.season_accumulator >= self.season_duration do
             local previous_year = self.world.meta.year
+            local creator_was_pending = self.world.creator and self.world.creator.pending ~= nil
             local profile = self.profile
             local started = profile and socket.gettime()
             EON.Biosphere.season_step(self.world, self.rng)
             self.world.rng_states.biosphere = self.rng:get_state()
+            if not creator_was_pending and self.world.creator and self.world.creator.pending then
+                open_creator_modal(self)
+                local ok,reason=save_world(self)
+                if not ok then print("EON CREATOR EVENT SAVE ERROR: "..tostring(reason)) end
+                if self.android_probe then print("EON ANDROID CREATOR MODAL paused=true") end
+                render(self)
+                break
+            end
             if profile then
                 profile.sim_steps = profile.sim_steps + 1
                 profile.sim_time = profile.sim_time + socket.gettime() - started
