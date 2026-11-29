@@ -176,7 +176,7 @@ function M.found(world,species_id,region_id,year,predecessor)
     if not room(c) then return nil,"settlement_limit" end
     s.populations[region_id]=s.populations[region_id]-founders/100
     c.sequence=c.sequence+1
-    local v={id="civilization_"..c.sequence,species_id=s.id,name="Народ: "..s.name,
+    local v={id="civilization_"..c.sequence,species_id=s.id,name="Общество: "..s.name,
         origin_year=year, population=founders, knowledge=0,tech_level=0,
         subsistence=founding_subsistence(s,r.biome),
         technologies={},culture={cooperation=.45+unit(s.traits.resilience)*.2,
