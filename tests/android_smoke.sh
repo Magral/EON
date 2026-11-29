@@ -48,6 +48,8 @@ trap stop_capture EXIT
 # Keep launcher/system ANR dialogs from covering the game on this disposable emulator.
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
+# The Android fullscreen tutorial takes focus on first launch of a fresh emulator.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install "$apk"
 activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)
 [[ "$activity" == "$package/"* ]]
