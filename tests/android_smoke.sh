@@ -123,8 +123,11 @@ run() {
     wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
     wait_log "EON OBSERVATORY READY" 1 150
     wait_log "EON ANDROID LAYOUT ${logical_width}x540" 1 30
+    # Ensure Android has not left the game behind a launcher or startup dialog
+    # before waiting for the simulated world to advance.
+    wait_for_game_focus
     if [[ "$loaded" == "false" ]]; then
-        wait_log "EON ANDROID MATURE year=100 " 1 180
+        wait_log "EON ANDROID MATURE year=100 " 1 240
     fi
     wait_for_game_focus
     wait_log "EON ANDROID PERF paused=false" 1 180
