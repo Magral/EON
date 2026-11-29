@@ -103,6 +103,13 @@ local function add_atlas_image(self, x, y, width, height, image, z)
     return node
 end
 
+local function species_art_role(role)
+    if role == "producer" then return "producer" end
+    if role == "predator" then return "predator" end
+    if role == "omnivore" then return "omnivore" end
+    return "herbivore"
+end
+
 local function add_text(self, x, y, value, scale, color)
     local node = gui.new_text_node(vmath.vector3(x, y, 0), tostring(value or ""))
     gui.set_font(node, "default")
@@ -823,6 +830,13 @@ local function draw_civilization_panel(self,g)
         local biome=home_region and EON.Biomes[home_region.biome]
         local habitat=biome and biome.name or "осваивает разные регионы"
         local left=x-g.side_width*.40
+        if species then
+            local icon_x=left+14
+            add_pie(self,icon_x,yy+1,34,34,vmath.vector4(.08,.25,.28,.95))
+            gui.set_inner_radius(self.nodes[#self.nodes],15)
+            add_atlas_image(self,icon_x,yy+1,29,29,species_art_role(species.role),.25)
+            left=left+37
+        end
         local name=add_text(self,left,yy+10,display_name,.57,COLORS.text)
         gui.set_pivot(name,gui.PIVOT_W)
         local descriptor=role.."  ·  "..subsistence.."  ·  "..habitat
@@ -927,6 +941,7 @@ local function draw_technology_panel(self,g)
             {"ОБЩЕСТВО", "СРЕДА И КУЛЬТУРА", false},
             {"ТЕХНОСФЕРА", "ЭНЕРГИЯ И ОТКРЫТИЯ", false}
         }
+        local era_images={"agriculture","industry","science","space"}
         local card_width, card_gap = w*.215, w*.025
         local stage_width = card_width*4+card_gap*3
         local first_x = x-stage_width*.5+card_width*.5
@@ -936,20 +951,24 @@ local function draw_technology_panel(self,g)
             if index < #stages then
                 add_box(self,sx+card_width*.5+card_gap*.5,y-213,card_gap,2,COLORS.border)
             end
-            add_box(self,sx,y-213,card_width,54,
-                stage[3] and COLORS.accent_dark or COLORS.panel_alt)
-            add_pie(self,sx-card_width*.36,y-213,10,10,color)
-            add_text(self,sx+card_width*.04,y-205,stage[1],.48,stage[3] and COLORS.accent or COLORS.text)
-            add_text(self,sx,y-223,stage[2],.39,stage[3] and COLORS.text or COLORS.muted)
+            add_box(self,sx,y-213,card_width,96,stage[3] and COLORS.accent_dark or COLORS.panel_alt)
+            add_atlas_image(self,sx,y-213,card_width,96,era_images[index],.12)
+            local veil=gui.new_box_node(vmath.vector3(sx,y-213,.26),vmath.vector3(card_width,96,0))
+            gui.set_color(veil,vmath.vector4(.025,.055,.07,.58))
+            self.nodes[#self.nodes+1]=veil
+            add_pie(self,sx-card_width*.40,y-191,10,10,color)
+            add_text(self,sx+card_width*.02,y-192,stage[1],.48,stage[3] and COLORS.accent or COLORS.text)
+            add_text(self,sx,y-230,stage[2],.39,stage[3] and COLORS.text or COLORS.muted)
         end
 
-        add_text(self,x,y-273,"ЖИВАЯ БИОСФЕРА · ВЕДУЩИЕ ВИДЫ",.51,COLORS.muted)
+        add_text(self,x,y-278,"ЖИВАЯ БИОСФЕРА · ВЕДУЩИЕ ВИДЫ",.51,COLORS.muted)
         for index=1,math.min(3,#species) do
             local item=species[index]
             local sx=x+(index-2)*w*.30
-            local node=add_text(self,sx,y-298,item.name or item.id,.43,COLORS.text)
+            add_atlas_image(self,sx,y-310,44,44,species_art_role(item.role),.25)
+            local node=add_text(self,sx,y-340,item.name or item.id,.43,COLORS.text)
             gui.set_size(node,vmath.vector3(w*.28/.43,18,0))
-            add_text(self,sx,y-318,(roles[item.role] or string.upper(item.role or "ВИД"))..
+            add_text(self,sx,y-360,(roles[item.role] or string.upper(item.role or "ВИД"))..
                 " · "..integer(item.total_population),.38,COLORS.muted)
         end
         return
@@ -965,30 +984,37 @@ local function draw_technology_panel(self,g)
     local t=EON.Technology.summary(self.world,v.id)
     local subsistence, early_technology=EON.Civilization.subsistence_summary(v)
     local technology_status=v.tech_level>=2 and "Освоено: " or "Раннее открытие: "
-    add_text(self,x,y-42,v.name.."  ·  "..t.name,.66,COLORS.selected)
-    add_text(self,x,y-386,subsistence.."  ·  "..technology_status..early_technology,.50,COLORS.accent)
-    add_text(self,x,y-70,"НАСЕЛЕНИЕ "..integer(v.population).."   ·   ПОСЕЛЕНИЙ "..integer(town_count),.48,COLORS.text)
-    add_text(self,x,y-100,"ГРАМОТНОСТЬ "..integer(t.literacy*100).."%   ·   ОБРАЗОВАНИЕ "..integer(t.education*100).."%",.54,COLORS.text)
-    add_text(self,x,y-130,"ЭНЕРГИЯ "..integer(t.energy_access*100).."%   ·   НАДЁЖНОСТЬ "..integer(t.energy_reliability*100).."%",.54,COLORS.text)
-    add_text(self,x,y-160,"ПРОМЫШЛЕННОСТЬ "..integer(t.industry*100).."%   ·   ИНФРАСТРУКТУРА "..integer(t.infrastructure*100).."%",.54,COLORS.text)
-    add_text(self,x,y-190,"ИСТОЧНИК: "..t.energy_source,.51,COLORS.text)
-    add_text(self,x,y-220,"ИССЛЕДОВАНИЯ "..number(t.research).."   ·   ПРОГРЕСС "..integer(t.progress*100).."%",.54,COLORS.accent)
-    local bar_width=w*.72
-    add_box(self,x,y-244,bar_width,8,COLORS.panel_alt)
-    add_box(self,x-bar_width*.5+bar_width*t.progress*.5,y-244,bar_width*t.progress,6,COLORS.accent)
-    add_text(self,x,y-275,"ЭКОЛОГИЧЕСКАЯ НАГРУЗКА "..integer(t.environmental_load*100).."%",.54,
+    local content_x=x+w*.255
+    local art=v.tech_level>=5 and "space" or (v.tech_level>=3 and "science" or
+        (v.tech_level>=2 and "industry" or "agriculture"))
+    add_box(self,x-w*.29,y-202,w*.38,180,COLORS.panel_alt)
+    add_atlas_image(self,x-w*.29,y-202,w*.38,180,art,.18)
+    local caption=add_text(self,x-w*.29,y-296,string.upper(t.name),.48,COLORS.text)
+    gui.set_size(caption,vmath.vector3(w*.36/.48,20,0))
+    add_text(self,content_x,y-42,v.name.."  ·  "..t.name,.62,COLORS.selected)
+    add_text(self,content_x,y-386,subsistence.."  ·  "..technology_status..early_technology,.46,COLORS.accent)
+    add_text(self,content_x,y-70,"НАСЕЛЕНИЕ "..integer(v.population).."   ·   ПОСЕЛЕНИЙ "..integer(town_count),.46,COLORS.text)
+    add_text(self,content_x,y-100,"ГРАМОТНОСТЬ "..integer(t.literacy*100).."%   ·   ОБРАЗОВАНИЕ "..integer(t.education*100).."%",.47,COLORS.text)
+    add_text(self,content_x,y-130,"ЭНЕРГИЯ "..integer(t.energy_access*100).."%   ·   НАДЁЖНОСТЬ "..integer(t.energy_reliability*100).."%",.47,COLORS.text)
+    add_text(self,content_x,y-160,"ПРОМЫШЛЕННОСТЬ "..integer(t.industry*100).."%   ·   ИНФРАСТРУКТУРА "..integer(t.infrastructure*100).."%",.44,COLORS.text)
+    add_text(self,content_x,y-190,"ИСТОЧНИК: "..t.energy_source,.46,COLORS.text)
+    add_text(self,content_x,y-220,"ИССЛЕДОВАНИЯ "..number(t.research).."   ·   ПРОГРЕСС "..integer(t.progress*100).."%",.45,COLORS.accent)
+    local bar_width=w*.51
+    add_box(self,content_x,y-244,bar_width,8,COLORS.panel_alt)
+    add_box(self,content_x-bar_width*.5+bar_width*t.progress*.5,y-244,bar_width*t.progress,6,COLORS.accent)
+    add_text(self,content_x,y-275,"ЭКОЛОГИЧЕСКАЯ НАГРУЗКА "..integer(t.environmental_load*100).."%",.45,
         t.environmental_load>.55 and COLORS.disaster or COLORS.text)
-    add_text(self,x,y-305,"НАКОПЛЕННЫЕ ВЫБРОСЫ "..number(t.cumulative_emissions)..
-        "   ·   ИЗЪЯТО МИНЕРАЛОВ "..number(t.mineral_depletion),.46,COLORS.muted)
+    add_text(self,content_x,y-305,"ВЫБРОСЫ "..number(t.cumulative_emissions)..
+        "   ·   ИЗЪЯТО МИНЕРАЛОВ "..number(t.mineral_depletion),.39,COLORS.muted)
     local history=t.history or {}
     if #history>0 then
         local recent=history[#history]
-        add_text(self,x,y-333,"ПОСЛЕДНИЙ ПЕРЕХОД · ГОД "..recent.year.." · "..recent.name,.48,COLORS.selected)
+        add_text(self,content_x,y-333,"ПЕРЕХОД · ГОД "..recent.year.." · "..recent.name,.42,COLORS.selected)
     else
-        add_text(self,x,y-333,"Переход к индустриальной эпохе требует развитого города, энергии и производства.",.46,COLORS.muted)
+        add_text(self,content_x,y-333,"Развитие города, энергии и производства ведёт к новой эпохе.",.41,COLORS.muted)
     end
     if #active>1 then
-        add_text(self,x,y-360,"НАРОД "..self.technology_selected.." ИЗ "..#active,.44,COLORS.muted)
+        add_text(self,content_x,y-360,"ОБЩЕСТВО "..self.technology_selected.." ИЗ "..#active,.40,COLORS.muted)
     end
 end
 
