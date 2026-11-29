@@ -387,9 +387,12 @@ local function draw_map(self, g)
     end
 
     local ocean = BIOME_COLORS.ocean
+    -- The map's climate and biome colors do not need a full raster rebuild every simulation year.
+    -- A four-year visual cadence keeps the planet lively without blocking the mobile frame.
+    local visual_year = math.floor((self.world.meta.year or 0) / 4)
     local texture_key = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
-        tostring(self.world.meta.year), tostring(self.layer or "biome"),
+        tostring(visual_year), tostring(self.layer or "biome"),
         tostring(species and species.id or "")
     }, ":")
     local texture_ready = self.planet_texture_ready
