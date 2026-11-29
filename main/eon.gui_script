@@ -2239,6 +2239,7 @@ function init(self)
     if sys.get_engine_info().is_debug then
         self.smoke_year = sys.get_config_int("eon.smoke_year", 0)
         self.android_probe = sys.get_config_int("eon.android_probe", 0) == 1
+        self.android_profile = sys.get_config_int("eon.android_profile", 0) == 1
         self.android_mature_year = sys.get_config_int("eon.android_mature_year", 0)
         self.creator_modal_probe = sys.get_config_int("eon.creator_modal_probe", 0) == 1
         slots_smoke = sys.get_config_int("eon.world_slots_smoke", 0) == 1
@@ -2340,7 +2341,7 @@ function update(self, dt)
         end
         return
     end
-    if self.android_probe then update_profile(self) end
+    if self.android_profile then update_profile(self) end
     if self.smoke_view_wait then
         self.smoke_view_wait = nil
         return
