@@ -1498,8 +1498,27 @@ local function draw_history(self, g)
         add_box(self, x, top - card_height * .5, card_width, card_height, COLORS.panel)
         add_box(self, x, top - 1, card_width, 2, tint)
         local image_height = card_height * .40
-        add_atlas_image(self, x, top - 12 - image_height * .5,
-            card_width - 14, image_height, art[event.source] or "insight", .20)
+        local image_y = top - 12 - image_height * .5
+        add_atlas_image(self, x, image_y, card_width - 14, image_height,
+            art[event.source] or "insight", .20)
+        local organism = species_by_id(self.world, event.species_id)
+        if not organism and event.society_id and event.society_id ~= "" then
+            for _, society in ipairs(self.world.civilization.societies or {}) do
+                if society.id == event.society_id then
+                    organism = species_by_id(self.world, society.species_id)
+                    break
+                end
+            end
+        end
+        if organism then
+            local portrait_size = math.min(82, image_height * .66)
+            local portrait_x = x + (card_width - portrait_size) * .37
+            local portrait_y = image_y - image_height * .13
+            add_pie(self, portrait_x, portrait_y, portrait_size + 6, portrait_size + 6,
+                vmath.vector4(.025, .065, .085, .88))
+            add_species_portrait(self, organism, portrait_x, portrait_y, portrait_size,
+                "chronicle_" .. index)
+        end
         add_box(self, x, top - 28, math.min(card_width - 24, 135), 24, COLORS.panel)
         add_text(self, x, top - 28, "ГОД " .. event.year, .47, tint)
 
@@ -1595,39 +1614,52 @@ local function draw_outcome(self, g)
     if final and stats.year ~= world.meta.year then
         add_text(self, globe_x, globe_y - 115, "НЫНЕШНИЙ ВИД ПЛАНЕТЫ", .40, COLORS.muted)
     end
-    add_text(self, globe_x, globe_y - 138, "ВИДОВ " .. stats.living_species ..
-        "  ·  БИОМАССА " .. integer(stats.biomass * 100) .. "%", .50, COLORS.accent)
-    add_text(self, globe_x, globe_y - 157, "ПИК НАСЕЛЕНИЯ " .. integer(stats.peak_population), .43, COLORS.text)
+    add_text(self, globe_x, globe_y - 138, "ПИК НАСЕЛЕНИЯ " .. integer(stats.peak_population), .48, COLORS.accent)
 
     add_box(self, detail_x, g.height - 238, detail_width, 251, COLORS.panel)
-    add_box(self, detail_x, g.height - 113, detail_width, 2, COLORS.border)
+    local outcome_stats = {
+        { "БИОМАССА", integer(stats.biomass * 100) .. "%", COLORS.producer },
+        { "ВИДЫ", integer(stats.living_species), COLORS.accent },
+        { "ПОСЕЛЕНИЯ", integer(stats.settlements), COLORS.selected },
+        { "ОТКРЫТИЯ", integer(stats.discoveries), COLORS.migration }
+    }
+    local stat_width = (detail_width - 18) / #outcome_stats
+    for index, stat in ipairs(outcome_stats) do
+        local x = detail_x + (index - 2.5) * stat_width
+        local y = heading - 62
+        add_box(self, x, y, stat_width - 7, 39, COLORS.panel_alt)
+        add_box(self, x, y + 18, stat_width - 7, 2, stat[3])
+        add_text(self, x, y + 4, stat[2], .57, stat[3])
+        add_text(self, x, y - 12, stat[1], .32, COLORS.muted)
+    end
+
     if self.outcome_achievements then
         for index, achievement in ipairs(info.achievements) do
             local year = final and info.outcome.achievements[achievement.id] or
                 (not final and achievement.year or nil)
-            add_text(self, detail_x, heading - 55 - (index - 1) * 20,
+            add_text(self, detail_x, heading - 96 - (index - 1) * 14,
                 (year and ("ГОД " .. year .. " · ") or "— · ") .. achievement.name,
                 .47, year and COLORS.accent or COLORS.muted)
         end
     elseif stats.best then
         local best = stats.best
-        add_text(self, detail_x, heading - 53,
-            best.name .. " · " .. best.passed .. "/" .. #best.checks .. " условий", .57, COLORS.selected)
+        add_text(self, detail_x, heading - 96,
+            best.name .. " · " .. best.passed .. "/" .. #best.checks .. " условий", .52, COLORS.selected)
         for index, check in ipairs(best.checks) do
-            add_text(self, detail_x, heading - 75 - (index - 1) * 19,
+            add_text(self, detail_x, heading - 117 - (index - 1) * 15,
                 (check.ok and "✓  " or "○  ") .. check.name, .48, check.ok and COLORS.accent or COLORS.muted)
         end
         if not final then
-            add_text(self, detail_x, heading - 193, "УСТОЙЧИВОСТЬ " .. info.streak.ready ..
+            add_text(self, detail_x, heading - 208, "УСТОЙЧИВОСТЬ " .. info.streak.ready ..
                 "/10 ЛЕТ  ·  ХРУПКОСТЬ " .. info.streak.fragile .. "/15 ЛЕТ", .45, COLORS.text)
         end
     else
-        add_text(self, detail_x, heading - 81, "Развитых живых обществ пока нет.", .57, COLORS.muted)
-        add_text(self, detail_x, heading - 108, "Наблюдение продолжается. Возможны новые общества.", .49, COLORS.text)
+        add_text(self, detail_x, heading - 110, "Развитых живых обществ пока нет.", .57, COLORS.muted)
+        add_text(self, detail_x, heading - 137, "Наблюдение продолжается. Возможны новые общества.", .49, COLORS.text)
     end
     local creator = stats.creator
-    add_text(self, detail_x, heading - 235, "ПОСЕЛЕНИЙ " .. stats.settlements ..
-        " · ОТКРЫТИЙ " .. stats.discoveries .. " · НАСЛЕДИЙ " .. stats.heritages, .46, COLORS.text)
+    add_text(self, detail_x, heading - 235, "НАСЛЕДИЙ " .. stats.heritages ..
+        " · ЗАПИСЕЙ ХРОНИКИ " .. integer(stats.historical_records), .46, COLORS.text)
     add_text(self, detail_x, heading - 255, creator.style .. " · РЕШЕНИЙ " .. creator.chosen ..
         " · ЗАВЕРШЕНО " .. creator.completed .. " · УТРАЧЕНО " .. creator.lost, .44, COLORS.selected)
     add_text(self, detail_x, heading - 275, "ЭХО ПОТРАЧЕНО " .. integer(creator.spent) ..

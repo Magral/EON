@@ -248,6 +248,8 @@ PY
     if [[ -z "$alternate_seed" ]]; then alternate_seed=$alternate; fi
     [[ "$alternate" == "$alternate_seed" ]]
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 2
+    sleep 1
+    capture_landscape "$reports/$phase-worlds-populated.png"
     tap_and_wait "$slot1_x" "$slot_y" "EON ANDROID WORLD slot=1 seed=1466206 "
     wait_log "EON ANDROID SAVED year=$save_year slot=1"
     adb shell am force-stop "$package"
