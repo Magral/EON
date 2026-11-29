@@ -78,11 +78,11 @@ run() {
     adb shell am start -W -n "$activity"
     wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
     wait_log "EON OBSERVATORY READY" 1 150
-    wait_log "EON ANDROID PERF paused=false" 1 150
-    grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
-        "$reports/$phase.log"
     wait_for_game_focus
     adb exec-out screencap -p > "$reports/$phase-map.png"
+    wait_log "EON ANDROID PERF paused=false" 1 180
+    grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
+        "$reports/$phase.log"
     read -r x y pause_x worlds_x worlds_y slot_x slot1_y slot2_y creator_x creator_y modal_x modal_y < <(python3 - "$reports/$phase-map.png" <<'PY'
 import struct
 import sys
@@ -100,7 +100,7 @@ def y(value):
     return round(height / 2 + (value - 270) * scale)
 
 # Button centers in the Android viewport, measured from the top left.
-print(x(462), y(28), x(865), x(316), y(26), x(819), y(128), y(222), x(804), y(28), x(740), y(258))
+print(x(462), y(28), x(865), x(316), y(26), x(819), y(108), y(202), x(804), y(28), x(740), y(258))
 PY
 )
     tap_game "$x" "$y"

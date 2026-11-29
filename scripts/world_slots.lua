@@ -34,11 +34,30 @@ function M.list(active, current, save_blocked)
         else
             world, reason = M.load(index)
         end
+        local preview
+        if world then
+            local population = 0
+            for _, species in ipairs(world.planet.biosphere.species or {}) do
+                if not species.extinct then
+                    for _, amount in ipairs(species.populations or {}) do
+                        population = population + math.max(0, amount or 0)
+                    end
+                end
+            end
+            preview = {
+                regions = world.planet.map.regions,
+                living_species = world.planet.biosphere.living_species or 0,
+                population = population,
+                living_societies = world.civilization.living_societies or 0,
+                outcome = world.planetary.outcome and world.planetary.outcome.kind or nil
+            }
+        end
         entries[index] = {
             seed = world and world.meta.seed,
             year = world and world.meta.year,
             active = index == active,
-            failed = reason ~= nil and reason ~= "save_not_found"
+            failed = reason ~= nil and reason ~= "save_not_found",
+            preview = preview
         }
     end
     return entries
