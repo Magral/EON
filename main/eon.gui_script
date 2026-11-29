@@ -494,6 +494,7 @@ local function draw_map(self, g)
     draw_civilization_trade_routes(self, g, map)
     sync_migration_particles(self, g)
 
+    local selected_focus_region
     if species and not species.extinct then
         local focus_region, focus_population = nil, 0
         for index, population in ipairs(species.populations or {}) do
@@ -501,19 +502,57 @@ local function draw_map(self, g)
                 focus_region, focus_population = index, population
             end
         end
+        selected_focus_region = focus_region
         if focus_region then
             local region = map.regions[focus_region]
             local x, y = region_position(g, region)
             add_pie(self, x, y, 34, 34, vmath.vector4(.08,.30,.30,.9))
             gui.set_inner_radius(self.nodes[#self.nodes], 15)
-            add_atlas_image(self, x, y, 26, 26, species.role or "producer", .25)
+            add_atlas_image(self, x, y, 26, 26, species_art_role(species.role), .25)
+        end
+    end
+
+    if self.layer == "species" then
+        local candidates = {}
+        for _, current in ipairs(self.world.planet.biosphere.species or {}) do
+            if not current.extinct then
+                local region_index, population = nil, 0
+                for index, amount in ipairs(current.populations or {}) do
+                    if amount > population then
+                        region_index, population = index, amount
+                    end
+                end
+                if region_index and population > 0.5 then
+                    candidates[#candidates + 1] = {
+                        region = region_index, population = population,
+                        species = current, id = tostring(current.id)
+                    }
+                end
+            end
+        end
+        table.sort(candidates, function(a,b)
+            if a.population == b.population then return a.id < b.id end
+            return a.population > b.population
+        end)
+        local seen, shown = {}, 0
+        for _, candidate in ipairs(candidates) do
+            if candidate.region ~= selected_focus_region and not seen[candidate.region] then
+                seen[candidate.region] = true
+                local x, y = region_position(g, map.regions[candidate.region])
+                add_pie(self, x, y, 28, 28, vmath.vector4(.05,.14,.18,.94))
+                gui.set_inner_radius(self.nodes[#self.nodes], 12)
+                add_atlas_image(self, x, y, 22, 22,
+                    species_art_role(candidate.species.role), .25)
+                shown = shown + 1
+                if shown >= 7 then break end
+            end
         end
     end
 
     local legend = self.view == "civilization"
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
-            "   ·   ЖИЗНЬ: КРУГИ   ·   ВИД: ИКОНКА   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
+            "   ·   ЖИЗНЬ: ПОПУЛЯЦИИ   ·   ВИДЫ: ИКОНКИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
     add_text(self, center_x, g.map_bottom - 20, legend, 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
@@ -1075,14 +1114,20 @@ local function draw_history(self,g)
     for i,f in ipairs(filters) do
         add_button(self,x+(i-3.5)*w/6,y-32,w/6-5,24,f[2],"history_filter_"..f[1],filter==f[1])
     end
+    local chronicle_art={
+        disaster="famine", extinction="evolution", speciation="evolution", biome="recovery",
+        recovery="recovery", creator="insight", politics="war", civilization="evolution",
+        lifecycle="evolution"
+    }
     for i,e in ipairs(entries) do
         local yy=y-67-(i-1)*42
         add_text(self,x-w*.41,yy,"ГОД "..e.year.."  #"..e.id,.46,COLORS.muted)
-        add_text(self,x,yy,e.title..(e.related_id and "  ← #"..e.related_id or ""),.55,COLORS.selected)
+        add_atlas_image(self,x-w*.29,yy+1,104,34,chronicle_art[e.source] or "insight",.20)
+        add_text(self,x+80,yy,e.title..(e.related_id and "  ← #"..e.related_id or ""),.53,COLORS.selected)
         local subject=e.society_id~="" and e.society_id or e.species_id
         local detail=(subject~="" and subject.." · " or "")..e.detail
-        local node=add_text(self,x,yy-17,detail,.43,COLORS.text)
-        gui.set_size(node,vmath.vector3(w/.43-40,34,0))
+        local node=add_text(self,x+80,yy-17,detail,.41,COLORS.text)
+        gui.set_size(node,vmath.vector3(g.width*.66/.41,34,0))
         gui.set_line_break(node,true)
     end
     if total==0 then add_text(self,x,y-110,"Пока нет событий в этой категории.",.55,COLORS.muted) end
@@ -1369,6 +1414,11 @@ local function draw_creator_decision_modal(self,g)
     gui.set_line_break(context,true)
 
     local options=EON.Creator.options(self.world)
+    local option_art={
+        restore="recovery", adapt="evolution", heal="disease", immunity="disease",
+        relief="famine", conserve="insight", mediate="war", shelter="recovery",
+        inspire="insight", diversify="evolution"
+    }
     local count=math.max(1,#options)
     local gap=12
     local card_h=math.min(108,h*.25)
@@ -1389,6 +1439,11 @@ local function draw_creator_decision_modal(self,g)
         self.buttons[#self.buttons+1]={
             node=base,action="creator_choice_"..tostring(event.id).."_"..o.id
         }
+        add_atlas_image(self,cx,card_y,card_w,card_h,
+            option_art[o.id] or event_art[event.kind] or "recovery",.18)
+        local art_veil=gui.new_box_node(vmath.vector3(cx,card_y,.28),vmath.vector3(card_w,card_h,0))
+        gui.set_color(art_veil,vmath.vector4(.025,.055,.07,.62))
+        self.nodes[#self.nodes+1]=art_veil
         add_box(self,cx,card_y+card_h*.5-2,card_w-4,3,accent)
         add_pie(self,cx-card_w*.5+26,card_y+card_h*.5-23,28,28,accent)
         add_text(self,cx-card_w*.5+26,card_y+card_h*.5-23,string.format("%02d",i),.37,COLORS.text)
@@ -1652,6 +1707,7 @@ local function apply_action(self, action)
         for index = 1, #LAYERS do
             if LAYERS[index].id == self.layer then self.layer_label = LAYERS[index].label end
         end
+        if self.android_probe then print("EON ANDROID LAYER " .. self.layer) end
     end
     render(self)
     if self.android_probe then
