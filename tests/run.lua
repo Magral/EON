@@ -2105,9 +2105,16 @@ test("seeded planetary scenarios reproduce climates and rare natural outcomes",f
         local world=EON.WorldGen.generate(case.seed)
         local another=EON.WorldGen.generate(case.seed)
         local climate=world.planet.climate
-        check((climate.orbit ~= nil) == (another.planet.climate.orbit ~= nil) and
-            near(climate.insolation,another.planet.climate.insolation),
-            "seed did not reproduce the initial climate")
+        local another_climate = another.planet.climate
+        check((climate.orbit ~= nil) == (another_climate.orbit ~= nil),
+            "seed did not reproduce orbital data availability")
+        if climate.insolation == nil or another_climate.insolation == nil then
+            check(climate.insolation == another_climate.insolation,
+                "seed did not reproduce missing insolation")
+        else
+            check(near(climate.insolation,another_climate.insolation),
+                "seed did not reproduce the initial light")
+        end
         if climate.orbit then
             for key,value in pairs(climate.orbit) do
                 check(value==another.planet.climate.orbit[key],"seed did not reproduce the orbit")
@@ -2137,7 +2144,7 @@ test("seeded planetary scenarios reproduce climates and rare natural outcomes",f
         local light=climate.insolation
         local orbit=climate.orbit
         check(EON.Save.migrate(world),"orbit world no longer loads")
-        check(world.planet.climate.orbit==orbit and near(world.planet.climate.insolation,light),
+        check(world.planet.climate.orbit==orbit and world.planet.climate.insolation==light,
             "migration regenerated the orbit or changed its phase")
     end
 end)
