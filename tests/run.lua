@@ -3,6 +3,7 @@ package.path = "./?.lua;./?/init.lua;" .. package.path
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local PlanetMap = require "scripts.planet_map"
+local ProceduralIdentity = require "scripts.procedural_identity"
 local passed, failed = 0, 0
 
 local function check(condition, message)
@@ -112,6 +113,45 @@ test("planet surface texture is seeded, shaded and transparent", function()
     check(first ~= other_seed, "surface detail did not respond to a different seed")
     check(string.byte(first, 4) == 0, "outside of the planetary disc must stay transparent")
     check(string.byte(first, ((16 * 64 + 32) * 4) + 4) > 240, "planet center must be opaque")
+end)
+
+test("procedural planet palette is deterministic, climate-aware and seed-isolated", function()
+    local world = EON.WorldGen.generate(490122)
+    local rng_state = world.rng_states.biosphere
+    local first = ProceduralIdentity.planet(world)
+    local repeat_identity = ProceduralIdentity.planet(world)
+    check(first.signature == repeat_identity.signature, "same planet changed its palette signature")
+    check(first.palette_id == repeat_identity.palette_id, "same seed changed its palette family")
+    for biome, color in pairs(first.biome_colors) do
+        local repeat_color = repeat_identity.biome_colors[biome]
+        check(repeat_color and near(color.r, repeat_color.r) and near(color.g, repeat_color.g) and
+            near(color.b, repeat_color.b), "same planet changed a biome color")
+        check(color.r >= 0 and color.r <= 1 and color.g >= 0 and color.g <= 1 and
+            color.b >= 0 and color.b <= 1, "palette color is outside normalized range")
+    end
+    check(world.rng_states.biosphere == rng_state, "presentation palette consumed simulation RNG")
+
+    local changed_regions = {}
+    for index, region in ipairs(world.planet.map.regions) do
+        changed_regions[index] = {
+            biome = region.biome, temperature = 0.95, moisture = 0.08
+        }
+    end
+    local changed_climate = ProceduralIdentity.planet({
+        meta = { seed = world.meta.seed },
+        planet = { map = { regions = changed_regions },
+            climate = { global_temperature_anomaly = 0.7 } }
+    })
+    check(changed_climate.signature ~= first.signature, "palette ignored changed planetary climate")
+
+    local families = {}
+    for seed = 1, 12 do
+        local identity = ProceduralIdentity.planet({ meta = { seed = seed }, planet = {} })
+        families[identity.palette_id] = true
+    end
+    local family_count = 0
+    for _ in pairs(families) do family_count = family_count + 1 end
+    check(family_count > 1, "palette family ignored world seed variety")
 end)
 
 test("food web is complete and trophically acyclic", function()
