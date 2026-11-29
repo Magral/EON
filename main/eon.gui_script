@@ -1110,14 +1110,20 @@ local function draw_history(self,g)
     for i,f in ipairs(filters) do
         add_button(self,x+(i-3.5)*w/6,y-32,w/6-5,24,f[2],"history_filter_"..f[1],filter==f[1])
     end
+    local chronicle_art={
+        disaster="famine", extinction="evolution", speciation="evolution", biome="recovery",
+        recovery="recovery", creator="insight", politics="war", civilization="evolution",
+        lifecycle="evolution"
+    }
     for i,e in ipairs(entries) do
         local yy=y-67-(i-1)*42
         add_text(self,x-w*.41,yy,"ГОД "..e.year.."  #"..e.id,.46,COLORS.muted)
-        add_text(self,x,yy,e.title..(e.related_id and "  ← #"..e.related_id or ""),.55,COLORS.selected)
+        add_atlas_image(self,x-w*.29,yy+1,104,34,chronicle_art[e.source] or "insight",.20)
+        add_text(self,x+80,yy,e.title..(e.related_id and "  ← #"..e.related_id or ""),.53,COLORS.selected)
         local subject=e.society_id~="" and e.society_id or e.species_id
         local detail=(subject~="" and subject.." · " or "")..e.detail
-        local node=add_text(self,x,yy-17,detail,.43,COLORS.text)
-        gui.set_size(node,vmath.vector3(w/.43-40,34,0))
+        local node=add_text(self,x+80,yy-17,detail,.41,COLORS.text)
+        gui.set_size(node,vmath.vector3(g.width*.66/.41,34,0))
         gui.set_line_break(node,true)
     end
     if total==0 then add_text(self,x,y-110,"Пока нет событий в этой категории.",.55,COLORS.muted) end
@@ -1404,6 +1410,11 @@ local function draw_creator_decision_modal(self,g)
     gui.set_line_break(context,true)
 
     local options=EON.Creator.options(self.world)
+    local option_art={
+        restore="recovery", adapt="evolution", heal="disease", immunity="disease",
+        relief="famine", conserve="insight", mediate="war", shelter="recovery",
+        inspire="insight", diversify="evolution"
+    }
     local count=math.max(1,#options)
     local gap=12
     local card_h=math.min(108,h*.25)
@@ -1424,6 +1435,11 @@ local function draw_creator_decision_modal(self,g)
         self.buttons[#self.buttons+1]={
             node=base,action="creator_choice_"..tostring(event.id).."_"..o.id
         }
+        add_atlas_image(self,cx,card_y,card_w,card_h,
+            option_art[o.id] or event_art[event.kind] or "recovery",.18)
+        local art_veil=gui.new_box_node(vmath.vector3(cx,card_y,.28),vmath.vector3(card_w,card_h,0))
+        gui.set_color(art_veil,vmath.vector4(.025,.055,.07,.62))
+        self.nodes[#self.nodes+1]=art_veil
         add_box(self,cx,card_y+card_h*.5-2,card_w-4,3,accent)
         add_pie(self,cx-card_w*.5+26,card_y+card_h*.5-23,28,28,accent)
         add_text(self,cx-card_w*.5+26,card_y+card_h*.5-23,string.format("%02d",i),.37,COLORS.text)
