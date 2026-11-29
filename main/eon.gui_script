@@ -1312,45 +1312,42 @@ local function draw_creator(self,g)
     if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
 end
 
-local function draw_world_preview(self, entry, x, y, diameter)
-    local preview = entry.preview
-    local preview_world = { meta = { seed = entry.seed or 1 },
-        planet = { map = { regions = preview and preview.regions or {} } } }
-    local preview_colors = vector_palette(ProceduralIdentity.planet(preview_world).biome_colors)
-    local radius = diameter * .5
-    add_pie(self, x, y - 3, diameter + 8, diameter + 8, vmath.vector4(.015, .035, .06, 1))
-    add_pie(self, x, y, diameter, diameter, preview_colors.ocean)
-
-    if preview and preview.regions then
-        local regions = {}
-        for _, region in ipairs(preview.regions) do
-            regions[region.x .. ":" .. region.y] = region
+local function draw_world_preview(self, entry, slot, x, y, diameter)
+    local regions = entry.preview.regions
+    local color_set = ProceduralIdentity.planet({
+        meta = { seed = entry.seed },
+        planet = { map = { regions = regions } }
+    })
+    local biome_colors = color_set.biome_colors
+    local size = 96
+    local name = "eon_archive_surface_" .. slot
+    local key = table.concat({ entry.seed, entry.year or 0, color_set.signature }, ":")
+    self.archive_textures = self.archive_textures or {}
+    local previous = self.archive_textures[slot]
+    if #regions == 128 and previous ~= key then
+        local colors = {}
+        for index, region in ipairs(regions) do
+            colors[index] = biome_colors[region.biome] or biome_colors.ocean
         end
-        for row = 1, 8 do
-            local latitude = (4.5 - row) / 4.5
-            local compression = math.sqrt(math.max(0, 1 - latitude * latitude))
-            local py = y - latitude * radius * .76
-            for column = 1, 16, 2 do
-                local region = regions[column .. ":" .. row] or regions[(column + 1) .. ":" .. row]
-                if region then
-                    local longitude = (column - 8.5) / 8
-                    local px = x + longitude * radius * compression
-                    local nx, ny = (px - x) / radius, (py - y) / (radius * .76)
-                    if nx * nx + ny * ny < .92 then
-                        local patch_width = math.max(2, radius * .25 * compression)
-                        local patch_height = math.max(2, diameter * .092)
-                        add_box(self, px, py, patch_width, patch_height,
-                            preview_colors[region.biome] or COLORS.panel_alt)
-                    end
-                end
-            end
+        local pixels = PlanetMap.rasterize(regions, colors, entry.seed, size, size,
+            biome_colors.ocean, true)
+        local ready
+        if previous then
+            ready = gui.set_texture_data(name, size, size, "rgba", pixels, true)
+        else
+            ready = gui.new_texture(name, size, size, "rgba", pixels, true)
         end
+        if ready then self.archive_textures[slot] = key end
     end
 
-    local rim = add_pie(self, x, y, diameter * .98, diameter * .98,
-        vmath.vector4(.62, .88, .92, .38))
-    gui.set_inner_radius(rim, diameter * .465)
-    gui.set_fill_angle(rim, 360)
+    add_pie(self, x, y, diameter + 5, diameter + 5, vmath.vector4(.025, .07, .12, 1))
+    if self.archive_textures[slot] == key then
+        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
+        gui.set_texture(node, name)
+    else
+        local ocean = biome_colors.ocean
+        add_pie(self, x, y, diameter, diameter, vmath.vector4(ocean.r, ocean.g, ocean.b, 1))
+    end
 end
 
 local function archive_population(value)
@@ -1395,7 +1392,7 @@ local function draw_worlds(self, g)
             entry.active and COLORS.accent or COLORS.border)
 
         if entry.seed and entry.preview then
-            draw_world_preview(self, entry, left + card_height * .58, y, math.min(86, card_height * .76))
+            draw_world_preview(self, entry, index, left + card_height * .58, y, card_height * .87)
         else
             add_pie(self, left + card_height * .58, y, math.min(86, card_height * .76),
                 math.min(86, card_height * .76), vmath.vector4(.12, .17, .22, 1))
