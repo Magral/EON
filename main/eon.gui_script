@@ -442,17 +442,33 @@ local function draw_map(self, g)
     for index, society in ipairs(self.world.civilization.societies or {}) do
         society_colors[society.id] = society_palette[(index - 1) % #society_palette + 1]
     end
+    -- A planet can retain many historical settlements in one region. Aggregate
+    -- them before drawing so the GUI stays well below Defold's 1024-node limit.
+    local settlements_by_region = {}
     for _, settlement in ipairs(self.world.civilization.settlements or {}) do
         local region = map.regions[settlement.region_id]
         if settlement.population > 0 and region then
-            local x, y = region_position(g, region)
-            local size = math.min(g.cell * region_row_scale(g, region) * 0.52,
-                6 + math.sqrt(settlement.population) * 0.48)
-            local color = self.view == "civilization" and
-                (society_colors[settlement.civilization_id] or COLORS.selected) or COLORS.selected
-            add_pie(self, x, y, size, size, vmath.vector4(.025, .06, .08, .72))
-            add_pie(self, x, y, size * .70, size * .70, color)
+            local aggregate = settlements_by_region[settlement.region_id]
+            if not aggregate then
+                aggregate = { region = region, population = 0, society_id = settlement.civilization_id,
+                    largest_society_population = 0 }
+                settlements_by_region[settlement.region_id] = aggregate
+            end
+            aggregate.population = aggregate.population + settlement.population
+            if settlement.population > aggregate.largest_society_population then
+                aggregate.society_id = settlement.civilization_id
+                aggregate.largest_society_population = settlement.population
+            end
         end
+    end
+    for _, aggregate in pairs(settlements_by_region) do
+        local x, y = region_position(g, aggregate.region)
+        local size = math.min(g.cell * region_row_scale(g, aggregate.region) * 0.52,
+            6 + math.sqrt(aggregate.population) * 0.48)
+        local color = self.view == "civilization" and
+            (society_colors[aggregate.society_id] or COLORS.selected) or COLORS.selected
+        add_pie(self, x, y, size, size, vmath.vector4(.025, .06, .08, .72))
+        add_pie(self, x, y, size * .70, size * .70, color)
     end
     draw_civilization_trade_routes(self, g, map)
     sync_migration_particles(self, g)
