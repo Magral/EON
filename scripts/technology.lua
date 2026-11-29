@@ -3,11 +3,11 @@ local M={}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function positive(x) return math.max(0,tonumber(x) or 0) end
 local ERAS={
-    {id="agrarian",name="Раннее хозяйство и ремёсла",energy="Биомасса и механическая энергия"},
-    {id="industrial",name="Индустриальная",energy="Уголь, пар и ранняя электрика"},
-    {id="scientific",name="Научно-техническая",energy="Электрические сети и гидроэнергия"},
-    {id="information",name="Информационная",energy="Распределённая энергосеть"},
-    {id="prespace",name="Предкосмическая",energy="Высокоэффективная смешанная энергетика"}
+    {id="agrarian",name="Локальные практики",energy="Потоки энергии биосферы"},
+    {id="industrial",name="Механические сети",energy="Преобразованные химические и тепловые потоки"},
+    {id="scientific",name="Планетарная энергетика",energy="Связанные региональные источники"},
+    {id="information",name="Глобальная координация",energy="Распределённые источники энергии"},
+    {id="prespace",name="Орбитальные технологии",energy="Высокоплотные смешанные источники"}
 }
 local function event(world,year,v,from,to)
     local events=world.civilization.events
