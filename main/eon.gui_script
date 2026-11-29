@@ -95,6 +95,14 @@ local function add_pie(self, x, y, width, height, color)
     return node
 end
 
+local function add_atlas_image(self, x, y, width, height, image, z)
+    local node = gui.new_box_node(vmath.vector3(x, y, z or 0.2), vmath.vector3(width, height, 0))
+    gui.set_texture(node, "eon_art")
+    gui.play_flipbook(node, image)
+    self.nodes[#self.nodes + 1] = node
+    return node
+end
+
 local function add_text(self, x, y, value, scale, color)
     local node = gui.new_text_node(vmath.vector3(x, y, 0), tostring(value or ""))
     gui.set_font(node, "default")
@@ -473,6 +481,22 @@ local function draw_map(self, g)
     draw_civilization_trade_routes(self, g, map)
     sync_migration_particles(self, g)
 
+    if species and not species.extinct then
+        local focus_region, focus_population = nil, 0
+        for index, population in ipairs(species.populations or {}) do
+            if population > focus_population then
+                focus_region, focus_population = index, population
+            end
+        end
+        if focus_region then
+            local region = map.regions[focus_region]
+            local x, y = region_position(g, region)
+            add_pie(self, x, y, 34, 34, vmath.vector4(.08,.30,.30,.9))
+            gui.set_inner_radius(self.nodes[#self.nodes], 15)
+            add_atlas_image(self, x, y, 26, 26, species.role or "producer", .25)
+        end
+    end
+
     local legend = self.view == "civilization"
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
@@ -521,16 +545,27 @@ local function draw_region_panel(self, g)
 
     if species then
         add_text(self, center, g.height - 355, "ВЫБРАННЫЙ ВИД", 0.52, COLORS.muted)
-        add_text(self, center, g.height - 377, species.name, 0.58, COLORS.text)
-        add_text(self, center, g.height - 399, "ЧИСЛЕННОСТЬ   " .. integer(summary.species_population), 0.56, COLORS.text)
-        add_text(self, center, g.height - 421,
-            "МИГРАЦИЯ  +" .. number(summary.migration_in) .. " / -" .. number(summary.migration_out), 0.52, COLORS.migration)
-        add_text(self, center, g.height - 443,
-            "ПОПУЛЯЦИЯ ВИДА  " .. integer(species.total_population), 0.54, COLORS.muted)
+        local portrait_x, portrait_y = g.side_left + 50, g.height - 405
+        add_pie(self, portrait_x, portrait_y, 56, 56, vmath.vector4(.09,.27,.31,1))
+        gui.set_inner_radius(self.nodes[#self.nodes], 25)
+        add_atlas_image(self, portrait_x, portrait_y, 48, 48, species.role or "producer", .25)
+
+        local detail_x = portrait_x + 35
+        local name = add_text(self, detail_x, g.height - 377, species.name, 0.48, COLORS.text)
+        gui.set_pivot(name, gui.PIVOT_W)
+        local population = add_text(self, detail_x, g.height - 399,
+            "ЧИСЛЕННОСТЬ " .. integer(summary.species_population), 0.46, COLORS.text)
+        gui.set_pivot(population, gui.PIVOT_W)
+        local migration = add_text(self, detail_x, g.height - 421,
+            "МИГРАЦИЯ +" .. number(summary.migration_in) .. " / -" .. number(summary.migration_out),
+            0.42, COLORS.migration)
+        gui.set_pivot(migration, gui.PIVOT_W)
+        add_text(self, center, g.height - 429,
+            "ПОПУЛЯЦИЯ ВИДА  " .. integer(species.total_population), 0.48, COLORS.muted)
     end
 
-    add_button(self, center - g.side_width * 0.34, 93, 54, 27, "◀ ВИД", "species_prev", false)
-    add_button(self, center + g.side_width * 0.34, 93, 54, 27, "ВИД ▶", "species_next", false)
+    add_button(self, center - g.side_width * 0.34, 86, 54, 22, "◀ ВИД", "species_prev", false)
+    add_button(self, center + g.side_width * 0.34, 86, 54, 22, "ВИД ▶", "species_next", false)
 end
 
 local function draw_series(self, g, series, x, y, width, height, color, title)
@@ -1293,7 +1328,7 @@ local function draw_creator_decision_modal(self,g)
     local banner_y = y+h*.14
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
     local banner = gui.new_box_node(vmath.vector3(x,banner_y,.2),vmath.vector3(banner_w,banner_h,0))
-    gui.set_texture(banner,"creator_events")
+    gui.set_texture(banner,"eon_art")
     gui.play_flipbook(banner,event_art[event.kind] or "recovery")
     self.nodes[#self.nodes+1]=banner
 
