@@ -2397,8 +2397,8 @@ test("seeded planetary scenarios reproduce climates and rare natural outcomes",f
         {seed=3246599, outcome="unrealized", limit=500}
     }
     for _,case in ipairs(cases) do
-        local world=EON.WorldGen.generate(case.seed)
-        local another=EON.WorldGen.generate(case.seed)
+        local world=EON.WorldGen.generate(case.seed,2)
+        local another=EON.WorldGen.generate(case.seed,2)
         local climate=world.planet.climate
         local another_climate = another.planet.climate
         check((climate.orbit ~= nil) == (another_climate.orbit ~= nil),
