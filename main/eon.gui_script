@@ -500,7 +500,7 @@ local function draw_map(self, g)
     local legend = self.view == "civilization"
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
-            "   ·   ЖИЗНЬ: КРУГИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
+            "   ·   ЖИЗНЬ: КРУГИ   ·   ВИД: ИКОНКА   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
     add_text(self, center_x, g.map_bottom - 20, legend, 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
@@ -709,9 +709,10 @@ local function draw_tree(self, g)
             (item.role == "producer" and COLORS.producer or
             (item.role == "predator" and COLORS.disaster or
             (item.role == "herbivore" and COLORS.selected or COLORS.consumer)))
-        add_pie(self, point.x, point.y, 15, 15, vmath.vector4(.025, .06, .08, 1))
-        add_pie(self, point.x, point.y, 9, 9, role_color)
-        local label = add_text(self, point.x + 12, point.y, item.name or item.id, .40,
+        add_pie(self, point.x, point.y, 22, 22, role_color)
+        local portrait = add_atlas_image(self, point.x, point.y, 17, 17, item.role or "producer", .25)
+        if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
+        local label = add_text(self, point.x + 15, point.y, item.name or item.id, .40,
             item.extinct and COLORS.muted or COLORS.text)
         gui.set_pivot(label, gui.PIVOT_W)
         local available = math.max(40, left + width - point.x - 14)
