@@ -165,4 +165,45 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
     return table.concat(pixels)
 end
 
+M.SPACE_WIDTH = 192
+M.SPACE_HEIGHT = 112
+
+function M.space(seed)
+    seed = math.floor(math.abs(tonumber(seed) or 1)) % 65521
+    local cloud_salt = (seed + 5147) * 144269
+    local filament_salt = (seed + 6691) * 144269
+    local stars = {}
+    local state = seed
+    for index = 1, 180 do
+        state = (state * 25173 + 13849) % 65521
+        local pixel = state % (M.SPACE_WIDTH * M.SPACE_HEIGHT) + 1
+        stars[pixel] = index % 19 == 0 and 0.80 or 0.19 + (state % 7) * 0.057
+    end
+
+    local pixels = {}
+    for py = 0, M.SPACE_HEIGHT - 1 do
+        local v = py / (M.SPACE_HEIGHT - 1)
+        for px = 0, M.SPACE_WIDTH - 1 do
+            local u = px / (M.SPACE_WIDTH - 1)
+            local band = 0.24 + u * 0.54 + math.sin(u * 5.2 + seed % 9) * 0.12
+            local distance = math.abs(v - band)
+            local cloud = smooth_noise(px * 0.33, py * 0.52, cloud_salt)
+            local filament = smooth_noise(px * 0.84, py * 1.24, filament_salt)
+            local dust = clamp(1 - distance * 5.0, 0, 1) ^ 2 *
+                clamp((cloud - 0.18) * 1.3 + filament * 0.38, 0, 1)
+            local edge = math.min(u, 1 - u, v, 1 - v)
+            local fade = clamp(edge * 14, 0, 1)
+            local index = py * M.SPACE_WIDTH + px + 1
+            local star = (stars[index] or 0) * fade
+            local violet = dust * cloud
+            pixels[index] = string.char(
+                byte(0.035 + (violet * 0.16 + dust * 0.018) * fade + star * 0.75),
+                byte(0.055 + (dust * 0.16 - violet * 0.071) * fade + star * 0.86),
+                byte(0.075 + (dust * 0.25 + violet * 0.057) * fade + star),
+                255)
+        end
+    end
+    return table.concat(pixels)
+end
+
 return M

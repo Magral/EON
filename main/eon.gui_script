@@ -407,6 +407,27 @@ local function draw_civilization_trade_routes(self, g, map)
     end
 end
 
+local function draw_space(self, g, center_x, center_y)
+    local seed = self.world.meta.seed
+    local name = "eon_starfield"
+    local width, height = PlanetMap.SPACE_WIDTH, PlanetMap.SPACE_HEIGHT
+    if self.space_seed ~= seed then
+        local pixels = PlanetMap.space(seed)
+        local ready
+        if self.space_seed then
+            ready = gui.set_texture_data(name, width, height, "rgba", pixels, true)
+        else
+            ready = gui.new_texture(name, width, height, "rgba", pixels, true)
+        end
+        if ready then self.space_seed = seed end
+    end
+    if self.space_seed == seed then
+        local node = add_box(self, center_x, center_y, g.grid_width + 26, g.grid_height + 12,
+            vmath.vector4(1, 1, 1, 1))
+        gui.set_texture(node, name)
+    end
+end
+
 local function draw_map(self, g)
     add_text(self, g.map_left + g.grid_width * 0.5, g.height - 77,
         self.view == "civilization" and "ПОСЕЛЕНИЯ И ПУТИ ОБМЕНА" or "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ",
@@ -472,17 +493,7 @@ local function draw_map(self, g)
     local center_x = g.map_left + g.grid_width * 0.5
     local center_y = g.map_bottom + g.grid_height * 0.5
     if texture_ready then
-        -- Stable star positions avoid flicker when the simulation refreshes the map.
-        local star = math.floor(self.world.meta.seed) % 65521
-        for index = 1, 44 do
-            star = (star * 25173 + 13849) % 65521
-            local x = (star / 65521 - 0.5) * g.grid_width
-            star = (star * 25173 + 13849) % 65521
-            local y = (star / 65521 - 0.5) * g.grid_height
-            local size = index % 7 == 0 and 2.4 or 1.2
-            add_box(self, center_x + x, center_y + y, size, size,
-                vmath.vector4(0.56, 0.76, 0.98, 0.28 + (index % 5) * 0.10))
-        end
+        draw_space(self, g, center_x, center_y)
         local surface = gui.new_box_node(vmath.vector3(center_x, center_y, 0.05),
             vmath.vector3(g.grid_width, g.grid_height, 0))
         gui.set_texture(surface, "eon_planet_surface")
