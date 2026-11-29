@@ -1062,7 +1062,7 @@ local function draw_technology_panel(self,g)
     add_text(self,content_x,y-42,v.name.."  ·  "..t.name,.62,COLORS.selected)
     add_text(self,content_x,y-386,subsistence.."  ·  "..technology_status..early_technology,.46,COLORS.accent)
     add_text(self,content_x,y-70,"НАСЕЛЕНИЕ "..integer(v.population).."   ·   ПОСЕЛЕНИЙ "..integer(town_count),.46,COLORS.text)
-    add_text(self,content_x,y-100,"ГРАМОТНОСТЬ "..integer(t.literacy*100).."%   ·   ОБРАЗОВАНИЕ "..integer(t.education*100).."%",.47,COLORS.text)
+    add_text(self,content_x,y-100,"ЗАПИСЬ ЗНАНИЙ "..integer(t.literacy*100).."%   ·   ПЕРЕДАЧА ЗНАНИЙ "..integer(t.education*100).."%",.47,COLORS.text)
     add_text(self,content_x,y-130,"ЭНЕРГИЯ "..integer(t.energy_access*100).."%   ·   НАДЁЖНОСТЬ "..integer(t.energy_reliability*100).."%",.47,COLORS.text)
     add_text(self,content_x,y-160,"ПРОМЫШЛЕННОСТЬ "..integer(t.industry*100).."%   ·   ИНФРАСТРУКТУРА "..integer(t.infrastructure*100).."%",.44,COLORS.text)
     add_text(self,content_x,y-190,"ИСТОЧНИК: "..t.energy_source,.46,COLORS.text)
@@ -1107,7 +1107,7 @@ local function draw_science_panel(self,g)
     local info=EON.Science.summary(self.world,v.id)
     add_text(self,x,y-38,v.name,.65,COLORS.selected)
     if not info then add_text(self,x,y-85,"Научная статистика появится после годового цикла.",.53,COLORS.muted); return end
-    add_text(self,x,y-66,"ИНСТИТУТОВ "..integer(info.schools).." · УНИВЕРСИТЕТОВ "..integer(info.universities).." · ИМПОРТ ЗНАНИЙ "..number(info.exchange),.50,COLORS.text)
+    add_text(self,x,y-66,"ЦЕНТРОВ ИССЛЕДОВАНИЯ "..integer(info.schools).." · СЕТЕЙ ОБУЧЕНИЯ "..integer(info.universities).." · ОБМЕН ЗНАНИЯМИ "..number(info.exchange),.50,COLORS.text)
     for i,f in ipairs(info.fields) do
         local yy=y-96-(i-1)*37
         add_text(self,x-w*.27,yy,f.name..(info.focus==f.id and " *" or ""),.54,COLORS.text)
