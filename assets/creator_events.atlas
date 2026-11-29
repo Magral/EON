@@ -31,3 +31,15 @@ images {
 images {
   image: "/assets/species/predator.png"
 }
+images {
+  image: "/assets/technology/agriculture.jpg"
+}
+images {
+  image: "/assets/technology/industry.jpg"
+}
+images {
+  image: "/assets/technology/science.jpg"
+}
+images {
+  image: "/assets/technology/space.jpg"
+}
