@@ -1449,7 +1449,7 @@ test("technology schema 2 migration and save round trip preserve mature societie
     local migrated=loaded.civilization.societies[1].technology
     check(migrated.era==3 and near(migrated.research,7.25) and near(migrated.literacy,.77),"mature state reset")
     check(#migrated.history==3 and loaded.civilization.technology_last_year==115,"technology history/year lost")
-    check(EON.Technology.summary(loaded,v.id).name=="Информационная","technology summary mismatch")
+    check(EON.Technology.summary(loaded,v.id).name=="Глобальная координация","technology summary mismatch")
 end)
 
 test("legacy societies receive safe agrarian technology defaults",function()
@@ -1832,7 +1832,7 @@ test("planetary historical era follows actual highest living technology",functio
     v.technology.era=4
     EON.Chronicle.step(w,1,EON.Civilization)
     local _,_,name=EON.Chronicle.page(w,0,"all",7)
-    check(w.chronicle.era==7 and name=="Предкосмическая зрелость","planetary maturity absent")
+    check(w.chronicle.era==7 and name=="Орбитальная зрелость","planetary maturity absent")
     v.extinct=true; v.population=0; town.population=0
     EON.Chronicle.step(w,2,EON.Civilization)
     check(w.chronicle.era==1 and #w.chronicle.era_history==2,"historical regression not recorded")
@@ -2176,6 +2176,26 @@ test("planet surface raster is deterministic, round and separates ocean from lan
     check(edge_alpha == 0, "transparent globe corners should remain outside the planet")
     check(ocean_r < 60 and ocean_g > 45, "ocean color was not rasterized")
     check(land_g > ocean_g, "land and ocean were not visually distinguished")
+end)
+
+
+test("chronicle presents ecological names instead of internal identifiers", function()
+    local world = EON.WorldGen.generate(92341)
+    local species = world.planet.biosphere.species[1]
+    world.planet.biosphere.extinction_log[#world.planet.biosphere.extinction_log + 1] = {
+        year = 1, species_id = species.id
+    }
+    EON.Chronicle.collect(world)
+    local found
+    for _, entry in ipairs(world.chronicle.entries) do
+        if entry.kind == "extinction" then found = entry end
+    end
+    check(found ~= nil, "extinction event was not collected")
+    check(found.title == "Вымирание вида", "event title was not localized")
+    check(found.subject_name == species.name, "chronicle subject did not use the species name")
+    check(found.detail == species.name, "internal species identifier leaked into event detail")
+    local _, _, era = EON.Chronicle.page(world, 0, "all", 8)
+    check(era == "Биологическая эпоха", "planetary era name mismatch")
 end)
 
 if failed > 0 then
