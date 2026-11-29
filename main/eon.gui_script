@@ -1345,46 +1345,143 @@ local function draw_history(self, g)
     end
 end
 
-local function draw_outcome(self,g)
-    local info=EON.Planetary.summary(self.world)
-    local x,y=g.width*.5,g.height-76
-    local w=g.width-2*g.margin
-    add_box(self,x,g.height*.48,w,g.height-112,COLORS.panel)
-    local final=info.outcome and not self.outcome_live
-    local s=final and info.outcome.stats or info.current
-    add_text(self,x,y,final and info.outcome.title or "ПЛАНЕТАРНЫЙ ИТОГ · ТЕКУЩЕЕ СОСТОЯНИЕ",.68,COLORS.accent)
-    if info.outcome then
-        add_button(self,g.margin+70,y-30,128,24,final and "ТЕКУЩИЕ" or "ПЕРВЫЙ ИТОГ","outcome_live",false)
+local function draw_world_preview(self, entry, slot, x, y, diameter)
+    local regions = entry.preview.regions
+    local color_set = ProceduralIdentity.planet({
+        meta = { seed = entry.seed },
+        planet = { map = { regions = regions } }
+    })
+    local biome_colors = color_set.biome_colors
+    local size = 96
+    local name = "eon_archive_surface_" .. slot
+    local key = table.concat({ entry.seed, entry.year or 0, color_set.signature }, ":")
+    self.archive_textures = self.archive_textures or {}
+    local previous = self.archive_textures[slot]
+    if #regions == 128 and previous ~= key then
+        local colors = {}
+        for index, region in ipairs(regions) do
+            colors[index] = biome_colors[region.biome] or biome_colors.ocean
+        end
+        local pixels = PlanetMap.rasterize(regions, colors, entry.seed, size, size,
+            biome_colors.ocean, true)
+        local ready
+        if previous then
+            ready = gui.set_texture_data(name, size, size, "rgba", pixels, true)
+        else
+            ready = gui.new_texture(name, size, size, "rgba", pixels, true)
+        end
+        if ready then self.archive_textures[slot] = key end
     end
-    add_button(self,g.width-g.margin-70,y-30,128,24,self.outcome_achievements and "КРИТЕРИИ" or "ДОСТИЖЕНИЯ","outcome_achievements",false)
-    add_text(self,x,y-30,"ГОД "..integer(s.year).." · ОБЩЕСТВ "..s.living_societies.." · ЖИТЕЛЕЙ "..integer(s.population),.49,COLORS.text)
+
+    add_pie(self, x, y, diameter + 5, diameter + 5, vmath.vector4(.025, .07, .12, 1))
+    if self.archive_textures[slot] == key then
+        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
+        gui.set_texture(node, name)
+    else
+        local ocean = biome_colors.ocean
+        add_pie(self, x, y, diameter, diameter, vmath.vector4(ocean.r, ocean.g, ocean.b, 1))
+    end
+end
+
+local function draw_outcome(self, g)
+    local info = EON.Planetary.summary(self.world)
+    local final = info.outcome and not self.outcome_live
+    local stats = final and info.outcome.stats or info.current
+    local center = g.width * .5
+    local width = g.width - g.margin * 2
+    local heading = g.height - 76
+    local globe_x, globe_y = g.margin + width * .19, g.height - 232
+    local detail_x = center + width * .18
+    local detail_width = width * .60
+
+    add_text(self, center, heading,
+        final and info.outcome.title or "ПЛАНЕТАРНЫЙ ИТОГ · ТЕКУЩЕЕ СОСТОЯНИЕ", .72, COLORS.accent)
+    add_text(self, center, heading - 30, "ГОД " .. integer(stats.year) ..
+        " · ОБЩЕСТВ " .. stats.living_societies .. " · ЖИТЕЛЕЙ " .. integer(stats.population), .49, COLORS.text)
+    if info.outcome then
+        add_button(self, g.margin + 70, heading - 30, 128, 27,
+            final and "ТЕКУЩИЕ" or "ПЕРВЫЙ ИТОГ", "outcome_live", false)
+    end
+    add_button(self, g.width - g.margin - 78, heading - 30, 150, 27,
+        self.outcome_achievements and "КРИТЕРИИ" or "ДОСТИЖЕНИЯ", "outcome_achievements", false)
+
+    local world = self.world
+    draw_world_preview(self, { seed = world.meta.seed, year = math.floor(world.meta.year / 8),
+        preview = { regions = world.planet.map.regions } }, 0, globe_x, globe_y, 206)
+    if final and stats.year ~= world.meta.year then
+        add_text(self, globe_x, globe_y - 115, "НЫНЕШНИЙ ВИД ПЛАНЕТЫ", .40, COLORS.muted)
+    end
+    add_text(self, globe_x, globe_y - 138, "ВИДОВ " .. stats.living_species ..
+        "  ·  БИОМАССА " .. integer(stats.biomass * 100) .. "%", .50, COLORS.accent)
+    add_text(self, globe_x, globe_y - 157, "ПИК НАСЕЛЕНИЯ " .. integer(stats.peak_population), .43, COLORS.text)
+
+    add_box(self, detail_x, g.height - 238, detail_width, 251, COLORS.panel)
+    add_box(self, detail_x, g.height - 113, detail_width, 2, COLORS.border)
     if self.outcome_achievements then
-        for i,a in ipairs(info.achievements) do
-            local year=final and info.outcome.achievements[a.id] or (not final and a.year or nil)
-            add_text(self,x,y-62-(i-1)*23,(year and ("ГОД "..year.." · ") or "— · ")..a.name,.53,year and COLORS.accent or COLORS.muted)
+        for index, achievement in ipairs(info.achievements) do
+            local year = final and info.outcome.achievements[achievement.id] or
+                (not final and achievement.year or nil)
+            add_text(self, detail_x, heading - 55 - (index - 1) * 20,
+                (year and ("ГОД " .. year .. " · ") or "— · ") .. achievement.name,
+                .47, year and COLORS.accent or COLORS.muted)
+        end
+    elseif stats.best then
+        local best = stats.best
+        add_text(self, detail_x, heading - 53,
+            best.name .. " · " .. best.passed .. "/" .. #best.checks .. " условий", .57, COLORS.selected)
+        for index, check in ipairs(best.checks) do
+            add_text(self, detail_x, heading - 75 - (index - 1) * 19,
+                (check.ok and "✓  " or "○  ") .. check.name, .48, check.ok and COLORS.accent or COLORS.muted)
+        end
+        if not final then
+            add_text(self, detail_x, heading - 193, "УСТОЙЧИВОСТЬ " .. info.streak.ready ..
+                "/10 ЛЕТ  ·  ХРУПКОСТЬ " .. info.streak.fragile .. "/15 ЛЕТ", .45, COLORS.text)
         end
     else
-        local best=s.best
-        if best then
-            add_text(self,x,y-62,best.name.." · "..best.passed.."/"..#best.checks.." условий",.56,COLORS.selected)
-            for i,c in ipairs(best.checks) do
-                add_text(self,x,y-86-(i-1)*24,(c.ok and "ДА · " or "НЕТ · ")..c.name,.50,c.ok and COLORS.accent or COLORS.muted)
-            end
-            if not final then add_text(self,x,y-235,"УСТОЙЧИВОСТЬ "..info.streak.ready.."/10 ЛЕТ · ХРУПКОСТЬ "..info.streak.fragile.."/15 ЛЕТ",.48,COLORS.text) end
-        else
-            add_text(self,x,y-100,"Развитых живых обществ пока нет.",.57,COLORS.muted)
-            add_text(self,x,y-135,"Наблюдение продолжается. Возможны новые общества.",.49,COLORS.text)
+        add_text(self, detail_x, heading - 81, "Развитых живых обществ пока нет.", .57, COLORS.muted)
+        add_text(self, detail_x, heading - 108, "Наблюдение продолжается. Возможны новые общества.", .49, COLORS.text)
+    end
+    local creator = stats.creator
+    add_text(self, detail_x, heading - 235, "ПОСЕЛЕНИЙ " .. stats.settlements ..
+        " · ОТКРЫТИЙ " .. stats.discoveries .. " · НАСЛЕДИЙ " .. stats.heritages, .46, COLORS.text)
+    add_text(self, detail_x, heading - 255, creator.style .. " · РЕШЕНИЙ " .. creator.chosen ..
+        " · ЗАВЕРШЕНО " .. creator.completed .. " · УТРАЧЕНО " .. creator.lost, .44, COLORS.selected)
+    add_text(self, detail_x, heading - 275, "ЭХО ПОТРАЧЕНО " .. integer(creator.spent) ..
+        " · ОТКАЗОВ " .. creator.observed .. " · ПРОПУЩЕНО " .. creator.expired ..
+        (creator.partial and " · ЧАСТИЧНЫЙ УЧЁТ" or ""), .40, COLORS.muted)
+
+    local milestones = {}
+    local art = { life = "recovery", sapience = "evolution", cities = "agriculture",
+        alliance = "insight", science = "science", clean = "science",
+        heritage = "industry", prespace = "space", balance = "recovery" }
+    for _, achievement in ipairs(info.achievements) do
+        local year = final and info.outcome.achievements[achievement.id] or
+            (not final and achievement.year or nil)
+        if year then milestones[#milestones + 1] = { year = year, achievement = achievement } end
+    end
+    table.sort(milestones, function(a, b)
+        if a.year == b.year then return a.achievement.id < b.achievement.id end
+        return a.year < b.year
+    end)
+    if #milestones > 0 then
+        add_text(self, center, 145, "ВЕХИ ПЛАНЕТЫ", .50, COLORS.accent)
+        local start = math.max(1, #milestones - 3)
+        local count = #milestones - start + 1
+        local card_width = width * .205
+        for index = start, #milestones do
+            local milestone = milestones[index]
+            local x = center + (index - start - (count - 1) * .5) * card_width
+            add_atlas_image(self, x, 102, card_width - 10, 55, art[milestone.achievement.id], .18)
+            add_box(self, x, 86, card_width - 10, 21, COLORS.panel)
+            add_text(self, x, 86,
+                milestone.achievement.name .. " · " .. integer(milestone.year), .36, COLORS.text)
         end
     end
-    add_text(self,x,y-253,"ВИДОВ "..s.living_species.." · БИОМАССА "..integer(s.biomass*100).."% · ПИК НАСЕЛЕНИЯ "..integer(s.peak_population),.49,COLORS.text)
-    add_text(self,x,y-275,"ПОСЕЛЕНИЙ "..s.settlements.." · ОТКРЫТИЙ "..s.discoveries.." · НАСЛЕДИЙ "..s.heritages,.49,COLORS.text)
-    local a=s.creator
-    add_text(self,x,y-297,a.style.." · РЕШЕНИЙ "..a.chosen.." · ЗАВЕРШЕНО "..a.completed.." · УТРАЧЕНО "..a.lost,.47,COLORS.selected)
-    add_text(self,x,y-318,"ЭХО ПОТРАЧЕНО "..integer(a.spent).." · ОТКАЗОВ "..a.observed.." · ПРОПУЩЕНО "..a.expired..(a.partial and " · ЧАСТИЧНЫЙ УЧЁТ" or ""),.43,COLORS.muted)
     if info.outcome and not info.observing then
-        add_button(self,x,60,w*.66,28,"ПРОДОЛЖИТЬ БЕСКОНЕЧНОЕ НАБЛЮДЕНИЕ","outcome_continue",false)
+        add_button(self, center, 42, width * .66, 29,
+            "ПРОДОЛЖИТЬ БЕСКОНЕЧНОЕ НАБЛЮДЕНИЕ", "outcome_continue", false)
     elseif info.observing then
-        add_text(self,x,60,"БЕСКОНЕЧНОЕ НАБЛЮДЕНИЕ · ПЕРВЫЙ ИТОГ СОХРАНЁН",.48,COLORS.accent)
+        add_text(self, center, 42, "БЕСКОНЕЧНОЕ НАБЛЮДЕНИЕ · ПЕРВЫЙ ИТОГ СОХРАНЁН", .48, COLORS.accent)
     end
 end
 
@@ -1427,44 +1524,6 @@ local function draw_creator(self,g)
         if last then add_text(self,x,y-260,"ПОСЛЕДНЯЯ ЗАПИСЬ · ГОД "..last.year.." · "..tostring(last.detail),.49,COLORS.muted) end
     end
     if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
-end
-
-local function draw_world_preview(self, entry, slot, x, y, diameter)
-    local regions = entry.preview.regions
-    local color_set = ProceduralIdentity.planet({
-        meta = { seed = entry.seed },
-        planet = { map = { regions = regions } }
-    })
-    local biome_colors = color_set.biome_colors
-    local size = 96
-    local name = "eon_archive_surface_" .. slot
-    local key = table.concat({ entry.seed, entry.year or 0, color_set.signature }, ":")
-    self.archive_textures = self.archive_textures or {}
-    local previous = self.archive_textures[slot]
-    if #regions == 128 and previous ~= key then
-        local colors = {}
-        for index, region in ipairs(regions) do
-            colors[index] = biome_colors[region.biome] or biome_colors.ocean
-        end
-        local pixels = PlanetMap.rasterize(regions, colors, entry.seed, size, size,
-            biome_colors.ocean, true)
-        local ready
-        if previous then
-            ready = gui.set_texture_data(name, size, size, "rgba", pixels, true)
-        else
-            ready = gui.new_texture(name, size, size, "rgba", pixels, true)
-        end
-        if ready then self.archive_textures[slot] = key end
-    end
-
-    add_pie(self, x, y, diameter + 5, diameter + 5, vmath.vector4(.025, .07, .12, 1))
-    if self.archive_textures[slot] == key then
-        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
-    else
-        local ocean = biome_colors.ocean
-        add_pie(self, x, y, diameter, diameter, vmath.vector4(ocean.r, ocean.g, ocean.b, 1))
-    end
 end
 
 local function archive_population(value)

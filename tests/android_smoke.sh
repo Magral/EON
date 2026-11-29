@@ -212,6 +212,7 @@ PY
     adb exec-out screencap -p > "$reports/$phase-creator.png"
     tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
+    sleep 1
     adb exec-out screencap -p > "$reports/$phase-worlds.png"
     tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID WORLD slot=2 seed="
     local alternate
