@@ -110,7 +110,7 @@ run() {
         "$reports/$phase.log"
     sleep 1
     capture_landscape "$reports/$phase-map.png"
-    read -r x y pause_x worlds_x worlds_y slot_x slot1_y slot2_y creator_x creator_y modal_x modal_y civilization_x tree_x technology_x history_x outcome_x < <(python3 - "$reports/$phase-map.png" <<'PY'
+    read -r x y pause_x worlds_x worlds_y slot_x slot1_y slot2_y creator_x creator_y modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y < <(python3 - "$reports/$phase-map.png" <<'PY'
 import struct
 import sys
 
@@ -127,9 +127,13 @@ def y(value):
     return round(height / 2 + (value - 270) * scale)
 
 # Button centers in the Android viewport, measured from the top left.
-print(x(462), y(28), x(865), x(316), y(26), x(819), y(108), y(202), x(804), y(28), x(740), y(370), x(576), x(521), x(632), x(689), x(744))
+print(x(462), y(28), x(865), x(316), y(26), x(819), y(108), y(202), x(804), y(28), x(740), y(370), x(576), x(521), x(632), x(689), x(744), x(334), y(467))
 PY
 )
+    tap_game "$species_layer_x" "$species_layer_y"
+    wait_log "EON ANDROID LAYER species"
+    sleep 1
+    adb exec-out screencap -p > "$reports/$phase-species-layer.png"
     tap_game "$x" "$y"
     wait_log "EON ANDROID VIEW chart"
     sleep 1
