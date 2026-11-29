@@ -303,6 +303,7 @@ local function sync_migration_particles(self, g)
                     from_y = from_y,
                     to_x = to_x,
                     to_y = to_y,
+                    arc = math.min(18, math.abs(to_x - from_x) * 0.3 + 5),
                     elapsed = 0,
                     duration = 1.25
                 }
