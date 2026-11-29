@@ -846,10 +846,16 @@ local function draw_tree(self, g)
             (item.role == "producer" and COLORS.producer or
             (item.role == "predator" and COLORS.disaster or
             (item.role == "herbivore" and COLORS.selected or COLORS.consumer)))
-        add_pie(self, point.x, point.y, 22, 22, role_color)
-        local portrait = add_atlas_image(self, point.x, point.y, 17, 17, item.role or "producer", .25)
+        if item.id == selected.id then
+            add_pie(self, point.x, point.y, 48, 48, COLORS.selected)
+            gui.set_inner_radius(self.nodes[#self.nodes], 22)
+        end
+        add_pie(self, point.x, point.y, 40, 40, role_color)
+        gui.set_inner_radius(self.nodes[#self.nodes], 17)
+        local portrait = add_atlas_image(self, point.x, point.y, 34, 34,
+            species_art_role(item.role), .25)
         if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
-        local label = add_text(self, point.x + 15, point.y, item.name or "безымянный вид", .40,
+        local label = add_text(self, point.x + 24, point.y, item.name or "безымянный вид", .40,
             item.extinct and COLORS.muted or COLORS.text)
         gui.set_pivot(label, gui.PIVOT_W)
         local available = math.max(40, left + width - point.x - 14)
@@ -876,22 +882,42 @@ local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
     add_box(self, center, g.height * 0.49, g.side_width, g.height * 0.69, COLORS.panel)
-    add_text(self, center, g.height - 88, "ВЫБРАННЫЙ ВИД", 0.62, COLORS.accent)
+    add_text(self, center, g.height - 88, "ВИД И ЕГО ЭКОЛОГИЯ", 0.62, COLORS.accent)
     if species then
-        add_text(self, center, g.height - 118, species.name, 0.66, COLORS.text)
-        add_text(self, center, g.height - 150, "ЭКОЛОГИЧЕСКАЯ РОЛЬ  " .. string.upper(species_label_role(species.role)), 0.56, COLORS.muted)
-        add_text(self, center, g.height - 177, "ПОПУЛЯЦИЯ  " .. integer(species.total_population), 0.58, COLORS.text)
-        add_text(self, center, g.height - 204, "ПОКОЛЕНИЕ  " .. tostring(species.generation or 0), 0.58, COLORS.text)
-        add_text(self, center, g.height - 231, "МУТАЦИИ  " .. tostring(species.mutation_count or 0), 0.58, COLORS.text)
-        add_text(self, center, g.height - 258, "СРЕДА  " .. number(species.mean_fitness), 0.58, COLORS.text)
-        add_text(self, center, g.height - 282, "КОНКУРЕНЦИЯ  " .. number(species.competition_index), 0.50, COLORS.season)
+        local portrait_x = center - g.side_width * 0.31
+        local portrait_y = g.height - 202
+        local portrait_size = math.min(96, g.side_width * 0.29)
+        local role_color = species.role == "producer" and COLORS.producer or
+            (species.role == "predator" and COLORS.disaster or COLORS.consumer)
+        add_pie(self, portrait_x, portrait_y, portrait_size + 12, portrait_size + 12,
+            vmath.vector4(role_color.x, role_color.y, role_color.z, 0.27))
+        add_pie(self, portrait_x, portrait_y, portrait_size + 4, portrait_size + 4,
+            vmath.vector4(.035, .075, .09, 1))
+        add_atlas_image(self, portrait_x, portrait_y, portrait_size, portrait_size,
+            species_art_role(species.role), .25)
+
+        local detail_x = center + g.side_width * 0.02
+        local function detail(text, y, scale, color)
+            local node = add_text(self, detail_x, y, text, scale, color)
+            gui.set_pivot(node, gui.PIVOT_W)
+            gui.set_size(node, vmath.vector3(g.side_width * .47 / scale, 20, 0))
+            return node
+        end
+        detail(species.name, g.height - 129, 0.54, COLORS.text)
+        detail(string.upper(species_label_role(species.role)), g.height - 153, 0.39, COLORS.accent)
+        detail("ПОПУЛЯЦИЯ  " .. integer(species.total_population), g.height - 178, 0.43, COLORS.text)
+        detail("ПОКОЛЕНИЕ  " .. tostring(species.generation or 0), g.height - 199, 0.40, COLORS.muted)
+        detail("МУТАЦИИ  " .. tostring(species.mutation_count or 0), g.height - 219, 0.40, COLORS.muted)
+        detail("ПРИСПОСОБЛЕННОСТЬ  " .. number(species.mean_fitness), g.height - 240, 0.37, COLORS.text)
+        detail("КОНКУРЕНЦИЯ  " .. number(species.competition_index), g.height - 260, 0.37, COLORS.season)
+
         local profile = EON.Civilization.sapience_profile(self.world, species)
         local readiness = profile and profile.readiness or 0
-        add_text(self, center, g.height - 303,
+        add_text(self, center, g.height - 287,
             "ФАКТОРЫ РАЗУМА  ·  ГОТОВНОСТЬ " .. integer(readiness * 100) .. "%",
             0.43, readiness >= 0.40 and COLORS.accent or COLORS.muted)
         if profile then
-            add_text(self, center, g.height - 320, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", 0.39, COLORS.muted)
+            add_text(self, center, g.height - 305, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", 0.39, COLORS.muted)
             local function draw_factor(index, factor, yy)
                 local label = add_text(self, center - g.side_width * 0.45, yy,
                     string.upper(factor.label), 0.35, COLORS.muted)
@@ -909,9 +935,9 @@ local function draw_species_panel(self, g)
                 gui.set_pivot(amount, gui.PIVOT_E)
             end
             for index, factor in ipairs(profile.factors) do
-                draw_factor(index, factor, g.height - 343 - (index - 1) * 16)
+                draw_factor(index, factor, g.height - 327 - (index - 1) * 15)
             end
-            add_text(self, center, g.height - 450, "УСЛОВИЯ ЭКОСИСТЕМЫ", 0.39, COLORS.muted)
+            add_text(self, center, g.height - 420, "УСЛОВИЯ ЭКОСИСТЕМЫ", 0.39, COLORS.muted)
             local environment = {
                 {label="ПОДДЕРЖКА ПОПУЛЯЦИИ", value=profile.population_support},
                 {label="ПРИГОДНОСТЬ СРЕДЫ", value=profile.habitat_fit},
@@ -919,14 +945,14 @@ local function draw_species_panel(self, g)
                 {label="СЛОЖНОСТЬ ЭКОСИСТЕМЫ", value=profile.ecological_complexity}
             }
             for index, factor in ipairs(environment) do
-                draw_factor(index, factor, g.height - 473 - (index - 1) * 16)
+                draw_factor(index, factor, g.height - 440 - (index - 1) * 15)
             end
         end
         local events = Observatory.latest_migrations(self.world, species.id, 2)
-        add_text(self, center, g.height - 555, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.45, COLORS.muted)
+        add_text(self, center, g.height - 504, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.45, COLORS.muted)
         for index = 1, #events do
             local event = events[index]
-            add_text(self, center, g.height - 574 - (index - 1) * 16,
+            add_text(self, center, g.height - 523 - (index - 1) * 15,
                 "#" .. tostring(event.from_region) .. " → #" .. tostring(event.to_region) ..
                 "   " .. number(event.amount), 0.42, COLORS.migration)
         end
