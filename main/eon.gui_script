@@ -1087,6 +1087,7 @@ local function draw_civilization_panel(self,g)
     local row_gap=g.height>=600 and 55 or 44
     local row_top=title_y-159
     local row_limit=g.height>=600 and 4 or 3
+    local preview_settlement, preview_region
     for row=1,math.min(#living,row_limit) do
         local society=living[row]
         local yy=row_top-(row-1)*row_gap
@@ -1102,6 +1103,9 @@ local function draw_civilization_panel(self,g)
                 largest_settlement=settlement
                 home_region=self.world.planet.map.regions[settlement.region_id]
             end
+        end
+        if row == 1 then
+            preview_settlement, preview_region = largest_settlement, home_region
         end
         local biome=home_region and EON.Biomes[home_region.biome]
         local habitat=biome and biome.name or "осваивает разные регионы"
@@ -1137,6 +1141,23 @@ local function draw_civilization_panel(self,g)
     end
 
     local region_y=math.max(panel_bottom+g.height*.11,g.height*.23)
+    if preview_settlement and preview_region then
+        local top = row_top - (math.min(#living, row_limit) - 1) * row_gap - 28
+        local bottom = region_y + 45
+        local height = math.min(84, top - bottom)
+        if height >= 45 then
+            local y = bottom + height * .5
+            local width = g.side_width * .86
+            draw_region_landscape(self, preview_region, x, y, width, height)
+            draw_city(self, {
+                index = preview_settlement.region_id, region = preview_region,
+                population = preview_settlement.population
+            }, 9, x, y + 5, height * .90, living[1], COLORS.accent, 1)
+            add_box(self, x, bottom + 9, width, 18, COLORS.panel_alt)
+            add_text(self, x, bottom + 9, "ПОСЕЛЕНИЕ · РЕГИОН " .. preview_settlement.region_id ..
+                " · ЖИТЕЛЕЙ " .. integer(preview_settlement.population), .38, COLORS.text)
+        end
+    end
     add_box(self,x,region_y+32,g.side_width*.84,2,COLORS.border)
     add_text(self,x,region_y+21,"СРЕДА И КУЛЬТУРА ВЫБРАННОГО РЕГИОНА",.43,COLORS.accent)
     local region=self.world.planet.map.regions[self.selected_region]

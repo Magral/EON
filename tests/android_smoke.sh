@@ -215,6 +215,8 @@ print(node[1], x, y)
 PY
 )
     tap_and_wait "$tree_node_x" "$tree_node_y" "EON ANDROID TREE_SELECTED id=$tree_id"
+    sleep 1
+    capture_landscape "$reports/$phase-evolution-selected.png"
     tap_and_wait "$technology_x" "$y" "EON ANDROID VIEW technology"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-technology.png"
