@@ -302,17 +302,22 @@ function Climate.apply_season(world, season_index)
         local region = map.regions[index]
         local latitude = math.abs(((region.y - 0.5) / map.height) * 2 - 1)
         local coastal = false
-        for neighbor_index = 1, #(region.neighbors or {}) do
-            local neighbor = map.regions[region.neighbors[neighbor_index]]
-            if neighbor and neighbor.biome == "ocean" then coastal = true; break end
+        if profile then
+            for neighbor_index = 1, #(region.neighbors or {}) do
+                local neighbor = map.regions[region.neighbors[neighbor_index]]
+                if neighbor and neighbor.biome == "ocean" then coastal = true; break end
+            end
         end
-        local seasonal_strength = (0.25 + latitude * 0.90) * atmospheric_buffer *
-            (0.90 + (region.elevation or 0.5) * 0.20) * (coastal and 0.82 or 1)
+        local seasonal_strength = 0.25 + latitude * 0.90
+        if profile then
+            seasonal_strength = seasonal_strength * atmospheric_buffer *
+                (0.90 + (region.elevation or 0.5) * 0.20) * (coastal and 0.82 or 1)
+        end
         region.temperature = clamp(
             region.climate_mean_temperature + SEASON_TEMPERATURE[season_index] * seasonal_strength, 0, 1)
         region.moisture = clamp(
             region.climate_mean_moisture + SEASON_MOISTURE[season_index] * (0.50 + latitude * 0.70) *
-                hydrology * (coastal and 1.12 or 1), 0, 1)
+                (profile and hydrology * (coastal and 1.12 or 1) or 1), 0, 1)
         region.water = region.moisture
         region.seasonal_temperature = region.temperature
         region.seasonal_moisture = region.moisture
