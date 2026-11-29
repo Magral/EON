@@ -1807,6 +1807,12 @@ local function draw_worlds(self, g)
             add_text(self, x, detail_y - 42, "ВИДОВ " .. integer(preview.living_species) ..
                 "  ·  ПОПУЛЯЦИЯ " .. archive_population(preview.population) ..
                 "  ·  ОБЩЕСТВ " .. integer(preview.living_societies), .43, COLORS.muted)
+            if preview.profile then
+                local profile = preview.profile
+                add_text(self, x, detail_y - 60, "ВОДА " .. integer(profile.water_inventory * 100) ..
+                    "% · ГЕОЛОГИЯ " .. integer(profile.geological_activity * 100) ..
+                    "% · СВЕТ " .. integer(profile.insolation * 100) .. "%", .38, COLORS.muted)
+            end
         end
 
         if not entry.failed or entry.active then
