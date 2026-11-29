@@ -218,7 +218,7 @@ local function get_geometry(self)
     local grid_height = map_cell * 8 + gap * 7
     -- Keep the projected land inside a near-circular globe instead of stretching
     -- the sphere mask across the full 2:1 equirectangular map canvas.
-    local planet_diameter = math.min(grid_width * 0.72, grid_height * 1.12)
+    local planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18)
     local cell = planet_diameter / 8
     local cell_x = planet_diameter / 16
     return {
@@ -640,11 +640,11 @@ local function draw_map(self, g)
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
             "   ·   ЖИЗНЬ: ПОПУЛЯЦИИ   ·   ВИДЫ: ИКОНКИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
-    add_text(self, center_x, g.map_bottom - 20, legend, 0.54, COLORS.muted)
+    add_text(self, center_x, g.map_bottom - 4, legend, 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
         local item = LAYERS[index]
-        add_button(self, g.map_left + (index - 0.5) * button_width, 73,
+        add_button(self, g.map_left + (index - 0.5) * button_width, 43,
             button_width - 3, 28, item.label, "layer_" .. item.id, self.layer == item.id)
     end
 end
