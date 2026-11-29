@@ -12,11 +12,22 @@ local function index(b)
     for _, s in ipairs(b.species) do ids[s.id] = s end
     return ids
 end
+local COGNITIVE_DEFAULTS = {
+    producer = { communication=.18, memory=.24, learning=.18, sociality=.46, manipulation=.24, senses=.30 },
+    herbivore = { communication=.30, memory=.38, learning=.30, sociality=.46, manipulation=.18, senses=.52 },
+    omnivore = { communication=.42, memory=.48, learning=.44, sociality=.48, manipulation=.30, senses=.56 },
+    predator = { communication=.30, memory=.48, learning=.40, sociality=.30, manipulation=.16, senses=.70 }
+}
 function M.init_species(s, n, newborn)
     s.traits = s.traits or {}
     for _, key in ipairs({"attack", "defense", "immunity"}) do
         s.traits[key] = unit(s.traits[key], 0.5)
         if s.founder_traits then s.founder_traits[key] = unit(s.founder_traits[key], s.traits[key]) end
+    end
+    local defaults = COGNITIVE_DEFAULTS[s.role] or COGNITIVE_DEFAULTS.herbivore
+    for key, value in pairs(defaults) do
+        s.traits[key] = unit(s.traits[key], value)
+        if s.founder_traits then s.founder_traits[key] = unit(s.founder_traits[key], value) end
     end
     s.infection = newborn and {} or (s.infection or {})
     s.parasites = newborn and {} or (s.parasites or {})
