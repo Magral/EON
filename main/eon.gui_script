@@ -1068,7 +1068,7 @@ local function draw_civilization_panel(self,g)
     }
     local row_gap=g.height>=600 and 55 or 44
     local row_top=title_y-159
-    local row_limit=g.height>=640 and 4 or (g.height>=520 and 3 or 2)
+    local row_limit=g.height>=700 and 4 or (g.height>=600 and 3 or 2)
     for row=1,math.min(#living,row_limit) do
         local society=living[row]
         local yy=row_top-(row-1)*row_gap
