@@ -2116,7 +2116,21 @@ test("seeded light cycles produce rare outcomes through normal simulation",funct
             if world.planetary.outcome then break end
         end
         local outcome=world.planetary.outcome
-        check(outcome and outcome.kind==case.outcome,"missing naturally simulated outcome: "..case.outcome)
+        if not outcome or outcome.kind~=case.outcome then
+            local best_profile,best_species=nil,nil
+            for _,species in ipairs(world.planet.biosphere.species) do
+                local profile=EON.Civilization.sapience_profile(world,species)
+                if not best_profile or profile.readiness>best_profile.readiness then
+                    best_profile,best_species=profile,species
+                end
+            end
+            error("missing naturally simulated outcome: "..case.outcome..
+                " year="..tostring(world.meta.year).." societies="..tostring(#world.civilization.societies)..
+                " best_species="..tostring(best_species and best_species.id)..
+                " readiness="..string.format("%.3f",best_profile and best_profile.readiness or 0)..
+                " eligible="..tostring(best_profile and best_profile.eligible)..
+                " support="..string.format("%.3f",best_profile and best_profile.population_support or 0))
+        end
         local light=climate.insolation
         local orbit=climate.orbit
         check(EON.Save.migrate(world),"orbit world no longer loads")
