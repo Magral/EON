@@ -88,13 +88,16 @@ function M.sapience_profile(world, species_or_id)
     local habitat_fit = occupied > 0 and habitat / occupied or 0
     local stability = occupied > 0 and clamp(1 - disturbance / occupied * .65, 0, 1) or 0
     local diversity = clamp((biome_count - 1) / 3, 0, 1)
-    local complexity = clamp(diversity * .65 + unit(species.competition_index) * .35, 0, 1)
-    local readiness = cognitive * (.42 + support * .24 + habitat_fit * .17 + stability * .10 + complexity * .07)
+    local climate = world.planet.climate or {}
+    local climate_challenge = climate.orbit and unit((climate.orbit.amplitude or 0) / .45) or 0
+    local complexity = clamp(diversity * .55 + unit(species.competition_index) * .30 +
+        climate_challenge * .15, 0, 1)
+    local readiness = cognitive * (.42 + support * .22 + habitat_fit * .15 + stability * .08 + complexity * .13)
     if cognitive < .40 or support < .25 or habitat_fit < .20 then eligible = false end
     return {
         factors=factors, cognition=cognitive, population_support=support,
         habitat_fit=habitat_fit, habitat_stability=stability,
-        ecological_complexity=complexity, readiness=readiness,
+        ecological_complexity=complexity, climate_challenge=climate_challenge, readiness=readiness,
         eligible=eligible and population >= 12
     }
 end
@@ -272,7 +275,7 @@ local function emerge(world,year)
             local profile=M.sapience_profile(world,s)
             if profile and profile.eligible then
                 local support=profile.population_support
-                progress=math.min(2,progress+profile.readiness*(.014+.020*support))
+                progress=math.min(2,progress+profile.readiness*(.014+.020*support+.006*profile.climate_challenge))
             else
                 progress=math.max(0,progress-.012)
             end
