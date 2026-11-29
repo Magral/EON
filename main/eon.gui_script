@@ -569,50 +569,134 @@ local function draw_chart(self, g)
 end
 
 local function draw_tree(self, g)
-    local species = selected_species(self)
+    local selected = selected_species(self)
     local left = g.map_left + 12
     local width = g.grid_width - 24
-    add_text(self, left + width * 0.5, g.height - 88, "ЭВОЛЮЦИОННОЕ ДРЕВО · ЛИНИИ НАСЛЕДОВАНИЯ", 0.60, COLORS.muted)
-    if not species then return end
+    add_text(self, left + width * 0.5, g.height - 88,
+        "РОДОСЛОВНОЕ ДРЕВО · ВИДЫ И ЛИНИИ ПРОИСХОЖДЕНИЯ", 0.60, COLORS.muted)
+    if not selected then return end
 
-    local tree = Observatory.evolution_tree(self.world, species.id, 22)
-    local y = g.height - 125
-    local row_height = 16
-    for index = 1, #tree do
-        local item = tree[index]
-        if y < 112 then break end
-        local indent = item.kind == "root" and 8 or math.min(60, (item.generation or 1) * 5)
-        local color = item.kind == "root" and COLORS.accent or
-            (item.kind == "speciation" and COLORS.season or COLORS.consumer)
-        add_box(self, left + indent + 5, y, 9, 9, color)
-        local label_node
-        if item.kind == "root" then
-            label_node = add_text(self, left + 22, y, "ВИД: " .. item.label, 0.55, COLORS.accent)
-        elseif item.kind == "speciation" then
-            label_node = add_text(self, left + indent + 22, y,
-                "ГОД " .. tostring(item.year) .. "  ·  НОВЫЙ ВИД " .. tostring(item.label) ..
-                "  +" .. number(item.transferred_population), 0.49, COLORS.season)
-        else
-            local prefix = item.kind == "adaptation" and "АДАПТАЦИЯ" or "МУТАЦИЯ"
-            local label = "ГОД " .. tostring(item.year) .. "  ·  " .. prefix .. " " .. tostring(item.trait) ..
-                "  " .. number(item.from) .. " → " .. number(item.to)
-            label_node = add_text(self, left + indent + 22, y, label, 0.49, COLORS.text)
+    local all = {}
+    for _, item in ipairs(self.world.planet.biosphere.species or {}) do
+        all[#all + 1] = item
+    end
+    local by_id = {}
+    for _, item in ipairs(all) do by_id[item.id] = item end
+    table.sort(all, function(a,b)
+        local ay,by = a.origin_year or 0,b.origin_year or 0
+        if ay ~= by then return ay < by end
+        return tostring(a.id) < tostring(b.id)
+    end)
+
+    -- Show the selected lineage and recent branches, while keeping the graph
+    -- readable and under the GUI node budget on worlds with long histories.
+    local visible, visible_by_id = {}, {}
+    local node_limit = 14
+    local function include_lineage(item)
+        local visited = {}
+        while item and #visible < node_limit and not visited[item.id] do
+            visited[item.id] = true
+            if not visible_by_id[item.id] then
+                visible[#visible + 1] = item
+                visible_by_id[item.id] = true
+            end
+            item = by_id[item.parent_species_id]
         end
-        -- Keep each lineage entry inside the evolution pane instead of centering
-        -- its full label on the indentation point (which clips at 16:9 widths).
-        gui.set_pivot(label_node, gui.PIVOT_W)
-        gui.set_size(label_node, vmath.vector3(math.max(80, width - indent - 30) / 0.49, row_height, 0))
-        y = y - row_height
+    end
+    include_lineage(selected)
+    for index = math.max(1, #all - 7), #all do
+        include_lineage(all[index])
+        if #visible >= node_limit then break end
+    end
+    table.sort(visible, function(a,b)
+        local ag,bg = a.generation or 0,b.generation or 0
+        if ag ~= bg then return ag < bg end
+        local ay,by = a.origin_year or 0,b.origin_year or 0
+        if ay ~= by then return ay < by end
+        return tostring(a.id) < tostring(b.id)
+    end)
+
+    local min_generation, max_generation = math.huge, 0
+    for _, item in ipairs(visible) do
+        local generation = math.max(0, item.generation or 0)
+        min_generation = math.min(min_generation, generation)
+        max_generation = math.max(max_generation, generation)
+    end
+    local groups, generations = {}, {}
+    for _, item in ipairs(visible) do
+        local generation = math.max(0, item.generation or 0)
+        if not groups[generation] then
+            groups[generation] = {}
+            generations[#generations + 1] = generation
+        end
+        groups[generation][#groups[generation] + 1] = item
     end
 
-    if #tree <= 1 then
-        add_text(self, left + width * 0.5, y - 8, "Мутаций пока нет. Дерево пополнится по мере эволюции.", 0.56, COLORS.muted)
+    local top_y, bottom_y = g.height - 155, 145
+    local graph_width = math.max(50, width - 185)
+    local positions = {}
+    for _, generation in ipairs(generations) do
+        local group = groups[generation]
+        if group then
+            local progress = max_generation > min_generation
+                and (generation - min_generation) / (max_generation - min_generation) or 0
+            local node_x = left + 34 + graph_width * progress
+            for index, item in ipairs(group) do
+                local node_y = top_y - index / (#group + 1) * (top_y - bottom_y)
+                positions[item.id] = { x = node_x, y = node_y, item = item, generation = generation }
+            end
+        end
     end
-    add_text(self, left + width * 0.5, 92,
-        "ПОКОЛЕНИЕ " .. tostring(species.generation or 0) ..
-        "   ·   МУТАЦИЙ " .. tostring(species.mutation_count or 0) ..
-        "   ·   АДАПТАЦИЙ " .. tostring(species.adaptation_count or 0) ..
-        "   ·   ВИДОВ " .. tostring(#self.world.planet.biosphere.species), 0.50, COLORS.accent)
+
+    -- Draw ancestry links first so the lineage nodes sit clearly above them.
+    for _, item in ipairs(visible) do
+        local child = positions[item.id]
+        local parent = item.parent_species_id and positions[item.parent_species_id]
+        if parent and child and child.x > parent.x then
+            local color = vmath.vector4(COLORS.border.x, COLORS.border.y, COLORS.border.z, 0.86)
+            -- Route branches above the species labels so links never run through names.
+            local route_y = math.min(top_y - 4, math.max(parent.y, child.y) + 10)
+            local parent_height = math.abs(route_y - parent.y)
+            local child_height = math.abs(route_y - child.y)
+            if parent_height > 2 then
+                add_box(self, parent.x, (route_y + parent.y) * 0.5, 2, parent_height, color)
+            end
+            add_box(self, (parent.x + child.x) * 0.5, route_y, child.x - parent.x, 2, color)
+            if child_height > 2 then
+                add_box(self, child.x, (route_y + child.y) * 0.5, 2, child_height, color)
+            end
+        end
+    end
+
+    for _, item in ipairs(visible) do
+        local point = positions[item.id]
+        local role_color = item.extinct and COLORS.muted or
+            (item.role == "producer" and COLORS.producer or
+            (item.role == "predator" and COLORS.disaster or
+            (item.role == "herbivore" and COLORS.selected or COLORS.consumer)))
+        add_pie(self, point.x, point.y, 15, 15, vmath.vector4(.025, .06, .08, 1))
+        add_pie(self, point.x, point.y, 9, 9, role_color)
+        local label = add_text(self, point.x + 12, point.y, item.name or item.id, .40,
+            item.extinct and COLORS.muted or COLORS.text)
+        gui.set_pivot(label, gui.PIVOT_W)
+        local available = math.max(40, left + width - point.x - 14)
+        gui.set_size(label, vmath.vector3(available / .40, 16, 0))
+    end
+
+    for _, generation in ipairs(generations) do
+        if groups[generation] then
+            local progress = max_generation > min_generation
+                and (generation - min_generation) / (max_generation - min_generation) or 0
+            local node_x = left + 34 + graph_width * progress
+            add_text(self, node_x, top_y + 20, "ПОК. " .. tostring(generation), .39, COLORS.muted)
+        end
+    end
+    add_text(self, left + width * 0.5, 110,
+        "МАРКЕРЫ: ПРОИЗВОДИТЕЛИ · ПОТРЕБИТЕЛИ · ХИЩНИКИ   /   ПРИГЛУШЁННЫЕ: ВЫМЕРШИЕ ВИДЫ",
+        .39, COLORS.muted)
+    add_text(self, left + width * 0.5, 90,
+        "ВИДОВ " .. tostring(#all) .. "   ·   НА ГРАФЕ " .. tostring(#visible) ..
+        "   ·   ВЫБРАН ВИД: " .. tostring(selected.name or selected.id), .46, COLORS.accent)
 end
 
 local function draw_species_panel(self, g)
