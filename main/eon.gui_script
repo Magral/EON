@@ -150,6 +150,23 @@ local function add_button(self, x, y, width, height, label, action, active)
     return node
 end
 
+local function add_meter(self, center, y, width, label, value, color)
+    local normalized = math.max(0, math.min(1, tonumber(value) or 0))
+    local left = center - width * 0.5
+    local title = add_text(self, left, y, label, 0.37, COLORS.muted)
+    gui.set_pivot(title, gui.PIVOT_W)
+    local bar_left = left + width * 0.45
+    local bar_width = width * 0.34
+    add_box(self, bar_left + bar_width * 0.5, y, bar_width, 5, COLORS.panel_alt)
+    if normalized > 0 then
+        add_box(self, bar_left + bar_width * normalized * 0.5, y,
+            math.max(2, bar_width * normalized), 4, color)
+    end
+    local amount = add_text(self, left + width, y, string.format("%.1f", tonumber(value) or 0),
+        0.38, COLORS.text)
+    gui.set_pivot(amount, gui.PIVOT_E)
+end
+
 local function clear_scene(self)
     for index = #self.nodes, 1, -1 do
         gui.delete_node(self.nodes[index])
@@ -599,10 +616,15 @@ local function draw_region_panel(self, g)
     add_text(self, center, g.height - 88, "РЕГИОН " .. tostring(summary.id), 0.70, COLORS.accent)
     local biome = EON.Biomes[summary.biome]
     add_text(self, center, g.height - 111, biome and biome.name or "—", 0.66, COLORS.text)
-    add_text(self, center, g.height - 145, "ТЕМПЕРАТУРА   " .. number(summary.temperature), 0.58, COLORS.text)
-    add_text(self, center, g.height - 168, "ВЛАЖНОСТЬ      " .. number(summary.moisture), 0.58, COLORS.text)
-    add_text(self, center, g.height - 191, "ПЛОДОРОДИЕ     " .. number(summary.fertility), 0.58, COLORS.text)
-    add_text(self, center, g.height - 214, "БИОМАССА       " .. number(summary.biomass), 0.58, COLORS.text)
+    add_meter(self, center, g.height - 145, g.side_width * 0.84, "ТЕМПЕРАТУРА",
+        summary.temperature, heat_color(summary.temperature, vmath.vector3(0.10, 0.36, 0.78),
+            vmath.vector3(0.91, 0.28, 0.16)))
+    add_meter(self, center, g.height - 168, g.side_width * 0.84, "ВЛАЖНОСТЬ",
+        summary.moisture, COLORS.migration)
+    add_meter(self, center, g.height - 191, g.side_width * 0.84, "ПЛОДОРОДИЕ",
+        summary.fertility, COLORS.producer)
+    add_meter(self, center, g.height - 214, g.side_width * 0.84, "БИОМАССА",
+        summary.biomass, COLORS.accent)
     add_text(self, center, g.height - 247, "ВСЕ ПОПУЛЯЦИИ  " .. integer(summary.total_population), 0.58, COLORS.accent)
     add_text(self, center, g.height - 270,
         "СРЕДНИЙ КЛИМАТ  " .. number(summary.climate_mean_temperature) .. " / " .. number(summary.climate_mean_moisture),
