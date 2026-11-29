@@ -1278,8 +1278,8 @@ local function draw_creator_decision_modal(self,g)
     add_box(self,x,y,w,h,COLORS.panel)
     add_box(self,x,y+h*.5-2,w-8,3,COLORS.accent)
     add_text(self,x,y+h*.5-30,"Ⅱ  СИМУЛЯЦИЯ НА ПАУЗЕ",.63,COLORS.selected)
-    add_text(self,x,y+h*.5-68,"✦  ЗНАК СОЗДАТЕЛЯ",.86,COLORS.accent)
-    add_text(self,x,y+h*.5-103,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
+    add_text(self,x,y+h*.5-56,"✦  ЗНАК СОЗДАТЕЛЯ",.86,COLORS.accent)
+    add_text(self,x,y+h*.5-78,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
     local event_art = {
         recovery = "recovery",
@@ -1297,8 +1297,9 @@ local function draw_creator_decision_modal(self,g)
     gui.play_flipbook(banner,event_art[event.kind] or "recovery")
     self.nodes[#self.nodes+1]=banner
 
-    local context=add_text(self,x,y+2,event.context,.47,COLORS.muted)
-    gui.set_size(context,vmath.vector3(w/.62-36,38,0))
+    add_box(self,x,y-22,banner_w,34,vmath.vector4(.035,.075,.095,.98))
+    local context=add_text(self,x,y-22,event.context,.47,COLORS.muted)
+    gui.set_size(context,vmath.vector3(w/.62-36,32,0))
     gui.set_line_break(context,true)
 
     local options=EON.Creator.options(self.world)
