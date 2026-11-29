@@ -8,3 +8,9 @@ textures {
   name: "eon_art"
   texture: "/assets/creator_events.atlas"
 }
+layouts {
+  name: "Landscape"
+}
+layouts {
+  name: "WideLandscape"
+}

@@ -48,6 +48,8 @@ trap stop_capture EXIT
 # Keep launcher/system ANR dialogs from covering the game on this disposable emulator.
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
+# The Android fullscreen tutorial takes focus on first launch of a fresh emulator.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install "$apk"
 activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)
 [[ "$activity" == "$package/"* ]]
@@ -111,7 +113,7 @@ tap_and_wait() {
 
 run() {
     phase=$1
-    local viewport=$2 start_year=$3 loaded=$4 save_year=$5
+    local viewport=$2 start_year=$3 loaded=$4 save_year=$5 logical_width=$6
     adb shell am force-stop "$package"
     adb shell wm size "$viewport"
     adb shell wm density 160
@@ -120,11 +122,14 @@ run() {
     adb shell am start -W -n "$activity"
     wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
     wait_log "EON OBSERVATORY READY" 1 150
+    wait_log "EON ANDROID LAYOUT ${logical_width}x540" 1 30
     if [[ "$loaded" == "false" ]]; then
         wait_log "EON ANDROID MATURE year=100 " 1 180
     fi
     wait_for_game_focus
     wait_log "EON ANDROID PERF paused=false" 1 180
+    sleep 1
+    capture_landscape "$reports/$phase-map.png"
     grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
         "$reports/$phase.log"
     python3 - "$reports/$phase.log" <<'PY'
@@ -144,9 +149,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    sleep 1
-    capture_landscape "$reports/$phase-map.png"
-    read -r x y pause_x worlds_x worlds_y slot_x slot1_y slot2_y creator_x creator_y modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y < <(python3 - "$reports/$phase-map.png" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -155,23 +158,37 @@ with open(sys.argv[1], 'rb') as image:
 assert header[:8] == b'\x89PNG\r\n\x1a\n', "screencap did not return PNG"
 width, height = struct.unpack('>II', header[16:24])
 assert width > height, (width, height)
-scale = min(width / 960, height / 540)
+logical_width = int(sys.argv[2])
+scale = min(width / logical_width, height / 540)
 def x(value):
-    return round(width / 2 + (value - 480) * scale)
+    return round(width / 2 + (value - logical_width / 2) * scale)
 
 def y(value):
     return round(height / 2 + (value - 270) * scale)
 
-# Button centers in the Android viewport, measured from the top left.
-print(x(462), y(28), x(865), x(316), y(26), x(819), y(108), y(202), x(804), y(28), x(740), y(370), x(576), x(521), x(632), x(689), x(744), x(334), y(467))
+margin = max(14, logical_width * 0.018)
+right = logical_width - margin - 48
+tab_width = 63 - 48 / 7
+tabs = right - tab_width * 7 - 62
+def tab(index):
+    return x(tabs + (index - 0.5) * tab_width)
+
+archive_card = (logical_width - margin * 4 - logical_width * .036) / 3
+map_area = logical_width * .67
+map_width = min(map_area, min(540 * .68, map_area * .59) * 1.76)
+map_left = margin + (map_area - map_width) / 2
+species_layer = map_left + 4.5 * (map_width - 10) / 9
+modal_width = min(logical_width * .88, 1080)
+free_choice = logical_width / 2 + (modal_width - 36) / 3
+print(y(28), x(right - 30), x(tabs - 61), y(16),
+      x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
+      tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6),
+      x(species_layer), y(467))
 PY
 )
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-species-layer.png"
-    tap_and_wait "$x" "$y" "EON ANDROID VIEW chart"
-    sleep 1
-    adb exec-out screencap -p > "$reports/$phase-chart.png"
     tap_and_wait "$civilization_x" "$y" "EON ANDROID VIEW civilization"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-civilization.png"
@@ -190,20 +207,21 @@ PY
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
     wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
-    tap_and_wait "$creator_x" "$creator_y" "EON ANDROID CREATOR MODAL paused=true"
+    tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-creator.png"
     tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
+    sleep 1
     adb exec-out screencap -p > "$reports/$phase-worlds.png"
-    tap_and_wait "$slot_x" "$slot2_y" "EON ANDROID WORLD slot=2 seed="
+    tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID WORLD slot=2 seed="
     local alternate
     alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
     [[ -n "$alternate" ]]
     if [[ -z "$alternate_seed" ]]; then alternate_seed=$alternate; fi
     [[ "$alternate" == "$alternate_seed" ]]
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 2
-    tap_and_wait "$slot_x" "$slot1_y" "EON ANDROID WORLD slot=1 seed=1466206 "
+    tap_and_wait "$slot1_x" "$slot_y" "EON ANDROID WORLD slot=1 seed=1466206 "
     wait_log "EON ANDROID SAVED year=$save_year slot=1"
     adb shell am force-stop "$package"
     sleep 1
@@ -216,7 +234,7 @@ PY
 }
 
 alternate_seed=""
-run landscape-16x9 540x960 0 false 110
+run landscape-16x9 540x960 0 false 110 960
 # Switching worlds may save a later checkpoint than the periodic autosave.
 resume_year=$(sed -n  \
     -e 's/.*EON ANDROID SAVED year=\([0-9]*\) slot=1.*/\1/p'  \
@@ -224,4 +242,4 @@ resume_year=$(sed -n  \
     "$reports/landscape-16x9.log" | sort -n | tail -n 1)
 [[ "$resume_year" =~ ^[0-9]+$ ]]
 next_save=$(( (resume_year / 10 + 1) * 10 ))
-run landscape-20x9 720x1600 "$resume_year" true "$next_save"
+run landscape-20x9 720x1600 "$resume_year" true "$next_save" 1200
