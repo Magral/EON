@@ -1,10 +1,10 @@
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
-local PlanetMap = require "scripts.planet_map"
-local ProceduralIdentity = require "scripts.procedural_identity"
-local SpeciesPortrait = require "scripts.species_portrait"
-local SettlementArt = require "scripts.settlement_art"
+local PlanetMap = require "visual_core.planet_map"
+local ProceduralIdentity = require "visual_core.procedural_identity"
+local SpeciesPortrait = require "visual_core.species_portrait"
+local SettlementArt = require "visual_core.settlement_art"
 
 local COLORS = {
     background = vmath.vector4(0.025, 0.046, 0.079, 1),
