@@ -108,6 +108,23 @@ run() {
     wait_log "EON ANDROID PERF paused=false" 1 180
     grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
         "$reports/$phase.log"
+    python3 - "$reports/$phase.log" <<'PY'
+import re
+import sys
+
+lines = open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()
+profiles = [line for line in lines if "EON ANDROID PERF paused=false " in line]
+if not profiles:
+    raise SystemExit("missing active GUI profile")
+match = re.search(r"gui_calls=(\d+) gui_ms=([0-9.]+)", profiles[-1])
+if not match or int(match.group(1)) < 1:
+    raise SystemExit("invalid active GUI profile")
+calls, elapsed_ms = int(match.group(1)), float(match.group(2))
+average_ms = elapsed_ms / calls
+print(f"Android GUI update average: {average_ms:.1f} ms")
+if average_ms > 60:
+    raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
+PY
     sleep 1
     capture_landscape "$reports/$phase-map.png"
     read -r x y pause_x worlds_x worlds_y slot_x slot1_y slot2_y creator_x creator_y modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y < <(python3 - "$reports/$phase-map.png" <<'PY'
