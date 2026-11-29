@@ -847,22 +847,36 @@ local function draw_species_panel(self, g)
         add_text(self, center, g.height - 231, "МУТАЦИИ  " .. tostring(species.mutation_count or 0), 0.58, COLORS.text)
         add_text(self, center, g.height - 258, "СРЕДА  " .. number(species.mean_fitness), 0.58, COLORS.text)
         add_text(self, center, g.height - 282, "КОНКУРЕНЦИЯ  " .. number(species.competition_index), 0.50, COLORS.season)
+        local profile = EON.Civilization.sapience_profile(self.world, species)
+        local readiness = profile and profile.readiness or 0
         add_text(self, center, g.height - 303,
-            "АДАПТАЦИЯ  " .. tostring(species.adaptation_count or 0) .. "  ·  T " ..
-            number(species.traits.thermal_optimum) .. " / M " .. number(species.traits.moisture_optimum),
-            0.48, COLORS.muted)
-        if species.parent_species_id then
-            add_text(self, center, g.height - 324, "ПРОИЗОШЁЛ ОТ  " .. tostring((species_by_id(self.world, species.parent_species_id) or {}).name or "предковая линия"), 0.46, COLORS.accent)
+            "ФАКТОРЫ РАЗУМА  ·  ГОТОВНОСТЬ " .. integer(readiness * 100) .. "%",
+            0.43, readiness >= 0.40 and COLORS.accent or COLORS.muted)
+        if profile then
+            for index, factor in ipairs(profile.factors) do
+                local yy = g.height - 321 - (index - 1) * 12
+                local label = add_text(self, center - g.side_width * 0.45, yy, string.upper(factor.label), 0.31, COLORS.muted)
+                gui.set_pivot(label, gui.PIVOT_W)
+                local bar_width = g.side_width * 0.28
+                local bar_x = center + g.side_width * 0.12
+                add_box(self, bar_x, yy, bar_width, 4, COLORS.panel_alt)
+                if factor.value > 0 then
+                    add_box(self, bar_x - bar_width * 0.5 + bar_width * factor.value * 0.5,
+                        yy, math.max(2, bar_width * factor.value), 4,
+                        factor.value >= 0.55 and COLORS.accent or COLORS.selected)
+                end
+                local amount = add_text(self, center + g.side_width * 0.45, yy,
+                    integer(factor.value * 100) .. "%", 0.31, COLORS.text)
+                gui.set_pivot(amount, gui.PIVOT_E)
+            end
         end
-        add_text(self, center, g.height - 342, "АТАКА " .. number(species.traits.attack) .. "  ЗАЩИТА " ..
-            number(species.traits.defense) .. "  ИММ. " .. number(species.traits.immunity), 0.43, COLORS.accent)
         local events = Observatory.latest_migrations(self.world, species.id, 2)
-        add_text(self, center, g.height - 350, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.50, COLORS.muted)
+        add_text(self, center, g.height - 400, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.45, COLORS.muted)
         for index = 1, #events do
             local event = events[index]
-            add_text(self, center, g.height - 372 - (index - 1) * 18,
+            add_text(self, center, g.height - 419 - (index - 1) * 16,
                 "#" .. tostring(event.from_region) .. " → #" .. tostring(event.to_region) ..
-                "   " .. number(event.amount), 0.46, COLORS.migration)
+                "   " .. number(event.amount), 0.42, COLORS.migration)
         end
     end
     add_button(self, center - g.side_width * 0.34, 93, 54, 27, "◀ ВИД", "species_prev", false)
