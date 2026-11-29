@@ -222,6 +222,7 @@ PY
     tap_game "$seed_center_x" "$seed_digit_y"
     tap_game "$seed_center_x" "$seed_digit_y"
     tap_and_wait "$seed_create_x" "$seed_action_y" "EON ANDROID WORLD slot=2 seed=77 "
+    sleep 1 # Let the newly selected world render before opening the archive again.
     local alternate
     alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
     [[ "$alternate" == "77" ]]
