@@ -736,8 +736,8 @@ test("planet profile drives atmospheric warming and hydrology", function()
     baseline.planet.climate.moisture_offset = 0.10
     EON.Climate.begin_year(greenhouse, 1)
     EON.Climate.begin_year(baseline, 1)
-    local a, b = greenhouse.planet.map.regions[64], baseline.planet.map.regions[64]
-    check(a.climate_mean_temperature > b.climate_mean_temperature,
+    check(greenhouse.planet.climate.global_temperature_anomaly >
+        baseline.planet.climate.global_temperature_anomaly,
         "greenhouse forcing did not amplify warming")
 
     local wet, dry = clone(greenhouse), clone(greenhouse)
