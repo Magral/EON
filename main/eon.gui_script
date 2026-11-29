@@ -853,28 +853,42 @@ local function draw_species_panel(self, g)
             "ФАКТОРЫ РАЗУМА  ·  ГОТОВНОСТЬ " .. integer(readiness * 100) .. "%",
             0.43, readiness >= 0.40 and COLORS.accent or COLORS.muted)
         if profile then
-            for index, factor in ipairs(profile.factors) do
-                local yy = g.height - 321 - (index - 1) * 12
-                local label = add_text(self, center - g.side_width * 0.45, yy, string.upper(factor.label), 0.31, COLORS.muted)
+            add_text(self, center, g.height - 320, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", 0.39, COLORS.muted)
+            local function draw_factor(index, factor, yy)
+                local label = add_text(self, center - g.side_width * 0.45, yy,
+                    string.upper(factor.label), 0.35, COLORS.muted)
                 gui.set_pivot(label, gui.PIVOT_W)
-                local bar_width = g.side_width * 0.28
-                local bar_x = center + g.side_width * 0.12
-                add_box(self, bar_x, yy, bar_width, 4, COLORS.panel_alt)
+                local bar_width = g.side_width * 0.25
+                local bar_x = center + g.side_width * 0.13
+                add_box(self, bar_x, yy, bar_width, 6, COLORS.panel_alt)
                 if factor.value > 0 then
                     add_box(self, bar_x - bar_width * 0.5 + bar_width * factor.value * 0.5,
-                        yy, math.max(2, bar_width * factor.value), 4,
+                        yy, math.max(3, bar_width * factor.value), 6,
                         factor.value >= 0.55 and COLORS.accent or COLORS.selected)
                 end
                 local amount = add_text(self, center + g.side_width * 0.45, yy,
-                    integer(factor.value * 100) .. "%", 0.31, COLORS.text)
+                    integer(factor.value * 100) .. "%", 0.35, COLORS.text)
                 gui.set_pivot(amount, gui.PIVOT_E)
+            end
+            for index, factor in ipairs(profile.factors) do
+                draw_factor(index, factor, g.height - 343 - (index - 1) * 16)
+            end
+            add_text(self, center, g.height - 450, "УСЛОВИЯ ЭКОСИСТЕМЫ", 0.39, COLORS.muted)
+            local environment = {
+                {label="ПОДДЕРЖКА ПОПУЛЯЦИИ", value=profile.population_support},
+                {label="ПРИГОДНОСТЬ СРЕДЫ", value=profile.habitat_fit},
+                {label="СТАБИЛЬНОСТЬ МЕСТ", value=profile.habitat_stability},
+                {label="СЛОЖНОСТЬ ЭКОСИСТЕМЫ", value=profile.ecological_complexity}
+            }
+            for index, factor in ipairs(environment) do
+                draw_factor(index, factor, g.height - 473 - (index - 1) * 16)
             end
         end
         local events = Observatory.latest_migrations(self.world, species.id, 2)
-        add_text(self, center, g.height - 400, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.45, COLORS.muted)
+        add_text(self, center, g.height - 555, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.45, COLORS.muted)
         for index = 1, #events do
             local event = events[index]
-            add_text(self, center, g.height - 419 - (index - 1) * 16,
+            add_text(self, center, g.height - 574 - (index - 1) * 16,
                 "#" .. tostring(event.from_region) .. " → #" .. tostring(event.to_region) ..
                 "   " .. number(event.amount), 0.42, COLORS.migration)
         end
