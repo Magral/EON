@@ -429,7 +429,7 @@ local function draw_space(self, g, center_x, center_y)
 end
 
 local function draw_map(self, g)
-    add_text(self, g.map_left + g.grid_width * 0.5, g.height - 77,
+    add_text(self, g.map_left + g.grid_width * 0.5, g.height - 62,
         self.view == "civilization" and "ПОСЕЛЕНИЯ И ПУТИ ОБМЕНА" or "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ",
         0.70, COLORS.muted)
     local species = selected_species(self)
@@ -1883,7 +1883,7 @@ local function apply_action(self, action)
         self.map_layers[self.view] = layer
         if self.android_probe then print("EON ANDROID LAYER " .. layer) end
     end
-    render(self)
+    self.scene_dirty = true
     if self.android_probe then
         print("EON ANDROID VIEW " .. self.view)
         if previous_slot ~= self.world_index then
@@ -2002,10 +2002,13 @@ end
 function update(self, dt)
     if self.smoke_slots then
         smoke_slots_step(self)
+        if self.scene_dirty then render(self) end
         return
     end
     if self.view == "worlds" then
-        if self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then render(self) end
+        if self.scene_dirty or self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then
+            render(self)
+        end
         return
     end
     if self.android_probe then update_profile(self) end
@@ -2059,7 +2062,7 @@ function update(self, dt)
                     local ok,reason=save_world(self)
                     if not ok then print("EON CREATOR EVENT SAVE ERROR: "..tostring(reason)) end
                     if self.android_probe then print("EON ANDROID CREATOR MODAL paused=true") end
-                    render(self)
+                    self.scene_dirty = true
                     break
                 end
             end
@@ -2129,6 +2132,8 @@ end
 
 function on_input(self, action_id, action)
     if action_id == hash("touch") and action.pressed then
+        -- Defold releases deleted GUI nodes after the frame. Rebuild once in update.
+        if self.scene_dirty then return true end
         for index = #self.buttons, 1, -1 do
             local button = self.buttons[index]
             if gui.pick_node(button.node, action.x, action.y) then
@@ -2142,7 +2147,7 @@ function on_input(self, action_id, action)
                 local node = self.map_nodes[index]
                 if gui.pick_node(node, action.x, action.y) then
                     self.selected_region = index
-                    render(self)
+                    self.scene_dirty = true
                     return true
                 end
             end
