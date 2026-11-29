@@ -46,6 +46,60 @@ function M.subsistence_summary(society)
     return profile.name, profile.technology
 end
 
+local COGNITIVE_FACTORS = {
+    { key="communication", label="сигнальный обмен", weight=.20 },
+    { key="memory", label="память", weight=.18 },
+    { key="learning", label="обучение", weight=.18 },
+    { key="sociality", label="координация", weight=.17 },
+    { key="manipulation", label="изменение среды", weight=.15 },
+    { key="senses", label="восприятие", weight=.12 }
+}
+function M.sapience_profile(world, species_or_id)
+    local species = species_or_id
+    if type(species_or_id) == "string" then species = species_by_id(world, species_or_id) end
+    if not species then return nil end
+    local traits = species.traits or {}
+    local factors, cognitive = {}, 0
+    local eligible = true
+    local minimums = {communication=.16, memory=.16, learning=.16, sociality=.14, manipulation=.10, senses=.18}
+    for _, factor in ipairs(COGNITIVE_FACTORS) do
+        local value = unit(traits[factor.key])
+        factors[#factors+1] = {key=factor.key,label=factor.label,value=value}
+        cognitive = cognitive + value * factor.weight
+        if value < minimums[factor.key] then eligible = false end
+    end
+    local population = math.max(0, tonumber(species.total_population) or 0)
+    local support = clamp(math.sqrt(population / 80), 0, 1)
+    local occupied, biomes, habitat, disturbance = 0, {}, 0, 0
+    local regions = world.planet.map.regions
+    for index, amount in ipairs(species.populations or {}) do
+        if amount > .01 then
+            local region = regions[index]
+            if region then
+                occupied = occupied + 1
+                biomes[region.biome] = true
+                habitat = habitat + ((species.habitats or {})[region.biome] or .05)
+                disturbance = disturbance + unit(region.disturbance)
+            end
+        end
+    end
+    local biome_count = 0
+    for _ in pairs(biomes) do biome_count = biome_count + 1 end
+    local habitat_fit = occupied > 0 and habitat / occupied or 0
+    local stability = occupied > 0 and clamp(1 - disturbance / occupied * .65, 0, 1) or 0
+    local diversity = clamp((biome_count - 1) / 3, 0, 1)
+    local complexity = clamp(diversity * .65 + unit(species.competition_index) * .35, 0, 1)
+    local readiness = cognitive * (.42 + support * .24 + habitat_fit * .17 + stability * .10 + complexity * .07)
+    if cognitive < .40 or support < .25 or habitat_fit < .20 then eligible = false end
+    return {
+        factors=factors, cognition=cognitive, population_support=support,
+        habitat_fit=habitat_fit, habitat_stability=stability,
+        ecological_complexity=complexity, readiness=readiness,
+        eligible=eligible and population >= 12
+    }
+end
+
+
 local function occupied(c)
     local out = {}
     for _, s in ipairs(c.settlements) do if s.population>0 then out[s.region_id]=s end end
@@ -163,7 +217,7 @@ function M.found(world,species_id,region_id,year,predecessor)
         return nil,"heritage_unavailable"
     end
     local s=species_by_id(world,species_id)
-    if not s or s.extinct or s.role=="producer" then return nil,"invalid_species" end
+    if not s or s.extinct then return nil,"invalid_species" end
     for _,v in ipairs(c.societies) do
         if v.species_id==species_id and (not predecessor or not v.extinct) then return nil,"already_founded" end
     end
@@ -213,16 +267,17 @@ local function emerge(world,year)
     local founded={}
     for _,v in ipairs(c.societies) do founded[v.species_id]=true end
     for i,s in ipairs(world.planet.biosphere.species) do
-        if not s.extinct and s.role~="producer" and not founded[s.id] then
-            local n=positive(s.total_population)
+        if not s.extinct and not founded[s.id] then
             local progress=positive(c.candidates[s.id])
-            if n>=8 then
-                local traits=s.traits
-                local potential=.4+.25*unit(traits.efficiency)+.2*unit(traits.mobility)+.15*unit(traits.resilience)
-                progress=math.min(2,progress+potential*(.012+.014*math.min(1,n/60)))
-            else progress=math.max(0,progress-.025) end
+            local profile=M.sapience_profile(world,s)
+            if profile and profile.eligible then
+                local support=profile.population_support
+                progress=math.min(2,progress+profile.readiness*(.004+.006*support))
+            else
+                progress=math.max(0,progress-.012)
+            end
             c.candidates[s.id]=progress
-            local threshold=.60+.55*noise(world.meta.seed,i+500)
+            local threshold=.72+.88*noise(world.meta.seed,i+500)
             if progress>=threshold and progress/threshold>best_score then
                 local location=founding_site(world,s,used)
                 if location then best,site,best_score=s,location,progress/threshold end
