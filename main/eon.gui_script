@@ -3,6 +3,7 @@ local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
 local PlanetMap = require "scripts.planet_map"
 local ProceduralIdentity = require "scripts.procedural_identity"
+local SpeciesPortrait = require "scripts.species_portrait"
 
 local COLORS = {
     background = vmath.vector4(0.035, 0.055, 0.075, 1),
@@ -105,6 +106,31 @@ local function species_art_role(role)
     if role == "predator" then return "predator" end
     if role == "omnivore" then return "omnivore" end
     return "herbivore"
+end
+
+local function add_species_portrait(self, species, x, y, diameter)
+    local seed = self.world.meta.seed
+    local key = table.concat({ tostring(seed), tostring(species.id), tostring(species.role),
+        tostring(species.mutation_count or 0) }, ":")
+    local name = "eon_selected_organism"
+    local size = SpeciesPortrait.SIZE
+    if self.species_portrait_key ~= key then
+        local pixels = SpeciesPortrait.rasterize(species, seed)
+        local ready
+        if self.species_portrait_key then
+            ready = gui.set_texture_data(name, size, size, "rgba", pixels, true)
+        else
+            ready = gui.new_texture(name, size, size, "rgba", pixels, true)
+        end
+        if ready then self.species_portrait_key = key end
+    end
+
+    if self.species_portrait_key == key then
+        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
+        gui.set_texture(node, name)
+    else
+        add_atlas_image(self, x, y, diameter, diameter, species_art_role(species.role), .25)
+    end
 end
 
 local ROLE_LABELS = {
@@ -679,7 +705,7 @@ local function draw_region_panel(self, g)
         local portrait_x, portrait_y = g.side_left + 50, g.height - 405
         add_pie(self, portrait_x, portrait_y, 56, 56, vmath.vector4(.09,.27,.31,1))
         gui.set_inner_radius(self.nodes[#self.nodes], 25)
-        add_atlas_image(self, portrait_x, portrait_y, 48, 48, species.role or "producer", .25)
+        add_species_portrait(self, species, portrait_x, portrait_y, 48)
 
         local detail_x = portrait_x + 35
         local name = add_text(self, detail_x, g.height - 377, species.name, 0.48, COLORS.text)
@@ -852,8 +878,7 @@ local function draw_species_panel(self, g)
             vmath.vector4(role_color.x, role_color.y, role_color.z, 0.27))
         add_pie(self, portrait_x, portrait_y, portrait_size + 4, portrait_size + 4,
             vmath.vector4(.035, .075, .09, 1))
-        add_atlas_image(self, portrait_x, portrait_y, portrait_size, portrait_size,
-            species_art_role(species.role), .25)
+        add_species_portrait(self, species, portrait_x, portrait_y, portrait_size)
 
         local detail_x = center + g.side_width * 0.02
         local function detail(text, y, scale, color)
