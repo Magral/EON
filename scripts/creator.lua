@@ -24,7 +24,7 @@ local choices={
         {id="diversify",label="Открыть новую нишу",cost=10,duration=5,description="Расширяет климатическую толерантность, снижая эффективность."}}
 }
 local titles={recovery="Раненая биосфера",disease="Болезнь среди живых видов",famine="Поселение на грани голода",
-    war="Народы на грани разрушения",insight="Время открытий",evolution="Выживание эволюционной линии"}
+    war="Общества на грани разрушения",insight="Время открытий",evolution="Выживание эволюционной линии"}
 local function log(c,year,kind,id,detail,cost)
     local key=({chosen="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[kind]
     if key and c.accounting then c.accounting[key]=(c.accounting[key] or 0)+1 end
