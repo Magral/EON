@@ -2126,6 +2126,37 @@ test("world slots preserve the original planet and change selection only after a
         "replacement changed another slot")
 end)
 
+
+test("planet surface raster is deterministic, round and separates ocean from land", function()
+    local PlanetMap = require "scripts.planet_map"
+    local regions, colors = {}, {}
+    for y = 1, 8 do
+        for x = 1, 16 do
+            local id = (y - 1) * 16 + x
+            local ocean = x <= 6 or x >= 15
+            regions[id] = { id = id, x = x, y = y, biome = ocean and "ocean" or "grassland" }
+            colors[id] = ocean and { r = 0.08, g = 0.28, b = 0.53 } or
+                { r = 0.20, g = 0.65, b = 0.32 }
+        end
+    end
+    local ocean_color = { r = 0.08, g = 0.28, b = 0.53 }
+    local a = PlanetMap.rasterize(regions, colors, 104729, 64, 32, ocean_color, true)
+    local b = PlanetMap.rasterize(regions, colors, 104729, 64, 32, ocean_color, true)
+    check(#a == 64 * 32 * 4, "planet texture has the wrong byte count")
+    check(a == b, "planet texture changed for the same world")
+    local function pixel(x, y)
+        local offset = (y * 64 + x) * 4 + 1
+        return string.byte(a, offset), string.byte(a, offset + 1),
+            string.byte(a, offset + 2), string.byte(a, offset + 3)
+    end
+    local _, _, _, edge_alpha = pixel(0, 0)
+    local ocean_r, ocean_g = pixel(10, 16)
+    local land_r, land_g = pixel(40, 16)
+    check(edge_alpha == 0, "transparent globe corners should remain outside the planet")
+    check(ocean_r < 60 and ocean_g > 45, "ocean color was not rasterized")
+    check(land_g > ocean_g, "land and ocean were not visually distinguished")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
