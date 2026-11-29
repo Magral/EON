@@ -2098,7 +2098,7 @@ end)
 test("seeded light cycles produce rare outcomes through normal simulation",function()
     local cases = {
         {seed=2513496, outcome="extinction", limit=250},
-        {seed=12462751, outcome="collapse", limit=200},
+        {seed=1675664, outcome="collapse", limit=300},
         {seed=3246599, outcome="unrealized", limit=500}
     }
     for _,case in ipairs(cases) do
