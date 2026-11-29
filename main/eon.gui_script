@@ -789,7 +789,7 @@ local function draw_tree(self, g)
         add_pie(self, point.x, point.y, 22, 22, role_color)
         local portrait = add_atlas_image(self, point.x, point.y, 17, 17, item.role or "producer", .25)
         if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
-        local label = add_text(self, point.x + 15, point.y, item.name or item.id, .40,
+        local label = add_text(self, point.x + 15, point.y, item.name or "безымянный вид", .40,
             item.extinct and COLORS.muted or COLORS.text)
         gui.set_pivot(label, gui.PIVOT_W)
         local available = math.max(40, left + width - point.x - 14)
@@ -809,7 +809,7 @@ local function draw_tree(self, g)
         .39, COLORS.muted)
     add_text(self, left + width * 0.5, 90,
         "ВИДОВ " .. tostring(#all) .. "   ·   НА ГРАФЕ " .. tostring(#visible) ..
-        "   ·   ВЫБРАН ВИД: " .. tostring(selected.name or selected.id), .46, COLORS.accent)
+        "   ·   ВЫБРАН ВИД: " .. tostring(selected.name or "безымянный вид"), .46, COLORS.accent)
 end
 
 local function draw_species_panel(self, g)
