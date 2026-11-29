@@ -622,17 +622,20 @@ local function draw_tree(self, g)
         min_generation = math.min(min_generation, generation)
         max_generation = math.max(max_generation, generation)
     end
-    local groups = {}
+    local groups, generations = {}, {}
     for _, item in ipairs(visible) do
         local generation = math.max(0, item.generation or 0)
-        groups[generation] = groups[generation] or {}
+        if not groups[generation] then
+            groups[generation] = {}
+            generations[#generations + 1] = generation
+        end
         groups[generation][#groups[generation] + 1] = item
     end
 
     local top_y, bottom_y = g.height - 155, 145
     local graph_width = math.max(50, width - 185)
     local positions = {}
-    for generation = min_generation, max_generation do
+    for _, generation in ipairs(generations) do
         local group = groups[generation]
         if group then
             local progress = max_generation > min_generation
@@ -675,7 +678,7 @@ local function draw_tree(self, g)
         gui.set_size(label, vmath.vector3(available / .40, 16, 0))
     end
 
-    for generation = min_generation, max_generation do
+    for _, generation in ipairs(generations) do
         if groups[generation] then
             local progress = max_generation > min_generation
                 and (generation - min_generation) / (max_generation - min_generation) or 0
