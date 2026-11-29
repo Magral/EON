@@ -326,49 +326,49 @@ local DEFINITIONS = {
         id = "cyanobacteria", name = "Сине-зелёные маты", role = "producer", trophic_level = 1, diet = {},
         habitats = { ocean = 1.00, wetland = 0.85, rainforest = 0.72, grassland = 0.45, desert = 0.22 },
         base_growth = 0.22, base_mortality = 0.025, mutation_rate = 0.0015,
-        traits = { thermal_optimum = 0.62, moisture_optimum = 0.70, tolerance = 0.72, resilience = 0.70, efficiency = 0.62, mobility = 0.12, cognition = { communication = 0.18, memory = 0.28, learning = 0.16, sociality = 0.62, manipulation = 0.34, senses = 0.22 }
+        traits = { thermal_optimum = 0.62, moisture_optimum = 0.70, tolerance = 0.72, resilience = 0.70, efficiency = 0.62, mobility = 0.12, communication = 0.18, memory = 0.28, learning = 0.16, sociality = 0.62, manipulation = 0.34, senses = 0.22 }
     },
     {
         id = "spore_fern", name = "Споровый папоротник", role = "producer", trophic_level = 1, diet = {},
         habitats = { boreal_forest = 0.78, temperate_forest = 0.95, rainforest = 1.00, wetland = 0.88, alpine = 0.35 },
         base_growth = 0.16, base_mortality = 0.035, mutation_rate = 0.0015,
-        traits = { thermal_optimum = 0.54, moisture_optimum = 0.68, tolerance = 0.60, resilience = 0.58, efficiency = 0.70, mobility = 0.08, cognition = { communication = 0.22, memory = 0.34, learning = 0.20, sociality = 0.48, manipulation = 0.46, senses = 0.32 }
+        traits = { thermal_optimum = 0.54, moisture_optimum = 0.68, tolerance = 0.60, resilience = 0.58, efficiency = 0.70, mobility = 0.08, communication = 0.22, memory = 0.34, learning = 0.20, sociality = 0.48, manipulation = 0.46, senses = 0.32 }
     },
     {
         id = "grazer", name = "Пастбищник", role = "herbivore", trophic_level = 2, diet = { "cyanobacteria", "spore_fern" },
         habitats = { grassland = 1.00, savanna = 0.90, temperate_forest = 0.62, boreal_forest = 0.40, wetland = 0.38 },
         base_growth = 0.12, base_mortality = 0.055, mutation_rate = 0.0018,
-        traits = { thermal_optimum = 0.58, moisture_optimum = 0.48, tolerance = 0.58, resilience = 0.52, efficiency = 0.56, mobility = 0.46, cognition = { communication = 0.38, memory = 0.42, learning = 0.34, sociality = 0.62, manipulation = 0.16, senses = 0.58 }
+        traits = { thermal_optimum = 0.58, moisture_optimum = 0.48, tolerance = 0.58, resilience = 0.52, efficiency = 0.56, mobility = 0.46, communication = 0.38, memory = 0.42, learning = 0.34, sociality = 0.62, manipulation = 0.16, senses = 0.58 }
     },
     {
         id = "burrower", name = "Почвенный норник", role = "herbivore", trophic_level = 2, diet = { "spore_fern", "cyanobacteria" },
         habitats = { grassland = 0.82, savanna = 0.88, desert = 0.58, temperate_forest = 0.68, alpine = 0.35 },
         base_growth = 0.10, base_mortality = 0.048, mutation_rate = 0.0018,
-        traits = { thermal_optimum = 0.48, moisture_optimum = 0.40, tolerance = 0.72, resilience = 0.72, efficiency = 0.48, mobility = 0.30, cognition = { communication = 0.24, memory = 0.52, learning = 0.27, sociality = 0.38, manipulation = 0.24, senses = 0.62 }
+        traits = { thermal_optimum = 0.48, moisture_optimum = 0.40, tolerance = 0.72, resilience = 0.72, efficiency = 0.48, mobility = 0.30, communication = 0.24, memory = 0.52, learning = 0.27, sociality = 0.38, manipulation = 0.24, senses = 0.62 }
     },
     {
         id = "filter_feeder", name = "Планктонный фильтратор", role = "herbivore", trophic_level = 2, diet = { "cyanobacteria" },
         habitats = { ocean = 1.00, wetland = 0.72, rainforest = 0.28 },
         base_growth = 0.15, base_mortality = 0.065, mutation_rate = 0.0018,
-        traits = { thermal_optimum = 0.66, moisture_optimum = 0.72, tolerance = 0.62, resilience = 0.46, efficiency = 0.72, mobility = 0.58, cognition = { communication = 0.30, memory = 0.28, learning = 0.25, sociality = 0.74, manipulation = 0.10, senses = 0.48 }
+        traits = { thermal_optimum = 0.66, moisture_optimum = 0.72, tolerance = 0.62, resilience = 0.46, efficiency = 0.72, mobility = 0.58, communication = 0.30, memory = 0.28, learning = 0.25, sociality = 0.74, manipulation = 0.10, senses = 0.48 }
     },
     {
         id = "stalker", name = "Странник-охотник", role = "predator", trophic_level = 3, diet = { "grazer", "burrower" },
         habitats = { grassland = 0.85, savanna = 1.00, temperate_forest = 0.76, boreal_forest = 0.48, alpine = 0.32 },
         base_growth = 0.085, base_mortality = 0.072, mutation_rate = 0.0020,
-        traits = { thermal_optimum = 0.60, moisture_optimum = 0.43, tolerance = 0.52, resilience = 0.54, efficiency = 0.62, mobility = 0.66, cognition = { communication = 0.32, memory = 0.60, learning = 0.48, sociality = 0.24, manipulation = 0.18, senses = 0.82 }
+        traits = { thermal_optimum = 0.60, moisture_optimum = 0.43, tolerance = 0.52, resilience = 0.54, efficiency = 0.62, mobility = 0.66, communication = 0.32, memory = 0.60, learning = 0.48, sociality = 0.24, manipulation = 0.18, senses = 0.82 }
     },
     {
         id = "scavenger", name = "Всеядный падальщик", role = "omnivore", trophic_level = 3, diet = { "grazer", "burrower", "spore_fern" },
         habitats = { ocean = 0.30, tundra = 0.58, boreal_forest = 0.74, temperate_forest = 0.82, rainforest = 0.70, grassland = 0.74, savanna = 0.76, desert = 0.42, wetland = 0.60, alpine = 0.52 },
         base_growth = 0.075, base_mortality = 0.060, mutation_rate = 0.0020,
-        traits = { thermal_optimum = 0.50, moisture_optimum = 0.52, tolerance = 0.82, resilience = 0.76, efficiency = 0.54, mobility = 0.50, cognition = { communication = 0.54, memory = 0.57, learning = 0.55, sociality = 0.60, manipulation = 0.38, senses = 0.60 }
+        traits = { thermal_optimum = 0.50, moisture_optimum = 0.52, tolerance = 0.82, resilience = 0.76, efficiency = 0.54, mobility = 0.50, communication = 0.54, memory = 0.57, learning = 0.55, sociality = 0.60, manipulation = 0.38, senses = 0.60 }
     },
     {
         id = "apex", name = "Вершинный хищник", role = "predator", trophic_level = 4, diet = { "stalker", "scavenger", "grazer" },
         habitats = { boreal_forest = 0.70, temperate_forest = 0.82, grassland = 0.72, savanna = 0.78, alpine = 0.66, tundra = 0.50 },
         base_growth = 0.052, base_mortality = 0.082, mutation_rate = 0.0022,
-        traits = { thermal_optimum = 0.46, moisture_optimum = 0.45, tolerance = 0.60, resilience = 0.64, efficiency = 0.70, mobility = 0.72, cognition = { communication = 0.42, memory = 0.61, learning = 0.47, sociality = 0.39, manipulation = 0.21, senses = 0.88 }
+        traits = { thermal_optimum = 0.46, moisture_optimum = 0.45, tolerance = 0.60, resilience = 0.64, efficiency = 0.70, mobility = 0.72, communication = 0.42, memory = 0.61, learning = 0.47, sociality = 0.39, manipulation = 0.21, senses = 0.88 }
     }
 }
 
