@@ -272,7 +272,7 @@ local function emerge(world,year)
             local profile=M.sapience_profile(world,s)
             if profile and profile.eligible then
                 local support=profile.population_support
-                progress=math.min(2,progress+profile.readiness*(.004+.006*support))
+                progress=math.min(2,progress+profile.readiness*(.014+.020*support))
             else
                 progress=math.max(0,progress-.012)
             end
