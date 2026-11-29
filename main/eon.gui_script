@@ -654,11 +654,16 @@ local function draw_tree(self, g)
         local parent = item.parent_species_id and positions[item.parent_species_id]
         if parent and child and child.x > parent.x then
             local color = vmath.vector4(COLORS.border.x, COLORS.border.y, COLORS.border.z, 0.86)
-            add_box(self, (parent.x + child.x) * 0.5, parent.y,
-                child.x - parent.x, 2, color)
-            local vertical = math.abs(child.y - parent.y)
-            if vertical > 2 then
-                add_box(self, child.x - 1, (parent.y + child.y) * 0.5, 2, vertical, color)
+            -- Route branches above the species labels so links never run through names.
+            local route_y = math.min(top_y - 4, math.max(parent.y, child.y) + 10)
+            local parent_height = math.abs(route_y - parent.y)
+            local child_height = math.abs(route_y - child.y)
+            if parent_height > 2 then
+                add_box(self, parent.x, (route_y + parent.y) * 0.5, 2, parent_height, color)
+            end
+            add_box(self, (parent.x + child.x) * 0.5, route_y, child.x - parent.x, 2, color)
+            if child_height > 2 then
+                add_box(self, child.x, (route_y + child.y) * 0.5, 2, child_height, color)
             end
         end
     end
