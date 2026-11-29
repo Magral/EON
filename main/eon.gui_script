@@ -1598,6 +1598,7 @@ function init(self)
     if sys.get_engine_info().is_debug then
         self.smoke_year = sys.get_config_int("eon.smoke_year", 0)
         self.android_probe = sys.get_config_int("eon.android_probe", 0) == 1
+        self.android_mature_year = sys.get_config_int("eon.android_mature_year", 0)
         self.creator_modal_probe = sys.get_config_int("eon.creator_modal_probe", 0) == 1
         slots_smoke = sys.get_config_int("eon.world_slots_smoke", 0) == 1
     end
@@ -1606,6 +1607,10 @@ function init(self)
     self.nodes, self.buttons, self.map_nodes, self.migration_particles = {}, {}, {}, {}
     local world = loaded or EON.WorldGen.generate((smoke or self.android_probe) and 104729 or os.time())
     set_world(self, world, index, save_blocked)
+    if self.android_probe and self.android_mature_year > self.world.meta.year then
+        self.android_mature_target = self.android_mature_year
+        self.season_duration = 0.01
+    end
     if slots_smoke then
         self.smoke_slots = { step = 1, seed = world.meta.seed, year = world.meta.year }
     end
@@ -1717,8 +1722,8 @@ function update(self, dt)
             EON.Biosphere.season_step(self.world, self.rng)
             self.world.rng_states.biosphere = self.rng:get_state()
             if not creator_was_pending and self.world.creator and self.world.creator.pending then
-                if self.smoke_year then
-                    -- Keep the unattended save/reload smoke deterministic when a real
+                if self.smoke_year or (self.android_probe and (self.android_mature_year or 0) > 0) then
+                    -- Keep unattended runtime smoke deterministic when a real
                     -- Creator event interrupts accelerated simulation.
                     local event = self.world.creator.pending
                     local options = EON.Creator.options(self.world)
@@ -1745,6 +1750,28 @@ function update(self, dt)
             if profile then
                 profile.sim_steps = profile.sim_steps + 1
                 profile.sim_time = profile.sim_time + socket.gettime() - started
+            end
+            if self.android_mature_target and self.world.meta.year >= self.android_mature_target then
+                local living_societies, living_settlements = 0, 0
+                for _, society in ipairs(self.world.civilization.societies or {}) do
+                    if not society.extinct and (society.population or 0) > 0 then
+                        living_societies = living_societies + 1
+                    end
+                end
+                for _, settlement in ipairs(self.world.civilization.settlements or {}) do
+                    if (settlement.population or 0) > 0 then living_settlements = living_settlements + 1 end
+                end
+                assert(living_societies > 0 and living_settlements > 0,
+                    "mature Android fixture did not create a living society and settlement")
+                local saved, save_reason = save_world(self)
+                assert(saved, tostring(save_reason))
+                print("EON ANDROID MATURE year=" .. self.world.meta.year ..
+                    " societies=" .. living_societies .. " settlements=" .. living_settlements ..
+                    " species=" .. tostring(self.world.planet.biosphere.living_species or 0))
+                self.android_mature_target = nil
+                self.season_duration = 0.65
+                self.season_accumulator = 0
+                break
             end
             self.scene_dirty = true
             self.season_accumulator = self.season_accumulator - self.season_duration

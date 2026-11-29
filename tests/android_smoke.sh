@@ -101,6 +101,9 @@ run() {
     adb shell am start -W -n "$activity"
     wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
     wait_log "EON OBSERVATORY READY" 1 150
+    if [[ "$loaded" == "false" ]]; then
+        wait_log "EON ANDROID MATURE year=100 " 1 180
+    fi
     wait_for_game_focus
     wait_log "EON ANDROID PERF paused=false" 1 180
     grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
@@ -188,7 +191,7 @@ PY
 }
 
 alternate_seed=""
-run landscape-16x9 540x960 0 false 10
+run landscape-16x9 540x960 0 false 110
 # Switching worlds may save a later checkpoint than the periodic autosave.
 resume_year=$(sed -n  \
     -e 's/.*EON ANDROID SAVED year=\([0-9]*\) slot=1.*/\1/p'  \
