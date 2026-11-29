@@ -924,7 +924,7 @@ end
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
-    add_box(self, center, g.height * 0.49, g.side_width, g.height * 0.69, COLORS.panel)
+    add_box(self, center, g.height * 0.467, g.side_width, g.height * 0.735, COLORS.panel)
     add_text(self, center, g.height - 88, "ВИД И ЕГО ЭКОЛОГИЯ", 0.62, COLORS.accent)
     if species then
         local portrait_x = center - g.side_width * 0.31
@@ -959,48 +959,40 @@ local function draw_species_panel(self, g)
             "ФАКТОРЫ РАЗУМА  ·  ГОТОВНОСТЬ " .. integer(readiness * 100) .. "%",
             0.43, readiness >= 0.40 and COLORS.accent or COLORS.muted)
         if profile then
-            add_text(self, center, g.height - 305, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", 0.39, COLORS.muted)
-            local function draw_factor(index, factor, yy)
-                local label = add_text(self, center - g.side_width * 0.45, yy,
-                    string.upper(factor.label), 0.35, COLORS.muted)
-                gui.set_pivot(label, gui.PIVOT_W)
-                local bar_width = g.side_width * 0.25
-                local bar_x = center + g.side_width * 0.13
-                add_box(self, bar_x, yy, bar_width, 6, COLORS.panel_alt)
-                if factor.value > 0 then
-                    add_box(self, bar_x - bar_width * 0.5 + bar_width * factor.value * 0.5,
-                        yy, math.max(3, bar_width * factor.value), 6,
-                        factor.value >= 0.55 and COLORS.accent or COLORS.selected)
+            local function factors(items, top)
+                for index, factor in ipairs(items) do
+                    local column = (index - 1) % 2
+                    local row = math.floor((index - 1) / 2)
+                    local x = center + (column - 0.5) * g.side_width * 0.48
+                    local y = top - row * 22
+                    local tint = factor.value >= 0.55 and COLORS.accent or COLORS.muted
+                    add_text(self, x, y + 5, string.upper(factor.label), .34, COLORS.muted)
+                    add_text(self, x, y - 6, integer(factor.value * 100) .. "%", .36, tint)
                 end
-                local amount = add_text(self, center + g.side_width * 0.45, yy,
-                    integer(factor.value * 100) .. "%", 0.35, COLORS.text)
-                gui.set_pivot(amount, gui.PIVOT_E)
             end
-            for index, factor in ipairs(profile.factors) do
-                draw_factor(index, factor, g.height - 327 - (index - 1) * 15)
-            end
-            add_text(self, center, g.height - 420, "УСЛОВИЯ ЭКОСИСТЕМЫ", 0.39, COLORS.muted)
-            local environment = {
-                {label="ПОДДЕРЖКА ПОПУЛЯЦИИ", value=profile.population_support},
-                {label="ПРИГОДНОСТЬ СРЕДЫ", value=profile.habitat_fit},
-                {label="СТАБИЛЬНОСТЬ МЕСТ", value=profile.habitat_stability},
-                {label="СЛОЖНОСТЬ ЭКОСИСТЕМЫ", value=profile.ecological_complexity}
-            }
-            for index, factor in ipairs(environment) do
-                draw_factor(index, factor, g.height - 440 - (index - 1) * 15)
-            end
+            add_text(self, center, g.height - 307, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", .40, COLORS.text)
+            factors(profile.factors, g.height - 327)
+            add_text(self, center, g.height - 390, "УСЛОВИЯ ЭКОСИСТЕМЫ", .40, COLORS.text)
+            factors({
+                { label = "ПОДДЕРЖКА ПОПУЛЯЦИИ", value = profile.population_support },
+                { label = "ПРИГОДНОСТЬ СРЕДЫ", value = profile.habitat_fit },
+                { label = "СТАБИЛЬНОСТЬ МЕСТ", value = profile.habitat_stability },
+                { label = "СЛОЖНОСТЬ ЭКОСИСТЕМЫ", value = profile.ecological_complexity }
+            }, g.height - 409)
         end
-        local events = Observatory.latest_migrations(self.world, species.id, 2)
-        add_text(self, center, g.height - 504, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.45, COLORS.muted)
-        for index = 1, #events do
-            local event = events[index]
-            add_text(self, center, g.height - 523 - (index - 1) * 15,
-                "#" .. tostring(event.from_region) .. " → #" .. tostring(event.to_region) ..
-                "   " .. number(event.amount), 0.42, COLORS.migration)
+        local migrations = Observatory.latest_migrations(self.world, species.id, 2)
+        if #migrations > 0 then
+            add_text(self, center, g.height - 452, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", .38, COLORS.text)
+            for index, event in ipairs(migrations) do
+                local x = center + (index - (#migrations + 1) * .5) * g.side_width * .46
+                add_text(self, x, g.height - 469, "#" .. tostring(event.from_region) .. " → #" ..
+                    tostring(event.to_region) .. "  ·  " .. number(event.amount), .39, COLORS.migration)
+            end
         end
     end
-    add_button(self, center - g.side_width * 0.34, 93, 54, 27, "◀ ВИД", "species_prev", false)
-    add_button(self, center + g.side_width * 0.34, 93, 54, 27, "ВИД ▶", "species_next", false)
+    add_button(self, center - g.side_width * .26, 47, g.side_width * .43, 28, "◀ ВИД", "species_prev", false)
+    add_button(self, center + g.side_width * .26, 47, g.side_width * .43, 28, "ВИД ▶", "species_next", false)
+
 end
 
 local function draw_civilization_panel(self,g)
@@ -1278,56 +1270,78 @@ local function draw_science_panel(self,g)
     add_text(self,x,y-332,info.green_policy and "ЭКОЛОГИЧЕСКАЯ ПОЛИТИКА АКТИВНА" or "ЭКОЛОГИЧЕСКАЯ ПОЛИТИКА НЕ АКТИВНА",.49,COLORS.muted)
 end
 
-local function draw_history(self,g)
-    local x,y=g.width*.5,g.height-78
-    local w=g.width-2*g.margin
-    add_box(self,x,g.height*.48,w,g.height-112,COLORS.panel)
-    local filters={{"all","ВСЁ"},{"disaster","БЕДСТВИЯ"},{"civilization","ОБЩЕСТВО"},{"politics","ПОЛИТИКА"},{"creator","СОЗДАТ."},{"lifecycle","ЭПОХИ"}}
-    local filter=self.history_filter or "all"
-    local offset=self.history_offset or 0
-    local entries,total,era=EON.Chronicle.page(self.world,offset,filter,7)
-    if offset>=total and offset>0 then
-        offset=math.max(0,math.floor(math.max(0,total-1)/7)*7)
-        self.history_offset=offset
-        entries,total,era=EON.Chronicle.page(self.world,offset,filter,7)
-    end
-    add_text(self,x,y,"ХРОНИКА · "..era,.66,COLORS.accent)
-    for i,f in ipairs(filters) do
-        add_button(self,x+(i-3.5)*w/6,y-32,w/6-5,24,f[2],"history_filter_"..f[1],filter==f[1])
-    end
-    local chronicle_art={
-        disaster="famine", extinction="evolution", speciation="evolution", biome="recovery",
-        recovery="recovery", creator="insight", politics="war", civilization="evolution",
-        lifecycle="evolution"
+local HISTORY_PAGE_SIZE = 4
+
+local function draw_history(self, g)
+    local center, heading_y = g.width * .5, g.height - 78
+    local width = g.width - 2 * g.margin
+    local filters = {
+        { "all", "ВСЁ" }, { "disaster", "БЕДСТВИЯ" }, { "civilization", "ОБЩЕСТВО" },
+        { "politics", "ПОЛИТИКА" }, { "creator", "СОЗДАТ." }, { "lifecycle", "ЭПОХИ" }
     }
-    local event_tints={
-        disaster=COLORS.disaster, extinction=COLORS.disaster, speciation=COLORS.producer,
-        biome=COLORS.accent, recovery=COLORS.producer, creator=COLORS.season,
-        politics=COLORS.selected, civilization=COLORS.migration, lifecycle=COLORS.accent
-    }
-    for i,e in ipairs(entries) do
-        local yy=y-72-(i-1)*42
-        local card_color=i%2==0 and COLORS.panel_alt or vmath.vector4(.065,.092,.115,1)
-        add_box(self,x,yy-7,w*.965,38,card_color)
-        local tint=event_tints[e.source] or COLORS.accent
-        add_box(self,x-w*.476,yy-7,3,31,tint)
-        local year=add_text(self,x-w*.445,yy+1,"ГОД "..e.year,.39,COLORS.muted)
-        gui.set_pivot(year,gui.PIVOT_W)
-        add_atlas_image(self,x-w*.325,yy-7,94,32,chronicle_art[e.source] or "insight",.20)
-        local title=add_text(self,x-w*.19,yy+2,
-            e.title..(e.related_id and "  ← #"..e.related_id or ""),.49,COLORS.selected)
-        gui.set_pivot(title,gui.PIVOT_W)
-        local subject=e.subject_name or ""
-        local detail=add_text(self,x-w*.19,yy-14,
-            (subject~="" and subject.." · " or "")..e.detail,.37,COLORS.text)
-        gui.set_pivot(detail,gui.PIVOT_W)
-        gui.set_size(detail,vmath.vector3(w*.58/.37,20,0))
-        gui.set_line_break(detail,true)
+    local filter = self.history_filter or "all"
+    local offset = self.history_offset or 0
+    local entries, total, era = EON.Chronicle.page(self.world, offset, filter, HISTORY_PAGE_SIZE)
+    if offset >= total and offset > 0 then
+        offset = math.floor(math.max(0, total - 1) / HISTORY_PAGE_SIZE) * HISTORY_PAGE_SIZE
+        self.history_offset = offset
+        entries, total, era = EON.Chronicle.page(self.world, offset, filter, HISTORY_PAGE_SIZE)
     end
-    if total==0 then add_text(self,x,y-110,"Пока нет событий в этой категории.",.55,COLORS.muted) end
-    add_button(self,x-155,59,128,26,"НОВЕЕ","history_newer",false)
-    add_text(self,x,59,integer(math.min(total,offset+1)).."–"..integer(math.min(total,offset+7)).." / "..total,.49,COLORS.muted)
-    add_button(self,x+155,59,128,26,"СТАРШЕ","history_older",false)
+    add_text(self, center, heading_y, "ХРОНИКА · " .. era, .70, COLORS.accent)
+    for index, item in ipairs(filters) do
+        add_button(self, center + (index - 3.5) * width / 6, heading_y - 34, width / 6 - 5, 28,
+            item[2], "history_filter_" .. item[1], filter == item[1])
+    end
+
+    local art = {
+        disaster = "famine", extinction = "disease", speciation = "evolution", biome = "recovery",
+        recovery = "recovery", creator = "insight", politics = "war", civilization = "agriculture",
+        lifecycle = "space"
+    }
+    local tints = {
+        disaster = COLORS.disaster, extinction = COLORS.disaster, speciation = COLORS.producer,
+        biome = COLORS.accent, recovery = COLORS.producer, creator = COLORS.season,
+        politics = COLORS.selected, civilization = COLORS.migration, lifecycle = COLORS.accent
+    }
+    local gap = 14
+    local card_width = (width - gap * 3) / HISTORY_PAGE_SIZE
+    local card_height = math.min(345, heading_y - 139)
+    local top = heading_y - 62
+    for index, event in ipairs(entries) do
+        local x = g.margin + card_width * .5 + (index - 1) * (card_width + gap)
+        local tint = tints[event.source] or COLORS.accent
+        add_box(self, x, top - card_height * .5, card_width, card_height, COLORS.panel)
+        add_box(self, x, top - 1, card_width, 2, tint)
+        local image_height = card_height * .40
+        add_atlas_image(self, x, top - 12 - image_height * .5,
+            card_width - 14, image_height, art[event.source] or "insight", .20)
+        add_box(self, x, top - 28, math.min(card_width - 24, 135), 24, COLORS.panel)
+        add_text(self, x, top - 28, "ГОД " .. event.year, .47, tint)
+
+        local title_y = top - image_height - 33
+        local title = add_text(self, x, title_y,
+            event.title .. (event.related_id and "  ← #" .. event.related_id or ""), .49, tint)
+        gui.set_size(title, vmath.vector3((card_width - 22) / (.49 * 1.3), 28, 0))
+        gui.set_line_break(title, true)
+        local subject = event.subject_name or ""
+        local detail = add_text(self, x, title_y - 36,
+            (subject ~= "" and subject .. " · " or "") .. event.detail, .49, COLORS.text)
+        gui.set_size(detail, vmath.vector3((card_width - 22) / (.49 * 1.3), 94, 0))
+        gui.set_pivot(detail, gui.PIVOT_N)
+        gui.set_line_break(detail, true)
+    end
+
+    if total == 0 then
+        add_text(self, center, heading_y - 110, "Пока нет событий в этой категории.", .55, COLORS.muted)
+    end
+    if offset > 0 then
+        add_button(self, center - 155, 59, 128, 30, "НОВЕЕ", "history_newer", false)
+    end
+    add_text(self, center, 59, integer(math.min(total, offset + 1)) .. "–" ..
+        integer(math.min(total, offset + HISTORY_PAGE_SIZE)) .. " / " .. total, .49, COLORS.muted)
+    if offset + HISTORY_PAGE_SIZE < total then
+        add_button(self, center + 155, 59, 128, 30, "СТАРШЕ", "history_older", false)
+    end
 end
 
 local function draw_outcome(self,g)
@@ -1817,9 +1831,9 @@ local function apply_action(self, action)
         self.history_filter=string.sub(action,16)
         self.history_offset=0
     elseif action=="history_newer" then
-        self.history_offset=math.max(0,(self.history_offset or 0)-7)
+        self.history_offset=math.max(0,(self.history_offset or 0) - HISTORY_PAGE_SIZE)
     elseif action=="history_older" then
-        self.history_offset=(self.history_offset or 0)+7
+        self.history_offset=(self.history_offset or 0) + HISTORY_PAGE_SIZE
     elseif action == "view_creator" then
         self.creator_status = nil
         if self.creator_modal_probe and not self.world.creator.pending then
