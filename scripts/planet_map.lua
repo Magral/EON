@@ -148,7 +148,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 local light = clamp(0.63 + normal_z * 0.35 - nx * 0.20 + ny * 0.17, 0.38, 1.12)
                 local atmosphere = (1 - normal_z) ^ 5 * clamp(0.44 - nx * 0.24 + ny * 0.26, 0.12, 0.88)
                 local texture = 0.84 + terrain * 0.30
-                local cloud_alpha = biome_layer and clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, 0.43) or 0
+                local cloud_limit = land < shoreline and 0.085 or 0.43
+                local cloud_alpha = biome_layer and clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, cloud_limit) or 0
                 local sun_glint = clamp((detail - 0.90) * 1.0, 0, 0.08)
                 local alpha = clamp(edge * 52, 0, 1)
 
