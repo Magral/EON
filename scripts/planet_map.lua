@@ -39,6 +39,13 @@ local function smooth_noise(x, y, seed)
     return a * (1 - ty) + b * ty
 end
 
+local function layered_noise(x, y, seed)
+    local broad = smooth_noise(x, y, seed)
+    local middle = smooth_noise(x * 2.2 + 13, y * 2.2 + 29, seed + 173)
+    local fine = smooth_noise(x * 4.6 - 19, y * 4.6 + 7, seed + 353)
+    return broad * 0.55 + middle * 0.30 + fine * 0.15
+end
+
 local function byte(value)
     return math.floor(clamp(value, 0, 1) * 255 + 0.5)
 end
@@ -89,22 +96,38 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local land11 = r11.biome ~= "ocean" and 1 or 0
                     local land = land00 * (1 - tx) * (1 - ty) + land10 * tx * (1 - ty) +
                         land01 * (1 - tx) * ty + land11 * tx * ty
-                    local coast = (smooth_noise(px, py, seed) - 0.5) * 0.14
-                    if land < 0.5 + coast then
-                        red, green, blue = ocean_color.r, ocean_color.g, ocean_color.b
+                    local broad_coast = (smooth_noise(px * 0.72, py * 0.72, seed + 419) - 0.5) * 0.22
+                    local broken_coast = (smooth_noise(px * 3.4, py * 3.4, seed + 887) - 0.5) * 0.08
+                    local shoreline = 0.5 + broad_coast + broken_coast
+                    if land < shoreline then
+                        local shallows = clamp((land - (shoreline - 0.20)) / 0.20, 0, 1)
+                        local tint = shallows * 0.62
+                        red = ocean_color.r * (1 - tint) + 0.025 * tint
+                        green = ocean_color.g * (1 - tint) + 0.34 * tint
+                        blue = ocean_color.b * (1 - tint) + 0.43 * tint
+                    else
+                        local coastal_sand = clamp(1 - (land - shoreline) / 0.12, 0, 1) * 0.10
+                        red = red * (1 - coastal_sand) + 0.72 * coastal_sand
+                        green = green * (1 - coastal_sand) + 0.66 * coastal_sand
+                        blue = blue * (1 - coastal_sand) + 0.40 * coastal_sand
                     end
                 end
 
                 local normal_z = math.sqrt(math.max(0, edge))
-                local light = clamp(0.74 + normal_z * 0.20 - nx * 0.08 + ny * 0.05, 0.55, 1.05)
-                local texture = 0.97 + smooth_noise(px + 97, py + 31, seed) * 0.06
+                local light = clamp(0.69 + normal_z * 0.23 - nx * 0.12 + ny * 0.055, 0.48, 1.05)
+                local terrain = layered_noise(px + 97, py + 31, seed)
+                local texture = 0.88 + terrain * 0.23
+                local cloud = smooth_noise(px * 0.68 + 41, py * 0.68 - 17, seed + 1201)
+                local cloud_alpha = clamp((cloud - 0.73) * 0.58, 0, 0.15)
+                local sun_glint = clamp((smooth_noise(px * 2.1 + 73, py * 2.1 + 11, seed + 1907) - 0.82) * 0.62,
+                    0, 0.10)
                 local alpha = byte(clamp(edge * 32, 0, 1))
-                pixels[output] = string.char(
-                    byte(red * light * texture),
-                    byte(green * light * texture),
-                    byte(blue * light * texture),
-                    alpha
-                )
+
+                red, green, blue = red * light * texture, green * light * texture, blue * light * texture
+                red = red * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.12
+                green = green * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.28
+                blue = blue * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.38
+                pixels[output] = string.char(byte(red), byte(green), byte(blue), alpha)
             end
         end
     end
