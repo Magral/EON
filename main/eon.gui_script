@@ -1608,42 +1608,8 @@ function init(self)
     local world = loaded or EON.WorldGen.generate((smoke or self.android_probe) and 104729 or os.time())
     set_world(self, world, index, save_blocked)
     if self.android_probe and self.android_mature_year > self.world.meta.year then
-        local steps = 0
-        while self.world.meta.year < self.android_mature_year do
-            local creator_was_pending = self.world.creator and self.world.creator.pending ~= nil
-            EON.Biosphere.season_step(self.world, self.rng)
-            self.world.rng_states.biosphere = self.rng:get_state()
-            steps = steps + 1
-            assert(steps <= 4000, "mature Android fixture exceeded season limit")
-            if not creator_was_pending and self.world.creator and self.world.creator.pending then
-                local event = self.world.creator.pending
-                local selected
-                for _, option in ipairs(EON.Creator.options(self.world)) do
-                    if option.cost == 0 or self.world.creator.influence >= option.cost then
-                        selected = option
-                        break
-                    end
-                end
-                assert(selected, "mature Android fixture has no affordable Creator choice")
-                local chosen, reason = EON.Creator.choose(self.world, event.id, selected.id)
-                assert(chosen, tostring(reason))
-                EON.Chronicle.collect(self.world)
-            end
-        end
-        local living_societies, living_settlements = 0, 0
-        for _, society in ipairs(self.world.civilization.societies or {}) do
-            if not society.extinct and (society.population or 0) > 0 then living_societies = living_societies + 1 end
-        end
-        for _, settlement in ipairs(self.world.civilization.settlements or {}) do
-            if (settlement.population or 0) > 0 then living_settlements = living_settlements + 1 end
-        end
-        assert(living_societies > 0 and living_settlements > 0,
-            "mature Android fixture did not create a living society and settlement")
-        local saved, save_reason = WorldSlots.save(index, self.world)
-        assert(saved, tostring(save_reason))
-        print("EON ANDROID MATURE year=" .. self.world.meta.year ..
-            " societies=" .. living_societies .. " settlements=" .. living_settlements ..
-            " species=" .. tostring(self.world.planet.biosphere.living_species or 0))
+        self.android_mature_target = self.android_mature_year
+        self.season_duration = 0.01
     end
     if slots_smoke then
         self.smoke_slots = { step = 1, seed = world.meta.seed, year = world.meta.year }
@@ -1784,6 +1750,28 @@ function update(self, dt)
             if profile then
                 profile.sim_steps = profile.sim_steps + 1
                 profile.sim_time = profile.sim_time + socket.gettime() - started
+            end
+            if self.android_mature_target and self.world.meta.year >= self.android_mature_target then
+                local living_societies, living_settlements = 0, 0
+                for _, society in ipairs(self.world.civilization.societies or {}) do
+                    if not society.extinct and (society.population or 0) > 0 then
+                        living_societies = living_societies + 1
+                    end
+                end
+                for _, settlement in ipairs(self.world.civilization.settlements or {}) do
+                    if (settlement.population or 0) > 0 then living_settlements = living_settlements + 1 end
+                end
+                assert(living_societies > 0 and living_settlements > 0,
+                    "mature Android fixture did not create a living society and settlement")
+                local saved, save_reason = save_world(self)
+                assert(saved, tostring(save_reason))
+                print("EON ANDROID MATURE year=" .. self.world.meta.year ..
+                    " societies=" .. living_societies .. " settlements=" .. living_settlements ..
+                    " species=" .. tostring(self.world.planet.biosphere.living_species or 0))
+                self.android_mature_target = nil
+                self.season_duration = 0.65
+                self.season_accumulator = 0
+                break
             end
             self.scene_dirty = true
             self.season_accumulator = self.season_accumulator - self.season_duration
