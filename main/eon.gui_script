@@ -110,6 +110,28 @@ local function species_art_role(role)
     return "herbivore"
 end
 
+local ROLE_LABELS = {
+    producer = "производитель",
+    herbivore = "травоядный",
+    omnivore = "всеядный",
+    predator = "хищник",
+    detritivore = "детритофаг",
+    scavenger = "падальщик",
+    consumer = "потребитель"
+}
+
+local function species_label_role(role)
+    return ROLE_LABELS[role] or "экологическая роль не указана"
+end
+
+local function species_by_id(world, id)
+    if not id then return nil end
+    for _, species in ipairs(world.planet.biosphere.species or {}) do
+        if species.id == id then return species end
+    end
+    return nil
+end
+
 local function add_text(self, x, y, value, scale, color)
     local node = gui.new_text_node(vmath.vector3(x, y, 0), tostring(value or ""))
     gui.set_font(node, "default")
@@ -279,7 +301,7 @@ local function draw_header(self, g)
     local climate = self.world.planet.climate or {}
     local light = climate.insolation and "  ·  СВЕТ "..integer(climate.insolation*100).."%" or ""
     local subtitle = add_text(self, g.margin + 6, g.height - 39,
-        "SEED " .. tostring(self.world.meta.seed) .. "   ·   ГОД " .. integer(self.world.meta.year) ..
+        "СИД " .. tostring(self.world.meta.seed) .. "   ·   ГОД " .. integer(self.world.meta.year) ..
         "   ·   " .. tostring(climate.season or "Весна") .. "   ·   ΔT " .. number(climate.global_temperature_anomaly) ..
         "   ·   ВИДОВ " .. tostring(self.world.planet.biosphere.living_species or 0) .. light ..
         (self.world.planet.biosphere.recovery_state and self.world.planet.biosphere.recovery_state.active and
@@ -797,7 +819,7 @@ local function draw_species_panel(self, g)
     add_text(self, center, g.height - 88, "ВЫБРАННЫЙ ВИД", 0.62, COLORS.accent)
     if species then
         add_text(self, center, g.height - 118, species.name, 0.66, COLORS.text)
-        add_text(self, center, g.height - 150, "РОЛЬ  " .. string.upper(species.role), 0.56, COLORS.muted)
+        add_text(self, center, g.height - 150, "ЭКОЛОГИЧЕСКАЯ РОЛЬ  " .. string.upper(species_label_role(species.role)), 0.56, COLORS.muted)
         add_text(self, center, g.height - 177, "ПОПУЛЯЦИЯ  " .. integer(species.total_population), 0.58, COLORS.text)
         add_text(self, center, g.height - 204, "ПОКОЛЕНИЕ  " .. tostring(species.generation or 0), 0.58, COLORS.text)
         add_text(self, center, g.height - 231, "МУТАЦИИ  " .. tostring(species.mutation_count or 0), 0.58, COLORS.text)
@@ -808,7 +830,7 @@ local function draw_species_panel(self, g)
             number(species.traits.thermal_optimum) .. " / M " .. number(species.traits.moisture_optimum),
             0.48, COLORS.muted)
         if species.parent_species_id then
-            add_text(self, center, g.height - 324, "ПРОИЗОШЁЛ ОТ  " .. tostring(species.parent_species_id), 0.46, COLORS.accent)
+            add_text(self, center, g.height - 324, "ПРОИЗОШЁЛ ОТ  " .. tostring((species_by_id(self.world, species.parent_species_id) or {}).name or "предковая линия"), 0.46, COLORS.accent)
         end
         add_text(self, center, g.height - 342, "АТАКА " .. number(species.traits.attack) .. "  ЗАЩИТА " ..
             number(species.traits.defense) .. "  ИММ. " .. number(species.traits.immunity), 0.43, COLORS.accent)
@@ -864,7 +886,7 @@ local function draw_civilization_panel(self,g)
         local yy=row_top-(row-1)*row_gap
         local species=species_by_id[society.species_id]
         local display_name=species and species.name or society.name or "Неизвестный вид"
-        local role=species and (ecology_roles[species.role] or species.role) or "экологическая роль неизвестна"
+        local role=species and (ecology_roles[species.role] or "экологическая роль не указана") or "экологическая роль неизвестна"
         local subsistence=select(1,EON.Civilization.subsistence_summary(society))
         local home_region,largest_settlement
         for _,settlement in ipairs(civs.settlements or {}) do
@@ -1127,7 +1149,7 @@ local function draw_history(self,g)
         add_text(self,x-w*.41,yy,"ГОД "..e.year.."  #"..e.id,.46,COLORS.muted)
         add_atlas_image(self,x-w*.29,yy+1,104,34,chronicle_art[e.source] or "insight",.20)
         add_text(self,x+80,yy,e.title..(e.related_id and "  ← #"..e.related_id or ""),.53,COLORS.selected)
-        local subject=e.society_id~="" and e.society_id or e.species_id
+        local subject=e.subject_name or ""
         local detail=(subject~="" and subject.." · " or "")..e.detail
         local node=add_text(self,x+80,yy-17,detail,.41,COLORS.text)
         gui.set_size(node,vmath.vector3(g.width*.66/.41,34,0))
@@ -1350,7 +1372,7 @@ local function draw_worlds(self, g)
         gui.set_pivot(title, gui.PIVOT_W)
 
         local description = entry.failed and "Сохранение недоступно" or
-            (entry.seed and ("SEED " .. entry.seed .. "   ·   ВОЗРАСТ " .. integer(entry.year) .. " ЛЕТ") or "Свободный слот")
+            (entry.seed and ("СИД " .. entry.seed .. "   ·   ВОЗРАСТ " .. integer(entry.year) .. " ЛЕТ") or "Свободный слот")
         local detail = add_text(self, text_left, y + 2, description, .62, COLORS.text)
         gui.set_pivot(detail, gui.PIVOT_W)
 
