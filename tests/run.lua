@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 30377)
-Total output lines: 2370
-
 package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local EON = require "scripts.eon"
@@ -759,7 +756,818 @@ test("sustained climate divergence automatically produces a new species", functi
             math.abs(parent.traits.moisture_optimum - parent.founder_traits.moisture_optimum)))
     check(#biosphere.speciation_log == 1, "automatic speciation event was not recorded")
     check(biosphere.species[9].parent_species_id == parent.id, "automatically emerged species has wrong parent")
-    check(biosphere.species[9].total_populat…10377 tokens truncated…heck(v.technology.literacy>=0 and v.technology.literacy<=1,"legacy literacy invalid")
+    check(biosphere.species[9].total_population > 0, "new species has no transferred population")
+end)
+
+
+test("viable remnant consumer populations can recover below the competition threshold", function()
+    local world = EON.WorldGen.generate(8201)
+    local biosphere = world.planet.biosphere
+    for index = 1, #biosphere.species do
+        local species = biosphere.species[index]
+        species.extinct = true
+        for region_index = 1, #species.populations do species.populations[region_index] = 0 end
+    end
+    local producer = biosphere.species[1]
+    local grazer = biosphere.species[3]
+    producer.extinct, producer.populations[1] = false, 20
+    grazer.extinct, grazer.populations[1] = false, 0.03
+    local region = world.planet.map.regions[1]
+    region.biome = "grassland"
+    region.base_temperature, region.base_moisture = 0.58, 0.48
+    region.climate_mean_temperature, region.climate_mean_moisture = 0.58, 0.48
+    EON.Biosphere.recalculate(world.planet.map, biosphere)
+    check(not grazer.extinct and grazer.total_population > 0.01, "remnant population was already extinct")
+
+    EON.Biosphere.season_step(world, EON.RNG.new(82011))
+    check(grazer.populations[1] > 0.03, "viable remnant population did not resume growth")
+end)
+
+test("mass extinction starts recovery and accelerates producer recolonization", function()
+    local recovering = EON.WorldGen.generate(8103)
+    local baseline = EON.WorldGen.generate(8103)
+    local function prepare(world)
+        world.meta.year = 10
+        world.planet.biosphere.year = 10
+        local species = world.planet.biosphere.species
+        for index = 1, #species do
+            species[index].extinct = true
+            for region_index = 1, #species[index].populations do species[index].populations[region_index] = 0 end
+        end
+        species[1].extinct = false
+        species[1].populations[2] = 8
+        species[2].extinct = false
+        species[2].populations[2] = 7
+        local pioneer_region = world.planet.map.regions[2]
+        pioneer_region.biome = "rainforest"
+        pioneer_region.base_temperature, pioneer_region.base_moisture = 0.66, 0.84
+        pioneer_region.climate_mean_temperature, pioneer_region.climate_mean_moisture = 0.66, 0.84
+        species[3].extinct = false
+        species[3].populations[1] = 0.012
+        species[4].extinct = false
+        species[4].populations[1] = 0.012
+        world.planet.map.regions[1].biome = "grassland"
+        EON.Biosphere.recalculate(world.planet.map, world.planet.biosphere)
+    end
+    prepare(recovering)
+    prepare(baseline)
+    local event_a = EON.Disasters.trigger(recovering, "wildfire", { 1 }, 1)
+    local event_b = EON.Disasters.trigger(baseline, "wildfire", { 1 }, 1)
+    check(event_a and event_b and #event_a.extinctions >= 2, "catastrophe did not cause a mass extinction")
+    local state = recovering.planet.biosphere.recovery_state
+    check(state.active and state.intensity > 0, "mass extinction did not activate recovery")
+    check(state.crisis_count == 1 and state.events[1].extinct_species >= 2, "recovery crisis was not documented")
+
+    baseline.planet.biosphere.recovery_state.active = false
+    baseline.planet.biosphere.recovery_state.intensity = 0
+    local rng_a, rng_b = EON.RNG.new(81031), EON.RNG.new(81031)
+    EON.Biosphere.season_step(recovering, rng_a)
+    EON.Biosphere.season_step(baseline, rng_b)
+    check(recovering.planet.biosphere.species[1].populations[2] >
+        baseline.planet.biosphere.species[1].populations[2],
+        "recovery did not accelerate pioneer producer growth")
+    for index = 1, 3 do
+        EON.Biosphere.season_step(recovering, rng_a)
+        EON.Biosphere.season_step(baseline, rng_b)
+    end
+    check(recovering.planet.biosphere.recovery_state.progress > 0, "ecosystem recovery progress was not measured")
+    check(recovering.planet.ecology.recovery == recovering.planet.biosphere.recovery_state.progress,
+        "recovery projection was not synchronized")
+end)
+
+test("speciation, adaptation and recovery remain deterministic across identical worlds", function()
+    local left, right = EON.WorldGen.generate(8104), EON.WorldGen.generate(8104)
+    for _, world in ipairs({ left, right }) do
+        local parent = world.planet.biosphere.species[1]
+        local region = world.planet.map.regions[1]
+        region.biome = "rainforest"
+        region.temperature, region.moisture = 0.95, 0.90
+        region.climate_mean_temperature, region.climate_mean_moisture = 0.95, 0.90
+        parent.traits.thermal_optimum, parent.traits.moisture_optimum = 0.25, 0.25
+        for index = 1, #parent.populations do parent.populations[index] = 0 end
+        parent.populations[1] = 80
+        EON.Biosphere.recalculate(world.planet.map, world.planet.biosphere)
+        EON.Biosphere.adapt_to_climate(world, 1)
+        local child, reason = EON.Biosphere.speciate(world, parent.id, { 1 }, "детерминированный тест")
+        check(child ~= nil, "deterministic speciation failed: " .. tostring(reason))
+    end
+    local a = left.planet.biosphere.species[#left.planet.biosphere.species]
+    local b = right.planet.biosphere.species[#right.planet.biosphere.species]
+    check(a.id == b.id and a.lineage_id == b.lineage_id, "species lineage IDs diverged")
+    check(near(a.traits.thermal_optimum, b.traits.thermal_optimum), "inherited thermal adaptation diverged")
+    check(near(a.total_population, b.total_population), "speciated population diverged")
+end)
+
+
+test("schema 2 round trip preserves new species lineages and active recovery", function()
+    local world = EON.WorldGen.generate(8106)
+    world.meta.year = 4
+    world.planet.biosphere.year = 4
+    local parent = world.planet.biosphere.species[1]
+    for index = 1, #parent.populations do parent.populations[index] = 0 end
+    parent.populations[1] = 80
+    parent.extinct = false
+    local region = world.planet.map.regions[1]
+    region.biome = "rainforest"
+    region.temperature, region.moisture = 0.94, 0.88
+    region.climate_mean_temperature, region.climate_mean_moisture = 0.94, 0.88
+    EON.Biosphere.recalculate(world.planet.map, world.planet.biosphere)
+    local child, reason = EON.Biosphere.speciate(world, parent.id, { 1 }, "save compatibility")
+    check(child ~= nil, "could not create species for save test: " .. tostring(reason))
+    EON.Biosphere.begin_recovery(world, "save compatibility crisis", 0.65, 2)
+    local child_id = child.id
+    local population = world.planet.biosphere.total_population
+
+    local migrated, migration_reason = EON.Save.migrate(world)
+    check(migrated ~= nil, "schema 2 dynamic save migration failed: " .. tostring(migration_reason))
+    check(migrated.meta.schema_version == 2, "dynamic save migration changed schema")
+    check(migrated.planet.biosphere.species_sequence >= 9, "dynamic species sequence was lost")
+    check(migrated.planet.biosphere.speciation_log[1].child_species_id == child_id, "species ancestry log was lost")
+    check(migrated.planet.biosphere.recovery_state.active, "active ecosystem recovery was lost")
+    check(migrated.planet.ecology.recovery_active == true, "recovery projection was not restored")
+    check(near(migrated.planet.biosphere.total_population, population), "dynamic save migration changed population")
+end)
+
+
+test("food web rewires to living descendant prey without trophic cycles", function()
+    local w = EON.WorldGen.generate(9101)
+    local b = w.planet.biosphere
+    local parent, grazer = b.species[1], b.species[3]
+    parent.populations[1], grazer.populations[1] = 80, 40
+    EON.Biosphere.recalculate(w.planet.map, b)
+    local child = EON.Biosphere.speciate(w, parent.id, {1}, "test")
+    check(child ~= nil, "child missing")
+    parent.extinct = true
+    EON.Biosphere.recalculate(w.planet.map, b)
+    EON.Ecology.refresh_diets(w, 1)
+    local by_id, found = {}, false
+    for _, s in ipairs(b.species) do by_id[s.id] = s end
+    for _, s in ipairs(b.species) do
+        if not s.extinct then
+            for _, id in ipairs(s.diet) do
+                check(not by_id[id].extinct and by_id[id].trophic_level < s.trophic_level, "invalid dynamic edge")
+                if s == grazer and id == child.id then found = true end
+            end
+        end
+    end
+    check(found and b.interactions.diet_changes > 0, "descendant not recruited as prey")
+end)
+
+test("predator and prey coevolve with inherited attack and defense", function()
+    local w = EON.WorldGen.generate(9102)
+    local b = w.planet.biosphere
+    local predator, prey = b.species[6], b.species[3]
+    predator.populations[1], prey.populations[1] = 100, 100
+    EON.Biosphere.recalculate(w.planet.map, b)
+    local old_attack, old_defense = predator.traits.attack, prey.traits.defense
+    EON.Ecology.coevolve(w, 1)
+    check(predator.traits.attack > old_attack and prey.traits.defense > old_defense, "reciprocal selection absent")
+    local capture = EON.Ecology.capture(predator, prey)
+    prey.traits.defense = 1
+    check(EON.Ecology.capture(predator, prey) < capture, "defense has no effect on capture")
+    local child = EON.Biosphere.speciate(w, prey.id, {1}, "test")
+    check(child and near(child.traits.defense, prey.traits.defense), "defense not inherited")
+    check(child.infection[1] == 0 and child.parasites[1] == 0, "new species shares infection state")
+end)
+
+test("symbiosis is reciprocal and niche crowding favors adapted species", function()
+    local w = EON.WorldGen.generate(9103)
+    local b, r = w.planet.biosphere, w.planet.map.regions[1]
+    for _, s in ipairs(b.species) do
+        for i = 1, #s.populations do s.populations[i] = 0 end
+    end
+    local a, c = b.species[1], b.species[2]
+    a.traits.thermal_optimum, c.traits.thermal_optimum = 0.1, 0.9
+    a.populations[1], c.populations[1] = 8, 8
+    r.capacity, r.biome = 100, "rainforest"
+    EON.Ecology.season(w, 1)
+    check(a.populations[1] > 8 and c.populations[1] > 8 and r.symbiosis > 0, "mutual benefit missing")
+    a.traits.thermal_optimum = c.traits.thermal_optimum
+    a.traits.moisture_optimum = c.traits.moisture_optimum
+    a.habitats.rainforest, c.habitats.rainforest = 1, 0.1
+    a.populations[1], c.populations[1] = 90, 90
+    EON.Ecology.season(w, 1)
+    check(r.niche_pressure > 0 and a.populations[1] > c.populations[1] and c.populations[1] < 90, "niche displacement missing")
+end)
+
+test("fictional disease spreads regionally, immunity protects and parasite burden depends on hosts", function()
+    local w = EON.WorldGen.generate(9104)
+    local b, map = w.planet.biosphere, w.planet.map
+    local a, c = b.species[3], b.species[4]
+    local r, next_r = 1, map.regions[1].neighbors[1]
+    for _, s in ipairs(b.species) do for i = 1, #s.populations do s.populations[i] = 0 end end
+    a.populations[r], c.populations[r], a.populations[next_r] = 25, 25, 10
+    a.traits.immunity, c.traits.immunity = 0, 1
+    a.infection[r], c.infection[r] = 0.6, 0.6
+    EON.Ecology.season(w, 1)
+    check(a.infection[next_r] > 0, "neighbor transmission absent")
+    check(c.infection[r] < a.infection[r] and c.parasites[r] < a.parasites[r], "immunity has no effect")
+    check(map.regions[r].disease_pressure > 0 and a.parasites[r] > 0, "health pressures missing")
+    a.populations[r] = 0
+    EON.Ecology.season(w, 1)
+    check(a.infection[r] == 0 and a.parasites[r] == 0 and a.populations[r] == 0, "hostless burden or resurrection")
+    local values = Observatory.layer_values(w, "disease")
+    check(#values == 128, "disease map absent")
+end)
+
+test("coevolution schema 2 backfill and continuation preserve health and inherited traits", function()
+    local a, b = EON.WorldGen.generate(9105), EON.WorldGen.generate(9105)
+    for _, w in ipairs({a,b}) do
+        local bio = w.planet.biosphere
+        bio.interactions = nil
+        for _, s in ipairs(bio.species) do
+            s.infection, s.parasites = nil, nil
+            s.traits.attack, s.traits.defense, s.traits.immunity = nil,nil,nil
+        end
+        check(EON.Save.migrate(w) ~= nil and w.meta.schema_version == 2, "schema backfill failed")
+        bio.species[3].infection[1] = 0.3
+        bio.species[3].traits.immunity = 0.8
+    end
+    EON.Save.migrate(b)
+    check(b.planet.biosphere.species[3].infection[1] == 0.3, "infection lost during migration")
+    local ra, rb = EON.RNG.new(91051), EON.RNG.new(91051)
+    for i = 1, 8 do EON.Biosphere.season_step(a, ra); EON.Biosphere.season_step(b, rb) end
+    local x, y = a.planet.biosphere, b.planet.biosphere
+    check(#x.species == #y.species and x.interactions.diet_changes == y.interactions.diet_changes, "continuation diverged")
+    for i = 1, #x.species do
+        check(near(x.species[i].total_population, y.species[i].total_population), "population diverged")
+        check(near(x.species[i].traits.immunity, y.species[i].traits.immunity), "trait diverged")
+    end
+end)
+
+
+local function civilization_fixture(seed)
+    local w=EON.WorldGen.generate(seed)
+    local b=w.planet.biosphere
+    local s=b.species[3]
+    local r=w.planet.map.regions[1]
+    r.biome="grassland"; r.fertility=.8; r.capacity=86; r.disturbance=0
+    s.extinct=false; s.populations[1]=8
+    b.species[1].populations[1]=60
+    EON.Biosphere.recalculate(w.planet.map,b)
+    return w,s,r
+end
+
+test("ocean and steppe societies unlock different subsistence and reduce harvest in adapted biomes",function()
+    local function advance(biome,species_index,use_specialization)
+        local world=EON.WorldGen.generate(9299)
+        local biosphere=world.planet.biosphere
+        local species=biosphere.species[species_index]
+        local region=world.planet.map.regions[1]
+        region.biome,region.disturbance,region.moisture=biome,0,.35
+        species.populations[1]=8
+        biosphere.species[1].populations[1]=60
+        local society=assert(EON.Civilization.found(world,species.id,1,1))
+        local town=world.civilization.settlements[1]
+        if not use_specialization then society.subsistence=nil end
+        society.tech_level,society.knowledge=1,6
+        society.technologies={"tools"}
+        town.materials=2
+        EON.Civilization.step(world,1)
+        check(society.tech_level==2,"early development did not progress")
+        EON.Civilization.step(world,2)
+        return society,town,world
+    end
+    for _,case in ipairs({
+        {"ocean",5,"aquatic","managed_filtration"},
+        {"grassland",3,"pastoral","seasonal_ranges"}
+    }) do
+        local society,town,world=advance(case[1],case[2],true)
+        local previous,previous_town=advance(case[1],case[2],false)
+        check(society.subsistence==case[3] and society.technologies[2]==case[4],"wrong specialization")
+        check(previous.subsistence==nil and previous.technologies[2]=="agriculture","legacy technology changed")
+        check(town.harvest<previous_town.harvest and near(town.food_security,previous_town.food_security),
+            "the invention should feed the same population with less harvest in its own habitat")
+        check(EON.Save.migrate(world) and society.subsistence==case[3]
+            and society.technologies[2]==case[4],"migration lost specialization")
+    end
+end)
+
+test("sapience emerges autonomously from a viable wild population",function()
+    local w,s,r=civilization_fixture(9201)
+    local c=w.civilization
+    for _, key in ipairs({"communication", "memory", "learning", "sociality", "manipulation", "senses"}) do
+        s.traits[key]=.9
+    end
+    for biome in pairs(s.habitats) do s.habitats[biome]=1 end
+    s.populations[1]=20
+    EON.Biosphere.recalculate(w.planet.map,w.planet.biosphere)
+    local before=s.populations[1]
+    c.candidates[s.id]=2
+    check(EON.Civilization.step(w,50),"annual civilization step failed")
+    check(#c.societies==1 and #c.settlements==1,"no autonomous emergence")
+    local v=c.societies[1]
+    local settlement=c.settlements[1]
+    check(v.species_id==s.id and s.sapient,"ancestry missing")
+    check(settlement.population>=20 and settlement.population<=60,"invalid founders")
+    local site=settlement.region_id
+    check(site==1,"unexpected founding site")
+    check(near(s.populations[site]+settlement.population/100,before),"founders created from nothing")
+    check(c.events[1].kind=="founding","founding missing")
+    check(not EON.Civilization.step(w,50),"duplicate annual update")
+end)
+
+test("civilization consumes resources, grows, innovates and changes climate",function()
+    local w,s,r=civilization_fixture(9202)
+    local v=EON.Civilization.found(w,s.id,1,1)
+    check(v~=nil,"founding failed")
+    local c=w.civilization
+    local a=c.settlements[1]
+    local p,minerals,biomass=a.population,r.minerals,w.planet.biosphere.species[1].populations[1]
+    v.knowledge=2; a.materials=1
+    EON.Civilization.step(w,1)
+    check(a.population>p and a.births>a.deaths,"demography failed")
+    check(r.minerals<minerals and a.mined>0,"minerals not extracted")
+    check(w.planet.biosphere.species[1].populations[1]<biomass and a.harvest>0,"harvest not removed")
+    check(v.tech_level==1 and v.technologies[1]=="tools","technology not unlocked")
+    check(r.pollution>0 and w.planet.climate.civilization_warming>0,"environment impact missing")
+    check(v.culture.curiosity>0 and v.culture.curiosity<=1,"culture invalid")
+    local summary=Observatory.civilization_summary(w,1)
+    check(summary.settlement==a and summary.society==v,"settlement projection failed")
+end)
+
+test("settlement expansion transfers population and consumes materials",function()
+    local w,s,r=civilization_fixture(9203)
+    local v=EON.Civilization.found(w,s.id,1,1)
+    local c=w.civilization
+    local a=c.settlements[1]
+    a.population=150; a.food=10; a.materials=3
+    v.tech_level=1; v.technologies={"tools"}
+    local next_id=r.neighbors[1]
+    local next_r=w.planet.map.regions[next_id]
+    next_r.biome="grassland"; next_r.disturbance=0
+    w.planet.biosphere.species[1].populations[next_id]=60
+    EON.Civilization.step(w,1)
+    check(#c.settlements==2,"expansion missing")
+    local child=c.settlements[2]
+    check(child.region_id~=1 and child.population>0,"invalid colony")
+    check(near(a.population+child.population,150+a.births-a.deaths),"expansion duplicated population")
+    check(near(c.population,a.population+child.population),"aggregate population mismatch")
+end)
+
+test("resource starvation can destroy a civilization without resurrecting it",function()
+    local w,s,r=civilization_fixture(9204)
+    local v=EON.Civilization.found(w,s.id,1,1)
+    local c=w.civilization
+    local a=c.settlements[1]
+    for _,sp in ipairs(w.planet.biosphere.species) do
+        if sp.role=="producer" then sp.populations[1]=0 end
+    end
+    a.population=1.1; a.food=0
+    r.disturbance=1
+    EON.Civilization.step(w,1)
+    check(a.food_security==0 and a.population==0 and v.extinct,"collapse missing")
+    check(c.population==0 and c.living_societies==0,"extinct population counted")
+    check(c.events[#c.events].kind=="collapse","collapse not recorded")
+    local revived=EON.Civilization.found(w,s.id,1,2)
+    check(revived==nil,"extinct civilization resurrected")
+end)
+
+test("civilization state migrates idempotently and continues deterministically",function()
+    local a,s=civilization_fixture(9205)
+    local b,t=civilization_fixture(9205)
+    for _,w in ipairs({a,b}) do
+        local sp=w.planet.biosphere.species[3]
+        EON.Civilization.found(w,sp.id,1,1)
+        EON.Civilization.step(w,1)
+    end
+    local function copy(x)
+        if type(x)~="table" then return x end
+        local out={}
+        for k,v in pairs(x) do out[k]=copy(v) end
+        return out
+    end
+    b=copy(b)
+    local stock=b.civilization.settlements[1].food
+    check(EON.Save.migrate(b) and b.meta.schema_version==2,"schema migration failed")
+    check(near(stock,b.civilization.settlements[1].food),"stock lost")
+    for y=2,20 do EON.Civilization.step(a,y); EON.Civilization.step(b,y) end
+    check(near(a.civilization.population,b.civilization.population),"population diverged")
+    check(near(a.civilization.knowledge,b.civilization.knowledge),"knowledge diverged")
+    check(near(a.planet.climate.civilization_warming,b.planet.climate.civilization_warming),"climate diverged")
+    check(#a.civilization.events==#b.civilization.events,"event count diverged")
+end)
+
+test("legacy civilization aggregates survive schema 2 migration",function()
+    local w=EON.WorldGen.generate(9206)
+    w.civilization={population=1234,knowledge=17,era_name="Legacy",social={stability=.8}}
+    local old_history={year=1,kind="legacy"}
+    w.history={old_history}
+    check(EON.Save.migrate(w)~=nil,"legacy migration failed")
+    check(w.civilization.population==1234 and w.civilization.knowledge==17,"legacy aggregates lost")
+    check(w.civilization.era_name=="Legacy" and w.civilization.social.stability==.8,"legacy culture lost")
+    check(w.history[1]==old_history,"legacy history lost")
+    check(EON.Save.migrate(w)~=nil and w.civilization.population==1234,"migration duplicated population")
+end)
+
+test("civilizations integrate with the biosphere annual cycle",function()
+    local w,s,r=civilization_fixture(9207)
+    local v=EON.Civilization.found(w,s.id,1,0)
+    check(v~=nil,"founding failed")
+    local rng=EON.RNG.new(w.rng_states.biosphere)
+    for i=1,3 do EON.Biosphere.season_step(w,rng) end
+    check(w.civilization.last_year==0,"civilization updated before year end")
+    EON.Biosphere.season_step(w,rng)
+    check(w.civilization.last_year==1 and w.civilization.settlements[1].harvest>0,"annual integration failed")
+    local history=w.planet.biosphere.statistics_history
+    check(near(history[#history].civilization_population,w.civilization.population),"history missing civilization population")
+end)
+
+
+local function two_civilizations(seed)
+    local w=EON.WorldGen.generate(seed)
+    local map,b=w.planet.map,w.planet.biosphere
+    local first=1
+    local second=map.regions[first].neighbors[1]
+    for _,id in ipairs({first,second}) do
+        local r=map.regions[id]
+        r.biome="grassland"; r.fertility=.8; r.capacity=86; r.disturbance=0; r.pollution=0
+        b.species[1].populations[id]=60
+    end
+    local a,beta=b.species[3],b.species[6]
+    a.extinct,beta.extinct=false,false
+    a.habitats.grassland,beta.habitats.grassland=1,1
+    a.populations[first],beta.populations[second]=8,8
+    EON.Biosphere.recalculate(map,b)
+    EON.Civilization.initialize(w)
+    EON.Politics.initialize(w)
+    local v1=EON.Civilization.found(w,a.id,first,0)
+    local v2=EON.Civilization.found(w,beta.id,second,0)
+    check(v1 and v2,"two founding societies required")
+    EON.Politics.initialize(w)
+    return w,v1,v2,first,second
+end
+
+test("political institutions evolve from tribal council to a city-state and republic",function()
+    local w,source= civilization_fixture(9301)
+    local v=EON.Civilization.found(w,source.id,1,1)
+    check(v~=nil,"founding failed")
+    local c=w.civilization
+    v.tech_level=4; v.culture.cooperation=.8
+    c.settlements[1].population=120
+    c.settlements[2]={id="extra_1",civilization_id=v.id,region_id=2,population=10,food=1,materials=1}
+    c.settlements[3]={id="extra_2",civilization_id=v.id,region_id=3,population=10,food=1,materials=1}
+    EON.Politics.initialize(w)
+    EON.Politics.step(w,1)
+    check(v.government=="Городская республика","republic not established")
+    check(v.legitimacy>=0 and v.legitimacy<=1 and v.treasury>0,"institutions lack legitimacy or treasury")
+    check(EON.Politics.summary(w,v.id).government==v.government,"political summary mismatch")
+end)
+
+test("adjacent settlements exchange surplus food and minerals through trade routes",function()
+    local w,a,b,ra,rb=two_civilizations(9302)
+    local sa,sb=w.civilization.settlements[1],w.civilization.settlements[2]
+    sa.food, sb.food=4,.01
+    sa.materials,sb.materials=2,.01
+    EON.Politics.step(w,1)
+    check(sb.food>.01 and sa.food<4,"food trade did not transfer stocks")
+    check(sb.materials>.01 and sa.materials<2,"material trade did not transfer stocks")
+    check(#w.civilization.politics.trade_routes>0,"trade route not recorded")
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    check(rel and rel.trade_volume>0 and rel.last_trade_year==1,"diplomatic trade not recorded")
+end)
+
+test("sustained trade and trust establish a diplomatic alliance",function()
+    local w,a,b=two_civilizations(9303)
+    local sa,sb=w.civilization.settlements[1],w.civilization.settlements[2]
+    sa.food,sb.food=4,.01
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    rel.attitude=.8
+    rel.trust_years=4
+    EON.Politics.step(w,1)
+    check(rel.treaty=="alliance" and rel.trust_years==5,"alliance threshold not reached")
+    check(w.civilization.politics.events[#w.civilization.politics.events].kind=="alliance","alliance event missing")
+end)
+
+test("resource-border tension can trigger war, attrition and eventual peace",function()
+    local w,a,b=two_civilizations(9304)
+    a.tech_level,b.tech_level=2,2
+    a.population,b.population=100,100
+    local sa,sb=w.civilization.settlements[1],w.civilization.settlements[2]
+    sa.population,sb.population=100,100
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    rel.tension=.95
+    EON.Politics.step(w,1)
+    check(rel.treaty=="war","war declaration missing")
+    local before_a,before_b=sa.population,sb.population
+    EON.Politics.step(w,2)
+    check(sa.population<before_a and sb.population<before_b,"war attrition missing")
+    for year=3,10 do EON.Politics.step(w,year) end
+    check(rel.treaty=="peace" and rel.war_years>=5,"war did not reach peace settlement")
+    local saw_war,saw_peace=false,false
+    for _,e in ipairs(w.civilization.politics.events) do
+        if e.kind=="war" then saw_war=true elseif e.kind=="peace" then saw_peace=true end
+    end
+    check(saw_war and saw_peace,"diplomatic history incomplete")
+end)
+
+test("political and diplomatic simulation is deterministic and schema 2 safe",function()
+    local a,v1,v2=two_civilizations(9305)
+    local b=EON.WorldGen.generate(9305)
+    local map,bio=b.planet.map,b.planet.biosphere
+    local ra=map.regions[1].neighbors[1]
+    for _,id in ipairs({1,ra}) do map.regions[id].biome="grassland"; bio.species[1].populations[id]=60 end
+    bio.species[3].habitats.grassland,bio.species[6].habitats.grassland=1,1
+    bio.species[3].populations[1],bio.species[6].populations[ra]=8,8
+    EON.Biosphere.recalculate(map,bio)
+    EON.Civilization.initialize(b)
+    EON.Civilization.found(b,bio.species[3].id,1,0)
+    EON.Civilization.found(b,bio.species[6].id,ra,0)
+    EON.Politics.initialize(b)
+    for year=1,12 do EON.Politics.step(a,year); EON.Politics.step(b,year) end
+    check(near(a.civilization.societies[1].treasury,b.civilization.societies[1].treasury),"treasury diverged")
+    check(a.civilization.politics.relations[v1.id.."|"..v2.id].treaty==
+        b.civilization.politics.relations[v1.id.."|"..v2.id].treaty,"treaties diverged")
+    check(EON.Save.migrate(a)~=nil and a.meta.schema_version==2,"schema migration failed")
+    local routes=#a.civilization.politics.trade_routes
+    check(EON.Save.migrate(a)~=nil and #a.civilization.politics.trade_routes==routes,"migration duplicated trade routes")
+end)
+
+
+test("creator offers actual disaster context, limited resources and one decision",function()
+    local w=EON.WorldGen.generate(9401)
+    local c=w.creator
+    local region=w.planet.map.regions[1]
+    region.disturbance=.9
+    w.meta.year=6
+    check(EON.Creator.step(w,6),"annual step failed")
+    check(c.pending and c.pending.kind=="recovery" and c.pending.region_id==1,"disaster offer missing")
+    local id=c.pending.id
+    local before=region.disturbance
+    local balance=c.influence
+    local ok,reason=EON.Creator.choose(w,id,"restore")
+    check(not ok and reason=="insufficient_influence" and c.influence==balance and c.pending.id==id,"unaffordable choice mutated state")
+    c.influence=25
+    check(not EON.Creator.choose(w,id+1,"restore"),"stale event accepted")
+    check(not EON.Creator.choose(w,id,"inspire"),"wrong-context choice accepted")
+    check(EON.Creator.choose(w,id,"restore"),"valid choice failed")
+    check(c.influence==13 and c.pending==nil and #c.effects==1,"influence or effect incorrect")
+    check(region.disturbance<before and c.effects[1].remaining==4,"immediate restoration missing")
+    check(not EON.Creator.choose(w,id,"restore") and c.influence==13,"duplicate choice accepted")
+end)
+
+test("creator consequences survive save and finish exactly once",function()
+    local w=EON.WorldGen.generate(9402)
+    local c=w.creator
+    w.planet.map.regions[1].disturbance=.9
+    w.meta.year=6; EON.Creator.step(w,6)
+    c.influence=42
+    check(EON.Creator.choose(w,c.pending.id,"restore"),"restore failed")
+    local previous_sys=_G.sys
+    local storage={}
+    local function clone(x)
+        if type(x)~="table" then return x end
+        local out={}
+        for k,v in pairs(x) do out[k]=clone(v) end
+        return out
+    end
+    _G.sys={save=function(slot,value) storage[slot]=clone(value); return true end,
+        load=function(slot) return clone(storage[slot]) end}
+    check(EON.Save.save(w,"creator"),"creator save failed")
+    local loaded=EON.Save.load("creator")
+    _G.sys=previous_sys
+    check(loaded and loaded.meta.schema_version==2,"creator load failed")
+    check(loaded.creator.influence==30 and #loaded.creator.effects==1,"effect lost")
+    for year=7,10 do
+        w.meta.year=year; loaded.meta.year=year
+        EON.Creator.step(w,year); EON.Creator.step(loaded,year)
+        local disturbance=loaded.planet.map.regions[1].disturbance
+        check(not EON.Creator.step(loaded,year),"duplicate annual effect")
+        check(near(disturbance,loaded.planet.map.regions[1].disturbance),"duplicate effect changed region")
+    end
+    check(#loaded.creator.effects==0 and #w.creator.effects==0,"effect never ended")
+    check(near(w.planet.map.regions[1].disturbance,loaded.planet.map.regions[1].disturbance),"restoration diverged")
+    check(loaded.creator.log[#loaded.creator.log].kind=="effect_complete","completion missing")
+end)
+
+test("unattended creator events expire without stopping world or spending influence",function()
+    local w=EON.WorldGen.generate(9403)
+    local c=w.creator
+    w.planet.map.regions[1].disturbance=.9
+    w.meta.year=6; EON.Creator.step(w,6)
+    local id=c.pending.id
+    w.meta.year=12; EON.Creator.step(w,12)
+    check(c.pending==nil and c.log[#c.log].kind=="expired","offer did not expire")
+    check(not EON.Creator.choose(w,id,"restore"),"expired offer accepted")
+    check(c.influence>0,"expiry spent influence")
+    w.meta.year=22; EON.Creator.step(w,22)
+    check(c.pending and c.pending.id~=id,"new offer missing")
+    local balance=c.influence
+    check(EON.Creator.choose(w,c.pending.id,"observe") and c.influence==balance and #c.effects==0,"observing was not free")
+    check(EON.Creator.set_level(w,"high") and not EON.Creator.set_level(w,"invalid"),"frequency validation failed")
+    w.meta.year=38; EON.Creator.step(w,38)
+    check(c.next_offer_year==46,"high cadence incorrect")
+    c.influence=99.9; w.meta.year=39; EON.Creator.step(w,39)
+    check(c.influence==100,"influence cap missing")
+end)
+
+test("creator can support a starving settlement without guaranteeing its survival",function()
+    local w,source,r=civilization_fixture(9404)
+    local v=EON.Civilization.found(w,source.id,1,0)
+    check(v~=nil,"founding failed")
+    local s=w.civilization.settlements[1]
+    s.food_security=.05; s.food=0
+    w.meta.year=6; EON.Creator.step(w,6)
+    check(w.creator.pending.kind=="famine","famine context missing")
+    w.creator.influence=30
+    check(EON.Creator.choose(w,w.creator.pending.id,"relief"),"relief failed")
+    check(s.food>0 and v.culture.reverence>0 and #w.creator.effects==1,"relief did not affect stocks and culture")
+    s.population=0
+    w.meta.year=7; EON.Creator.step(w,7)
+    check(s.population==0 and #w.creator.effects==0 and w.creator.log[#w.creator.log].kind=="effect_lost","dead target revived or effect retained")
+end)
+
+test("creator mediates existing diplomatic tensions with bounded consequences",function()
+    local w,a,b=two_civilizations(9405)
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    rel.tension=.95; rel.treaty="war"
+    w.meta.year=6; EON.Creator.step(w,6)
+    check(w.creator.pending and w.creator.pending.kind=="war","war context missing")
+    local before=rel.tension
+    w.creator.influence=30
+    check(EON.Creator.choose(w,w.creator.pending.id,"mediate"),"mediation failed")
+    check(rel.tension<before and rel.attitude>0 and rel.treaty=="war","mediation ignored tension or forced peace")
+end)
+
+test("creator legacy fields and pending choice migrate without resetting state",function()
+    local w=EON.WorldGen.generate(9406)
+    w.creator={influence=42,intervention_level="low"}
+    check(EON.Save.migrate(w) and w.creator.influence==42 and w.creator.intervention_level=="low","legacy creator reset")
+    w.planet.map.regions[1].disturbance=.9
+    w.meta.year=6; EON.Creator.step(w,6)
+    local id=w.creator.pending.id
+    check(EON.Save.migrate(w) and w.creator.pending.id==id and w.creator.next_offer_year==34,"pending offer changed on migration")
+    local options=EON.Creator.options(w)
+    check(#options==3 and options[3].cost==0,"options missing")
+    options[1].cost=0
+    check(EON.Creator.options(w)[1].cost==12,"option definitions mutable")
+end)
+
+test("creator integrates into yearly simulation without automatic intervention",function()
+    local w=EON.WorldGen.generate(9407)
+    local rng=EON.RNG.new(w.rng_states.biosphere)
+    for i=1,3 do EON.Biosphere.season_step(w,rng) end
+    check(w.creator.last_year==0 and w.creator.influence==0,"creator accrued within season")
+    EON.Biosphere.season_step(w,rng)
+    check(w.creator.last_year==1 and w.creator.influence>.0 and #w.creator.effects==0,"annual creator integration missing")
+end)
+
+
+test("creator biological choices alter infection and inherited adaptation with tradeoffs",function()
+    local w=EON.WorldGen.generate(9408)
+    local sp=w.planet.biosphere.species[3]
+    sp.extinct=false
+    sp.populations[1]=5
+    sp.infection[1]=.8
+    sp.parasites[1]=.2
+    w.meta.year=6
+    EON.Creator.step(w,6)
+    check(w.creator.pending and w.creator.pending.kind=="disease" and w.creator.pending.species_id==sp.id,"disease context missing")
+    w.creator.influence=40
+    local before=sp.infection[1]
+    check(EON.Creator.choose(w,w.creator.pending.id,"heal"),"healing failed")
+    check(sp.infection[1]<before and sp.parasites[1]<.2,"health pressures unchanged")
+    w.meta.year=22; EON.Creator.step(w,22)
+    -- Explicit high infection produces a second disease opportunity without inventing a target.
+    if not w.creator.pending or w.creator.pending.kind~="disease" then
+        w.creator.pending=nil; w.creator.next_offer_year=23
+        sp.infection[1]=.9
+        w.meta.year=23; EON.Creator.step(w,23)
+    end
+    check(w.creator.pending and w.creator.pending.kind=="disease","second disease context missing")
+    sp.traits.immunity=.5
+    sp.traits.efficiency=.6
+    local old=sp.traits.efficiency
+    check(EON.Creator.choose(w,w.creator.pending.id,"immunity"),"immunity intervention failed")
+    check(sp.traits.immunity>.5 and sp.traits.efficiency<old,"heritable tradeoff missing")
+end)
+
+
+local function technology_fixture(seed)
+    local w,source,r=civilization_fixture(seed)
+    local v=EON.Civilization.found(w,source.id,1,1)
+    check(v~=nil,"technology society founding failed")
+    local town=w.civilization.settlements[1]
+    town.population=500
+    town.materials=200
+    r.minerals=1000
+    r.pollution=0
+    v.tech_level=4
+    v.knowledge=30
+    v.culture.curiosity=.85
+    v.culture.conservation=.25
+    v.stability=.85
+    v.technology={era=0,research=0,literacy=.3,education=.3,energy_access=.2,
+        energy_reliability=.2,industry=.12,infrastructure=.2,environmental_load=0,
+        cumulative_emissions=0,technologies={},history={},last_year=0}
+    EON.Technology.initialize(w)
+    return w,v,town,r
+end
+
+test("technological maturity advances through industrial, scientific, information and pre-space eras",function()
+    local w,v,town,r=technology_fixture(9501)
+    local initial_minerals,initial_pollution=r.minerals,r.pollution
+    check(EON.Technology.step(w,1),"first technology year failed")
+    check(v.technology.era==1,"industrial transition missing")
+    check(v.technology.research==0 and v.technology.total_research>0,"research was not reset for industrial era")
+    v.technology.research=1.79
+    v.technology.literacy=.30
+    v.technology.infrastructure=.3
+    EON.Technology.step(w,2)
+    check(v.technology.era==2,"scientific transition missing")
+    check(v.technology.research==0,"scientific-era research was not reset")
+    v.technology.research=4.19
+    v.technology.literacy=.55
+    v.technology.infrastructure=.65
+    v.technology.industry=.45
+    v.technology.energy_access=.5
+    EON.Technology.step(w,3)
+    check(v.technology.era==3,"information transition missing")
+    check(v.technology.research==0,"information-era research was not reset")
+    v.technology.research=8.49
+    v.technology.literacy=.8
+    v.technology.energy_access=.8
+    v.technology.infrastructure=.85
+    v.technology.industry=.7
+    v.science = { energy_demand = 1, energy_coverage = .85 }
+    EON.Technology.step(w,4)
+    check(v.technology.era==3,"grid shortage should block pre-space transition")
+    v.science.energy_coverage = .95
+    EON.Technology.step(w,5)
+    check(v.technology.era==4,"pre-space transition missing")
+    check(v.technology.research==0,"pre-space research was not reset")
+    check(#v.technology.history==4 and #v.technology.technologies==4,"era history incomplete")
+    check(r.pollution>initial_pollution and r.minerals<initial_minerals,"industrial externalities not simulated")
+    check(v.technology.cumulative_emissions>0 and v.technology.environmental_load>0,"environmental accounting missing")
+    check(w.planet.climate.civilization_warming>0,"technology emissions do not affect climate")
+    check(not EON.Technology.step(w,5),"duplicate annual technology update")
+end)
+
+test("technology education, infrastructure and energy remain bounded",function()
+    local w,v,town,r=technology_fixture(9502)
+    local materials=town.materials
+    for year=1,80 do EON.Technology.step(w,year) end
+    local t=v.technology
+    for _,field in ipairs({"literacy","education","energy_access","energy_reliability","industry","infrastructure","environmental_load"}) do
+        check(t[field]>=0 and t[field]<=1,"unbounded technology field "..field)
+    end
+    check(t.literacy>.3 and t.education>0,"education failed to develop")
+    check(t.industry>.12 and t.infrastructure>.2,"industry or infrastructure failed to develop")
+    check(town.materials<=materials,"industrial investment created materials")
+    check(t.research>0 and t.energy_source~="","research or energy system missing")
+end)
+
+test("technology progression is deterministic for identical worlds",function()
+    local a,va,ta,ra=technology_fixture(9503)
+    local b,vb,tb,rb=technology_fixture(9503)
+    for year=1,120 do
+        EON.Technology.step(a,year)
+        EON.Technology.step(b,year)
+    end
+    local x,y=va.technology,vb.technology
+    check(x.era==y.era and near(x.research,y.research),"era/research diverged")
+    check(near(x.literacy,y.literacy) and near(x.energy_access,y.energy_access),"education/energy diverged")
+    check(near(ra.pollution,rb.pollution) and near(ra.minerals,rb.minerals),"environment diverged")
+    check(#x.history==#y.history,"history diverged")
+end)
+
+test("technology schema 2 migration and save round trip preserve mature societies",function()
+    local w,v,town,r=technology_fixture(9504)
+    v.technology.era=3
+    v.technology.research=7.25
+    v.technology.literacy=.77
+    v.technology.energy_access=.72
+    v.technology.industry=.63
+    v.technology.infrastructure=.58
+    v.technology.history={{year=44,era=1,name="Индустриальная"},{year=81,era=2,name="Научная"},{year=115,era=3,name="Информационная"}}
+    w.civilization.technology_last_year=115
+    local previous_sys=_G.sys
+    local storage={}
+    local function clone(value)
+        if type(value)~="table" then return value end
+        local out={}
+        for k,item in pairs(value) do out[k]=clone(item) end
+        return out
+    end
+    _G.sys={save=function(slot,value) storage[slot]=clone(value); return true end,
+        load=function(slot) return clone(storage[slot]) end}
+    check(EON.Save.save(w,"technology"),"technology save failed")
+    local loaded=EON.Save.load("technology")
+    _G.sys=previous_sys
+    check(loaded and loaded.meta.schema_version==2,"technology save did not load")
+    local migrated=loaded.civilization.societies[1].technology
+    check(migrated.era==3 and near(migrated.research,7.25) and near(migrated.literacy,.77),"mature state reset")
+    check(#migrated.history==3 and loaded.civilization.technology_last_year==115,"technology history/year lost")
+    check(EON.Technology.summary(loaded,v.id).name=="Глобальная координация","technology summary mismatch")
+end)
+
+test("legacy societies receive safe agrarian technology defaults",function()
+    local w,v,town,r=technology_fixture(9505)
+    v.technology=nil
+    w.civilization.technology_last_year=nil
+    check(EON.Save.migrate(w),"legacy technology migration failed")
+    check(v.technology and v.technology.era==0 and v.technology.research==0,"legacy technology defaults missing")
+    check(v.technology.literacy>=0 and v.technology.literacy<=1,"legacy literacy invalid")
     check(w.meta.schema_version==2,"schema changed")
 end)
 
