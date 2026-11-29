@@ -180,7 +180,7 @@ map_left = margin + (map_area - map_width) / 2
 species_layer = map_left + 4.5 * (map_width - 10) / 9
 modal_width = min(logical_width * .88, 1080)
 free_choice = logical_width / 2 + (modal_width - 36) / 3
-print(y(28), x(right - 30), x(tabs - 61), y(16),
+print(y(28), x(right - 30), x(tabs - 61), y(26),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), x(margin + 68), y(78), tab(5), tab(6),
       x(species_layer), y(467), x(margin + map_area / 2), y(540 * (1 - .537)))
