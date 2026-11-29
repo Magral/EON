@@ -1495,7 +1495,7 @@ function WorldGen.generate(seed)
     end
 
     local world = {
-        meta = { version = "0.2.0", schema_version = 2, seed = seed, year = 0 },
+        meta = { version = "0.2.0", schema_version = 2, generator_version = 2, seed = seed, year = 0 },
         planet = { map = map, biosphere = biosphere, climate = climate, ecology = { biomass = 0, biodiversity = 1, recovery = 0, recovery_active = false } },
         civilization = { population = 0, knowledge = 0, era_name = "Доисторическая эпоха", social = { stability = 0.5 } },
         creator = { influence = 0, intervention_level = "medium" },
@@ -1533,7 +1533,10 @@ function Save.migrate(world)
     local schema = tonumber(world.meta.schema_version) or 1
     if schema > 2 then return nil, "unsupported_save_schema_" .. tostring(schema) end
 
+    local generator_version = tonumber(world.meta.generator_version)
+    local regenerated_world_state = false
     if not world.planet.map or not world.planet.biosphere then
+        regenerated_world_state = true
         local seed = tonumber(world.meta.seed) or 1
         local map_rng = RNG.new(seed):fork("eon.planet.map.v2")
         local biosphere_rng = RNG.new(seed):fork("eon.planet.biosphere.v2")
@@ -1546,6 +1549,7 @@ function Save.migrate(world)
 
     world.meta.schema_version = 2
     world.meta.version = world.meta.version or "0.2.0"
+    world.meta.generator_version = generator_version or (regenerated_world_state and 2 or 1)
     world.meta.year = tonumber(world.meta.year) or (world.calendar and tonumber(world.calendar.year)) or 0
     world.rng_states = world.rng_states or {}
     world.planet.ecology = world.planet.ecology or {}
@@ -1615,34 +1619,96 @@ local function save_path(slot)
     return slot
 end
 
+local function save_backup_slot(slot)
+    return (slot or DEFAULT_SLOT) .. "_backup"
+end
+
 local function has_current_world(world)
     return type(world) == "table" and type(world.meta) == "table"
         and world.meta.schema_version == 2 and type(world.planet) == "table"
         and world.planet.map and world.planet.biosphere and world.planetary
 end
 
-function Save.save(world, slot)
-    if not sys or not sys.save then return false, "defold_sys_save_unavailable" end
-    if not has_current_world(world) then
-        local migrated, reason = Save.migrate(clone(world))
-        if not migrated then return false, reason end
-        world = migrated
+local function hash_value(value)
+    local hash_value = 1
+    local seen = {}
+    local function absorb(token)
+        token = tostring(token)
+        for index = 1, #token do
+            hash_value = (hash_value * 131 + token:byte(index)) % 2147483647
+        end
+        hash_value = (hash_value * 131 + 255) % 2147483647
     end
-    local snapshot = {}
-    for key, value in pairs(world) do snapshot[key] = value end
-    snapshot.meta = clone(world.meta)
-    snapshot.meta.save_revision = 1
-    local path_ok, path = pcall(save_path, slot or DEFAULT_SLOT)
-    if not path_ok then return false, path end
-    local ok, result, reason = pcall(sys.save, path, snapshot)
-    if not ok then return false, result end
-    if not result then return false, reason or "save_failed" end
-    return true
+    local function visit(item)
+        local kind = type(item)
+        absorb(kind)
+        if kind == "nil" then
+            return
+        elseif kind == "boolean" or kind == "string" then
+            absorb(item)
+        elseif kind == "number" then
+            absorb(string.format("%.17g", item))
+        elseif kind == "table" then
+            if seen[item] then error("cyclic_save_data") end
+            seen[item] = true
+            local keys = {}
+            for key in pairs(item) do keys[#keys + 1] = key end
+            table.sort(keys, function(left, right)
+                local left_type, right_type = type(left), type(right)
+                if left_type ~= right_type then return left_type < right_type end
+                return left < right
+            end)
+            absorb(#keys)
+            for _, key in ipairs(keys) do
+                visit(key)
+                visit(item[key])
+            end
+            seen[item] = nil
+        else
+            error("unsupported_save_value_" .. kind)
+        end
+    end
+    visit(value)
+    return string.format("%08x", hash_value)
 end
 
-function Save.load(slot)
-    if not sys or not sys.load then return nil, "defold_sys_load_unavailable" end
-    slot = slot or DEFAULT_SLOT
+local function save_digest(snapshot)
+    local value = clone(snapshot)
+    if type(value.meta) == "table" then value.meta.integrity_checksum = nil end
+    return hash_value(value)
+end
+
+local function validate_saved_world(world)
+    if not has_current_world(world) then
+        return Save.migrate(world)
+    end
+    local revision = tonumber(world.meta.save_revision) or 1
+    if revision > 1 then
+        if revision ~= 2 or type(world.meta.integrity_checksum) ~= "string" then
+            return nil, "unsupported_save_revision_" .. tostring(revision)
+        end
+        if save_digest(world) ~= world.meta.integrity_checksum then
+            return nil, "save_integrity_failed"
+        end
+        world.meta.save_revision = nil
+        world.meta.integrity_checksum = nil
+        return world
+    end
+    if revision == 1 then
+        world.meta.save_revision = nil
+        world.meta.generator_version = tonumber(world.meta.generator_version) or 1
+        return world
+    end
+    return nil, "unsupported_save_revision_" .. tostring(revision)
+end
+
+local function safe_validate_saved_world(world)
+    local ok, migrated, reason = pcall(validate_saved_world, world)
+    if not ok then return nil, migrated end
+    return migrated, reason
+end
+
+local function raw_save_load(slot)
     local path_ok, path = pcall(save_path, slot)
     if not path_ok then return nil, path end
     local ok, world = pcall(sys.load, path)
@@ -1652,11 +1718,65 @@ function Save.load(slot)
         if not ok then return nil, world end
     end
     if not world or not next(world) then return nil, "save_not_found" end
-    if has_current_world(world) and world.meta.save_revision == 1 then
-        world.meta.save_revision = nil
-        return world
+    return world
+end
+
+function Save.save(world, slot)
+    if not sys or not sys.save then return false, "defold_sys_save_unavailable" end
+    slot = slot or DEFAULT_SLOT
+    if not has_current_world(world) then
+        local migrated, reason = Save.migrate(clone(world))
+        if not migrated then return false, reason end
+        world = migrated
     end
-    return Save.migrate(world)
+    local snapshot = clone(world)
+    snapshot.meta.save_revision = 2
+    snapshot.meta.integrity_checksum = nil
+    snapshot.meta.integrity_checksum = save_digest(snapshot)
+    local path_ok, path = pcall(save_path, slot or DEFAULT_SLOT)
+    if not path_ok then return false, path end
+    local previous = raw_save_load(slot)
+    if previous then
+        local valid_previous = safe_validate_saved_world(clone(previous))
+        if valid_previous then
+            local backup_path_ok, backup_path = pcall(save_path, save_backup_slot(slot))
+            if not backup_path_ok then return false, backup_path end
+            local backup_ok, backup_result, backup_reason = pcall(sys.save, backup_path, previous)
+            if not backup_ok then return false, backup_result end
+            if not backup_result then return false, backup_reason or "save_backup_failed" end
+        end
+    end
+    local ok, result, reason = pcall(sys.save, path, snapshot)
+    if not ok then return false, result end
+    if not result then return false, reason or "save_failed" end
+    return true
+end
+
+function Save.load(slot)
+    if not sys or not sys.load then return nil, "defold_sys_load_unavailable" end
+    slot = slot or DEFAULT_SLOT
+    local world, primary_reason = raw_save_load(slot)
+    if world then
+        local loaded, reason = safe_validate_saved_world(world)
+        if loaded then return loaded end
+        primary_reason = reason
+    end
+    local backup, backup_reason = raw_save_load(save_backup_slot(slot))
+    if backup then
+        local recovered, recovery_reason = safe_validate_saved_world(backup)
+        if recovered then
+            recovered.meta.recovered_from_backup = true
+            local repaired = clone(recovered)
+            repaired.meta.recovered_from_backup = nil
+            Save.save(repaired, slot)
+            return recovered
+        end
+        backup_reason = recovery_reason
+    end
+    if primary_reason == "save_not_found" and backup_reason == "save_not_found" then
+        return nil, "save_not_found"
+    end
+    return nil, primary_reason or backup_reason or "save_read_failed"
 end
 
 EON.Save = Save

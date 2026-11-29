@@ -6,6 +6,7 @@ local PlanetMap = require "visual_core.planet_map"
 local ProceduralIdentity = require "visual_core.procedural_identity"
 local SpeciesPortrait = require "visual_core.species_portrait"
 local SettlementArt = require "visual_core.settlement_art"
+local WorldSlots = require "scripts.world_slots"
 local passed, failed = 0, 0
 
 local function check(condition, message)
@@ -25,6 +26,13 @@ end
 
 local function near(a, b, epsilon)
     return math.abs(a - b) <= (epsilon or 0.0000001)
+end
+
+local function clone(value)
+    if type(value) ~= "table" then return value end
+    local copy = {}
+    for key, item in pairs(value) do copy[key] = clone(item) end
+    return copy
 end
 
 local function validate(world)
@@ -206,6 +214,7 @@ end)
 test("world generation creates Genesis Core schema 2", function()
     local world = EON.WorldGen.generate(2026)
     validate(world)
+    check(world.meta.generator_version == 2, "new world generator version missing")
     check(world.civilization and world.creator and world.history, "Genesis Core domains missing")
     check(world.rng_states.biosphere ~= nil, "biosphere RNG state missing")
 end)
@@ -261,7 +270,7 @@ test("Defold save adapter round trip", function()
     local storage = {}
     _G.sys = {
         save = function(slot, value) storage[slot] = value; return true end,
-        load = function(slot) return storage[slot] end
+        load = function(slot) return clone(storage[slot]) end
     }
     local world = EON.WorldGen.generate(321)
     local ok, reason = EON.Save.save(world, "test_slot")
@@ -270,6 +279,115 @@ test("Defold save adapter round trip", function()
     check(loaded ~= nil, "load failed: " .. tostring(load_reason))
     check(loaded.meta.seed == 321, "loaded seed mismatch")
     _G.sys = previous_sys
+end)
+
+test("save integrity detects corruption and restores the previous backup", function()
+    local previous_sys = _G.sys
+    local storage = {}
+    _G.sys = {
+        save = function(slot, value) storage[slot] = clone(value); return true end,
+        load = function(slot) return clone(storage[slot]) end
+    }
+    local first = EON.WorldGen.generate(13579)
+    local second = EON.WorldGen.generate(24680)
+    check(EON.Save.save(first, "integrity_slot"), "first save failed")
+    check(storage.integrity_slot.meta.save_revision == 2, "save revision was not advanced")
+    check(type(storage.integrity_slot.meta.integrity_checksum) == "string", "save checksum missing")
+    check(EON.Save.save(second, "integrity_slot"), "second save failed")
+    check(storage.integrity_slot_backup.meta.seed == 13579, "previous save was not backed up")
+    storage.integrity_slot.meta.year = 987654
+    local loaded, reason = EON.Save.load("integrity_slot")
+    check(loaded ~= nil, "backup recovery failed: " .. tostring(reason))
+    check(loaded.meta.seed == 13579, "recovery returned the wrong world")
+    check(loaded.meta.recovered_from_backup, "backup recovery was not recorded")
+    check(storage.integrity_slot.meta.seed == 13579 and not storage.integrity_slot.meta.recovered_from_backup,
+        "recovered backup was not restored as the primary save")
+    _G.sys = previous_sys
+end)
+
+test("failed primary save leaves the last valid save intact", function()
+    local previous_sys = _G.sys
+    local storage, fail_primary = {}, false
+    _G.sys = {
+        save = function(slot, value)
+            if fail_primary and slot == "preserve_slot" then return false, "simulated_write_failure" end
+            storage[slot] = clone(value)
+            return true
+        end,
+        load = function(slot) return clone(storage[slot]) end
+    }
+    local first, second = EON.WorldGen.generate(31415), EON.WorldGen.generate(92653)
+    check(EON.Save.save(first, "preserve_slot"), "initial save failed")
+    fail_primary = true
+    local saved, reason = EON.Save.save(second, "preserve_slot")
+    check(not saved and reason == "simulated_write_failure", "primary failure was not reported")
+    local loaded = EON.Save.load("preserve_slot")
+    check(loaded and loaded.meta.seed == 31415, "failed write replaced the last valid save")
+    _G.sys = previous_sys
+end)
+
+test("failed backup write prevents replacing the current save", function()
+    local previous_sys = _G.sys
+    local storage, fail_backup = {}, false
+    _G.sys = {
+        save = function(slot, value)
+            if fail_backup and slot == "protected_slot_backup" then return false, "simulated_backup_failure" end
+            storage[slot] = clone(value)
+            return true
+        end,
+        load = function(slot) return clone(storage[slot]) end
+    }
+    local first, second = EON.WorldGen.generate(11223), EON.WorldGen.generate(44556)
+    check(EON.Save.save(first, "protected_slot"), "initial save failed")
+    fail_backup = true
+    local saved, reason = EON.Save.save(second, "protected_slot")
+    check(not saved and reason == "simulated_backup_failure", "backup failure was not reported")
+    local loaded = EON.Save.load("protected_slot")
+    check(loaded and loaded.meta.seed == 11223, "backup failure allowed primary replacement")
+    _G.sys = previous_sys
+end)
+
+test("archive accepts reproducible explicit seeds and rejects invalid values", function()
+    check(WorldSlots.parse_seed("104729") == 104729, "valid seed rejected")
+    check(WorldSlots.parse_seed("0") == nil, "zero seed accepted")
+    check(WorldSlots.parse_seed("1.5") == nil, "fractional seed accepted")
+    check(WorldSlots.parse_seed("2147483646") == nil, "out-of-range seed accepted")
+    local left, right = EON.WorldGen.generate(104729), EON.WorldGen.generate(104729)
+    check(left.meta.seed == right.meta.seed and left.planet.map.regions[1].biome == right.planet.map.regions[1].biome,
+        "repeated seed produced different starting worlds")
+end)
+
+test("archive creates a selected world from the entered seed", function()
+    local previous_sys = _G.sys
+    local storage = {}
+    _G.sys = {
+        get_save_file = function(app, slot) return app .. ":" .. slot end,
+        save = function(slot, value) storage[slot] = clone(value); return true end,
+        load = function(slot) return clone(storage[slot]) end
+    }
+    local current = EON.WorldGen.generate(321)
+    local world, reason = WorldSlots.open(2, { active = 1, current = current, time = 500, seed = 777 })
+    check(world ~= nil, "seeded archive creation failed: " .. tostring(reason))
+    check(world.meta.seed == 777, "archive ignored entered seed")
+    check(storage["eon:eon_world_2"].meta.seed == 777, "seeded world was not saved in selected slot")
+    check(storage["eon:active_world"].index == 2, "active slot was not switched")
+    _G.sys = previous_sys
+end)
+
+test("legacy schema migration marks the preserved generator trajectory", function()
+    local legacy = EON.WorldGen.generate(31337)
+    legacy.meta.schema_version = 1
+    legacy.meta.generator_version = nil
+    local migrated, reason = EON.Save.migrate(legacy)
+    check(migrated ~= nil, "legacy migration failed: " .. tostring(reason))
+    check(migrated.meta.generator_version == 1, "legacy trajectory was not versioned")
+    check(migrated.meta.seed == 31337, "legacy migration changed seed")
+    local regenerated = EON.WorldGen.generate(31337)
+    regenerated.meta.schema_version = 1
+    regenerated.meta.generator_version = nil
+    regenerated.planet.map, regenerated.planet.biosphere = nil, nil
+    migrated = EON.Save.migrate(regenerated)
+    check(migrated.meta.generator_version == 2, "regenerated procedural state was not versioned")
 end)
 
 test("multi-seed long-run stability", function()
