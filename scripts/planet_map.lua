@@ -24,8 +24,8 @@ local function color_at(colors, x, y)
 end
 
 local function noise_sample(ix, iy, salt)
-    local hash = (ix * 374761 + iy * 668265 + salt) % 2147483647
-    return ((hash * 48271 + 1) % 2147483647) / 2147483647
+    local hash = (ix * 374761 + iy * 668265 + salt) % 65521
+    return ((hash * (hash + 7919)) % 65521) / 65521
 end
 
 local function smooth_noise(x, y, salt)
@@ -107,7 +107,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local depth = clamp((shoreline - land) / math.max(0.18, shoreline), 0, 1)
                     local shallows = clamp(1 - (shoreline - land) / 0.12, 0, 1)
                     local deep_tint = 0.86 - depth * 0.19 + terrain * 0.14
-                    local reef = shallows * (0.45 + detail * 0.25)
+                    local reef = shallows * (0.55 + detail * 0.25)
                     red = ocean_color.r * deep_tint * (1 - reef) + 0.04 * reef
                     green = ocean_color.g * deep_tint * (1 - reef) + 0.66 * reef
                     blue = ocean_color.b * deep_tint * (1 - reef) + 0.69 * reef
@@ -125,7 +125,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local upland = clamp((elevation - 0.43) * 1.65, 0, 0.40)
                         local peaks = clamp((ridge - 0.74) * 3.1, 0, 0.42) *
                             clamp((elevation - 0.45) * 2.1, 0, 1)
-                        local relief = 0.62 + elevation * 0.54 + (detail - 0.5) * 0.22
+                        local relief = 0.61 + elevation * 0.50 + (detail - 0.5) * 0.32
                         local mountain = math.min(0.38, upland * 0.36 + peaks * 0.56)
                         red, green, blue = red * relief, green * relief, blue * relief
                         red = red * (1 - mountain) + 0.78 * mountain
@@ -146,7 +146,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 local light = clamp(0.63 + normal_z * 0.35 - nx * 0.20 + ny * 0.17, 0.38, 1.12)
                 local atmosphere = (1 - normal_z) ^ 5 * clamp(0.44 - nx * 0.24 + ny * 0.26, 0.12, 0.88)
                 local texture = 0.84 + terrain * 0.30
-                local cloud_alpha = biome_layer and clamp((cloud + detail * 0.25 - 0.82) * 1.30, 0, 0.43) or 0
+                local cloud_alpha = biome_layer and clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, 0.43) or 0
                 local sun_glint = clamp((detail - 0.90) * 1.0, 0, 0.08)
                 local alpha = byte(clamp(edge * 32, 0, 1))
 
