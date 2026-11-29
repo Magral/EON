@@ -1826,7 +1826,9 @@ function init(self)
     local smoke = self.smoke_year and self.smoke_year > 0
     self.season_duration = smoke and 0.01 or 0.65
     self.nodes, self.buttons, self.map_nodes, self.migration_particles = {}, {}, {}, {}
-    local world = loaded or EON.WorldGen.generate((smoke or self.android_probe) and 104729 or os.time())
+    local world_seed = smoke and 104729 or (self.android_probe and
+        sys.get_config_int("eon.android_seed", 104729) or os.time())
+    local world = loaded or EON.WorldGen.generate(world_seed)
     set_world(self, world, index, save_blocked)
     if self.android_probe and self.android_mature_year > self.world.meta.year then
         self.android_mature_target = self.android_mature_year
