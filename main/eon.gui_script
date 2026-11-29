@@ -1477,6 +1477,7 @@ end
 
 local function set_world(self, world, index, save_blocked)
     clear_particles(self)
+    self.planet_texture_key = nil
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
     self.rng = EON.RNG.for_biosphere(world)
     self.season_accumulator, self.refresh_accumulator = 0, 0
