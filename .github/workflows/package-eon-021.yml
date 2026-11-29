@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/bob.jar" https://github.com/defold/defold/releases/download/1.14.1/bob.jar
           java -jar "$RUNNER_TEMP/bob.jar" --platform arm64-android --architectures arm64-android \
-            --variant release --archive --bundle-format apk --bundle-output "$RUNNER_TEMP/eon-bundle" build bundle
+            --variant release --archive --bundle-format apk --bundle-output "$RUNNER_TEMP/eon-bundle" resolve build bundle
           mkdir -p transfer
           cp "$RUNNER_TEMP/eon-bundle/EON/EON.apk" transfer/EON-input.apk
           signer=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner.jar | sort -V | tail -n1)
