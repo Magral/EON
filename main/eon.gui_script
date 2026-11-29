@@ -927,11 +927,24 @@ local function draw_tree(self, g)
             species_art_role(item.role), .25)
         self.buttons[#self.buttons + 1] = { node = portrait, action = "tree_species_" .. tostring(item.id) }
         if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
-        local label = add_text(self, point.x + 24, point.y, item.name or "безымянный вид", .40,
-            item.extinct and COLORS.muted or COLORS.text)
+        local label_x = point.x + 25
+        local available = math.max(40, left + width - label_x)
+        local name = item.name or "безымянный вид"
+        local glyphs = {}
+        for glyph in name:gmatch("[^\128-\191][\128-\191]*") do glyphs[#glyphs + 1] = glyph end
+        local limit = math.floor(available / 6)
+        if #glyphs > limit then
+            glyphs[limit] = "…"
+        end
+        local label_width = math.min(available, math.min(#glyphs, limit) * 6 + 4)
+        add_box(self, label_x + label_width * .5, point.y, label_width, 14, COLORS.background)
+        local label = add_text(self, label_x, point.y, table.concat(glyphs, "", 1, math.min(#glyphs, limit)),
+            .40, item.extinct and COLORS.muted or COLORS.text)
         gui.set_pivot(label, gui.PIVOT_W)
-        local available = math.max(40, left + width - point.x - 14)
-        gui.set_size(label, vmath.vector3(available / .40, 16, 0))
+        if self.android_probe and not self.tree_probe_target and item.id ~= selected.id then
+            self.tree_probe_target = item.id
+            print(string.format("EON ANDROID TREE_NODE id=%s x=%.2f y=%.2f", tostring(item.id), point.x, point.y))
+        end
     end
 
     for _, generation in ipairs(generations) do
@@ -1958,12 +1971,14 @@ local function apply_action(self, action)
             self.creator_status=reason=="insufficient_influence" and "Недостаточно Эхо" or "Решение недоступно"
         end
     elseif action == "view_tree" then
+        self.tree_probe_target = nil
         self.view = "tree"
     elseif action:sub(1, 13) == "tree_species_" then
         local id = action:sub(14)
         for index, species in ipairs(self.world.planet.biosphere.species) do
             if tostring(species.id) == id then
                 self.selected_species = index
+                if self.android_probe then print("EON ANDROID TREE_SELECTED id=" .. id) end
                 break
             end
         end

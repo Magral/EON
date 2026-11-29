@@ -195,6 +195,26 @@ PY
     tap_and_wait "$tree_x" "$y" "EON ANDROID VIEW tree"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-evolution.png"
+    wait_log "EON ANDROID TREE_NODE "
+    local tree_id tree_node_x tree_node_y
+    read -r tree_id tree_node_x tree_node_y < <(python3 - "$reports/$phase-evolution.png" "$reports/$phase.log" "$logical_width" <<'PY'
+import re
+import struct
+import sys
+
+with open(sys.argv[1], "rb") as image:
+    width, height = struct.unpack(">II", image.read(24)[16:24])
+with open(sys.argv[2], encoding="utf-8", errors="replace") as log:
+    node = re.search(r"EON ANDROID TREE_NODE id=(\S+) x=([0-9.]+) y=([0-9.]+)", log.read())
+assert node, "No selectable evolution node in the mature world"
+logical_width = int(sys.argv[3])
+scale = min(width / logical_width, height / 540)
+x = round(width / 2 + (float(node[2]) - logical_width / 2) * scale)
+y = round(height / 2 - (float(node[3]) - 270) * scale)
+print(node[1], x, y)
+PY
+)
+    tap_and_wait "$tree_node_x" "$tree_node_y" "EON ANDROID TREE_SELECTED id=$tree_id"
     tap_and_wait "$technology_x" "$y" "EON ANDROID VIEW technology"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-technology.png"
