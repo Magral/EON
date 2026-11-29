@@ -4,6 +4,7 @@ local WorldSlots = require "scripts.world_slots"
 local PlanetMap = require "scripts.planet_map"
 local ProceduralIdentity = require "scripts.procedural_identity"
 local SpeciesPortrait = require "scripts.species_portrait"
+local SettlementArt = require "scripts.settlement_art"
 
 local COLORS = {
     background = vmath.vector4(0.025, 0.046, 0.079, 1),
@@ -431,6 +432,33 @@ local function draw_space(self, g, center_x, center_y)
     end
 end
 
+local function draw_city(self, aggregate, index, x, y, extent, society, color, color_index)
+    local seed = self.world.meta.seed
+    local era = society and society.technology and society.technology.era or 0
+    local density = math.min(7, 3 + math.floor(math.sqrt(aggregate.population) * 0.18))
+    local key = table.concat({ seed, aggregate.index, aggregate.region.biome, color_index, era, density }, ":")
+    self.city_keys = self.city_keys or {}
+    local name = "eon_settlement_" .. index
+    local size = SettlementArt.SIZE
+    if self.city_keys[index] ~= key then
+        local pixels = SettlementArt.rasterize(seed, aggregate.region, era, color, density)
+        local ready
+        if self.city_keys[index] then
+            ready = gui.set_texture_data(name, size, size, "rgba", pixels, true)
+        else
+            ready = gui.new_texture(name, size, size, "rgba", pixels, true)
+        end
+        if ready then self.city_keys[index] = key end
+    end
+
+    if self.city_keys[index] == key then
+        local node = add_box(self, x, y + extent * 0.1, extent, extent, vmath.vector4(1, 1, 1, 1))
+        gui.set_texture(node, name)
+    else
+        add_pie(self, x, y, extent * .4, extent * .4, color)
+    end
+end
+
 local function draw_map(self, g)
     add_text(self, g.map_left + g.grid_width * 0.5, g.height - 62,
         self.view == "civilization" and "ПОСЕЛЕНИЯ И ПУТИ ОБМЕНА" or "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ",
@@ -576,9 +604,10 @@ local function draw_map(self, g)
 
     local society_palette = { COLORS.accent, COLORS.selected, COLORS.consumer, COLORS.migration,
         vmath.vector4(.79, .46, .83, 1), vmath.vector4(.91, .43, .33, 1) }
-    local society_colors = {}
+    local society_colors, societies = {}, {}
     for index, society in ipairs(self.world.civilization.societies or {}) do
-        society_colors[society.id] = society_palette[(index - 1) % #society_palette + 1]
+        society_colors[society.id] = (index - 1) % #society_palette + 1
+        societies[society.id] = society
     end
     -- A planet can retain many historical settlements in one region. Aggregate
     -- them before drawing so the GUI stays well below Defold's 1024-node limit.
@@ -613,21 +642,10 @@ local function draw_map(self, g)
         local x, y = region_position(g, aggregate.region)
         local size = math.min(g.cell * region_row_scale(g, aggregate.region) * 0.48,
             8 + math.sqrt(aggregate.population) * 0.72)
-        local color = self.view == "civilization" and
-            (society_colors[aggregate.society_id] or COLORS.selected) or COLORS.selected
+        local color_index = society_colors[aggregate.society_id] or 0
+        local color = self.view == "civilization" and society_palette[color_index] or COLORS.selected
         if self.view == "civilization" and index <= 8 then
-            local extent = size + 10
-            add_pie(self, x, y, extent * 1.5, extent * 1.5,
-                vmath.vector4(color.x, color.y, color.z, .21))
-            add_box(self, x, y - extent * .27, extent * .92, 2, COLORS.selected)
-            local skyline = (self.world.meta.seed + aggregate.index * 7411) % 65521
-            for tower = 1, 5 do
-                skyline = (skyline * 25173 + 13849) % 65521
-                local height = extent * (.27 + skyline / 65521 * .48)
-                local column = x + (tower - 3) * extent * .18
-                add_box(self, column, y - extent * .27 + height * .5,
-                    extent * .12, height, color)
-            end
+            draw_city(self, aggregate, index, x, y, size + 26, societies[aggregate.society_id], color, color_index)
         else
             add_pie(self, x, y, size * .92, size * .92, color)
         end
