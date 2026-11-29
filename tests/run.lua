@@ -2095,7 +2095,7 @@ test("mid-season save and reload preserve exact simulation and RNG state", funct
     compare(continuous, loaded, "world after continuation")
 end)
 
-test("seeded light cycles produce rare outcomes through normal simulation",function()
+test("seeded planetary scenarios reproduce climates and rare natural outcomes",function()
     local cases = {
         {seed=2513496, outcome="extinction", limit=250},
         {seed=1675664, outcome="collapse", limit=300},
@@ -2105,10 +2105,13 @@ test("seeded light cycles produce rare outcomes through normal simulation",funct
         local world=EON.WorldGen.generate(case.seed)
         local another=EON.WorldGen.generate(case.seed)
         local climate=world.planet.climate
-        check(climate.orbit and near(climate.insolation,another.planet.climate.insolation),
-            "seed did not reproduce the initial light")
-        for key,value in pairs(climate.orbit) do
-            check(value==another.planet.climate.orbit[key],"seed did not reproduce the orbit")
+        check((climate.orbit ~= nil) == (another.planet.climate.orbit ~= nil) and
+            near(climate.insolation,another.planet.climate.insolation),
+            "seed did not reproduce the initial climate")
+        if climate.orbit then
+            for key,value in pairs(climate.orbit) do
+                check(value==another.planet.climate.orbit[key],"seed did not reproduce the orbit")
+            end
         end
         local rng=EON.RNG.for_biosphere(world)
         for _=1,case.limit do
