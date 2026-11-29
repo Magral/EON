@@ -959,14 +959,7 @@ local function draw_species_panel(self, g)
                 draw_compact_grid(profile.factors, g.height - 332, 21)
                 add_text(self, center, g.height - 390, "УСЛОВИЯ ЭКОСИСТЕМЫ", 0.39, COLORS.muted)
                 draw_compact_grid(environment, g.height - 410, 25)
-                add_text(self, center, g.height - 455,
-                    "ПЕРЕМЕЩЕНИЯ  ·  " .. integer(#events), 0.39, COLORS.muted)
-                if events[1] then
-                    add_text(self, center, g.height - 475,
-                        "#" .. tostring(events[1].from_region) .. " → #" ..
-                        tostring(events[1].to_region) .. "  ·  " .. number(events[1].amount),
-                        0.36, COLORS.migration)
-                end
+                -- The map's migration layer carries movement details on compact screens.
             else
                 add_text(self, center, g.height - 305, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", 0.39, COLORS.muted)
                 local function draw_factor(index, factor, yy)
