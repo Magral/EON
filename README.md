@@ -34,7 +34,10 @@ EON — процедурный симулятор живой планеты и �
 
 ## Проверки
 
+Подключите закреплённую версию Defold Visual Core из `game.project`. Для автономных тестов укажите путь к распакованной библиотеке.
+
 ~~~sh
+export LUA_PATH="/path/to/Defold-Visual-Core/?.lua;;"
 lua5.1 tests/run.lua
 find scripts tests -name '*.lua' -print0 | xargs -0 -n1 luac5.1 -p
 luac5.1 -p main/main.script main/eon.gui_script

@@ -2,8 +2,8 @@ package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
-local PlanetMap = require "scripts.planet_map"
-local ProceduralIdentity = require "scripts.procedural_identity"
+local PlanetMap = require "visual_core.planet_map"
+local ProceduralIdentity = require "visual_core.procedural_identity"
 local passed, failed = 0, 0
 
 local function check(condition, message)
@@ -2245,7 +2245,7 @@ end)
 
 
 test("planet surface raster is deterministic, round and separates ocean from land", function()
-    local PlanetMap = require "scripts.planet_map"
+    local PlanetMap = require "visual_core.planet_map"
     local regions, colors = {}, {}
     for y = 1, 8 do
         for x = 1, 16 do

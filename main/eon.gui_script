@@ -1,10 +1,10 @@
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
-local PlanetMap = require "scripts.planet_map"
-local ProceduralIdentity = require "scripts.procedural_identity"
-local SpeciesPortrait = require "scripts.species_portrait"
-local SettlementArt = require "scripts.settlement_art"
+local PlanetMap = require "visual_core.planet_map"
+local ProceduralIdentity = require "visual_core.procedural_identity"
+local SpeciesPortrait = require "visual_core.species_portrait"
+local SettlementArt = require "visual_core.settlement_art"
 
 local COLORS = {
     background = vmath.vector4(0.025, 0.046, 0.079, 1),
@@ -1157,51 +1157,15 @@ local function draw_civilization_panel(self,g)
     end
 
     local region_y=math.max(panel_bottom+g.height*.11,g.height*.23)
-    -- Keep a species population trend inside the civilization illustration panel.
-    -- The leading society is selected by population, while the plotted series stays
-    -- explicitly about its species across the whole planet.
-    local leading=living[1]
+    local leading = living[1]
     if leading then
-        local series=Observatory.population_series(self.world,leading.species_id,18)
-        local last=series[#series] or {year=self.world.meta.year or 0,value=leading.population}
-        local chart_width=g.side_width*.84
-        local chart_height=64
-        local chart_y=region_y+math.min(70,g.height*.10)
-        add_box(self,x,chart_y,chart_width,chart_height,COLORS.panel_alt)
-        add_text(self,x,chart_y+chart_height*.5-12,
-            "ВИД · ВСЯ ПЛАНЕТА · "..integer(last.value),.37,COLORS.selected)
-        local plot_width=chart_width-26
-        local plot_height=21
-        local plot_left=x-plot_width*.5
-        local plot_bottom=chart_y-15
-        local maximum=1
-        for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
-        add_box(self,x,plot_bottom,plot_width,1,COLORS.border)
-        local points={}
-        for index,point in ipairs(series) do
-            local progress=#series>1 and (index-1)/(#series-1) or .5
-            points[index]={
-                x=plot_left+plot_width*progress,
-                y=plot_bottom+plot_height*math.max(0,math.min(1,(point.value or 0)/maximum))
-            }
+        local species = species_by_id[leading.species_id]
+        if species then
+            local population_y = region_y + 50
+            add_text(self, x, population_y,
+                "ВИД ПО ВСЕЙ ПЛАНЕТЕ  ·  " .. integer(species.total_population or 0),
+                .39, COLORS.selected)
         end
-        for index=2,#points do
-            local a,b=points[index-1],points[index]
-            local dx,dy=b.x-a.x,b.y-a.y
-            local length=math.sqrt(dx*dx+dy*dy)
-            if length>1 then
-                local line=add_box(self,(a.x+b.x)*.5,(a.y+b.y)*.5,length,2,COLORS.accent)
-                gui.set_rotation(line,vmath.quat_rotation_z(math.atan2(dy,dx)))
-            end
-        end
-        if #points>0 then
-            add_pie(self,points[#points].x,points[#points].y,6,6,COLORS.season)
-        end
-        local first=series[1] or {year=self.world.meta.year or 0}
-        add_text(self,x-chart_width*.5+8,chart_y-chart_height*.5+5,
-            "ГОД "..integer(first.year),.27,COLORS.muted)
-        add_text(self,x+chart_width*.5-8,chart_y-chart_height*.5+5,
-            "ГОД "..integer(last.year),.27,COLORS.muted)
     end
     add_box(self,x,region_y+32,g.side_width*.84,2,COLORS.border)
     add_text(self,x,region_y+21,"СРЕДА И КУЛЬТУРА ВЫБРАННОГО РЕГИОНА",.43,COLORS.accent)
@@ -1356,7 +1320,7 @@ local function draw_technology_panel(self,g)
         end
     end
 
-    local chart_w, chart_h, chart_y = w * .42, 156, 168
+    local scene_w, scene_h, scene_y = w * .42, 156, 168
     local town_count, largest_settlement = 0, nil
     for _, settlement in ipairs(c.settlements) do
         if settlement.civilization_id == v.id and settlement.population > 0 then
@@ -1366,81 +1330,30 @@ local function draw_technology_panel(self,g)
             end
         end
     end
-    add_box(self, x_left, chart_y, chart_w, chart_h, COLORS.panel_alt)
-    local heading_x = x_left - chart_w * .15
-    local heading_y = chart_y + chart_h * .5 - 15
-    add_text(self, heading_x, heading_y,
-        self.technology_history and "ЧИСЛЕННОСТЬ ВИДА" or "ОБИТАЕМЫЙ РЕГИОН", .45, COLORS.accent)
-    add_button(self, x_left + chart_w * .5 - 61, heading_y, 108, 24,
-        self.technology_history and "ПОСЕЛЕНИЕ" or "ДИНАМИКА", "technology_history", self.technology_history)
-    if self.technology_history then
-        local series=Observatory.population_series(self.world,v.species_id,24)
-        local maximum=0
-        for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
-        maximum=math.max(1,maximum)
-        local plot_w=chart_w-38
-        local plot_h=chart_h-58
-        local plot_left=x_left-plot_w*.5
-        local plot_bottom=chart_y-chart_h*.5+20
-        for row=1,3 do
-            local yy=plot_bottom+(row-1)*plot_h*.5
-            add_box(self,x_left,yy,plot_w,1,COLORS.border)
-        end
-        local points={}
-        for index,point in ipairs(series) do
-            local progress=#series>1 and (index-1)/(#series-1) or .5
-            points[index]={
-                x=plot_left+plot_w*progress,
-                y=plot_bottom+plot_h*math.max(0,math.min(1,(point.value or 0)/maximum)),
-                year=point.year or 0,
-                value=point.value or 0
-            }
-        end
-        for index=2,#points do
-            local a,b=points[index-1],points[index]
-            local dx,dy=b.x-a.x,b.y-a.y
-            local length=math.sqrt(dx*dx+dy*dy)
-            if length>1 then
-                local line=add_box(self,(a.x+b.x)*.5,(a.y+b.y)*.5,length,2,COLORS.accent)
-                gui.set_rotation(line,vmath.quat_rotation_z(math.atan2(dy,dx)))
-            end
-        end
-        if #points==1 then
-            add_pie(self,points[1].x,points[1].y,7,7,COLORS.season)
-        elseif #points>1 then
-            for index=1,#points,math.max(1,math.floor(#points/8)) do
-                add_pie(self,points[index].x,points[index].y,4,4,COLORS.season)
-            end
-            add_pie(self,points[#points].x,points[#points].y,7,7,COLORS.season)
-        end
-        local first=series[1] or {year=self.world.meta.year or 0}
-        local last=series[#series] or {year=self.world.meta.year or 0,value=0}
-        add_text(self,x_left-chart_w*.5+8,chart_y-chart_h*.5+7,
-            "ГОД "..integer(first.year),.29,COLORS.muted)
-        add_text(self,x_left+chart_w*.5-8,chart_y-chart_h*.5+7,
-            integer(last.value).." · ГОД "..integer(last.year),.29,COLORS.text)
-        if #series<2 then
-            add_text(self,x_left,chart_y-3,"НАКАПЛИВАЕМ ИСТОРИЮ НАБЛЮДЕНИЙ",.34,COLORS.muted)
-        end
-    elseif largest_settlement then
+    add_box(self, x_left, scene_y, scene_w, scene_h, COLORS.panel_alt)
+    local species = species_by_id(self.world, v.species_id)
+    local population = species and species.total_population or 0
+    add_text(self, x_left, scene_y + scene_h * .5 - 15,
+        "ВИД ПО ВСЕЙ ПЛАНЕТЕ  ·  " .. integer(population), .45, COLORS.accent)
+    if largest_settlement then
         local region = self.world.planet.map.regions[largest_settlement.region_id]
         if region then
             self.biome_colors = vector_palette(ProceduralIdentity.planet(self.world).biome_colors)
-            draw_region_landscape(self, region, x_left, chart_y - 8, chart_w - 14, 108, largest_settlement, v)
+            draw_region_landscape(self, region, x_left, scene_y - 8, scene_w - 14, 108, largest_settlement, v)
             local biome = EON.Biomes[region.biome]
-            add_box(self, x_left, chart_y - 57, chart_w - 14, 22, COLORS.panel)
-            add_text(self, x_left, chart_y - 57,
+            add_box(self, x_left, scene_y - 57, scene_w - 14, 22, COLORS.panel)
+            add_text(self, x_left, scene_y - 57,
                 (biome and biome.name or "Регион " .. region.id) .. "  ·  ЖИТЕЛЕЙ " ..
                 integer(largest_settlement.population), .45, COLORS.text)
         end
     else
-        add_text(self, x_left, chart_y, "ПОСЕЛЕНИЙ ПОКА НЕТ", .48, COLORS.text)
+        add_text(self, x_left, scene_y, "ПОСЕЛЕНИЙ ПОКА НЕТ", .48, COLORS.text)
     end
 
     local subsistence,early_technology=EON.Civilization.subsistence_summary(v)
     local info_w=w*.48
-    local info_h=chart_h
-    local info_y=chart_y
+    local info_h=scene_h
+    local info_y=scene_y
     add_box(self,x_right,info_y,info_w,info_h,COLORS.panel)
     add_text(self,x_right,info_y+info_h*.5-15,v.name.." · "..t.name,.51,COLORS.selected)
     local card_gap=6
@@ -2038,7 +1951,7 @@ local function set_world(self, world, index, save_blocked)
     self.map_layers = {}
     self.selected_region, self.selected_species = 1, 1
     self.history_offset, self.history_filter = nil, nil
-    self.technology_selected, self.technology_history, self.creator_status = nil, nil, nil
+    self.technology_selected, self.creator_status = nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
 end
 
@@ -2120,9 +2033,6 @@ local function apply_action(self, action)
         self.view = "technology"
     elseif action == "view_science" then
         self.view = "science"
-    elseif action == "technology_history" then
-        self.technology_history = not self.technology_history
-        if self.android_probe then print("EON ANDROID TECHNOLOGY HISTORY " .. tostring(self.technology_history)) end
     elseif action == "technology_next" then
         local count=0
         for _,v in ipairs(self.world.civilization.societies) do

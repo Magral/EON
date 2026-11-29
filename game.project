@@ -1,6 +1,7 @@
 [project]
 title = EON
 version = 0.2.1
+dependencies#0 = https://github.com/Magral/Defold-Visual-Core/archive/80a978c0a0f20991e84d5bd8810785f127276dbb.zip
 custom_resources = assets/fonts/LICENSE-DejaVu.txt
 
 [bootstrap]
