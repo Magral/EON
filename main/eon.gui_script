@@ -940,9 +940,9 @@ local function draw_species_panel(self, g)
                         local left = center - g.side_width * 0.45 + column * g.side_width * 0.47
                         local yy = first_y - row * row_gap
                         local label = add_text(self, left, yy + 7,
-                            string.upper(factor.label), 0.38, COLORS.muted)
+                            string.upper(factor.label), 0.42, COLORS.muted)
                         gui.set_pivot(label, gui.PIVOT_W)
-                        gui.set_size(label, vmath.vector3(g.side_width * 0.38 / 0.38, 14, 0))
+                        gui.set_size(label, vmath.vector3(g.side_width * 0.38 / 0.42, 14, 0))
                         local bar_width = g.side_width * 0.22
                         local bar_x = left + g.side_width * 0.16
                         add_box(self, bar_x, yy - 5, bar_width, 5, COLORS.panel_alt)
@@ -952,7 +952,7 @@ local function draw_species_panel(self, g)
                                 factor.value >= 0.55 and COLORS.accent or COLORS.selected)
                         end
                         local amount = add_text(self, left + g.side_width * 0.40, yy - 5,
-                            integer(factor.value * 100) .. "%", 0.32, COLORS.text)
+                            integer(factor.value * 100) .. "%", 0.36, COLORS.text)
                         gui.set_pivot(amount, gui.PIVOT_E)
                     end
                 end
