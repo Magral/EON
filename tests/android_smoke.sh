@@ -149,7 +149,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y tech_history_x tech_history_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -180,10 +180,12 @@ map_left = margin + (map_area - map_width) / 2
 species_layer = map_left + 4.5 * (map_width - 10) / 9
 modal_width = min(logical_width * .88, 1080)
 free_choice = logical_width / 2 + (modal_width - 36) / 3
+content_width = logical_width - margin * 2
+tech_history_x = logical_width / 2 - content_width * .275 + content_width * .21 - 61
 print(y(28), x(right - 30), x(tabs - 61), y(16),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6),
-      x(species_layer), y(467))
+      x(species_layer), y(467), x(tech_history_x), y(309))
 PY
 )
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
@@ -220,6 +222,8 @@ PY
     tap_and_wait "$technology_x" "$y" "EON ANDROID VIEW technology"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-technology.png"
+    tap_and_wait "$tech_history_x" "$tech_history_y" "EON ANDROID TECHNOLOGY HISTORY true"
+    tap_and_wait "$tech_history_x" "$tech_history_y" "EON ANDROID TECHNOLOGY HISTORY false"
     tap_and_wait "$history_x" "$y" "EON ANDROID VIEW history"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-history.png"
