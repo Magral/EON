@@ -506,6 +506,38 @@ local function draw_map(self, g)
         end
     end
 
+    -- A small set of organism portraits turns population density into visible life
+    -- without covering the continent texture or region hit targets.
+    local organism_marks = {}
+    for index = 1, #map.regions do
+        local amount = populations[index]
+        local marker = dominant[index]
+        if self.layer == "species" and species then
+            amount = math.max(0, species.populations[index] or 0)
+            marker = amount > 0.5 and { role = species.role } or nil
+        end
+        if amount > 0.5 and marker then
+            organism_marks[#organism_marks + 1] = {
+                region_index = index, population = amount, role = marker.role
+            }
+        end
+    end
+    table.sort(organism_marks, function(a, b)
+        if a.population == b.population then return a.region_index < b.region_index end
+        return a.population > b.population
+    end)
+    for index = 1, math.min(8, #organism_marks) do
+        local mark = organism_marks[index]
+        local region = map.regions[mark.region_index]
+        local x, y = region_position(g, region)
+        local size = math.min(g.cell * region_row_scale(g, region) * 0.42, 22)
+        local color = mark.role == "producer" and COLORS.producer or
+            (mark.role == "predator" and COLORS.disaster or COLORS.consumer)
+        add_pie(self, x, y, size + 6, size + 6,
+            vmath.vector4(color.x, color.y, color.z, 0.46))
+        add_atlas_image(self, x, y, size, size, species_art_role(mark.role), 0.26)
+    end
+
     local society_palette = { COLORS.accent, COLORS.selected, COLORS.consumer, COLORS.migration,
         vmath.vector4(.79, .46, .83, 1), vmath.vector4(.91, .43, .33, 1) }
     local society_colors = {}
