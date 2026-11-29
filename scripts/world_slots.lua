@@ -57,6 +57,7 @@ function M.list(active, current, save_blocked)
             end
             preview = {
                 regions = world.planet.map.regions,
+                profile = world.planet.profile,
                 living_species = world.planet.biosphere.living_species or 0,
                 population = population,
                 living_societies = world.civilization.living_societies or 0,

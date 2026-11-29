@@ -395,10 +395,28 @@ local function species_by_id(biosphere)
     return result
 end
 
-local function map_generate(rng)
+local function generate_planet_profile(rng)
+    return {
+        version = 1,
+        water_inventory = 0.30 + rng:float() * 0.40,
+        geological_activity = 0.15 + rng:float() * 0.70,
+        insolation = 0.65 + rng:float() * 0.25,
+        atmosphere_density = 0.45 + rng:float() * 0.45,
+        greenhouse_strength = 0.20 + rng:float() * 0.60
+    }
+end
+
+local function map_generate(rng, profile)
     local width, height = 16, 8
     local regions = {}
     local elevation = {}
+    local ocean_threshold = profile and clamp(0.37 + profile.water_inventory * 0.12, 0.40, 0.46) or 0.40
+    local elevation_scale = profile and (2.45 + profile.geological_activity * 0.55) or 2.75
+    local temperature_adjustment = profile and
+        (profile.insolation - 0.775) * 0.16 +
+        (profile.atmosphere_density * profile.greenhouse_strength - 0.405) * 0.12 or 0
+    local moisture_adjustment = profile and
+        (profile.water_inventory - 0.50) * 0.18 + (profile.atmosphere_density - 0.675) * 0.05 or 0
     for index = 1, width * height do elevation[index] = rng:float() end
 
     -- Smooth neighbouring plate heights into connected seas and continents.
@@ -424,10 +442,12 @@ local function map_generate(rng)
         for x = 1, width do
             local id = (y - 1) * width + x
             local height_noise = (rng:float() - 0.5) * 0.045
-            local height_value = clamp(0.5 + (elevation[id] - 0.5) * 2.75 + height_noise, 0, 1)
-            local temperature = clamp(1 - latitude * 0.76 - math.max(0, height_value - 0.72) * 0.42 + (rng:float() - 0.5) * 0.14, 0, 1)
-            local moisture = clamp(0.48 + (rng:float() - 0.5) * 0.76 + (0.5 - latitude) * 0.12, 0, 1)
-            local biome = classify_biome(temperature, moisture, height_value, 0.40)
+            local height_value = clamp(0.5 + (elevation[id] - 0.5) * elevation_scale + height_noise, 0, 1)
+            local temperature = clamp(1 - latitude * 0.76 - math.max(0, height_value - 0.72) * 0.42 +
+                (rng:float() - 0.5) * 0.14 + temperature_adjustment, 0, 1)
+            local moisture = clamp(0.48 + (rng:float() - 0.5) * 0.76 +
+                (0.5 - latitude) * 0.12 + moisture_adjustment, 0, 1)
+            local biome = classify_biome(temperature, moisture, height_value, ocean_threshold)
             local fertility = clamp(Biomes[biome].fertility * 0.55 + moisture * 0.25 + temperature * 0.20, 0.04, 1)
             local neighbors = {}
             if y > 1 then neighbors[#neighbors + 1] = id - width end
@@ -435,14 +455,16 @@ local function map_generate(rng)
             neighbors[#neighbors + 1] = (y - 1) * width + ((x - 2) % width) + 1
             neighbors[#neighbors + 1] = (y - 1) * width + (x % width) + 1
             regions[id] = {
-                id = id, x = x, y = y, biome = biome, elevation = height_value, ocean_threshold = 0.40,
+                id = id, x = x, y = y, biome = biome, elevation = height_value, ocean_threshold = ocean_threshold,
                 temperature = temperature, moisture = moisture, water = moisture,
                 base_temperature = temperature, base_moisture = moisture,
                 climate_mean_temperature = temperature, climate_mean_moisture = moisture,
                 fertility = fertility, base_fertility = fertility,
                 biomass = 0.20 + fertility * 0.42,
                 capacity = 30 + fertility * 70, pollution = 0, disturbance = 0,
-                biome_candidate = biome, biome_candidate_years = 0, neighbors = neighbors
+                biome_candidate = biome, biome_candidate_years = 0, neighbors = neighbors,
+                geological_activity = profile and clamp(profile.geological_activity *
+                    (0.55 + height_value * 0.45), 0, 1) or nil
             }
         end
     end
@@ -1462,25 +1484,49 @@ EON.Biosphere = Biosphere
 
 local WorldGen = {}
 
-function WorldGen.generate(seed)
+function WorldGen.map_for_seed(seed, requested_generator_version)
     seed = tonumber(seed) or 1
+    if tonumber(requested_generator_version) == 2 then
+        return map_generate(RNG.new(seed):fork("eon.planet.map.v2")), nil
+    end
     local root = RNG.new(seed)
-    local map_rng = root:fork("eon.planet.map.v2")
-    local biosphere_rng = root:fork("eon.planet.biosphere.v2")
-    local map = map_generate(map_rng)
-    local orbit_rng = root:fork("eon.planet.orbit.v1")
+    local profile = generate_planet_profile(root:fork("eon.planet.profile.v1"))
+    return map_generate(root:fork("eon.planet.map.v3"), profile), profile
+end
+
+function WorldGen.generate(seed, requested_generator_version)
+    seed = tonumber(seed) or 1
+    local generator_version = tonumber(requested_generator_version) == 2 and 2 or 3
+    local root = RNG.new(seed)
+    local profile = generator_version == 3 and
+        generate_planet_profile(root:fork("eon.planet.profile.v1")) or nil
+    local map_rng = root:fork(generator_version == 2 and "eon.planet.map.v2" or "eon.planet.map.v3")
+    local biosphere_rng = root:fork(generator_version == 2 and "eon.planet.biosphere.v2" or "eon.planet.biosphere.v3")
+    local map = map_generate(map_rng, profile)
+    local orbit_rng = root:fork(generator_version == 2 and "eon.planet.orbit.v1" or "eon.planet.orbit.v2")
     local climate = {}
     -- An independent stream keeps stable worlds and old saves on their existing trajectories.
     if orbit_rng:chance(0.10) then
         local mean, swing = orbit_rng:float(), orbit_rng:float()
         local dim = orbit_rng:fork("eon.planet.orbit.dim"):chance(0.25)
-        climate.orbit = {
-            mean = dim and (0.45 + 0.025 * mean) or (0.32 + 0.44 * mean),
-            amplitude = dim and (0.005 + 0.020 * swing) or (0.10 + 0.40 * swing),
-            period = orbit_rng:int(180, 460),
-            phase = 2 * math.pi * orbit_rng:float()
-        }
+        if generator_version == 2 then
+            climate.orbit = {
+                mean = dim and (0.45 + 0.025 * mean) or (0.32 + 0.44 * mean),
+                amplitude = dim and (0.005 + 0.020 * swing) or (0.10 + 0.40 * swing),
+                period = orbit_rng:int(180, 460),
+                phase = 2 * math.pi * orbit_rng:float()
+            }
+        else
+            climate.orbit = {
+                mean = clamp(profile.insolation * (0.92 + mean * 0.08), 0.04, 0.99),
+                amplitude = dim and (0.005 + 0.020 * swing) or (0.08 + 0.28 * swing),
+                period = orbit_rng:int(180, 460),
+                phase = 2 * math.pi * orbit_rng:float()
+            }
+        end
         climate.insolation = orbit_light(climate.orbit, 0)
+    elseif profile then
+        climate.insolation = profile.insolation
     end
     local biosphere = biosphere_generate(map, biosphere_rng, climate.insolation)
     -- Cognitive potential is species-specific and seeded independently from map and population streams.
@@ -1495,8 +1541,9 @@ function WorldGen.generate(seed)
     end
 
     local world = {
-        meta = { version = "0.2.0", schema_version = 2, generator_version = 2, seed = seed, year = 0 },
-        planet = { map = map, biosphere = biosphere, climate = climate, ecology = { biomass = 0, biodiversity = 1, recovery = 0, recovery_active = false } },
+        meta = { version = "0.2.0", schema_version = 2, generator_version = generator_version, seed = seed, year = 0 },
+        planet = { map = map, biosphere = biosphere, climate = climate, profile = profile,
+            ecology = { biomass = 0, biodiversity = 1, recovery = 0, recovery_active = false } },
         civilization = { population = 0, knowledge = 0, era_name = "Доисторическая эпоха", social = { stability = 0.5 } },
         creator = { influence = 0, intervention_level = "medium" },
         calendar = { year = 0 },
@@ -1535,13 +1582,25 @@ function Save.migrate(world)
 
     local generator_version = tonumber(world.meta.generator_version)
     local regenerated_world_state = false
+    local regeneration_version = generator_version == 3 and 3 or 2
+    local seed = tonumber(world.meta.seed) or 1
+    if regeneration_version == 3 then
+        world.planet.profile = world.planet.profile or
+            generate_planet_profile(RNG.new(seed):fork("eon.planet.profile.v1"))
+    else
+        world.planet.profile = nil
+    end
     if not world.planet.map or not world.planet.biosphere then
         regenerated_world_state = true
-        local seed = tonumber(world.meta.seed) or 1
-        local map_rng = RNG.new(seed):fork("eon.planet.map.v2")
-        local biosphere_rng = RNG.new(seed):fork("eon.planet.biosphere.v2")
-        if not world.planet.map then world.planet.map = map_generate(map_rng) end
-        if not world.planet.biosphere then world.planet.biosphere = biosphere_generate(world.planet.map, biosphere_rng) end
+        local root = RNG.new(seed)
+        local map_rng = root:fork(regeneration_version == 3 and "eon.planet.map.v3" or "eon.planet.map.v2")
+        local biosphere_rng = root:fork(regeneration_version == 3 and
+            "eon.planet.biosphere.v3" or "eon.planet.biosphere.v2")
+        if not world.planet.map then world.planet.map = map_generate(map_rng, world.planet.profile) end
+        if not world.planet.biosphere then
+            local initial_light = world.planet.profile and world.planet.profile.insolation
+            world.planet.biosphere = biosphere_generate(world.planet.map, biosphere_rng, initial_light)
+        end
         world.rng_states = world.rng_states or {}
         world.rng_states.map = world.rng_states.map or map_rng:get_state()
         world.rng_states.biosphere = world.rng_states.biosphere or biosphere_rng:get_state()
