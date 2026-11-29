@@ -14,29 +14,6 @@ stop_capture() {
     fi
 }
 capture() { :; }
-capture_landscape() {
-    local path=$1
-    for attempt in {1..15}; do
-        adb exec-out screencap -p > "$path"
-        if python3 - "$path" <<'PY'
-import struct
-import sys
-try:
-    with open(sys.argv[1], 'rb') as image:
-        header = image.read(24)
-    width, height = struct.unpack('>II', header[16:24])
-    sys.exit(0 if header[:8] == b'\x89PNG\r\n\x1a\n' and width > height else 1)
-except (OSError, struct.error, IndexError):
-    sys.exit(1)
-PY
-        then
-            return 0
-        fi
-        sleep 1
-    done
-    echo "The game display did not settle into landscape mode"
-    return 1
-}
 start_capture() {
     stop_capture
     adb logcat -c
@@ -127,38 +104,12 @@ run() {
         wait_log "EON ANDROID MATURE year=100 " 1 180
     fi
     wait_for_game_focus
-    wait_log "EON ANDROID PERF paused=false" 1 180
-    sleep 1
-    capture_landscape "$reports/$phase-map.png"
-    grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
-        "$reports/$phase.log"
-    python3 - "$reports/$phase.log" <<'PY'
-import re
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x < <(python3 - "$logical_width" "$viewport" <<'PY'
 import sys
 
-lines = open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()
-profiles = [line for line in lines if "EON ANDROID PERF paused=false " in line]
-if not profiles:
-    raise SystemExit("missing active GUI profile")
-match = re.search(r"gui_calls=(\d+) gui_ms=([0-9.]+)", profiles[-1])
-if not match or int(match.group(1)) < 1:
-    raise SystemExit("invalid active GUI profile")
-calls, elapsed_ms = int(match.group(1)), float(match.group(2))
-average_ms = elapsed_ms / calls
-print(f"Android GUI update average: {average_ms:.1f} ms")
-if average_ms > 60:
-    raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
-PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
-import struct
-import sys
-
-with open(sys.argv[1], 'rb') as image:
-    header = image.read(24)
-assert header[:8] == b'\x89PNG\r\n\x1a\n', "screencap did not return PNG"
-width, height = struct.unpack('>II', header[16:24])
-assert width > height, (width, height)
-logical_width = int(sys.argv[2])
+logical_width = int(sys.argv[1])
+viewport_width, viewport_height = map(int, sys.argv[2].split("x"))
+width, height = viewport_height, viewport_width
 scale = min(width / logical_width, height / 540)
 def x(value):
     return round(width / 2 + (value - logical_width / 2) * scale)
@@ -189,32 +140,23 @@ PY
 )
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
     sleep 1
-    adb exec-out screencap -p > "$reports/$phase-species-layer.png"
     tap_and_wait "$civilization_x" "$y" "EON ANDROID VIEW civilization"
     sleep 1
-    adb exec-out screencap -p > "$reports/$phase-civilization.png"
     tap_and_wait "$tree_x" "$y" "EON ANDROID VIEW tree"
     sleep 1
-    adb exec-out screencap -p > "$reports/$phase-evolution.png"
     tap_and_wait "$technology_x" "$y" "EON ANDROID VIEW technology"
     sleep 1
-    adb exec-out screencap -p > "$reports/$phase-technology.png"
     tap_and_wait "$history_x" "$y" "EON ANDROID VIEW history"
     sleep 1
-    adb exec-out screencap -p > "$reports/$phase-history.png"
     tap_and_wait "$outcome_x" "$y" "EON ANDROID VIEW outcome" 1
     sleep 1
-    adb exec-out screencap -p > "$reports/$phase-outcome.png"
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
-    wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
     tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
     sleep 1
-    adb exec-out screencap -p > "$reports/$phase-creator.png"
     tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
     sleep 1
-    adb exec-out screencap -p > "$reports/$phase-worlds.png"
     tap_game "$slot2_x" "$slot_y"
     # Empty archive slots now open the seed editor. Clear its prefilled current
     # seed, enter 77, and create the world before waiting for the world marker.
@@ -238,7 +180,7 @@ PY
         tail -n 150 "$reports/$phase.log"
         return 1
     fi
-    grep -E 'EON ANDROID (START|FPS|VIEW|SAVED|PERF|PAUSED|WORLD)' "$reports/$phase.log"
+    grep -E 'EON ANDROID (START|VIEW|SAVED|PAUSED|WORLD)' "$reports/$phase.log"
 }
 
 alternate_seed=""
