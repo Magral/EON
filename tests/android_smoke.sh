@@ -14,6 +14,29 @@ stop_capture() {
     fi
 }
 capture() { :; }
+capture_landscape() {
+    local path=$1
+    for attempt in {1..15}; do
+        adb exec-out screencap -p > "$path"
+        if python3 - "$path" <<'PY'
+import struct
+import sys
+try:
+    with open(sys.argv[1], 'rb') as image:
+        header = image.read(24)
+    width, height = struct.unpack('>II', header[16:24])
+    sys.exit(0 if header[:8] == b'\\x89PNG\\r\\n\\x1a\\n' and width > height else 1)
+except (OSError, struct.error, IndexError):
+    sys.exit(1)
+PY
+        then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "The game display did not settle into landscape mode"
+    return 1
+}
 start_capture() {
     stop_capture
     adb logcat -c
@@ -79,10 +102,11 @@ run() {
     wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
     wait_log "EON OBSERVATORY READY" 1 150
     wait_for_game_focus
-    adb exec-out screencap -p > "$reports/$phase-map.png"
     wait_log "EON ANDROID PERF paused=false" 1 180
     grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
         "$reports/$phase.log"
+    sleep 1
+    capture_landscape "$reports/$phase-map.png"
     read -r x y pause_x worlds_x worlds_y slot_x slot1_y slot2_y creator_x creator_y modal_x modal_y civilization_x tree_x technology_x history_x outcome_x < <(python3 - "$reports/$phase-map.png" <<'PY'
 import struct
 import sys
