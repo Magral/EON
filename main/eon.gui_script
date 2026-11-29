@@ -488,6 +488,7 @@ local function draw_map(self, g)
     draw_civilization_trade_routes(self, g, map)
     sync_migration_particles(self, g)
 
+    local selected_focus_region
     if species and not species.extinct then
         local focus_region, focus_population = nil, 0
         for index, population in ipairs(species.populations or {}) do
@@ -495,12 +496,50 @@ local function draw_map(self, g)
                 focus_region, focus_population = index, population
             end
         end
+        selected_focus_region = focus_region
         if focus_region then
             local region = map.regions[focus_region]
             local x, y = region_position(g, region)
             add_pie(self, x, y, 34, 34, vmath.vector4(.08,.30,.30,.9))
             gui.set_inner_radius(self.nodes[#self.nodes], 15)
-            add_atlas_image(self, x, y, 26, 26, species.role or "producer", .25)
+            add_atlas_image(self, x, y, 26, 26, species_art_role(species.role), .25)
+        end
+    end
+
+    if self.layer == "species" then
+        local candidates = {}
+        for _, current in ipairs(self.world.planet.biosphere.species or {}) do
+            if not current.extinct then
+                local region_index, population = nil, 0
+                for index, amount in ipairs(current.populations or {}) do
+                    if amount > population then
+                        region_index, population = index, amount
+                    end
+                end
+                if region_index and population > 0.5 then
+                    candidates[#candidates + 1] = {
+                        region = region_index, population = population,
+                        species = current, id = tostring(current.id)
+                    }
+                end
+            end
+        end
+        table.sort(candidates, function(a,b)
+            if a.population == b.population then return a.id < b.id end
+            return a.population > b.population
+        end)
+        local seen, shown = {}, 0
+        for _, candidate in ipairs(candidates) do
+            if candidate.region ~= selected_focus_region and not seen[candidate.region] then
+                seen[candidate.region] = true
+                local x, y = region_position(g, map.regions[candidate.region])
+                add_pie(self, x, y, 28, 28, vmath.vector4(.05,.14,.18,.94))
+                gui.set_inner_radius(self.nodes[#self.nodes], 12)
+                add_atlas_image(self, x, y, 22, 22,
+                    species_art_role(candidate.species.role), .25)
+                shown = shown + 1
+                if shown >= 7 then break end
+            end
         end
     end
 
@@ -976,7 +1015,7 @@ local function draw_technology_panel(self,g)
     self.technology_selected=math.max(1,math.min(#active,self.technology_selected or 1))
     local v=active[self.technology_selected]
     add_button(self,g.margin+68,y,120,26,"НАУКА","view_science",false)
-    add_button(self,g.width-g.margin-68,y,120,26,"НАРОД "..self.technology_selected.."/"..#active,"technology_next",false)
+    add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
     local town_count=0
     for _,settlement in ipairs(c.settlements) do
         if settlement.civilization_id==v.id and settlement.population>0 then town_count=town_count+1 end
@@ -1035,7 +1074,7 @@ local function draw_science_panel(self,g)
     end
     self.technology_selected=math.max(1,math.min(#active,self.technology_selected or 1))
     local v=active[self.technology_selected]
-    add_button(self,g.width-g.margin-68,y,120,26,"НАРОД "..self.technology_selected.."/"..#active,"technology_next",false)
+    add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
     local info=EON.Science.summary(self.world,v.id)
     add_text(self,x,y-38,v.name,.65,COLORS.selected)
     if not info then add_text(self,x,y-85,"Научная статистика появится после годового цикла.",.53,COLORS.muted); return end
@@ -1116,7 +1155,7 @@ local function draw_outcome(self,g)
         add_button(self,g.margin+70,y-30,128,24,final and "ТЕКУЩИЕ" or "ПЕРВЫЙ ИТОГ","outcome_live",false)
     end
     add_button(self,g.width-g.margin-70,y-30,128,24,self.outcome_achievements and "КРИТЕРИИ" or "ДОСТИЖЕНИЯ","outcome_achievements",false)
-    add_text(self,x,y-30,"ГОД "..integer(s.year).." · НАРОДОВ "..s.living_societies.." · ЖИТЕЛЕЙ "..integer(s.population),.49,COLORS.text)
+    add_text(self,x,y-30,"ГОД "..integer(s.year).." · ОБЩЕСТВ "..s.living_societies.." · ЖИТЕЛЕЙ "..integer(s.population),.49,COLORS.text)
     if self.outcome_achievements then
         for i,a in ipairs(info.achievements) do
             local year=final and info.outcome.achievements[a.id] or (not final and a.year or nil)
