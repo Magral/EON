@@ -326,6 +326,27 @@ test("failed primary save leaves the last valid save intact", function()
     _G.sys = previous_sys
 end)
 
+test("failed backup write prevents replacing the current save", function()
+    local previous_sys = _G.sys
+    local storage, fail_backup = {}, false
+    _G.sys = {
+        save = function(slot, value)
+            if fail_backup and slot == "protected_slot_backup" then return false, "simulated_backup_failure" end
+            storage[slot] = clone(value)
+            return true
+        end,
+        load = function(slot) return clone(storage[slot]) end
+    }
+    local first, second = EON.WorldGen.generate(11223), EON.WorldGen.generate(44556)
+    check(EON.Save.save(first, "protected_slot"), "initial save failed")
+    fail_backup = true
+    local saved, reason = EON.Save.save(second, "protected_slot")
+    check(not saved and reason == "simulated_backup_failure", "backup failure was not reported")
+    local loaded = EON.Save.load("protected_slot")
+    check(loaded and loaded.meta.seed == 11223, "backup failure allowed primary replacement")
+    _G.sys = previous_sys
+end)
+
 test("archive accepts reproducible explicit seeds and rejects invalid values", function()
     check(WorldSlots.parse_seed("104729") == 104729, "valid seed rejected")
     check(WorldSlots.parse_seed("0") == nil, "zero seed accepted")
