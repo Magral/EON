@@ -14,6 +14,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Checkout pinned Defold Visual Core
+        uses: actions/checkout@v4
+        with:
+          repository: Magral/Defold-Visual-Core
+          ref: 9b511d4b4faaefc529e934558c131989d27f8518
+          path: .defold-core
+          persist-credentials: false
       - name: Install Lua 5.1
         run: |
           sudo apt-get update
@@ -23,6 +30,8 @@ jobs:
           find scripts tests -name '*.lua' -print0 | xargs -0 -r -n1 luac5.1 -p
           luac5.1 -p main/main.script main/eon.gui_script
       - name: Run automated tests
+        env:
+          LUA_PATH: ./.defold-core/?.lua;;
         run: lua5.1 tests/run.lua
 
   defold-arm64:
