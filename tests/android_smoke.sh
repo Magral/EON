@@ -90,6 +90,25 @@ tap_game() {
     adb shell input tap "$@"
 }
 
+tap_and_wait() {
+    local x=$1 y=$2 pattern=$3 count=${4:-1}
+    local attempt deadline matches
+    for attempt in 1 2 3; do
+        tap_game "$x" "$y"
+        deadline=$((SECONDS + 8))
+        while (( SECONDS < deadline )); do
+            matches=$(grep -Fc "$pattern" "$reports/$phase.log" || true)
+            if (( matches >= count )); then return 0; fi
+            sleep 1
+        done
+        sleep 1
+    done
+    echo "Missing runtime marker after repeated input: $pattern"
+    stop_capture
+    tail -n 150 "$reports/$phase.log"
+    return 1
+}
+
 run() {
     phase=$1
     local viewport=$2 start_year=$3 loaded=$4 save_year=$5
@@ -147,59 +166,44 @@ def y(value):
 print(x(462), y(28), x(865), x(316), y(26), x(819), y(108), y(202), x(804), y(28), x(740), y(370), x(576), x(521), x(632), x(689), x(744), x(334), y(467))
 PY
 )
-    tap_game "$species_layer_x" "$species_layer_y"
-    wait_log "EON ANDROID LAYER species"
+    tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-species-layer.png"
-    tap_game "$x" "$y"
-    wait_log "EON ANDROID VIEW chart"
+    tap_and_wait "$x" "$y" "EON ANDROID VIEW chart"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-chart.png"
-    tap_game "$civilization_x" "$y"
-    wait_log "EON ANDROID VIEW civilization"
+    tap_and_wait "$civilization_x" "$y" "EON ANDROID VIEW civilization"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-civilization.png"
-    tap_game "$tree_x" "$y"
-    wait_log "EON ANDROID VIEW tree"
+    tap_and_wait "$tree_x" "$y" "EON ANDROID VIEW tree"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-evolution.png"
-    tap_game "$technology_x" "$y"
-    wait_log "EON ANDROID VIEW technology"
+    tap_and_wait "$technology_x" "$y" "EON ANDROID VIEW technology"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-technology.png"
-    tap_game "$history_x" "$y"
-    wait_log "EON ANDROID VIEW history"
+    tap_and_wait "$history_x" "$y" "EON ANDROID VIEW history"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-history.png"
-    tap_game "$outcome_x" "$y"
-    wait_log "EON ANDROID VIEW outcome"
+    tap_and_wait "$outcome_x" "$y" "EON ANDROID VIEW outcome" 1
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-outcome.png"
-    tap_game "$pause_x" "$y"
-    wait_log "EON ANDROID PAUSED true"
+    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
     wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
-    tap_game "$pause_x" "$y"
-    wait_log "EON ANDROID PAUSED false"
-    tap_game "$creator_x" "$creator_y"
-    wait_log "EON ANDROID CREATOR MODAL paused=true"
+    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
+    tap_and_wait "$creator_x" "$creator_y" "EON ANDROID CREATOR MODAL paused=true"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-creator.png"
-    tap_game "$modal_x" "$modal_y"
-    wait_log "EON ANDROID CREATOR RESUMED"
-    tap_game "$worlds_x" "$worlds_y"
-    wait_log "EON ANDROID VIEW worlds"
+    tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
+    tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
     adb exec-out screencap -p > "$reports/$phase-worlds.png"
-    tap_game "$slot_x" "$slot2_y"
-    wait_log "EON ANDROID WORLD slot=2 seed="
+    tap_and_wait "$slot_x" "$slot2_y" "EON ANDROID WORLD slot=2 seed="
     local alternate
     alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
     [[ -n "$alternate" ]]
     if [[ -z "$alternate_seed" ]]; then alternate_seed=$alternate; fi
     [[ "$alternate" == "$alternate_seed" ]]
-    tap_game "$worlds_x" "$worlds_y"
-    wait_log "EON ANDROID VIEW worlds" 2
-    tap_game "$slot_x" "$slot1_y"
-    wait_log "EON ANDROID WORLD slot=1 seed=104729 "
+    tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 2
+    tap_and_wait "$slot_x" "$slot1_y" "EON ANDROID WORLD slot=1 seed=1466206 "
     wait_log "EON ANDROID SAVED year=$save_year slot=1"
     adb shell am force-stop "$package"
     sleep 1

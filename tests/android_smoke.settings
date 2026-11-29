@@ -3,5 +3,6 @@ package = com.magral.eon.smoke
 
 [eon]
 android_probe = 1
+android_seed = 1466206
 android_mature_year = 100
 creator_modal_probe = 1
