@@ -163,15 +163,12 @@ def y(value):
     return round(height / 2 + (value - 270) * scale)
 
 # Button centers in the Android viewport, measured from the top left.
-print(x(462), y(28), x(865), x(316), y(26), x(819), y(108), y(202), x(804), y(28), x(740), y(370), x(576), x(521), x(632), x(689), x(744), x(334), y(467))
+print(x(462), y(28), x(865), x(379), y(26), x(819), y(108), y(202), x(804), y(28), x(740), y(370), x(576), x(521), x(632), x(689), x(744), x(334), y(467))
 PY
 )
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-species-layer.png"
-    tap_and_wait "$x" "$y" "EON ANDROID VIEW chart"
-    sleep 1
-    adb exec-out screencap -p > "$reports/$phase-chart.png"
     tap_and_wait "$civilization_x" "$y" "EON ANDROID VIEW civilization"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-civilization.png"

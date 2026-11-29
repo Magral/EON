@@ -18,7 +18,7 @@ run() {
     grep -F "EON SMOKE START year=$start loaded=$loaded" "$log"
     grep -F "EON SMOKE SAVED year=$finish" "$log"
     grep -F "EON WORLDS SMOKE PASSED alternate=" "$log"
-    for view in map chart tree civilization technology science history creator outcome; do
+    for view in map tree civilization technology science history creator outcome; do
         grep -Fx "DEBUG:SCRIPT: EON SMOKE VIEW $view" "$log"
     done
     if grep -Eq 'ERROR:(SCRIPT|GUI)|EON (.*SAVE ERROR|SAVE BLOCKED)' "$log"; then

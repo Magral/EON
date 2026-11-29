@@ -2,6 +2,7 @@ local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
 local PlanetMap = require "scripts.planet_map"
+local ProceduralIdentity = require "scripts.procedural_identity"
 
 local COLORS = {
     background = vmath.vector4(0.035, 0.055, 0.075, 1),
@@ -20,18 +21,12 @@ local COLORS = {
     season = vmath.vector4(0.93, 0.76, 0.38, 1)
 }
 
-local BIOME_COLORS = {
-    ocean = vmath.vector4(0.08, 0.28, 0.53, 1),
-    tundra = vmath.vector4(0.72, 0.79, 0.78, 1),
-    boreal_forest = vmath.vector4(0.16, 0.38, 0.30, 1),
-    temperate_forest = vmath.vector4(0.20, 0.57, 0.34, 1),
-    rainforest = vmath.vector4(0.08, 0.48, 0.31, 1),
-    grassland = vmath.vector4(0.58, 0.66, 0.27, 1),
-    savanna = vmath.vector4(0.76, 0.62, 0.25, 1),
-    desert = vmath.vector4(0.78, 0.48, 0.25, 1),
-    wetland = vmath.vector4(0.27, 0.57, 0.54, 1),
-    alpine = vmath.vector4(0.63, 0.69, 0.76, 1)
-}
+local function vector_palette(colors)
+    local result = {}
+    for biome, color in pairs(colors or {}) do result[biome] = vmath.vector4(color.r, color.g, color.b, 1) end
+    return result
+end
+
 
 local LAYERS = {
     { id = "biome", label = "БИОМЫ" },
@@ -58,9 +53,9 @@ local function heat_color(value, low, high)
     )
 end
 
-local function layer_color(layer, value)
+local function layer_color(layer, value, biome_colors)
     if layer == "biome" then
-        return BIOME_COLORS[value] or COLORS.panel_alt
+        return (biome_colors and biome_colors[value]) or COLORS.panel_alt
     elseif layer == "temperature" then
         return heat_color(value, vmath.vector3(0.10, 0.36, 0.78), vmath.vector3(0.91, 0.28, 0.16))
     elseif layer == "moisture" then
@@ -329,7 +324,6 @@ local function draw_header(self, g)
 
     local tabs = {
         { label = "КАРТА", action = "view_map", id = "map" },
-        { label = "ГРАФИК", action = "view_chart", id = "chart" },
         { label = "ЭВОЛЮЦИЯ", action = "view_tree", id = "tree" },
         { label = "ЦИВИЛ.", action = "view_civilization", id = "civilization" },
         { label = "ТЕХНО", action = "view_technology", id = "technology" },
@@ -398,13 +392,24 @@ local function draw_map(self, g)
     local species = selected_species(self)
     local values = Observatory.layer_values(self.world, self.layer, species and species.id)
     local map = self.world.planet.map
+    local palette_year = math.floor((self.world.meta.year or 0) / 8)
+    local palette_key = table.concat({
+        tostring(self.world_index or 1), tostring(self.world.meta.seed), tostring(palette_year)
+    }, ":")
+    if self.planet_palette_key ~= palette_key then
+        self.planet_identity = ProceduralIdentity.planet(self.world)
+        self.biome_colors = vector_palette(self.planet_identity.biome_colors)
+        self.planet_palette_key = palette_key
+    end
+    local identity = self.planet_identity
+    local biome_colors = self.biome_colors
     local colors, populations, dominant = {}, {}, {}
     for index, region in ipairs(map.regions) do
-        local color = layer_color(self.layer, values[index])
+        local color = layer_color(self.layer, values[index], biome_colors)
         if self.layer == "biome" and region.biome_transition then
             local transition = region.biome_transition
-            color = blend_color(BIOME_COLORS[transition.from] or color,
-                BIOME_COLORS[transition.to] or color, transition.progress or 0)
+            color = blend_color(biome_colors[transition.from] or color,
+                biome_colors[transition.to] or color, transition.progress or 0)
         end
         if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
             color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
@@ -425,13 +430,13 @@ local function draw_map(self, g)
         end
     end
 
-    local ocean = BIOME_COLORS.ocean
+    local ocean = biome_colors.ocean
     -- The map's climate and biome colors do not need a full raster rebuild every simulation year.
     -- An eight-year visual cadence keeps the planet lively without blocking the mobile frame.
-    local visual_year = math.floor((self.world.meta.year or 0) / 8)
+    local visual_year = palette_year
     local texture_key = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
-        tostring(visual_year), tostring(self.layer or "biome"),
+        tostring(visual_year), identity.signature, tostring(self.layer or "biome"),
         tostring(species and species.id or "")
     }, ":")
     local texture_ready = self.planet_texture_ready
@@ -705,41 +710,6 @@ local function draw_region_panel(self, g)
     add_button(self, center + g.side_width * 0.34, 86, 54, 22, "ВИД ▶", "species_next", false)
 end
 
-local function draw_series(self, g, series, x, y, width, height, color, title)
-    add_text(self, x + width * 0.5, y + height + 16, title, 0.58, COLORS.muted)
-    add_box(self, x + width * 0.5, y + height * 0.5, width, 1, COLORS.border)
-    local maximum = 1
-    for index = 1, #series do maximum = math.max(maximum, series[index].value or 0) end
-    local gap = 2
-    local bar_width = math.max(2, (width - gap * math.max(0, #series - 1)) / math.max(1, #series))
-    for index = 1, #series do
-        local value = series[index].value or 0
-        local bar_height = math.max(2, height * value / maximum)
-        local bar_x = x + (index - 0.5) * (bar_width + gap)
-        add_box(self, bar_x, y + bar_height * 0.5, bar_width, bar_height, color)
-    end
-    if #series > 0 then
-        add_text(self, x + 28, y - 12, "ГОД " .. integer(series[1].year), 0.46, COLORS.muted)
-        add_text(self, x + width - 32, y - 12, integer(series[#series].year), 0.46, COLORS.muted)
-        add_text(self, x + width - 35, y + height + 17, integer(maximum), 0.46, COLORS.text)
-    end
-end
-
-local function draw_chart(self, g)
-    local species = selected_species(self)
-    local left = g.map_left + 10
-    local width = g.grid_width - 20
-    add_text(self, left + width * 0.5, g.height - 88, "ДИНАМИКА ЭКОСИСТЕМЫ · ПОСЛЕДНИЕ 48 ЛЕТ", 0.62, COLORS.muted)
-    if not species then return end
-
-    local species_series = Observatory.population_series(self.world, species.id, 48)
-    local total_series = Observatory.population_series(self.world, nil, 48)
-    draw_series(self, g, species_series, left, 285, width, 95, COLORS.consumer, species.name)
-    draw_series(self, g, total_series, left, 145, width, 95, COLORS.producer, "ОБЩАЯ ЧИСЛЕННОСТЬ БИОСФЕРЫ")
-    add_text(self, left + width * 0.5, 105,
-        "ТЕКУЩАЯ ЧИСЛЕННОСТЬ ВИДА: " .. integer(species.total_population), 0.54, COLORS.accent)
-end
-
 local function draw_tree(self, g)
     local selected = selected_species(self)
     local left = g.map_left + 12
@@ -881,84 +851,92 @@ end
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
-    add_box(self, center, g.height * 0.49, g.side_width, g.height * 0.69, COLORS.panel)
-    add_text(self, center, g.height - 88, "ВИД И ЕГО ЭКОЛОГИЯ", 0.62, COLORS.accent)
+    local width = g.side_width
+    add_box(self, center, g.height * 0.49, width, g.height * 0.69, COLORS.panel)
+    add_text(self, center, g.height - 88, "ВЫБРАННЫЙ ВИД", 0.62, COLORS.accent)
     if species then
-        local portrait_x = center - g.side_width * 0.31
-        local portrait_y = g.height - 202
-        local portrait_size = math.min(96, g.side_width * 0.29)
-        local role_color = species.role == "producer" and COLORS.producer or
-            (species.role == "predator" and COLORS.disaster or COLORS.consumer)
-        add_pie(self, portrait_x, portrait_y, portrait_size + 12, portrait_size + 12,
-            vmath.vector4(role_color.x, role_color.y, role_color.z, 0.27))
-        add_pie(self, portrait_x, portrait_y, portrait_size + 4, portrait_size + 4,
-            vmath.vector4(.035, .075, .09, 1))
-        add_atlas_image(self, portrait_x, portrait_y, portrait_size, portrait_size,
-            species_art_role(species.role), .25)
-
-        local detail_x = center + g.side_width * 0.02
-        local function detail(text, y, scale, color)
-            local node = add_text(self, detail_x, y, text, scale, color)
-            gui.set_pivot(node, gui.PIVOT_W)
-            gui.set_size(node, vmath.vector3(g.side_width * .47 / scale, 20, 0))
-            return node
+        local phenotype = ProceduralIdentity.species(species, self.world.meta.seed)
+        local portrait_x = center - width * 0.31
+        local portrait_y = g.height - 155
+        local tint = vmath.vector4(phenotype.color.r, phenotype.color.g, phenotype.color.b, 0.34)
+        local halo = add_pie(self, portrait_x, portrait_y, 86, 86, tint)
+        gui.set_inner_radius(halo, 38)
+        local core = add_pie(self, portrait_x, portrait_y, 68, 68, COLORS.panel_alt)
+        gui.set_fill_angle(core, 360)
+        local portrait = add_atlas_image(self, portrait_x, portrait_y, 56, 56,
+            species_art_role(species.role), 0.24)
+        gui.set_color(portrait, vmath.vector4(
+            math.min(1, phenotype.color.r + phenotype.glow * 0.10),
+            math.min(1, phenotype.color.g + phenotype.glow * 0.10),
+            math.min(1, phenotype.color.b + phenotype.glow * 0.10), 1))
+        gui.set_scale(portrait, vmath.vector3(phenotype.body_scale_x, phenotype.body_scale_y, 1))
+        if phenotype.markings > 0 then
+            for mark = 1, phenotype.markings do
+                local angle = (mark - 1) * 6.283185307 / phenotype.markings + phenotype.hue * 0.0174533
+                add_pie(self, portrait_x + math.cos(angle) * 30, portrait_y + math.sin(angle) * 30,
+                    3.5, 3.5, COLORS.selected)
+            end
         end
-        detail(species.name, g.height - 129, 0.54, COLORS.text)
-        detail(string.upper(species_label_role(species.role)), g.height - 153, 0.39, COLORS.accent)
-        detail("ПОПУЛЯЦИЯ  " .. integer(species.total_population), g.height - 178, 0.43, COLORS.text)
-        detail("ПОКОЛЕНИЕ  " .. tostring(species.generation or 0), g.height - 199, 0.40, COLORS.muted)
-        detail("МУТАЦИИ  " .. tostring(species.mutation_count or 0), g.height - 219, 0.40, COLORS.muted)
-        detail("ПРИСПОСОБЛЕННОСТЬ  " .. number(species.mean_fitness), g.height - 240, 0.37, COLORS.text)
-        detail("КОНКУРЕНЦИЯ  " .. number(species.competition_index), g.height - 260, 0.37, COLORS.season)
+
+        local info_x = center + width * 0.05
+        local name = add_text(self, info_x, g.height - 123, species.name, 0.63, COLORS.text)
+        gui.set_pivot(name, gui.PIVOT_W)
+        local role = add_text(self, info_x, g.height - 150,
+            string.upper(species_label_role(species.role)), 0.45, COLORS.muted)
+        gui.set_pivot(role, gui.PIVOT_W)
+        local morphology = add_text(self, info_x, g.height - 177,
+            string.upper(phenotype.size_class) .. " · " .. tostring(phenotype.appendages) .. " ОТРОСТК.", 0.39, COLORS.accent)
+        gui.set_pivot(morphology, gui.PIVOT_W)
+
+        add_text(self, center, g.height - 214,
+            "ПОПУЛЯЦИЯ  " .. integer(species.total_population), 0.54, COLORS.text)
+        add_text(self, center, g.height - 240,
+            "ПОКОЛЕНИЕ " .. tostring(species.generation or 0) ..
+            "   ·   МУТАЦИЙ " .. tostring(species.mutation_count or 0), 0.46, COLORS.muted)
+        add_text(self, center, g.height - 265,
+            "СРЕДА " .. number(species.mean_fitness) ..
+            "   ·   КОНКУРЕНЦИЯ " .. number(species.competition_index), 0.45, COLORS.season)
 
         local profile = EON.Civilization.sapience_profile(self.world, species)
-        local readiness = profile and profile.readiness or 0
-        add_text(self, center, g.height - 287,
-            "ФАКТОРЫ РАЗУМА  ·  ГОТОВНОСТЬ " .. integer(readiness * 100) .. "%",
-            0.43, readiness >= 0.40 and COLORS.accent or COLORS.muted)
         if profile then
-            add_text(self, center, g.height - 305, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", 0.39, COLORS.muted)
-            local function draw_factor(index, factor, yy)
-                local label = add_text(self, center - g.side_width * 0.45, yy,
-                    string.upper(factor.label), 0.35, COLORS.muted)
-                gui.set_pivot(label, gui.PIVOT_W)
-                local bar_width = g.side_width * 0.25
-                local bar_x = center + g.side_width * 0.13
-                add_box(self, bar_x, yy, bar_width, 6, COLORS.panel_alt)
-                if factor.value > 0 then
-                    add_box(self, bar_x - bar_width * 0.5 + bar_width * factor.value * 0.5,
-                        yy, math.max(3, bar_width * factor.value), 6,
-                        factor.value >= 0.55 and COLORS.accent or COLORS.selected)
-                end
-                local amount = add_text(self, center + g.side_width * 0.45, yy,
-                    integer(factor.value * 100) .. "%", 0.35, COLORS.text)
-                gui.set_pivot(amount, gui.PIVOT_E)
+            add_text(self, center, g.height - 294,
+                "ПОТЕНЦИАЛ РАЗУМА  " .. integer(profile.readiness * 100) .. "%",
+                0.48, profile.readiness >= 0.40 and COLORS.accent or COLORS.muted)
+            local factors = {}
+            for _, factor in ipairs(profile.factors or {}) do
+                factors[#factors + 1] = factor
             end
-            for index, factor in ipairs(profile.factors) do
-                draw_factor(index, factor, g.height - 327 - (index - 1) * 15)
+            table.sort(factors, function(a, b) return a.value > b.value end)
+            local strongest = {}
+            for index = 1, math.min(2, #factors) do
+                strongest[#strongest + 1] = string.upper(factors[index].label) ..
+                    " " .. integer(factors[index].value * 100) .. "%"
             end
-            add_text(self, center, g.height - 420, "УСЛОВИЯ ЭКОСИСТЕМЫ", 0.39, COLORS.muted)
-            local environment = {
-                {label="ПОДДЕРЖКА ПОПУЛЯЦИИ", value=profile.population_support},
-                {label="ПРИГОДНОСТЬ СРЕДЫ", value=profile.habitat_fit},
-                {label="СТАБИЛЬНОСТЬ МЕСТ", value=profile.habitat_stability},
-                {label="СЛОЖНОСТЬ ЭКОСИСТЕМЫ", value=profile.ecological_complexity}
-            }
-            for index, factor in ipairs(environment) do
-                draw_factor(index, factor, g.height - 440 - (index - 1) * 15)
+            if #strongest > 0 then
+                add_text(self, center, g.height - 322,
+                    "СИЛЬНЫЕ ЧЕРТЫ  " .. table.concat(strongest, " · "), 0.37, COLORS.text)
             end
+            add_text(self, center, g.height - 348,
+                "СРЕДА  " .. integer(profile.habitat_fit * 100) ..
+                "%   ·   СТАБИЛЬНОСТЬ " .. integer(profile.habitat_stability * 100) .. "%",
+                0.39, COLORS.muted)
         end
+
         local events = Observatory.latest_migrations(self.world, species.id, 2)
-        add_text(self, center, g.height - 504, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.45, COLORS.muted)
-        for index = 1, #events do
-            local event = events[index]
-            add_text(self, center, g.height - 523 - (index - 1) * 15,
-                "#" .. tostring(event.from_region) .. " → #" .. tostring(event.to_region) ..
-                "   " .. number(event.amount), 0.42, COLORS.migration)
+        add_text(self, center, g.height - 384, "СЛЕДЫ МИГРАЦИИ", 0.42, COLORS.muted)
+        if #events == 0 then
+            add_text(self, center, g.height - 407, "Этот вид пока не переселялся.", 0.41, COLORS.text)
+        else
+            for index = 1, math.min(2, #events) do
+                local event = events[index]
+                add_text(self, center, g.height - 407 - (index - 1) * 22,
+                    "#" .. tostring(event.from_region) .. " → #" .. tostring(event.to_region) ..
+                    "   " .. number(event.amount), 0.42, COLORS.migration)
+            end
         end
     end
-    add_button(self, center - g.side_width * 0.34, 93, 54, 27, "◀ ВИД", "species_prev", false)
-    add_button(self, center + g.side_width * 0.34, 93, 54, 27, "ВИД ▶", "species_next", false)
+    add_button(self, center - width * 0.34, 93, 54, 27, "◀ ВИД", "species_prev", false)
+    add_button(self, center + width * 0.34, 93, 54, 27, "ВИД ▶", "species_next", false)
 end
 
 local function draw_civilization_panel(self,g)
@@ -1258,38 +1236,34 @@ local function draw_history(self,g)
         recovery="recovery", creator="insight", politics="war", civilization="evolution",
         lifecycle="evolution"
     }
+    local event_tints={
+        disaster=COLORS.disaster, extinction=COLORS.disaster, speciation=COLORS.producer,
+        biome=COLORS.accent, recovery=COLORS.producer, creator=COLORS.season,
+        politics=COLORS.selected, civilization=COLORS.migration, lifecycle=COLORS.accent
+    }
     for i,e in ipairs(entries) do
-        local yy=y-67-(i-1)*42
-        add_text(self,x-w*.41,yy,"ГОД "..e.year.."  #"..e.id,.46,COLORS.muted)
-        add_atlas_image(self,x-w*.29,yy+1,104,34,chronicle_art[e.source] or "insight",.20)
-        add_text(self,x+80,yy,e.title..(e.related_id and "  ← #"..e.related_id or ""),.53,COLORS.selected)
+        local yy=y-72-(i-1)*42
+        local card_color=i%2==0 and COLORS.panel_alt or vmath.vector4(.065,.092,.115,1)
+        add_box(self,x,yy-7,w*.965,38,card_color)
+        local tint=event_tints[e.source] or COLORS.accent
+        add_box(self,x-w*.476,yy-7,3,31,tint)
+        local year=add_text(self,x-w*.445,yy+1,"ГОД "..e.year,.39,COLORS.muted)
+        gui.set_pivot(year,gui.PIVOT_W)
+        add_atlas_image(self,x-w*.325,yy-7,94,32,chronicle_art[e.source] or "insight",.20)
+        local title=add_text(self,x-w*.19,yy+2,
+            e.title..(e.related_id and "  ← #"..e.related_id or ""),.49,COLORS.selected)
+        gui.set_pivot(title,gui.PIVOT_W)
         local subject=e.subject_name or ""
-        local detail=(subject~="" and subject.." · " or "")..e.detail
-        local node=add_text(self,x+80,yy-17,detail,.41,COLORS.text)
-        gui.set_size(node,vmath.vector3(g.width*.66/.41,34,0))
-        gui.set_line_break(node,true)
+        local detail=add_text(self,x-w*.19,yy-14,
+            (subject~="" and subject.." · " or "")..e.detail,.37,COLORS.text)
+        gui.set_pivot(detail,gui.PIVOT_W)
+        gui.set_size(detail,vmath.vector3(w*.58/.37,20,0))
+        gui.set_line_break(detail,true)
     end
     if total==0 then add_text(self,x,y-110,"Пока нет событий в этой категории.",.55,COLORS.muted) end
     add_button(self,x-155,59,128,26,"НОВЕЕ","history_newer",false)
     add_text(self,x,59,integer(math.min(total,offset+1)).."–"..integer(math.min(total,offset+7)).." / "..total,.49,COLORS.muted)
     add_button(self,x+155,59,128,26,"СТАРШЕ","history_older",false)
-end
-
-local function draw_outcome_sparkline(self, series, x, y, width, height, color, title)
-    add_text(self,x+width*.5,y+height+13,title,.43,COLORS.muted)
-    add_box(self,x+width*.5,y,width,1,COLORS.border)
-    local maximum=1
-    for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
-    local gap=2
-    local bar_width=math.max(2,(width-gap*math.max(0,#series-1))/math.max(1,#series))
-    for index,point in ipairs(series) do
-        local bar_height=math.max(2,height*(point.value or 0)/maximum)
-        add_box(self,x+(index-.5)*(bar_width+gap),y+bar_height*.5,bar_width,bar_height,color)
-    end
-    if #series>0 then
-        add_text(self,x+22,y-12,integer(series[1].year),.39,COLORS.muted)
-        add_text(self,x+width-22,y-12,integer(series[#series].year),.39,COLORS.muted)
-    end
 end
 
 local function draw_outcome(self,g)
@@ -1323,27 +1297,11 @@ local function draw_outcome(self,g)
             add_text(self,x,y-135,"Наблюдение продолжается. Возможны новые общества.",.49,COLORS.text)
         end
     end
-    if not self.outcome_achievements then
-        local bio_history=self.world.planet.biosphere.statistics_history or {}
-        local biomass_series={}
-        local first=math.max(1,#bio_history-23)
-        for index=first,#bio_history do
-            local point=bio_history[index]
-            biomass_series[#biomass_series+1]={year=point.year or 0,value=(point.biomass_index or 0)*100}
-        end
-        local population_series=Observatory.population_series(self.world,nil,24)
-        local chart_width=(w-56)*.5
-        local chart_y=y-253
-        draw_outcome_sparkline(self,population_series,g.margin+20,chart_y,chart_width,48,
-            COLORS.consumer,"ПОПУЛЯЦИЯ БИОСФЕРЫ")
-        draw_outcome_sparkline(self,biomass_series,g.margin+36+chart_width,chart_y,chart_width,48,
-            COLORS.producer,"БИОМАССА")
-    end
-    add_text(self,x,y-277,"ВИДОВ "..s.living_species.." · БИОМАССА "..integer(s.biomass*100).."% · ПИК НАСЕЛЕНИЯ "..integer(s.peak_population),.49,COLORS.text)
-    add_text(self,x,y-299,"ПОСЕЛЕНИЙ "..s.settlements.." · ОТКРЫТИЙ "..s.discoveries.." · НАСЛЕДИЙ "..s.heritages,.49,COLORS.text)
+    add_text(self,x,y-253,"ВИДОВ "..s.living_species.." · БИОМАССА "..integer(s.biomass*100).."% · ПИК НАСЕЛЕНИЯ "..integer(s.peak_population),.49,COLORS.text)
+    add_text(self,x,y-275,"ПОСЕЛЕНИЙ "..s.settlements.." · ОТКРЫТИЙ "..s.discoveries.." · НАСЛЕДИЙ "..s.heritages,.49,COLORS.text)
     local a=s.creator
-    add_text(self,x,y-321,a.style.." · РЕШЕНИЙ "..a.chosen.." · ЗАВЕРШЕНО "..a.completed.." · УТРАЧЕНО "..a.lost,.47,COLORS.selected)
-    add_text(self,x,y-342,"ЭХО ПОТРАЧЕНО "..integer(a.spent).." · ОТКАЗОВ "..a.observed.." · ПРОПУЩЕНО "..a.expired..(a.partial and " · ЧАСТИЧНЫЙ УЧЁТ" or ""),.43,COLORS.muted)
+    add_text(self,x,y-297,a.style.." · РЕШЕНИЙ "..a.chosen.." · ЗАВЕРШЕНО "..a.completed.." · УТРАЧЕНО "..a.lost,.47,COLORS.selected)
+    add_text(self,x,y-318,"ЭХО ПОТРАЧЕНО "..integer(a.spent).." · ОТКАЗОВ "..a.observed.." · ПРОПУЩЕНО "..a.expired..(a.partial and " · ЧАСТИЧНЫЙ УЧЁТ" or ""),.43,COLORS.muted)
     if info.outcome and not info.observing then
         add_button(self,x,60,w*.66,28,"ПРОДОЛЖИТЬ БЕСКОНЕЧНОЕ НАБЛЮДЕНИЕ","outcome_continue",false)
     elseif info.observing then
@@ -1394,9 +1352,11 @@ end
 
 local function draw_world_preview(self, entry, x, y, diameter)
     local preview = entry.preview
+    local preview_world = { meta = { seed = entry.seed or 1 }, planet = { map = { regions = preview and preview.regions or {} } } }
+    local preview_colors = vector_palette(ProceduralIdentity.planet(preview_world).biome_colors)
     local radius = diameter * .5
     add_pie(self, x, y - 3, diameter + 8, diameter + 8, vmath.vector4(.015, .035, .06, 1))
-    add_pie(self, x, y, diameter, diameter, BIOME_COLORS.ocean)
+    add_pie(self, x, y, diameter, diameter, preview_colors.ocean)
 
     if preview and preview.regions then
         local regions = {}
@@ -1417,7 +1377,7 @@ local function draw_world_preview(self, entry, x, y, diameter)
                         local patch_width = math.max(2, radius * .25 * compression)
                         local patch_height = math.max(2, diameter * .092)
                         add_box(self, px, py, patch_width, patch_height,
-                            BIOME_COLORS[region.biome] or COLORS.panel_alt)
+                            preview_colors[region.biome] or COLORS.panel_alt)
                     end
                 end
             end
@@ -1643,10 +1603,6 @@ local function render(self)
     elseif self.view == "creator" then
         clear_particles(self)
         draw_creator(self,g)
-    elseif self.view == "chart" then
-        clear_particles(self)
-        draw_chart(self, g)
-        draw_species_panel(self, g)
     else
         clear_particles(self)
         draw_tree(self, g)
@@ -1827,8 +1783,6 @@ local function apply_action(self, action)
         else
             self.creator_status=reason=="insufficient_influence" and "Недостаточно Эхо" or "Решение недоступно"
         end
-    elseif action == "view_chart" then
-        self.view = "chart"
     elseif action == "view_tree" then
         self.view = "tree"
     elseif action == "toggle_pause" then
@@ -1917,7 +1871,7 @@ function init(self)
 end
 
 local SMOKE_VIEWS = {
-    "map", "chart", "tree", "civilization", "technology",
+    "map", "tree", "civilization", "technology",
     "science", "history", "creator", "outcome"
 }
 
@@ -2031,6 +1985,13 @@ function update(self, dt)
             if profile then
                 profile.sim_steps = profile.sim_steps + 1
                 profile.sim_time = profile.sim_time + socket.gettime() - started
+            end
+            if self.android_probe and self.android_mature_target then
+                local next_progress = self.android_progress_next or 10
+                if self.world.meta.year >= next_progress then
+                    print("EON ANDROID PROGRESS year=" .. self.world.meta.year)
+                    self.android_progress_next = math.floor(self.world.meta.year / 10) * 10 + 10
+                end
             end
             if self.android_mature_target and self.world.meta.year >= self.android_mature_target then
                 local living_societies, living_settlements = 0, 0
