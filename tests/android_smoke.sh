@@ -191,7 +191,7 @@ PY
 }
 
 alternate_seed=""
-run landscape-16x9 540x960 100 false 110
+run landscape-16x9 540x960 0 false 110
 # Switching worlds may save a later checkpoint than the periodic autosave.
 resume_year=$(sed -n  \
     -e 's/.*EON ANDROID SAVED year=\([0-9]*\) slot=1.*/\1/p'  \
