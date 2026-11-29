@@ -409,7 +409,8 @@ end
 
 local function draw_map(self, g)
     add_text(self, g.map_left + g.grid_width * 0.5, g.height - 77,
-        "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ", 0.70, COLORS.muted)
+        self.view == "civilization" and "ПОСЕЛЕНИЯ И ПУТИ ОБМЕНА" or "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ",
+        0.70, COLORS.muted)
     local species = selected_species(self)
     local values = Observatory.layer_values(self.world, self.layer, species and species.id)
     local map = self.world.planet.map
@@ -583,15 +584,39 @@ local function draw_map(self, g)
             end
         end
     end
-    for _, aggregate in pairs(settlements_by_region) do
+    local cities = {}
+    for index, aggregate in pairs(settlements_by_region) do
+        aggregate.index = index
+        cities[#cities + 1] = aggregate
+    end
+    table.sort(cities, function(a, b)
+        if a.population == b.population then return a.index < b.index end
+        return a.population > b.population
+    end)
+    draw_civilization_trade_routes(self, g, map)
+    for index, aggregate in ipairs(cities) do
         local x, y = region_position(g, aggregate.region)
         local size = math.min(g.cell * region_row_scale(g, aggregate.region) * 0.48,
             8 + math.sqrt(aggregate.population) * 0.72)
         local color = self.view == "civilization" and
             (society_colors[aggregate.society_id] or COLORS.selected) or COLORS.selected
-        add_pie(self, x, y, size * .92, size * .92, color)
+        if self.view == "civilization" and index <= 8 then
+            local extent = size + 10
+            add_pie(self, x, y, extent * 1.5, extent * 1.5,
+                vmath.vector4(color.x, color.y, color.z, .21))
+            add_box(self, x, y - extent * .27, extent * .92, 2, COLORS.selected)
+            local skyline = (self.world.meta.seed + aggregate.index * 7411) % 65521
+            for tower = 1, 5 do
+                skyline = (skyline * 25173 + 13849) % 65521
+                local height = extent * (.27 + skyline / 65521 * .48)
+                local column = x + (tower - 3) * extent * .18
+                add_box(self, column, y - extent * .27 + height * .5,
+                    extent * .12, height, color)
+            end
+        else
+            add_pie(self, x, y, size * .92, size * .92, color)
+        end
     end
-    draw_civilization_trade_routes(self, g, map)
     sync_migration_particles(self, g)
 
     local selected_focus_region
@@ -708,16 +733,16 @@ local function draw_region_panel(self, g)
         add_species_portrait(self, species, portrait_x, portrait_y, 48)
 
         local detail_x = portrait_x + 35
-        local name = add_text(self, detail_x, g.height - 377, species.name, 0.48, COLORS.text)
+        local name = add_text(self, detail_x, g.height - 370, species.name, 0.48, COLORS.text)
         gui.set_pivot(name, gui.PIVOT_W)
-        local population = add_text(self, detail_x, g.height - 399,
+        local population = add_text(self, detail_x, g.height - 391,
             "ЧИСЛЕННОСТЬ " .. integer(summary.species_population), 0.46, COLORS.text)
         gui.set_pivot(population, gui.PIVOT_W)
-        local migration = add_text(self, detail_x, g.height - 421,
+        local migration = add_text(self, detail_x, g.height - 411,
             "МИГРАЦИЯ +" .. number(summary.migration_in) .. " / -" .. number(summary.migration_out),
             0.42, COLORS.migration)
         gui.set_pivot(migration, gui.PIVOT_W)
-        add_text(self, center, g.height - 429,
+        add_text(self, center, g.height - 434,
             "ПОПУЛЯЦИЯ ВИДА  " .. integer(species.total_population), 0.48, COLORS.muted)
     end
 
@@ -1585,6 +1610,12 @@ local function render(self)
         return
     end
     draw_header(self, g)
+    if self.view == "map" or self.view == "civilization" then
+        self.layer = self.map_layers[self.view] or "biome"
+        for _, layer in ipairs(LAYERS) do
+            if layer.id == self.layer then self.layer_label = layer.label end
+        end
+    end
 
     if self.view == "map" then
         draw_map(self, g)
@@ -1642,6 +1673,7 @@ local function set_world(self, world, index, save_blocked)
     self.creator_modal = pending_creator and true or false
     self.creator_modal_return_view = pending_creator and self.view or nil
     self.layer, self.layer_label = "biome", "БИОМЫ"
+    self.map_layers = {}
     self.selected_region, self.selected_species = 1, 1
     self.history_offset, self.history_filter = nil, nil
     self.technology_selected, self.creator_status = nil, nil
@@ -1800,11 +1832,9 @@ local function apply_action(self, action)
         self.selected_species = self.selected_species + 1
         if self.selected_species > #self.world.planet.biosphere.species then self.selected_species = 1 end
     elseif string.sub(action, 1, 6) == "layer_" then
-        self.layer = string.sub(action, 7)
-        for index = 1, #LAYERS do
-            if LAYERS[index].id == self.layer then self.layer_label = LAYERS[index].label end
-        end
-        if self.android_probe then print("EON ANDROID LAYER " .. self.layer) end
+        local layer = string.sub(action, 7)
+        self.map_layers[self.view] = layer
+        if self.android_probe then print("EON ANDROID LAYER " .. layer) end
     end
     render(self)
     if self.android_probe then
