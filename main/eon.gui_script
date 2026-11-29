@@ -576,7 +576,10 @@ local function draw_tree(self, g)
         "РОДОСЛОВНОЕ ДРЕВО · ВИДЫ И ЛИНИИ ПРОИСХОЖДЕНИЯ", 0.60, COLORS.muted)
     if not selected then return end
 
-    local all = self.world.planet.biosphere.species or {}
+    local all = {}
+    for _, item in ipairs(self.world.planet.biosphere.species or {}) do
+        all[#all + 1] = item
+    end
     local by_id = {}
     for _, item in ipairs(all) do by_id[item.id] = item end
     table.sort(all, function(a,b)
@@ -629,13 +632,16 @@ local function draw_tree(self, g)
     local top_y, bottom_y = g.height - 155, 145
     local graph_width = math.max(50, width - 185)
     local positions = {}
-    for generation, group in pairs(groups) do
-        local progress = max_generation > min_generation
-            and (generation - min_generation) / (max_generation - min_generation) or 0
-        local node_x = left + 34 + graph_width * progress
-        for index, item in ipairs(group) do
-            local node_y = top_y - index / (#group + 1) * (top_y - bottom_y)
-            positions[item.id] = { x = node_x, y = node_y, item = item, generation = generation }
+    for generation = min_generation, max_generation do
+        local group = groups[generation]
+        if group then
+            local progress = max_generation > min_generation
+                and (generation - min_generation) / (max_generation - min_generation) or 0
+            local node_x = left + 34 + graph_width * progress
+            for index, item in ipairs(group) do
+                local node_y = top_y - index / (#group + 1) * (top_y - bottom_y)
+                positions[item.id] = { x = node_x, y = node_y, item = item, generation = generation }
+            end
         end
     end
 
@@ -669,11 +675,13 @@ local function draw_tree(self, g)
         gui.set_size(label, vmath.vector3(available / .40, 16, 0))
     end
 
-    for generation, group in pairs(groups) do
-        local progress = max_generation > min_generation
-            and (generation - min_generation) / (max_generation - min_generation) or 0
-        local node_x = left + 34 + graph_width * progress
-        add_text(self, node_x, top_y + 20, "ПОК. " .. tostring(generation), .39, COLORS.muted)
+    for generation = min_generation, max_generation do
+        if groups[generation] then
+            local progress = max_generation > min_generation
+                and (generation - min_generation) / (max_generation - min_generation) or 0
+            local node_x = left + 34 + graph_width * progress
+            add_text(self, node_x, top_y + 20, "ПОК. " .. tostring(generation), .39, COLORS.muted)
+        end
     end
     add_text(self, left + width * 0.5, 110,
         "МАРКЕРЫ: ПРОИЗВОДИТЕЛИ · ПОТРЕБИТЕЛИ · ХИЩНИКИ   /   ПРИГЛУШЁННЫЕ: ВЫМЕРШИЕ ВИДЫ",
