@@ -25,7 +25,7 @@ try:
     with open(sys.argv[1], 'rb') as image:
         header = image.read(24)
     width, height = struct.unpack('>II', header[16:24])
-    sys.exit(0 if header[:8] == b'\\x89PNG\\r\\n\\x1a\\n' and width > height else 1)
+    sys.exit(0 if header[:8] == b'\x89PNG\r\n\x1a\n' and width > height else 1)
 except (OSError, struct.error, IndexError):
     sys.exit(1)
 PY
