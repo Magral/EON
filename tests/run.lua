@@ -2178,6 +2178,26 @@ test("planet surface raster is deterministic, round and separates ocean from lan
     check(land_g > ocean_g, "land and ocean were not visually distinguished")
 end)
 
+
+test("chronicle presents ecological names instead of internal identifiers", function()
+    local world = EON.WorldGen.generate(92341)
+    local species = world.planet.biosphere.species[1]
+    world.planet.biosphere.extinction_log[#world.planet.biosphere.extinction_log + 1] = {
+        year = 1, species_id = species.id
+    }
+    EON.Chronicle.collect(world)
+    local found
+    for _, entry in ipairs(world.chronicle.entries) do
+        if entry.kind == "extinction" then found = entry end
+    end
+    check(found ~= nil, "extinction event was not collected")
+    check(found.title == "Вымирание вида", "event title was not localized")
+    check(found.subject_name == species.name, "chronicle subject did not use the species name")
+    check(found.detail == species.name, "internal species identifier leaked into event detail")
+    local _, _, era = EON.Chronicle.page(world, 0, "all", 8)
+    check(era == "Биологическая эпоха", "planetary era name mismatch")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
