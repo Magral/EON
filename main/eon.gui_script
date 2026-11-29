@@ -787,7 +787,7 @@ local function draw_technology_panel(self,g)
         local species = {}
         local roles = {
             producer = "ПРОИЗВОДИТЕЛЬ", herbivore = "ТРАВОЯДНЫЙ", predator = "ХИЩНИК",
-            omnivore = "ВСЕЯДНЫЙ", detritivore = "ДЕТРИТOФАГ", scavenger = "ПАДАЛЬЩИК",
+            omnivore = "ВСЕЯДНЫЙ", detritivore = "ДЕТРИТОФАГ", scavenger = "ПАДАЛЬЩИК",
             consumer = "ПОТРЕБИТЕЛЬ"
         }
         for _, item in ipairs(self.world.planet.biosphere.species or {}) do
@@ -941,6 +941,23 @@ local function draw_history(self,g)
     add_button(self,x+155,59,128,26,"СТАРШЕ","history_older",false)
 end
 
+local function draw_outcome_sparkline(self, series, x, y, width, height, color, title)
+    add_text(self,x+width*.5,y+height+13,title,.43,COLORS.muted)
+    add_box(self,x+width*.5,y,width,1,COLORS.border)
+    local maximum=1
+    for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
+    local gap=2
+    local bar_width=math.max(2,(width-gap*math.max(0,#series-1))/math.max(1,#series))
+    for index,point in ipairs(series) do
+        local bar_height=math.max(2,height*(point.value or 0)/maximum)
+        add_box(self,x+(index-.5)*(bar_width+gap),y+bar_height*.5,bar_width,bar_height,color)
+    end
+    if #series>0 then
+        add_text(self,x+22,y-12,integer(series[1].year),.39,COLORS.muted)
+        add_text(self,x+width-22,y-12,integer(series[#series].year),.39,COLORS.muted)
+    end
+end
+
 local function draw_outcome(self,g)
     local info=EON.Planetary.summary(self.world)
     local x,y=g.width*.5,g.height-76
@@ -971,6 +988,22 @@ local function draw_outcome(self,g)
             add_text(self,x,y-100,"Развитых живых обществ пока нет.",.57,COLORS.muted)
             add_text(self,x,y-135,"Наблюдение продолжается. Возможны новые общества.",.49,COLORS.text)
         end
+    end
+    if not self.outcome_achievements then
+        local bio_history=self.world.planet.biosphere.statistics_history or {}
+        local biomass_series={}
+        local first=math.max(1,#bio_history-23)
+        for index=first,#bio_history do
+            local point=bio_history[index]
+            biomass_series[#biomass_series+1]={year=point.year or 0,value=(point.biomass_index or 0)*100}
+        end
+        local population_series=Observatory.population_series(self.world,nil,24)
+        local chart_width=(w-56)*.5
+        local chart_y=y-253
+        draw_outcome_sparkline(self,population_series,g.margin+20,chart_y,chart_width,48,
+            COLORS.consumer,"ПОПУЛЯЦИЯ БИОСФЕРЫ")
+        draw_outcome_sparkline(self,biomass_series,g.margin+36+chart_width,chart_y,chart_width,48,
+            COLORS.producer,"БИОМАССА")
     end
     add_text(self,x,y-277,"ВИДОВ "..s.living_species.." · БИОМАССА "..integer(s.biomass*100).."% · ПИК НАСЕЛЕНИЯ "..integer(s.peak_population),.49,COLORS.text)
     add_text(self,x,y-299,"ПОСЕЛЕНИЙ "..s.settlements.." · ОТКРЫТИЙ "..s.discoveries.." · НАСЛЕДИЙ "..s.heritages,.49,COLORS.text)
