@@ -1053,7 +1053,12 @@ local function draw_civilization_panel(self,g)
     for _,society in ipairs(civs.societies or {}) do
         if not society.extinct and (society.population or 0)>0 then living[#living+1]=society end
     end
+    local selected_society_id=c.society and c.society.id
     table.sort(living,function(a,b)
+        if selected_society_id then
+            if a.id==selected_society_id then return true end
+            if b.id==selected_society_id then return false end
+        end
         if a.population==b.population then return tostring(a.id)<tostring(b.id) end
         return a.population>b.population
     end)
@@ -1122,7 +1127,7 @@ local function draw_civilization_panel(self,g)
     -- Keep a species population trend inside the civilization illustration panel.
     -- The leading society is selected by population, while the plotted series stays
     -- explicitly about its species across the whole planet.
-    local leading=c.society or living[1]
+    local leading=living[1]
     if leading then
         local series=Observatory.population_series(self.world,leading.species_id,18)
         local last=series[#series] or {year=self.world.meta.year or 0,value=leading.population}
