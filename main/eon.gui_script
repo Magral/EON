@@ -290,11 +290,12 @@ local function sync_migration_particles(self, g)
             self.particle_event_keys[event_key] = true
             local source = regions[event.from_region]
             local target = regions[event.to_region]
-            if source and target then
+            if source and target and #self.migration_particles < 32 then
                 local from_x, from_y = region_position(g, source)
                 local to_x, to_y = region_position(g, target)
-                local size = math.max(5, g.cell_x * 0.40)
-                local node = gui.new_box_node(vmath.vector3(from_x, from_y, 0.2), vmath.vector3(size, size, 0))
+                local size = math.min(8, 3 + math.sqrt(event.amount or 0) * 0.6)
+                local node = gui.new_pie_node(vmath.vector3(from_x, from_y, 0.2), vmath.vector3(size, size, 0))
+                gui.set_perimeter_vertices(node, 12)
                 gui.set_color(node, COLORS.migration)
                 self.migration_particles[#self.migration_particles + 1] = {
                     node = node,
@@ -317,7 +318,8 @@ local function update_migration_particles(self, dt)
         local progress = math.min(1, particle.elapsed / particle.duration)
         local eased = progress * progress * (3 - 2 * progress)
         local x = particle.from_x + (particle.to_x - particle.from_x) * eased
-        local y = particle.from_y + (particle.to_y - particle.from_y) * eased
+        local y = particle.from_y + (particle.to_y - particle.from_y) * eased +
+            math.sin(eased * math.pi) * particle.arc
         gui.set_position(particle.node, vmath.vector3(x, y, 0.2))
         local pulse = 0.78 + math.sin(particle.elapsed * 13) * 0.22
         gui.set_scale(particle.node, vmath.vector3(pulse, pulse, 1))
@@ -510,7 +512,7 @@ local function draw_map(self, g)
     local texture_key = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
         tostring(visual_year), tostring(self.layer or "biome"),
-        tostring(species and species.id or "")
+        tostring(self.layer == "species" and species and species.id or "")
     }, ":")
     local texture_ready = self.planet_texture_ready
     if self.planet_texture_key ~= texture_key then
@@ -537,17 +539,16 @@ local function draw_map(self, g)
         gui.set_texture(surface, "eon_planet_surface")
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
-        for _, latitude in ipairs({ -0.58, 0, 0.58 }) do
-            local half_width = g.planet_diameter * 0.5 * math.sqrt(1 - latitude * latitude)
-            add_box(self, center_x, center_y + latitude * g.planet_diameter * 0.5,
-                half_width * 2, 1.2, vmath.vector4(0.72, 0.91, 0.94, 0.16))
+        if self.layer ~= "biome" then
+            for _, latitude in ipairs({ -0.58, 0, 0.58 }) do
+                local half_width = g.planet_diameter * 0.5 * math.sqrt(1 - latitude * latitude)
+                add_box(self, center_x, center_y + latitude * g.planet_diameter * 0.5,
+                    half_width * 2, 1.2, vmath.vector4(0.72, 0.91, 0.94, 0.16))
+            end
         end
-        add_pie(self, center_x, center_y, g.planet_diameter * 1.02, g.planet_diameter * 1.02,
-            vmath.vector4(0.12, 0.46, 0.65, 0.52))
-        add_pie(self, center_x, center_y, g.planet_diameter * 0.995, g.planet_diameter * 0.995,
-            vmath.vector4(0.72, 0.91, 0.94, 0.12))
-        gui.set_inner_radius(self.nodes[#self.nodes], g.planet_diameter * 0.493)
-        gui.set_fill_angle(self.nodes[#self.nodes], 360)
+        local atmosphere = add_pie(self, center_x, center_y, g.planet_diameter * 1.02, g.planet_diameter * 1.02,
+            vmath.vector4(0.27, 0.67, 0.92, 0.32))
+        gui.set_inner_radius(atmosphere, g.planet_diameter * 0.496)
     end
 
     for index, region in ipairs(map.regions) do
@@ -738,14 +739,25 @@ local function draw_map(self, g)
     end
 end
 
-local function draw_region_landscape(self, region, x, y, width, height)
+local function draw_region_landscape(self, region, x, y, width, height, settlement, society)
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
     local key = table.concat({ seed, region.id, region.biome }, ":")
+    local era, districts
+    if settlement then
+        era = society and society.technology and society.technology.era or 0
+        districts = math.min(7, 3 + math.floor(math.sqrt(settlement.population) * 0.18))
+        key = key .. ":settlement:" .. era .. ":" .. districts
+    end
     local name = "eon_selected_biome"
     local texture_width, texture_height = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
     if self.landscape_key ~= key then
         local pixels = PlanetMap.landscape(region, { r = color.x, g = color.y, b = color.z }, seed)
+        if settlement then
+            local sprite = SettlementArt.rasterize(seed, region, era, COLORS.accent, districts)
+            pixels = SettlementArt.in_landscape(pixels, texture_width, texture_height, sprite,
+                region.biome == "ocean" or region.biome == "wetland")
+        end
         local ready
         if self.landscape_key then
             ready = gui.set_texture_data(name, texture_width, texture_height, "rgba", pixels, true)
@@ -903,22 +915,25 @@ local function draw_tree(self, g)
         end
     end
 
-    -- Draw ancestry links first so the lineage nodes sit clearly above them.
     for _, item in ipairs(visible) do
         local child = positions[item.id]
         local parent = item.parent_species_id and positions[item.parent_species_id]
         if parent and child and child.x > parent.x then
-            local color = vmath.vector4(COLORS.border.x, COLORS.border.y, COLORS.border.z, 0.86)
-            -- Route branches above the species labels so links never run through names.
-            local route_y = math.min(top_y - 4, math.max(parent.y, child.y) + 10)
-            local parent_height = math.abs(route_y - parent.y)
-            local child_height = math.abs(route_y - child.y)
-            if parent_height > 2 then
-                add_box(self, parent.x, (route_y + parent.y) * 0.5, 2, parent_height, color)
-            end
-            add_box(self, (parent.x + child.x) * 0.5, route_y, child.x - parent.x, 2, color)
-            if child_height > 2 then
-                add_box(self, child.x, (route_y + child.y) * 0.5, 2, child_height, color)
+            local selected_edge = child.item.id == selected.id or parent.item.id == selected.id
+            local color = selected_edge and COLORS.selected or
+                (item.extinct and COLORS.border or COLORS.accent_dark)
+            local previous_x, previous_y = parent.x, parent.y
+            for index = 1, 12 do
+                local t = index / 12
+                local eased = t * t * (3 - 2 * t)
+                local x = parent.x + (child.x - parent.x) * t
+                local y = parent.y + (child.y - parent.y) * eased
+                local dx, dy = x - previous_x, y - previous_y
+                local length = math.sqrt(dx * dx + dy * dy)
+                local segment = add_box(self, (x + previous_x) * .5, (y + previous_y) * .5,
+                    length + 1.1, selected_edge and 2.8 or 2, color)
+                gui.set_rotation(segment, vmath.quat_rotation_z(math.atan2(dy, dx)))
+                previous_x, previous_y = x, y
             end
         end
     end
@@ -937,12 +952,26 @@ local function draw_tree(self, g)
         gui.set_inner_radius(self.nodes[#self.nodes], 17)
         local portrait = add_atlas_image(self, point.x, point.y, 34, 34,
             species_art_role(item.role), .25)
+        self.buttons[#self.buttons + 1] = { node = portrait, action = "tree_species_" .. tostring(item.id) }
         if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
-        local label = add_text(self, point.x + 24, point.y, item.name or "безымянный вид", .40,
-            item.extinct and COLORS.muted or COLORS.text)
+        local label_x = point.x + 25
+        local available = math.max(40, left + width - label_x)
+        local name = item.name or "безымянный вид"
+        local glyphs = {}
+        for glyph in name:gmatch("[^\128-\191][\128-\191]*") do glyphs[#glyphs + 1] = glyph end
+        local limit = math.floor(available / 6)
+        if #glyphs > limit then
+            glyphs[limit] = "…"
+        end
+        local label_width = math.min(available, math.min(#glyphs, limit) * 6 + 4)
+        add_box(self, label_x + label_width * .5, point.y, label_width, 14, COLORS.background)
+        local label = add_text(self, label_x, point.y, table.concat(glyphs, "", 1, math.min(#glyphs, limit)),
+            .40, item.extinct and COLORS.muted or COLORS.text)
         gui.set_pivot(label, gui.PIVOT_W)
-        local available = math.max(40, left + width - point.x - 14)
-        gui.set_size(label, vmath.vector3(available / .40, 16, 0))
+        if self.android_probe and not self.tree_probe_target and item.id ~= selected.id then
+            self.tree_probe_target = item.id
+            print(string.format("EON ANDROID TREE_NODE id=%s x=%.2f y=%.2f", tostring(item.id), point.x, point.y))
+        end
     end
 
     for _, generation in ipairs(generations) do
@@ -1323,66 +1352,87 @@ local function draw_technology_panel(self,g)
         end
     end
 
-    -- A compact population history stays attached to the selected society's species.
-    -- It is supporting context for the planet, not a separate analytics screen.
-    local chart_w=w*.42
-    local chart_h=156
-    local chart_y=168
-    add_box(self,x_left,chart_y,chart_w,chart_h,COLORS.panel_alt)
-    add_text(self,x_left,chart_y+chart_h*.5-15,"ЧИСЛЕННОСТЬ ВИДА",.48,COLORS.accent)
-    local series=Observatory.population_series(self.world,v.species_id,24)
-    local maximum=0
-    for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
-    maximum=math.max(1,maximum)
-    local plot_w=chart_w-38
-    local plot_h=chart_h-58
-    local plot_left=x_left-plot_w*.5
-    local plot_bottom=chart_y-chart_h*.5+20
-    for row=1,3 do
-        local yy=plot_bottom+(row-1)*plot_h*.5
-        add_box(self,x_left,yy,plot_w,1,COLORS.border)
-    end
-    local points={}
-    for index,point in ipairs(series) do
-        local progress=#series>1 and (index-1)/(#series-1) or .5
-        points[index]={
-            x=plot_left+plot_w*progress,
-            y=plot_bottom+plot_h*math.max(0,math.min(1,(point.value or 0)/maximum)),
-            year=point.year or 0,
-            value=point.value or 0
-        }
-    end
-    for index=2,#points do
-        local a,b=points[index-1],points[index]
-        local dx,dy=b.x-a.x,b.y-a.y
-        local length=math.sqrt(dx*dx+dy*dy)
-        if length>1 then
-            local line=add_box(self,(a.x+b.x)*.5,(a.y+b.y)*.5,length,2,COLORS.accent)
-            gui.set_rotation(line,vmath.quat_rotation_z(math.atan2(dy,dx)))
+    local chart_w, chart_h, chart_y = w * .42, 156, 168
+    local town_count, largest_settlement = 0, nil
+    for _, settlement in ipairs(c.settlements) do
+        if settlement.civilization_id == v.id and settlement.population > 0 then
+            town_count = town_count + 1
+            if not largest_settlement or settlement.population > largest_settlement.population then
+                largest_settlement = settlement
+            end
         end
     end
-    if #points==1 then
-        add_pie(self,points[1].x,points[1].y,7,7,COLORS.season)
-    elseif #points>1 then
-        for index=1,#points,math.max(1,math.floor(#points/8)) do
-            add_pie(self,points[index].x,points[index].y,4,4,COLORS.season)
+    add_box(self, x_left, chart_y, chart_w, chart_h, COLORS.panel_alt)
+    local heading_x = x_left - chart_w * .15
+    local heading_y = chart_y + chart_h * .5 - 15
+    add_text(self, heading_x, heading_y,
+        self.technology_history and "ЧИСЛЕННОСТЬ ВИДА" or "ОБИТАЕМЫЙ РЕГИОН", .45, COLORS.accent)
+    add_button(self, x_left + chart_w * .5 - 61, heading_y, 108, 24,
+        self.technology_history and "ПОСЕЛЕНИЕ" or "ДИНАМИКА", "technology_history", self.technology_history)
+    if self.technology_history then
+        local series=Observatory.population_series(self.world,v.species_id,24)
+        local maximum=0
+        for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
+        maximum=math.max(1,maximum)
+        local plot_w=chart_w-38
+        local plot_h=chart_h-58
+        local plot_left=x_left-plot_w*.5
+        local plot_bottom=chart_y-chart_h*.5+20
+        for row=1,3 do
+            local yy=plot_bottom+(row-1)*plot_h*.5
+            add_box(self,x_left,yy,plot_w,1,COLORS.border)
         end
-        add_pie(self,points[#points].x,points[#points].y,7,7,COLORS.season)
-    end
-    local first=series[1] or {year=self.world.meta.year or 0}
-    local last=series[#series] or {year=self.world.meta.year or 0,value=0}
-    add_text(self,x_left-chart_w*.5+8,chart_y-chart_h*.5+7,
-        "ГОД "..integer(first.year),.29,COLORS.muted)
-    add_text(self,x_left+chart_w*.5-8,chart_y-chart_h*.5+7,
-        integer(last.value).." · ГОД "..integer(last.year),.29,COLORS.text)
-    if #series<2 then
-        add_text(self,x_left,chart_y-3,"НАКАПЛИВАЕМ ИСТОРИЮ НАБЛЮДЕНИЙ",.34,COLORS.muted)
+        local points={}
+        for index,point in ipairs(series) do
+            local progress=#series>1 and (index-1)/(#series-1) or .5
+            points[index]={
+                x=plot_left+plot_w*progress,
+                y=plot_bottom+plot_h*math.max(0,math.min(1,(point.value or 0)/maximum)),
+                year=point.year or 0,
+                value=point.value or 0
+            }
+        end
+        for index=2,#points do
+            local a,b=points[index-1],points[index]
+            local dx,dy=b.x-a.x,b.y-a.y
+            local length=math.sqrt(dx*dx+dy*dy)
+            if length>1 then
+                local line=add_box(self,(a.x+b.x)*.5,(a.y+b.y)*.5,length,2,COLORS.accent)
+                gui.set_rotation(line,vmath.quat_rotation_z(math.atan2(dy,dx)))
+            end
+        end
+        if #points==1 then
+            add_pie(self,points[1].x,points[1].y,7,7,COLORS.season)
+        elseif #points>1 then
+            for index=1,#points,math.max(1,math.floor(#points/8)) do
+                add_pie(self,points[index].x,points[index].y,4,4,COLORS.season)
+            end
+            add_pie(self,points[#points].x,points[#points].y,7,7,COLORS.season)
+        end
+        local first=series[1] or {year=self.world.meta.year or 0}
+        local last=series[#series] or {year=self.world.meta.year or 0,value=0}
+        add_text(self,x_left-chart_w*.5+8,chart_y-chart_h*.5+7,
+            "ГОД "..integer(first.year),.29,COLORS.muted)
+        add_text(self,x_left+chart_w*.5-8,chart_y-chart_h*.5+7,
+            integer(last.value).." · ГОД "..integer(last.year),.29,COLORS.text)
+        if #series<2 then
+            add_text(self,x_left,chart_y-3,"НАКАПЛИВАЕМ ИСТОРИЮ НАБЛЮДЕНИЙ",.34,COLORS.muted)
+        end
+    elseif largest_settlement then
+        local region = self.world.planet.map.regions[largest_settlement.region_id]
+        if region then
+            self.biome_colors = vector_palette(ProceduralIdentity.planet(self.world).biome_colors)
+            draw_region_landscape(self, region, x_left, chart_y - 8, chart_w - 14, 108, largest_settlement, v)
+            local biome = EON.Biomes[region.biome]
+            add_box(self, x_left, chart_y - 57, chart_w - 14, 22, COLORS.panel)
+            add_text(self, x_left, chart_y - 57,
+                (biome and biome.name or "Регион " .. region.id) .. "  ·  ЖИТЕЛЕЙ " ..
+                integer(largest_settlement.population), .45, COLORS.text)
+        end
+    else
+        add_text(self, x_left, chart_y, "ПОСЕЛЕНИЙ ПОКА НЕТ", .48, COLORS.text)
     end
 
-    local town_count=0
-    for _,settlement in ipairs(c.settlements) do
-        if settlement.civilization_id==v.id and settlement.population>0 then town_count=town_count+1 end
-    end
     local subsistence,early_technology=EON.Civilization.subsistence_summary(v)
     local info_w=w*.48
     local info_h=chart_h
@@ -1984,7 +2034,7 @@ local function set_world(self, world, index, save_blocked)
     self.map_layers = {}
     self.selected_region, self.selected_species = 1, 1
     self.history_offset, self.history_filter = nil, nil
-    self.technology_selected, self.creator_status = nil, nil
+    self.technology_selected, self.technology_history, self.creator_status = nil, nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
 end
 
@@ -2066,6 +2116,9 @@ local function apply_action(self, action)
         self.view = "technology"
     elseif action == "view_science" then
         self.view = "science"
+    elseif action == "technology_history" then
+        self.technology_history = not self.technology_history
+        if self.android_probe then print("EON ANDROID TECHNOLOGY HISTORY " .. tostring(self.technology_history)) end
     elseif action == "technology_next" then
         local count=0
         for _,v in ipairs(self.world.civilization.societies) do
@@ -2128,7 +2181,17 @@ local function apply_action(self, action)
             self.creator_status=reason=="insufficient_influence" and "Недостаточно Эхо" or "Решение недоступно"
         end
     elseif action == "view_tree" then
+        self.tree_probe_target = nil
         self.view = "tree"
+    elseif action:sub(1, 13) == "tree_species_" then
+        local id = action:sub(14)
+        for index, species in ipairs(self.world.planet.biosphere.species) do
+            if tostring(species.id) == id then
+                self.selected_species = index
+                if self.android_probe then print("EON ANDROID TREE_SELECTED id=" .. id) end
+                break
+            end
+        end
     elseif action == "toggle_pause" then
         if self.world.planetary.outcome and not self.world.planetary.observing then
             self.view="outcome"

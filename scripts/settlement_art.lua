@@ -56,4 +56,43 @@ function M.rasterize(seed, region, era, color, district_count)
     return table.concat(pixels)
 end
 
+-- Composite a premultiplied settlement onto an opaque landscape with bottom-up rows.
+function M.in_landscape(background, width, height, sprite, water)
+    local size = math.max(1, math.floor(height * 0.78))
+    local left = math.floor((width - size) * 0.5)
+    local bottom = math.floor(height * 0.30 - size * 12 / M.SIZE)
+    local rows = {}
+    for y = 0, height - 1 do
+        local row = {}
+        for x = 0, width - 1 do
+            local offset = (y * width + x) * 4 + 1
+            local sx = math.floor((x - left) * M.SIZE / size)
+            local sy = math.floor((y - bottom) * M.SIZE / size)
+            local reflection = water and sy < 12
+            if reflection then
+                sy = 24 - sy
+                sx = sx + math.floor(math.sin(y * 1.8) * 2)
+            end
+            if sx < 0 or sx >= M.SIZE or sy < 0 or sy >= M.SIZE then
+                row[#row + 1] = background:sub(offset, offset + 3)
+            else
+                local sprite_offset = (sy * M.SIZE + sx) * 4 + 1
+                local r, g, b, a = sprite:byte(sprite_offset, sprite_offset + 3)
+                local br, bg, bb = background:byte(offset, offset + 2)
+                if reflection then
+                    local fade = 0.27 * math.max(0, 1 - (sy - 12) / 21)
+                    r, g, b, a = r * fade * 0.66, g * fade, b * fade, a * fade
+                end
+                local transmission = 1 - a / 255
+                row[#row + 1] = string.char(
+                    math.floor(r + br * transmission + 0.5),
+                    math.floor(g + bg * transmission + 0.5),
+                    math.floor(b + bb * transmission + 0.5), 255)
+            end
+        end
+        rows[#rows + 1] = table.concat(row)
+    end
+    return table.concat(rows)
+end
+
 return M
