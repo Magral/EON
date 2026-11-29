@@ -1450,55 +1450,55 @@ local function draw_worlds(self, g)
     end
 
     add_button(self, g.width - g.margin - 65, g.height - 47, 120, 34, "НАЗАД", "world_close", false)
-    local card_height = math.min(112, math.max(78, g.height * .155))
-    local card_gap = math.max(8, g.height * .018)
+    local gap = g.width * .018
+    local card_width = (width - gap * 2) / 3
+    local card_height = g.height * .72
+    local bottom = g.height * .12
+    local card_top = bottom + card_height
+    local globe_size = math.min(card_width * .70, card_height * .46)
+    local globe_y = card_top - card_height * .33
     for index, entry in ipairs(self.world_slots) do
-        local y = g.height * .80 - (index - 1) * (card_height + card_gap)
-        local left = center - width * .5
-        local right = center + width * .5
-        add_box(self, center, y, width, card_height, COLORS.panel)
-        add_box(self, center, y + card_height * .5 - 2, width - 4, 2,
-            entry.active and COLORS.accent or COLORS.border)
+        local x = center - width * .5 + card_width * .5 + (index - 1) * (card_width + gap)
+        local accent = entry.active and COLORS.selected or COLORS.border
+        add_box(self, x, bottom + card_height * .5, card_width, card_height, accent)
+        add_box(self, x, bottom + card_height * .5, card_width - 3, card_height - 3, COLORS.panel)
+        add_text(self, x, card_top - 24, "ПЛАНЕТА " .. index, .80,
+            entry.active and COLORS.selected or COLORS.accent)
 
         if entry.seed and entry.preview then
-            draw_world_preview(self, entry, index, left + card_height * .58, y, card_height * .87)
+            draw_world_preview(self, entry, index, x, globe_y, globe_size)
         else
-            add_pie(self, left + card_height * .58, y, math.min(86, card_height * .76),
-                math.min(86, card_height * .76), vmath.vector4(.12, .17, .22, 1))
-            add_text(self, left + card_height * .58, y, entry.failed and "!" or "+",
-                .72, entry.failed and COLORS.disaster or COLORS.accent)
+            add_pie(self, x, globe_y, globe_size * .78, globe_size * .78, vmath.vector4(.08, .14, .20, 1))
+            add_text(self, x, globe_y, entry.failed and "!" or "+", 1.6,
+                entry.failed and COLORS.disaster or COLORS.accent)
         end
 
-        local text_left = left + card_height * 1.18
-        local title = add_text(self, text_left, y + card_height * .27,
-            "ПЛАНЕТА " .. index .. (entry.active and "  ·  ТЕКУЩИЙ МИР" or ""), .78, COLORS.accent)
-        gui.set_pivot(title, gui.PIVOT_W)
-
+        local detail_y = bottom + card_height * .40
         local description = entry.failed and "Сохранение недоступно" or
-            (entry.seed and ("СИД " .. entry.seed .. "   ·   ВОЗРАСТ " .. integer(entry.year) .. " ЛЕТ") or "Свободный слот")
-        local detail = add_text(self, text_left, y + 2, description, .62, COLORS.text)
-        gui.set_pivot(detail, gui.PIVOT_W)
-
-        local preview = entry.preview
-        local status, status_color = archive_outcome(preview)
-        if preview then
-            status = status .. "   ·   ВИДОВ " .. integer(preview.living_species) ..
-                "   ·   ПОПУЛЯЦИЯ " .. archive_population(preview.population) ..
-                "   ·   ОБЩЕСТВ " .. integer(preview.living_societies)
+            (entry.seed and ("СИД " .. entry.seed .. "  ·  " .. integer(entry.year) .. " ЛЕТ") or "Свободный слот")
+        add_text(self, x, detail_y, description, .52, COLORS.text)
+        if entry.preview then
+            local preview = entry.preview
+            local status, status_color = archive_outcome(preview)
+            add_text(self, x, detail_y - 22, status, .48, status_color)
+            add_text(self, x, detail_y - 42, "ВИДОВ " .. integer(preview.living_species) ..
+                "  ·  ПОПУЛЯЦИЯ " .. archive_population(preview.population) ..
+                "  ·  ОБЩЕСТВ " .. integer(preview.living_societies), .43, COLORS.muted)
         end
-        local summary = add_text(self, text_left, y - card_height * .27, status, .52, status_color)
-        gui.set_pivot(summary, gui.PIVOT_W)
 
         if not entry.failed or entry.active then
-            local label = (entry.active or entry.seed) and "ПРОДОЛЖИТЬ" or "НОВЫЙ МИР"
-            add_button(self, right - 104, y, 166, 42, label, "world_open_" .. index, entry.active)
+            local label = entry.active and "ПРОДОЛЖИТЬ НАБЛЮДЕНИЕ" or
+                (entry.seed and "ОТКРЫТЬ МИР" or "НОВЫЙ МИР")
+            add_button(self, x, bottom + 62, card_width * .87, 38,
+                label, "world_open_" .. index, entry.active)
         end
         if entry.seed or entry.failed then
-            add_button(self, right - 278, y, 128, 36, "ЗАМЕНИТЬ", "world_replace_" .. index, false)
+            add_button(self, x, bottom + 23, card_width * .87, 31,
+                "ЗАМЕНИТЬ", "world_replace_" .. index, false)
         end
     end
     if self.world_status then
-        add_text(self, center, 78, self.world_status, .55, COLORS.disaster)
+        add_text(self, center, 38, self.world_status, .55, COLORS.disaster)
     end
 end
 
