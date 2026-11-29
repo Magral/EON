@@ -230,8 +230,9 @@ local function get_geometry(self)
     local width = gui.get_width()
     local height = gui.get_height()
     local margin = math.max(14, width * 0.018)
-    local grid_width = width * 0.67
-    local grid_height = math.min(height * 0.68, grid_width * 0.59)
+    local map_area = width * 0.67
+    local grid_height = math.min(height * 0.68, map_area * 0.59)
+    local grid_width = math.min(map_area, grid_height * 1.76)
     return {
         width = width,
         height = height,
@@ -242,10 +243,10 @@ local function get_geometry(self)
         grid_height = grid_height,
         map_columns = 16,
         map_rows = 8,
-        map_left = margin,
+        map_left = margin + (map_area - grid_width) * 0.5,
         map_bottom = height * 0.51 - grid_height * 0.5,
-        side_left = margin + grid_width + 28,
-        side_width = math.max(180, width - (margin + grid_width + 28) - margin)
+        side_left = margin + map_area + 28,
+        side_width = math.max(180, width - map_area - margin * 2 - 28)
     }
 end
 
@@ -1647,6 +1648,9 @@ local function render(self)
     local started = profile and socket.gettime()
     clear_scene(self)
     local g = get_geometry(self)
+    if self.android_probe and (self.scene_width ~= g.width or self.scene_height ~= g.height) then
+        print("EON ANDROID LAYOUT " .. g.width .. "x" .. g.height)
+    end
     self.scene_width, self.scene_height = g.width, g.height
     self.scene_dirty = false
     add_box(self, g.width * 0.5, g.height * 0.5, g.width, g.height, COLORS.background)

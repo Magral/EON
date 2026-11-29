@@ -113,7 +113,7 @@ tap_and_wait() {
 
 run() {
     phase=$1
-    local viewport=$2 start_year=$3 loaded=$4 save_year=$5
+    local viewport=$2 start_year=$3 loaded=$4 save_year=$5 logical_width=$6
     adb shell am force-stop "$package"
     adb shell wm size "$viewport"
     adb shell wm density 160
@@ -122,6 +122,7 @@ run() {
     adb shell am start -W -n "$activity"
     wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
     wait_log "EON OBSERVATORY READY" 1 150
+    wait_log "EON ANDROID LAYOUT ${logical_width}x540" 1 30
     if [[ "$loaded" == "false" ]]; then
         wait_log "EON ANDROID MATURE year=100 " 1 180
     fi
@@ -148,7 +149,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r x y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x creator_y modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y < <(python3 - "$reports/$phase-map.png" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -157,15 +158,32 @@ with open(sys.argv[1], 'rb') as image:
 assert header[:8] == b'\x89PNG\r\n\x1a\n', "screencap did not return PNG"
 width, height = struct.unpack('>II', header[16:24])
 assert width > height, (width, height)
-scale = min(width / 960, height / 540)
+logical_width = int(sys.argv[2])
+scale = min(width / logical_width, height / 540)
 def x(value):
-    return round(width / 2 + (value - 480) * scale)
+    return round(width / 2 + (value - logical_width / 2) * scale)
 
 def y(value):
     return round(height / 2 + (value - 270) * scale)
 
-# Button centers in the Android viewport, measured from the top left.
-print(x(462), y(28), x(865), x(379), y(26), x(176), x(480), y(413), x(804), y(28), x(740), y(370), x(576), x(521), x(632), x(689), x(744), x(334), y(467))
+margin = max(14, logical_width * 0.018)
+right = logical_width - margin - 48
+tab_width = 63 - 48 / 7
+tabs = right - tab_width * 7 - 62
+def tab(index):
+    return x(tabs + (index - 0.5) * tab_width)
+
+archive_card = (logical_width - margin * 4 - logical_width * .036) / 3
+map_area = logical_width * .67
+map_width = min(map_area, min(540 * .68, map_area * .59) * 1.76)
+map_left = margin + (map_area - map_width) / 2
+species_layer = map_left + 4.5 * (map_width - 10) / 9
+modal_width = min(logical_width * .88, 1080)
+free_choice = logical_width / 2 + (modal_width - 36) / 3
+print(y(28), x(right - 30), x(tabs - 61), y(16),
+      x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
+      tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6),
+      x(species_layer), y(467))
 PY
 )
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
@@ -189,7 +207,7 @@ PY
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
     wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
-    tap_and_wait "$creator_x" "$creator_y" "EON ANDROID CREATOR MODAL paused=true"
+    tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-creator.png"
     tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
@@ -215,7 +233,7 @@ PY
 }
 
 alternate_seed=""
-run landscape-16x9 540x960 0 false 110
+run landscape-16x9 540x960 0 false 110 960
 # Switching worlds may save a later checkpoint than the periodic autosave.
 resume_year=$(sed -n  \
     -e 's/.*EON ANDROID SAVED year=\([0-9]*\) slot=1.*/\1/p'  \
@@ -223,4 +241,4 @@ resume_year=$(sed -n  \
     "$reports/landscape-16x9.log" | sort -n | tail -n 1)
 [[ "$resume_year" =~ ^[0-9]+$ ]]
 next_save=$(( (resume_year / 10 + 1) * 10 ))
-run landscape-20x9 720x1600 "$resume_year" true "$next_save"
+run landscape-20x9 720x1600 "$resume_year" true "$next_save" 1200

@@ -1,0 +1,14 @@
+profiles {
+  name: "Landscape"
+  qualifiers {
+    width: 960
+    height: 540
+  }
+}
+profiles {
+  name: "WideLandscape"
+  qualifiers {
+    width: 1200
+    height: 540
+  }
+}
