@@ -8,6 +8,17 @@ local function selection_path()
     return "active_world"
 end
 
+function M.parse_seed(value)
+    if type(value) == "string" and not value:match("^%d+$") then
+        return nil, "invalid_seed"
+    end
+    local seed = tonumber(value)
+    if not seed or seed ~= math.floor(seed) or seed < 1 or seed > 2147483645 then
+        return nil, "invalid_seed"
+    end
+    return seed
+end
+
 function M.active()
     local ok, data = pcall(function() return sys.load(selection_path()) end)
     local index = ok and type(data) == "table" and data.index
@@ -65,6 +76,12 @@ end
 
 function M.open(index, options)
     if not SLOTS[index] then return nil, "invalid_world_slot" end
+    local requested_seed
+    if options.seed ~= nil then
+        local seed_reason
+        requested_seed, seed_reason = M.parse_seed(options.seed)
+        if not requested_seed then return nil, seed_reason end
+    end
     local world, reason = M.load(index)
     if not world and reason ~= "save_not_found" and not options.replace then
         return nil, "world_read_failed"
@@ -74,7 +91,8 @@ function M.open(index, options)
     end
     if not world or options.replace then
         local previous_seed = world and tonumber(world.meta.seed) or 0
-        local seed = EON.RNG.new(options.time + index * 7919 + previous_seed):next_int()
+        local seed
+        seed = requested_seed or EON.RNG.new(options.time + index * 7919 + previous_seed):next_int()
         world = EON.WorldGen.generate(seed)
         if not M.save(index, world) then return nil, "new_save_failed" end
     end
