@@ -6,19 +6,55 @@ local function bounded(list,v,limit)
     list[#list+1]=v
     if #list>limit then table.remove(list,1) end
 end
-local names={planetary_outcome="Итог планетарной стадии",founding="Основание народа",settlement="Основание поселения",abandoned="Покинутое поселение",
-    collapse="Гибель цивилизации",revival="Возрождение",fragmentation="Распад государства",
+local names={planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
+    collapse="Крах общества",revival="Возрождение общества",fragmentation="Разделение общества",
     government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",
     technology="Открытие технологии",era_transition="Новая технологическая эпоха",school="Научная школа",
     university="Университет",scientific_discovery="Научное открытие",energy_crisis="Энергетический кризис",
     energy_recovery="Восстановление энергетики",green_movement="Экологическое движение",green_decline="Ослабление движения",
-    urban_majority="Расцвет городов",ruralization="Сокращение городов",disaster="Природная катастрофа",
+    urban_majority="Рост крупных поселений",ruralization="Рассредоточение населения",disaster="Природная катастрофа",
     extinction="Вымирание вида",speciation="Новый вид",biome="Изменение биома",recovery="Экологическое восстановление",
     offered="Знак Создателя",chosen="Решение Создателя",observed="Отказ от вмешательства",expired="Знак истёк",
     effect_complete="Последствия завершены",effect_lost="Цель вмешательства утрачена",
     flourishing="Расцвет",decline="Упадок",rebuilding="Восстановление общества",formation="Становление",
     collapse_record="Наследие погибшего народа",planet_era="Историческая эпоха планеты"}
-local eras={"Биологическая эпоха","Первые общества","Эпоха государств","Индустриальный мир","Научный мир","Информационный мир","Предкосмическая зрелость"}
+local eras={"Биологическая эпоха","Возникновение обществ","Региональные сети","Планетарные системы","Научное преобразование","Информационная интеграция","Орбитальная зрелость"}
+
+local BIOME_NAMES = {
+    ocean="океан", tundra="тундра", boreal_forest="хвойный лес",
+    temperate_forest="умеренный лес", rainforest="влажный лес",
+    grassland="луга", savanna="саванна", desert="пустыня",
+    wetland="болотистые земли", alpine="горные области"
+}
+local EVENT_NAMES = {
+    wildfire="лесной пожар", drought="засуха", flood="наводнение",
+    volcanic_winter="вулканическая зима", impact_winter="ударная зима",
+    disease="эпидемия", famine="голод", storm="сильный шторм"
+}
+local function display_names(world)
+    local names_by_id = {}
+    for _, species in ipairs(world.planet.biosphere.species or {}) do
+        names_by_id[species.id] = species.name or "неизвестный вид"
+    end
+    for _, society in ipairs(world.civilization.societies or {}) do
+        local species_name = names_by_id[society.species_id]
+        names_by_id[society.id] = society.name or
+            (species_name and ("общество вида «" .. species_name .. "»") or "неизвестное общество")
+    end
+    return names_by_id
+end
+local function localize_detail(detail, world, names_by_id)
+    detail = tostring(detail or "")
+    local replacements = {}
+    for id, name in pairs(names_by_id) do replacements[#replacements + 1] = { id, name } end
+    for id, name in pairs(BIOME_NAMES) do replacements[#replacements + 1] = { id, name } end
+    for id, name in pairs(EVENT_NAMES) do replacements[#replacements + 1] = { id, name } end
+    table.sort(replacements, function(a, b) return #a[1] > #b[1] end)
+    for _, pair in ipairs(replacements) do
+        detail = detail:gsub(pair[1], function() return pair[2] end)
+    end
+    return detail
+end
 function M.initialize(world)
     local h=world.chronicle or {}
     world.chronicle=h
@@ -128,7 +164,8 @@ function M.step(world,year,civilization)
     return changed
 end
 -- Normalize existing logs without altering the legacy history field.
-local function normalize(source,e)
+local function normalize(world,source,e)
+    local names_by_id = display_names(world)
     local item={source=source,year=n(e.year),kind=e.kind,region_id=n(e.region_id),
         society_id=e.civilization_id or e.a_id or "",species_id=e.species_id or "",
         detail=tostring(e.detail or ""),predecessor_id=e.predecessor_id}
@@ -149,7 +186,9 @@ local function normalize(source,e)
     elseif source=="politics" then item.ref=tostring(e.a_id or "").."|"..tostring(e.b_id or "")
     end
     item.kind=item.kind or "legacy"
-    item.title=names[item.kind] or item.kind
+    item.subject_name=names_by_id[item.society_id] or names_by_id[item.species_id] or ""
+    item.detail=localize_detail(item.detail,world,names_by_id)
+    item.title=names[item.kind] or "Событие мира"
     return item
 end
 local function signature(e)
@@ -173,7 +212,7 @@ function M.collect(world)
         for index,e in ipairs(list) do
             local year=n(e.year)
             if year>=cursor.year then
-                local item=normalize(key,e)
+                local item=normalize(world,key,e)
                 local sig=signature(item)
                 if year>newest then newest=year; counts={} end
                 local token=tostring(year).."\30"..sig
