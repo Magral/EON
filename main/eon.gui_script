@@ -923,49 +923,88 @@ local function draw_species_panel(self, g)
         add_text(self, center, g.height - 287,
             "ФАКТОРЫ РАЗУМА  ·  ГОТОВНОСТЬ " .. integer(readiness * 100) .. "%",
             0.43, readiness >= 0.40 and COLORS.accent or COLORS.muted)
+        local events = Observatory.latest_migrations(self.world, species.id, 2)
         if profile then
-            add_text(self, center, g.height - 305, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", 0.39, COLORS.muted)
-            local function draw_factor(index, factor, yy)
-                local label = add_text(self, center - g.side_width * 0.45, yy,
-                    string.upper(factor.label), 0.35, COLORS.muted)
-                gui.set_pivot(label, gui.PIVOT_W)
-                local bar_width = g.side_width * 0.25
-                local bar_x = center + g.side_width * 0.13
-                add_box(self, bar_x, yy, bar_width, 6, COLORS.panel_alt)
-                if factor.value > 0 then
-                    add_box(self, bar_x - bar_width * 0.5 + bar_width * factor.value * 0.5,
-                        yy, math.max(3, bar_width * factor.value), 6,
-                        factor.value >= 0.55 and COLORS.accent or COLORS.selected)
-                end
-                local amount = add_text(self, center + g.side_width * 0.45, yy,
-                    integer(factor.value * 100) .. "%", 0.35, COLORS.text)
-                gui.set_pivot(amount, gui.PIVOT_E)
-            end
-            for index, factor in ipairs(profile.factors) do
-                draw_factor(index, factor, g.height - 327 - (index - 1) * 15)
-            end
-            add_text(self, center, g.height - 420, "УСЛОВИЯ ЭКОСИСТЕМЫ", 0.39, COLORS.muted)
             local environment = {
                 {label="ПОДДЕРЖКА ПОПУЛЯЦИИ", value=profile.population_support},
                 {label="ПРИГОДНОСТЬ СРЕДЫ", value=profile.habitat_fit},
                 {label="СТАБИЛЬНОСТЬ МЕСТ", value=profile.habitat_stability},
                 {label="СЛОЖНОСТЬ ЭКОСИСТЕМЫ", value=profile.ecological_complexity}
             }
-            for index, factor in ipairs(environment) do
-                draw_factor(index, factor, g.height - 440 - (index - 1) * 15)
+            if g.height < 600 then
+                add_text(self, center, g.height - 305, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", 0.39, COLORS.muted)
+                local function draw_compact_grid(factors, first_y, row_gap)
+                    for index, factor in ipairs(factors) do
+                        local column = (index - 1) % 2
+                        local row = math.floor((index - 1) / 2)
+                        local left = center - g.side_width * 0.45 + column * g.side_width * 0.47
+                        local yy = first_y - row * row_gap
+                        local label = add_text(self, left, yy + 7,
+                            string.upper(factor.label), 0.38, COLORS.muted)
+                        gui.set_pivot(label, gui.PIVOT_W)
+                        gui.set_size(label, vmath.vector3(g.side_width * 0.38 / 0.38, 14, 0))
+                        local bar_width = g.side_width * 0.22
+                        local bar_x = left + g.side_width * 0.16
+                        add_box(self, bar_x, yy - 5, bar_width, 5, COLORS.panel_alt)
+                        if factor.value > 0 then
+                            add_box(self, bar_x - bar_width * 0.5 + bar_width * factor.value * 0.5,
+                                yy - 5, math.max(2, bar_width * factor.value), 5,
+                                factor.value >= 0.55 and COLORS.accent or COLORS.selected)
+                        end
+                        local amount = add_text(self, left + g.side_width * 0.40, yy - 5,
+                            integer(factor.value * 100) .. "%", 0.32, COLORS.text)
+                        gui.set_pivot(amount, gui.PIVOT_E)
+                    end
+                end
+                draw_compact_grid(profile.factors, g.height - 327, 30)
+                add_text(self, center, g.height - 378, "УСЛОВИЯ ЭКОСИСТЕМЫ", 0.39, COLORS.muted)
+                draw_compact_grid(environment, g.height - 398, 28)
+                add_text(self, center, g.height - 455,
+                    "ПЕРЕМЕЩЕНИЯ  ·  " .. integer(#events), 0.39, COLORS.muted)
+                if events[1] then
+                    add_text(self, center, g.height - 475,
+                        "#" .. tostring(events[1].from_region) .. " → #" ..
+                        tostring(events[1].to_region) .. "  ·  " .. number(events[1].amount),
+                        0.36, COLORS.migration)
+                end
+            else
+                add_text(self, center, g.height - 305, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", 0.39, COLORS.muted)
+                local function draw_factor(index, factor, yy)
+                    local label = add_text(self, center - g.side_width * 0.45, yy,
+                        string.upper(factor.label), 0.35, COLORS.muted)
+                    gui.set_pivot(label, gui.PIVOT_W)
+                    local bar_width = g.side_width * 0.25
+                    local bar_x = center + g.side_width * 0.13
+                    add_box(self, bar_x, yy, bar_width, 6, COLORS.panel_alt)
+                    if factor.value > 0 then
+                        add_box(self, bar_x - bar_width * 0.5 + bar_width * factor.value * 0.5,
+                            yy, math.max(3, bar_width * factor.value), 6,
+                            factor.value >= 0.55 and COLORS.accent or COLORS.selected)
+                    end
+                    local amount = add_text(self, center + g.side_width * 0.45, yy,
+                        integer(factor.value * 100) .. "%", 0.35, COLORS.text)
+                    gui.set_pivot(amount, gui.PIVOT_E)
+                end
+                for index, factor in ipairs(profile.factors) do
+                    draw_factor(index, factor, g.height - 327 - (index - 1) * 15)
+                end
+                add_text(self, center, g.height - 420, "УСЛОВИЯ ЭКОСИСТЕМЫ", 0.39, COLORS.muted)
+                for index, factor in ipairs(environment) do
+                    draw_factor(index, factor, g.height - 440 - (index - 1) * 15)
+                end
+                add_text(self, center, g.height - 504, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.45, COLORS.muted)
+                for index = 1, #events do
+                    local event = events[index]
+                    add_text(self, center, g.height - 523 - (index - 1) * 15,
+                        "#" .. tostring(event.from_region) .. " → #" .. tostring(event.to_region) ..
+                        "   " .. number(event.amount), 0.42, COLORS.migration)
+                end
             end
         end
-        local events = Observatory.latest_migrations(self.world, species.id, 2)
-        add_text(self, center, g.height - 504, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", 0.45, COLORS.muted)
-        for index = 1, #events do
-            local event = events[index]
-            add_text(self, center, g.height - 523 - (index - 1) * 15,
-                "#" .. tostring(event.from_region) .. " → #" .. tostring(event.to_region) ..
-                "   " .. number(event.amount), 0.42, COLORS.migration)
-        end
     end
-    add_button(self, center - g.side_width * 0.34, 93, 54, 27, "◀ ВИД", "species_prev", false)
-    add_button(self, center + g.side_width * 0.34, 93, 54, 27, "ВИД ▶", "species_next", false)
+    local navigation_y = g.height < 600 and 36 or 93
+    add_button(self, center - g.side_width * 0.34, navigation_y, 54, 27, "◀ ВИД", "species_prev", false)
+    add_button(self, center + g.side_width * 0.34, navigation_y, 54, 27, "ВИД ▶", "species_next", false)
 end
 
 local function draw_civilization_panel(self,g)
@@ -1660,7 +1699,8 @@ local function render(self)
         draw_species_panel(self, g)
     end
 
-    local footer = add_text(self, g.margin + 6, 22,
+    local footer_y = g.height < 600 and 12 or 22
+    local footer = add_text(self, g.margin + 6, footer_y,
         "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or ""), 0.48, COLORS.muted)
     gui.set_pivot(footer, gui.PIVOT_W)
