@@ -2,6 +2,7 @@ package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
+local PlanetMap = require "scripts.planet_map"
 local passed, failed = 0, 0
 
 local function check(condition, message)
@@ -65,6 +66,26 @@ test("planet map is reproducible and has connected regions", function()
     local count = 0
     for _ in pairs(biome_set) do count = count + 1 end
     check(count >= 4, "expected several biomes")
+end)
+
+test("planet surface texture is seeded, shaded and transparent", function()
+    local world = EON.WorldGen.generate(104729)
+    local colors = {}
+    for index, region in ipairs(world.planet.map.regions) do
+        colors[index] = region.biome == "ocean"
+            and { r = 0.025, g = 0.16, b = 0.38 }
+            or { r = 0.20, g = 0.52, b = 0.26 }
+    end
+
+    local ocean = { r = 0.025, g = 0.16, b = 0.38 }
+    local first = PlanetMap.rasterize(world.planet.map.regions, colors, 104729, 64, 32, ocean, true)
+    local repeat_image = PlanetMap.rasterize(world.planet.map.regions, colors, 104729, 64, 32, ocean, true)
+    local other_seed = PlanetMap.rasterize(world.planet.map.regions, colors, 104730, 64, 32, ocean, true)
+    check(#first == 64 * 32 * 4, "surface image has the wrong RGBA size")
+    check(first == repeat_image, "surface texture changed for the same seed")
+    check(first ~= other_seed, "surface detail did not respond to a different seed")
+    check(string.byte(first, 4) == 0, "outside of the planetary disc must stay transparent")
+    check(string.byte(first, ((16 * 64 + 32) * 4) + 4) > 240, "planet center must be opaque")
 end)
 
 test("food web is complete and trophically acyclic", function()
