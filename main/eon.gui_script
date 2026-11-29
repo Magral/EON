@@ -234,12 +234,18 @@ local function get_geometry(self)
     local map_area = width * 0.67
     local grid_height = math.min(height * 0.68, map_area * 0.59)
     local grid_width = math.min(map_area, grid_height * 1.76)
+    -- Preserve the map's 2:1 data while projecting its live surface onto a globe.
+    local planet_diameter = math.min(grid_width * 0.72, grid_height)
+    local cell_x = planet_diameter / 16
+    local cell = planet_diameter / 8
     return {
         width = width,
         height = height,
         margin = margin,
-        cell = grid_width / 16,
-        row_height = grid_height / 8,
+        cell = cell,
+        cell_x = cell_x,
+        planet_diameter = planet_diameter,
+        planet_bottom = height * 0.51 - planet_diameter * 0.5,
         grid_width = grid_width,
         grid_height = grid_height,
         map_columns = 16,
@@ -259,8 +265,8 @@ end
 local function region_position(g, region)
     local scale = region_row_scale(g, region)
     return g.map_left + g.grid_width * 0.5 +
-        (region.x - (g.map_columns + 1) * 0.5) * g.cell * scale,
-        g.map_bottom + (g.map_rows - region.y + 0.5) * g.row_height
+        (region.x - (g.map_columns + 1) * 0.5) * g.cell_x * scale,
+        g.planet_bottom + (g.map_rows - region.y + 0.5) * g.cell
 end
 
 local function sync_migration_particles(self, g)
@@ -399,8 +405,8 @@ local function draw_civilization_trade_routes(self, g, map)
                 local x1, y1 = region_position(g, source)
                 local x2, y2 = region_position(g, target)
                 local distance = math.sqrt((x2 - x1)^2 + (y2 - y1)^2)
-                local dots = math.min(5, math.max(2, math.floor(distance / math.max(6, g.cell * .28))))
-                local size = math.max(3, g.cell * .10)
+                local dots = math.min(5, math.max(2, math.floor(distance / math.max(6, g.cell_x * .56))))
+                local size = math.max(3, g.cell_x * .18)
                 for step = 1, dots do
                     if step % 2 == 1 then
                         local t = step / (dots + 1)
@@ -506,7 +512,7 @@ local function draw_map(self, g)
     local texture_key = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
         tostring(visual_year), tostring(self.layer or "biome"),
-        tostring(species and species.id or "")
+        tostring(self.layer == "species" and species and species.id or "")
     }, ":")
     local texture_ready = self.planet_texture_ready
     if self.planet_texture_key ~= texture_key then
@@ -529,27 +535,37 @@ local function draw_map(self, g)
     if texture_ready then
         draw_space(self, g, center_x, center_y)
         local surface = gui.new_box_node(vmath.vector3(center_x, center_y, 0.05),
-            vmath.vector3(g.grid_width, g.grid_height, 0))
+            vmath.vector3(g.planet_diameter, g.planet_diameter, 0))
         gui.set_texture(surface, "eon_planet_surface")
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
+        if self.layer ~= "biome" then
+            for _, latitude in ipairs({ -0.58, 0, 0.58 }) do
+                local half_width = g.planet_diameter * 0.5 * math.sqrt(1 - latitude * latitude)
+                add_box(self, center_x, center_y + latitude * g.planet_diameter * 0.5,
+                    half_width * 2, 1.2, vmath.vector4(0.72, 0.91, 0.94, 0.16))
+            end
+        end
+        local atmosphere = add_pie(self, center_x, center_y, g.planet_diameter * 1.02, g.planet_diameter * 1.02,
+            vmath.vector4(0.27, 0.67, 0.92, 0.32))
+        gui.set_inner_radius(atmosphere, g.planet_diameter * 0.496)
     end
 
     for index, region in ipairs(map.regions) do
         local x, y = region_position(g, region)
         local scale = region_row_scale(g, region)
-        local cell_width = g.cell * scale + 1
+        local cell_width = g.cell_x * scale + 1
         local color = colors[index]
         if not texture_ready then
-            self.map_nodes[index] = add_box(self, x, y, cell_width, g.row_height + 1,
+            self.map_nodes[index] = add_box(self, x, y, cell_width, g.cell + 1,
                 vmath.vector4(color.r, color.g, color.b, 1))
         else
             if index == self.selected_region then
-                local diameter = math.min(cell_width, g.row_height) * 0.85
+                local diameter = math.min(cell_width, g.cell) * 0.85
                 local ring = add_pie(self, x, y, diameter, diameter, COLORS.selected)
                 gui.set_inner_radius(ring, diameter * 0.39)
             end
-            local hit = add_box(self, x, y, cell_width, g.row_height + 1, vmath.vector4(1, 1, 1, 0))
+            local hit = add_box(self, x, y, cell_width, g.cell + 1, vmath.vector4(1, 1, 1, 0))
             self.map_nodes[index] = hit
         end
 
@@ -564,7 +580,7 @@ local function draw_map(self, g)
                 (marker.role == "predator" and COLORS.disaster or COLORS.consumer)
             -- Larger, cell-bounded discs make populations legible on mobile. The
             -- selected-species layer sizes each mark from that species alone.
-            local size = math.min(g.cell * scale * 0.46, 7 + math.sqrt(amount) * 1.05)
+            local size = math.min(g.cell_x * scale * 0.46, 7 + math.sqrt(amount) * 1.05)
             if self.layer ~= "species" then
                 size = math.min(size, 2 + math.sqrt(amount) * 0.39)
                 marker_color = vmath.vector4(marker_color.x, marker_color.y, marker_color.z, 0.64)
@@ -597,7 +613,7 @@ local function draw_map(self, g)
         local mark = organism_marks[index]
         local region = map.regions[mark.region_index]
         local x, y = region_position(g, region)
-        local size = math.min(g.cell * region_row_scale(g, region) * 0.42, 22)
+        local size = math.min(g.cell_x * region_row_scale(g, region) * 0.78, 22)
         local color = mark.role == "producer" and COLORS.producer or
             (mark.role == "predator" and COLORS.disaster or COLORS.consumer)
         add_pie(self, x, y, size + 6, size + 6,
@@ -643,7 +659,7 @@ local function draw_map(self, g)
     draw_civilization_trade_routes(self, g, map)
     for index, aggregate in ipairs(cities) do
         local x, y = region_position(g, aggregate.region)
-        local size = math.min(g.cell * region_row_scale(g, aggregate.region) * 0.48,
+        local size = math.min(g.cell_x * region_row_scale(g, aggregate.region) * 0.84,
             8 + math.sqrt(aggregate.population) * 0.72)
         local color_index = society_colors[aggregate.society_id] or 0
         local color = self.view == "civilization" and society_palette[color_index] or COLORS.selected
