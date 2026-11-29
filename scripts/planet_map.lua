@@ -7,35 +7,27 @@ local function clamp(value, low, high)
     return math.max(low, math.min(high, value))
 end
 
-local function wrap_x(value)
-    return ((value - 1) % 16) + 1
-end
-
-local function region_at(regions, x, y)
-    x = wrap_x(x)
-    y = clamp(y, 1, 8)
-    return regions[(y - 1) * 16 + x]
-end
-
-local function color_at(colors, x, y)
-    x = wrap_x(x)
-    y = clamp(y, 1, 8)
-    return colors[(y - 1) * 16 + x]
-end
-
 local function noise_sample(ix, iy, salt)
     local hash = (ix * 374761 + iy * 668265 + salt) % 65521
     return ((hash * (hash + 7919)) % 65521) / 65521
 end
 
-local function smooth_noise(x, y, salt)
+local function smooth_noise(x, y, salt, with_slope)
     local gx, gy = math.floor(x / 8), math.floor(y / 8)
     local tx, ty = (x / 8) - gx, (y / 8) - gy
+    local raw_x, raw_y = tx, ty
     tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
 
-    local a = noise_sample(gx, gy, salt) * (1 - tx) + noise_sample(gx + 1, gy, salt) * tx
-    local b = noise_sample(gx, gy + 1, salt) * (1 - tx) + noise_sample(gx + 1, gy + 1, salt) * tx
-    return a * (1 - ty) + b * ty
+    local nw, ne = noise_sample(gx, gy, salt), noise_sample(gx + 1, gy, salt)
+    local sw, se = noise_sample(gx, gy + 1, salt), noise_sample(gx + 1, gy + 1, salt)
+    local a = nw * (1 - tx) + ne * tx
+    local b = sw * (1 - tx) + se * tx
+    local value = a * (1 - ty) + b * ty
+    if not with_slope then return value end
+
+    local dx = ((ne - nw) * (1 - ty) + (se - sw) * ty) * raw_x * (1 - raw_x)
+    local dy = (b - a) * raw_y * (1 - raw_y)
+    return value, dx - dy
 end
 
 local function byte(value)
@@ -49,8 +41,12 @@ local function bilerp(a, b, c, d, tx, ty, key, fallback)
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
-function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer)
+function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid)
     width, height = width or M.WIDTH, height or M.HEIGHT
+    local columns, rows = 16, 8
+    if grid then
+        columns, rows = grid.columns, grid.rows
+    end
     seed = math.floor(math.abs(tonumber(seed) or 1)) % 65521
     local terrain_salt = (seed + 2609) * 144269
     local detail_salt = (seed + 4099) * 144269
@@ -65,9 +61,11 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         local ny = (v - 0.5) * 2
         local detail_y = v * 112
         local row_scale = math.sqrt(1 - ny * ny)
-        local map_y = 8.5 - v * 8
+        local map_y = rows + 0.5 - v * rows
         local y0 = math.floor(map_y)
         local ty = map_y - y0
+        local north = (clamp(y0, 1, rows) - 1) * columns
+        local south = (clamp(y0 + 1, 1, rows) - 1) * columns
         for px = 0, width - 1 do
             local u = (px + 0.5) / width
             local nx = (u - 0.5) * 2
@@ -79,13 +77,13 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 pixels[output] = string.char(0, 0, 0, 0)
             else
                 -- Match the row-dependent longitude of the interactive map markers.
-                local map_x = 8.5 + nx * 8 / row_scale
+                local map_x = (columns + 1) * 0.5 + nx * columns * 0.5 / row_scale
                 local x0 = math.floor(map_x)
                 local tx = map_x - x0
-                local r00, r10 = region_at(regions, x0, y0), region_at(regions, x0 + 1, y0)
-                local r01, r11 = region_at(regions, x0, y0 + 1), region_at(regions, x0 + 1, y0 + 1)
-                local c00, c10 = color_at(colors, x0, y0), color_at(colors, x0 + 1, y0)
-                local c01, c11 = color_at(colors, x0, y0 + 1), color_at(colors, x0 + 1, y0 + 1)
+                local west, east = (x0 - 1) % columns + 1, x0 % columns + 1
+                local nw, ne, sw, se = north + west, north + east, south + west, south + east
+                local r00, r10, r01, r11 = regions[nw], regions[ne], regions[sw], regions[se]
+                local c00, c10, c01, c11 = colors[nw], colors[ne], colors[sw], colors[se]
                 local red = bilerp(c00, c10, c01, c11, tx, ty, "r")
                 local green = bilerp(c00, c10, c01, c11, tx, ty, "g")
                 local blue = bilerp(c00, c10, c01, c11, tx, ty, "b")
@@ -99,7 +97,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 -- Share a few deterministic noise fields across relief, water and cloud detail.
                 -- Recomputing many independent fields for every pixel stalled mobile rendering.
                 local terrain = smooth_noise(detail_x * 0.24 + 131, detail_y * 0.24 - 47, terrain_salt)
-                local detail = smooth_noise(detail_x * 0.88 + 89, detail_y * 0.88 + 173, detail_salt)
+                local detail, slope = smooth_noise(detail_x * 0.88 + 89, detail_y * 0.88 + 173, detail_salt, biome_layer)
                 local cloud = biome_layer and smooth_noise(detail_x * 0.24 + detail_y * 0.13 + 41,
                     detail_y * 0.58 - 17, cloud_salt) or 0
                 local broad_coast = (smooth_noise(detail_x * 0.52, detail_y * 0.52, coast_salt) - 0.5) * 0.30
@@ -127,8 +125,10 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local ridge = 1 - math.abs(detail * 2 - 1)
                         local upland = clamp((elevation - 0.48 + (terrain - 0.5) * 0.17) * 2.4, 0, 1)
                         local peaks = clamp((ridge - 0.62) * 2.6, 0, 1) * upland
-                        local relief = 0.66 + terrain * 0.36 + (detail - 0.5) * (0.32 + upland * 0.85) + fine * 0.26
-                        local mountain = clamp(upland * 0.27 + peaks * 0.36, 0, 0.65)
+                        -- Shade the slope of the same noise field used to place the ridges.
+                        local relief = clamp(0.76 + terrain * 0.29 + (detail - 0.5) * 0.22 +
+                            fine * 0.26 + slope * (0.55 + upland * 1.65), 0.48, 1.32)
+                        local mountain = clamp(upland * 0.21 + peaks * 0.46, 0, 0.65)
                         local frost = clamp((0.38 - temperature + peaks * 0.24) * 3.3, 0, 0.68)
                         red = (red * relief * (1 - mountain) + 0.61 * mountain) * (1 - frost) + 0.75 * frost
                         green = (green * relief * (1 - mountain) + 0.59 * mountain) * (1 - frost) + 0.87 * frost
