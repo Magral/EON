@@ -19,3 +19,15 @@ images {
 margin: 2
 extrude_borders: 2
 inner_padding: 2
+images {
+  image: "/assets/species/producer.png"
+}
+images {
+  image: "/assets/species/herbivore.png"
+}
+images {
+  image: "/assets/species/omnivore.png"
+}
+images {
+  image: "/assets/species/predator.png"
+}

@@ -5,6 +5,6 @@ fonts {
   font: "/assets/fonts/eon_ui.font"
 }
 textures {
-  name: "creator_events"
+  name: "eon_art"
   texture: "/assets/creator_events.atlas"
 }
