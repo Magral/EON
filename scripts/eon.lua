@@ -192,19 +192,26 @@ function Climate.begin_year(world, year)
     if not climate then return end
     year = tonumber(year) or ((world.meta and world.meta.year or 0) + 1)
 
+    -- V3 planetary forcing is derived from the saved profile on every annual step.
+    -- Legacy worlds without a profile keep their historical climate coefficients.
+    local profile = world.planet.profile
+    local greenhouse = profile and (0.75 + profile.atmosphere_density * profile.greenhouse_strength * 0.50) or 1
+    local orbital_transmission = profile and
+        (1 - profile.atmosphere_density * 0.18) * (1 - profile.greenhouse_strength * 0.22) or 1
+    local hydrology = profile and (0.65 + profile.water_inventory * 0.70) or 1
+
     local phase = ((year + climate.phase) / climate.cycle_period) * math.pi * 2
     local cooling = climate.cooling_years > 0 and climate.cooling_strength or 0
     if climate.orbit then
         climate.insolation = orbit_light(climate.orbit, year)
-        cooling = cooling + (1 - climate.insolation) * 0.16
+        cooling = cooling + (1 - climate.insolation) * 0.16 * orbital_transmission
     end
     local temperature_anomaly =
         math.sin(phase) * 0.035 +
         math.sin(phase * 0.37 + climate.phase * 0.21) * 0.018 +
-        climate.warming_offset + (climate.civilization_warming or 0) - cooling
+        (climate.warming_offset + (climate.civilization_warming or 0)) * greenhouse - cooling
     local moisture_anomaly =
-        math.cos(phase * 0.83 + climate.phase * 0.13) * 0.035 +
-        climate.moisture_offset
+        (math.cos(phase * 0.83 + climate.phase * 0.13) * 0.035 + climate.moisture_offset) * hydrology
 
     climate.global_temperature_anomaly = clamp(temperature_anomaly, -0.45, 0.45)
     climate.global_moisture_anomaly = clamp(moisture_anomaly, -0.40, 0.40)
@@ -287,14 +294,30 @@ function Climate.apply_season(world, season_index)
     climate.season = Climate.season_name(season_index)
 
     local map = world.planet.map
+    local profile = world.planet.profile
+    local atmospheric_buffer = profile and
+        (1 - profile.atmosphere_density * 0.12 - profile.greenhouse_strength * 0.08) or 1
+    local hydrology = profile and (0.70 + profile.water_inventory * 0.60) or 1
     for index = 1, #map.regions do
         local region = map.regions[index]
         local latitude = math.abs(((region.y - 0.5) / map.height) * 2 - 1)
+        local coastal = false
+        if profile then
+            for neighbor_index = 1, #(region.neighbors or {}) do
+                local neighbor = map.regions[region.neighbors[neighbor_index]]
+                if neighbor and neighbor.biome == "ocean" then coastal = true; break end
+            end
+        end
         local seasonal_strength = 0.25 + latitude * 0.90
+        if profile then
+            seasonal_strength = seasonal_strength * atmospheric_buffer *
+                (0.90 + (region.elevation or 0.5) * 0.20) * (coastal and 0.82 or 1)
+        end
         region.temperature = clamp(
             region.climate_mean_temperature + SEASON_TEMPERATURE[season_index] * seasonal_strength, 0, 1)
         region.moisture = clamp(
-            region.climate_mean_moisture + SEASON_MOISTURE[season_index] * (0.50 + latitude * 0.70), 0, 1)
+            region.climate_mean_moisture + SEASON_MOISTURE[season_index] * (0.50 + latitude * 0.70) *
+                (profile and hydrology * (coastal and 1.12 or 1) or 1), 0, 1)
         region.water = region.moisture
         region.seasonal_temperature = region.temperature
         region.seasonal_moisture = region.moisture

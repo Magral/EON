@@ -723,6 +723,65 @@ test("seasonal simulation advances four seasons per year and affects climate", f
     check(#climate_series == 2 and climate_series[#climate_series].year == 1, "climate history projection missing")
 end)
 
+test("planet profile drives atmospheric warming and hydrology", function()
+    local greenhouse = EON.WorldGen.generate(87123)
+    local baseline = clone(greenhouse)
+    greenhouse.planet.profile.atmosphere_density = 0.90
+    greenhouse.planet.profile.greenhouse_strength = 0.80
+    baseline.planet.profile.atmosphere_density = 0.45
+    baseline.planet.profile.greenhouse_strength = 0.20
+    greenhouse.planet.climate.warming_offset = 0.10
+    baseline.planet.climate.warming_offset = 0.10
+    greenhouse.planet.climate.moisture_offset = 0.10
+    baseline.planet.climate.moisture_offset = 0.10
+    EON.Climate.begin_year(greenhouse, 1)
+    EON.Climate.begin_year(baseline, 1)
+    check(greenhouse.planet.climate.global_temperature_anomaly >
+        baseline.planet.climate.global_temperature_anomaly,
+        "greenhouse forcing did not amplify warming")
+
+    local wet, dry = clone(greenhouse), clone(greenhouse)
+    wet.planet.profile.water_inventory = 0.70
+    dry.planet.profile.water_inventory = 0.30
+    EON.Climate.begin_year(wet, 7)
+    EON.Climate.begin_year(dry, 7)
+    check(wet.planet.map.regions[64].climate_mean_moisture > dry.planet.map.regions[64].climate_mean_moisture,
+        "water inventory did not amplify the hydrologic anomaly")
+end)
+
+test("all ten biomes are reachable and seasons do not cause false biome changes", function()
+    local world = EON.WorldGen.generate(731991)
+    local cases = {
+        { "ocean", 0.10, 0.50, 0.50 }, { "tundra", 0.60, 0.05, 0.50 },
+        { "boreal_forest", 0.60, 0.30, 0.60 }, { "temperate_forest", 0.60, 0.50, 0.70 },
+        { "rainforest", 0.60, 0.80, 0.97 }, { "grassland", 0.60, 0.50, 0.40 },
+        { "savanna", 0.60, 0.78, 0.30 }, { "desert", 0.60, 0.50, 0.05 },
+        { "wetland", 0.60, 0.45, 0.97 }, { "alpine", 0.96, 0.50, 0.50 }
+    }
+    for index, case in ipairs(cases) do
+        local region = world.planet.map.regions[index]
+        region.elevation, region.base_temperature, region.base_moisture = case[2], case[3], case[4]
+        region.temperature, region.moisture = case[3], case[4]
+        region.biome, region.biome_candidate, region.biome_candidate_years = case[1], case[1], 0
+    end
+    world.planet.climate.warming_offset = 0
+    world.planet.climate.moisture_offset = 0
+    for year = 1, 4 do
+        EON.Climate.begin_year(world, year)
+        for season = 1, 4 do EON.Climate.apply_season(world, season) end
+    end
+    for index, case in ipairs(cases) do
+        local region = world.planet.map.regions[index]
+        check(region.biome == case[1], "expected reachable biome " .. case[1] .. ", got " .. tostring(region.biome))
+        check(region.temperature >= 0 and region.temperature <= 1 and
+            region.moisture >= 0 and region.moisture <= 1, "seasonal climate escaped [0,1]")
+    end
+    for _, change in ipairs(world.planet.climate.biome_change_log or {}) do
+        check(change.region_id > #cases,
+            "seasonal variation caused an unsupported transition in a controlled region")
+    end
+end)
+
 test("climate-driven biome transitions require three stable years", function()
     local world = EON.WorldGen.generate(7002)
     local region = world.planet.map.regions[64]
