@@ -122,8 +122,8 @@ if not match or int(match.group(1)) < 1:
 calls, elapsed_ms = int(match.group(1)), float(match.group(2))
 average_ms = elapsed_ms / calls
 print(f"Android GUI update average: {average_ms:.1f} ms")
-if average_ms > 120:
-    raise SystemExit(f"planetary surface updates exceed the 120 ms smoke budget: {average_ms:.1f} ms")
+if average_ms > 60:
+    raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
     sleep 1
     capture_landscape "$reports/$phase-map.png"
