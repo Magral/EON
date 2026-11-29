@@ -361,6 +361,12 @@ test("legacy schema migration marks the preserved generator trajectory", functio
     check(migrated ~= nil, "legacy migration failed: " .. tostring(reason))
     check(migrated.meta.generator_version == 1, "legacy trajectory was not versioned")
     check(migrated.meta.seed == 31337, "legacy migration changed seed")
+    local regenerated = EON.WorldGen.generate(31337)
+    regenerated.meta.schema_version = 1
+    regenerated.meta.generator_version = nil
+    regenerated.planet.map, regenerated.planet.biosphere = nil, nil
+    migrated = EON.Save.migrate(regenerated)
+    check(migrated.meta.generator_version == 2, "regenerated procedural state was not versioned")
 end)
 
 test("multi-seed long-run stability", function()

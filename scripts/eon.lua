@@ -1533,7 +1533,10 @@ function Save.migrate(world)
     local schema = tonumber(world.meta.schema_version) or 1
     if schema > 2 then return nil, "unsupported_save_schema_" .. tostring(schema) end
 
+    local generator_version = tonumber(world.meta.generator_version)
+    local regenerated_world_state = false
     if not world.planet.map or not world.planet.biosphere then
+        regenerated_world_state = true
         local seed = tonumber(world.meta.seed) or 1
         local map_rng = RNG.new(seed):fork("eon.planet.map.v2")
         local biosphere_rng = RNG.new(seed):fork("eon.planet.biosphere.v2")
@@ -1546,7 +1549,7 @@ function Save.migrate(world)
 
     world.meta.schema_version = 2
     world.meta.version = world.meta.version or "0.2.0"
-    world.meta.generator_version = tonumber(world.meta.generator_version) or 1
+    world.meta.generator_version = generator_version or (regenerated_world_state and 2 or 1)
     world.meta.year = tonumber(world.meta.year) or (world.calendar and tonumber(world.calendar.year)) or 0
     world.rng_states = world.rng_states or {}
     world.planet.ecology = world.planet.ecology or {}
