@@ -8,6 +8,7 @@ local SpeciesPortrait = require "visual_core.species_portrait"
 local SpeciesVisual = require "scripts.species_visual"
 local SettlementArt = require "visual_core.settlement_art"
 local WorldSlots = require "scripts.world_slots"
+local UINavigation = require "scripts.ui_navigation"
 local passed, failed = 0, 0
 
 local function check(condition, message)
@@ -2686,6 +2687,47 @@ test("producer species can form a society when its emergent profile supports it"
     local society,reason=EON.Civilization.found(w,s.id,1,1)
     check(society~=nil,"viable producer society was categorically rejected: "..tostring(reason))
     check(society.species_id==s.id,"producer society lost its biological lineage")
+end)
+
+
+test("observatory navigation changes screens and preserves unrelated UI state", function()
+    local state = { view = "map", selected_region = 9, selected_species = 3, history_offset = 48 }
+    check(UINavigation.show(state, "civilization") and state.view == "civilization", "civilization navigation failed")
+    check(UINavigation.show(state, "history") and state.history_offset == 0, "history did not reset its page")
+    check(not UINavigation.show(state, "unknown") and state.view == "history", "unknown screen was accepted")
+    check(state.selected_region == 9 and state.selected_species == 3, "navigation discarded selections")
+end)
+
+test("archive navigation returns to the screen that opened it", function()
+    local state = { view = "science" }
+    UINavigation.enter_worlds(state)
+    check(state.view == "worlds" and state.return_view == "science", "archive did not retain return screen")
+    UINavigation.close_worlds(state)
+    check(state.view == "science" and state.return_view == nil, "archive close did not restore screen")
+    state.view, state.return_view = "worlds", "invalid"
+    UINavigation.close_worlds(state)
+    check(state.view == "map", "invalid archive return screen was not safely handled")
+end)
+
+test("pause state toggles except for terminal outcomes", function()
+    local state = { paused = false, view = "map" }
+    local world = { planetary = { outcome = nil, observing = true } }
+    check(UINavigation.toggle_pause(state, world) and state.paused, "pause did not stop simulation")
+    check(not UINavigation.toggle_pause(state, world) and not state.paused, "resume did not restart simulation")
+    world.planetary.outcome = "collapse"
+    world.planetary.observing = false
+    state.paused, state.view = true, "map"
+    check(UINavigation.toggle_pause(state, world) and state.paused and state.view == "outcome",
+        "terminal outcome did not remain paused on outcome screen")
+end)
+
+test("world navigation initializes paused events and terminal outcomes safely", function()
+    local ordinary = UINavigation.for_world({ planetary = {}, creator = {} })
+    check(ordinary.view == "map" and not ordinary.paused, "ordinary world opened in invalid state")
+    local pending = UINavigation.for_world({ planetary = {}, creator = { pending = {} } })
+    check(pending.view == "map" and pending.paused, "pending Creator event did not pause")
+    local ended = UINavigation.for_world({ planetary = { outcome = "extinction", observing = false }, creator = {} })
+    check(ended.view == "outcome" and ended.paused, "terminal world did not open on outcome")
 end)
 
 if failed > 0 then
