@@ -47,18 +47,6 @@ local function cell_biome(regions, px, py, width, height, columns, rows)
     return regions[(row - 1) * columns + column]
 end
 
-function M.signature(regions)
-    local values = {}
-    for index, region in ipairs(regions) do
-        local transition = region.biome_transition
-        -- Seasonal temperature, disturbance and transition progress fluctuate
-        -- without changing the map's classified visual identity. Rebuild only
-        -- when a biome changes or a transition starts/finishes.
-        values[index] = table.concat({ region.biome or "", transition and transition.to or "" }, ",")
-    end
-    return table.concat(values, ";")
-end
-
 -- Add deterministic, fine-scale relief to the shared planet raster. This is an
 -- EON presentation pass: it never changes region data or the simulation seed.
 function M.enhance(rgba, regions, seed, width, height, columns, rows)

@@ -108,6 +108,7 @@ run() {
     wait_log "EON OBSERVATORY READY" 1 150
     wait_log "EON ANDROID LAYOUT ${logical_width}x540" 1 30
     wait_log "EON ANDROID PLANET TEXTURE width=640 height=352" 1 60
+    wait_for_game_focus
     local screenshot=$reports/$phase-planet.png
     local capture_attempt=0 screenshot_size=0
     while (( capture_attempt < 8 )); do

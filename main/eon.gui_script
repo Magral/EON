@@ -517,10 +517,9 @@ local function draw_map(self, g)
 
     local ocean = biome_colors.ocean
     -- The map's climate and biome colors do not need a full raster rebuild every simulation year.
+    -- Rasterization exceeds one frame by a wide margin in the emulator. Keep
+    -- all planet-layer rebuilds on the existing eight-year visual checkpoint.
     local visual_key = math.floor((self.world.meta.year or 0) / 8)
-    if self.layer == "biome" then
-        visual_key = PlanetSurface.signature(map.regions)
-    end
     local texture_key = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
         tostring(visual_key), tostring(self.layer or "biome"),

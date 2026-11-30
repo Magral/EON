@@ -349,24 +349,6 @@ test("planet surface adds deterministic land relief without changing transparenc
         check(string.byte(detailed, offset) == string.byte(source, offset),
             "planet relief changed sphere transparency")
     end
-    local signature = PlanetSurface.signature(regions)
-    check(signature == PlanetSurface.signature(regions),
-        "unchanged biome surface produced a different cache signature")
-    local minor_climate_shift = clone(regions)
-    minor_climate_shift[70].temperature = 0.05
-    check(signature == PlanetSurface.signature(minor_climate_shift),
-        "tiny climate changes should not rebuild the whole planet texture")
-    local changed = clone(regions)
-    changed[70].temperature = 0.8
-    check(signature == PlanetSurface.signature(changed),
-        "seasonal temperature changed the classified biome texture key")
-    changed[70].biome = "desert"
-    check(signature ~= PlanetSurface.signature(changed),
-        "planet texture key ignored a changed biome")
-    local transition = clone(regions)
-    transition[70].biome_transition = { to = "desert", progress = 0.1 }
-    check(signature ~= PlanetSurface.signature(transition),
-        "planet texture key ignored a biome transition")
 end)
 
 test("planet relief gives forest, desert and alpine surfaces distinct materials", function()
