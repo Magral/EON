@@ -527,6 +527,7 @@ local function draw_map(self, g)
     }, ":")
     local texture_ready = self.planet_texture_ready
     if self.planet_texture_key ~= texture_key then
+        local surface_started = socket.gettime()
         local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
             PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT,
             { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome")
@@ -542,7 +543,13 @@ local function draw_map(self, g)
                 PLANET_SURFACE_HEIGHT, "rgba", buffer, true)
             self.planet_texture_ready = texture_ready
         end
-        if texture_ready then self.planet_texture_key = texture_key end
+        if texture_ready then
+            self.planet_texture_key = texture_key
+            if self.android_probe then
+                print(string.format("EON ANDROID PLANET TEXTURE width=%d height=%d build_ms=%.2f",
+                    PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT, (socket.gettime() - surface_started) * 1000))
+            end
+        end
     end
 
     local center_x = g.map_left + g.grid_width * 0.5
@@ -2731,10 +2738,3 @@ function on_input(self, action_id, action)
                     self.selected_region = index
                     sync_audio(self)
                     self.scene_dirty = true
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
