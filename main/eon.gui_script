@@ -10,6 +10,9 @@ local SpeciesPortrait = require "visual_core.species_portrait"
 local SpeciesVisual = require "scripts.species_visual"
 local SettlementArt = require "visual_core.settlement_art"
 
+local PLANET_SURFACE_WIDTH = 640
+local PLANET_SURFACE_HEIGHT = 352
+
 local COLORS = {
     background = vmath.vector4(0.025, 0.046, 0.079, 1),
     panel = vmath.vector4(0.047, 0.085, 0.124, 1),
@@ -369,7 +372,8 @@ local function draw_header(self, g)
     local navigation_inset = self.android and 48 or 0
     local controls_right = g.width - g.margin - navigation_inset
     local tab_width = 63 - navigation_inset / #tabs
-    local start_x = controls_right - tab_width * #tabs - 62
+    local exit_width, exit_gap = 54, 6
+    local start_x = controls_right - tab_width * #tabs - 62 - exit_width - exit_gap
     add_button(self, start_x - 61, g.height - 16, 98, 26, "МИРЫ", "view_worlds", false)
     for index = 1, #tabs do
         local item = tabs[index]
@@ -378,6 +382,8 @@ local function draw_header(self, g)
         add_button(self, x, g.height - 28, tab_width - 5, 30, item.label, item.action, active)
         if active then add_box(self, x, g.height - 42, tab_width - 9, 2, COLORS.selected) end
     end
+    add_button(self, controls_right - 90, g.height - 28, exit_width, 30,
+        "ВЫХОД", "exit_game", false)
     add_button(self, controls_right - 30, g.height - 28, 54, 30,
         self.paused and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused)
 end
@@ -515,19 +521,20 @@ local function draw_map(self, g)
     local texture_key = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
         tostring(visual_year), tostring(self.layer or "biome"),
-        tostring(species and species.id or "")
+        tostring(species and species.id or ""),
+        tostring(PLANET_SURFACE_WIDTH), tostring(PLANET_SURFACE_HEIGHT)
     }, ":")
     local texture_ready = self.planet_texture_ready
     if self.planet_texture_key ~= texture_key then
         local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
-            PlanetMap.WIDTH, PlanetMap.HEIGHT,
+            PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT,
             { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome")
         if texture_ready then
-            texture_ready = gui.set_texture_data("eon_planet_surface", PlanetMap.WIDTH,
-                PlanetMap.HEIGHT, "rgba", buffer, true)
+            texture_ready = gui.set_texture_data("eon_planet_surface", PLANET_SURFACE_WIDTH,
+                PLANET_SURFACE_HEIGHT, "rgba", buffer, true)
         else
-            texture_ready = gui.new_texture("eon_planet_surface", PlanetMap.WIDTH,
-                PlanetMap.HEIGHT, "rgba", buffer, true)
+            texture_ready = gui.new_texture("eon_planet_surface", PLANET_SURFACE_WIDTH,
+                PLANET_SURFACE_HEIGHT, "rgba", buffer, true)
             self.planet_texture_ready = texture_ready
         end
         if texture_ready then self.planet_texture_key = texture_key end
@@ -1475,56 +1482,53 @@ local function draw_science_panel(self,g)
 end
 
 local HISTORY_PAGE_SIZE = 3
-local HISTORY_TEXTURE_SIZE = 192
+local HISTORY_TEXTURE_WIDTH = PlanetMap.REGION_WIDTH
+local HISTORY_TEXTURE_HEIGHT = PlanetMap.REGION_HEIGHT
 
-local function draw_history_surface(self, event, slot, x, y, diameter, tint)
+local function draw_history_landscape(self, event, slot, x, y, width, height, tint)
     local regions = self.world.planet.map.regions
     local identity = ProceduralIdentity.planet(self.world)
     local palette = identity.biome_colors
     local seed = tonumber(self.world.meta.seed) or 1
     local event_seed = (seed + (tonumber(event.year) or 0) * 97 +
         (tonumber(event.id) or slot) * 7919) % 65521
-    local name = "eon_history_surface_" .. slot
+    local name = "eon_history_landscape_" .. slot
+    local region_index = math.floor(tonumber(event.region_id) or (event_seed % #regions) + 1)
+    region_index = math.max(1, math.min(#regions, region_index))
+    local region = regions[region_index]
+    local biome_color = palette[region.biome] or palette.ocean
     local key = table.concat({ tostring(self.world.meta.seed), tostring(event.id or slot),
         tostring(event.year), tostring(event.source), tostring(event.kind),
-        tostring(event.region_id), tostring(identity.signature) }, ":")
+        tostring(region_index), tostring(region.biome), tostring(region.temperature),
+        tostring(region.humidity), tostring(region.elevation), tostring(identity.signature) }, ":")
     self.history_textures = self.history_textures or {}
     local previous = self.history_textures[slot]
     if #regions == 128 and previous ~= key then
-        local colors = {}
-        for index, region in ipairs(regions) do
-            local color = palette[region.biome] or palette.ocean
-            if tonumber(event.region_id) == index then
-                local amount = 0.62
-                colors[index] = {
-                    r = color.r * (1 - amount) + tint.x * amount,
-                    g = color.g * (1 - amount) + tint.y * amount,
-                    b = color.b * (1 - amount) + tint.z * amount
-                }
-            else
-                colors[index] = color
-            end
-        end
-        local pixels = PlanetMap.rasterize(regions, colors, event_seed,
-            HISTORY_TEXTURE_SIZE, HISTORY_TEXTURE_SIZE, palette.ocean, true)
+        local amount = 0.22
+        local scene_color = {
+            r = biome_color.r * (1 - amount) + tint.x * amount,
+            g = biome_color.g * (1 - amount) + tint.y * amount,
+            b = biome_color.b * (1 - amount) + tint.z * amount
+        }
+        local pixels = PlanetMap.landscape(region, scene_color, event_seed)
         local ready
         if previous then
-            ready = gui.set_texture_data(name, HISTORY_TEXTURE_SIZE, HISTORY_TEXTURE_SIZE,
+            ready = gui.set_texture_data(name, HISTORY_TEXTURE_WIDTH, HISTORY_TEXTURE_HEIGHT,
                 "rgba", pixels, true)
         else
-            ready = gui.new_texture(name, HISTORY_TEXTURE_SIZE, HISTORY_TEXTURE_SIZE,
+            ready = gui.new_texture(name, HISTORY_TEXTURE_WIDTH, HISTORY_TEXTURE_HEIGHT,
                 "rgba", pixels, true)
         end
         if ready then self.history_textures[slot] = key end
     end
 
-    add_pie(self, x, y, diameter + 7, diameter + 7, vmath.vector4(.025, .07, .12, 1))
+    add_box(self, x, y, width + 6, height + 6, vmath.vector4(.025, .07, .12, 1))
     if self.history_textures[slot] == key then
-        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
+        local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
     else
-        local ocean = palette.ocean
-        add_pie(self, x, y, diameter, diameter, vmath.vector4(ocean.r, ocean.g, ocean.b, 1))
+        add_box(self, x, y, width, height,
+            vmath.vector4(biome_color.r, biome_color.g, biome_color.b, 1))
     end
 end
 
@@ -1568,11 +1572,11 @@ local function draw_history(self, g)
         local tint = tints[event.source] or COLORS.accent
         add_box(self, x, top - card_height * .5, card_width, card_height, COLORS.panel)
         add_box(self, x, top - 1, card_width, 2, tint)
-        local image_height = card_height * .52
-        local image_size = math.min(card_width - 28, image_height - 10)
+        local image_width = card_width - 28
+        local image_height = math.min(card_height * .55, image_width / 2.1)
         local image_y = top - 12 - image_height * .5
-        draw_history_surface(self, event, index, x, image_y, image_size, tint)
-        add_atlas_image(self, x + image_size * .36, image_y + image_size * .34, 30, 30,
+        draw_history_landscape(self, event, index, x, image_y, image_width, image_height, tint)
+        add_atlas_image(self, x + image_width * .38, image_y + image_height * .31, 30, 30,
             art[event.source] or "insight", .22)
         add_box(self, x, top - 28, math.min(card_width - 24, 135), 24, COLORS.panel)
         add_text(self, x, top - 28, "ГОД " .. event.year, .47, tint)
@@ -2005,6 +2009,28 @@ local function draw_creator_decision_modal(self,g)
     end
 end
 
+local function draw_exit_confirmation(self, g)
+    if not self.exit_confirm then return end
+    local center_x, center_y = g.width * 0.5, g.height * 0.5
+    local width, height = math.min(g.width * 0.78, 560), 206
+    add_box(self, center_x, center_y, g.width, g.height, vmath.vector4(.015, .025, .055, .86))
+    local blocker = add_box(self, center_x, center_y, g.width, g.height, vmath.vector4(1, 1, 1, 0))
+    self.buttons[#self.buttons + 1] = { node = blocker, action = "exit_dialog_block" }
+    add_box(self, center_x, center_y, width, height, COLORS.panel)
+    add_box(self, center_x, center_y + height * .5 - 2, width - 8, 3, COLORS.accent)
+    add_text(self, center_x, center_y + 56, "ЗАВЕРШИТЬ ИГРУ?", .78, COLORS.accent)
+    add_text(self, center_x, center_y + 20, self.exit_status and
+        "Сохранить не удалось. Выход без сохранения не изменит файл мира." or
+        "Текущий мир будет сохранён перед выходом.", .46, COLORS.text)
+    if self.exit_status then
+        add_text(self, center_x, center_y - 17, self.exit_status, .43, COLORS.disaster)
+    end
+    add_button(self, center_x - 116, center_y - 64, 210, 36, "ОСТАТЬСЯ", "exit_cancel", false)
+    add_button(self, center_x + 116, center_y - 64, 220, 36,
+        self.exit_status and "ВЫЙТИ БЕЗ СОХРАНЕНИЯ" or "СОХРАНИТЬ И ВЫЙТИ",
+        self.exit_status and "exit_force_yes" or "exit_confirm_yes", true)
+end
+
 local function render(self)
     local profile = self.profile
     local started = profile and socket.gettime()
@@ -2019,7 +2045,10 @@ local function render(self)
     if self.view == "worlds" then
         clear_particles(self)
         draw_worlds(self, g)
+        add_button(self, g.width - g.margin - 210, g.height - 47, 112, 34,
+            "ВЫХОД", "exit_game", false)
         draw_creator_decision_modal(self,g)
+        draw_exit_confirmation(self, g)
         return
     end
     draw_header(self, g)
@@ -2067,6 +2096,7 @@ local function render(self)
         0.48, COLORS.muted)
     gui.set_pivot(footer, gui.PIVOT_W)
     draw_creator_decision_modal(self,g)
+    draw_exit_confirmation(self, g)
     if profile then
         profile.gui_calls = profile.gui_calls + 1
         profile.gui_time = profile.gui_time + socket.gettime() - started
@@ -2274,6 +2304,44 @@ local function install_creator_modal_probe(self)
 end
 
 local function apply_action(self, action)
+    if self.exit_confirm then
+        if action == "exit_dialog_block" then return end
+        if action == "exit_cancel" then
+            self.exit_confirm, self.exit_status = false, nil
+            self.paused = self.exit_return_paused
+            self.exit_return_paused = nil
+            if self.android_probe then print("EON ANDROID EXIT CANCELLED") end
+        elseif action == "exit_confirm_yes" then
+            local saved, reason = save_world(self)
+            if not saved then
+                self.exit_status = "Мир не сохранён — выход отменён"
+                print("EON EXIT SAVE ERROR: " .. tostring(reason))
+            else
+                self.exit_confirm, self.exit_status = false, nil
+                if self.android_probe then
+                    print("EON ANDROID EXIT saved=true year=" .. tostring(self.world.meta.year))
+                end
+                sys.exit()
+                return
+            end
+        elseif action == "exit_force_yes" then
+            if self.android_probe then print("EON ANDROID EXIT saved=false") end
+            sys.exit()
+            return
+        else
+            return
+        end
+        self.scene_dirty = true
+        return
+    end
+    if action == "exit_game" then
+        self.exit_return_paused = self.paused
+        self.paused = true
+        self.exit_confirm, self.exit_status = true, nil
+        if self.android_probe then print("EON ANDROID EXIT OPEN") end
+        self.scene_dirty = true
+        return
+    end
     if self.creator_modal and action=="creator_modal_block" then return end
     local previous_slot = self.world_index
     if action == "view_worlds" or self.view == "worlds" then
