@@ -1,5 +1,17 @@
 local M = {}
 
+local MATERIALS = {
+    tundra = { 151, 174, 166 },
+    boreal_forest = { 40, 100, 79 },
+    temperate_forest = { 48, 126, 62 },
+    rainforest = { 37, 144, 73 },
+    grassland = { 137, 161, 76 },
+    savanna = { 179, 151, 75 },
+    desert = { 205, 154, 83 },
+    wetland = { 63, 128, 104 },
+    alpine = { 143, 157, 165 }
+}
+
 local function clamp(value, low, high)
     return math.max(low, math.min(high, value))
 end
@@ -87,6 +99,15 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     -- climate palette underneath. This breaks up the broad, blurry
                     -- color washes without changing the map's simulation data.
                     local biome = region.biome
+                    local material = MATERIALS[biome]
+                    if material then
+                        -- Keep some live climate color, while making adjacent
+                        -- biomes distinguishable at the small globe scale.
+                        local material_mix = (biome == "desert" or biome == "savanna") and 0.54 or 0.46
+                        red = red * (1 - material_mix) + material[1] * material_mix
+                        green = green * (1 - material_mix) + material[2] * material_mix
+                        blue = blue * (1 - material_mix) + material[3] * material_mix
+                    end
                     if biome == "temperate_forest" or biome == "boreal_forest" or
                         biome == "rainforest" or biome == "wetland" then
                         local canopy = clamp((broad * 0.32 + medium * 0.42 + fine * 0.26 - 0.38) * 2.1, 0, 1)

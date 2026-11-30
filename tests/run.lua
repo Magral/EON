@@ -370,6 +370,25 @@ test("planet relief gives forest, desert and alpine surfaces distinct materials"
         "cold alpine peaks did not add snow and stone variation")
 end)
 
+test("planet relief preserves distinct procedural biome palettes", function()
+    local width, height, seed = 64, 32, 274891
+    local biome_names = { "tundra", "boreal_forest", "temperate_forest", "rainforest",
+        "grassland", "savanna", "desert", "wetland", "alpine" }
+    local source, colors = {}, {}
+    for index = 1, width * height do source[index] = string.char(100, 130, 100, 255) end
+    for _, biome in ipairs(biome_names) do
+        local regions = {}
+        for index = 1, 128 do
+            regions[index] = { biome = biome, elevation = 0.62, temperature = 0.44 }
+        end
+        local surface = PlanetSurface.enhance(table.concat(source), regions, seed, width, height)
+        local offset = (math.floor(height / 2) * width + math.floor(width / 2)) * 4 + 1
+        local color = string.sub(surface, offset, offset + 2)
+        check(colors[color] == nil, "two biomes collapsed to the same material color: " .. biome)
+        colors[color] = biome
+    end
+end)
+
 test("food web is complete and trophically acyclic", function()
     local by_id = {}
     for _, species in ipairs(EON.Species.create()) do by_id[species.id] = species end
