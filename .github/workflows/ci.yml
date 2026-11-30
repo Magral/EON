@@ -147,6 +147,7 @@ jobs:
           count=$((1000 - first + 1))
           if (( count > 16 )); then count=16; fi
           mkdir -p build/reports
+          set -o pipefail
           luajit tests/balance.lua "$first" "$count" 1000 2> >(tee build/reports/summary.txt >&2) | tee build/reports/worlds.tsv
       - name: Upload full-audit shard
         if: always()
