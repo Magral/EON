@@ -377,10 +377,13 @@ test("planet relief preserves distinct procedural biome palettes", function()
     for _, biome in ipairs(biome_names) do
         local red, green, blue = PlanetSurface.material_color(biome)
         check(red and green and blue, "missing material palette: " .. biome)
-        local color = string.char(math.floor(red * 255 + 0.5), math.floor(green * 255 + 0.5),
-            math.floor(blue * 255 + 0.5))
-        check(colors[color] == nil, "two biomes collapsed to the same material color: " .. biome)
-        colors[color] = biome
+        for other, color in pairs(colors) do
+            local separation = math.abs(red - color[1]) + math.abs(green - color[2]) +
+                math.abs(blue - color[3])
+            check(separation > 0.10, "biome material colors are visually too similar: " .. other ..
+                " / " .. biome)
+        end
+        colors[biome] = { red, green, blue }
     end
 end)
 
