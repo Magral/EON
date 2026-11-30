@@ -346,7 +346,8 @@ end
 
 local function draw_header(self, g)
     add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
-    local title = add_text(self, g.margin + 6, g.height - 16, "EON / ЖИВАЯ ПЛАНЕТА", 0.72, COLORS.accent)
+    local title_text = g.width < 1080 and "EON / ПЛАНЕТА" or "EON / ЖИВАЯ ПЛАНЕТА"
+    local title = add_text(self, g.margin + 6, g.height - 16, title_text, 0.72, COLORS.accent)
     gui.set_pivot(title, gui.PIVOT_W)
     local climate = self.world.planet.climate or {}
     local light = climate.insolation and "  ·  СВЕТ "..integer(climate.insolation*100).."%" or ""

@@ -103,7 +103,7 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     if material then
                         -- Keep some live climate color, while making adjacent
                         -- biomes distinguishable at the small globe scale.
-                        local material_mix = (biome == "desert" or biome == "savanna") and 0.54 or 0.46
+                        local material_mix = (biome == "desert" or biome == "savanna") and 0.30 or 0.26
                         red = red * (1 - material_mix) + material[1] * material_mix
                         green = green * (1 - material_mix) + material[2] * material_mix
                         blue = blue * (1 - material_mix) + material[3] * material_mix
