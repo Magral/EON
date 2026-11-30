@@ -1474,7 +1474,59 @@ local function draw_science_panel(self,g)
     add_text(self,x,y-332,info.green_policy and "ЭКОЛОГИЧЕСКАЯ ПОЛИТИКА АКТИВНА" or "ЭКОЛОГИЧЕСКАЯ ПОЛИТИКА НЕ АКТИВНА",.49,COLORS.muted)
 end
 
-local HISTORY_PAGE_SIZE = 4
+local HISTORY_PAGE_SIZE = 3
+local HISTORY_TEXTURE_SIZE = 192
+
+local function draw_history_surface(self, event, slot, x, y, diameter, tint)
+    local regions = self.world.planet.map.regions
+    local identity = ProceduralIdentity.planet(self.world)
+    local palette = identity.biome_colors
+    local seed = tonumber(self.world.meta.seed) or 1
+    local event_seed = (seed + (tonumber(event.year) or 0) * 97 +
+        (tonumber(event.id) or slot) * 7919) % 65521
+    local name = "eon_history_surface_" .. slot
+    local key = table.concat({ tostring(self.world.meta.seed), tostring(event.id or slot),
+        tostring(event.year), tostring(event.source), tostring(event.kind),
+        tostring(event.region_id), tostring(identity.signature) }, ":")
+    self.history_textures = self.history_textures or {}
+    local previous = self.history_textures[slot]
+    if #regions == 128 and previous ~= key then
+        local colors = {}
+        for index, region in ipairs(regions) do
+            local color = palette[region.biome] or palette.ocean
+            if tonumber(event.region_id) == index then
+                local amount = 0.62
+                colors[index] = {
+                    r = color.r * (1 - amount) + tint.x * amount,
+                    g = color.g * (1 - amount) + tint.y * amount,
+                    b = color.b * (1 - amount) + tint.z * amount
+                }
+            else
+                colors[index] = color
+            end
+        end
+        local pixels = PlanetMap.rasterize(regions, colors, event_seed,
+            HISTORY_TEXTURE_SIZE, HISTORY_TEXTURE_SIZE, palette.ocean, true)
+        local ready
+        if previous then
+            ready = gui.set_texture_data(name, HISTORY_TEXTURE_SIZE, HISTORY_TEXTURE_SIZE,
+                "rgba", pixels, true)
+        else
+            ready = gui.new_texture(name, HISTORY_TEXTURE_SIZE, HISTORY_TEXTURE_SIZE,
+                "rgba", pixels, true)
+        end
+        if ready then self.history_textures[slot] = key end
+    end
+
+    add_pie(self, x, y, diameter + 7, diameter + 7, vmath.vector4(.025, .07, .12, 1))
+    if self.history_textures[slot] == key then
+        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
+        gui.set_texture(node, name)
+    else
+        local ocean = palette.ocean
+        add_pie(self, x, y, diameter, diameter, vmath.vector4(ocean.r, ocean.g, ocean.b, 1))
+    end
+end
 
 local function draw_history(self, g)
     local center, heading_y = g.width * .5, g.height - 78
@@ -1508,7 +1560,7 @@ local function draw_history(self, g)
         politics = COLORS.selected, civilization = COLORS.migration, lifecycle = COLORS.accent
     }
     local gap = 14
-    local card_width = (width - gap * 3) / HISTORY_PAGE_SIZE
+    local card_width = (width - gap * (HISTORY_PAGE_SIZE - 1)) / HISTORY_PAGE_SIZE
     local card_height = math.min(345, heading_y - 139)
     local top = heading_y - 62
     for index, event in ipairs(entries) do
@@ -1516,9 +1568,12 @@ local function draw_history(self, g)
         local tint = tints[event.source] or COLORS.accent
         add_box(self, x, top - card_height * .5, card_width, card_height, COLORS.panel)
         add_box(self, x, top - 1, card_width, 2, tint)
-        local image_height = card_height * .40
-        add_atlas_image(self, x, top - 12 - image_height * .5,
-            card_width - 14, image_height, art[event.source] or "insight", .20)
+        local image_height = card_height * .52
+        local image_size = math.min(card_width - 28, image_height - 10)
+        local image_y = top - 12 - image_height * .5
+        draw_history_surface(self, event, index, x, image_y, image_size, tint)
+        add_atlas_image(self, x + image_size * .36, image_y + image_size * .34, 30, 30,
+            art[event.source] or "insight", .22)
         add_box(self, x, top - 28, math.min(card_width - 24, 135), 24, COLORS.panel)
         add_text(self, x, top - 28, "ГОД " .. event.year, .47, tint)
 
@@ -1555,7 +1610,7 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
         planet = { map = { regions = regions } }
     })
     local biome_colors = color_set.biome_colors
-    local size = 96
+    local size = 256
     local name = "eon_archive_surface_" .. slot
     local key = table.concat({ entry.seed, entry.year or 0, color_set.signature }, ":")
     self.archive_textures = self.archive_textures or {}
