@@ -349,6 +349,15 @@ test("planet surface adds deterministic land relief without changing transparenc
         check(string.byte(detailed, offset) == string.byte(source, offset),
             "planet relief changed sphere transparency")
     end
+    local colors = {}
+    for index = 1, #regions do colors[index] = { r = 0.3, g = 0.5, b = 0.7 } end
+    local signature = PlanetSurface.signature(regions, colors)
+    check(signature == PlanetSurface.signature(regions, colors),
+        "unchanged biome surface produced a different cache signature")
+    local changed = clone(regions)
+    changed[70].temperature = 0.8
+    check(signature ~= PlanetSurface.signature(changed, colors),
+        "biome surface signature ignored changed regional data")
 end)
 
 test("food web is complete and trophically acyclic", function()
