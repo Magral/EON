@@ -4,6 +4,7 @@ local WorldSlots = require "scripts.world_slots"
 local PlanetMap = require "visual_core.planet_map"
 local ProceduralIdentity = require "visual_core.procedural_identity"
 local SpeciesPortrait = require "visual_core.species_portrait"
+local SpeciesVisual = require "scripts.species_visual"
 local SettlementArt = require "visual_core.settlement_art"
 
 local COLORS = {
@@ -111,12 +112,12 @@ end
 
 local function add_species_portrait(self, species, x, y, diameter)
     local seed = self.world.meta.seed
-    local key = table.concat({ tostring(seed), tostring(species.id), tostring(species.role),
-        tostring(species.mutation_count or 0) }, ":")
+    local key = table.concat({ tostring(seed), tostring(species.id), tostring(species.lineage_id or ""),
+        tostring(species.mutation_count or 0), tostring(species.adaptation_count or 0) }, ":")
     local name = "eon_selected_organism"
     local size = SpeciesPortrait.SIZE
     if self.species_portrait_key ~= key then
-        local pixels = SpeciesPortrait.rasterize(species, seed)
+        local pixels = SpeciesPortrait.rasterize(SpeciesVisual.portrait_source(species), seed)
         local ready
         if self.species_portrait_key then
             ready = gui.set_texture_data(name, size, size, "rgba", pixels, true)

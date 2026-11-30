@@ -5,6 +5,7 @@ local Observatory = require "scripts.observatory"
 local PlanetMap = require "visual_core.planet_map"
 local ProceduralIdentity = require "visual_core.procedural_identity"
 local SpeciesPortrait = require "visual_core.species_portrait"
+local SpeciesVisual = require "scripts.species_visual"
 local SettlementArt = require "visual_core.settlement_art"
 local WorldSlots = require "scripts.world_slots"
 local passed, failed = 0, 0
@@ -73,6 +74,42 @@ test("seeded cognitive traits vary by world without losing determinism", functio
         end
     end
     check(varied, "cognitive genomes ignored the world seed")
+end)
+
+test("seeded phenotypes preserve roles and remain heritable", function()
+    local first, repeat_world, other = EON.WorldGen.generate(818181),
+        EON.WorldGen.generate(818181), EON.WorldGen.generate(818182)
+    local genes = { "attack", "defense", "immunity" }
+    local varied = false
+    for index, species in ipairs(first.planet.biosphere.species) do
+        local repeated = repeat_world.planet.biosphere.species[index]
+        local alternate = other.planet.biosphere.species[index]
+        check(species.role == repeated.role and species.role == alternate.role,
+            "seed-specific phenotype changed an ecological role")
+        for _, key in ipairs(genes) do
+            local value = species.traits[key]
+            check(value >= 0.05 and value <= 0.95, key .. " phenotype gene escaped [0.05,0.95]")
+            check(near(value, repeated.traits[key]), "same seed changed " .. key)
+            check(near(value, species.founder_traits[key]), "founder genome omitted " .. key)
+            if not near(value, alternate.traits[key]) then varied = true end
+        end
+    end
+    check(varied, "different seeds produced identical combat phenotypes")
+
+    local legacy = EON.WorldGen.generate(818181, 2)
+    for _, species in ipairs(legacy.planet.biosphere.species) do
+        check(near(species.traits.attack, 0.5) and near(species.traits.defense, 0.5) and
+            near(species.traits.immunity, 0.5), "legacy generator phenotype trajectory changed")
+    end
+end)
+
+test("attack and defense genes affect predation fitness", function()
+    local weak_predator, strong_predator = { traits = { attack = 0.2 } }, { traits = { attack = 0.8 } }
+    local fragile_prey, defended_prey = { traits = { defense = 0.2 } }, { traits = { defense = 0.8 } }
+    check(EON.Ecology.capture(strong_predator, fragile_prey) >
+        EON.Ecology.capture(weak_predator, fragile_prey), "attack gene did not improve capture fitness")
+    check(EON.Ecology.capture(strong_predator, defended_prey) <
+        EON.Ecology.capture(strong_predator, fragile_prey), "defense gene did not reduce predation fitness")
 end)
 
 test("legacy species receive safe cognitive defaults", function()
@@ -263,11 +300,20 @@ test("shared visual core renders deterministic space and habitat textures", func
         traits = { thermal_optimum = 0.58, defense = 0.4, attack = 0.2, senses = 0.6 },
         habitats = { ocean = 0.1, temperate_forest = 0.8 }
     }
-    local portrait = SpeciesPortrait.rasterize(species, seed)
+    species.lineage_id = species.id
+    local portrait_input = SpeciesVisual.portrait_source(species)
+    local portrait = SpeciesPortrait.rasterize(portrait_input, seed)
     check(#portrait == SpeciesPortrait.SIZE * SpeciesPortrait.SIZE * 4,
         "species portrait has the wrong RGBA size")
-    check(portrait == SpeciesPortrait.rasterize(species, seed),
+    check(portrait == SpeciesPortrait.rasterize(SpeciesVisual.portrait_source(species), seed),
         "species portrait changed for the same seed and traits")
+    local child = clone(species)
+    child.id, child.parent_lineage_id, child.lineage_id = "fixture-child", species.id, species.id .. "/S1"
+    child.traits.attack, child.traits.defense = 0.88, 0.82
+    local child_input = SpeciesVisual.portrait_source(child)
+    check(child_input.id == portrait_input.id, "related species lost their shared visual lineage")
+    check(portrait ~= SpeciesPortrait.rasterize(child_input, seed),
+        "portrait ignored inherited combat phenotype traits")
 
     local settlement = SettlementArt.rasterize(seed, region, 2,
         { x = 0.2, y = 0.7, z = 0.5 }, 4)
@@ -923,6 +969,8 @@ test("climate adaptation is heritable and creates a new evolutionary species", f
     check(child.lineage_id ~= parent.lineage_id, "child lineage was not split")
     check(child.traits.thermal_optimum > parent.traits.thermal_optimum, "child did not inherit niche adaptation")
     check(near(child.founder_traits.thermal_optimum, child.traits.thermal_optimum), "child founder traits are not inherited")
+    check(near(child.traits.attack, parent.traits.attack) and near(child.traits.defense, parent.traits.defense),
+        "child did not inherit its parent's combat phenotype")
     check(child.populations[1] > 0 and parent.populations[1] < 100, "isolated population was not split")
     check(near(world.planet.biosphere.total_population, before_population), "speciation did not conserve population")
     check(#Observatory.latest_speciations(world, 4) == 1, "speciation event missing from observatory")
