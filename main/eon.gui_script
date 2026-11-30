@@ -509,7 +509,7 @@ local function draw_map(self, g)
             local material_r, material_g, material_b = PlanetSurface.material_color(region.biome)
             if material_r then
                 local material_blend = (region.biome == "desert" or region.biome == "savanna")
-                    and 0.62 or 0.50
+                    and 0.84 or 0.72
                 color = blend_color(color, vmath.vector4(material_r, material_g, material_b, 1),
                     material_blend)
             end
