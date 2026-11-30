@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 38777)
-Total output lines: 2993
-
 local M = {}
 
 local function clamp(value, low, high)
