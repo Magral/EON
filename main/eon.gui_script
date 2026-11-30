@@ -605,7 +605,7 @@ local function draw_map(self, g)
             amount = math.max(0, species.populations[index] or 0)
             marker = amount > 0.5 and { role = species.role, amount = amount } or nil
         end
-        if amount > 0.5 and marker then
+        if amount > 0.5 and marker and self.layer ~= "biome" then
             local marker_color = marker.role == "producer" and COLORS.producer or
                 (marker.role == "predator" and COLORS.disaster or COLORS.consumer)
             -- Larger, cell-bounded discs make populations legible on mobile. The
@@ -756,10 +756,11 @@ local function draw_map(self, g)
         end
     end
 
+    local life_legend = self.layer == "biome" and "ЖИЗНЬ: ВИДЫ" or "ЖИЗНЬ: ПОПУЛЯЦИИ"
     local legend = self.view == "civilization"
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
-            "   ·   ЖИЗНЬ: ПОПУЛЯЦИИ   ·   ВИДЫ: ИКОНКИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
+            "   ·   " .. life_legend .. "   ·   ВИДЫ: ИКОНКИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
     add_text(self, center_x, 49, legend, 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
