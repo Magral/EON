@@ -279,6 +279,14 @@ local function region_position(g, region)
 end
 
 local function sync_migration_particles(self, g)
+    if self.layer ~= "migration" then
+        if self.particle_layer then
+            clear_particles(self)
+            self.particle_layer = nil
+        end
+        return
+    end
+    self.particle_layer = self.layer
     local year = self.world.meta.year
     if self.particle_year ~= year then
         clear_particles(self)
@@ -302,7 +310,10 @@ local function sync_migration_particles(self, g)
                 local from_x, from_y = region_position(g, source)
                 local to_x, to_y = region_position(g, target)
                 local size = math.max(5, g.cell_x * 0.40)
-                local node = gui.new_box_node(vmath.vector3(from_x, from_y, 0.2), vmath.vector3(size, size, 0))
+                local node = gui.new_pie_node(vmath.vector3(from_x, from_y, 0.2),
+                    vmath.vector3(size, size, 0))
+                gui.set_fill_angle(node, 360)
+                gui.set_perimeter_vertices(node, 32)
                 gui.set_color(node, COLORS.migration)
                 self.migration_particles[#self.migration_particles + 1] = {
                     node = node,

@@ -126,7 +126,7 @@ run() {
         wait_log "EON ANDROID MATURE year=100 " 1 180
     fi
     wait_for_game_focus
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x settings_x species_layer_x species_layer_y seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x exit_x exit_y exit_cancel_x exit_confirm_x exit_modal_y < <(python3 - "$logical_width" "$viewport" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x settings_x migration_layer_x species_layer_x species_layer_y seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x exit_x exit_y exit_cancel_x exit_confirm_x exit_modal_y < <(python3 - "$logical_width" "$viewport" <<'PY'
 import sys
 
 logical_width = int(sys.argv[1])
@@ -151,17 +151,23 @@ map_area = logical_width * .67
 map_width = min(map_area, min(540 * .68, map_area * .59) * 1.76)
 map_left = margin + (map_area - map_width) / 2
 species_layer = map_left + 4.5 * (map_width - 10) / 9
+migration_layer = map_left + 5.5 * (map_width - 10) / 9
 modal_width = min(logical_width * .88, 1080)
 free_choice = logical_width / 2 + (modal_width - 36) / 3
 print(y(28), x(right - 30), x(tabs - 61), y(16),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6), tab(8),
-      x(species_layer), y(467), x(logical_width / 2), y(540 - 216),
+      x(migration_layer), x(species_layer), y(467), x(logical_width / 2), y(540 - 216),
       x(logical_width / 2 - 145), y(540 - 156), x(logical_width / 2 + 145),
       x(right - 90), y(28), x(logical_width / 2 - 116),
       x(logical_width / 2 + 116), y(540 - (270 - 64)))
 PY
 )
+    tap_and_wait "$migration_layer_x" "$species_layer_y" "EON ANDROID LAYER migration"
+    sleep 1
+    adb exec-out screencap -p > "$reports/$phase-migration.png"
+    test -s "$reports/$phase-migration.png"
+    echo "Saved virtual migration screenshot: $reports/$phase-migration.png"
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
     sleep 1
     tap_and_wait "$civilization_x" "$y" "EON ANDROID VIEW civilization"
