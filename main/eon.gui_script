@@ -2110,6 +2110,9 @@ local function open_seed_editor(self, index, replace)
     local current_seed = WorldSlots.parse_seed(self.world.meta.seed)
     self.seed_entry = current_seed and tostring(current_seed) or ""
     self.world_status = nil
+    if self.android_probe then
+        print("EON ANDROID SEED EDITOR slot=" .. index .. " value=" .. self.seed_entry)
+    end
 end
 
 local function apply_world_action(self, action)
@@ -2126,6 +2129,10 @@ local function apply_world_action(self, action)
         self.world_status = nil
     elseif action == "seed_backspace" then
         self.seed_entry = (self.seed_entry or ""):sub(1, -2)
+        if self.android_probe then
+            if self.seed_entry == "" then print("EON ANDROID SEED ENTRY empty")
+            else print("EON ANDROID SEED ENTRY value=" .. self.seed_entry) end
+        end
     elseif action == "seed_create" then
         local index = self.seed_slot
         local seed = WorldSlots.parse_seed(self.seed_entry)
@@ -2151,6 +2158,10 @@ local function apply_world_action(self, action)
         local entered_digit = tonumber(action:match("^seed_digit_(%d)$"))
         if entered_digit ~= nil then
             if #(self.seed_entry or "") < 10 then self.seed_entry = (self.seed_entry or "") .. tostring(entered_digit) end
+            if self.android_probe then
+            if self.seed_entry == "" then print("EON ANDROID SEED ENTRY empty")
+            else print("EON ANDROID SEED ENTRY value=" .. self.seed_entry) end
+        end
             return
         end
         local requested_replace = tonumber(action:match("^world_replace_(%d+)$"))
@@ -2348,6 +2359,10 @@ function init(self)
         self.android_mature_target = self.android_mature_year
         self.season_duration = 0.01
     end
+    if self.android_probe then
+        print("EON ANDROID PROBE mature_target=" .. tostring(self.android_mature_target) ..
+            " paused=" .. tostring(self.paused) .. " season_duration=" .. tostring(self.season_duration))
+    end
     if slots_smoke then
         self.smoke_slots = { step = 1, seed = world.meta.seed, year = world.meta.year }
     end
@@ -2463,6 +2478,13 @@ function update(self, dt)
             local started = profile and socket.gettime()
             EON.Biosphere.season_step(self.world, self.rng)
             self.world.rng_states.biosphere = self.rng:get_state()
+            if self.android_probe and self.android_mature_target and
+                self.world.meta.year > 0 and self.world.meta.year % 10 == 0 and
+                self.android_progress_year ~= self.world.meta.year then
+                self.android_progress_year = self.world.meta.year
+                print("EON ANDROID PROGRESS year=" .. self.world.meta.year ..
+                    " paused=" .. tostring(self.paused))
+            end
             if not creator_was_pending and self.world.creator and self.world.creator.pending then
                 if self.smoke_year or (self.android_probe and (self.android_mature_year or 0) > 0) then
                     -- Keep unattended runtime smoke deterministic when a real
@@ -2556,11 +2578,19 @@ end
 
 function on_input(self, action_id, action)
     if action_id == hash("touch") and action.pressed then
+        if self.android_probe then
+            print("EON ANDROID TOUCH x=" .. math.floor(action.x) .. " y=" .. math.floor(action.y) ..
+                " scene_dirty=" .. tostring(self.scene_dirty))
+        end
         -- Defold releases deleted GUI nodes after the frame. Rebuild once in update.
-        if self.scene_dirty then return true end
+        if self.scene_dirty then
+            if self.android_probe then print("EON ANDROID TOUCH ignored=scene_dirty") end
+            return true
+        end
         for index = #self.buttons, 1, -1 do
             local button = self.buttons[index]
             if gui.pick_node(button.node, action.x, action.y) then
+                if self.android_probe then print("EON ANDROID HIT action=" .. button.action) end
                 apply_action(self, button.action)
                 return true
             end

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 apk=$(realpath "$1")
 reports=$(realpath -m "$2")
@@ -22,6 +22,7 @@ start_capture() {
 }
 phase=setup
 trap stop_capture EXIT
+trap 'status=$?; echo "Android smoke failed at line ${BASH_LINENO[0]}: ${BASH_COMMAND} (exit $status)" >&2; exit "$status"' ERR
 # Keep launcher/system ANR dialogs from covering the game on this disposable emulator.
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
@@ -42,6 +43,7 @@ wait_log() {
     echo "Missing runtime marker: $pattern"
     stop_capture
     tail -n 150 "$reports/$phase.log"
+    grep -E 'EON ANDROID|EON OBSERVATORY|EON CREATOR|EON SAVE' "$reports/$phase.log" | tail -n 100 >&2 || true
     return 1
 }
 
@@ -77,7 +79,11 @@ tap_and_wait() {
         deadline=$((SECONDS + 8))
         while (( SECONDS < deadline )); do
             matches=$(grep -Fc "$pattern" "$reports/$phase.log" || true)
-            if (( matches >= count )); then return 0; fi
+            if (( matches >= count )); then
+                # Let Defold render the scene_dirty update before sending another tap.
+                sleep 1
+                return 0
+            fi
             sleep 1
         done
         sleep 1
@@ -85,6 +91,7 @@ tap_and_wait() {
     echo "Missing runtime marker after repeated input: $pattern"
     stop_capture
     tail -n 150 "$reports/$phase.log"
+    grep -E 'EON ANDROID (TOUCH|HIT|SEED)' "$reports/$phase.log" | tail -n 80 >&2 || true
     return 1
 }
 
@@ -134,8 +141,8 @@ free_choice = logical_width / 2 + (modal_width - 36) / 3
 print(y(28), x(right - 30), x(tabs - 61), y(16),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6), tab(8),
-      x(species_layer), y(467), x(logical_width / 2), y(216),
-      x(logical_width / 2 - 145), y(156), x(logical_width / 2 + 145))
+      x(species_layer), y(467), x(logical_width / 2), y(540 - 216),
+      x(logical_width / 2 - 145), y(540 - 156), x(logical_width / 2 + 145))
 PY
 )
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
@@ -158,19 +165,29 @@ PY
     tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
     sleep 1
-    tap_game "$slot2_x" "$slot_y"
-    # Empty archive slots now open the seed editor. Clear its prefilled current
-    # seed, enter 77, and create the world before waiting for the world marker.
-    for _ in {1..10}; do tap_game "$seed_backspace_x" "$seed_action_y"; done
-    tap_game "$seed_center_x" "$seed_digit_y"
-    tap_game "$seed_center_x" "$seed_digit_y"
-    tap_and_wait "$seed_create_x" "$seed_action_y" "EON ANDROID WORLD slot=2 seed=77 "
+    if [[ -z "$alternate_seed" ]]; then
+        tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID SEED EDITOR slot=2 value=1466206"
+        # Wait for each rendered state: GUI input is ignored while scene_dirty is true.
+        local seed_entry=1466206
+        while [[ -n "$seed_entry" ]]; do
+            seed_entry=${seed_entry%?}
+            if [[ -z "$seed_entry" ]]; then
+                tap_and_wait "$seed_backspace_x" "$seed_action_y" "EON ANDROID SEED ENTRY empty"
+            else
+                tap_and_wait "$seed_backspace_x" "$seed_action_y" "EON ANDROID SEED ENTRY value=$seed_entry"
+            fi
+        done
+        tap_and_wait "$seed_center_x" "$seed_digit_y" "EON ANDROID SEED ENTRY value=7"
+        tap_and_wait "$seed_center_x" "$seed_digit_y" "EON ANDROID SEED ENTRY value=77"
+        tap_and_wait "$seed_create_x" "$seed_action_y" "EON ANDROID WORLD slot=2 seed=77 "
+        local alternate
+        alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
+        [[ "$alternate" == "77" ]]
+        alternate_seed=$alternate
+    else
+        tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID WORLD slot=2 seed=$alternate_seed "
+    fi
     sleep 1 # Let the newly selected world render before opening the archive again.
-    local alternate
-    alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
-    [[ "$alternate" == "77" ]]
-    if [[ -z "$alternate_seed" ]]; then alternate_seed=$alternate; fi
-    [[ "$alternate" == "$alternate_seed" ]]
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 2
     tap_and_wait "$slot1_x" "$slot_y" "EON ANDROID WORLD slot=1 seed=1466206 "
     wait_log "EON ANDROID SAVED year=$save_year slot=1"
