@@ -133,13 +133,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
       - id: filter
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(scripts/|tests/balance[.]lua$|tests/aggregate_balance[.]py$)'; then
+          if git diff --name-only HEAD^ HEAD | grep -Eq '^(scripts/|tests/balance[.]lua$|tests/aggregate_balance[.]py$)'; then
             echo "balance=true" >> "$GITHUB_OUTPUT"
           else
             echo "balance=false" >> "$GITHUB_OUTPUT"
