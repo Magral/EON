@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 apk=$(realpath "$1")
 reports=$(realpath -m "$2")
@@ -22,6 +22,7 @@ start_capture() {
 }
 phase=setup
 trap stop_capture EXIT
+trap 'status=$?; echo "Android smoke failed at line ${BASH_LINENO[0]}: ${BASH_COMMAND} (exit $status)" >&2; exit "$status"' ERR
 # Keep launcher/system ANR dialogs from covering the game on this disposable emulator.
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
