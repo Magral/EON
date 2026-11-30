@@ -2,8 +2,10 @@ package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
-local PlanetMap = require "scripts.planet_map"
-local ProceduralIdentity = require "scripts.procedural_identity"
+local PlanetMap = require "visual_core.planet_map"
+local ProceduralIdentity = require "visual_core.procedural_identity"
+local SpeciesPortrait = require "visual_core.species_portrait"
+local SettlementArt = require "visual_core.settlement_art"
 local passed, failed = 0, 0
 
 local function check(condition, message)
@@ -152,6 +154,41 @@ test("procedural planet palette is deterministic, climate-aware and seed-isolate
     local family_count = 0
     for _ in pairs(families) do family_count = family_count + 1 end
     check(family_count > 1, "palette family ignored world seed variety")
+end)
+
+test("shared visual core renders deterministic space and habitat textures", function()
+    local seed = 274891
+    local space = PlanetMap.space(seed)
+    check(#space == PlanetMap.SPACE_WIDTH * PlanetMap.SPACE_HEIGHT * 4,
+        "space texture has the wrong RGBA size")
+    check(space == PlanetMap.space(seed), "space texture changed for the same seed")
+
+    local region = { id = 17, biome = "temperate_forest", elevation = 0.6, temperature = 0.54 }
+    local color = { r = 0.18, g = 0.47, b = 0.45 }
+    local landscape = PlanetMap.landscape(region, color, seed)
+    check(#landscape == PlanetMap.REGION_WIDTH * PlanetMap.REGION_HEIGHT * 4,
+        "habitat texture has the wrong RGBA size")
+    check(landscape == PlanetMap.landscape(region, color, seed),
+        "habitat texture changed for the same seed")
+
+    local species = {
+        id = "fixture-herbivore", role = "herbivore",
+        traits = { thermal_optimum = 0.58, defense = 0.4, attack = 0.2, senses = 0.6 },
+        habitats = { ocean = 0.1, temperate_forest = 0.8 }
+    }
+    local portrait = SpeciesPortrait.rasterize(species, seed)
+    check(#portrait == SpeciesPortrait.SIZE * SpeciesPortrait.SIZE * 4,
+        "species portrait has the wrong RGBA size")
+    check(portrait == SpeciesPortrait.rasterize(species, seed),
+        "species portrait changed for the same seed and traits")
+
+    local settlement = SettlementArt.rasterize(seed, region, 2,
+        { x = 0.2, y = 0.7, z = 0.5 }, 4)
+    check(#settlement == SettlementArt.SIZE * SettlementArt.SIZE * 4,
+        "settlement texture has the wrong RGBA size")
+    check(settlement == SettlementArt.rasterize(seed, region, 2,
+        { x = 0.2, y = 0.7, z = 0.5 }, 4),
+        "settlement texture changed for the same seed and data")
 end)
 
 test("food web is complete and trophically acyclic", function()
@@ -2245,7 +2282,7 @@ end)
 
 
 test("planet surface raster is deterministic, round and separates ocean from land", function()
-    local PlanetMap = require "scripts.planet_map"
+    local PlanetMap = require "visual_core.planet_map"
     local regions, colors = {}, {}
     for y = 1, 8 do
         for x = 1, 16 do
