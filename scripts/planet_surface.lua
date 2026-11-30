@@ -98,8 +98,10 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     local ridge_light = (ridge - 0.5) * (0.34 + upland * 0.48)
                     -- Preserve hard, readable terrain at globe scale. The earlier
                     -- smooth blend collapsed into a soft color wash after projection.
-                    relief = (broad - 0.5) * 0.24 + (medium - 0.5) * 0.46 +
-                        (fine - 0.5) * 0.62 + ridge_light
+                    -- Keep terrain detail in readable clusters at phone scale;
+                    -- a strong fine field looks like static after globe projection.
+                    relief = (broad - 0.5) * 0.32 + (medium - 0.5) * 0.58 +
+                        (fine - 0.5) * 0.24 + ridge_light
 
                     -- Give biomes distinct material cues while keeping the generated
                     -- climate palette underneath. This breaks up the broad, blurry
