@@ -181,7 +181,7 @@ PY
         tap_and_wait "$seed_center_x" "$seed_digit_y" "EON ANDROID SEED ENTRY value=77"
         tap_and_wait "$seed_create_x" "$seed_action_y" "EON ANDROID WORLD slot=2 seed=77 "
         local alternate
-        alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\\([0-9]*\\) .*/\\1/p' "$reports/$phase.log")
+        alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
         [[ "$alternate" == "77" ]]
         alternate_seed=$alternate
     else
