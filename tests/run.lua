@@ -2702,7 +2702,7 @@ end)
 
 test("all observatory tabs have navigable screen state", function()
     local state = { view = "map" }
-    for _, view in ipairs({ "map", "tree", "civilization", "technology", "science", "history", "creator", "outcome" }) do
+    for _, view in ipairs({ "map", "tree", "civilization", "technology", "science", "history", "creator", "outcome", "settings" }) do
         check(UINavigation.show(state, view) and state.view == view, "screen is not navigable: " .. view)
     end
     check(not UINavigation.show(state, "worlds"), "archive bypassed its world-slot transition")
