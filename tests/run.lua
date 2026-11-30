@@ -2782,6 +2782,8 @@ test("audio routing maps biomes and crisis without replaying on stable renders",
     local crisis = AudioDirector.resolve(world, 1)
     local changed = AudioDirector.transition(calm, crisis)
     check(changed.start_crisis and not changed.start_ambience, "crisis did not add a one-shot cue")
+    local paused_transition = AudioDirector.transition(calm, crisis, true)
+    check(not paused_transition.start_crisis, "paused simulation emitted a new crisis cue")
 end)
 
 if failed > 0 then

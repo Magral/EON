@@ -2034,7 +2034,7 @@ end
 local function sync_audio(self)
     if not (self.world and self.audio_settings) then return end
     local current = AudioDirector.resolve(self.world, self.selected_region)
-    local transition = AudioDirector.transition(self.audio_context, current)
+    local transition = AudioDirector.transition(self.audio_context, current, self.paused)
     if self.audio_settings.enabled then
         local component = "#eon_ambience_" .. current.ambience
         if not self.audio_playing or self.audio_component ~= component then

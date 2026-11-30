@@ -25,9 +25,9 @@ function M.resolve(world, region_index)
     }
 end
 
-function M.transition(previous, current)
+function M.transition(previous, current, simulation_paused)
     local ambience_changed = not previous or previous.ambience ~= current.ambience
-    local crisis_started = current.crisis and (not previous or not previous.crisis)
+    local crisis_started = not simulation_paused and current.crisis and (not previous or not previous.crisis)
     return {
         start_ambience = ambience_changed,
         start_crisis = crisis_started
