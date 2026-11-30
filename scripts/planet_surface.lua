@@ -55,8 +55,36 @@ local function cell_biome(regions, px, py, width, height, columns, rows)
     local u = (px + 0.5) / width
     local nx = (u - 0.5) * 2
     local map_x = (columns + 1) * 0.5 + nx * columns * 0.5 / row_scale
-    local column = (math.floor(map_x + 0.5) - 1) % columns + 1
-    return regions[(row - 1) * columns + column]
+    local center_column = math.floor(map_x + 0.5)
+    local column = (center_column - 1) % columns + 1
+    return regions[(row - 1) * columns + column], column, row,
+        map_x - center_column, map_y - math.floor(map_y + 0.5)
+end
+
+local function soften_material_edge(regions, biome, column, row, dx, dy, columns, rows)
+    local factor, radius = 1, 0.18
+    local horizontal_distance = 0.5 - math.abs(dx)
+    if horizontal_distance < radius then
+        local direction = dx >= 0 and 1 or -1
+        local neighbor_column = (column - 1 + direction) % columns + 1
+        local neighbor = regions[(row - 1) * columns + neighbor_column]
+        if neighbor and neighbor.biome ~= biome then
+            local t = clamp(horizontal_distance / radius, 0, 1)
+            factor = factor * t * t * (3 - 2 * t)
+        end
+    end
+
+    local vertical_distance = 0.5 - math.abs(dy)
+    if vertical_distance < radius then
+        local direction = dy >= 0 and 1 or -1
+        local neighbor_row = clamp(row + direction, 1, rows)
+        local neighbor = regions[(neighbor_row - 1) * columns + column]
+        if neighbor and neighbor.biome ~= biome then
+            local t = clamp(vertical_distance / radius, 0, 1)
+            factor = factor * t * t * (3 - 2 * t)
+        end
+    end
+    return factor
 end
 
 -- Add deterministic, fine-scale relief to the shared planet raster. This is an
@@ -78,7 +106,8 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
         for px = 0, width - 1 do
             local red, green, blue, alpha = string.byte(rgba, offset, offset + 3)
             if alpha > 0 then
-                local region = cell_biome(regions, px, py, width, height, columns, rows)
+                local region, column, row, dx, dy = cell_biome(regions, px, py, width, height,
+                    columns, rows)
                 local land = region and region.biome ~= "ocean"
                 local broad = sample_field(broad_field, px, py)
                 local medium = sample_field(medium_field, px, py)
@@ -103,7 +132,10 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     if material then
                         -- Keep some live climate color, while making adjacent
                         -- biomes distinguishable at the small globe scale.
-                        local material_mix = (biome == "desert" or biome == "savanna") and 0.30 or 0.26
+                        local edge_factor = soften_material_edge(regions, biome, column, row,
+                            dx, dy, columns, rows)
+                        local material_mix = ((biome == "desert" or biome == "savanna") and
+                            0.30 or 0.26) * edge_factor
                         red = red * (1 - material_mix) + material[1] * material_mix
                         green = green * (1 - material_mix) + material[2] * material_mix
                         blue = blue * (1 - material_mix) + material[3] * material_mix

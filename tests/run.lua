@@ -389,6 +389,33 @@ test("planet relief preserves distinct procedural biome palettes", function()
     end
 end)
 
+test("planet relief blends biome materials at regional seams", function()
+    local width, height = 640, 352
+    local source, regions = {}, {}
+    for index = 1, width * height do source[index] = string.char(100, 130, 100, 255) end
+    for row = 1, 8 do
+        for column = 1, 16 do
+            regions[(row - 1) * 16 + column] = {
+                biome = column <= 8 and "temperate_forest" or "desert",
+                elevation = 0.62,
+                temperature = 0.44
+            }
+        end
+    end
+    local surface = PlanetSurface.enhance(table.concat(source), regions, 274891, width, height)
+    local function color_at(x, y)
+        local offset = (y * width + x) * 4 + 1
+        return string.byte(surface, offset, offset + 2)
+    end
+    local function color_distance(x1, x2)
+        local r1, g1, b1 = color_at(x1, 198)
+        local r2, g2, b2 = color_at(x2, 198)
+        return math.abs(r1 - r2) + math.abs(g1 - g2) + math.abs(b1 - b2)
+    end
+    check(color_distance(319, 320) < color_distance(300, 340),
+        "biome material jumps across a regional seam instead of blending")
+end)
+
 test("food web is complete and trophically acyclic", function()
     local by_id = {}
     for _, species in ipairs(EON.Species.create()) do by_id[species.id] = species end
