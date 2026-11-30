@@ -2738,3 +2738,10 @@ function on_input(self, action_id, action)
                     self.selected_region = index
                     sync_audio(self)
                     self.scene_dirty = true
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
