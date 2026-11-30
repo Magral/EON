@@ -2359,6 +2359,10 @@ function init(self)
         self.android_mature_target = self.android_mature_year
         self.season_duration = 0.01
     end
+    if self.android_probe then
+        print("EON ANDROID PROBE mature_target=" .. tostring(self.android_mature_target) ..
+            " paused=" .. tostring(self.paused) .. " season_duration=" .. tostring(self.season_duration))
+    end
     if slots_smoke then
         self.smoke_slots = { step = 1, seed = world.meta.seed, year = world.meta.year }
     end
@@ -2474,6 +2478,13 @@ function update(self, dt)
             local started = profile and socket.gettime()
             EON.Biosphere.season_step(self.world, self.rng)
             self.world.rng_states.biosphere = self.rng:get_state()
+            if self.android_probe and self.android_mature_target and
+                self.world.meta.year > 0 and self.world.meta.year % 10 == 0 and
+                self.android_progress_year ~= self.world.meta.year then
+                self.android_progress_year = self.world.meta.year
+                print("EON ANDROID PROGRESS year=" .. self.world.meta.year ..
+                    " paused=" .. tostring(self.paused))
+            end
             if not creator_was_pending and self.world.creator and self.world.creator.pending then
                 if self.smoke_year or (self.android_probe and (self.android_mature_year or 0) > 0) then
                     -- Keep unattended runtime smoke deterministic when a real

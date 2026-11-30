@@ -43,6 +43,7 @@ wait_log() {
     echo "Missing runtime marker: $pattern"
     stop_capture
     tail -n 150 "$reports/$phase.log"
+    grep -E 'EON ANDROID|EON OBSERVATORY|EON CREATOR|EON SAVE' "$reports/$phase.log" | tail -n 100 >&2 || true
     return 1
 }
 
