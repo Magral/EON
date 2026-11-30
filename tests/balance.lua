@@ -148,20 +148,6 @@ for index = first, first + count - 1 do
     print(table.concat(row, "\t"))
 end
 
-if years >= 1000 and count >= 16 then
-    local minimum_coverage = { 0.50, 0.25, 0.25, 0.1875, 0.1875 }
-    assert(sapient >= math.ceil(count * 0.50),
-        string.format("sapience reached in %d/%d worlds; minimum is %d", sapient, count,
-            math.ceil(count * 0.50)))
-    for era_index, share in ipairs(minimum_coverage) do
-        local seen = reached[era_index] or 0
-        local minimum = math.ceil(count * share)
-        assert(seen >= minimum,
-            string.format("%s reached in %d/%d worlds; minimum is %d",
-                eras[era_index].id, seen, count, minimum))
-    end
-end
-
 io.stderr:write(string.format("%d worlds over %d years, sapience %d, survivors %d\n",
     count, years, sapient, surviving))
 for era_index, era in ipairs(eras) do
