@@ -1553,6 +1553,29 @@ function WorldGen.generate(seed, requested_generator_version)
     end
     local biosphere = biosphere_generate(map, biosphere_rng, climate.insolation)
     -- Cognitive potential is species-specific and seeded independently from map and population streams.
+    -- A separate, versioned genome stream adds seed-specific physiology without
+    -- shifting legacy RNG or changing the established role and food-web contract.
+    if generator_version == 3 then
+        local phenotype_rng = root:fork("eon.biosphere.phenotype.v1")
+        local role_genes = {
+            producer = { attack = 0.27, defense = 0.54, immunity = 0.60 },
+            herbivore = { attack = 0.39, defense = 0.57, immunity = 0.53 },
+            omnivore = { attack = 0.48, defense = 0.54, immunity = 0.56 },
+            predator = { attack = 0.60, defense = 0.50, immunity = 0.54 }
+        }
+        for _, species in ipairs(biosphere.species) do
+            local base = role_genes[species.role] or role_genes.herbivore
+            local mobility = species.traits.mobility or 0.5
+            local resilience = species.traits.resilience or 0.5
+            species.traits.attack = clamp(base.attack + (mobility - 0.5) * 0.10 +
+                (phenotype_rng:float() - 0.5) * 0.16, 0.05, 0.95)
+            species.traits.defense = clamp(base.defense + (resilience - 0.5) * 0.10 +
+                (phenotype_rng:float() - 0.5) * 0.16, 0.05, 0.95)
+            species.traits.immunity = clamp(base.immunity + (resilience - 0.5) * 0.08 +
+                (phenotype_rng:float() - 0.5) * 0.12, 0.05, 0.95)
+        end
+    end
+
     local cognition_rng = root:fork("eon.biosphere.cognition.v1")
     local cognition_traits = { "communication", "memory", "learning", "sociality", "manipulation", "senses" }
     for _, species in ipairs(biosphere.species) do
