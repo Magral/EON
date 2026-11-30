@@ -1,15 +1,15 @@
 local M = {}
 
 local MATERIALS = {
-    tundra = { 177, 200, 215 },
-    boreal_forest = { 28, 92, 69 },
-    temperate_forest = { 38, 145, 60 },
-    rainforest = { 25, 176, 75 },
-    grassland = { 179, 198, 67 },
-    savanna = { 225, 160, 55 },
-    desert = { 245, 174, 64 },
-    wetland = { 36, 164, 152 },
-    alpine = { 202, 220, 234 }
+    tundra = { 179, 205, 228 },
+    boreal_forest = { 26, 91, 70 },
+    temperate_forest = { 34, 138, 52 },
+    rainforest = { 10, 161, 64 },
+    grassland = { 206, 199, 66 },
+    savanna = { 237, 137, 45 },
+    desert = { 245, 167, 48 },
+    wetland = { 32, 151, 154 },
+    alpine = { 210, 226, 240 }
 }
 
 function M.material_color(biome)
