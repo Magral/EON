@@ -265,3 +265,4 @@ jobs:
           name: eon-android-runtime
           path: build/android-runtime/
           if-no-files-found: ignore
+          retention-days: 90
