@@ -37,6 +37,10 @@ jobs:
         env:
           LUA_PATH: ./.defold-core/?.lua;;
         run: lua5.1 tests/ecosystem_invariants.lua
+      - name: Check biological origin migration and viable founders
+        env:
+          LUA_PATH: ./.defold-core/?.lua;;
+        run: lua5.1 tests/civilization_lineage.lua
 
   defold-arm64:
     name: Defold Android ARM64 package verification
@@ -78,6 +82,19 @@ jobs:
           name: defold-arm64-build-report
           path: build/reports/defold-arm64.json
           if-no-files-found: ignore
+
+  civilization-origins:
+    name: Natural civilization origins
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LuaJIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit
+      - name: Simulate 64 worlds for 1000 years and check founder lineages
+        run: luajit tests/founder_diversity.lua 64 1000
 
   planetary-balance:
     name: Planetary balance (worlds ${{ matrix.first }}+)
