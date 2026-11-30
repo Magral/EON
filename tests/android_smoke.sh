@@ -191,6 +191,8 @@ PY
     tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
     sleep 1
+    local previous_texture_builds
+    previous_texture_builds=$(grep -Fc "EON ANDROID PLANET TEXTURE width=640 height=352" "$reports/$phase.log" || true)
     if [[ -z "$alternate_seed" ]]; then
         tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID SEED EDITOR slot=2 value=1466206"
         # Wait for each rendered state: GUI input is ignored while scene_dirty is true.
@@ -213,7 +215,11 @@ PY
     else
         tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID WORLD slot=2 seed=$alternate_seed "
     fi
-    sleep 1 # Let the newly selected world render before opening the archive again.
+    wait_log "EON ANDROID PLANET TEXTURE width=640 height=352" "$((previous_texture_builds + 1))" 60
+    local seed_screenshot="$reports/$phase-planet-seed-${alternate_seed}.png"
+    adb exec-out screencap -p > "$seed_screenshot"
+    [[ $(stat -c%s "$seed_screenshot") -gt 20000 ]]
+    echo "Saved alternate-seed planet screenshot: $seed_screenshot"
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 2
     tap_and_wait "$slot1_x" "$slot_y" "EON ANDROID WORLD slot=1 seed=1466206 "
     wait_log "EON ANDROID SAVED year=$save_year slot=1"
