@@ -41,6 +41,10 @@ jobs:
         env:
           LUA_PATH: ./.defold-core/?.lua;;
         run: lua5.1 tests/civilization_lineage.lua
+      - name: Check diplomacy and conflict resource balances
+        env:
+          LUA_PATH: ./.defold-core/?.lua;;
+        run: lua5.1 tests/diplomacy_balances.lua
 
   defold-arm64:
     name: Defold Android ARM64 package verification
