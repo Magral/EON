@@ -77,9 +77,11 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     local elevation = region.elevation or 0.5
                     local temperature = region.temperature or 0.5
                     local upland = clamp((elevation - 0.42) * 2.2, 0, 1)
-                    local ridge_light = (ridge - 0.5) * (0.25 + upland * 0.32)
-                    relief = (broad - 0.5) * 0.20 + (medium - 0.5) * 0.34 +
-                        (fine - 0.5) * 0.42 + ridge_light
+                    local ridge_light = (ridge - 0.5) * (0.34 + upland * 0.48)
+                    -- Preserve hard, readable terrain at globe scale. The earlier
+                    -- smooth blend collapsed into a soft color wash after projection.
+                    relief = (broad - 0.5) * 0.24 + (medium - 0.5) * 0.46 +
+                        (fine - 0.5) * 0.62 + ridge_light
 
                     -- Give biomes distinct material cues while keeping the generated
                     -- climate palette underneath. This breaks up the broad, blurry
@@ -87,18 +89,19 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     local biome = region.biome
                     if biome == "temperate_forest" or biome == "boreal_forest" or
                         biome == "rainforest" or biome == "wetland" then
-                        local canopy = (medium * 0.56 + fine * 0.44 - 0.5) * 0.28
-                        red = red * (1 - canopy * 0.24)
-                        green = green * (1 + canopy)
-                        blue = blue * (1 - canopy * 0.12)
+                        local canopy = clamp((broad * 0.32 + medium * 0.42 + fine * 0.26 - 0.38) * 2.1, 0, 1)
+                        red = red * (0.76 + canopy * 0.36)
+                        green = green * (0.75 + canopy * 0.62)
+                        blue = blue * (0.78 + canopy * 0.34)
                     elseif biome == "desert" or biome == "savanna" then
-                        local mineral = (broad * 0.62 + fine * 0.38 - 0.5) * 0.15
-                        red = red + mineral * 255 * 0.20
-                        green = green + mineral * 255 * 0.08
-                        blue = blue - mineral * 255 * 0.28
+                        local dune = 1 - math.abs(medium * 2 - 1)
+                        local mineral = (broad * 0.48 + fine * 0.52 - 0.5) * 0.24
+                        red = red + mineral * 255 * 0.34 + (dune - 0.5) * 19
+                        green = green + mineral * 255 * 0.18 + (dune - 0.5) * 11
+                        blue = blue - mineral * 255 * 0.32 - (dune - 0.5) * 8
                     end
 
-                    local peaks = clamp((ridge - 0.66) * 3.5, 0, 0.62) * upland
+                    local peaks = clamp((ridge - 0.58) * 4.2, 0, 0.78) * upland
                     local frost = peaks * clamp((0.48 - temperature) * 2.8, 0, 1) * 0.78
                     local stone = peaks * (1 - frost) * 0.34
                     local stone_red, stone_green, stone_blue = 0.74 * 255, 0.68 * 255, 0.57 * 255
@@ -113,7 +116,7 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     relief = (broad - 0.5) * 0.05 + (medium - 0.5) * 0.08 +
                         (fine - 0.5) * 0.035
                 end
-                local light = land and clamp(1 + relief, 0.60, 1.42) or 1 + relief
+                local light = land and clamp(1 + relief, 0.56, 1.48) or 1 + relief
                 red = math.floor(clamp(red * light, 0, 255) + 0.5)
                 green = math.floor(clamp(green * light, 0, 255) + 0.5)
                 blue = math.floor(clamp(blue * light, 0, 255) + 0.5)
