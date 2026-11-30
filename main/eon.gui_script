@@ -1,6 +1,7 @@
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
+local UINavigation = require "scripts.ui_navigation"
 local PlanetMap = require "visual_core.planet_map"
 local ProceduralIdentity = require "visual_core.procedural_identity"
 local SpeciesPortrait = require "visual_core.species_portrait"
@@ -2001,10 +2002,9 @@ local function set_world(self, world, index, save_blocked)
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
     self.rng = EON.RNG.for_biosphere(world)
     self.season_accumulator, self.refresh_accumulator = 0, 0
-    local stopped_outcome = world.planetary.outcome ~= nil and not world.planetary.observing
+    local navigation = UINavigation.for_world(world)
     local pending_creator = world.creator and world.creator.pending ~= nil
-    self.paused = stopped_outcome or pending_creator
-    self.view = stopped_outcome and "outcome" or "map"
+    self.paused, self.view = navigation.paused, navigation.view
     self.creator_modal = pending_creator and true or false
     self.creator_modal_return_view = pending_creator and self.view or nil
     self.layer, self.layer_label = "biome", "БИОМЫ"
@@ -2033,11 +2033,11 @@ end
 
 local function apply_world_action(self, action)
     if action == "view_worlds" then
-        self.return_view, self.view = self.view, "worlds"
+        UINavigation.enter_worlds(self)
         self.confirm_slot, self.world_status = nil, nil
         self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked)
     elseif action == "world_close" then
-        self.view = self.return_view
+        UINavigation.close_worlds(self)
     elseif action == "world_cancel" then
         self.confirm_slot = nil
     elseif action == "seed_cancel" then
@@ -2081,7 +2081,7 @@ local function apply_world_action(self, action)
         local index = replace and self.confirm_slot or tonumber(action:match("^world_open_(%d+)$"))
         if not index then return end
         if not replace and index == self.world_index then
-            self.view = self.return_view
+            UINavigation.close_worlds(self)
             return
         end
         local entry = self.world_slots[index]
@@ -2132,13 +2132,13 @@ local function apply_action(self, action)
     if action == "view_worlds" or self.view == "worlds" then
         apply_world_action(self, action)
     elseif action == "view_map" then
-        self.view = "map"
+        UINavigation.show(self, "map")
     elseif action == "view_civilization" then
-        self.view = "civilization"
+        UINavigation.show(self, "civilization")
     elseif action == "view_technology" then
-        self.view = "technology"
+        UINavigation.show(self, "technology")
     elseif action == "view_science" then
-        self.view = "science"
+        UINavigation.show(self, "science")
     elseif action == "technology_next" then
         local count=0
         for _,v in ipairs(self.world.civilization.societies) do
@@ -2146,7 +2146,7 @@ local function apply_action(self, action)
         end
         self.technology_selected=(self.technology_selected or 1)%math.max(1,count)+1
     elseif action == "view_outcome" then
-        self.view="outcome"
+        UINavigation.show(self, "outcome")
     elseif action=="outcome_live" then
         self.outcome_live=not self.outcome_live
     elseif action=="outcome_achievements" then
@@ -2159,8 +2159,7 @@ local function apply_action(self, action)
             if not ok then print("EON OUTCOME SAVE ERROR: "..tostring(reason)) end
         end
     elseif action == "view_history" then
-        self.view="history"
-        self.history_offset=0
+        UINavigation.show(self, "history")
     elseif string.sub(action,1,15)=="history_filter_" then
         self.history_filter=string.sub(action,16)
         self.history_offset=0
@@ -2176,7 +2175,7 @@ local function apply_action(self, action)
         if open_creator_modal(self) then
             if self.android_probe then print("EON ANDROID CREATOR MODAL paused=true") end
         else
-            self.view = "creator"
+            UINavigation.show(self, "creator")
         end
     elseif string.sub(action,1,14) == "creator_level_" then
         EON.Creator.set_level(self.world,string.sub(action,15))
@@ -2201,11 +2200,9 @@ local function apply_action(self, action)
             self.creator_status=reason=="insufficient_influence" and "Недостаточно Эхо" or "Решение недоступно"
         end
     elseif action == "view_tree" then
-        self.view = "tree"
+        UINavigation.show(self, "tree")
     elseif action == "toggle_pause" then
-        if self.world.planetary.outcome and not self.world.planetary.observing then
-            self.view="outcome"
-        else self.paused = not self.paused end
+        UINavigation.toggle_pause(self, self.world)
     elseif action == "species_prev" then
         self.selected_species = self.selected_species - 1
         if self.selected_species < 1 then self.selected_species = #self.world.planet.biosphere.species end
