@@ -33,6 +33,10 @@ jobs:
         env:
           LUA_PATH: ./.defold-core/?.lua;;
         run: lua5.1 tests/run.lua
+      - name: Check ecosystem invariants across 1000 seeds
+        env:
+          LUA_PATH: ./.defold-core/?.lua;;
+        run: lua5.1 tests/ecosystem_invariants.lua
 
   defold-arm64:
     name: Defold Android ARM64 package verification
