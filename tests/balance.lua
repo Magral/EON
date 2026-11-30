@@ -12,6 +12,65 @@ assert(is_integer(first, 1, 2147483646), "invalid first world index")
 assert(is_integer(count, 1, 2147483647 - first), "invalid world count")
 assert(is_integer(years, 1, 1000), "invalid years")
 
+local function finite_nonnegative(value, label)
+    assert(type(value) == "number" and value == value and value < math.huge and value >= 0,
+        label .. " must be finite and non-negative")
+end
+
+local function validate_civilization(world, seed, year)
+    local civilization = world.civilization
+    local species_by_id = {}
+    for _, species in ipairs(world.planet.biosphere.species) do species_by_id[species.id] = species end
+
+    local society_by_id, society_settlement_pop = {}, {}
+    local living_societies = 0
+    for _, society in ipairs(civilization.societies) do
+        assert(type(society.id) == "string" and species_by_id[society.species_id],
+            string.format("seed %d year %d has society without a biological origin", seed, year))
+        finite_nonnegative(society.population, "society population")
+        society_by_id[society.id] = society
+        society_settlement_pop[society.id] = 0
+        if society.population > 0 then living_societies = living_societies + 1 end
+    end
+
+    local living_settlements, society_population = 0, 0
+    for _, settlement in ipairs(civilization.settlements) do
+        local society = society_by_id[settlement.civilization_id]
+        assert(society and world.planet.map.regions[settlement.region_id],
+            string.format("seed %d year %d has orphan settlement", seed, year))
+        finite_nonnegative(settlement.population, "settlement population")
+        finite_nonnegative(settlement.food or 0, "settlement food")
+        finite_nonnegative(settlement.materials or 0, "settlement materials")
+        finite_nonnegative(settlement.harvest or 0, "settlement harvest")
+        finite_nonnegative(settlement.mined or 0, "settlement mining")
+        society_settlement_pop[society.id] = society_settlement_pop[society.id] + settlement.population
+        society_population = society_population + settlement.population
+        if settlement.population > 0 then living_settlements = living_settlements + 1 end
+    end
+
+    for id, society in pairs(society_by_id) do
+        local transferred = society_settlement_pop[id]
+        assert(math.abs(transferred - society.population) <= math.max(0.00001, transferred * 0.000001),
+            string.format("seed %d year %d society/settlement population mismatch", seed, year))
+    end
+    finite_nonnegative(civilization.population, "civilization population")
+    local legacy_population = tonumber(civilization.legacy_population) or 0
+    assert(math.abs(civilization.population - legacy_population - society_population)
+        <= math.max(0.00001, civilization.population * 0.000001),
+        string.format("seed %d year %d civilization population does not balance", seed, year))
+    assert(civilization.living_societies == living_societies,
+        string.format("seed %d year %d living society aggregate mismatch", seed, year))
+    assert(civilization.settlement_count == living_settlements,
+        string.format("seed %d year %d settlement aggregate mismatch", seed, year))
+
+    for _, region in ipairs(world.planet.map.regions) do
+        finite_nonnegative(region.minerals or 0, "regional minerals")
+        assert(type(region.pollution) == "number" and region.pollution == region.pollution
+            and region.pollution >= 0 and region.pollution <= 1,
+            string.format("seed %d year %d regional pollution outside [0,1]", seed, year))
+    end
+end
+
 local eras = EON.Technology.eras()
 local outcomes = { "sustainable", "fragile", "collapse", "extinction", "unrealized", "pending" }
 local columns = {
@@ -41,6 +100,7 @@ for index = first, first + count - 1 do
     local absence, longest_absence = 0, 0
     for year = 1, years do
         EON.Biosphere.step(world, rng)
+        validate_civilization(world, seed, year)
         minimum_light = math.min(minimum_light, climate.insolation or 1)
         assert(world.meta.year == year and world.planetary.last_year == year,
             string.format("seed %d stopped at year %d", seed, year))
