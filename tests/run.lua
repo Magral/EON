@@ -358,8 +358,15 @@ test("planet surface adds deterministic land relief without changing transparenc
         "tiny climate changes should not rebuild the whole planet texture")
     local changed = clone(regions)
     changed[70].temperature = 0.8
+    check(signature == PlanetSurface.signature(changed),
+        "seasonal temperature changed the classified biome texture key")
+    changed[70].biome = "desert"
     check(signature ~= PlanetSurface.signature(changed),
-        "biome surface signature ignored a meaningful climate change")
+        "planet texture key ignored a changed biome")
+    local transition = clone(regions)
+    transition[70].biome_transition = { to = "desert", progress = 0.1 }
+    check(signature ~= PlanetSurface.signature(transition),
+        "planet texture key ignored a biome transition")
 end)
 
 test("planet relief gives forest, desert and alpine surfaces distinct materials", function()

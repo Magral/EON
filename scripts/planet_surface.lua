@@ -51,12 +51,10 @@ function M.signature(regions)
     local values = {}
     for index, region in ipairs(regions) do
         local transition = region.biome_transition
-        values[index] = table.concat({ region.biome or "",
-            transition and transition.to or "",
-            tostring(math.floor((transition and transition.progress or 0) * 4 + 0.5)),
-            tostring(math.floor((region.temperature or 0) * 2 + 0.5)),
-            tostring(math.floor((region.elevation or 0) * 4 + 0.5)),
-            tostring(math.floor((region.disturbance or 0) * 2 + 0.5)) }, ",")
+        -- Seasonal temperature, disturbance and transition progress fluctuate
+        -- without changing the map's classified visual identity. Rebuild only
+        -- when a biome changes or a transition starts/finishes.
+        values[index] = table.concat({ region.biome or "", transition and transition.to or "" }, ",")
     end
     return table.concat(values, ";")
 end
