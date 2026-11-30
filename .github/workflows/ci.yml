@@ -125,8 +125,29 @@ jobs:
           name: planetary-balance-${{ matrix.first }}
           path: build/reports
 
-  g16-full-balance:
+  g16-balance-scope:
     if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/g16-')
+    runs-on: ubuntu-latest
+    outputs:
+      balance: ${{ steps.filter.outputs.balance }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -Eq '^(scripts/|tests/balance[.]lua$|tests/aggregate_balance[.]py$)'; then
+            echo "balance=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "balance=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  g16-full-balance:
+    needs: g16-balance-scope
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/g16-') && needs.g16-balance-scope.outputs.balance == 'true'
     name: G16 balance worlds part ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 45

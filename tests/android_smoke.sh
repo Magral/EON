@@ -139,8 +139,8 @@ free_choice = logical_width / 2 + (modal_width - 36) / 3
 print(y(28), x(right - 30), x(tabs - 61), y(16),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6), tab(8),
-      x(species_layer), y(467), x(logical_width / 2), y(216),
-      x(logical_width / 2 - 145), y(156), x(logical_width / 2 + 145))
+      x(species_layer), y(467), x(logical_width / 2), y(540 - 216),
+      x(logical_width / 2 - 145), y(540 - 156), x(logical_width / 2 + 145))
 PY
 )
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
