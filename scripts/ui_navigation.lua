@@ -10,7 +10,8 @@ local VIEWS = {
     history = true,
     creator = true,
     outcome = true,
-    worlds = true
+    worlds = true,
+    settings = true
 }
 
 function M.for_world(world)

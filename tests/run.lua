@@ -9,6 +9,8 @@ local SpeciesVisual = require "scripts.species_visual"
 local SettlementArt = require "visual_core.settlement_art"
 local WorldSlots = require "scripts.world_slots"
 local UINavigation = require "scripts.ui_navigation"
+local AudioSettings = require "scripts.audio_settings"
+local AudioDirector = require "scripts.audio_director"
 local passed, failed = 0, 0
 
 local function check(condition, message)
@@ -2700,7 +2702,7 @@ end)
 
 test("all observatory tabs have navigable screen state", function()
     local state = { view = "map" }
-    for _, view in ipairs({ "map", "tree", "civilization", "technology", "science", "history", "creator", "outcome" }) do
+    for _, view in ipairs({ "map", "tree", "civilization", "technology", "science", "history", "creator", "outcome", "settings" }) do
         check(UINavigation.show(state, view) and state.view == view, "screen is not navigable: " .. view)
     end
     check(not UINavigation.show(state, "worlds"), "archive bypassed its world-slot transition")
@@ -2736,6 +2738,52 @@ test("world navigation initializes paused events and terminal outcomes safely", 
     check(pending.view == "map" and pending.paused, "pending Creator event did not pause")
     local ended = UINavigation.for_world({ planetary = { outcome = "extinction", observing = false }, creator = {} })
     check(ended.view == "outcome" and ended.paused, "terminal world did not open on outcome")
+end)
+
+
+test("audio settings clamp levels, toggle mute and persist separately", function()
+    local settings = AudioSettings.sanitize({ enabled = true, ambience = 4, effects = -1 })
+    check(settings.ambience == 1 and settings.effects == 0, "invalid audio levels were not clamped")
+    settings = AudioSettings.adjust(settings, "ambience_down")
+    settings = AudioSettings.adjust(settings, "effects_up")
+    check(settings.ambience == 0.9 and settings.effects == 0.1, "audio level controls stepped incorrectly")
+    settings = AudioSettings.adjust(settings, "toggle")
+    check(not settings.enabled, "mute control did not toggle")
+
+    local previous_sys, storage = _G.sys, {}
+    _G.sys = {
+        get_save_file = function(app, filename) return app .. "/" .. filename end,
+        save = function(path, value) storage[path] = value; return true end,
+        load = function(path) return storage[path] end
+    }
+    local saved = AudioSettings.save(settings)
+    local loaded = AudioSettings.load()
+    _G.sys = previous_sys
+    check(saved and loaded.enabled == false and loaded.ambience == 0.9 and loaded.effects == 0.1,
+        "audio preferences did not round trip")
+end)
+
+test("audio routing maps biomes and crisis without replaying on stable renders", function()
+    check(AudioDirector.ambience_for_biome("ocean") == "ocean", "ocean biome did not select water ambience")
+    check(AudioDirector.ambience_for_biome("forest") == "forest", "forest biome did not select forest ambience")
+    check(AudioDirector.ambience_for_biome("desert") == "planet", "fallback biome route changed")
+    local world = {
+        planet = { map = { regions = { { biome = "forest", disturbance = 0 } } },
+            biosphere = { recovery_state = { active = false } }, climate = { global_temperature_anomaly = 0 } },
+        planetary = { outcome = nil }
+    }
+    local calm = AudioDirector.resolve(world, 1)
+    check(calm.ambience == "forest" and not calm.crisis, "calm world routing is incorrect")
+    local initial = AudioDirector.transition(nil, calm)
+    check(initial.start_ambience and not initial.start_crisis, "initial calm routing is incorrect")
+    local stable = AudioDirector.transition(calm, AudioDirector.resolve(world, 1))
+    check(not stable.start_ambience and not stable.start_crisis, "stable rerender retriggered audio")
+    world.planet.biosphere.recovery_state.active = true
+    local crisis = AudioDirector.resolve(world, 1)
+    local changed = AudioDirector.transition(calm, crisis)
+    check(changed.start_crisis and not changed.start_ambience, "crisis did not add a one-shot cue")
+    local paused_transition = AudioDirector.transition(calm, crisis, true)
+    check(not paused_transition.start_crisis, "paused simulation emitted a new crisis cue")
 end)
 
 if failed > 0 then

@@ -104,7 +104,7 @@ run() {
         wait_log "EON ANDROID MATURE year=100 " 1 180
     fi
     wait_for_game_focus
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x < <(python3 - "$logical_width" "$viewport" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x settings_x species_layer_x species_layer_y seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x < <(python3 - "$logical_width" "$viewport" <<'PY'
 import sys
 
 logical_width = int(sys.argv[1])
@@ -119,8 +119,8 @@ def y(value):
 
 margin = max(14, logical_width * 0.018)
 right = logical_width - margin - 48
-tab_width = 63 - 48 / 7
-tabs = right - tab_width * 7 - 62
+tab_width = 63 - 48 / 8
+tabs = right - tab_width * 8 - 62
 def tab(index):
     return x(tabs + (index - 0.5) * tab_width)
 
@@ -133,7 +133,7 @@ modal_width = min(logical_width * .88, 1080)
 free_choice = logical_width / 2 + (modal_width - 36) / 3
 print(y(28), x(right - 30), x(tabs - 61), y(16),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
-      tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6),
+      tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6), tab(8),
       x(species_layer), y(467), x(logical_width / 2), y(216),
       x(logical_width / 2 - 145), y(156), x(logical_width / 2 + 145))
 PY
@@ -150,6 +150,7 @@ PY
     sleep 1
     tap_and_wait "$outcome_x" "$y" "EON ANDROID VIEW outcome" 1
     sleep 1
+    tap_and_wait "$settings_x" "$y" "EON ANDROID VIEW settings"
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
     tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"

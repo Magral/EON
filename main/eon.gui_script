@@ -2,6 +2,8 @@ local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
 local UINavigation = require "scripts.ui_navigation"
+local AudioSettings = require "scripts.audio_settings"
+local AudioDirector = require "scripts.audio_director"
 local PlanetMap = require "visual_core.planet_map"
 local ProceduralIdentity = require "visual_core.procedural_identity"
 local SpeciesPortrait = require "visual_core.species_portrait"
@@ -361,7 +363,8 @@ local function draw_header(self, g)
         { label = "ТЕХНО", action = "view_technology", id = "technology" },
         { label = "ИСТОРИЯ", action = "view_history", id = "history" },
         { label = "ИТОГ", action = "view_outcome", id = "outcome" },
-        { label = self.world.creator.pending and "ЗНАК!" or "СОЗДАТ.", action = "view_creator", id = "creator" }
+        { label = self.world.creator.pending and "ЗНАК!" or "СОЗДАТ.", action = "view_creator", id = "creator" },
+        { label = "НАСТР.", action = "view_settings", id = "settings" }
     }
     local navigation_inset = self.android and 48 or 0
     local controls_right = g.width - g.margin - navigation_inset
@@ -1726,6 +1729,27 @@ local function draw_creator(self,g)
     if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
 end
 
+
+local function draw_settings(self, g)
+    local center = g.width * 0.5
+    add_box(self, center, g.height * 0.48, g.width - 2 * g.margin, g.height - 112, COLORS.panel)
+    add_text(self, center, g.height - 100, "НАСТРОЙКИ ЗВУКА", .72, COLORS.accent)
+    add_text(self, center, g.height - 145,
+        "Окружение меняется вместе с биомом; кризис и решения имеют отдельные сигналы.", .48, COLORS.muted)
+    local settings = AudioSettings.sanitize(self.audio_settings)
+    add_button(self, center, g.height - 205, 270, 34,
+        "ЗВУК: " .. (settings.enabled and "ВКЛЮЧЁН" or "ВЫКЛЮЧЕН"), "sound_toggle", not settings.enabled)
+    add_text(self, center, g.height - 260,
+        "ОКРУЖЕНИЕ  " .. integer(settings.ambience * 100) .. "%", .54, COLORS.text)
+    add_button(self, center - 88, g.height - 298, 72, 30, "−", "ambience_down", false)
+    add_button(self, center + 88, g.height - 298, 72, 30, "+", "ambience_up", false)
+    add_text(self, center, g.height - 355,
+        "СОБЫТИЯ  " .. integer(settings.effects * 100) .. "%", .54, COLORS.text)
+    add_button(self, center - 88, g.height - 393, 72, 30, "−", "effects_down", false)
+    add_button(self, center + 88, g.height - 393, 72, 30, "+", "effects_up", false)
+    add_text(self, center, 60, self.audio_status or "Громкость сохраняется отдельно для этого приложения.", .47, COLORS.muted)
+end
+
 local function archive_population(value)
     value = math.floor(tonumber(value) or 0)
     if value >= 1000000 then return string.format("%.1f млн", value / 1000000) end
@@ -1972,6 +1996,9 @@ local function render(self)
     elseif self.view == "creator" then
         clear_particles(self)
         draw_creator(self,g)
+    elseif self.view == "settings" then
+        clear_particles(self)
+        draw_settings(self, g)
     else
         clear_particles(self)
         draw_tree(self, g)
@@ -1996,6 +2023,59 @@ local function save_world(self)
     return WorldSlots.save(self.world_index, self.world)
 end
 
+
+local function apply_audio_gains(self)
+    local settings = AudioSettings.sanitize(self.audio_settings)
+    local enabled = settings.enabled and 1 or 0
+    sound.set_group_gain(hash("eon_ambience"), settings.ambience * enabled)
+    sound.set_group_gain(hash("eon_effects"), settings.effects * enabled)
+end
+
+local function sync_audio(self)
+    if not (self.world and self.audio_settings) then return end
+    local current = AudioDirector.resolve(self.world, self.selected_region)
+    local transition = AudioDirector.transition(self.audio_context, current, self.paused)
+    if self.audio_settings.enabled then
+        local component = "#eon_ambience_" .. current.ambience
+        if not self.audio_playing or self.audio_component ~= component then
+            if self.audio_component then sound.stop(self.audio_component) end
+            sound.play(component)
+            self.audio_component = component
+        end
+        if transition.start_crisis then sound.play("#eon_crisis_pulse") end
+        self.audio_playing = true
+    elseif self.audio_playing then
+        if self.audio_component then sound.stop(self.audio_component) end
+        sound.stop("#eon_crisis_pulse")
+        self.audio_playing = false
+        self.audio_component = nil
+    end
+    self.audio_context = current
+end
+
+local function play_creator_chime(self)
+    if self.audio_settings and self.audio_settings.enabled and self.audio_settings.effects > 0 then
+        sound.play("#eon_creator_chime")
+    end
+end
+
+local function change_audio_settings(self, action)
+    local setting_action = action == "sound_toggle" and "toggle" or
+        action == "ambience_down" and "ambience_down" or
+        action == "ambience_up" and "ambience_up" or
+        action == "effects_down" and "effects_down" or
+        action == "effects_up" and "effects_up"
+    if not setting_action then return false end
+    self.audio_settings = AudioSettings.adjust(self.audio_settings, setting_action)
+    apply_audio_gains(self)
+    sync_audio(self)
+    local saved, reason = AudioSettings.save(self.audio_settings)
+    self.audio_status = saved and "Настройки звука сохранены" or
+        ("Звук действует до перезапуска; ошибка сохранения: " .. tostring(reason))
+    self.scene_dirty = true
+    return true
+end
+
 local function set_world(self, world, index, save_blocked)
     clear_particles(self)
     self.planet_texture_key = nil
@@ -2013,6 +2093,7 @@ local function set_world(self, world, index, save_blocked)
     self.history_offset, self.history_filter = nil, nil
     self.technology_selected, self.creator_status = nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
+    sync_audio(self)
 end
 
 local WORLD_ERRORS = {
@@ -2131,6 +2212,10 @@ local function apply_action(self, action)
     local previous_slot = self.world_index
     if action == "view_worlds" or self.view == "worlds" then
         apply_world_action(self, action)
+    elseif action == "view_settings" then
+        UINavigation.show(self, "settings")
+    elseif change_audio_settings(self, action) then
+        -- Audio settings do not advance or mutate the simulation.
     elseif action == "view_map" then
         UINavigation.show(self, "map")
     elseif action == "view_civilization" then
@@ -2186,6 +2271,7 @@ local function apply_action(self, action)
         local ok,reason=EON.Creator.choose(self.world,tonumber(id),choice)
         if ok then
             EON.Chronicle.collect(self.world)
+            play_creator_chime(self)
             local saved=save_world(self)
             self.creator_status=saved and "Решение принято и сохранено" or "Решение принято; ошибка сохранения"
             if self.creator_modal then
@@ -2234,6 +2320,9 @@ end
 
 function init(self)
     self.android = sys.get_sys_info().system_name == "Android"
+    self.audio_settings = AudioSettings.load()
+    self.audio_context, self.audio_component, self.audio_playing = nil, nil, false
+    apply_audio_gains(self)
     msg.post(".", "acquire_input_focus")
     local index = WorldSlots.active()
     local loaded, reason = WorldSlots.load(index)
@@ -2427,6 +2516,7 @@ function update(self, dt)
                 break
             end
             self.scene_dirty = true
+            sync_audio(self)
             self.season_accumulator = self.season_accumulator - self.season_duration
             if self.world.planetary.outcome and not self.world.planetary.observing then
                 self.paused=true
@@ -2481,6 +2571,7 @@ function on_input(self, action_id, action)
                 local node = self.map_nodes[index]
                 if gui.pick_node(node, action.x, action.y) then
                     self.selected_region = index
+                    sync_audio(self)
                     self.scene_dirty = true
                     return true
                 end
