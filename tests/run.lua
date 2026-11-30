@@ -371,38 +371,34 @@ test("planet relief gives forest, desert and alpine surfaces distinct materials"
 end)
 
 test("planet relief preserves distinct procedural biome palettes", function()
-    local width, height, seed = 64, 32, 274891
     local biome_names = { "tundra", "boreal_forest", "temperate_forest", "rainforest",
         "grassland", "savanna", "desert", "wetland", "alpine" }
-    local source, colors = {}, {}
-    for index = 1, width * height do source[index] = string.char(100, 130, 100, 255) end
+    local colors = {}
     for _, biome in ipairs(biome_names) do
-        local regions = {}
-        for index = 1, 128 do
-            regions[index] = { biome = biome, elevation = 0.62, temperature = 0.44 }
-        end
-        local surface = PlanetSurface.enhance(table.concat(source), regions, seed, width, height)
-        local offset = (math.floor(height / 2) * width + math.floor(width / 2)) * 4 + 1
-        local color = string.sub(surface, offset, offset + 2)
+        local red, green, blue = PlanetSurface.material_color(biome)
+        check(red and green and blue, "missing material palette: " .. biome)
+        local color = string.char(math.floor(red * 255 + 0.5), math.floor(green * 255 + 0.5),
+            math.floor(blue * 255 + 0.5))
         check(colors[color] == nil, "two biomes collapsed to the same material color: " .. biome)
         colors[color] = biome
     end
 end)
 
-test("planet relief blends biome materials at regional seams", function()
+test("planet map bilinearly blends material palettes across biome seams", function()
     local width, height = 640, 352
-    local source, regions = {}, {}
-    for index = 1, width * height do source[index] = string.char(100, 130, 100, 255) end
+    local regions, colors = {}, {}
     for row = 1, 8 do
         for column = 1, 16 do
-            regions[(row - 1) * 16 + column] = {
-                biome = column <= 8 and "temperate_forest" or "desert",
-                elevation = 0.62,
-                temperature = 0.44
-            }
+            local id = (row - 1) * 16 + column
+            local biome = column <= 8 and "temperate_forest" or "desert"
+            local red, green, blue = PlanetSurface.material_color(biome)
+            regions[id] = { id = id, x = column, y = row, biome = biome,
+                elevation = 0.62, temperature = 0.44 }
+            colors[id] = { r = red, g = green, b = blue }
         end
     end
-    local surface = PlanetSurface.enhance(table.concat(source), regions, 274891, width, height)
+    local surface = PlanetMap.rasterize(regions, colors, 274891, width, height,
+        { r = 0.08, g = 0.28, b = 0.53 }, true)
     local function color_at(x, y)
         local offset = (y * width + x) * 4 + 1
         return string.byte(surface, offset, offset + 2)
@@ -413,7 +409,7 @@ test("planet relief blends biome materials at regional seams", function()
         return math.abs(r1 - r2) + math.abs(g1 - g2) + math.abs(b1 - b2)
     end
     check(color_distance(319, 320) < color_distance(300, 340),
-        "biome material jumps across a regional seam instead of blending")
+        "biome colors jump across a regional seam instead of using bilinear blending")
 end)
 
 test("food web is complete and trophically acyclic", function()

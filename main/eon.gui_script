@@ -505,6 +505,12 @@ local function draw_map(self, g)
             color = blend_color(biome_colors[transition.from] or color,
                 biome_colors[transition.to] or color, transition.progress or 0)
         end
+        if self.layer == "biome" then
+            local material_r, material_g, material_b = PlanetSurface.material_color(region.biome)
+            if material_r then
+                color = blend_color(color, vmath.vector4(material_r, material_g, material_b, 1), 0.34)
+            end
+        end
         if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
             color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
         end
