@@ -89,6 +89,7 @@ tap_and_wait() {
     echo "Missing runtime marker after repeated input: $pattern"
     stop_capture
     tail -n 150 "$reports/$phase.log"
+    grep -E 'EON ANDROID (TOUCH|HIT|SEED)' "$reports/$phase.log" | tail -n 80 >&2 || true
     return 1
 }
 

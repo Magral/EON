@@ -2567,11 +2567,19 @@ end
 
 function on_input(self, action_id, action)
     if action_id == hash("touch") and action.pressed then
+        if self.android_probe then
+            print("EON ANDROID TOUCH x=" .. math.floor(action.x) .. " y=" .. math.floor(action.y) ..
+                " scene_dirty=" .. tostring(self.scene_dirty))
+        end
         -- Defold releases deleted GUI nodes after the frame. Rebuild once in update.
-        if self.scene_dirty then return true end
+        if self.scene_dirty then
+            if self.android_probe then print("EON ANDROID TOUCH ignored=scene_dirty") end
+            return true
+        end
         for index = #self.buttons, 1, -1 do
             local button = self.buttons[index]
             if gui.pick_node(button.node, action.x, action.y) then
+                if self.android_probe then print("EON ANDROID HIT action=" .. button.action) end
                 apply_action(self, button.action)
                 return true
             end
