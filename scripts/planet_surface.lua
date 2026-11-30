@@ -9,6 +9,30 @@ local function noise(x, y, seed)
     return ((hash * (hash + 7919)) % 65521) / 65521
 end
 
+local function make_field(width, height, cell, seed)
+    local columns = math.ceil(width / cell) + 1
+    local rows = math.ceil(height / cell) + 1
+    local values = {}
+    for y = 0, rows - 1 do
+        for x = 0, columns - 1 do
+            values[y * columns + x + 1] = noise(x, y, seed)
+        end
+    end
+    return { cell = cell, columns = columns, values = values }
+end
+
+local function sample_field(field, x, y)
+    local gx, gy = math.floor(x / field.cell), math.floor(y / field.cell)
+    local tx, ty = (x / field.cell) - gx, (y / field.cell) - gy
+    tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+    local nw = gy * field.columns + gx + 1
+    local ne, sw = nw + 1, nw + field.columns
+    local se = sw + 1
+    local a = field.values[nw] * (1 - tx) + field.values[ne] * tx
+    local b = field.values[sw] * (1 - tx) + field.values[se] * tx
+    return a * (1 - ty) + b * ty
+end
+
 local function cell_biome(regions, px, py, width, height, columns, rows)
     local v = (py + 0.5) / height
     local ny = (v - 0.5) * 2
@@ -33,6 +57,9 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
         "planet surface requires a complete region grid")
 
     seed = math.floor(math.abs(tonumber(seed) or 1)) % 65521
+    local broad_field = make_field(width, height, 42, seed + 211)
+    local medium_field = make_field(width, height, 16, seed + 887)
+    local fine_field = make_field(width, height, 6, seed + 1597)
     local pixels = {}
     local offset = 1
     for py = 0, height - 1 do
@@ -41,9 +68,9 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
             if alpha > 0 then
                 local region = cell_biome(regions, px, py, width, height, columns, rows)
                 local land = region and region.biome ~= "ocean"
-                local broad = noise(math.floor(px / 24), math.floor(py / 24), seed + 211)
-                local medium = noise(math.floor(px / 7), math.floor(py / 7), seed + 887)
-                local fine = noise(math.floor(px / 2), math.floor(py / 2), seed + 1597)
+                local broad = sample_field(broad_field, px, py)
+                local medium = sample_field(medium_field, px, py)
+                local fine = sample_field(fine_field, px, py)
                 local relief
                 if land then
                     local ridge = 1 - math.abs(medium * 2 - 1)
