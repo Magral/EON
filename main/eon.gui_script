@@ -2321,12 +2321,12 @@ local function apply_action(self, action)
                 if self.android_probe then
                     print("EON ANDROID EXIT saved=true year=" .. tostring(self.world.meta.year))
                 end
-                sys.exit()
+                sys.exit(0)
                 return
             end
         elseif action == "exit_force_yes" then
             if self.android_probe then print("EON ANDROID EXIT saved=false") end
-            sys.exit()
+            sys.exit(0)
             return
         else
             return
