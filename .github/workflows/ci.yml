@@ -125,6 +125,57 @@ jobs:
           name: planetary-balance-${{ matrix.first }}
           path: build/reports
 
+  g16-full-balance:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/g16-')
+    name: G16 balance worlds part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LuaJIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit
+      - name: Simulate a shard of 1000 worlds for 1000 years
+        run: |
+          part=${{ matrix.part }}
+          first=$((part * 16 + 1))
+          count=$((1000 - first + 1))
+          if (( count > 16 )); then count=16; fi
+          mkdir -p build/reports
+          luajit tests/balance.lua "$first" "$count" 1000 2> >(tee build/reports/summary.txt >&2) | tee build/reports/worlds.tsv
+      - name: Upload full-audit shard
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g16-balance-${{ matrix.part }}
+          path: build/reports
+
+  g16-balance-report:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/g16-')
+    name: Aggregate G16 1000 × 1000 report
+    needs: g16-full-balance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all audit shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: g16-balance-*
+          path: build/g16
+      - name: Enforce aggregate diversity thresholds
+        run: python3 tests/aggregate_balance.py build/g16
+      - name: Upload aggregated G16 report
+        uses: actions/upload-artifact@v4
+        with:
+          name: g16-balance-1000x1000-report
+          path: build/g16/g16-1000x1000-*
+
   defold-smoke:
     name: Defold runtime smoke (Linux)
     runs-on: ubuntu-latest
