@@ -119,12 +119,18 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     local temperature = region.temperature or 0.5
                     local upland = clamp((elevation - 0.42) * 2.2, 0, 1)
                     local ridge_light = (ridge - 0.5) * (0.34 + upland * 0.48)
-                    -- Preserve hard, readable terrain at globe scale. The earlier
-                    -- smooth blend collapsed into a soft color wash after projection.
-                    -- Keep terrain detail in readable clusters at phone scale;
-                    -- a strong fine field looks like static after globe projection.
+                    -- Shape broad ridges with a fixed upper-left light. A directional
+                    -- slope cue gives the surface form instead of another layer of grain.
+                    local west_north = sample_field(medium_field, math.max(0, px - 7), math.max(0, py - 7))
+                    local east_south = sample_field(medium_field, math.min(width - 1, px + 7), math.min(height - 1, py + 7))
+                    local broad_northwest = sample_field(broad_field, math.max(0, px - 18), math.max(0, py - 18))
+                    local broad_southeast = sample_field(broad_field, math.min(width - 1, px + 18), math.min(height - 1, py + 18))
+                    local hillshade = (west_north - east_south) * 0.78 +
+                        (broad_northwest - broad_southeast) * 0.28
+                    -- Preserve readable terrain at globe scale. Fine variation stays
+                    -- restrained while the larger terrain fields carry the shading.
                     relief = (broad - 0.5) * 0.32 + (medium - 0.5) * 0.58 +
-                        (fine - 0.5) * 0.24 + ridge_light
+                        (fine - 0.5) * 0.24 + ridge_light + hillshade
 
                     -- Give biomes distinct material cues while keeping the generated
                     -- climate palette underneath. This breaks up the broad, blurry
