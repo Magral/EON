@@ -105,6 +105,10 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     red = red * (1 - frost - stone) + 0.86 * 255 * frost + stone_red * stone
                     green = green * (1 - frost - stone) + 0.92 * 255 * frost + stone_green * stone
                     blue = blue * (1 - frost - stone) + 0.97 * 255 * frost + stone_blue * stone
+                    local average = (red + green + blue) / 3
+                    red = average + (red - average) * 1.12
+                    green = average + (green - average) * 1.12
+                    blue = average + (blue - average) * 1.12
                 else
                     relief = (broad - 0.5) * 0.05 + (medium - 0.5) * 0.08 +
                         (fine - 0.5) * 0.035

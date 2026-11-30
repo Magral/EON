@@ -479,9 +479,6 @@ local function draw_city(self, aggregate, index, x, y, extent, society, color, c
 end
 
 local function draw_map(self, g)
-    add_text(self, g.map_left + g.grid_width * 0.5, g.height - 62,
-        self.view == "civilization" and "ПОСЕЛЕНИЯ И ПУТИ ОБМЕНА" or "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ",
-        0.70, COLORS.muted)
     local species = selected_species(self)
     local values = Observatory.layer_values(self.world, self.layer, species and species.id)
     local map = self.world.planet.map
