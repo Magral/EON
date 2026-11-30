@@ -2110,6 +2110,9 @@ local function open_seed_editor(self, index, replace)
     local current_seed = WorldSlots.parse_seed(self.world.meta.seed)
     self.seed_entry = current_seed and tostring(current_seed) or ""
     self.world_status = nil
+    if self.android_probe then
+        print("EON ANDROID SEED EDITOR slot=" .. index .. " value=" .. self.seed_entry)
+    end
 end
 
 local function apply_world_action(self, action)
@@ -2126,6 +2129,7 @@ local function apply_world_action(self, action)
         self.world_status = nil
     elseif action == "seed_backspace" then
         self.seed_entry = (self.seed_entry or ""):sub(1, -2)
+        if self.android_probe then print("EON ANDROID SEED ENTRY value=" .. self.seed_entry) end
     elseif action == "seed_create" then
         local index = self.seed_slot
         local seed = WorldSlots.parse_seed(self.seed_entry)
@@ -2151,6 +2155,7 @@ local function apply_world_action(self, action)
         local entered_digit = tonumber(action:match("^seed_digit_(%d)$"))
         if entered_digit ~= nil then
             if #(self.seed_entry or "") < 10 then self.seed_entry = (self.seed_entry or "") .. tostring(entered_digit) end
+            if self.android_probe then print("EON ANDROID SEED ENTRY value=" .. self.seed_entry) end
             return
         end
         local requested_replace = tonumber(action:match("^world_replace_(%d+)$"))

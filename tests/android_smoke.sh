@@ -77,7 +77,11 @@ tap_and_wait() {
         deadline=$((SECONDS + 8))
         while (( SECONDS < deadline )); do
             matches=$(grep -Fc "$pattern" "$reports/$phase.log" || true)
-            if (( matches >= count )); then return 0; fi
+            if (( matches >= count )); then
+                # Let Defold render the scene_dirty update before sending another tap.
+                sleep 1
+                return 0
+            fi
             sleep 1
         done
         sleep 1
@@ -158,12 +162,15 @@ PY
     tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
     sleep 1
-    tap_game "$slot2_x" "$slot_y"
-    # Empty archive slots now open the seed editor. Clear its prefilled current
-    # seed, enter 77, and create the world before waiting for the world marker.
-    for _ in {1..10}; do tap_game "$seed_backspace_x" "$seed_action_y"; done
-    tap_game "$seed_center_x" "$seed_digit_y"
-    tap_game "$seed_center_x" "$seed_digit_y"
+    tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID SEED EDITOR slot=2 value=1466206"
+    # Wait for each rendered state: GUI input is ignored while scene_dirty is true.
+    local seed_entry=1466206
+    while [[ -n "$seed_entry" ]]; do
+        seed_entry=${seed_entry%?}
+        tap_and_wait "$seed_backspace_x" "$seed_action_y" "EON ANDROID SEED ENTRY value=$seed_entry"
+    done
+    tap_and_wait "$seed_center_x" "$seed_digit_y" "EON ANDROID SEED ENTRY value=7"
+    tap_and_wait "$seed_center_x" "$seed_digit_y" "EON ANDROID SEED ENTRY value=77"
     tap_and_wait "$seed_create_x" "$seed_action_y" "EON ANDROID WORLD slot=2 seed=77 "
     sleep 1 # Let the newly selected world render before opening the archive again.
     local alternate
