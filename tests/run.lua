@@ -2698,6 +2698,14 @@ test("observatory navigation changes screens and preserves unrelated UI state", 
     check(state.selected_region == 9 and state.selected_species == 3, "navigation discarded selections")
 end)
 
+test("all observatory tabs have navigable screen state", function()
+    local state = { view = "map" }
+    for _, view in ipairs({ "map", "tree", "civilization", "technology", "science", "history", "creator", "outcome" }) do
+        check(UINavigation.show(state, view) and state.view == view, "screen is not navigable: " .. view)
+    end
+    check(not UINavigation.show(state, "worlds"), "archive bypassed its world-slot transition")
+end)
+
 test("archive navigation returns to the screen that opened it", function()
     local state = { view = "science" }
     UINavigation.enter_worlds(state)
