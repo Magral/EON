@@ -1,0 +1,66 @@
+name: M00 internal release build
+
+on:
+  push:
+    branches:
+      - codex/g16-balance-20261130
+
+jobs:
+  build:
+    if: github.event.head_commit.message == 'M00: save release build to Actions artifact'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout tested application source
+        uses: actions/checkout@v4
+        with:
+          ref: 902a4c5ab893e8dbb58e788ff6b0b8dca23e8c82
+          persist-credentials: false
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Download Defold Bob 1.14.1
+        run: curl -fsSL --retry 3 -o bob.jar https://github.com/defold/defold/releases/download/1.14.1/bob.jar
+      - name: Build ARM64 release-variant APK
+        run: |
+          mkdir -p build/reports
+          java -jar bob.jar --platform arm64-android --architectures arm64-android \
+            --variant release --archive --build-report-json build/reports/m00-release-arm64.json \
+            resolve build
+          java -jar bob.jar --platform arm64-android --architectures arm64-android \
+            --variant release --archive --bundle-format apk \
+            --bundle-output "$RUNNER_TEMP/eon-m00-release" bundle
+          python3 - "$RUNNER_TEMP/eon-m00-release/EON/EON.apk" <<'PY'
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              names = apk.namelist()
+              abis = {name.split("/")[1] for name in names
+                      if name.startswith("lib/") and name.count("/") >= 2}
+              signatures = [name for name in names
+                            if name.startswith("META-INF/") and name.endswith((".RSA", ".DSA", ".EC"))]
+          if abis != {"arm64-v8a"}:
+              raise SystemExit(f"unexpected APK native ABIs: {sorted(abis)}")
+          if not signatures:
+              raise SystemExit("APK has no signing certificate block")
+          print("APK has a signing block and only arm64-v8a native libraries")
+          PY
+          cd "$RUNNER_TEMP/eon-m00-release/EON"
+          sha256sum EON.apk > EON.apk.sha256
+          printf '%s\n' '902a4c5ab893e8dbb58e788ff6b0b8dca23e8c82' > SOURCE_SHA.txt
+      - name: Upload downloadable internal artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eon-m00-release-variant-arm64
+          path: |
+            ${{ runner.temp }}/eon-m00-release/EON/EON.apk
+            ${{ runner.temp }}/eon-m00-release/EON/EON.apk.sha256
+            ${{ runner.temp }}/eon-m00-release/EON/SOURCE_SHA.txt
+            build/reports/m00-release-arm64.json
+          if-no-files-found: error
+          retention-days: 90
