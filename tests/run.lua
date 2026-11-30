@@ -387,6 +387,15 @@ test("planet relief preserves distinct procedural biome palettes", function()
     end
 end)
 
+test("biome materials reflect local temperature and moisture", function()
+    local warm_dry = { PlanetSurface.material_color("temperate_forest", 0.92, 0.12) }
+    local cold_wet = { PlanetSurface.material_color("temperate_forest", 0.12, 0.92) }
+    local separation = math.abs(warm_dry[1] - cold_wet[1]) +
+        math.abs(warm_dry[2] - cold_wet[2]) + math.abs(warm_dry[3] - cold_wet[3])
+    check(separation > 0.18,
+        "same biome did not gain a visible climate tint difference")
+end)
+
 test("planet map bilinearly blends material palettes across biome seams", function()
     local width, height = 640, 352
     local regions, colors = {}, {}

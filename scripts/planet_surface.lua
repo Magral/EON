@@ -12,15 +12,38 @@ local MATERIALS = {
     alpine = { 210, 226, 240 }
 }
 
-function M.material_color(biome)
-    local material = MATERIALS[biome]
-    if not material then return nil end
-    return material[1] / 255, material[2] / 255, material[3] / 255
-end
-
 local function clamp(value, low, high)
     return math.max(low, math.min(high, value))
 end
+
+function M.material_color(biome, temperature, moisture)
+    local material = MATERIALS[biome]
+    if not material then return nil end
+    local red, green, blue = material[1], material[2], material[3]
+    if temperature ~= nil and moisture ~= nil then
+        local hot = clamp((temperature - 0.5) * 1.8, 0, 1)
+        local cold = clamp((0.45 - temperature) * 1.8, 0, 1)
+        local dry = clamp((0.55 - moisture) * 1.8, 0, 1)
+        local wet = clamp((moisture - 0.5) * 1.8, 0, 1)
+        local function tint(target, amount)
+            red = red * (1 - amount) + target[1] * amount
+            green = green * (1 - amount) + target[2] * amount
+            blue = blue * (1 - amount) + target[3] * amount
+        end
+        if biome == "boreal_forest" or biome == "temperate_forest" or biome == "rainforest" then
+            tint({ 222, 164, 59 }, hot * dry * 0.40)
+            tint({ 22, 163, 109 }, hot * wet * 0.30)
+            tint({ 100, 158, 194 }, cold * wet * 0.28)
+            tint({ 153, 164, 98 }, cold * dry * 0.22)
+        elseif biome == "grassland" then
+            tint({ 235, 174, 53 }, hot * dry * 0.34)
+            tint({ 77, 165, 91 }, wet * 0.15)
+            tint({ 171, 202, 220 }, cold * 0.20)
+        end
+    end
+    return red / 255, green / 255, blue / 255
+end
+
 
 local function noise(x, y, seed)
     local hash = (x * 374761 + y * 668265 + seed * 144269) % 65521
