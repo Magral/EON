@@ -167,7 +167,11 @@ PY
     local seed_entry=1466206
     while [[ -n "$seed_entry" ]]; do
         seed_entry=${seed_entry%?}
-        tap_and_wait "$seed_backspace_x" "$seed_action_y" "EON ANDROID SEED ENTRY value=$seed_entry"
+        if [[ -z "$seed_entry" ]]; then
+            tap_and_wait "$seed_backspace_x" "$seed_action_y" "EON ANDROID SEED ENTRY empty"
+        else
+            tap_and_wait "$seed_backspace_x" "$seed_action_y" "EON ANDROID SEED ENTRY value=$seed_entry"
+        fi
     done
     tap_and_wait "$seed_center_x" "$seed_digit_y" "EON ANDROID SEED ENTRY value=7"
     tap_and_wait "$seed_center_x" "$seed_digit_y" "EON ANDROID SEED ENTRY value=77"
