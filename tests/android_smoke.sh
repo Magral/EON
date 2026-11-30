@@ -108,8 +108,19 @@ run() {
     wait_log "EON OBSERVATORY READY" 1 150
     wait_log "EON ANDROID LAYOUT ${logical_width}x540" 1 30
     wait_log "EON ANDROID PLANET TEXTURE width=640 height=352" 1 60
-    adb exec-out screencap -p > "$reports/$phase-planet.png"
-    test -s "$reports/$phase-planet.png"
+    local screenshot=$reports/$phase-planet.png
+    local capture_attempt=0 screenshot_size=0
+    while (( capture_attempt < 8 )); do
+        sleep 1
+        adb exec-out screencap -p > "$screenshot"
+        screenshot_size=$(stat -c%s "$screenshot")
+        if (( screenshot_size > 20000 )); then break; fi
+        capture_attempt=$((capture_attempt + 1))
+    done
+    if (( capture_attempt >= 8 )); then
+        echo "Planet screenshot stayed blank after texture-ready marker: $phase ($screenshot_size bytes)"
+        return 1
+    fi
     if [[ "$loaded" == "false" ]]; then
         wait_log "EON ANDROID MATURE year=100 " 1 180
     fi

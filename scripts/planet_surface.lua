@@ -47,16 +47,16 @@ local function cell_biome(regions, px, py, width, height, columns, rows)
     return regions[(row - 1) * columns + column]
 end
 
-function M.signature(regions, colors)
+function M.signature(regions)
     local values = {}
     for index, region in ipairs(regions) do
-        local color = colors[index]
+        local transition = region.biome_transition
         values[index] = table.concat({ region.biome or "",
-            tostring(math.floor((color.r or 0) * 16 + 0.5)),
-            tostring(math.floor((color.g or 0) * 16 + 0.5)),
-            tostring(math.floor((color.b or 0) * 16 + 0.5)),
-            tostring(math.floor((region.temperature or 0) * 8 + 0.5)),
-            tostring(math.floor((region.elevation or 0) * 8 + 0.5)) }, ",")
+            transition and transition.to or "",
+            tostring(math.floor((transition and transition.progress or 0) * 4 + 0.5)),
+            tostring(math.floor((region.temperature or 0) * 2 + 0.5)),
+            tostring(math.floor((region.elevation or 0) * 4 + 0.5)),
+            tostring(math.floor((region.disturbance or 0) * 2 + 0.5)) }, ",")
     end
     return table.concat(values, ";")
 end

@@ -349,18 +349,16 @@ test("planet surface adds deterministic land relief without changing transparenc
         check(string.byte(detailed, offset) == string.byte(source, offset),
             "planet relief changed sphere transparency")
     end
-    local colors = {}
-    for index = 1, #regions do colors[index] = { r = 0.3, g = 0.5, b = 0.7 } end
-    local signature = PlanetSurface.signature(regions, colors)
-    check(signature == PlanetSurface.signature(regions, colors),
+    local signature = PlanetSurface.signature(regions)
+    check(signature == PlanetSurface.signature(regions),
         "unchanged biome surface produced a different cache signature")
     local minor_climate_shift = clone(regions)
     minor_climate_shift[70].temperature = 0.05
-    check(signature == PlanetSurface.signature(minor_climate_shift, colors),
+    check(signature == PlanetSurface.signature(minor_climate_shift),
         "tiny climate changes should not rebuild the whole planet texture")
     local changed = clone(regions)
     changed[70].temperature = 0.8
-    check(signature ~= PlanetSurface.signature(changed, colors),
+    check(signature ~= PlanetSurface.signature(changed),
         "biome surface signature ignored a meaningful climate change")
 end)
 

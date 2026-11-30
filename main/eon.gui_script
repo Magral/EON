@@ -519,7 +519,7 @@ local function draw_map(self, g)
     -- The map's climate and biome colors do not need a full raster rebuild every simulation year.
     local visual_key = math.floor((self.world.meta.year or 0) / 8)
     if self.layer == "biome" then
-        visual_key = PlanetSurface.signature(map.regions, colors)
+        visual_key = PlanetSurface.signature(map.regions)
     end
     local texture_key = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
@@ -530,13 +530,19 @@ local function draw_map(self, g)
     local texture_ready = self.planet_texture_ready
     if self.planet_texture_key ~= texture_key then
         local surface_started = socket.gettime()
+        local raster_started = surface_started
         local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
             PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT,
             { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome")
+        local raster_ms = (socket.gettime() - raster_started) * 1000
+        local detail_ms = 0
         if self.layer == "biome" then
+            local detail_started = socket.gettime()
             buffer = PlanetSurface.enhance(buffer, map.regions, self.world.meta.seed,
                 PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT)
+            detail_ms = (socket.gettime() - detail_started) * 1000
         end
+        local upload_started = socket.gettime()
         if texture_ready then
             texture_ready = gui.set_texture_data("eon_planet_surface", PLANET_SURFACE_WIDTH,
                 PLANET_SURFACE_HEIGHT, "rgba", buffer, true)
@@ -545,11 +551,13 @@ local function draw_map(self, g)
                 PLANET_SURFACE_HEIGHT, "rgba", buffer, true)
             self.planet_texture_ready = texture_ready
         end
+        local upload_ms = (socket.gettime() - upload_started) * 1000
         if texture_ready then
             self.planet_texture_key = texture_key
             if self.android_probe then
-                print(string.format("EON ANDROID PLANET TEXTURE width=%d height=%d build_ms=%.2f",
-                    PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT, (socket.gettime() - surface_started) * 1000))
+                print(string.format("EON ANDROID PLANET TEXTURE width=%d height=%d build_ms=%.2f raster_ms=%.2f detail_ms=%.2f upload_ms=%.2f",
+                    PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT, (socket.gettime() - surface_started) * 1000,
+                    raster_ms, detail_ms, upload_ms))
             end
         end
     end
