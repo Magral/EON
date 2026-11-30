@@ -155,6 +155,9 @@ PY
     sleep 1
     tap_and_wait "$history_x" "$y" "EON ANDROID VIEW history"
     sleep 1
+    adb exec-out screencap -p > "$reports/$phase-history.png"
+    test -s "$reports/$phase-history.png"
+    echo "Saved virtual history screenshot: $reports/$phase-history.png"
     tap_and_wait "$outcome_x" "$y" "EON ANDROID VIEW outcome" 1
     sleep 1
     tap_and_wait "$settings_x" "$y" "EON ANDROID VIEW settings"
