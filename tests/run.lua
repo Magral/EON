@@ -344,6 +344,11 @@ test("planet surface adds deterministic land relief without changing transparenc
     check(detailed == PlanetSurface.enhance(source, regions, 274891, width, height),
         "planet relief changed for the same seed")
     check(detailed ~= source, "planet relief added no terrain detail")
+    check(PlanetSurface.enhance(source, regions, 274891, width, height, nil, nil, 0) == source,
+        "zero-strength EON detail pass changed the shared planet raster")
+    local restrained = PlanetSurface.enhance(source, regions, 274891, width, height, nil, nil, 0.38)
+    check(restrained ~= source and restrained ~= detailed,
+        "detail strength did not preserve a restrained variant of the shared planet raster")
     for pixel = 1, width * height do
         local offset = (pixel - 1) * 4 + 4
         check(string.byte(detailed, offset) == string.byte(source, offset),

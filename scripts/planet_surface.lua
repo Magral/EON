@@ -90,12 +90,14 @@ end
 
 -- Add deterministic, fine-scale relief to the shared planet raster. This is an
 -- EON presentation pass: it never changes region data or the simulation seed.
-function M.enhance(rgba, regions, seed, width, height, columns, rows)
+function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
     columns, rows = columns or 16, rows or 8
+    strength = clamp(tonumber(strength) or 1, 0, 1)
     assert(type(rgba) == "string" and #rgba == width * height * 4,
         "planet surface must be a packed RGBA texture")
     assert(type(regions) == "table" and #regions >= columns * rows,
         "planet surface requires a complete region grid")
+    if strength == 0 then return rgba end
 
     seed = math.floor(math.abs(tonumber(seed) or 1)) % 65521
     local broad_field = make_field(width, height, 42, seed + 211)
@@ -127,8 +129,8 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                         (broad - broad_southeast) * 0.28
                     -- Preserve readable terrain at globe scale. Fine variation stays
                     -- restrained while the larger terrain fields carry the shading.
-                    relief = (broad - 0.5) * 0.32 + (medium - 0.5) * 0.58 +
-                        (fine - 0.5) * 0.24 + ridge_light + hillshade
+                    relief = ((broad - 0.5) * 0.32 + (medium - 0.5) * 0.58 +
+                        (fine - 0.5) * 0.24 + ridge_light + hillshade) * strength
 
                     -- Give biomes distinct material cues while keeping the generated
                     -- climate palette underneath. This breaks up the broad, blurry
@@ -137,18 +139,18 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     if biome == "temperate_forest" or biome == "boreal_forest" or
                         biome == "rainforest" or biome == "wetland" then
                         local canopy = clamp((broad * 0.32 + medium * 0.42 + fine * 0.26 - 0.38) * 2.1, 0, 1)
-                        red = red * (0.76 + canopy * 0.36)
-                        green = green * (0.75 + canopy * 0.62)
-                        blue = blue * (0.78 + canopy * 0.34)
+                        red = red * (1 + ((0.76 + canopy * 0.36) - 1) * strength)
+                        green = green * (1 + ((0.75 + canopy * 0.62) - 1) * strength)
+                        blue = blue * (1 + ((0.78 + canopy * 0.34) - 1) * strength)
                     elseif biome == "desert" or biome == "savanna" then
                         local dune = 1 - math.abs(medium * 2 - 1)
                         local mineral = (broad * 0.48 + fine * 0.52 - 0.5) * 0.24
-                        red = red + mineral * 255 * 0.34 + (dune - 0.5) * 19
-                        green = green + mineral * 255 * 0.18 + (dune - 0.5) * 11
-                        blue = blue - mineral * 255 * 0.32 - (dune - 0.5) * 8
+                        red = red + (mineral * 255 * 0.34 + (dune - 0.5) * 19) * strength
+                        green = green + (mineral * 255 * 0.18 + (dune - 0.5) * 11) * strength
+                        blue = blue - (mineral * 255 * 0.32 + (dune - 0.5) * 8) * strength
                     end
 
-                    local peaks = clamp((ridge - 0.58) * 4.2, 0, 0.78) * upland
+                    local peaks = clamp((ridge - 0.58) * 4.2, 0, 0.78) * upland * strength
                     local frost = peaks * clamp((0.48 - temperature) * 2.8, 0, 1) * 0.78
                     local stone = peaks * (1 - frost) * 0.34
                     local stone_red, stone_green, stone_blue = 0.74 * 255, 0.68 * 255, 0.57 * 255
@@ -156,12 +158,12 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows)
                     green = green * (1 - frost - stone) + 0.92 * 255 * frost + stone_green * stone
                     blue = blue * (1 - frost - stone) + 0.97 * 255 * frost + stone_blue * stone
                     local average = (red + green + blue) / 3
-                    red = average + (red - average) * 1.12
-                    green = average + (green - average) * 1.12
-                    blue = average + (blue - average) * 1.12
+                    red = average + (red - average) * (1 + 0.12 * strength)
+                    green = average + (green - average) * (1 + 0.12 * strength)
+                    blue = average + (blue - average) * (1 + 0.12 * strength)
                 else
-                    relief = (broad - 0.5) * 0.05 + (medium - 0.5) * 0.08 +
-                        (fine - 0.5) * 0.035
+                    relief = ((broad - 0.5) * 0.05 + (medium - 0.5) * 0.08 +
+                        (fine - 0.5) * 0.035) * strength
                 end
                 local light = land and clamp(1 + relief, 0.56, 1.48) or 1 + relief
                 red = math.floor(clamp(red * light, 0, 255) + 0.5)
