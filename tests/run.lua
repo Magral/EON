@@ -2,12 +2,12 @@ package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
-local PlanetMap = require "visual_core.planet_map"
+local PlanetMap = require "scripts.planet_map"
 local PlanetSurface = require "scripts.planet_surface"
-local ProceduralIdentity = require "visual_core.procedural_identity"
-local SpeciesPortrait = require "visual_core.species_portrait"
+local ProceduralIdentity = require "scripts.procedural_identity"
+local SpeciesPortrait = require "scripts.species_portrait"
 local SpeciesVisual = require "scripts.species_visual"
-local SettlementArt = require "visual_core.settlement_art"
+local SettlementArt = require "scripts.settlement_art"
 local WorldSlots = require "scripts.world_slots"
 local UINavigation = require "scripts.ui_navigation"
 local AudioSettings = require "scripts.audio_settings"
@@ -2727,7 +2727,7 @@ end)
 
 
 test("planet surface raster is deterministic, round and separates ocean from land", function()
-    local PlanetMap = require "visual_core.planet_map"
+    local PlanetMap = require "scripts.planet_map"
     local regions, colors = {}, {}
     for y = 1, 8 do
         for x = 1, 16 do
