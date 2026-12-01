@@ -47,6 +47,7 @@ GitHub Actions выполняет тесты Lua 5.1 и сборку архив�
 - scripts/eon.lua — RNG, биомы, виды, генерация мира, симуляция, статистика, миграции, линии наследования и сохранения.
 - scripts/observatory.lua — чистые функции чтения слоёв карты, региона, графиков, миграций и дерева эволюции.
 - main/eon.gui и main/eon.gui_script — интерактивная панель наблюдения Defold.
+- scripts/planet_map.lua, scripts/procedural_identity.lua, scripts/species_portrait.lua и scripts/settlement_art.lua — EON-owned визуальные растеризаторы планеты, климатических палитр, видов и поселений. Они не изменяют состояние симуляции.
 - main/main.collection — стартовая сцена с GUI-компонентом.
 - tests/run.lua — автономные тесты Lua 5.1.
 - docs — архитектура и дорожная карта.
