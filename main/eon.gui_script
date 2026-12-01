@@ -556,7 +556,7 @@ local function draw_map(self, g)
         if self.layer == "biome" then
             local detail_started = socket.gettime()
             buffer = PlanetSurface.enhance(buffer, map.regions, self.world.meta.seed,
-                PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT, nil, nil, 0.38)
+                PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT, nil, nil, 0.72)
             detail_ms = (socket.gettime() - detail_started) * 1000
         end
         local upload_started = socket.gettime()

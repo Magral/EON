@@ -119,7 +119,11 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
                     local ridge = 1 - math.abs(medium * 2 - 1)
                     local elevation = region.elevation or 0.5
                     local temperature = region.temperature or 0.5
-                    local upland = clamp((elevation - 0.42) * 2.2, 0, 1)
+                    -- Combine regional geology with broad procedural elevation so
+                    -- mountain forms connect across the surface instead of reading
+                    -- as isolated bright flecks.
+                    local terrain_height = clamp(elevation * 0.64 + broad * 0.22 + medium * 0.14, 0, 1)
+                    local upland = clamp((terrain_height - 0.44) * 2.6, 0, 1)
                     local ridge_light = (ridge - 0.5) * (0.34 + upland * 0.48)
                     -- Shape broad ridges with a fixed upper-left light. A directional
                     -- slope cue gives the surface form instead of another layer of grain.
@@ -129,8 +133,8 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
                         (broad - broad_southeast) * 0.28
                     -- Preserve readable terrain at globe scale. Fine variation stays
                     -- restrained while the larger terrain fields carry the shading.
-                    relief = ((broad - 0.5) * 0.32 + (medium - 0.5) * 0.58 +
-                        (fine - 0.5) * 0.24 + ridge_light + hillshade) * strength
+                    relief = ((broad - 0.5) * 0.42 + (medium - 0.5) * 0.54 +
+                        (fine - 0.5) * 0.08 + ridge_light + hillshade) * strength
 
                     -- Give biomes distinct material cues while keeping the generated
                     -- climate palette underneath. This breaks up the broad, blurry
@@ -149,6 +153,16 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
                         green = green + (mineral * 255 * 0.18 + (dune - 0.5) * 11) * strength
                         blue = blue - (mineral * 255 * 0.32 + (dune - 0.5) * 8) * strength
                     end
+
+                    -- Fine topographic bands make broad uplands legible at globe
+                    -- scale; the restrained line weight avoids political-map borders.
+                    local contour_phase = terrain_height * 8
+                    local contour_distance = math.abs((contour_phase - math.floor(contour_phase)) - 0.5)
+                    local contour = clamp((0.075 - contour_distance) / 0.075, 0, 1) *
+                        upland * 0.22 * strength
+                    red = red * (1 - contour * 0.64)
+                    green = green * (1 - contour * 0.52)
+                    blue = blue * (1 - contour * 0.38)
 
                     local peaks = clamp((ridge - 0.58) * 4.2, 0, 0.78) * upland * strength
                     local frost = peaks * clamp((0.48 - temperature) * 2.8, 0, 1) * 0.78

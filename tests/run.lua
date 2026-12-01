@@ -375,6 +375,21 @@ test("planet relief gives forest, desert and alpine surfaces distinct materials"
         "cold alpine peaks did not add snow and stone variation")
 end)
 
+test("planet relief connects uplands into visible topographic bands", function()
+    local width, height, seed = 64, 32, 274891
+    local source, lowland, upland = {}, {}, {}
+    for index = 1, width * height do source[index] = string.char(92, 142, 96, 255) end
+    for index = 1, 128 do
+        lowland[index] = { biome = "temperate_forest", elevation = 0.20, temperature = 0.55 }
+        upland[index] = { biome = "temperate_forest", elevation = 0.92, temperature = 0.55 }
+    end
+    local rgba = table.concat(source)
+    local low_surface = PlanetSurface.enhance(rgba, lowland, seed, width, height)
+    local high_surface = PlanetSurface.enhance(rgba, upland, seed, width, height)
+    check(low_surface ~= high_surface,
+        "topographic bands ignored regional elevation")
+end)
+
 test("planet relief preserves distinct procedural biome palettes", function()
     local biome_names = { "tundra", "boreal_forest", "temperate_forest", "rainforest",
         "grassland", "savanna", "desert", "wetland", "alpine" }
