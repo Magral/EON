@@ -86,7 +86,34 @@ local function cell_biome(regions, px, py, width, height, columns, rows)
     local map_x = (columns + 1) * 0.5 + nx * columns * 0.5 / row_scale
     local column = (math.floor(map_x + 0.5) - 1) % columns + 1
     local index = (row - 1) * columns + column
-    return regions[index], index
+    return regions[index], map_x, map_y
+end
+
+local function material_at(materials, row, column, columns, rows, fallback_red, fallback_green, fallback_blue)
+    row = clamp(row, 1, rows)
+    column = (column - 1) % columns + 1
+    local material = materials[(row - 1) * columns + column]
+    if material then return material[1], material[2], material[3] end
+    return fallback_red, fallback_green, fallback_blue
+end
+
+local function sample_material(materials, map_x, map_y, columns, rows, fallback_red, fallback_green, fallback_blue)
+    local x0, y0 = math.floor(map_x), clamp(math.floor(map_y), 1, rows)
+    local tx, ty = map_x - math.floor(map_x), map_y - math.floor(map_y)
+    tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+    local r00, g00, b00 = material_at(materials, y0, x0, columns, rows, fallback_red, fallback_green, fallback_blue)
+    local r10, g10, b10 = material_at(materials, y0, x0 + 1, columns, rows, fallback_red, fallback_green, fallback_blue)
+    local r01, g01, b01 = material_at(materials, y0 + 1, x0, columns, rows, fallback_red, fallback_green, fallback_blue)
+    local r11, g11, b11 = material_at(materials, y0 + 1, x0 + 1, columns, rows, fallback_red, fallback_green, fallback_blue)
+    local red_top = r00 * (1 - tx) + r10 * tx
+    local green_top = g00 * (1 - tx) + g10 * tx
+    local blue_top = b00 * (1 - tx) + b10 * tx
+    local red_bottom = r01 * (1 - tx) + r11 * tx
+    local green_bottom = g01 * (1 - tx) + g11 * tx
+    local blue_bottom = b01 * (1 - tx) + b11 * tx
+    return red_top * (1 - ty) + red_bottom * ty,
+        green_top * (1 - ty) + green_bottom * ty,
+        blue_top * (1 - ty) + blue_bottom * ty
 end
 
 -- Add deterministic, fine-scale relief to the shared planet raster. This is an
@@ -115,7 +142,7 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
         for px = 0, width - 1 do
             local red, green, blue, alpha = string.byte(rgba, offset, offset + 3)
             if alpha > 0 then
-                local region, region_index = cell_biome(regions, px, py, width, height, columns, rows)
+                local region, map_x, map_y = cell_biome(regions, px, py, width, height, columns, rows)
                 local land = region and region.biome ~= "ocean"
                 local broad = sample_field(broad_field, px, py)
                 local medium = sample_field(medium_field, px, py)
@@ -163,13 +190,12 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
                     -- Keep the seed palette, while anchoring each region to its
                     -- climate-aware biome material so adjacent biomes read clearly
                     -- at globe scale instead of dissolving into one color wash.
-                    local material = biome_materials[region_index]
-                    if material then
-                        local material_mix = 0.34 * strength
-                        red = red * (1 - material_mix) + material[1] * material_mix
-                        green = green * (1 - material_mix) + material[2] * material_mix
-                        blue = blue * (1 - material_mix) + material[3] * material_mix
-                    end
+                    local material_red, material_green, material_blue = sample_material(
+                        biome_materials, map_x, map_y, columns, rows, red, green, blue)
+                    local material_mix = 0.34 * strength
+                    red = red * (1 - material_mix) + material_red * material_mix
+                    green = green * (1 - material_mix) + material_green * material_mix
+                    blue = blue * (1 - material_mix) + material_blue * material_mix
 
                     -- Fine topographic bands make broad uplands legible at globe
                     -- scale; the restrained line weight avoids political-map borders.
