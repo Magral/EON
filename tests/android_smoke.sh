@@ -4,6 +4,7 @@ set -Eeuo pipefail
 apk=$(realpath "$1")
 reports=$(realpath -m "$2")
 package=com.magral.eon.smoke
+planet_texture_marker="EON ANDROID PLANET TEXTURE width=448 height=246"
 mkdir -p "$reports"
 logcat_pid=""
 stop_capture() {
@@ -107,7 +108,7 @@ run() {
     wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
     wait_log "EON OBSERVATORY READY" 1 150
     wait_log "EON ANDROID LAYOUT ${logical_width}x540" 1 30
-    wait_log "EON ANDROID PLANET TEXTURE width=320 height=176" 1 60
+    wait_log "$planet_texture_marker" 1 60
     wait_for_game_focus
     local screenshot=$reports/$phase-planet.png
     local capture_attempt=0 screenshot_size=0
@@ -192,7 +193,7 @@ PY
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
     sleep 1
     local previous_texture_builds
-    previous_texture_builds=$(grep -Fc "EON ANDROID PLANET TEXTURE width=320 height=176" "$reports/$phase.log" || true)
+    previous_texture_builds=$(grep -Fc "$planet_texture_marker" "$reports/$phase.log" || true)
     if [[ -z "$alternate_seed" ]]; then
         tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID SEED EDITOR slot=2 value=1466206"
         # Wait for each rendered state: GUI input is ignored while scene_dirty is true.
@@ -215,7 +216,7 @@ PY
     else
         tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID WORLD slot=2 seed=$alternate_seed "
     fi
-    wait_log "EON ANDROID PLANET TEXTURE width=320 height=176" "$((previous_texture_builds + 1))" 60
+    wait_log "$planet_texture_marker" "$((previous_texture_builds + 1))" 60
     local seed_screenshot="$reports/$phase-planet-seed-${alternate_seed}.png"
     adb exec-out screencap -p > "$seed_screenshot"
     [[ $(stat -c%s "$seed_screenshot") -gt 20000 ]]
