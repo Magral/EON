@@ -125,17 +125,17 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
                     -- as isolated bright flecks.
                     local terrain_height = clamp(elevation * 0.64 + broad * 0.22 + medium * 0.14, 0, 1)
                     local upland = clamp((terrain_height - 0.44) * 2.6, 0, 1)
-                    local ridge_light = (ridge - 0.5) * (0.34 + upland * 0.48)
+                    local ridge_light = (ridge - 0.5) * (0.44 + upland * 0.62)
                     -- Shape broad ridges with a fixed upper-left light. A directional
                     -- slope cue gives the surface form instead of another layer of grain.
                     local east_south = sample_field(medium_field, math.min(width - 1, px + 7), math.min(height - 1, py + 7))
                     local broad_southeast = sample_field(broad_field, math.min(width - 1, px + 18), math.min(height - 1, py + 18))
-                    local hillshade = (medium - east_south) * 0.78 +
-                        (broad - broad_southeast) * 0.28
+                    local hillshade = (medium - east_south) * 0.88 +
+                        (broad - broad_southeast) * 0.34
                     -- Preserve readable terrain at globe scale. Fine variation stays
                     -- restrained while the larger terrain fields carry the shading.
-                    relief = ((broad - 0.5) * 0.42 + (medium - 0.5) * 0.54 +
-                        (fine - 0.5) * 0.08 + ridge_light + hillshade) * strength
+                    relief = ((broad - 0.5) * 0.48 + (medium - 0.5) * 0.62 +
+                        (fine - 0.5) * 0.20 + ridge_light + hillshade) * strength
 
                     -- Give biomes distinct material cues while keeping the generated
                     -- climate palette underneath. This breaks up the broad, blurry
@@ -180,7 +180,7 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
                     relief = ((broad - 0.5) * 0.05 + (medium - 0.5) * 0.08 +
                         (fine - 0.5) * 0.035) * strength
                 end
-                local light = land and clamp(1 + relief * 1.42, 0.42, 1.72) or 1 + relief
+                local light = land and clamp(1 + relief * 1.62, 0.38, 1.82) or 1 + relief
                 red = math.floor(clamp(red * light, 0, 255) + 0.5)
                 green = math.floor(clamp(green * light, 0, 255) + 0.5)
                 blue = math.floor(clamp(blue * light, 0, 255) + 0.5)

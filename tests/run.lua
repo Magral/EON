@@ -2739,8 +2739,11 @@ test("planet surface raster is deterministic, round and separates ocean from lan
         end
     end
     local ocean_color = { r = 0.08, g = 0.28, b = 0.53 }
-    local a = PlanetMap.rasterize(regions, colors, 104729, 64, 32, ocean_color, true)
-    local b = PlanetMap.rasterize(regions, colors, 104729, 64, 32, ocean_color, true)
+    -- Keep this color-separation assertion independent of the biome cloud pass.
+    -- The production surface intentionally brightens ocean pixels with clouds.
+    local raster_options = { cloud_strength = 0 }
+    local a = PlanetMap.rasterize(regions, colors, 104729, 64, 32, ocean_color, true, nil, raster_options)
+    local b = PlanetMap.rasterize(regions, colors, 104729, 64, 32, ocean_color, true, nil, raster_options)
     check(#a == 64 * 32 * 4, "planet texture has the wrong byte count")
     check(a == b, "planet texture changed for the same world")
     local function pixel(x, y)
