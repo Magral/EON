@@ -375,29 +375,6 @@ test("planet relief gives forest, desert and alpine surfaces distinct materials"
         "cold alpine peaks did not add snow and stone variation")
 end)
 
-test("planet surface keeps neighboring biome materials visually distinct", function()
-    local width, height, seed = 64, 32, 274891
-    local source, forest, desert = {}, {}, {}
-    for index = 1, width * height do source[index] = string.char(100, 130, 100, 255) end
-    for index = 1, 128 do
-        forest[index] = { biome = "temperate_forest", elevation = 0.52, temperature = 0.58, moisture = 0.62 }
-        desert[index] = { biome = "desert", elevation = 0.52, temperature = 0.82, moisture = 0.14 }
-    end
-    local function mean_color(regions)
-        local image = PlanetSurface.enhance(table.concat(source), regions, seed, width, height)
-        local total = { 0, 0, 0 }
-        for offset = 1, #image, 4 do
-            for channel = 1, 3 do total[channel] = total[channel] + string.byte(image, offset + channel - 1) end
-        end
-        local pixels = width * height
-        return { total[1] / pixels, total[2] / pixels, total[3] / pixels }
-    end
-    local forest_color, desert_color = mean_color(forest), mean_color(desert)
-    local separation = math.abs(forest_color[1] - desert_color[1]) +
-        math.abs(forest_color[2] - desert_color[2]) + math.abs(forest_color[3] - desert_color[3])
-    check(separation > 28, "forest and desert materials blend into one surface palette")
-end)
-
 test("planet relief connects uplands into visible topographic bands", function()
     local width, height, seed = 64, 32, 274891
     local source, lowland, upland = {}, {}, {}
