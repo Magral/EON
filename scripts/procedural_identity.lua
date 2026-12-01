@@ -66,11 +66,14 @@ local function copy_climate(world)
         tonumber(world and world.planet and world.planet.climate and world.planet.climate.global_temperature_anomaly) or 0
 end
 
-function M.planet(world)
-    local seed = world and world.meta and world.meta.seed or 1
+function M.palette(seed, climate)
+    climate = climate or {}
+    local temperature = clamp(tonumber(climate.temperature) or 0.5, 0, 1)
+    local moisture = clamp(tonumber(climate.moisture) or 0.5, 0, 1)
+    local ocean_share = clamp(tonumber(climate.ocean_share) or 0, 0, 1)
+    local anomaly = tonumber(climate.temperature_anomaly) or 0
     local choose = rng(seed, "eon.presentation.biome-palette.v1")
     local palette_id = choose(1, #PALETTES)
-    local temperature, moisture, ocean_share, anomaly = copy_climate(world)
     local warm = clamp((temperature - 0.5) * 0.22 + anomaly * 0.035, -0.12, 0.12)
     local humid = clamp((moisture - 0.5) * 0.18, -0.09, 0.09)
     local palette = {}
@@ -103,6 +106,17 @@ function M.planet(world)
         signature = signature,
         biome_colors = palette
     }
+end
+
+function M.planet(world)
+    local seed = world and world.meta and world.meta.seed or 1
+    local temperature, moisture, ocean_share, anomaly = copy_climate(world)
+    return M.palette(seed, {
+        temperature = temperature,
+        moisture = moisture,
+        ocean_share = ocean_share,
+        temperature_anomaly = anomaly
+    })
 end
 
 return M
