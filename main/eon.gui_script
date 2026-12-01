@@ -11,11 +11,10 @@ local SpeciesPortrait = require "visual_core.species_portrait"
 local SpeciesVisual = require "scripts.species_visual"
 local SettlementArt = require "visual_core.settlement_art"
 
--- Keep the procedural surface practical on mobile: the planet is displayed
--- below logical screen resolution, so 320×176 still provides smooth coverage
--- while limiting the synchronous Lua raster work at startup.
-local PLANET_SURFACE_WIDTH = 320
-local PLANET_SURFACE_HEIGHT = 176
+-- Render near the displayed globe diameter so generated terrain stays crisp
+-- while texture rebuilding remains below full-screen resolution.
+local PLANET_SURFACE_WIDTH = 448
+local PLANET_SURFACE_HEIGHT = 246
 
 local COLORS = {
     background = vmath.vector4(0.025, 0.046, 0.079, 1),
