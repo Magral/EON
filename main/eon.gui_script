@@ -4,11 +4,19 @@ local WorldSlots = require "scripts.world_slots"
 local UINavigation = require "scripts.ui_navigation"
 local AudioSettings = require "scripts.audio_settings"
 local AudioDirector = require "scripts.audio_director"
-local PlanetMap = require "visual_core.planet_map"
-local ProceduralIdentity = require "visual_core.procedural_identity"
-local SpeciesPortrait = require "visual_core.species_portrait"
+local PlanetMap = require "scripts.planet_map"
+local PlanetSurface = require "scripts.planet_surface"
+local ProceduralIdentity = require "scripts.procedural_identity"
+local SpeciesPortrait = require "scripts.species_portrait"
 local SpeciesVisual = require "scripts.species_visual"
-local SettlementArt = require "visual_core.settlement_art"
+local SettlementArt = require "scripts.settlement_art"
+local GuiPool = require "visual_core.gui_pool"
+local DynamicTexture = require "visual_core.dynamic_texture"
+
+-- Render near the displayed globe diameter so generated terrain stays crisp
+-- while texture rebuilding remains below full-screen resolution.
+local PLANET_SURFACE_WIDTH = 448
+local PLANET_SURFACE_HEIGHT = 246
 
 local COLORS = {
     background = vmath.vector4(0.025, 0.046, 0.079, 1),
@@ -26,6 +34,8 @@ local COLORS = {
     disaster = vmath.vector4(0.96, 0.26, 0.18, 1),
     season = vmath.vector4(0.93, 0.76, 0.38, 1)
 }
+
+local NODE_POOL_LIMITS = { box = 384, pie = 224, text = 240, atlas = 80, texture = 32 }
 
 local function vector_palette(colors)
     local result = {}
@@ -82,28 +92,70 @@ local function layer_color(layer, value, biome_colors)
     return heat_color(value, vmath.vector3(0.10, 0.15, 0.22), vmath.vector3(0.25, 0.84, 0.94))
 end
 
-local function add_box(self, x, y, width, height, color)
-    local node = gui.new_box_node(vmath.vector3(x, y, 0), vmath.vector3(width, height, 0))
+local function pooled_node(self, key, create)
+    self.node_pools = self.node_pools or {}
+    local group = self.node_pools[key]
+    if not group then group = GuiPool.new(create, NODE_POOL_LIMITS[key]); self.node_pools[key] = group end
+    local slot = GuiPool.take(group)
+    assert(slot, "EON GUI node pool exhausted: " .. key)
+    self.nodes[#self.nodes + 1] = slot.node
+    return slot.node
+end
+
+local function add_box(self, x, y, width, height, color, z)
+    local node = pooled_node(self, "box", function() return gui.new_box_node(vmath.vector3(), vmath.vector3()) end)
+    gui.set_position(node, vmath.vector3(x, y, z or 0))
+    gui.set_size(node, vmath.vector3(width, height, 0))
     gui.set_color(node, color)
-    self.nodes[#self.nodes + 1] = node
     return node
 end
 
 local function add_pie(self, x, y, width, height, color)
-    local node = gui.new_pie_node(vmath.vector3(x, y, 0.1), vmath.vector3(width, height, 0))
+    local node = pooled_node(self, "pie", function()
+        local created = gui.new_pie_node(vmath.vector3(), vmath.vector3())
+        gui.set_fill_angle(created, 360)
+        gui.set_perimeter_vertices(created, 48)
+        return created
+    end)
+    gui.set_position(node, vmath.vector3(x, y, 0.1))
+    gui.set_size(node, vmath.vector3(width, height, 0))
+    gui.set_inner_radius(node, 0)
     gui.set_fill_angle(node, 360)
-    gui.set_perimeter_vertices(node, 48)
     gui.set_color(node, color)
-    self.nodes[#self.nodes + 1] = node
     return node
 end
 
 local function add_atlas_image(self, x, y, width, height, image, z)
-    local node = gui.new_box_node(vmath.vector3(x, y, z or 0.2), vmath.vector3(width, height, 0))
+    local node = pooled_node(self, "atlas", function() return gui.new_box_node(vmath.vector3(), vmath.vector3()) end)
+    gui.set_position(node, vmath.vector3(x, y, z or 0.2))
+    gui.set_size(node, vmath.vector3(width, height, 0))
     gui.set_texture(node, "eon_art")
     gui.play_flipbook(node, image)
-    self.nodes[#self.nodes + 1] = node
+    gui.set_color(node, vmath.vector4(1, 1, 1, 1))
     return node
+end
+
+local function add_texture_box(self, texture, x, y, width, height, z, color)
+    local node = pooled_node(self, "texture", function() return gui.new_box_node(vmath.vector3(), vmath.vector3()) end)
+    gui.set_position(node, vmath.vector3(x, y, z or 0.2))
+    gui.set_size(node, vmath.vector3(width, height, 0))
+    gui.set_texture(node, texture)
+    gui.set_color(node, color or vmath.vector4(1, 1, 1, 1))
+    return node
+end
+
+local function upload_dynamic_texture(self, id, name, width, height, pixels, revision)
+    self.dynamic_textures = self.dynamic_textures or {}
+    local state = self.dynamic_textures[id]
+    if not state then
+        state = DynamicTexture.new(name, width, height)
+        self.dynamic_textures[id] = state
+    else
+        assert(state.name == name and state.width == width and state.height == height,
+            "dynamic texture identity changed: " .. tostring(id))
+    end
+    DynamicTexture.upload(state, pixels, revision)
+    return DynamicTexture.is_ready(state) and state.revision == revision
 end
 
 local function species_art_role(role)
@@ -121,18 +173,12 @@ local function add_species_portrait(self, species, x, y, diameter)
     local size = SpeciesPortrait.SIZE
     if self.species_portrait_key ~= key then
         local pixels = SpeciesPortrait.rasterize(SpeciesVisual.portrait_source(species), seed)
-        local ready
-        if self.species_portrait_key then
-            ready = gui.set_texture_data(name, size, size, "rgba", pixels, true)
-        else
-            ready = gui.new_texture(name, size, size, "rgba", pixels, true)
-        end
+        local ready = upload_dynamic_texture(self, "species_portrait", name, size, size, pixels, key)
         if ready then self.species_portrait_key = key end
     end
 
     if self.species_portrait_key == key then
-        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
+        add_texture_box(self, name, x, y, diameter, diameter, 0.2)
     else
         add_atlas_image(self, x, y, diameter, diameter, species_art_role(species.role), .25)
     end
@@ -161,12 +207,18 @@ local function species_by_id(world, id)
 end
 
 local function add_text(self, x, y, value, scale, color)
-    local node = gui.new_text_node(vmath.vector3(x, y, 0), tostring(value or ""))
-    gui.set_font(node, "default")
+    local node = pooled_node(self, "text", function()
+        local created = gui.new_text_node(vmath.vector3(), "")
+        gui.set_font(created, "default")
+        return created
+    end)
+    gui.set_text(node, tostring(value or ""))
+    gui.set_position(node, vmath.vector3(x, y, 0))
+    gui.set_pivot(node, gui.PIVOT_CENTER)
+    gui.set_line_break(node, false)
     gui.set_color(node, color or COLORS.text)
     local readable_scale = (scale or 0.8) * 1.3
     gui.set_scale(node, vmath.vector3(readable_scale, readable_scale, 1))
-    self.nodes[#self.nodes + 1] = node
     return node
 end
 
@@ -196,12 +248,11 @@ local function add_meter(self, center, y, width, label, value, color)
 end
 
 local function clear_scene(self)
-    for index = #self.nodes, 1, -1 do
-        gui.delete_node(self.nodes[index])
-    end
-    self.nodes = {}
-    self.buttons = {}
-    self.map_nodes = {}
+    self.nodes, self.buttons, self.map_nodes = {}, {}, {}
+end
+
+local function finish_scene(self)
+    for _, group in pairs(self.node_pools or {}) do GuiPool.finish(group) end
 end
 
 local function clear_particles(self)
@@ -275,6 +326,14 @@ local function region_position(g, region)
 end
 
 local function sync_migration_particles(self, g)
+    if self.layer ~= "migration" then
+        if self.particle_layer then
+            clear_particles(self)
+            self.particle_layer = nil
+        end
+        return
+    end
+    self.particle_layer = self.layer
     local year = self.world.meta.year
     if self.particle_year ~= year then
         clear_particles(self)
@@ -298,7 +357,10 @@ local function sync_migration_particles(self, g)
                 local from_x, from_y = region_position(g, source)
                 local to_x, to_y = region_position(g, target)
                 local size = math.max(5, g.cell_x * 0.40)
-                local node = gui.new_box_node(vmath.vector3(from_x, from_y, 0.2), vmath.vector3(size, size, 0))
+                local node = gui.new_pie_node(vmath.vector3(from_x, from_y, 0.2),
+                    vmath.vector3(size, size, 0))
+                gui.set_fill_angle(node, 360)
+                gui.set_perimeter_vertices(node, 32)
                 gui.set_color(node, COLORS.migration)
                 self.migration_particles[#self.migration_particles + 1] = {
                     node = node,
@@ -342,7 +404,8 @@ end
 
 local function draw_header(self, g)
     add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
-    local title = add_text(self, g.margin + 6, g.height - 16, "EON / ЖИВАЯ ПЛАНЕТА", 0.72, COLORS.accent)
+    local title_text = g.width < 1080 and "EON / ПЛАНЕТА" or "EON / ЖИВАЯ ПЛАНЕТА"
+    local title = add_text(self, g.margin + 6, g.height - 16, title_text, 0.72, COLORS.accent)
     gui.set_pivot(title, gui.PIVOT_W)
     local climate = self.world.planet.climate or {}
     local light = climate.insolation and "  ·  СВЕТ "..integer(climate.insolation*100).."%" or ""
@@ -369,7 +432,8 @@ local function draw_header(self, g)
     local navigation_inset = self.android and 48 or 0
     local controls_right = g.width - g.margin - navigation_inset
     local tab_width = 63 - navigation_inset / #tabs
-    local start_x = controls_right - tab_width * #tabs - 62
+    local exit_width, exit_gap = 54, 6
+    local start_x = controls_right - tab_width * #tabs - 62 - exit_width - exit_gap
     add_button(self, start_x - 61, g.height - 16, 98, 26, "МИРЫ", "view_worlds", false)
     for index = 1, #tabs do
         local item = tabs[index]
@@ -378,6 +442,8 @@ local function draw_header(self, g)
         add_button(self, x, g.height - 28, tab_width - 5, 30, item.label, item.action, active)
         if active then add_box(self, x, g.height - 42, tab_width - 9, 2, COLORS.selected) end
     end
+    add_button(self, controls_right - 90, g.height - 28, exit_width, 30,
+        "ВЫХОД", "exit_game", false)
     add_button(self, controls_right - 30, g.height - 28, 54, 30,
         self.paused and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused)
 end
@@ -429,18 +495,11 @@ local function draw_space(self, g, center_x, center_y)
     local width, height = PlanetMap.SPACE_WIDTH, PlanetMap.SPACE_HEIGHT
     if self.space_seed ~= seed then
         local pixels = PlanetMap.space(seed)
-        local ready
-        if self.space_seed then
-            ready = gui.set_texture_data(name, width, height, "rgba", pixels, true)
-        else
-            ready = gui.new_texture(name, width, height, "rgba", pixels, true)
-        end
+        local ready = upload_dynamic_texture(self, "space", name, width, height, pixels, seed)
         if ready then self.space_seed = seed end
     end
     if self.space_seed == seed then
-        local node = add_box(self, center_x, center_y, g.grid_width + 26, g.grid_height + 12,
-            vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
+        add_texture_box(self, name, center_x, center_y, g.grid_width + 26, g.grid_height + 12, 0.2)
     end
 end
 
@@ -454,27 +513,18 @@ local function draw_city(self, aggregate, index, x, y, extent, society, color, c
     local size = SettlementArt.SIZE
     if self.city_keys[index] ~= key then
         local pixels = SettlementArt.rasterize(seed, aggregate.region, era, color, density)
-        local ready
-        if self.city_keys[index] then
-            ready = gui.set_texture_data(name, size, size, "rgba", pixels, true)
-        else
-            ready = gui.new_texture(name, size, size, "rgba", pixels, true)
-        end
+        local ready = upload_dynamic_texture(self, "city:" .. tostring(index), name, size, size, pixels, key)
         if ready then self.city_keys[index] = key end
     end
 
     if self.city_keys[index] == key then
-        local node = add_box(self, x, y + extent * 0.1, extent, extent, vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
+        add_texture_box(self, name, x, y + extent * 0.1, extent, extent, 0.2)
     else
         add_pie(self, x, y, extent * .4, extent * .4, color)
     end
 end
 
 local function draw_map(self, g)
-    add_text(self, g.map_left + g.grid_width * 0.5, g.height - 62,
-        self.view == "civilization" and "ПОСЕЛЕНИЯ И ПУТИ ОБМЕНА" or "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ",
-        0.70, COLORS.muted)
     local species = selected_species(self)
     local values = Observatory.layer_values(self.world, self.layer, species and species.id)
     local map = self.world.planet.map
@@ -488,6 +538,15 @@ local function draw_map(self, g)
             local transition = region.biome_transition
             color = blend_color(biome_colors[transition.from] or color,
                 biome_colors[transition.to] or color, transition.progress or 0)
+        end
+        if self.layer == "biome" then
+            local material_r, material_g, material_b = PlanetSurface.material_color(region.biome, region.temperature, region.moisture)
+            if material_r then
+                local material_blend = (region.biome == "desert" or region.biome == "savanna")
+                    and 0.96 or 0.90
+                color = blend_color(color, vmath.vector4(material_r, material_g, material_b, 1),
+                    material_blend)
+            end
         end
         if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
             color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
@@ -510,42 +569,72 @@ local function draw_map(self, g)
 
     local ocean = biome_colors.ocean
     -- The map's climate and biome colors do not need a full raster rebuild every simulation year.
-    -- An eight-year visual cadence keeps the planet lively without blocking the mobile frame.
-    local visual_year = math.floor((self.world.meta.year or 0) / 8)
+    -- Rasterization exceeds one frame by a wide margin in the emulator. Keep
+    -- all planet-layer rebuilds on the existing eight-year visual checkpoint.
+    local visual_key = math.floor((self.world.meta.year or 0) / 8)
     local texture_key = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
-        tostring(visual_year), tostring(self.layer or "biome"),
-        tostring(species and species.id or "")
+        tostring(visual_key), tostring(self.layer or "biome"),
+        tostring(species and species.id or ""),
+        tostring(PLANET_SURFACE_WIDTH), tostring(PLANET_SURFACE_HEIGHT)
     }, ":")
-    local texture_ready = self.planet_texture_ready
+    local texture_ready = DynamicTexture.is_ready(self.dynamic_textures and self.dynamic_textures.planet)
     if self.planet_texture_key ~= texture_key then
-        local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
-            PlanetMap.WIDTH, PlanetMap.HEIGHT,
-            { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome")
-        if texture_ready then
-            texture_ready = gui.set_texture_data("eon_planet_surface", PlanetMap.WIDTH,
-                PlanetMap.HEIGHT, "rgba", buffer, true)
-        else
-            texture_ready = gui.new_texture("eon_planet_surface", PlanetMap.WIDTH,
-                PlanetMap.HEIGHT, "rgba", buffer, true)
-            self.planet_texture_ready = texture_ready
+        local surface_started = socket.gettime()
+        local raster_started = surface_started
+        if self.android_probe then
+            print("EON ANDROID PLANET RASTER BEGIN width=" .. PLANET_SURFACE_WIDTH ..
+                " height=" .. PLANET_SURFACE_HEIGHT)
         end
-        if texture_ready then self.planet_texture_key = texture_key end
+        local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
+            PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT,
+            { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome", nil,
+            { cloud_strength = 1, land_detail_scale = 3.0, coast_detail_scale = 2.4 })
+        local raster_ms = (socket.gettime() - raster_started) * 1000
+        if self.android_probe then
+            print(string.format("EON ANDROID PLANET RASTER READY ms=%.2f", raster_ms))
+        end
+        local detail_ms = 0
+        if self.layer == "biome" then
+            local detail_started = socket.gettime()
+            buffer = PlanetSurface.enhance(buffer, map.regions, self.world.meta.seed,
+                PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT, nil, nil, 1)
+            detail_ms = (socket.gettime() - detail_started) * 1000
+            if self.android_probe then
+                print(string.format("EON ANDROID PLANET DETAIL READY ms=%.2f", detail_ms))
+            end
+        end
+        local upload_started = socket.gettime()
+        if self.android_probe then
+            print("EON ANDROID PLANET UPLOAD BEGIN")
+        end
+        texture_ready = upload_dynamic_texture(self, "planet", "eon_planet_surface",
+            PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT, buffer, texture_key)
+        local upload_ms = (socket.gettime() - upload_started) * 1000
+        if self.android_probe then
+            print(string.format("EON ANDROID PLANET UPLOAD END ready=%s ms=%.2f",
+                tostring(texture_ready), upload_ms))
+        end
+        if texture_ready then
+            self.planet_texture_key = texture_key
+            if self.android_probe then
+                print(string.format("EON ANDROID PLANET TEXTURE width=%d height=%d build_ms=%.2f raster_ms=%.2f detail_ms=%.2f upload_ms=%.2f",
+                    PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT, (socket.gettime() - surface_started) * 1000,
+                    raster_ms, detail_ms, upload_ms))
+            end
+        end
     end
 
     local center_x = g.map_left + g.grid_width * 0.5
     local center_y = g.map_bottom + g.grid_height * 0.5
     if texture_ready then
         draw_space(self, g, center_x, center_y)
-        local surface = gui.new_box_node(vmath.vector3(center_x, center_y, 0.05),
-            vmath.vector3(g.planet_diameter, g.planet_diameter, 0))
-        gui.set_texture(surface, "eon_planet_surface")
-        gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
-        self.nodes[#self.nodes + 1] = surface
+        add_texture_box(self, "eon_planet_surface", center_x, center_y,
+            g.planet_diameter, g.planet_diameter, 0.05)
         for _, latitude in ipairs({ -0.58, 0, 0.58 }) do
             local half_width = g.planet_diameter * 0.5 * math.sqrt(1 - latitude * latitude)
             add_box(self, center_x, center_y + latitude * g.planet_diameter * 0.5,
-                half_width * 2, 1.2, vmath.vector4(0.72, 0.91, 0.94, 0.16))
+                half_width * 2, 0.8, vmath.vector4(0.72, 0.91, 0.94, 0.06))
         end
         add_pie(self, center_x, center_y, g.planet_diameter * 1.02, g.planet_diameter * 1.02,
             vmath.vector4(0.12, 0.46, 0.65, 0.52))
@@ -579,15 +668,15 @@ local function draw_map(self, g)
             amount = math.max(0, species.populations[index] or 0)
             marker = amount > 0.5 and { role = species.role, amount = amount } or nil
         end
-        if amount > 0.5 and marker then
+        if amount > 0.5 and marker and self.layer ~= "biome" then
             local marker_color = marker.role == "producer" and COLORS.producer or
                 (marker.role == "predator" and COLORS.disaster or COLORS.consumer)
             -- Larger, cell-bounded discs make populations legible on mobile. The
             -- selected-species layer sizes each mark from that species alone.
             local size = math.min(g.cell_x * scale * 0.46, 7 + math.sqrt(amount) * 1.05)
             if self.layer ~= "species" then
-                size = math.min(size, 2 + math.sqrt(amount) * 0.39)
-                marker_color = vmath.vector4(marker_color.x, marker_color.y, marker_color.z, 0.64)
+                size = math.min(g.cell_x * scale * 0.20, 2.6 + math.sqrt(amount) * 0.55)
+                marker_color = vmath.vector4(marker_color.x, marker_color.y, marker_color.z, 0.76)
             end
             add_pie(self, x, y, size, size, marker_color)
         end
@@ -617,7 +706,7 @@ local function draw_map(self, g)
         local mark = organism_marks[index]
         local region = map.regions[mark.region_index]
         local x, y = region_position(g, region)
-        local size = math.min(g.cell_x * region_row_scale(g, region) * 0.78, 22)
+        local size = math.min(g.cell_x * region_row_scale(g, region) * 0.90, 30)
         local color = mark.role == "producer" and COLORS.producer or
             (mark.role == "predator" and COLORS.disaster or COLORS.consumer)
         add_pie(self, x, y, size + 6, size + 6,
@@ -730,10 +819,11 @@ local function draw_map(self, g)
         end
     end
 
+    local life_legend = self.layer == "biome" and "ЖИЗНЬ: ВИДЫ" or "ЖИЗНЬ: ПОПУЛЯЦИИ"
     local legend = self.view == "civilization"
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
-            "   ·   ЖИЗНЬ: ПОПУЛЯЦИИ   ·   ВИДЫ: ИКОНКИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
+            "   ·   " .. life_legend .. "   ·   ВИДЫ: ИКОНКИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
     add_text(self, center_x, 49, legend, 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
@@ -751,17 +841,11 @@ local function draw_region_landscape(self, region, x, y, width, height)
     local texture_width, texture_height = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
     if self.landscape_key ~= key then
         local pixels = PlanetMap.landscape(region, { r = color.x, g = color.y, b = color.z }, seed)
-        local ready
-        if self.landscape_key then
-            ready = gui.set_texture_data(name, texture_width, texture_height, "rgba", pixels, true)
-        else
-            ready = gui.new_texture(name, texture_width, texture_height, "rgba", pixels, true)
-        end
+        local ready = upload_dynamic_texture(self, "landscape", name, texture_width, texture_height, pixels, key)
         if ready then self.landscape_key = key end
     end
     if self.landscape_key == key then
-        local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
+        add_texture_box(self, name, x, y, width, height, 0.2)
     end
 end
 
@@ -1265,9 +1349,7 @@ local function draw_technology_panel(self,g)
             end
             add_box(self,sx,y-213,card_width,96,stage[3] and COLORS.accent_dark or COLORS.panel_alt)
             add_atlas_image(self,sx,y-213,card_width,96,era_images[index],.12)
-            local veil=gui.new_box_node(vmath.vector3(sx,y-213,.26),vmath.vector3(card_width,96,0))
-            gui.set_color(veil,vmath.vector4(.025,.055,.07,.58))
-            self.nodes[#self.nodes+1]=veil
+            add_box(self, sx, y-213, card_width, 96, vmath.vector4(.025,.055,.07,.58), .26)
             add_pie(self,sx-card_width*.40,y-191,10,10,color)
             add_text(self,sx+card_width*.02,y-192,stage[1],.48,stage[3] and COLORS.accent or COLORS.text)
             add_text(self,sx,y-230,stage[2],.39,stage[3] and COLORS.text or COLORS.muted)
@@ -1308,10 +1390,8 @@ local function draw_technology_panel(self,g)
             current and COLORS.accent_dark or COLORS.panel_alt)
         add_box(self,cx,card_y+9,card_width-8,48,COLORS.panel)
         add_atlas_image(self,cx,card_y+9,card_width-10,46,era_images[index],.16)
-        local veil=gui.new_box_node(vmath.vector3(cx,card_y+9,.27),
-            vmath.vector3(card_width-10,46,0))
-        gui.set_color(veil,vmath.vector4(.018,.035,.055,current and .22 or (achieved and .35 or .68)))
-        self.nodes[#self.nodes+1]=veil
+        add_box(self, cx, card_y+9, card_width-10, 46,
+            vmath.vector4(.018,.035,.055,current and .22 or (achieved and .35 or .68)), .27)
         local title=add_text(self,cx,card_y-20,era.name,.33,
             current and COLORS.text or (achieved and COLORS.accent or COLORS.muted))
         gui.set_size(title,vmath.vector3((card_width-12)/(.33*1.3),28,0))
@@ -1475,56 +1555,46 @@ local function draw_science_panel(self,g)
 end
 
 local HISTORY_PAGE_SIZE = 3
-local HISTORY_TEXTURE_SIZE = 192
+local HISTORY_TEXTURE_WIDTH = PlanetMap.REGION_WIDTH
+local HISTORY_TEXTURE_HEIGHT = PlanetMap.REGION_HEIGHT
 
-local function draw_history_surface(self, event, slot, x, y, diameter, tint)
+local function draw_history_landscape(self, event, slot, x, y, width, height, tint)
     local regions = self.world.planet.map.regions
     local identity = ProceduralIdentity.planet(self.world)
     local palette = identity.biome_colors
     local seed = tonumber(self.world.meta.seed) or 1
     local event_seed = (seed + (tonumber(event.year) or 0) * 97 +
         (tonumber(event.id) or slot) * 7919) % 65521
-    local name = "eon_history_surface_" .. slot
+    local name = "eon_history_landscape_" .. slot
+    local region_index = math.floor(tonumber(event.region_id) or (event_seed % #regions) + 1)
+    region_index = math.max(1, math.min(#regions, region_index))
+    local region = regions[region_index]
+    local biome_color = palette[region.biome] or palette.ocean
     local key = table.concat({ tostring(self.world.meta.seed), tostring(event.id or slot),
         tostring(event.year), tostring(event.source), tostring(event.kind),
-        tostring(event.region_id), tostring(identity.signature) }, ":")
+        tostring(region_index), tostring(region.biome), tostring(region.temperature),
+        tostring(region.humidity), tostring(region.elevation), tostring(identity.signature) }, ":")
     self.history_textures = self.history_textures or {}
     local previous = self.history_textures[slot]
     if #regions == 128 and previous ~= key then
-        local colors = {}
-        for index, region in ipairs(regions) do
-            local color = palette[region.biome] or palette.ocean
-            if tonumber(event.region_id) == index then
-                local amount = 0.62
-                colors[index] = {
-                    r = color.r * (1 - amount) + tint.x * amount,
-                    g = color.g * (1 - amount) + tint.y * amount,
-                    b = color.b * (1 - amount) + tint.z * amount
-                }
-            else
-                colors[index] = color
-            end
-        end
-        local pixels = PlanetMap.rasterize(regions, colors, event_seed,
-            HISTORY_TEXTURE_SIZE, HISTORY_TEXTURE_SIZE, palette.ocean, true)
-        local ready
-        if previous then
-            ready = gui.set_texture_data(name, HISTORY_TEXTURE_SIZE, HISTORY_TEXTURE_SIZE,
-                "rgba", pixels, true)
-        else
-            ready = gui.new_texture(name, HISTORY_TEXTURE_SIZE, HISTORY_TEXTURE_SIZE,
-                "rgba", pixels, true)
-        end
+        local amount = 0.22
+        local scene_color = {
+            r = biome_color.r * (1 - amount) + tint.x * amount,
+            g = biome_color.g * (1 - amount) + tint.y * amount,
+            b = biome_color.b * (1 - amount) + tint.z * amount
+        }
+        local pixels = PlanetMap.landscape(region, scene_color, event_seed)
+        local ready = upload_dynamic_texture(self, "history:" .. tostring(slot), name,
+            HISTORY_TEXTURE_WIDTH, HISTORY_TEXTURE_HEIGHT, pixels, key)
         if ready then self.history_textures[slot] = key end
     end
 
-    add_pie(self, x, y, diameter + 7, diameter + 7, vmath.vector4(.025, .07, .12, 1))
+    add_box(self, x, y, width + 6, height + 6, vmath.vector4(.025, .07, .12, 1))
     if self.history_textures[slot] == key then
-        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
+        add_texture_box(self, name, x, y, width, height, 0.2)
     else
-        local ocean = palette.ocean
-        add_pie(self, x, y, diameter, diameter, vmath.vector4(ocean.r, ocean.g, ocean.b, 1))
+        add_box(self, x, y, width, height,
+            vmath.vector4(biome_color.r, biome_color.g, biome_color.b, 1))
     end
 end
 
@@ -1568,11 +1638,11 @@ local function draw_history(self, g)
         local tint = tints[event.source] or COLORS.accent
         add_box(self, x, top - card_height * .5, card_width, card_height, COLORS.panel)
         add_box(self, x, top - 1, card_width, 2, tint)
-        local image_height = card_height * .52
-        local image_size = math.min(card_width - 28, image_height - 10)
+        local image_width = card_width - 28
+        local image_height = math.min(card_height * .55, image_width / 2.1)
         local image_y = top - 12 - image_height * .5
-        draw_history_surface(self, event, index, x, image_y, image_size, tint)
-        add_atlas_image(self, x + image_size * .36, image_y + image_size * .34, 30, 30,
+        draw_history_landscape(self, event, index, x, image_y, image_width, image_height, tint)
+        add_atlas_image(self, x + image_width * .38, image_y + image_height * .31, 30, 30,
             art[event.source] or "insight", .22)
         add_box(self, x, top - 28, math.min(card_width - 24, 135), 24, COLORS.panel)
         add_text(self, x, top - 28, "ГОД " .. event.year, .47, tint)
@@ -1622,19 +1692,13 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
         end
         local pixels = PlanetMap.rasterize(regions, colors, entry.seed, size, size,
             biome_colors.ocean, true)
-        local ready
-        if previous then
-            ready = gui.set_texture_data(name, size, size, "rgba", pixels, true)
-        else
-            ready = gui.new_texture(name, size, size, "rgba", pixels, true)
-        end
+        local ready = upload_dynamic_texture(self, "archive:" .. tostring(slot), name, size, size, pixels, key)
         if ready then self.archive_textures[slot] = key end
     end
 
     add_pie(self, x, y, diameter + 5, diameter + 5, vmath.vector4(.025, .07, .12, 1))
     if self.archive_textures[slot] == key then
-        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
+        add_texture_box(self, name, x, y, diameter, diameter, 0.2)
     else
         local ocean = biome_colors.ocean
         add_pie(self, x, y, diameter, diameter, vmath.vector4(ocean.r, ocean.g, ocean.b, 1))
@@ -1941,10 +2005,7 @@ local function draw_creator_decision_modal(self,g)
     local banner_w, banner_h = w-48, math.min(140,h*.30)
     local banner_y = y+h*.14
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
-    local banner = gui.new_box_node(vmath.vector3(x,banner_y,.2),vmath.vector3(banner_w,banner_h,0))
-    gui.set_texture(banner,"eon_art")
-    gui.play_flipbook(banner,event_art[event.kind] or "recovery")
-    self.nodes[#self.nodes+1]=banner
+    add_atlas_image(self, x, banner_y, banner_w, banner_h, event_art[event.kind] or "recovery", .2)
 
     add_box(self,x,y-22,banner_w,34,vmath.vector4(.035,.075,.095,.98))
     local context=add_text(self,x,y-22,event.context,.47,COLORS.muted)
@@ -1979,9 +2040,7 @@ local function draw_creator_decision_modal(self,g)
         }
         add_atlas_image(self,cx,card_y,card_w,card_h,
             option_art[o.id] or event_art[event.kind] or "recovery",.18)
-        local art_veil=gui.new_box_node(vmath.vector3(cx,card_y,.28),vmath.vector3(card_w,card_h,0))
-        gui.set_color(art_veil,vmath.vector4(.025,.055,.07,.62))
-        self.nodes[#self.nodes+1]=art_veil
+        add_box(self, cx, card_y, card_w, card_h, vmath.vector4(.025,.055,.07,.62), .28)
         add_box(self,cx,card_y+card_h*.5-2,card_w-4,3,accent)
         add_pie(self,cx-card_w*.5+26,card_y+card_h*.5-23,28,28,accent)
         add_text(self,cx-card_w*.5+26,card_y+card_h*.5-23,string.format("%02d",i),.37,COLORS.text)
@@ -2005,6 +2064,28 @@ local function draw_creator_decision_modal(self,g)
     end
 end
 
+local function draw_exit_confirmation(self, g)
+    if not self.exit_confirm then return end
+    local center_x, center_y = g.width * 0.5, g.height * 0.5
+    local width, height = math.min(g.width * 0.78, 560), 206
+    add_box(self, center_x, center_y, g.width, g.height, vmath.vector4(.015, .025, .055, .86))
+    local blocker = add_box(self, center_x, center_y, g.width, g.height, vmath.vector4(1, 1, 1, 0))
+    self.buttons[#self.buttons + 1] = { node = blocker, action = "exit_dialog_block" }
+    add_box(self, center_x, center_y, width, height, COLORS.panel)
+    add_box(self, center_x, center_y + height * .5 - 2, width - 8, 3, COLORS.accent)
+    add_text(self, center_x, center_y + 56, "ЗАВЕРШИТЬ ИГРУ?", .78, COLORS.accent)
+    add_text(self, center_x, center_y + 20, self.exit_status and
+        "Сохранить не удалось. Выход без сохранения не изменит файл мира." or
+        "Текущий мир будет сохранён перед выходом.", .46, COLORS.text)
+    if self.exit_status then
+        add_text(self, center_x, center_y - 17, self.exit_status, .43, COLORS.disaster)
+    end
+    add_button(self, center_x - 116, center_y - 64, 210, 36, "ОСТАТЬСЯ", "exit_cancel", false)
+    add_button(self, center_x + 116, center_y - 64, 220, 36,
+        self.exit_status and "ВЫЙТИ БЕЗ СОХРАНЕНИЯ" or "СОХРАНИТЬ И ВЫЙТИ",
+        self.exit_status and "exit_force_yes" or "exit_confirm_yes", true)
+end
+
 local function render(self)
     local profile = self.profile
     local started = profile and socket.gettime()
@@ -2019,7 +2100,11 @@ local function render(self)
     if self.view == "worlds" then
         clear_particles(self)
         draw_worlds(self, g)
+        add_button(self, g.width - g.margin - 210, g.height - 47, 112, 34,
+            "ВЫХОД", "exit_game", false)
         draw_creator_decision_modal(self,g)
+        draw_exit_confirmation(self, g)
+        finish_scene(self)
         return
     end
     draw_header(self, g)
@@ -2067,10 +2152,12 @@ local function render(self)
         0.48, COLORS.muted)
     gui.set_pivot(footer, gui.PIVOT_W)
     draw_creator_decision_modal(self,g)
+    draw_exit_confirmation(self, g)
     if profile then
         profile.gui_calls = profile.gui_calls + 1
         profile.gui_time = profile.gui_time + socket.gettime() - started
     end
+    finish_scene(self)
 end
 
 local function save_world(self)
@@ -2274,6 +2361,44 @@ local function install_creator_modal_probe(self)
 end
 
 local function apply_action(self, action)
+    if self.exit_confirm then
+        if action == "exit_dialog_block" then return end
+        if action == "exit_cancel" then
+            self.exit_confirm, self.exit_status = false, nil
+            self.paused = self.exit_return_paused
+            self.exit_return_paused = nil
+            if self.android_probe then print("EON ANDROID EXIT CANCELLED") end
+        elseif action == "exit_confirm_yes" then
+            local saved, reason = save_world(self)
+            if not saved then
+                self.exit_status = "Мир не сохранён — выход отменён"
+                print("EON EXIT SAVE ERROR: " .. tostring(reason))
+            else
+                self.exit_confirm, self.exit_status = false, nil
+                if self.android_probe then
+                    print("EON ANDROID EXIT saved=true year=" .. tostring(self.world.meta.year))
+                end
+                sys.exit(0)
+                return
+            end
+        elseif action == "exit_force_yes" then
+            if self.android_probe then print("EON ANDROID EXIT saved=false") end
+            sys.exit(0)
+            return
+        else
+            return
+        end
+        self.scene_dirty = true
+        return
+    end
+    if action == "exit_game" then
+        self.exit_return_paused = self.paused
+        self.paused = true
+        self.exit_confirm, self.exit_status = true, nil
+        if self.android_probe then print("EON ANDROID EXIT OPEN") end
+        self.scene_dirty = true
+        return
+    end
     if self.creator_modal and action=="creator_modal_block" then return end
     local previous_slot = self.world_index
     if action == "view_worlds" or self.view == "worlds" then
@@ -2406,6 +2531,7 @@ function init(self)
     local smoke = self.smoke_year and self.smoke_year > 0
     self.season_duration = smoke and 0.01 or 0.65
     self.nodes, self.buttons, self.map_nodes, self.migration_particles = {}, {}, {}, {}
+    self.node_pools, self.dynamic_textures = {}, {}
     local world_seed = smoke and 104729 or (self.android_probe and
         sys.get_config_int("eon.android_seed", 104729) or os.time())
     local world = loaded or EON.WorldGen.generate(world_seed)

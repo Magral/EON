@@ -2,11 +2,12 @@ package.path = "./?.lua;./?/init.lua;" .. package.path
 
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
-local PlanetMap = require "visual_core.planet_map"
-local ProceduralIdentity = require "visual_core.procedural_identity"
-local SpeciesPortrait = require "visual_core.species_portrait"
+local PlanetMap = require "scripts.planet_map"
+local PlanetSurface = require "scripts.planet_surface"
+local ProceduralIdentity = require "scripts.procedural_identity"
+local SpeciesPortrait = require "scripts.species_portrait"
 local SpeciesVisual = require "scripts.species_visual"
-local SettlementArt = require "visual_core.settlement_art"
+local SettlementArt = require "scripts.settlement_art"
 local WorldSlots = require "scripts.world_slots"
 local UINavigation = require "scripts.ui_navigation"
 local AudioSettings = require "scripts.audio_settings"
@@ -325,6 +326,122 @@ test("shared visual core renders deterministic space and habitat textures", func
     check(settlement == SettlementArt.rasterize(seed, region, 2,
         { x = 0.2, y = 0.7, z = 0.5 }, 4),
         "settlement texture changed for the same seed and data")
+end)
+
+test("planet surface adds deterministic land relief without changing transparency", function()
+    local width, height = 64, 32
+    local regions = {}
+    for index = 1, 128 do
+        regions[index] = { biome = index <= 64 and "ocean" or "temperate_forest" }
+    end
+    local rgba = {}
+    for index = 1, width * height do
+        rgba[index] = string.char(80, 130, 150, index % width < width / 2 and 255 or 0)
+    end
+    local source = table.concat(rgba)
+    local detailed = PlanetSurface.enhance(source, regions, 274891, width, height)
+    check(#detailed == #source, "planet relief changed the packed RGBA size")
+    check(detailed == PlanetSurface.enhance(source, regions, 274891, width, height),
+        "planet relief changed for the same seed")
+    check(detailed ~= source, "planet relief added no terrain detail")
+    check(PlanetSurface.enhance(source, regions, 274891, width, height, nil, nil, 0) == source,
+        "zero-strength EON detail pass changed the shared planet raster")
+    local restrained = PlanetSurface.enhance(source, regions, 274891, width, height, nil, nil, 0.38)
+    check(restrained ~= source and restrained ~= detailed,
+        "detail strength did not preserve a restrained variant of the shared planet raster")
+    for pixel = 1, width * height do
+        local offset = (pixel - 1) * 4 + 4
+        check(string.byte(detailed, offset) == string.byte(source, offset),
+            "planet relief changed sphere transparency")
+    end
+end)
+
+test("planet relief gives forest, desert and alpine surfaces distinct materials", function()
+    local width, height, seed = 64, 32, 274891
+    local source, forest, desert, alpine = {}, {}, {}, {}
+    for index = 1, width * height do source[index] = string.char(100, 130, 100, 255) end
+    for index = 1, 128 do
+        forest[index] = { biome = "temperate_forest", elevation = 0.72, temperature = 0.55 }
+        desert[index] = { biome = "desert", elevation = 0.72, temperature = 0.55 }
+        alpine[index] = { biome = "alpine", elevation = 0.96, temperature = 0.08 }
+    end
+    local rgba = table.concat(source)
+    local forest_surface = PlanetSurface.enhance(rgba, forest, seed, width, height)
+    local desert_surface = PlanetSurface.enhance(rgba, desert, seed, width, height)
+    local alpine_surface = PlanetSurface.enhance(rgba, alpine, seed, width, height)
+    check(forest_surface ~= desert_surface,
+        "forest and desert materials collapsed to the same texture")
+    check(alpine_surface ~= forest_surface,
+        "cold alpine peaks did not add snow and stone variation")
+end)
+
+test("planet relief connects uplands into visible topographic bands", function()
+    local width, height, seed = 64, 32, 274891
+    local source, lowland, upland = {}, {}, {}
+    for index = 1, width * height do source[index] = string.char(92, 142, 96, 255) end
+    for index = 1, 128 do
+        lowland[index] = { biome = "temperate_forest", elevation = 0.20, temperature = 0.55 }
+        upland[index] = { biome = "temperate_forest", elevation = 0.92, temperature = 0.55 }
+    end
+    local rgba = table.concat(source)
+    local low_surface = PlanetSurface.enhance(rgba, lowland, seed, width, height)
+    local high_surface = PlanetSurface.enhance(rgba, upland, seed, width, height)
+    check(low_surface ~= high_surface,
+        "topographic bands ignored regional elevation")
+end)
+
+test("planet relief preserves distinct procedural biome palettes", function()
+    local biome_names = { "tundra", "boreal_forest", "temperate_forest", "rainforest",
+        "grassland", "savanna", "desert", "wetland", "alpine" }
+    local colors = {}
+    for _, biome in ipairs(biome_names) do
+        local red, green, blue = PlanetSurface.material_color(biome)
+        check(red and green and blue, "missing material palette: " .. biome)
+        for other, color in pairs(colors) do
+            local separation = math.abs(red - color[1]) + math.abs(green - color[2]) +
+                math.abs(blue - color[3])
+            check(separation > 0.10, "biome material colors are visually too similar: " .. other ..
+                " / " .. biome)
+        end
+        colors[biome] = { red, green, blue }
+    end
+end)
+
+test("biome materials reflect local temperature and moisture", function()
+    local warm_dry = { PlanetSurface.material_color("temperate_forest", 0.92, 0.12) }
+    local cold_wet = { PlanetSurface.material_color("temperate_forest", 0.12, 0.92) }
+    local separation = math.abs(warm_dry[1] - cold_wet[1]) +
+        math.abs(warm_dry[2] - cold_wet[2]) + math.abs(warm_dry[3] - cold_wet[3])
+    check(separation > 0.18,
+        "same biome did not gain a visible climate tint difference")
+end)
+
+test("planet map bilinearly blends material palettes across biome seams", function()
+    local width, height = 640, 352
+    local regions, colors = {}, {}
+    for row = 1, 8 do
+        for column = 1, 16 do
+            local id = (row - 1) * 16 + column
+            local biome = column <= 8 and "temperate_forest" or "desert"
+            local red, green, blue = PlanetSurface.material_color(biome)
+            regions[id] = { id = id, x = column, y = row, biome = biome,
+                elevation = 0.62, temperature = 0.44 }
+            colors[id] = { r = red, g = green, b = blue }
+        end
+    end
+    local surface = PlanetMap.rasterize(regions, colors, 274891, width, height,
+        { r = 0.08, g = 0.28, b = 0.53 }, true)
+    local function color_at(x, y)
+        local offset = (y * width + x) * 4 + 1
+        return string.byte(surface, offset, offset + 2)
+    end
+    local function color_distance(x1, x2)
+        local r1, g1, b1 = color_at(x1, 198)
+        local r2, g2, b2 = color_at(x2, 198)
+        return math.abs(r1 - r2) + math.abs(g1 - g2) + math.abs(b1 - b2)
+    end
+    check(color_distance(319, 320) < color_distance(300, 340),
+        "biome colors jump across a regional seam instead of using bilinear blending")
 end)
 
 test("food web is complete and trophically acyclic", function()
@@ -2610,7 +2727,7 @@ end)
 
 
 test("planet surface raster is deterministic, round and separates ocean from land", function()
-    local PlanetMap = require "visual_core.planet_map"
+    local PlanetMap = require "scripts.planet_map"
     local regions, colors = {}, {}
     for y = 1, 8 do
         for x = 1, 16 do
@@ -2622,8 +2739,11 @@ test("planet surface raster is deterministic, round and separates ocean from lan
         end
     end
     local ocean_color = { r = 0.08, g = 0.28, b = 0.53 }
-    local a = PlanetMap.rasterize(regions, colors, 104729, 64, 32, ocean_color, true)
-    local b = PlanetMap.rasterize(regions, colors, 104729, 64, 32, ocean_color, true)
+    -- Keep this color-separation assertion independent of the biome cloud pass.
+    -- The production surface intentionally brightens ocean pixels with clouds.
+    local raster_options = { cloud_strength = 0 }
+    local a = PlanetMap.rasterize(regions, colors, 104729, 64, 32, ocean_color, true, nil, raster_options)
+    local b = PlanetMap.rasterize(regions, colors, 104729, 64, 32, ocean_color, true, nil, raster_options)
     check(#a == 64 * 32 * 4, "planet texture has the wrong byte count")
     check(a == b, "planet texture changed for the same world")
     local function pixel(x, y)
