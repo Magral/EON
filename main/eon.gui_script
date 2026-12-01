@@ -558,7 +558,7 @@ local function draw_map(self, g)
         local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
             PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT,
             { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome", nil,
-            { cloud_strength = 0.24, land_detail_scale = 2.6 })
+            { cloud_strength = 0.55, land_detail_scale = 2.6 })
         local raster_ms = (socket.gettime() - raster_started) * 1000
         if self.android_probe then
             print(string.format("EON ANDROID PLANET RASTER READY ms=%.2f", raster_ms))
@@ -574,6 +574,9 @@ local function draw_map(self, g)
             end
         end
         local upload_started = socket.gettime()
+        if self.android_probe then
+            print("EON ANDROID PLANET UPLOAD BEGIN")
+        end
         if texture_ready then
             texture_ready = gui.set_texture_data("eon_planet_surface", PLANET_SURFACE_WIDTH,
                 PLANET_SURFACE_HEIGHT, "rgba", buffer, true)
@@ -583,6 +586,10 @@ local function draw_map(self, g)
             self.planet_texture_ready = texture_ready
         end
         local upload_ms = (socket.gettime() - upload_started) * 1000
+        if self.android_probe then
+            print(string.format("EON ANDROID PLANET UPLOAD END ready=%s ms=%.2f",
+                tostring(texture_ready), upload_ms))
+        end
         if texture_ready then
             self.planet_texture_key = texture_key
             if self.android_probe then
@@ -605,7 +612,7 @@ local function draw_map(self, g)
         for _, latitude in ipairs({ -0.58, 0, 0.58 }) do
             local half_width = g.planet_diameter * 0.5 * math.sqrt(1 - latitude * latitude)
             add_box(self, center_x, center_y + latitude * g.planet_diameter * 0.5,
-                half_width * 2, 1.2, vmath.vector4(0.72, 0.91, 0.94, 0.16))
+                half_width * 2, 0.8, vmath.vector4(0.72, 0.91, 0.94, 0.06))
         end
         add_pie(self, center_x, center_y, g.planet_diameter * 1.02, g.planet_diameter * 1.02,
             vmath.vector4(0.12, 0.46, 0.65, 0.52))
