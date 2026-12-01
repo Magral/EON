@@ -85,7 +85,8 @@ local function cell_biome(regions, px, py, width, height, columns, rows)
     local nx = (u - 0.5) * 2
     local map_x = (columns + 1) * 0.5 + nx * columns * 0.5 / row_scale
     local column = (math.floor(map_x + 0.5) - 1) % columns + 1
-    return regions[(row - 1) * columns + column]
+    local index = (row - 1) * columns + column
+    return regions[index], index
 end
 
 -- Add deterministic, fine-scale relief to the shared planet raster. This is an
@@ -100,6 +101,11 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
     if strength == 0 then return rgba end
 
     seed = math.floor(math.abs(tonumber(seed) or 1)) % 65521
+    local biome_materials = {}
+    for index, region in ipairs(regions) do
+        local red, green, blue = M.material_color(region.biome, region.temperature, region.moisture)
+        if red then biome_materials[index] = { red * 255, green * 255, blue * 255 } end
+    end
     local broad_field = make_field(width, height, 42, seed + 211)
     local medium_field = make_field(width, height, 16, seed + 887)
     local fine_field = make_field(width, height, 3, seed + 1597)
@@ -109,7 +115,7 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
         for px = 0, width - 1 do
             local red, green, blue, alpha = string.byte(rgba, offset, offset + 3)
             if alpha > 0 then
-                local region = cell_biome(regions, px, py, width, height, columns, rows)
+                local region, region_index = cell_biome(regions, px, py, width, height, columns, rows)
                 local land = region and region.biome ~= "ocean"
                 local broad = sample_field(broad_field, px, py)
                 local medium = sample_field(medium_field, px, py)
@@ -152,6 +158,17 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
                         red = red + (mineral * 255 * 0.34 + (dune - 0.5) * 19) * strength
                         green = green + (mineral * 255 * 0.18 + (dune - 0.5) * 11) * strength
                         blue = blue - (mineral * 255 * 0.32 + (dune - 0.5) * 8) * strength
+                    end
+
+                    -- Keep the seed palette, while anchoring each region to its
+                    -- climate-aware biome material so adjacent biomes read clearly
+                    -- at globe scale instead of dissolving into one color wash.
+                    local material = biome_materials[region_index]
+                    if material then
+                        local material_mix = 0.34 * strength
+                        red = red * (1 - material_mix) + material[1] * material_mix
+                        green = green * (1 - material_mix) + material[2] * material_mix
+                        blue = blue * (1 - material_mix) + material[3] * material_mix
                     end
 
                     -- Fine topographic bands make broad uplands legible at globe
