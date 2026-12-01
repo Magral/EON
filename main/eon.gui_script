@@ -35,6 +35,8 @@ local COLORS = {
     season = vmath.vector4(0.93, 0.76, 0.38, 1)
 }
 
+local NODE_POOL_LIMITS = { box = 384, pie = 224, text = 240, atlas = 80, texture = 32 }
+
 local function vector_palette(colors)
     local result = {}
     for biome, color in pairs(colors or {}) do
@@ -93,7 +95,7 @@ end
 local function pooled_node(self, key, create)
     self.node_pools = self.node_pools or {}
     local group = self.node_pools[key]
-    if not group then group = GuiPool.new(create); self.node_pools[key] = group end
+    if not group then group = GuiPool.new(create, NODE_POOL_LIMITS[key]); self.node_pools[key] = group end
     local slot = GuiPool.take(group)
     assert(slot, "EON GUI node pool exhausted: " .. key)
     self.nodes[#self.nodes + 1] = slot.node
