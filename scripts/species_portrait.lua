@@ -1,0 +1,145 @@
+local M = { SIZE = 96 }
+
+local function unit(value)
+    return math.max(0, math.min(1, tonumber(value) or 0.5))
+end
+
+local function byte(value)
+    return math.floor(math.max(0, math.min(1, value)) * 255 + 0.5)
+end
+
+local function ellipse(x, y, cx, cy, rx, ry, slope)
+    x, y = x - cx, y - cy
+    y = y - x * slope
+    return 1 - (x / rx) ^ 2 - (y / ry) ^ 2
+end
+
+local function morphology(species, seed)
+    local traits = species.traits or {}
+    local state = math.floor(math.abs(tonumber(seed) or 1)) % 65521
+    local id = tostring(species.id)
+    for i = 1, #id do state = (state * 127 + id:byte(i)) % 65521 end
+    local warmth = unit(traits.thermal_optimum) * 0.7 + state / 65521 * 0.3
+    local armor = unit(traits.defense)
+    local attack = unit(traits.attack)
+    local senses = unit(traits.senses)
+    local role = species.role
+    local aquatic = ((species.habitats or {}).ocean or 0) >= 0.8
+    local colony = {}
+    if role == "producer" and aquatic then
+        for index = 1, 12 do
+            state = (state * 25173 + 13849) % 65521
+            colony[index] = {
+                x = (state % 85 - 42) / 67,
+                y = (math.floor(state / 89) % 60 - 32) / 90,
+                size = 0.11 + state % 23 / 143
+            }
+        end
+    end
+    return {
+        aquatic = aquatic,
+        colony = colony,
+        producer = role == "producer",
+        predator = role == "predator",
+        omnivore = role == "omnivore",
+        shell = 0.20 + armor * 0.14,
+        jaw = 0.16 + attack * 0.09,
+        eye = 0.018 + senses * 0.027,
+        slope = 0.12 + state % 17 / 80,
+        warmth = warmth,
+        r = aquatic and (0.13 + warmth * 0.14) or
+            (role == "producer" and (0.12 + warmth * 0.23) or (0.26 + warmth * 0.60)),
+        g = role == "predator" and (0.22 + warmth * 0.24) or (0.63 + warmth * 0.19),
+        b = aquatic and (0.75 + warmth * 0.16) or (0.80 - warmth * 0.62)
+    }
+end
+
+local function producer_shape(x, y, form)
+    if form.aquatic then
+        local shape = ellipse(x, y, 0, -0.23, 0.70, 0.24, 0.07)
+        for _, pad in ipairs(form.colony) do
+            shape = math.max(shape, ellipse(x, y, pad.x, pad.y, pad.size, pad.size * 0.78, form.slope))
+        end
+        return shape
+    end
+    local stem = ellipse(x, y, 0, -0.24, 0.07, 0.54, 0)
+    local crown = ellipse(x, y, 0.02, 0.24, 0.12, 0.40, 0)
+    for index = 1, 3 do
+        local reach = 0.15 + index * 0.065
+        local height = -0.31 + index * 0.16
+        crown = math.max(crown,
+            ellipse(x, y, -reach, height, reach + 0.10, 0.11, -0.52 - form.slope),
+            ellipse(x, y, reach, height - 0.08, reach + 0.10, 0.10, 0.40 + form.slope))
+    end
+    return math.max(crown, stem)
+end
+
+local function consumer_shape(x, y, form)
+    if form.aquatic then
+        return math.max(
+            ellipse(x, y, 0.04, 0.06, 0.62, form.shell, form.slope),
+            ellipse(x, y, -0.45, 0.35, 0.28, 0.09, -0.63),
+            ellipse(x, y, -0.51, -0.18, 0.24, 0.11, 0.48),
+            ellipse(x, y, 0.05, -0.26, 0.29, 0.084, 0.63))
+    end
+    local shell = ellipse(x, y, -0.12, 0.06, 0.54, form.shell, form.slope)
+    if not form.predator then
+        shell = math.max(shell, ellipse(x, y, -0.16, 0.20, 0.41, form.shell * 0.76, -form.slope))
+    end
+    local head = ellipse(x, y, 0.47, 0.14, form.jaw, 0.16, -0.12)
+    local tail = ellipse(x, y, -0.59, 0.04, 0.26, 0.09, -0.67)
+    local parts = math.max(shell, head, tail)
+    for index = 1, 4 do
+        local shoulder = -0.46 + index * 0.20
+        parts = math.max(parts,
+            ellipse(x, y, shoulder, -0.19, 0.085, 0.25, 0.10),
+            ellipse(x, y, shoulder - 0.04, -0.43, 0.13, 0.065, 0.21))
+        if form.predator then
+            parts = math.max(parts, ellipse(x, y, shoulder, 0.30, 0.055, 0.14, 0.36))
+        end
+    end
+    if form.omnivore then
+        parts = math.max(parts,
+            ellipse(x, y, 0.56, 0.31, 0.18, 0.028, 0.72),
+            ellipse(x, y, 0.48, 0.32, 0.07, 0.034, -1.1))
+    end
+    return parts
+end
+
+function M.rasterize(species, seed)
+    local form = morphology(species, seed)
+    local pixels = {}
+    for row = 0, M.SIZE - 1 do
+        local y = (row + 0.5) * 2 / M.SIZE - 1
+        for column = 0, M.SIZE - 1 do
+            local x = (column + 0.5) * 2 / M.SIZE - 1
+            local radius = x * x + y * y
+            local alpha = byte((1 - radius) * 26)
+            local r, g, b = 0, 0, 0
+            if alpha > 0 then
+                local glow = math.max(0, 1 - radius) * (0.60 + y * 0.24)
+                r, g, b = 0.024 + glow * 0.09, 0.055 + glow * 0.22, 0.092 + glow * 0.29
+                local shape = form.producer and producer_shape(x, y, form) or consumer_shape(x, y, form)
+                if shape > 0 then
+                    local bands = math.sin(x * (24 + form.warmth * 14) + y * 13)
+                    local flecks = math.sin(x * 83 + y * 42) * math.sin(y * 66 - x * 35)
+                    local pattern = bands * (form.aquatic and 0.14 or 0.075) +
+                        math.max(0, flecks - 0.42) * 0.16
+                    local light = math.min(1.18, 0.33 + shape * 0.74 + y * 0.26 - x * 0.13 + pattern)
+                    local edge = math.max(0, 0.12 - shape) * 2.9
+                    r = form.r * light + edge * 0.27
+                    g = form.g * light + edge * 0.58
+                    b = form.b * light + edge * 0.66
+                    if not form.producer and ellipse(x, y, 0.54, 0.19, form.eye, form.eye, 0) > 0 then
+                        r, g, b = 1, 0.88, 0.49
+                    end
+                end
+            end
+            local opacity = alpha / 255
+            pixels[#pixels + 1] = string.char(byte(r * opacity), byte(g * opacity), byte(b * opacity), alpha)
+        end
+    end
+    return table.concat(pixels)
+end
+
+return M

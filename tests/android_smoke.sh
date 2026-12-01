@@ -4,6 +4,7 @@ set -Eeuo pipefail
 apk=$(realpath "$1")
 reports=$(realpath -m "$2")
 package=com.magral.eon.smoke
+planet_texture_marker="EON ANDROID PLANET TEXTURE width=448 height=246"
 mkdir -p "$reports"
 logcat_pid=""
 stop_capture() {
@@ -107,13 +108,26 @@ run() {
     wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
     wait_log "EON OBSERVATORY READY" 1 150
     wait_log "EON ANDROID LAYOUT ${logical_width}x540" 1 30
-    adb exec-out screencap -p > "$reports/$phase-planet.png"
-    test -s "$reports/$phase-planet.png"
+    wait_log "$planet_texture_marker" 1 60
+    wait_for_game_focus
+    local screenshot=$reports/$phase-planet.png
+    local capture_attempt=0 screenshot_size=0
+    while (( capture_attempt < 8 )); do
+        sleep 1
+        adb exec-out screencap -p > "$screenshot"
+        screenshot_size=$(stat -c%s "$screenshot")
+        if (( screenshot_size > 20000 )); then break; fi
+        capture_attempt=$((capture_attempt + 1))
+    done
+    if (( capture_attempt >= 8 )); then
+        echo "Planet screenshot stayed blank after texture-ready marker: $phase ($screenshot_size bytes)"
+        return 1
+    fi
     if [[ "$loaded" == "false" ]]; then
         wait_log "EON ANDROID MATURE year=100 " 1 180
     fi
     wait_for_game_focus
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x settings_x species_layer_x species_layer_y seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x exit_x exit_y exit_cancel_x exit_confirm_x exit_modal_y < <(python3 - "$logical_width" "$viewport" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x settings_x migration_layer_x species_layer_x species_layer_y seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x exit_x exit_y exit_cancel_x exit_confirm_x exit_modal_y < <(python3 - "$logical_width" "$viewport" <<'PY'
 import sys
 
 logical_width = int(sys.argv[1])
@@ -138,17 +152,23 @@ map_area = logical_width * .67
 map_width = min(map_area, min(540 * .68, map_area * .59) * 1.76)
 map_left = margin + (map_area - map_width) / 2
 species_layer = map_left + 4.5 * (map_width - 10) / 9
+migration_layer = map_left + 5.5 * (map_width - 10) / 9
 modal_width = min(logical_width * .88, 1080)
 free_choice = logical_width / 2 + (modal_width - 36) / 3
 print(y(28), x(right - 30), x(tabs - 61), y(16),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6), tab(8),
-      x(species_layer), y(467), x(logical_width / 2), y(540 - 216),
+      x(migration_layer), x(species_layer), y(467), x(logical_width / 2), y(540 - 216),
       x(logical_width / 2 - 145), y(540 - 156), x(logical_width / 2 + 145),
       x(right - 90), y(28), x(logical_width / 2 - 116),
       x(logical_width / 2 + 116), y(540 - (270 - 64)))
 PY
 )
+    tap_and_wait "$migration_layer_x" "$species_layer_y" "EON ANDROID LAYER migration"
+    sleep 1
+    adb exec-out screencap -p > "$reports/$phase-migration.png"
+    test -s "$reports/$phase-migration.png"
+    echo "Saved virtual migration screenshot: $reports/$phase-migration.png"
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
     sleep 1
     tap_and_wait "$civilization_x" "$y" "EON ANDROID VIEW civilization"
@@ -172,6 +192,8 @@ PY
     tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
     sleep 1
+    local previous_texture_builds
+    previous_texture_builds=$(grep -Fc "$planet_texture_marker" "$reports/$phase.log" || true)
     if [[ -z "$alternate_seed" ]]; then
         tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID SEED EDITOR slot=2 value=1466206"
         # Wait for each rendered state: GUI input is ignored while scene_dirty is true.
@@ -194,7 +216,11 @@ PY
     else
         tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID WORLD slot=2 seed=$alternate_seed "
     fi
-    sleep 1 # Let the newly selected world render before opening the archive again.
+    wait_log "$planet_texture_marker" "$((previous_texture_builds + 1))" 60
+    local seed_screenshot="$reports/$phase-planet-seed-${alternate_seed}.png"
+    adb exec-out screencap -p > "$seed_screenshot"
+    [[ $(stat -c%s "$seed_screenshot") -gt 20000 ]]
+    echo "Saved alternate-seed planet screenshot: $seed_screenshot"
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 2
     tap_and_wait "$slot1_x" "$slot_y" "EON ANDROID WORLD slot=1 seed=1466206 "
     wait_log "EON ANDROID SAVED year=$save_year slot=1"
