@@ -156,10 +156,10 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
 
                     -- Fine topographic bands make broad uplands legible at globe
                     -- scale; the restrained line weight avoids political-map borders.
-                    local contour_phase = terrain_height * 8
+                    local contour_phase = terrain_height * 11
                     local contour_distance = math.abs((contour_phase - math.floor(contour_phase)) - 0.5)
-                    local contour = clamp((0.075 - contour_distance) / 0.075, 0, 1) *
-                        upland * 0.22 * strength
+                    local contour = clamp((0.085 - contour_distance) / 0.085, 0, 1) *
+                        upland * 0.38 * strength
                     red = red * (1 - contour * 0.64)
                     green = green * (1 - contour * 0.52)
                     blue = blue * (1 - contour * 0.38)
@@ -172,9 +172,9 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
                     green = green * (1 - frost - stone) + 0.92 * 255 * frost + stone_green * stone
                     blue = blue * (1 - frost - stone) + 0.97 * 255 * frost + stone_blue * stone
                     local average = (red + green + blue) / 3
-                    red = average + (red - average) * (1 + 0.12 * strength)
-                    green = average + (green - average) * (1 + 0.12 * strength)
-                    blue = average + (blue - average) * (1 + 0.12 * strength)
+                    red = average + (red - average) * (1 + 0.30 * strength)
+                    green = average + (green - average) * (1 + 0.30 * strength)
+                    blue = average + (blue - average) * (1 + 0.30 * strength)
                 else
                     relief = ((broad - 0.5) * 0.05 + (medium - 0.5) * 0.08 +
                         (fine - 0.5) * 0.035) * strength
