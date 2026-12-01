@@ -86,34 +86,7 @@ local function cell_biome(regions, px, py, width, height, columns, rows)
     local map_x = (columns + 1) * 0.5 + nx * columns * 0.5 / row_scale
     local column = (math.floor(map_x + 0.5) - 1) % columns + 1
     local index = (row - 1) * columns + column
-    return regions[index], map_x, map_y
-end
-
-local function material_at(materials, row, column, columns, rows, fallback_red, fallback_green, fallback_blue)
-    row = clamp(row, 1, rows)
-    column = (column - 1) % columns + 1
-    local material = materials[(row - 1) * columns + column]
-    if material then return material[1], material[2], material[3] end
-    return fallback_red, fallback_green, fallback_blue
-end
-
-local function sample_material(materials, map_x, map_y, columns, rows, fallback_red, fallback_green, fallback_blue)
-    local x0, y0 = math.floor(map_x), clamp(math.floor(map_y), 1, rows)
-    local tx, ty = map_x - math.floor(map_x), map_y - math.floor(map_y)
-    tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
-    local r00, g00, b00 = material_at(materials, y0, x0, columns, rows, fallback_red, fallback_green, fallback_blue)
-    local r10, g10, b10 = material_at(materials, y0, x0 + 1, columns, rows, fallback_red, fallback_green, fallback_blue)
-    local r01, g01, b01 = material_at(materials, y0 + 1, x0, columns, rows, fallback_red, fallback_green, fallback_blue)
-    local r11, g11, b11 = material_at(materials, y0 + 1, x0 + 1, columns, rows, fallback_red, fallback_green, fallback_blue)
-    local red_top = r00 * (1 - tx) + r10 * tx
-    local green_top = g00 * (1 - tx) + g10 * tx
-    local blue_top = b00 * (1 - tx) + b10 * tx
-    local red_bottom = r01 * (1 - tx) + r11 * tx
-    local green_bottom = g01 * (1 - tx) + g11 * tx
-    local blue_bottom = b01 * (1 - tx) + b11 * tx
-    return red_top * (1 - ty) + red_bottom * ty,
-        green_top * (1 - ty) + green_bottom * ty,
-        blue_top * (1 - ty) + blue_bottom * ty
+    return regions[index]
 end
 
 -- Add deterministic, fine-scale relief to the shared planet raster. This is an
@@ -128,11 +101,6 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
     if strength == 0 then return rgba end
 
     seed = math.floor(math.abs(tonumber(seed) or 1)) % 65521
-    local biome_materials = {}
-    for index, region in ipairs(regions) do
-        local red, green, blue = M.material_color(region.biome, region.temperature, region.moisture)
-        if red then biome_materials[index] = { red * 255, green * 255, blue * 255 } end
-    end
     local broad_field = make_field(width, height, 42, seed + 211)
     local medium_field = make_field(width, height, 16, seed + 887)
     local fine_field = make_field(width, height, 3, seed + 1597)
@@ -142,7 +110,7 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
         for px = 0, width - 1 do
             local red, green, blue, alpha = string.byte(rgba, offset, offset + 3)
             if alpha > 0 then
-                local region, map_x, map_y = cell_biome(regions, px, py, width, height, columns, rows)
+                local region = cell_biome(regions, px, py, width, height, columns, rows)
                 local land = region and region.biome ~= "ocean"
                 local broad = sample_field(broad_field, px, py)
                 local medium = sample_field(medium_field, px, py)
@@ -187,16 +155,6 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
                         blue = blue - (mineral * 255 * 0.32 + (dune - 0.5) * 8) * strength
                     end
 
-                    -- Keep the seed palette, while anchoring each region to its
-                    -- climate-aware biome material so adjacent biomes read clearly
-                    -- at globe scale instead of dissolving into one color wash.
-                    local material_red, material_green, material_blue = sample_material(
-                        biome_materials, map_x, map_y, columns, rows, red, green, blue)
-                    local material_mix = 0.34 * strength
-                    red = red * (1 - material_mix) + material_red * material_mix
-                    green = green * (1 - material_mix) + material_green * material_mix
-                    blue = blue * (1 - material_mix) + material_blue * material_mix
-
                     -- Fine topographic bands make broad uplands legible at globe
                     -- scale; the restrained line weight avoids political-map borders.
                     local contour_phase = terrain_height * 11
@@ -215,14 +173,14 @@ function M.enhance(rgba, regions, seed, width, height, columns, rows, strength)
                     green = green * (1 - frost - stone) + 0.92 * 255 * frost + stone_green * stone
                     blue = blue * (1 - frost - stone) + 0.97 * 255 * frost + stone_blue * stone
                     local average = (red + green + blue) / 3
-                    red = average + (red - average) * (1 + 0.30 * strength)
-                    green = average + (green - average) * (1 + 0.30 * strength)
-                    blue = average + (blue - average) * (1 + 0.30 * strength)
+                    red = average + (red - average) * (1 + 0.62 * strength)
+                    green = average + (green - average) * (1 + 0.62 * strength)
+                    blue = average + (blue - average) * (1 + 0.62 * strength)
                 else
                     relief = ((broad - 0.5) * 0.05 + (medium - 0.5) * 0.08 +
                         (fine - 0.5) * 0.035) * strength
                 end
-                local light = land and clamp(1 + relief, 0.56, 1.48) or 1 + relief
+                local light = land and clamp(1 + relief * 1.42, 0.42, 1.72) or 1 + relief
                 red = math.floor(clamp(red * light, 0, 255) + 0.5)
                 green = math.floor(clamp(green * light, 0, 255) + 0.5)
                 blue = math.floor(clamp(blue * light, 0, 255) + 0.5)
