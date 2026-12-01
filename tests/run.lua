@@ -4,6 +4,8 @@ local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local PlanetMap = require "scripts.planet_map"
 local ProceduralIdentity = require "scripts.procedural_identity"
+local SpeciesPortrait = require "scripts.species_portrait"
+local SettlementArt = require "scripts.settlement_art"
 local passed, failed = 0, 0
 
 local function check(condition, message)
@@ -152,6 +154,82 @@ test("procedural planet palette is deterministic, climate-aware and seed-isolate
     local family_count = 0
     for _ in pairs(families) do family_count = family_count + 1 end
     check(family_count > 1, "palette family ignored world seed variety")
+end)
+
+test("planet map supports explicit rectangular region grids", function()
+    local regions, colors = {}, {}
+    for index = 1, 8 do
+        local ocean = index % 3 == 0
+        regions[index] = {
+            biome = ocean and "ocean" or "temperate_forest",
+            elevation = 0.35 + (index % 4) * 0.12,
+            temperature = 0.25 + (index % 5) * 0.13
+        }
+        colors[index] = ocean and { r = 0.04, g = 0.16, b = 0.38 }
+            or { r = 0.16, g = 0.48, b = 0.28 }
+    end
+    local ocean_color = { r = 0.025, g = 0.16, b = 0.38 }
+    local a = PlanetMap.rasterize(regions, colors, 77123, 64, 32, ocean_color, true,
+        { columns = 4, rows = 2 })
+    local b = PlanetMap.rasterize(regions, colors, 77123, 64, 32, ocean_color, true,
+        { columns = 4, rows = 2 })
+    check(#a == 64 * 32 * 4, "custom grid surface has the wrong RGBA size")
+    check(a == b, "custom grid surface is not deterministic")
+end)
+
+test("procedural identity exposes a reusable climate palette API", function()
+    local climate = { temperature = 0.63, moisture = 0.42, ocean_share = 0.31,
+        temperature_anomaly = 0.08 }
+    local a = ProceduralIdentity.palette(731, climate)
+    local b = ProceduralIdentity.palette(731, climate)
+    local c = ProceduralIdentity.palette(731, {
+        temperature = 0.91, moisture = 0.12, ocean_share = 0.31,
+        temperature_anomaly = 0.08
+    })
+    check(a.signature == b.signature and a.palette_id == b.palette_id,
+        "same palette input changed its identity")
+    check(a.signature ~= c.signature, "palette ignored changed climate")
+    check(a.biome_colors.ocean and a.biome_colors.desert and a.biome_colors.alpine,
+        "palette omitted a biome color")
+end)
+
+test("species portraits are deterministic and habitat-aware", function()
+    local traits = { thermal_optimum = 0.61, defense = 0.48, attack = 0.32, senses = 0.74 }
+    local land = { id = "visual-test-producer", role = "producer", traits = traits,
+        habitats = { ocean = 0.1 } }
+    local ocean = { id = "visual-test-producer", role = "producer", traits = traits,
+        habitats = { ocean = 1.0 } }
+    local first = SpeciesPortrait.rasterize(land, 812)
+    local repeat_image = SpeciesPortrait.rasterize(land, 812)
+    local aquatic = SpeciesPortrait.rasterize(ocean, 812)
+    check(#first == SpeciesPortrait.SIZE * SpeciesPortrait.SIZE * 4,
+        "species portrait has the wrong RGBA size")
+    check(first == repeat_image, "species portrait is not deterministic")
+    check(first ~= aquatic, "aquatic habitat did not change producer morphology")
+    local predator = SpeciesPortrait.rasterize({
+        id = "visual-test-predator", role = "predator",
+        traits = { thermal_optimum = 0.4, defense = 0.7, attack = 0.9, senses = 0.8 },
+        habitats = { ocean = 0.9 }
+    }, 812)
+    check(#predator == #first and predator ~= aquatic,
+        "aquatic consumer portrait was not generated distinctly")
+end)
+
+test("settlement art composes into land and water panoramas", function()
+    local region = { id = 7, biome = "temperate_forest" }
+    local color = { x = 0.34, y = 0.62, z = 0.41 }
+    local sprite = SettlementArt.rasterize(919, region, 2, color, 5)
+    local other = SettlementArt.rasterize(920, region, 2, color, 5)
+    check(#sprite == SettlementArt.SIZE * SettlementArt.SIZE * 4,
+        "settlement sprite has the wrong RGBA size")
+    check(sprite ~= other, "settlement art ignored its seed")
+    local background = string.rep(string.char(18, 30, 42, 255), 192 * 64)
+    local land = SettlementArt.in_landscape(background, 192, 64, sprite, false)
+    local water = SettlementArt.in_landscape(background, 192, 64, sprite, true)
+    check(#land == #background and #water == #background,
+        "settlement composition changed the panorama dimensions")
+    check(land ~= background and water ~= background,
+        "settlement composition did not draw onto the panorama")
 end)
 
 test("food web is complete and trophically acyclic", function()
