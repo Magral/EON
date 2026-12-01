@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Magral/Defold-Visual-Core
-          ref: bc29d8c1885bd82c55302c9df3fabc9845808972
+          ref: c56d99fe7caf94e972a6892d5557195fbb0f42f6
           path: .defold-core
           persist-credentials: false
       - name: Install Lua 5.1

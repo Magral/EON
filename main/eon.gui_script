@@ -558,7 +558,7 @@ local function draw_map(self, g)
         local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
             PLANET_SURFACE_WIDTH, PLANET_SURFACE_HEIGHT,
             { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome", nil,
-            { cloud_strength = 0.85, land_detail_scale = 2.6 })
+            { cloud_strength = 0.85, land_detail_scale = 2.6, coast_detail_scale = 1.35 })
         local raster_ms = (socket.gettime() - raster_started) * 1000
         if self.android_probe then
             print(string.format("EON ANDROID PLANET RASTER READY ms=%.2f", raster_ms))
