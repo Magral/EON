@@ -761,14 +761,17 @@ end
 local function draw_region_landscape(self, region, x, y, width, height)
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
-    local r, g, b = math.floor(color.x * 255 + 0.5), math.floor(color.y * 255 + 0.5),
-        math.floor(color.z * 255 + 0.5)
+    -- Fine seasonal color drift should not trigger a new landscape raster.
+    -- Quantize only the illustration palette; map values and simulation stay exact.
+    local steps = 32
+    local r, g, b = math.floor(color.x * steps + 0.5), math.floor(color.y * steps + 0.5),
+        math.floor(color.z * steps + 0.5)
     local key = table.concat({ seed, region.id, region.biome, r, g, b }, ":")
     local name = "eon_selected_biome"
     local texture_width, texture_height = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
     if self.landscape_key ~= key then
         local pixels = cached_pixels(self, "landscape", key, function()
-            return PlanetMap.landscape(region, { r = r / 255, g = g / 255, b = b / 255 }, seed)
+            return PlanetMap.landscape(region, { r = r / steps, g = g / steps, b = b / steps }, seed)
         end)
         local ready = upload_texture(self, name, texture_width, texture_height, pixels, key)
         if ready then self.landscape_key = key end
