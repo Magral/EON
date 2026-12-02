@@ -6,6 +6,19 @@ local ProceduralIdentity = require "scripts.procedural_identity"
 local SpeciesPortrait = require "scripts.species_portrait"
 local SettlementArt = require "scripts.settlement_art"
 local DynamicTexture = require "visual_core.dynamic_texture"
+local TextureCache = require "visual_core.texture_cache"
+local ScreenLayout = require "visual_core.screen_layout"
+
+-- Only repeatable visual assets are cached; live map surfaces are not.
+local function cached_pixels(self, kind, key, generate)
+    local cache_key = kind .. ":" .. tostring(key)
+    local pixels = self.pixel_cache:get(cache_key)
+    if not pixels then
+        pixels = generate()
+        self.pixel_cache:put(cache_key, pixels, #pixels)
+    end
+    return pixels
+end
 
 -- All named textures belong to this GUI scene. Keep GPU allocation state
 -- independent from the selected world and its content revision.
@@ -102,7 +115,9 @@ end
 local function add_pie(self, x, y, width, height, color)
     local node = gui.new_pie_node(vmath.vector3(x, y, 0.1), vmath.vector3(width, height, 0))
     gui.set_fill_angle(node, 360)
-    gui.set_perimeter_vertices(node, 48)
+    -- Tiny population markers do not need the same tessellation as the globe.
+    local diameter = math.max(width, height)
+    gui.set_perimeter_vertices(node, diameter <= 12 and 12 or (diameter <= 32 and 24 or 48))
     gui.set_color(node, color)
     self.nodes[#self.nodes + 1] = node
     return node
@@ -125,12 +140,18 @@ end
 
 local function add_species_portrait(self, species, x, y, diameter)
     local seed = self.world.meta.seed
+    local traits = species.traits or {}
     local key = table.concat({ tostring(seed), tostring(species.id), tostring(species.role),
-        tostring(species.mutation_count or 0) }, ":")
+        tostring(species.mutation_count or 0),
+        tostring(traits.thermal_optimum), tostring(traits.defense),
+        tostring(traits.attack), tostring(traits.senses),
+        tostring((species.habitats or {}).ocean) }, ":")
     local name = "eon_selected_organism"
     local size = SpeciesPortrait.SIZE
     if self.species_portrait_key ~= key then
-        local pixels = SpeciesPortrait.rasterize(species, seed)
+        local pixels = cached_pixels(self, "species", key, function()
+            return SpeciesPortrait.rasterize(species, seed)
+        end)
         local ready = upload_texture(self, name, size, size, pixels, key)
         if ready then self.species_portrait_key = key end
     end
@@ -241,8 +262,8 @@ local function get_geometry(self)
     local height = gui.get_height()
     local margin = math.max(14, width * 0.018)
     local map_area = width * 0.67
-    local grid_height = math.min(height * 0.68, map_area * 0.59)
-    local grid_width = math.min(map_area, grid_height * 1.76)
+    local _, _, _, _, grid_width, grid_height = ScreenLayout.fit(
+        1.76, 1, map_area, math.min(height * 0.68, map_area * 0.59), "contain")
     -- Preserve the map's 2:1 data while projecting its live surface onto a globe.
     local planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18)
     local cell_x = planet_diameter / 16
@@ -374,7 +395,7 @@ local function draw_header(self, g)
     local controls_right = g.width - g.margin - navigation_inset
     local tab_width = 63 - navigation_inset / #tabs
     local start_x = controls_right - tab_width * #tabs - 62
-    add_button(self, start_x - 61, g.height - 16, 98, 26, "МИРЫ", "view_worlds", false)
+    add_button(self, start_x - 61, g.height - 28, 98, 30, "МИРЫ", "view_worlds", false)
     for index = 1, #tabs do
         local item = tabs[index]
         local x = start_x + (index - 0.5) * tab_width
@@ -432,7 +453,9 @@ local function draw_space(self, g, center_x, center_y)
     local name = "eon_starfield"
     local width, height = PlanetMap.SPACE_WIDTH, PlanetMap.SPACE_HEIGHT
     if self.space_seed ~= seed then
-        local pixels = PlanetMap.space(seed)
+        local pixels = cached_pixels(self, "space", seed, function()
+            return PlanetMap.space(seed)
+        end)
         local ready = upload_texture(self, name, width, height, pixels, seed)
         if ready then self.space_seed = seed end
     end
@@ -447,12 +470,15 @@ local function draw_city(self, aggregate, index, x, y, extent, society, color, c
     local seed = self.world.meta.seed
     local era = society and society.technology and society.technology.era or 0
     local density = math.min(7, 3 + math.floor(math.sqrt(aggregate.population) * 0.18))
-    local key = table.concat({ seed, aggregate.index, aggregate.region.biome, color_index, era, density }, ":")
+    local key = table.concat({ seed, aggregate.region.id, aggregate.region.biome, color_index, era, density,
+        tostring(color.x), tostring(color.y), tostring(color.z) }, ":")
     self.city_keys = self.city_keys or {}
     local name = "eon_settlement_" .. index
     local size = SettlementArt.SIZE
     if self.city_keys[index] ~= key then
-        local pixels = SettlementArt.rasterize(seed, aggregate.region, era, color, density)
+        local pixels = cached_pixels(self, "settlement", key, function()
+            return SettlementArt.rasterize(seed, aggregate.region, era, color, density)
+        end)
         local ready = upload_texture(self, name, size, size, pixels, key)
         if ready then self.city_keys[index] = key end
     end
@@ -735,11 +761,18 @@ end
 local function draw_region_landscape(self, region, x, y, width, height)
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
-    local key = table.concat({ seed, region.id, region.biome }, ":")
+    -- Fine seasonal color drift should not trigger a new landscape raster.
+    -- Quantize only the illustration palette; map values and simulation stay exact.
+    local steps = 32
+    local r, g, b = math.floor(color.x * steps + 0.5), math.floor(color.y * steps + 0.5),
+        math.floor(color.z * steps + 0.5)
+    local key = table.concat({ seed, region.id, region.biome, r, g, b }, ":")
     local name = "eon_selected_biome"
     local texture_width, texture_height = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
     if self.landscape_key ~= key then
-        local pixels = PlanetMap.landscape(region, { r = color.x, g = color.y, b = color.z }, seed)
+        local pixels = cached_pixels(self, "landscape", key, function()
+            return PlanetMap.landscape(region, { r = r / steps, g = g / steps, b = b / steps }, seed)
+        end)
         local ready = upload_texture(self, name, texture_width, texture_height, pixels, key)
         if ready then self.landscape_key = key end
     end
@@ -2167,6 +2200,7 @@ function init(self)
     self.season_duration = smoke and 0.01 or 0.65
     self.nodes, self.buttons, self.map_nodes, self.migration_particles = {}, {}, {}, {}
     self.dynamic_textures = {}
+    self.pixel_cache = TextureCache.new(96, 4 * 1024 * 1024)
     local world_seed = smoke and 104729 or (self.android_probe and
         sys.get_config_int("eon.android_seed", 104729) or os.time())
     local world = loaded or EON.WorldGen.generate(world_seed)
