@@ -1791,6 +1791,24 @@ local function draw_worlds(self, g)
     local center = g.width * .5
     local width = g.width - g.margin * 4
     add_text(self, center, g.height - 47, "АРХИВ МИРОВ", .85, COLORS.accent)
+    if self.seed_slot then
+        add_text(self, center, g.height * .70, "СИД МИРА · СЛОТ " .. self.seed_slot, .82, COLORS.text)
+        add_text(self, center, g.height * .62, self.seed_entry or "", .9, COLORS.selected)
+        local key_width = math.min(96, g.width * .14)
+        local key_height = math.min(44, g.height * .09)
+        for digit = 0, 9 do
+            local row = math.floor(digit / 5)
+            local column = digit % 5
+            local x = center + (column - 2) * (key_width + 10)
+            local y = g.height * (row == 0 and .50 or .40)
+            add_button(self, x, y, key_width, key_height, tostring(digit), "seed_digit_" .. digit, false)
+        end
+        add_button(self, center - 145, g.height * .29, 120, key_height, "УДАЛИТЬ", "seed_backspace", false)
+        add_button(self, center, g.height * .29, 130, key_height, "ОТМЕНА", "seed_cancel", false)
+        add_button(self, center + 145, g.height * .29, 150, key_height, "СОЗДАТЬ", "seed_create", false)
+        if self.world_status then add_text(self, center, g.height * .20, self.world_status, .50, COLORS.disaster) end
+        return
+    end
     if self.confirm_slot then
         add_text(self, center, g.height * .58, "Заменить мир в слоте " .. self.confirm_slot .. "?", .80, COLORS.text)
         add_text(self, center, g.height * .48, "Его сохранение будет перезаписано.", .60, COLORS.disaster)
@@ -1834,6 +1852,12 @@ local function draw_worlds(self, g)
             add_text(self, x, detail_y - 42, "ВИДОВ " .. integer(preview.living_species) ..
                 "  ·  ПОПУЛЯЦИЯ " .. archive_population(preview.population) ..
                 "  ·  ОБЩЕСТВ " .. integer(preview.living_societies), .43, COLORS.muted)
+            if preview.profile then
+                local profile = preview.profile
+                add_text(self, x, detail_y - 60, "ВОДА " .. integer(profile.water_inventory * 100) ..
+                    "% · ГЕОЛОГИЯ " .. integer(profile.geological_activity * 100) ..
+                    "% · СВЕТ " .. integer(profile.insolation * 100) .. "%", .38, COLORS.muted)
+            end
         end
 
         if not entry.failed or entry.active then
@@ -1999,7 +2023,9 @@ local function render(self)
 
     local footer = add_text(self, g.margin + 6, 22,
         "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
-        (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or ""), 0.48, COLORS.muted)
+        (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or "") ..
+        (self.world.meta.recovered_from_backup and "  ·  МИР ВОССТАНОВЛЕН ИЗ РЕЗЕРВНОЙ КОПИИ" or ""),
+        0.48, COLORS.muted)
     gui.set_pivot(footer, gui.PIVOT_W)
     draw_creator_decision_modal(self,g)
     if profile then
@@ -2040,8 +2066,17 @@ local WORLD_ERRORS = {
     world_read_failed = "Не удалось загрузить выбранный мир.",
     current_save_failed = "Текущий мир не удалось сохранить. Переключение отменено.",
     new_save_failed = "Не удалось сохранить новый мир.",
-    selection_save_failed = "Не удалось запомнить выбранный мир. Можно выбрать его снова."
+    selection_save_failed = "Не удалось запомнить выбранный мир. Можно выбрать его снова.",
+    invalid_seed = "Введите целый сид от 1 до 2147483645."
 }
+
+local function open_seed_editor(self, index, replace)
+    self.seed_slot = index
+    self.seed_replace = replace == true
+    local current_seed = WorldSlots.parse_seed(self.world.meta.seed)
+    self.seed_entry = current_seed and tostring(current_seed) or ""
+    self.world_status = nil
+end
 
 local function apply_world_action(self, action)
     if action == "view_worlds" then
@@ -2052,7 +2087,38 @@ local function apply_world_action(self, action)
         self.view = self.return_view
     elseif action == "world_cancel" then
         self.confirm_slot = nil
+    elseif action == "seed_cancel" then
+        self.seed_slot, self.seed_replace, self.seed_entry = nil, nil, nil
+        self.world_status = nil
+    elseif action == "seed_backspace" then
+        self.seed_entry = (self.seed_entry or ""):sub(1, -2)
+    elseif action == "seed_create" then
+        local index = self.seed_slot
+        local seed = WorldSlots.parse_seed(self.seed_entry)
+        if not seed then
+            self.world_status = WORLD_ERRORS.invalid_seed
+            return
+        end
+        local world, reason = WorldSlots.open(index, {
+            active = self.world_index,
+            current = not self.save_blocked and self.world or nil,
+            time = os.time(),
+            replace = self.seed_replace,
+            seed = seed
+        })
+        if world then
+            self.seed_slot, self.seed_replace, self.seed_entry = nil, nil, nil
+            self.world_status = nil
+            set_world(self, world, index, false)
+        else
+            self.world_status = WORLD_ERRORS[reason] or "Не удалось открыть мир."
+        end
     else
+        local entered_digit = tonumber(action:match("^seed_digit_(%d)$"))
+        if entered_digit ~= nil then
+            if #(self.seed_entry or "") < 10 then self.seed_entry = (self.seed_entry or "") .. tostring(entered_digit) end
+            return
+        end
         local requested_replace = tonumber(action:match("^world_replace_(%d+)$"))
         if requested_replace then
             self.confirm_slot = requested_replace
@@ -2063,6 +2129,12 @@ local function apply_world_action(self, action)
         if not index then return end
         if not replace and index == self.world_index then
             self.view = self.return_view
+            return
+        end
+        local entry = self.world_slots[index]
+        if replace or (entry and not entry.seed and not entry.failed) then
+            self.confirm_slot = nil
+            open_seed_editor(self, index, replace)
             return
         end
         local world, reason = WorldSlots.open(index, {
@@ -2268,17 +2340,19 @@ local SMOKE_VIEWS = {
 }
 
 local SMOKE_SLOT_ACTIONS = {
-    "view_worlds", "world_open_2", "view_worlds",
+    "view_worlds", "world_open_2",
+    "seed_backspace", "seed_backspace", "seed_backspace", "seed_backspace", "seed_backspace", "seed_backspace",
+    "seed_digit_7", "seed_digit_7", "seed_create", "view_worlds",
     "world_replace_2", "world_cancel", "world_open_1"
 }
 
 local function smoke_slots_step(self)
     local smoke = self.smoke_slots
     apply_action(self, SMOKE_SLOT_ACTIONS[smoke.step])
-    if smoke.step == 2 then
+    if smoke.step == 11 then
         assert(self.world_index==2 and self.world.meta.seed~=smoke.seed,"alternate planet did not open")
         smoke.alternate = self.world.meta.seed
-    elseif smoke.step == 5 then
+    elseif smoke.step == 14 then
         assert(not self.confirm_slot and self.world.meta.seed==smoke.alternate,"cancel changed the planet")
     elseif smoke.step == #SMOKE_SLOT_ACTIONS then
         assert(self.world_index==1 and self.world.meta.seed==smoke.seed and self.world.meta.year==smoke.year,

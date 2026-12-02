@@ -149,7 +149,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -183,7 +183,8 @@ free_choice = logical_width / 2 + (modal_width - 36) / 3
 print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6),
-      x(species_layer), y(467))
+      x(species_layer), y(467), x(logical_width / 2), y(216),
+      x(logical_width / 2 - 145), y(156), x(logical_width / 2 + 145))
 PY
 )
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
@@ -214,10 +215,17 @@ PY
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-worlds.png"
-    tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID WORLD slot=2 seed="
+    tap_game "$slot2_x" "$slot_y"
+    # Empty archive slots now open the seed editor. Clear its prefilled current
+    # seed, enter 77, and create the world before waiting for the world marker.
+    for _ in {1..10}; do tap_game "$seed_backspace_x" "$seed_action_y"; done
+    tap_game "$seed_center_x" "$seed_digit_y"
+    tap_game "$seed_center_x" "$seed_digit_y"
+    tap_and_wait "$seed_create_x" "$seed_action_y" "EON ANDROID WORLD slot=2 seed=77 "
+    sleep 1 # Let the newly selected world render before opening the archive again.
     local alternate
     alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
-    [[ -n "$alternate" ]]
+    [[ "$alternate" == "77" ]]
     if [[ -z "$alternate_seed" ]]; then alternate_seed=$alternate; fi
     [[ "$alternate" == "$alternate_seed" ]]
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 2
