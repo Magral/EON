@@ -141,7 +141,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 end
                 local shoreline = 0.5 + broad_coast + fine * 0.16
 
-                if land < shoreline then
+                -- Climate and other data layers color the entire globe, including ocean cells.
+                if biome_layer and land < shoreline then
                     local depth = clamp((shoreline - land) / math.max(0.18, shoreline), 0, 1)
                     local shallows = clamp(1 - (shoreline - land) / 0.12, 0, 1)
                     local deep_tint = 1.07 - depth * 0.20 + terrain * 0.15
@@ -149,36 +150,42 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     red = ocean_color.r * deep_tint * (1 - reef) + 0.04 * reef
                     green = ocean_color.g * deep_tint * (1 - reef) + 0.66 * reef
                     blue = (ocean_color.b * deep_tint + 0.065) * (1 - reef) + 0.72 * reef
-                else
+                elseif biome_layer then
                     local coastal_sand = clamp(1 - (land - shoreline) / 0.12, 0, 1) *
-                        (biome_layer and 0.15 or 0.07)
+                        0.15
                     red = red * (1 - coastal_sand) + 0.78 * coastal_sand
                     green = green * (1 - coastal_sand) + 0.68 * coastal_sand
                     blue = blue * (1 - coastal_sand) + 0.42 * coastal_sand
 
-                    if biome_layer then
-                        local elevation = bilerp(r00, r10, r01, r11, tx, ty, "elevation", 0.55)
-                        local temperature = bilerp(r00, r10, r01, r11, tx, ty, "temperature", 0.55)
-                        local ridge = 1 - math.abs(detail * 2 - 1)
-                        local upland = clamp((elevation - 0.48 + (terrain - 0.5) * 0.17) * 2.4, 0, 1)
-                        local peaks = clamp((ridge - 0.62) * 2.6, 0, 1) * upland
-                        -- Shade the slope of the same noise field used to place the ridges.
-                        local relief = clamp(0.76 + terrain * 0.29 + (detail - 0.5) * 0.22 +
-                            fine * 0.26 + slope * (0.55 + upland * 1.65), 0.48, 1.32)
-                        local mountain = clamp(upland * 0.21 + peaks * 0.46, 0, 0.65)
-                        local frost = clamp((0.38 - temperature + peaks * 0.24) * 3.3, 0, 0.68)
-                        red = (red * relief * (1 - mountain) + 0.61 * mountain) * (1 - frost) + 0.75 * frost
-                        green = (green * relief * (1 - mountain) + 0.59 * mountain) * (1 - frost) + 0.87 * frost
-                        blue = (blue * relief * (1 - mountain) + 0.49 * mountain) * (1 - frost) + 0.95 * frost
+                    local elevation = bilerp(r00, r10, r01, r11, tx, ty, "elevation", 0.55)
+                    local temperature = bilerp(r00, r10, r01, r11, tx, ty, "temperature", 0.55)
+                    local moisture = bilerp(r00, r10, r01, r11, tx, ty, "moisture", 0.55)
+                    local ridge = 1 - math.abs(detail * 2 - 1)
+                    local upland = clamp((elevation - 0.48 + (terrain - 0.5) * 0.17) * 2.4, 0, 1)
+                    local peaks = clamp((ridge - 0.62) * 2.6, 0, 1) * upland
+                    -- Shade the slope of the same noise field used to place the ridges.
+                    local relief = clamp(0.76 + terrain * 0.29 + (detail - 0.5) * 0.22 +
+                        fine * 0.26 + slope * (0.55 + upland * 1.65), 0.48, 1.32)
+                    local mountain = clamp(upland * 0.21 + peaks * 0.46, 0, 0.65)
+                    local frost = clamp((0.38 - temperature + peaks * 0.24) * 3.3, 0, 0.68)
+                    red = (red * relief * (1 - mountain) + 0.61 * mountain) * (1 - frost) + 0.75 * frost
+                    green = (green * relief * (1 - mountain) + 0.59 * mountain) * (1 - frost) + 0.87 * frost
+                    blue = (blue * relief * (1 - mountain) + 0.49 * mountain) * (1 - frost) + 0.95 * frost
 
-                        local river_noise = detail
-                        local river = clamp((0.022 - math.abs(river_noise - 0.5)) / 0.022, 0, 1) *
-                            clamp((land - shoreline - 0.025) * 6, 0, 1)
-                        river = river * 0.36 * (1 - upland * 0.65)
-                        red = red * (1 - river) + 0.06 * river
-                        green = green * (1 - river) + 0.64 * river
-                        blue = blue * (1 - river) + 0.78 * river
-                    end
+                    -- The same region can become dusty when warm and dry, without changing its biome.
+                    local dry = clamp((0.42 - moisture) * 2.8, 0, 0.65) *
+                        clamp((temperature - 0.44) * 2.3, 0, 1) * (1 - upland * 0.55)
+                    red = red * (1 - dry) + 0.61 * dry
+                    green = green * (1 - dry) + 0.40 * dry
+                    blue = blue * (1 - dry) + 0.21 * dry
+
+                    local river_noise = detail
+                    local river = clamp((0.022 - math.abs(river_noise - 0.5)) / 0.022, 0, 1) *
+                        clamp((land - shoreline - 0.025) * 6, 0, 1)
+                    river = river * 0.54 * moisture * (1 - upland * 0.65)
+                    red = red * (1 - river) + 0.06 * river
+                    green = green * (1 - river) + 0.64 * river
+                    blue = blue * (1 - river) + 0.78 * river
                 end
 
                 local light, atmosphere, alpha
@@ -197,7 +204,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 local cloud_limit = land < shoreline and 0.085 or 0.43
                 local cloud_alpha = biome_layer and not external_clouds and
                     clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, cloud_limit) or 0
-                local sun_glint = clamp((detail - 0.90) * 1.0, 0, 0.08)
+                local sun_glint = biome_layer and land < shoreline and clamp(detail - 0.90, 0, 0.08) or 0
 
                 red, green, blue = red * light * texture, green * light * texture, blue * light * texture
                 red = red * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.12

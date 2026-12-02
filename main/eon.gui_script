@@ -267,7 +267,10 @@ local function get_geometry(self)
     local _, _, _, _, grid_width, grid_height = ScreenLayout.fit(
         1.76, 1, map_area, math.min(height * 0.68, map_area * 0.59), "contain")
     -- Preserve the map's 2:1 data while projecting its live surface onto a globe.
-    local planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18)
+    local planet_center_y = height * 0.51
+    -- Leave room for the map heading and layer buttons, including the atmosphere rim.
+    local planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
+        2 * math.min(planet_center_y - 93, height - 79 - planet_center_y) / 1.035)
     local cell_x = planet_diameter / 16
     local cell = planet_diameter / 8
     return {
@@ -277,14 +280,14 @@ local function get_geometry(self)
         cell = cell,
         cell_x = cell_x,
         planet_diameter = planet_diameter,
-        planet_bottom = height * 0.51 - planet_diameter * 0.5,
+        planet_bottom = planet_center_y - planet_diameter * 0.5,
         row_height = grid_height / 8,
         grid_width = grid_width,
         grid_height = grid_height,
         map_columns = 16,
         map_rows = 8,
         map_left = margin + (map_area - grid_width) * 0.5,
-        map_bottom = height * 0.51 - grid_height * 0.5,
+        map_bottom = planet_center_y - grid_height * 0.5,
         side_left = margin + map_area + 28,
         side_width = math.max(180, width - map_area - margin * 2 - 28)
     }
@@ -462,7 +465,7 @@ local function draw_space(self, g, center_x, center_y)
         if ready then self.space_seed = seed end
     end
     if self.space_seed == seed then
-        local node = add_box(self, center_x, center_y, g.grid_width + 26, g.grid_height + 12,
+        local node = add_box(self, center_x, center_y, g.grid_width + 26, g.planet_diameter + 10,
             vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
     end
