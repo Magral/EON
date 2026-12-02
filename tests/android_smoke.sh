@@ -64,7 +64,7 @@ wait_log() {
     done
     echo "Missing runtime marker: $pattern"
     stop_capture
-    tail -n 150 "$reports/$phase.log"
+    grep -E "EON |ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)" "$reports/$phase.log" | tail -n 65 || true
     return 1
 }
 
@@ -107,7 +107,7 @@ tap_and_wait() {
     done
     echo "Missing runtime marker after repeated input: $pattern"
     stop_capture
-    tail -n 150 "$reports/$phase.log"
+    grep -E "EON |ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)" "$reports/$phase.log" | tail -n 65 || true
     return 1
 }
 
@@ -166,6 +166,10 @@ def x(value):
 def y(value):
     return round(height / 2 + (value - 270) * scale)
 
+def gui_y(value):
+    # Defold GUI is bottom-up; adb input and screencap rows are top-down.
+    return y(540 - value)
+
 margin = max(14, logical_width * 0.018)
 right = logical_width - margin - 48
 tab_width = 63 - 48 / 7
@@ -183,8 +187,8 @@ free_choice = logical_width / 2 + (modal_width - 36) / 3
 print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6),
-      x(species_layer), y(467), x(logical_width / 2), y(216),
-      x(logical_width / 2 - 145), y(156), x(logical_width / 2 + 145))
+      x(species_layer), y(467), x(logical_width / 2), gui_y(540 * .40),
+      x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145))
 PY
 )
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
@@ -215,20 +219,27 @@ PY
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-worlds.png"
-    tap_game "$slot2_x" "$slot_y"
-    # Empty archive slots now open the seed editor. Clear its prefilled current
-    # seed, enter 77, and create the world before waiting for the world marker.
-    for _ in {1..10}; do tap_game "$seed_backspace_x" "$seed_action_y"; done
-    tap_game "$seed_center_x" "$seed_digit_y"
-    tap_game "$seed_center_x" "$seed_digit_y"
-    tap_and_wait "$seed_create_x" "$seed_action_y" "EON ANDROID WORLD slot=2 seed=77 "
+    if [[ "$loaded" == "true" ]]; then
+        # The first pass already created this slot; test that Android reopens it after restart.
+        tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID WORLD slot=2 seed=77 "
+    else
+        tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID VIEW worlds" 2
+        capture_landscape "$reports/$phase-seed-editor.png"
+        # Empty slots open the seed editor with the previous world's seed prefilled.
+        for _ in {1..10}; do tap_game "$seed_backspace_x" "$seed_action_y"; done
+        tap_game "$seed_center_x" "$seed_digit_y"
+        tap_game "$seed_center_x" "$seed_digit_y"
+        tap_and_wait "$seed_create_x" "$seed_action_y" "EON ANDROID WORLD slot=2 seed=77 "
+    fi
     sleep 1 # Let the newly selected world render before opening the archive again.
     local alternate
     alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
     [[ "$alternate" == "77" ]]
     if [[ -z "$alternate_seed" ]]; then alternate_seed=$alternate; fi
     [[ "$alternate" == "$alternate_seed" ]]
-    tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 2
+    local world_views
+    world_views=$(grep -Fc "EON ANDROID VIEW worlds" "$reports/$phase.log" || true)
+    tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" "$((world_views + 1))"
     tap_and_wait "$slot1_x" "$slot_y" "EON ANDROID WORLD slot=1 seed=1466206 "
     wait_log "EON ANDROID SAVED year=$save_year slot=1"
     adb shell am force-stop "$package"
