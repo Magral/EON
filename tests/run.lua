@@ -300,6 +300,15 @@ test("species portraits are deterministic and habitat-aware", function()
     }, 812)
     check(#predator == #first and predator ~= aquatic,
         "aquatic consumer portrait was not generated distinctly")
+    local founder = { id = "fixture-root", role = "predator", traits = { defense = 0.25, attack = 0.4 } }
+    local descendant = { id = "fixture-child", lineage_id = "fixture-root/S1/3", role = "predator",
+        traits = { defense = 0.25, attack = 0.4 } }
+    local inherited = SpeciesPortrait.rasterize(founder, 153)
+    check(inherited == SpeciesPortrait.rasterize(descendant, 153),
+        "descendant lost its founder's silhouette despite identical traits")
+    descendant.traits.defense = 0.9
+    check(inherited ~= SpeciesPortrait.rasterize(descendant, 153),
+        "descendant silhouette ignored inherited trait changes")
 end)
 
 test("settlement art composes into land and water panoramas", function()
@@ -334,7 +343,7 @@ end)
 test("world generation creates Genesis Core schema 2", function()
     local world = EON.WorldGen.generate(2026)
     validate(world)
-    check(world.meta.generator_version == 3, "new world generator version missing")
+    check(world.meta.generator_version == 4, "new world generator version missing")
     check(world.planet.profile and world.planet.profile.version == 1, "new planet profile missing")
     check(world.civilization and world.creator and world.history, "Genesis Core domains missing")
     check(world.rng_states.biosphere ~= nil, "biosphere RNG state missing")
@@ -399,7 +408,7 @@ test("Defold save adapter round trip", function()
     local loaded, load_reason = EON.Save.load("test_slot")
     check(loaded ~= nil, "load failed: " .. tostring(load_reason))
     check(loaded.meta.seed == 321, "loaded seed mismatch")
-    check(loaded.meta.generator_version == 3 and loaded.planet.profile.version == 1,
+    check(loaded.meta.generator_version == 4 and loaded.planet.profile.version == 1,
         "planet profile was lost in save round trip")
     _G.sys = previous_sys
 end)
@@ -517,7 +526,7 @@ test("legacy schema migration marks the preserved generator trajectory", functio
 end)
 
 test("version 3 migration regenerates its seeded profile and geography", function()
-    local expected = EON.WorldGen.generate(654321)
+    local expected = EON.WorldGen.generate(654321, 3)
     local world = clone(expected)
     world.planet.map, world.planet.biosphere = nil, nil
     local migrated, reason = EON.Save.migrate(world)
@@ -529,6 +538,38 @@ test("version 3 migration regenerates its seeded profile and geography", functio
         check(region.biome == actual.biome and near(region.elevation, actual.elevation),
             "version 3 regenerated a different map")
     end
+end)
+
+test("version 4 seeds heritable physiology without changing old maps or initial populations", function()
+    local seed = 818181
+    local first, repeated, different = EON.WorldGen.generate(seed), EON.WorldGen.generate(seed),
+        EON.WorldGen.generate(seed + 1)
+    local legacy = EON.WorldGen.generate(seed, 3)
+    local recovered = clone(first)
+    recovered.planet.biosphere = nil
+    check(EON.Save.migrate(recovered) ~= nil, "v4 migration failed")
+    check(recovered.meta.generator_version == 4, "v4 generation was downgraded during migration")
+    local genes = { "attack", "defense", "immunity" }
+    local varied = false
+    for i, species in ipairs(first.planet.biosphere.species) do
+        local old = legacy.planet.biosphere.species[i]
+        check(old.role == species.role, "generation changed ecological role")
+        for region, population in ipairs(old.populations) do
+            check(near(species.populations[region], population), "new genes changed initial populations")
+            check(first.planet.map.regions[region].biome == legacy.planet.map.regions[region].biome,
+                "new genes changed the map")
+        end
+        for _, name in ipairs(genes) do
+            local value = species.traits[name]
+            check(value >= 0.05 and value <= 0.95 and near(value, species.founder_traits[name]),
+                "invalid founder gene " .. name)
+            check(near(value, repeated.planet.biosphere.species[i].traits[name]), "gene is not deterministic")
+            check(near(old.traits[name], 0.5), "v3 generation changed a historical physiology trait")
+            check(near(value, recovered.planet.biosphere.species[i].traits[name]), "migration changed founder gene")
+            varied = varied or not near(value, different.planet.biosphere.species[i].traits[name])
+        end
+    end
+    check(varied, "different seeds produced identical sets of genes")
 end)
 
 test("multi-seed long-run stability", function()
