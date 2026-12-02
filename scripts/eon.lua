@@ -192,19 +192,26 @@ function Climate.begin_year(world, year)
     if not climate then return end
     year = tonumber(year) or ((world.meta and world.meta.year or 0) + 1)
 
+    -- V3 planetary forcing is derived from the saved profile on every annual step.
+    -- Legacy worlds without a profile keep their historical climate coefficients.
+    local profile = world.planet.profile
+    local greenhouse = profile and (0.75 + profile.atmosphere_density * profile.greenhouse_strength * 0.50) or 1
+    local orbital_transmission = profile and
+        (1 - profile.atmosphere_density * 0.18) * (1 - profile.greenhouse_strength * 0.22) or 1
+    local hydrology = profile and (0.65 + profile.water_inventory * 0.70) or 1
+
     local phase = ((year + climate.phase) / climate.cycle_period) * math.pi * 2
     local cooling = climate.cooling_years > 0 and climate.cooling_strength or 0
     if climate.orbit then
         climate.insolation = orbit_light(climate.orbit, year)
-        cooling = cooling + (1 - climate.insolation) * 0.16
+        cooling = cooling + (1 - climate.insolation) * 0.16 * orbital_transmission
     end
     local temperature_anomaly =
         math.sin(phase) * 0.035 +
         math.sin(phase * 0.37 + climate.phase * 0.21) * 0.018 +
-        climate.warming_offset + (climate.civilization_warming or 0) - cooling
+        (climate.warming_offset + (climate.civilization_warming or 0)) * greenhouse - cooling
     local moisture_anomaly =
-        math.cos(phase * 0.83 + climate.phase * 0.13) * 0.035 +
-        climate.moisture_offset
+        (math.cos(phase * 0.83 + climate.phase * 0.13) * 0.035 + climate.moisture_offset) * hydrology
 
     climate.global_temperature_anomaly = clamp(temperature_anomaly, -0.45, 0.45)
     climate.global_moisture_anomaly = clamp(moisture_anomaly, -0.40, 0.40)
@@ -287,14 +294,30 @@ function Climate.apply_season(world, season_index)
     climate.season = Climate.season_name(season_index)
 
     local map = world.planet.map
+    local profile = world.planet.profile
+    local atmospheric_buffer = profile and
+        (1 - profile.atmosphere_density * 0.12 - profile.greenhouse_strength * 0.08) or 1
+    local hydrology = profile and (0.70 + profile.water_inventory * 0.60) or 1
     for index = 1, #map.regions do
         local region = map.regions[index]
         local latitude = math.abs(((region.y - 0.5) / map.height) * 2 - 1)
+        local coastal = false
+        if profile then
+            for neighbor_index = 1, #(region.neighbors or {}) do
+                local neighbor = map.regions[region.neighbors[neighbor_index]]
+                if neighbor and neighbor.biome == "ocean" then coastal = true; break end
+            end
+        end
         local seasonal_strength = 0.25 + latitude * 0.90
+        if profile then
+            seasonal_strength = seasonal_strength * atmospheric_buffer *
+                (0.90 + (region.elevation or 0.5) * 0.20) * (coastal and 0.82 or 1)
+        end
         region.temperature = clamp(
             region.climate_mean_temperature + SEASON_TEMPERATURE[season_index] * seasonal_strength, 0, 1)
         region.moisture = clamp(
-            region.climate_mean_moisture + SEASON_MOISTURE[season_index] * (0.50 + latitude * 0.70), 0, 1)
+            region.climate_mean_moisture + SEASON_MOISTURE[season_index] * (0.50 + latitude * 0.70) *
+                (profile and hydrology * (coastal and 1.12 or 1) or 1), 0, 1)
         region.water = region.moisture
         region.seasonal_temperature = region.temperature
         region.seasonal_moisture = region.moisture
@@ -395,10 +418,28 @@ local function species_by_id(biosphere)
     return result
 end
 
-local function map_generate(rng)
+local function generate_planet_profile(rng)
+    return {
+        version = 1,
+        water_inventory = 0.30 + rng:float() * 0.40,
+        geological_activity = 0.15 + rng:float() * 0.70,
+        insolation = 0.65 + rng:float() * 0.25,
+        atmosphere_density = 0.45 + rng:float() * 0.45,
+        greenhouse_strength = 0.20 + rng:float() * 0.60
+    }
+end
+
+local function map_generate(rng, profile)
     local width, height = 16, 8
     local regions = {}
     local elevation = {}
+    local ocean_threshold = profile and clamp(0.37 + profile.water_inventory * 0.12, 0.40, 0.46) or 0.40
+    local elevation_scale = profile and (2.45 + profile.geological_activity * 0.55) or 2.75
+    local temperature_adjustment = profile and
+        (profile.insolation - 0.775) * 0.16 +
+        (profile.atmosphere_density * profile.greenhouse_strength - 0.405) * 0.12 or 0
+    local moisture_adjustment = profile and
+        (profile.water_inventory - 0.50) * 0.18 + (profile.atmosphere_density - 0.675) * 0.05 or 0
     for index = 1, width * height do elevation[index] = rng:float() end
 
     -- Smooth neighbouring plate heights into connected seas and continents.
@@ -424,10 +465,12 @@ local function map_generate(rng)
         for x = 1, width do
             local id = (y - 1) * width + x
             local height_noise = (rng:float() - 0.5) * 0.045
-            local height_value = clamp(0.5 + (elevation[id] - 0.5) * 2.75 + height_noise, 0, 1)
-            local temperature = clamp(1 - latitude * 0.76 - math.max(0, height_value - 0.72) * 0.42 + (rng:float() - 0.5) * 0.14, 0, 1)
-            local moisture = clamp(0.48 + (rng:float() - 0.5) * 0.76 + (0.5 - latitude) * 0.12, 0, 1)
-            local biome = classify_biome(temperature, moisture, height_value, 0.40)
+            local height_value = clamp(0.5 + (elevation[id] - 0.5) * elevation_scale + height_noise, 0, 1)
+            local temperature = clamp(1 - latitude * 0.76 - math.max(0, height_value - 0.72) * 0.42 +
+                (rng:float() - 0.5) * 0.14 + temperature_adjustment, 0, 1)
+            local moisture = clamp(0.48 + (rng:float() - 0.5) * 0.76 +
+                (0.5 - latitude) * 0.12 + moisture_adjustment, 0, 1)
+            local biome = classify_biome(temperature, moisture, height_value, ocean_threshold)
             local fertility = clamp(Biomes[biome].fertility * 0.55 + moisture * 0.25 + temperature * 0.20, 0.04, 1)
             local neighbors = {}
             if y > 1 then neighbors[#neighbors + 1] = id - width end
@@ -435,14 +478,16 @@ local function map_generate(rng)
             neighbors[#neighbors + 1] = (y - 1) * width + ((x - 2) % width) + 1
             neighbors[#neighbors + 1] = (y - 1) * width + (x % width) + 1
             regions[id] = {
-                id = id, x = x, y = y, biome = biome, elevation = height_value, ocean_threshold = 0.40,
+                id = id, x = x, y = y, biome = biome, elevation = height_value, ocean_threshold = ocean_threshold,
                 temperature = temperature, moisture = moisture, water = moisture,
                 base_temperature = temperature, base_moisture = moisture,
                 climate_mean_temperature = temperature, climate_mean_moisture = moisture,
                 fertility = fertility, base_fertility = fertility,
                 biomass = 0.20 + fertility * 0.42,
                 capacity = 30 + fertility * 70, pollution = 0, disturbance = 0,
-                biome_candidate = biome, biome_candidate_years = 0, neighbors = neighbors
+                biome_candidate = biome, biome_candidate_years = 0, neighbors = neighbors,
+                geological_activity = profile and clamp(profile.geological_activity *
+                    (0.55 + height_value * 0.45), 0, 1) or nil
             }
         end
     end
@@ -1462,25 +1507,49 @@ EON.Biosphere = Biosphere
 
 local WorldGen = {}
 
-function WorldGen.generate(seed)
+function WorldGen.map_for_seed(seed, requested_generator_version)
     seed = tonumber(seed) or 1
+    if tonumber(requested_generator_version) == 2 then
+        return map_generate(RNG.new(seed):fork("eon.planet.map.v2")), nil
+    end
     local root = RNG.new(seed)
-    local map_rng = root:fork("eon.planet.map.v2")
-    local biosphere_rng = root:fork("eon.planet.biosphere.v2")
-    local map = map_generate(map_rng)
-    local orbit_rng = root:fork("eon.planet.orbit.v1")
+    local profile = generate_planet_profile(root:fork("eon.planet.profile.v1"))
+    return map_generate(root:fork("eon.planet.map.v3"), profile), profile
+end
+
+function WorldGen.generate(seed, requested_generator_version)
+    seed = tonumber(seed) or 1
+    local generator_version = tonumber(requested_generator_version) == 2 and 2 or 3
+    local root = RNG.new(seed)
+    local profile = generator_version == 3 and
+        generate_planet_profile(root:fork("eon.planet.profile.v1")) or nil
+    local map_rng = root:fork(generator_version == 2 and "eon.planet.map.v2" or "eon.planet.map.v3")
+    local biosphere_rng = root:fork(generator_version == 2 and "eon.planet.biosphere.v2" or "eon.planet.biosphere.v3")
+    local map = map_generate(map_rng, profile)
+    local orbit_rng = root:fork(generator_version == 2 and "eon.planet.orbit.v1" or "eon.planet.orbit.v2")
     local climate = {}
     -- An independent stream keeps stable worlds and old saves on their existing trajectories.
     if orbit_rng:chance(0.10) then
         local mean, swing = orbit_rng:float(), orbit_rng:float()
         local dim = orbit_rng:fork("eon.planet.orbit.dim"):chance(0.25)
-        climate.orbit = {
-            mean = dim and (0.45 + 0.025 * mean) or (0.32 + 0.44 * mean),
-            amplitude = dim and (0.005 + 0.020 * swing) or (0.10 + 0.40 * swing),
-            period = orbit_rng:int(180, 460),
-            phase = 2 * math.pi * orbit_rng:float()
-        }
+        if generator_version == 2 then
+            climate.orbit = {
+                mean = dim and (0.45 + 0.025 * mean) or (0.32 + 0.44 * mean),
+                amplitude = dim and (0.005 + 0.020 * swing) or (0.10 + 0.40 * swing),
+                period = orbit_rng:int(180, 460),
+                phase = 2 * math.pi * orbit_rng:float()
+            }
+        else
+            climate.orbit = {
+                mean = clamp(profile.insolation * (0.92 + mean * 0.08), 0.04, 0.99),
+                amplitude = dim and (0.005 + 0.020 * swing) or (0.08 + 0.28 * swing),
+                period = orbit_rng:int(180, 460),
+                phase = 2 * math.pi * orbit_rng:float()
+            }
+        end
         climate.insolation = orbit_light(climate.orbit, 0)
+    elseif profile then
+        climate.insolation = profile.insolation
     end
     local biosphere = biosphere_generate(map, biosphere_rng, climate.insolation)
     -- Cognitive potential is species-specific and seeded independently from map and population streams.
@@ -1495,8 +1564,9 @@ function WorldGen.generate(seed)
     end
 
     local world = {
-        meta = { version = "0.2.0", schema_version = 2, seed = seed, year = 0 },
-        planet = { map = map, biosphere = biosphere, climate = climate, ecology = { biomass = 0, biodiversity = 1, recovery = 0, recovery_active = false } },
+        meta = { version = "0.2.0", schema_version = 2, generator_version = generator_version, seed = seed, year = 0 },
+        planet = { map = map, biosphere = biosphere, climate = climate, profile = profile,
+            ecology = { biomass = 0, biodiversity = 1, recovery = 0, recovery_active = false } },
         civilization = { population = 0, knowledge = 0, era_name = "Доисторическая эпоха", social = { stability = 0.5 } },
         creator = { influence = 0, intervention_level = "medium" },
         calendar = { year = 0 },
@@ -1533,12 +1603,27 @@ function Save.migrate(world)
     local schema = tonumber(world.meta.schema_version) or 1
     if schema > 2 then return nil, "unsupported_save_schema_" .. tostring(schema) end
 
+    local generator_version = tonumber(world.meta.generator_version)
+    local regenerated_world_state = false
+    local regeneration_version = generator_version == 3 and 3 or 2
+    local seed = tonumber(world.meta.seed) or 1
+    if regeneration_version == 3 then
+        world.planet.profile = world.planet.profile or
+            generate_planet_profile(RNG.new(seed):fork("eon.planet.profile.v1"))
+    else
+        world.planet.profile = nil
+    end
     if not world.planet.map or not world.planet.biosphere then
-        local seed = tonumber(world.meta.seed) or 1
-        local map_rng = RNG.new(seed):fork("eon.planet.map.v2")
-        local biosphere_rng = RNG.new(seed):fork("eon.planet.biosphere.v2")
-        if not world.planet.map then world.planet.map = map_generate(map_rng) end
-        if not world.planet.biosphere then world.planet.biosphere = biosphere_generate(world.planet.map, biosphere_rng) end
+        regenerated_world_state = true
+        local root = RNG.new(seed)
+        local map_rng = root:fork(regeneration_version == 3 and "eon.planet.map.v3" or "eon.planet.map.v2")
+        local biosphere_rng = root:fork(regeneration_version == 3 and
+            "eon.planet.biosphere.v3" or "eon.planet.biosphere.v2")
+        if not world.planet.map then world.planet.map = map_generate(map_rng, world.planet.profile) end
+        if not world.planet.biosphere then
+            local initial_light = world.planet.profile and world.planet.profile.insolation
+            world.planet.biosphere = biosphere_generate(world.planet.map, biosphere_rng, initial_light)
+        end
         world.rng_states = world.rng_states or {}
         world.rng_states.map = world.rng_states.map or map_rng:get_state()
         world.rng_states.biosphere = world.rng_states.biosphere or biosphere_rng:get_state()
@@ -1546,6 +1631,7 @@ function Save.migrate(world)
 
     world.meta.schema_version = 2
     world.meta.version = world.meta.version or "0.2.0"
+    world.meta.generator_version = generator_version or (regenerated_world_state and 2 or 1)
     world.meta.year = tonumber(world.meta.year) or (world.calendar and tonumber(world.calendar.year)) or 0
     world.rng_states = world.rng_states or {}
     world.planet.ecology = world.planet.ecology or {}
@@ -1615,34 +1701,98 @@ local function save_path(slot)
     return slot
 end
 
+local function save_backup_slot(slot)
+    return (slot or DEFAULT_SLOT) .. "_backup"
+end
+
 local function has_current_world(world)
     return type(world) == "table" and type(world.meta) == "table"
         and world.meta.schema_version == 2 and type(world.planet) == "table"
         and world.planet.map and world.planet.biosphere and world.planetary
 end
 
-function Save.save(world, slot)
-    if not sys or not sys.save then return false, "defold_sys_save_unavailable" end
-    if not has_current_world(world) then
-        local migrated, reason = Save.migrate(clone(world))
-        if not migrated then return false, reason end
-        world = migrated
+local function hash_value(value)
+    local hash_value = 1
+    local seen = {}
+    local function absorb(token)
+        token = tostring(token)
+        for index = 1, #token do
+            hash_value = (hash_value * 131 + token:byte(index)) % 2147483647
+        end
+        hash_value = (hash_value * 131 + 255) % 2147483647
     end
-    local snapshot = {}
-    for key, value in pairs(world) do snapshot[key] = value end
-    snapshot.meta = clone(world.meta)
-    snapshot.meta.save_revision = 1
-    local path_ok, path = pcall(save_path, slot or DEFAULT_SLOT)
-    if not path_ok then return false, path end
-    local ok, result, reason = pcall(sys.save, path, snapshot)
-    if not ok then return false, result end
-    if not result then return false, reason or "save_failed" end
-    return true
+    local function visit(item)
+        local kind = type(item)
+        absorb(kind)
+        if kind == "nil" then
+            return
+        elseif kind == "boolean" or kind == "string" then
+            absorb(item)
+        elseif kind == "number" then
+            absorb(string.format("%.17g", item))
+        elseif kind == "table" then
+            if seen[item] then error("cyclic_save_data") end
+            seen[item] = true
+            local keys = {}
+            for key in pairs(item) do keys[#keys + 1] = key end
+            table.sort(keys, function(left, right)
+                local left_type, right_type = type(left), type(right)
+                if left_type ~= right_type then return left_type < right_type end
+                return left < right
+            end)
+            absorb(#keys)
+            for _, key in ipairs(keys) do
+                visit(key)
+                visit(item[key])
+            end
+            seen[item] = nil
+        else
+            error("unsupported_save_value_" .. kind)
+        end
+    end
+    visit(value)
+    return string.format("%08x", hash_value)
 end
 
-function Save.load(slot)
-    if not sys or not sys.load then return nil, "defold_sys_load_unavailable" end
-    slot = slot or DEFAULT_SLOT
+local function save_digest(snapshot)
+    local value = {}
+    for key, item in pairs(snapshot) do value[key] = item end
+    value.meta = clone(snapshot.meta)
+    value.meta.integrity_checksum = nil
+    return hash_value(value)
+end
+
+local function validate_saved_world(world)
+    if not has_current_world(world) then
+        return Save.migrate(world)
+    end
+    local revision = tonumber(world.meta.save_revision) or 1
+    if revision > 1 then
+        if revision ~= 2 or type(world.meta.integrity_checksum) ~= "string" then
+            return nil, "unsupported_save_revision_" .. tostring(revision)
+        end
+        if save_digest(world) ~= world.meta.integrity_checksum then
+            return nil, "save_integrity_failed"
+        end
+        world.meta.save_revision = nil
+        world.meta.integrity_checksum = nil
+        return world
+    end
+    if revision == 1 then
+        world.meta.save_revision = nil
+        world.meta.generator_version = tonumber(world.meta.generator_version) or 1
+        return world
+    end
+    return nil, "unsupported_save_revision_" .. tostring(revision)
+end
+
+local function safe_validate_saved_world(world)
+    local ok, migrated, reason = pcall(validate_saved_world, world)
+    if not ok then return nil, migrated end
+    return migrated, reason
+end
+
+local function raw_save_load(slot)
     local path_ok, path = pcall(save_path, slot)
     if not path_ok then return nil, path end
     local ok, world = pcall(sys.load, path)
@@ -1652,11 +1802,68 @@ function Save.load(slot)
         if not ok then return nil, world end
     end
     if not world or not next(world) then return nil, "save_not_found" end
-    if has_current_world(world) and world.meta.save_revision == 1 then
-        world.meta.save_revision = nil
-        return world
+    return world
+end
+
+function Save.save(world, slot)
+    if not sys or not sys.save then return false, "defold_sys_save_unavailable" end
+    slot = slot or DEFAULT_SLOT
+    if not has_current_world(world) then
+        local migrated, reason = Save.migrate(clone(world))
+        if not migrated then return false, reason end
+        world = migrated
     end
-    return Save.migrate(world)
+    local snapshot = {}
+    for key, value in pairs(world) do snapshot[key] = value end
+    snapshot.meta = clone(world.meta)
+    snapshot.meta.save_revision = 2
+    snapshot.meta.integrity_checksum = nil
+    snapshot.meta.recovered_from_backup = nil
+    snapshot.meta.integrity_checksum = save_digest(snapshot)
+    local path_ok, path = pcall(save_path, slot or DEFAULT_SLOT)
+    if not path_ok then return false, path end
+    local previous = raw_save_load(slot)
+    if previous then
+        local valid_previous = safe_validate_saved_world(clone(previous))
+        if valid_previous then
+            local backup_path_ok, backup_path = pcall(save_path, save_backup_slot(slot))
+            if not backup_path_ok then return false, backup_path end
+            local backup_ok, backup_result, backup_reason = pcall(sys.save, backup_path, previous)
+            if not backup_ok then return false, backup_result end
+            if not backup_result then return false, backup_reason or "save_backup_failed" end
+        end
+    end
+    local ok, result, reason = pcall(sys.save, path, snapshot)
+    if not ok then return false, result end
+    if not result then return false, reason or "save_failed" end
+    return true
+end
+
+function Save.load(slot)
+    if not sys or not sys.load then return nil, "defold_sys_load_unavailable" end
+    slot = slot or DEFAULT_SLOT
+    local world, primary_reason = raw_save_load(slot)
+    if world then
+        local loaded, reason = safe_validate_saved_world(world)
+        if loaded then return loaded end
+        primary_reason = reason
+    end
+    local backup, backup_reason = raw_save_load(save_backup_slot(slot))
+    if backup then
+        local recovered, recovery_reason = safe_validate_saved_world(backup)
+        if recovered then
+            recovered.meta.recovered_from_backup = true
+            local repaired = clone(recovered)
+            repaired.meta.recovered_from_backup = nil
+            Save.save(repaired, slot)
+            return recovered
+        end
+        backup_reason = recovery_reason
+    end
+    if primary_reason == "save_not_found" and backup_reason == "save_not_found" then
+        return nil, "save_not_found"
+    end
+    return nil, primary_reason or backup_reason or "save_read_failed"
 end
 
 EON.Save = Save

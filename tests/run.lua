@@ -6,6 +6,7 @@ local PlanetMap = require "scripts.planet_map"
 local ProceduralIdentity = require "scripts.procedural_identity"
 local SpeciesPortrait = require "scripts.species_portrait"
 local SettlementArt = require "scripts.settlement_art"
+local WorldSlots = require "scripts.world_slots"
 local passed, failed = 0, 0
 
 local function check(condition, message)
@@ -25,6 +26,13 @@ end
 
 local function near(a, b, epsilon)
     return math.abs(a - b) <= (epsilon or 0.0000001)
+end
+
+local function clone(value)
+    if type(value) ~= "table" then return value end
+    local copy = {}
+    for key, item in pairs(value) do copy[key] = clone(item) end
+    return copy
 end
 
 local function validate(world)
@@ -80,6 +88,9 @@ end)
 
 test("planet map is reproducible and has connected regions", function()
     local a, b = EON.WorldGen.generate(1001), EON.WorldGen.generate(1001)
+    check(a.planet.profile.water_inventory == b.planet.profile.water_inventory and
+        a.planet.profile.geological_activity == b.planet.profile.geological_activity and
+        a.planet.profile.insolation == b.planet.profile.insolation, "planet profile seed mismatch")
     local biome_set = {}
     for index = 1, #a.planet.map.regions do
         local region = a.planet.map.regions[index]
@@ -95,6 +106,82 @@ test("planet map is reproducible and has connected regions", function()
     local count = 0
     for _ in pairs(biome_set) do count = count + 1 end
     check(count >= 4, "expected several biomes")
+end)
+
+test("planet profile drives version 3 geography and stays in supported ranges", function()
+    local world = EON.WorldGen.generate(43119)
+    local profile = world.planet.profile
+    check(profile and profile.version == 1, "profile version missing")
+    check(profile.water_inventory >= 0.30 and profile.water_inventory <= 0.70, "water inventory out of range")
+    check(profile.geological_activity >= 0.15 and profile.geological_activity <= 0.85,
+        "geological activity out of range")
+    check(profile.insolation >= 0.65 and profile.insolation <= 0.90, "insolation out of range")
+    check(profile.atmosphere_density >= 0.45 and profile.atmosphere_density <= 0.90,
+        "atmosphere density out of range")
+    check(profile.greenhouse_strength >= 0.20 and profile.greenhouse_strength <= 0.80,
+        "greenhouse strength out of range")
+    local expected_sea = math.max(0.40, math.min(0.46, 0.37 + profile.water_inventory * 0.12))
+    for _, region in ipairs(world.planet.map.regions) do
+        check(near(region.ocean_threshold, expected_sea), "water inventory did not set sea level")
+        check(region.geological_activity >= 0 and region.geological_activity <= 1,
+            "regional geology out of range")
+        check(region.temperature >= 0 and region.temperature <= 1, "profile climate outside [0,1]")
+        check(region.moisture >= 0 and region.moisture <= 1, "profile moisture outside [0,1]")
+    end
+end)
+
+test("planet profile and map remain deterministic for 1000 seeds", function()
+    local fingerprints = {}
+    for seed = 900000, 900999 do
+        local map, profile = EON.WorldGen.map_for_seed(seed)
+        check(profile and profile.version == 1, "profile generator omitted a seed")
+        local regions = {}
+        local reached = { [1] = true }
+        local queue, cursor = { 1 }, 1
+        for index, region in ipairs(map.regions) do
+            check(region.id == index, "profile map region IDs are not contiguous")
+            for _, neighbor in ipairs(region.neighbors) do
+                check(map.regions[neighbor] ~= nil, "profile map has a missing neighbor")
+            end
+            check(region.elevation >= 0 and region.elevation <= 1, "profile elevation outside [0,1]")
+            check(region.temperature >= 0 and region.temperature <= 1, "profile temperature outside [0,1]")
+            check(region.moisture >= 0 and region.moisture <= 1, "profile moisture outside [0,1]")
+            regions[index] = region.biome .. ":" .. string.format("%.3f", region.elevation) .. ":" ..
+                string.format("%.3f", region.temperature) .. ":" .. string.format("%.3f", region.moisture)
+        end
+        while cursor <= #queue do
+            local region = map.regions[queue[cursor]]
+            for _, neighbor in ipairs(region.neighbors) do
+                if not reached[neighbor] then
+                    reached[neighbor] = true
+                    queue[#queue + 1] = neighbor
+                end
+            end
+            cursor = cursor + 1
+        end
+        check(#queue == 128, "profile map contains disconnected regions")
+        fingerprints[table.concat(regions, "|")] = true
+    end
+    local count = 0
+    for _ in pairs(fingerprints) do count = count + 1 end
+    check(count >= 990, "fewer than 990 unique planet maps across 1000 seeds: " .. count)
+end)
+
+test("legacy generator version 2 keeps its independent deterministic map", function()
+    local first = EON.WorldGen.generate(515151, 2)
+    local second = EON.WorldGen.generate(515151, 2)
+    check(first.meta.generator_version == 2 and first.planet.profile == nil, "legacy world changed generator contract")
+    local baseline = first.planet.map.regions[1]
+    check(baseline.biome == "alpine" and near(baseline.elevation, 0.9415131481461894) and
+        near(baseline.temperature, 0.2500156291027116) and near(baseline.moisture, 0.4194034896459463),
+        "generator v2 trajectory changed from its saved baseline")
+    for index, region in ipairs(first.planet.map.regions) do
+        local repeated = second.planet.map.regions[index]
+        check(region.biome == repeated.biome and near(region.elevation, repeated.elevation),
+            "legacy generator v2 map changed for the same seed")
+        check(near(region.temperature, repeated.temperature) and near(region.moisture, repeated.moisture),
+            "legacy generator v2 climate changed for the same seed")
+    end
 end)
 
 test("planet surface texture is seeded, shaded and transparent", function()
@@ -247,6 +334,8 @@ end)
 test("world generation creates Genesis Core schema 2", function()
     local world = EON.WorldGen.generate(2026)
     validate(world)
+    check(world.meta.generator_version == 3, "new world generator version missing")
+    check(world.planet.profile and world.planet.profile.version == 1, "new planet profile missing")
     check(world.civilization and world.creator and world.history, "Genesis Core domains missing")
     check(world.rng_states.biosphere ~= nil, "biosphere RNG state missing")
 end)
@@ -279,7 +368,7 @@ test("mutation modifies heritable traits", function()
 end)
 
 test("schema 1 migration preserves civilization, creator and calendar", function()
-    local legacy = EON.WorldGen.generate(424242)
+    local legacy = EON.WorldGen.generate(424242, 2)
     legacy.meta.schema_version = 1
     legacy.meta.version = "0.1.0"
     legacy.meta.year = 37
@@ -302,7 +391,7 @@ test("Defold save adapter round trip", function()
     local storage = {}
     _G.sys = {
         save = function(slot, value) storage[slot] = value; return true end,
-        load = function(slot) return storage[slot] end
+        load = function(slot) return clone(storage[slot]) end
     }
     local world = EON.WorldGen.generate(321)
     local ok, reason = EON.Save.save(world, "test_slot")
@@ -310,7 +399,136 @@ test("Defold save adapter round trip", function()
     local loaded, load_reason = EON.Save.load("test_slot")
     check(loaded ~= nil, "load failed: " .. tostring(load_reason))
     check(loaded.meta.seed == 321, "loaded seed mismatch")
+    check(loaded.meta.generator_version == 3 and loaded.planet.profile.version == 1,
+        "planet profile was lost in save round trip")
     _G.sys = previous_sys
+end)
+
+test("save integrity detects corruption and restores the previous backup", function()
+    local previous_sys = _G.sys
+    local storage = {}
+    _G.sys = {
+        save = function(slot, value) storage[slot] = clone(value); return true end,
+        load = function(slot) return clone(storage[slot]) end
+    }
+    local first = EON.WorldGen.generate(13579)
+    local second = EON.WorldGen.generate(24680)
+    check(EON.Save.save(first, "integrity_slot"), "first save failed")
+    check(storage.integrity_slot.meta.save_revision == 2, "save revision was not advanced")
+    check(type(storage.integrity_slot.meta.integrity_checksum) == "string", "save checksum missing")
+    check(EON.Save.save(second, "integrity_slot"), "second save failed")
+    check(storage.integrity_slot_backup.meta.seed == 13579, "previous save was not backed up")
+    storage.integrity_slot.meta.year = 987654
+    local loaded, reason = EON.Save.load("integrity_slot")
+    check(loaded ~= nil, "backup recovery failed: " .. tostring(reason))
+    check(loaded.meta.seed == 13579, "recovery returned the wrong world")
+    check(loaded.meta.recovered_from_backup, "backup recovery was not recorded")
+    check(storage.integrity_slot.meta.seed == 13579 and not storage.integrity_slot.meta.recovered_from_backup,
+        "recovered backup was not restored as the primary save")
+    _G.sys = previous_sys
+end)
+
+test("failed primary save leaves the last valid save intact", function()
+    local previous_sys = _G.sys
+    local storage, fail_primary = {}, false
+    _G.sys = {
+        save = function(slot, value)
+            if fail_primary and slot == "preserve_slot" then return false, "simulated_write_failure" end
+            storage[slot] = clone(value)
+            return true
+        end,
+        load = function(slot) return clone(storage[slot]) end
+    }
+    local first, second = EON.WorldGen.generate(31415), EON.WorldGen.generate(92653)
+    check(EON.Save.save(first, "preserve_slot"), "initial save failed")
+    fail_primary = true
+    local saved, reason = EON.Save.save(second, "preserve_slot")
+    check(not saved and reason == "simulated_write_failure", "primary failure was not reported")
+    local loaded = EON.Save.load("preserve_slot")
+    check(loaded and loaded.meta.seed == 31415, "failed write replaced the last valid save")
+    _G.sys = previous_sys
+end)
+
+test("failed backup write prevents replacing the current save", function()
+    local previous_sys = _G.sys
+    local storage, fail_backup = {}, false
+    _G.sys = {
+        save = function(slot, value)
+            if fail_backup and slot == "protected_slot_backup" then return false, "simulated_backup_failure" end
+            storage[slot] = clone(value)
+            return true
+        end,
+        load = function(slot) return clone(storage[slot]) end
+    }
+    local first, second = EON.WorldGen.generate(11223), EON.WorldGen.generate(44556)
+    check(EON.Save.save(first, "protected_slot"), "initial save failed")
+    fail_backup = true
+    local saved, reason = EON.Save.save(second, "protected_slot")
+    check(not saved and reason == "simulated_backup_failure", "backup failure was not reported")
+    local loaded = EON.Save.load("protected_slot")
+    check(loaded and loaded.meta.seed == 11223, "backup failure allowed primary replacement")
+    _G.sys = previous_sys
+end)
+
+test("archive accepts reproducible explicit seeds and rejects invalid values", function()
+    check(WorldSlots.parse_seed("104729") == 104729, "valid seed rejected")
+    check(WorldSlots.parse_seed("0") == nil, "zero seed accepted")
+    check(WorldSlots.parse_seed("1.5") == nil, "fractional seed accepted")
+    check(WorldSlots.parse_seed("2147483646") == nil, "out-of-range seed accepted")
+    local left, right = EON.WorldGen.generate(104729), EON.WorldGen.generate(104729)
+    check(left.meta.seed == right.meta.seed and left.planet.map.regions[1].biome == right.planet.map.regions[1].biome,
+        "repeated seed produced different starting worlds")
+end)
+
+test("archive creates a selected world from the entered seed", function()
+    local previous_sys = _G.sys
+    local storage = {}
+    _G.sys = {
+        get_save_file = function(app, slot) return app .. ":" .. slot end,
+        save = function(slot, value) storage[slot] = clone(value); return true end,
+        load = function(slot) return clone(storage[slot]) end
+    }
+    local current = EON.WorldGen.generate(321)
+    local entries = WorldSlots.list(1, current, false)
+    check(entries[1].preview.profile.version == 1, "archive preview omitted the planetary profile")
+    local world, reason = WorldSlots.open(2, { active = 1, current = current, time = 500, seed = 777 })
+    check(world ~= nil, "seeded archive creation failed: " .. tostring(reason))
+    check(world.meta.seed == 777, "archive ignored entered seed")
+    check(storage["eon:eon_world_2"].meta.seed == 777, "seeded world was not saved in selected slot")
+    check(storage["eon:eon_world_2"].planet.profile.version == 1, "seeded archive save lost its profile")
+    check(storage["eon:active_world"].index == 2, "active slot was not switched")
+    _G.sys = previous_sys
+end)
+
+test("legacy schema migration marks the preserved generator trajectory", function()
+    local legacy = EON.WorldGen.generate(31337, 2)
+    legacy.meta.schema_version = 1
+    legacy.meta.generator_version = nil
+    local migrated, reason = EON.Save.migrate(legacy)
+    check(migrated ~= nil, "legacy migration failed: " .. tostring(reason))
+    check(migrated.meta.generator_version == 1, "legacy trajectory was not versioned")
+    check(migrated.meta.seed == 31337, "legacy migration changed seed")
+    local regenerated = EON.WorldGen.generate(31337, 2)
+    regenerated.meta.schema_version = 1
+    regenerated.meta.generator_version = nil
+    regenerated.planet.map, regenerated.planet.biosphere = nil, nil
+    migrated = EON.Save.migrate(regenerated)
+    check(migrated.meta.generator_version == 2, "regenerated procedural state was not versioned")
+end)
+
+test("version 3 migration regenerates its seeded profile and geography", function()
+    local expected = EON.WorldGen.generate(654321)
+    local world = clone(expected)
+    world.planet.map, world.planet.biosphere = nil, nil
+    local migrated, reason = EON.Save.migrate(world)
+    check(migrated ~= nil, "version 3 regeneration failed: " .. tostring(reason))
+    check(migrated.meta.generator_version == 3, "version 3 was downgraded during regeneration")
+    check(migrated.planet.profile.version == expected.planet.profile.version, "profile version changed")
+    for index, region in ipairs(expected.planet.map.regions) do
+        local actual = migrated.planet.map.regions[index]
+        check(region.biome == actual.biome and near(region.elevation, actual.elevation),
+            "version 3 regenerated a different map")
+    end
 end)
 
 test("multi-seed long-run stability", function()
@@ -544,6 +762,65 @@ test("seasonal simulation advances four seasons per year and affects climate", f
     check(#world.planet.biosphere.statistics_history == 2, "annual statistics snapshot missing")
     local climate_series = Observatory.climate_series(world, 4)
     check(#climate_series == 2 and climate_series[#climate_series].year == 1, "climate history projection missing")
+end)
+
+test("planet profile drives atmospheric warming and hydrology", function()
+    local greenhouse = EON.WorldGen.generate(87123)
+    local baseline = clone(greenhouse)
+    greenhouse.planet.profile.atmosphere_density = 0.90
+    greenhouse.planet.profile.greenhouse_strength = 0.80
+    baseline.planet.profile.atmosphere_density = 0.45
+    baseline.planet.profile.greenhouse_strength = 0.20
+    greenhouse.planet.climate.warming_offset = 0.10
+    baseline.planet.climate.warming_offset = 0.10
+    greenhouse.planet.climate.moisture_offset = 0.10
+    baseline.planet.climate.moisture_offset = 0.10
+    EON.Climate.begin_year(greenhouse, 1)
+    EON.Climate.begin_year(baseline, 1)
+    check(greenhouse.planet.climate.global_temperature_anomaly >
+        baseline.planet.climate.global_temperature_anomaly,
+        "greenhouse forcing did not amplify warming")
+
+    local wet, dry = clone(greenhouse), clone(greenhouse)
+    wet.planet.profile.water_inventory = 0.70
+    dry.planet.profile.water_inventory = 0.30
+    EON.Climate.begin_year(wet, 7)
+    EON.Climate.begin_year(dry, 7)
+    check(wet.planet.map.regions[64].climate_mean_moisture > dry.planet.map.regions[64].climate_mean_moisture,
+        "water inventory did not amplify the hydrologic anomaly")
+end)
+
+test("all ten biomes are reachable and seasons do not cause false biome changes", function()
+    local world = EON.WorldGen.generate(731991)
+    local cases = {
+        { "ocean", 0.10, 0.50, 0.50 }, { "tundra", 0.60, 0.05, 0.50 },
+        { "boreal_forest", 0.60, 0.30, 0.60 }, { "temperate_forest", 0.60, 0.50, 0.70 },
+        { "rainforest", 0.60, 0.80, 0.97 }, { "grassland", 0.60, 0.50, 0.40 },
+        { "savanna", 0.60, 0.78, 0.30 }, { "desert", 0.60, 0.50, 0.05 },
+        { "wetland", 0.60, 0.45, 0.97 }, { "alpine", 0.96, 0.50, 0.50 }
+    }
+    for index, case in ipairs(cases) do
+        local region = world.planet.map.regions[index]
+        region.elevation, region.base_temperature, region.base_moisture = case[2], case[3], case[4]
+        region.temperature, region.moisture = case[3], case[4]
+        region.biome, region.biome_candidate, region.biome_candidate_years = case[1], case[1], 0
+    end
+    world.planet.climate.warming_offset = 0
+    world.planet.climate.moisture_offset = 0
+    for year = 1, 4 do
+        EON.Climate.begin_year(world, year)
+        for season = 1, 4 do EON.Climate.apply_season(world, season) end
+    end
+    for index, case in ipairs(cases) do
+        local region = world.planet.map.regions[index]
+        check(region.biome == case[1], "expected reachable biome " .. case[1] .. ", got " .. tostring(region.biome))
+        check(region.temperature >= 0 and region.temperature <= 1 and
+            region.moisture >= 0 and region.moisture <= 1, "seasonal climate escaped [0,1]")
+    end
+    for _, change in ipairs(world.planet.climate.biome_change_log or {}) do
+        check(change.region_id > #cases,
+            "seasonal variation caused an unsupported transition in a controlled region")
+    end
 end)
 
 test("climate-driven biome transitions require three stable years", function()
@@ -2220,8 +2497,8 @@ test("seeded planetary scenarios reproduce climates and rare natural outcomes",f
         {seed=3246599, outcome="unrealized", limit=500}
     }
     for _,case in ipairs(cases) do
-        local world=EON.WorldGen.generate(case.seed)
-        local another=EON.WorldGen.generate(case.seed)
+        local world=EON.WorldGen.generate(case.seed,2)
+        local another=EON.WorldGen.generate(case.seed,2)
         local climate=world.planet.climate
         local another_climate = another.planet.climate
         check((climate.orbit ~= nil) == (another_climate.orbit ~= nil),
