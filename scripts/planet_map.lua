@@ -3,6 +3,10 @@ local M = {}
 M.WIDTH = 320
 M.HEIGHT = 176
 
+-- Only the active full-resolution globe retains seed-dependent noise fields.
+-- Archive thumbnails and custom grids never replace this bounded cache.
+local globe_noise
+
 local function clamp(value, low, high)
     return math.max(low, math.min(high, value))
 end
@@ -53,6 +57,14 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
     local cloud_salt = (seed + 1201) * 144269
     local coast_salt = (seed + 419) * 144269
     local shore_salt = (seed + 887) * 144269
+    local fields
+    if width == M.WIDTH and height == M.HEIGHT and not grid then
+        if not globe_noise or globe_noise.seed ~= seed then
+            globe_noise = { seed = seed, terrain = {}, detail = {}, slope = {},
+                coast = {}, fine = {}, cloud = {} }
+        end
+        fields = globe_noise
+    end
     local pixels = {}
     local output = 0
 
@@ -96,12 +108,30 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     land01 * (1 - tx) * ty + land11 * tx * ty
                 -- Share a few deterministic noise fields across relief, water and cloud detail.
                 -- Recomputing many independent fields for every pixel stalled mobile rendering.
-                local terrain = smooth_noise(detail_x * 0.24 + 131, detail_y * 0.24 - 47, terrain_salt)
-                local detail, slope = smooth_noise(detail_x * 0.88 + 89, detail_y * 0.88 + 173, detail_salt, biome_layer)
-                local cloud = biome_layer and smooth_noise(detail_x * 0.24 + detail_y * 0.13 + 41,
-                    detail_y * 0.58 - 17, cloud_salt) or 0
-                local broad_coast = (smooth_noise(detail_x * 0.52, detail_y * 0.52, coast_salt) - 0.5) * 0.30
-                local fine = smooth_noise(detail_x * 2.61, detail_y * 2.61, shore_salt) - 0.5
+                local terrain, detail, slope, broad_coast, fine
+                if fields and fields.terrain[output] ~= nil then
+                    terrain, detail, slope = fields.terrain[output], fields.detail[output], fields.slope[output]
+                    broad_coast, fine = fields.coast[output], fields.fine[output]
+                else
+                    terrain = smooth_noise(detail_x * 0.24 + 131, detail_y * 0.24 - 47, terrain_salt)
+                    detail, slope = smooth_noise(detail_x * 0.88 + 89, detail_y * 0.88 + 173,
+                        detail_salt, biome_layer or fields ~= nil)
+                    broad_coast = (smooth_noise(detail_x * 0.52, detail_y * 0.52, coast_salt) - 0.5) * 0.30
+                    fine = smooth_noise(detail_x * 2.61, detail_y * 2.61, shore_salt) - 0.5
+                    if fields then
+                        fields.terrain[output], fields.detail[output], fields.slope[output] = terrain, detail, slope
+                        fields.coast[output], fields.fine[output] = broad_coast, fine
+                    end
+                end
+                local cloud = 0
+                if biome_layer then
+                    cloud = fields and fields.cloud[output]
+                    if cloud == nil or not fields then
+                        cloud = smooth_noise(detail_x * 0.24 + detail_y * 0.13 + 41,
+                            detail_y * 0.58 - 17, cloud_salt)
+                        if fields then fields.cloud[output] = cloud end
+                    end
+                end
                 local shoreline = 0.5 + broad_coast + fine * 0.16
 
                 if land < shoreline then

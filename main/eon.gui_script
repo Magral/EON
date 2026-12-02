@@ -115,7 +115,9 @@ end
 local function add_pie(self, x, y, width, height, color)
     local node = gui.new_pie_node(vmath.vector3(x, y, 0.1), vmath.vector3(width, height, 0))
     gui.set_fill_angle(node, 360)
-    gui.set_perimeter_vertices(node, 48)
+    -- Tiny population markers do not need the same tessellation as the globe.
+    local diameter = math.max(width, height)
+    gui.set_perimeter_vertices(node, diameter <= 12 and 12 or (diameter <= 32 and 24 or 48))
     gui.set_color(node, color)
     self.nodes[#self.nodes + 1] = node
     return node
@@ -393,7 +395,7 @@ local function draw_header(self, g)
     local controls_right = g.width - g.margin - navigation_inset
     local tab_width = 63 - navigation_inset / #tabs
     local start_x = controls_right - tab_width * #tabs - 62
-    add_button(self, start_x - 61, g.height - 16, 98, 26, "МИРЫ", "view_worlds", false)
+    add_button(self, start_x - 61, g.height - 28, 98, 30, "МИРЫ", "view_worlds", false)
     for index = 1, #tabs do
         local item = tabs[index]
         local x = start_x + (index - 0.5) * tab_width
