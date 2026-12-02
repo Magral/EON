@@ -17,7 +17,9 @@ end
 local function morphology(species, seed)
     local traits = species.traits or {}
     local state = math.floor(math.abs(tonumber(seed) or 1)) % 65521
-    local id = tostring(species.id)
+    -- Descendants keep the random part of their founder's silhouette.
+    local lineage = tostring(species.lineage_id or species.parent_lineage_id or species.id)
+    local id = lineage:match("^([^/]+)") or lineage
     for i = 1, #id do state = (state * 127 + id:byte(i)) % 65521 end
     local warmth = unit(traits.thermal_optimum) * 0.7 + state / 65521 * 0.3
     local armor = unit(traits.defense)

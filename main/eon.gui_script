@@ -143,7 +143,7 @@ local function add_species_portrait(self, species, x, y, diameter)
     local seed = self.world.meta.seed
     local traits = species.traits or {}
     local key = table.concat({ tostring(seed), tostring(species.id), tostring(species.role),
-        tostring(species.mutation_count or 0),
+        tostring(species.lineage_id or species.parent_lineage_id or ""), tostring(species.mutation_count or 0),
         tostring(traits.thermal_optimum), tostring(traits.defense),
         tostring(traits.attack), tostring(traits.senses),
         tostring((species.habitats or {}).ocean) }, ":")

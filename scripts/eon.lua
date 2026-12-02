@@ -1517,15 +1517,7 @@ function WorldGen.map_for_seed(seed, requested_generator_version)
     return map_generate(root:fork("eon.planet.map.v3"), profile), profile
 end
 
-function WorldGen.generate(seed, requested_generator_version)
-    seed = tonumber(seed) or 1
-    local generator_version = tonumber(requested_generator_version) == 2 and 2 or 3
-    local root = RNG.new(seed)
-    local profile = generator_version == 3 and
-        generate_planet_profile(root:fork("eon.planet.profile.v1")) or nil
-    local map_rng = root:fork(generator_version == 2 and "eon.planet.map.v2" or "eon.planet.map.v3")
-    local biosphere_rng = root:fork(generator_version == 2 and "eon.planet.biosphere.v2" or "eon.planet.biosphere.v3")
-    local map = map_generate(map_rng, profile)
+local function initial_climate(root, generator_version, profile)
     local orbit_rng = root:fork(generator_version == 2 and "eon.planet.orbit.v1" or "eon.planet.orbit.v2")
     local climate = {}
     -- An independent stream keeps stable worlds and old saves on their existing trajectories.
@@ -1551,7 +1543,33 @@ function WorldGen.generate(seed, requested_generator_version)
     elseif profile then
         climate.insolation = profile.insolation
     end
-    local biosphere = biosphere_generate(map, biosphere_rng, climate.insolation)
+    return climate
+end
+
+local function seed_founder_traits(biosphere, root, generator_version)
+    local role_genes = {
+        producer = { attack = 0.27, defense = 0.54, immunity = 0.60 },
+        herbivore = { attack = 0.39, defense = 0.57, immunity = 0.53 },
+        omnivore = { attack = 0.48, defense = 0.54, immunity = 0.56 },
+        predator = { attack = 0.60, defense = 0.50, immunity = 0.54 }
+    }
+    -- A separate stream preserves the existing map, populations and cognition rolls.
+    if generator_version == 4 then
+        local phenotype_rng = root:fork("eon.biosphere.phenotype.v1")
+        for _, species in ipairs(biosphere.species) do
+            local base = role_genes[species.role] or role_genes.herbivore
+            local rng = phenotype_rng:fork(species.id)
+            local mobility = species.traits.mobility or 0.5
+            local resilience = species.traits.resilience or 0.5
+            species.traits.attack = clamp(base.attack + (mobility - 0.5) * 0.10 +
+                (rng:float() - 0.5) * 0.16, 0.05, 0.95)
+            species.traits.defense = clamp(base.defense + (resilience - 0.5) * 0.10 +
+                (rng:float() - 0.5) * 0.16, 0.05, 0.95)
+            species.traits.immunity = clamp(base.immunity + (resilience - 0.5) * 0.08 +
+                (rng:float() - 0.5) * 0.12, 0.05, 0.95)
+        end
+    end
+
     -- Cognitive potential is species-specific and seeded independently from map and population streams.
     local cognition_rng = root:fork("eon.biosphere.cognition.v1")
     local cognition_traits = { "communication", "memory", "learning", "sociality", "manipulation", "senses" }
@@ -1562,6 +1580,21 @@ function WorldGen.generate(seed, requested_generator_version)
         end
         species.founder_traits = clone(species.traits)
     end
+end
+
+function WorldGen.generate(seed, requested_generator_version)
+    seed = tonumber(seed) or 1
+    local requested = tonumber(requested_generator_version)
+    local generator_version = (requested == 2 or requested == 3) and requested or 4
+    local root = RNG.new(seed)
+    local profile = generator_version >= 3 and
+        generate_planet_profile(root:fork("eon.planet.profile.v1")) or nil
+    local map_rng = root:fork(generator_version == 2 and "eon.planet.map.v2" or "eon.planet.map.v3")
+    local biosphere_rng = root:fork(generator_version == 2 and "eon.planet.biosphere.v2" or "eon.planet.biosphere.v3")
+    local map = map_generate(map_rng, profile)
+    local climate = initial_climate(root, generator_version, profile)
+    local biosphere = biosphere_generate(map, biosphere_rng, climate.insolation)
+    seed_founder_traits(biosphere, root, generator_version)
 
     local world = {
         meta = { version = "0.2.0", schema_version = 2, generator_version = generator_version, seed = seed, year = 0 },
@@ -1605,9 +1638,9 @@ function Save.migrate(world)
 
     local generator_version = tonumber(world.meta.generator_version)
     local regenerated_world_state = false
-    local regeneration_version = generator_version == 3 and 3 or 2
+    local regeneration_version = (generator_version == 3 or generator_version == 4) and generator_version or 2
     local seed = tonumber(world.meta.seed) or 1
-    if regeneration_version == 3 then
+    if regeneration_version >= 3 then
         world.planet.profile = world.planet.profile or
             generate_planet_profile(RNG.new(seed):fork("eon.planet.profile.v1"))
     else
@@ -1616,13 +1649,19 @@ function Save.migrate(world)
     if not world.planet.map or not world.planet.biosphere then
         regenerated_world_state = true
         local root = RNG.new(seed)
-        local map_rng = root:fork(regeneration_version == 3 and "eon.planet.map.v3" or "eon.planet.map.v2")
-        local biosphere_rng = root:fork(regeneration_version == 3 and
+        local map_rng = root:fork(regeneration_version >= 3 and "eon.planet.map.v3" or "eon.planet.map.v2")
+        local biosphere_rng = root:fork(regeneration_version >= 3 and
             "eon.planet.biosphere.v3" or "eon.planet.biosphere.v2")
         if not world.planet.map then world.planet.map = map_generate(map_rng, world.planet.profile) end
         if not world.planet.biosphere then
             local initial_light = world.planet.profile and world.planet.profile.insolation
+            if regeneration_version == 4 then
+                initial_light = initial_climate(root, regeneration_version, world.planet.profile).insolation
+            end
             world.planet.biosphere = biosphere_generate(world.planet.map, biosphere_rng, initial_light)
+            if regeneration_version == 4 then
+                seed_founder_traits(world.planet.biosphere, root, regeneration_version)
+            end
         end
         world.rng_states = world.rng_states or {}
         world.rng_states.map = world.rng_states.map or map_rng:get_state()
