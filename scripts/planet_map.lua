@@ -49,7 +49,7 @@ local function bilerp(a, b, c, d, tx, ty, key, fallback)
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
-function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid)
+function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
     if grid then
@@ -131,7 +131,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     end
                 end
                 local cloud = 0
-                if biome_layer then
+                if biome_layer and not external_clouds then
                     cloud = fields and fields.cloud[output]
                     if cloud == nil or not fields then
                         cloud = smooth_noise(detail_x * 0.24 + detail_y * 0.13 + 41,
@@ -195,7 +195,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 end
                 local texture = 0.84 + terrain * 0.30
                 local cloud_limit = land < shoreline and 0.085 or 0.43
-                local cloud_alpha = biome_layer and clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, cloud_limit) or 0
+                local cloud_alpha = biome_layer and not external_clouds and
+                    clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, cloud_limit) or 0
                 local sun_glint = clamp((detail - 0.90) * 1.0, 0, 0.08)
 
                 red, green, blue = red * light * texture, green * light * texture, blue * light * texture
