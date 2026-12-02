@@ -8,6 +8,7 @@ local SettlementArt = require "scripts.settlement_art"
 local DynamicTexture = require "visual_core.dynamic_texture"
 local TextureCache = require "visual_core.texture_cache"
 local ScreenLayout = require "visual_core.screen_layout"
+local PlanetAtmosphere = require "scripts.planet_atmosphere"
 
 -- Only repeatable visual assets are cached; live map surfaces are not.
 local function cached_pixels(self, kind, key, generate)
@@ -222,6 +223,7 @@ local function add_meter(self, center, y, width, label, value, color)
 end
 
 local function clear_scene(self)
+    self.cloud_node = nil
     for index = #self.nodes, 1, -1 do
         gui.delete_node(self.nodes[index])
     end
@@ -265,7 +267,10 @@ local function get_geometry(self)
     local _, _, _, _, grid_width, grid_height = ScreenLayout.fit(
         1.76, 1, map_area, math.min(height * 0.68, map_area * 0.59), "contain")
     -- Preserve the map's 2:1 data while projecting its live surface onto a globe.
-    local planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18)
+    local planet_center_y = height * 0.51
+    -- Leave room for the map heading and layer buttons, including the atmosphere rim.
+    local planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
+        2 * math.min(planet_center_y - 93, height - 79 - planet_center_y) / 1.035)
     local cell_x = planet_diameter / 16
     local cell = planet_diameter / 8
     return {
@@ -275,14 +280,14 @@ local function get_geometry(self)
         cell = cell,
         cell_x = cell_x,
         planet_diameter = planet_diameter,
-        planet_bottom = height * 0.51 - planet_diameter * 0.5,
+        planet_bottom = planet_center_y - planet_diameter * 0.5,
         row_height = grid_height / 8,
         grid_width = grid_width,
         grid_height = grid_height,
         map_columns = 16,
         map_rows = 8,
         map_left = margin + (map_area - grid_width) * 0.5,
-        map_bottom = height * 0.51 - grid_height * 0.5,
+        map_bottom = planet_center_y - grid_height * 0.5,
         side_left = margin + map_area + 28,
         side_width = math.max(180, width - map_area - margin * 2 - 28)
     }
@@ -460,7 +465,7 @@ local function draw_space(self, g, center_x, center_y)
         if ready then self.space_seed = seed end
     end
     if self.space_seed == seed then
-        local node = add_box(self, center_x, center_y, g.grid_width + 26, g.grid_height + 12,
+        local node = add_box(self, center_x, center_y, g.grid_width + 26, g.planet_diameter + 10,
             vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
     end
@@ -489,6 +494,27 @@ local function draw_city(self, aggregate, index, x, y, extent, society, color, c
     else
         add_pie(self, x, y, extent * .4, extent * .4, color)
     end
+end
+
+local function draw_clouds(self, g, center_x, center_y)
+    if self.layer ~= "biome" then return end
+    local seed, style, density, key = PlanetAtmosphere.parameters(self.world)
+    local name = "eon_planet_clouds"
+    local size = PlanetAtmosphere.SIZE
+    if self.cloud_key ~= key then
+        local pixels = cached_pixels(self, "clouds", key, function()
+            return PlanetAtmosphere.rasterize(seed, style, density)
+        end)
+        if upload_texture(self, name, size, size, pixels, key) then
+            self.cloud_key = key
+        end
+    end
+    if self.cloud_key ~= key then return end
+    local node = add_box(self, center_x, center_y, g.planet_diameter, g.planet_diameter,
+        vmath.vector4(1, 1, 1, 1))
+    gui.set_texture(node, name)
+    gui.set_rotation(node, vmath.vector3(0, 0, self.cloud_angle))
+    self.cloud_node = node
 end
 
 local function draw_map(self, g)
@@ -541,7 +567,7 @@ local function draw_map(self, g)
     if self.planet_texture_key ~= texture_key then
         local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
             PlanetMap.WIDTH, PlanetMap.HEIGHT,
-            { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome")
+            { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome", nil, true)
         texture_ready = upload_texture(self, "eon_planet_surface", PlanetMap.WIDTH,
             PlanetMap.HEIGHT, buffer, texture_key)
         self.planet_texture_ready = texture_ready
@@ -552,18 +578,20 @@ local function draw_map(self, g)
     local center_y = g.map_bottom + g.grid_height * 0.5
     if texture_ready then
         draw_space(self, g, center_x, center_y)
+        -- The atmospheric halo belongs behind the opaque terrain, not over it.
+        add_pie(self, center_x, center_y, g.planet_diameter * 1.035, g.planet_diameter * 1.035,
+            vmath.vector4(0.12, 0.46, 0.65, 0.42))
         local surface = gui.new_box_node(vmath.vector3(center_x, center_y, 0.05),
             vmath.vector3(g.planet_diameter, g.planet_diameter, 0))
         gui.set_texture(surface, "eon_planet_surface")
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
+        draw_clouds(self, g, center_x, center_y)
         for _, latitude in ipairs({ -0.58, 0, 0.58 }) do
             local half_width = g.planet_diameter * 0.5 * math.sqrt(1 - latitude * latitude)
             add_box(self, center_x, center_y + latitude * g.planet_diameter * 0.5,
                 half_width * 2, 1.2, vmath.vector4(0.72, 0.91, 0.94, 0.16))
         end
-        add_pie(self, center_x, center_y, g.planet_diameter * 1.02, g.planet_diameter * 1.02,
-            vmath.vector4(0.12, 0.46, 0.65, 0.52))
         add_pie(self, center_x, center_y, g.planet_diameter * 0.995, g.planet_diameter * 0.995,
             vmath.vector4(0.72, 0.91, 0.94, 0.12))
         gui.set_inner_radius(self.nodes[#self.nodes], g.planet_diameter * 0.493)
@@ -1991,6 +2019,7 @@ local function set_world(self, world, index, save_blocked)
     local surface = self.dynamic_textures["eon_planet_surface"]
     if surface then DynamicTexture.invalidate(surface) end
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
+    self.cloud_angle = (world.meta.seed or 0) % 360
     self.rng = EON.RNG.for_biosphere(world)
     self.season_accumulator, self.refresh_accumulator = 0, 0
     local stopped_outcome = world.planetary.outcome ~= nil and not world.planetary.observing
@@ -2402,6 +2431,10 @@ function update(self, dt)
     end
 
     update_migration_particles(self, dt)
+    if not self.paused and self.cloud_node then
+        self.cloud_angle = (self.cloud_angle + dt * 1.8) % 360
+        gui.set_rotation(self.cloud_node, vmath.vector3(0, 0, self.cloud_angle))
+    end
     self.refresh_accumulator = self.refresh_accumulator + dt
     if self.refresh_accumulator >= 0.35 then
         self.refresh_accumulator = 0
