@@ -149,7 +149,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y audio_map_x history_card_x history_card_y history_back_x history_back_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -192,7 +192,7 @@ print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(side_left + side_width / 2), gui_y(75), tab(4), tab(5), tab(6),
       x(species_layer), y(467), x(species_layer + (map_width - 10) / 9), x(logical_width / 2), gui_y(540 * .40),
-      x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), gui_y(540 - 17), gui_y(270 + 82), tab(1),
+      x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), gui_y(540 - 17), gui_y(270 + 82), gui_y(270 - 148),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59))
 PY
 )
@@ -208,7 +208,8 @@ PY
     fi
     local navigation
     navigation=$(grep -Fc "EON ANDROID VIEW map" "$reports/$phase.log" || true)
-    tap_and_wait "$audio_map_x" "$y" "EON ANDROID VIEW map" "$((navigation + 1))"
+    tap_and_wait "$seed_center_x" "$settings_back_y" "EON ANDROID SETTINGS RETURN map"
+    wait_log "EON ANDROID VIEW map" "$((navigation + 1))"
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-species-layer.png"
@@ -241,11 +242,18 @@ PY
     adb exec-out screencap -p > "$reports/$phase-outcome.png"
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
     wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
-    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
+    if [[ "$loaded" == "true" ]]; then
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
+    fi
     tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-creator.png"
-    tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
+    if [[ "$loaded" == "true" ]]; then
+        tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
+    else
+        tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR CLOSED PAUSED"
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
+    fi
     wait_log "EON ANDROID AUDIO EFFECT creator"
     if [[ "$loaded" != "true" ]]; then
         tap_and_wait "$audio_x" "$audio_y" "EON ANDROID VIEW settings" 2
