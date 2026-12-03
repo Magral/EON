@@ -283,6 +283,7 @@ PY
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
     fi
     tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
+    wait_log "EON ANDROID CREATOR SCENE region=1 biome="
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-creator.png"
     if [[ "$loaded" == "true" ]]; then

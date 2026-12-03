@@ -2175,6 +2175,43 @@ local function draw_worlds(self, g)
     end
 end
 
+local function creator_region_banner(self, event, x, y, w, h, art)
+    local world=self.world
+    local region=world.planet.map.regions[event.region_id or 0]
+    local biome=region and EON.Biomes[region.biome]
+    if not biome then return false end
+
+    local palette=ProceduralIdentity.planet(world).biome_colors
+    local color=palette[region.biome]
+    if not color then return false end
+    local seed=world.meta.seed
+    local name="eon_creator_biome"
+    local key=table.concat({seed,region.id,region.biome,color.r,color.g,color.b},":")
+    local texture=self.dynamic_textures[name]
+    if not texture or texture.revision~=key then
+        local pixels=cached_pixels(self,"creator-landscape",key,function()
+            return PlanetMap.landscape(region,color,seed)
+        end)
+        if not upload_texture(self,name,PlanetMap.REGION_WIDTH,PlanetMap.REGION_HEIGHT,pixels,key) then
+            return false
+        end
+    end
+
+    local badge_w=math.min(w*.24,h*1.35)
+    local landscape_w=w-badge_w-8
+    add_atlas_image(self,x-w*.5+badge_w*.5,y,badge_w,h,art,.2)
+    local cx=x+w*.5-landscape_w*.5
+    local node=add_box(self,cx,y,landscape_w,h,vmath.vector4(1,1,1,1))
+    gui.set_texture(node,name)
+    add_box(self,cx,y-h*.5+11,landscape_w,22,vmath.vector4(.025,.055,.085,.94))
+    add_text(self,cx,y-h*.5+11,"РЕГИОН "..region.id.."  ·  "..biome.name,.45,COLORS.text)
+    if self.android_probe and self.creator_banner_probe~=event then
+        self.creator_banner_probe=event
+        print("EON ANDROID CREATOR SCENE region="..region.id.." biome="..region.biome)
+    end
+    return true
+end
+
 local function draw_creator_decision_modal(self,g)
     local event = self.world.creator.pending
     if not self.creator_modal or not event then return end
@@ -2189,8 +2226,8 @@ local function draw_creator_decision_modal(self,g)
     local x,y=g.width*.5,g.height*.5
     add_box(self,x,y,w,h,COLORS.panel)
     add_box(self,x,y+h*.5-2,w-8,3,COLORS.accent)
-    add_text(self,x,y+h*.5-30,"Ⅱ  СИМУЛЯЦИЯ НА ПАУЗЕ",.63,COLORS.selected)
-    add_text(self,x,y+h*.5-56,"✦  ЗНАК СОЗДАТЕЛЯ",.86,COLORS.accent)
+    add_text(self,x,y+h*.5-30,"СИМУЛЯЦИЯ НА ПАУЗЕ",.63,COLORS.selected)
+    add_text(self,x,y+h*.5-56,"ЗНАК СОЗДАТЕЛЯ",.86,COLORS.accent)
     add_text(self,x,y+h*.5-78,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
     local event_art = {
@@ -2204,10 +2241,10 @@ local function draw_creator_decision_modal(self,g)
     local banner_w, banner_h = w-48, math.min(140,h*.30)
     local banner_y = y+h*.14
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
-    local banner = gui.new_box_node(vmath.vector3(x,banner_y,.2),vmath.vector3(banner_w,banner_h,0))
-    gui.set_texture(banner,"eon_art")
-    gui.play_flipbook(banner,event_art[event.kind] or "recovery")
-    self.nodes[#self.nodes+1]=banner
+    local art=event_art[event.kind] or "recovery"
+    if not creator_region_banner(self,event,x,banner_y,banner_w,banner_h,art) then
+        add_atlas_image(self,x,banner_y,banner_w,banner_h,art,.2)
+    end
 
     add_box(self,x,y-22,banner_w,34,vmath.vector4(.035,.075,.095,.98))
     local context=add_text(self,x,y-22,event.context,.47,COLORS.muted)
@@ -2243,19 +2280,19 @@ local function draw_creator_decision_modal(self,g)
         add_atlas_image(self,cx,card_y,card_w,card_h,
             option_art[o.id] or event_art[event.kind] or "recovery",.18)
         local art_veil=gui.new_box_node(vmath.vector3(cx,card_y,.28),vmath.vector3(card_w,card_h,0))
-        gui.set_color(art_veil,vmath.vector4(.025,.055,.07,.62))
+        gui.set_color(art_veil,vmath.vector4(.025,.055,.07,.83))
         self.nodes[#self.nodes+1]=art_veil
         add_box(self,cx,card_y+card_h*.5-2,card_w-4,3,accent)
         add_pie(self,cx-card_w*.5+26,card_y+card_h*.5-23,28,28,accent)
         add_text(self,cx-card_w*.5+26,card_y+card_h*.5-23,string.format("%02d",i),.37,COLORS.text)
-        local label=add_text(self,cx,card_y+card_h*.5-49,o.label,.48,affordable and COLORS.text or COLORS.disaster)
+        local label=add_text(self,cx,card_y+card_h*.5-49,o.label,.48,affordable and COLORS.text or COLORS.selected)
         gui.set_size(label,vmath.vector3(card_w/.64-18,38,0))
         gui.set_line_break(label,true)
         local detail=o.description
         if o.cost>0 then detail=detail.."  ·  "..integer(o.cost).." ЭХО" end
         if not affordable then detail=detail.."  ·  НЕ ХВАТАЕТ ЭХО" end
         local desc=add_text(self,cx,card_y-card_h*.5+34,detail,.36,
-            affordable and COLORS.muted or COLORS.disaster)
+            affordable and COLORS.text or COLORS.selected)
         gui.set_size(desc,vmath.vector3(card_w/.48-20,48,0))
         gui.set_line_break(desc,true)
     end
