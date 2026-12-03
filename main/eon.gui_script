@@ -1686,17 +1686,92 @@ local function draw_science_panel(self,g)
 end
 
 local HISTORY_PAGE_SIZE = 4
+local ChronicleView = require "scripts.chronicle_view"
+
+local function history_wrap(self, x, y, width, value, scale, color)
+    local node=add_text(self,x,y,value,scale,color)
+    gui.set_size(node,vmath.vector3(width/(scale*1.3),120,0))
+    gui.set_pivot(node,gui.PIVOT_N)
+    gui.set_line_break(node,true)
+    return node
+end
+
+local function history_landscape(self,event,biome,slot,x,y,w,h)
+    local seed=self.world.meta.seed
+    self.history_colors=self.history_colors or ProceduralIdentity.planet(self.world).biome_colors
+    local color=self.history_colors[biome]
+    if not color then return false end
+    local name="eon_history_biome_"..slot
+    local key=table.concat({seed,event.region_id,biome,color.r,color.g,color.b},":")
+    local texture=self.dynamic_textures[name]
+    if not texture or texture.revision~=key then
+        local pixels=cached_pixels(self,"history-landscape",key,function()
+            return PlanetMap.landscape({id=event.region_id,biome=biome},color,seed)
+        end)
+        if not upload_texture(self,name,PlanetMap.REGION_WIDTH,PlanetMap.REGION_HEIGHT,pixels,key) then
+            return false
+        end
+    end
+    local node=add_box(self,x,y,w,h,vmath.vector4(1,1,1,1))
+    gui.set_texture(node,name)
+    return true
+end
+
+local function draw_history_event(self, g, event, cause, effect, era)
+    local cx, heading = g.width*.5, g.height-78
+    local w=math.min(g.width-2*g.margin,1060)
+    local left=cx-w*.5
+    add_text(self,cx,heading,"ХРОНИКА · "..era,.70,COLORS.accent)
+    add_box(self,cx,heading-192,w,315,COLORS.panel)
+    add_box(self,cx,heading-35,w,2,COLORS.accent)
+    local image_width=w*.43
+    local ix=left+image_width*.5+12
+    local from,to=ChronicleView.biomes(event)
+    if from and to and
+        history_landscape(self,event,to,2,ix,heading-266,image_width,138) and
+        history_landscape(self,event,from,1,ix,heading-118,image_width,138) then
+        add_box(self,ix,heading-62,100,23,COLORS.panel)
+        add_box(self,ix,heading-210,100,23,COLORS.panel)
+        add_text(self,ix,heading-62,"ДО",.53,COLORS.text)
+        add_text(self,ix,heading-210,"ПОСЛЕ",.53,COLORS.accent)
+    else
+        add_atlas_image(self,ix,heading-192,image_width,287,ChronicleView.art(event),.20)
+    end
+    local tx=left+image_width+22+(w-image_width-34)*.5
+    local tw=w-image_width-46
+    add_text(self,tx,heading-62,"ГОД "..event.year.."  ·  "..ChronicleView.category(event),.53,COLORS.accent)
+    history_wrap(self,tx,heading-83,tw,event.title,.74,COLORS.selected)
+    history_wrap(self,tx,heading-133,tw,ChronicleView.detail(event),.59,COLORS.text)
+
+    local function draw_link(y,label,target)
+        add_button(self,tx,y,tw,31,label.." · ГОД "..target.year,"history_event_"..target.id,false)
+        history_wrap(self,tx,y-20,tw,target.title,.48,COLORS.muted)
+    end
+    if cause then
+        draw_link(heading-219,"ПРЕДЫСТОРИЯ",cause)
+    elseif event.related_id then
+        add_text(self,tx,heading-219,"Ранняя запись больше не хранится.",.49,COLORS.muted)
+    end
+    if effect then draw_link(heading-281,"ПОСЛЕДСТВИЕ",effect) end
+    add_button(self,cx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
+end
 
 local function draw_history(self, g)
     local center, heading_y = g.width * .5, g.height - 78
     local width = g.width - 2 * g.margin
     local filters = {
-        { "all", "ВСЁ" }, { "disaster", "БЕДСТВИЯ" }, { "civilization", "ОБЩЕСТВО" },
-        { "politics", "ПОЛИТИКА" }, { "creator", "СОЗДАТ." }, { "lifecycle", "ЭПОХИ" }
+        { "all", "ВСЁ" }, { "biosphere", "БИОСФЕРА" }, { "civilization", "ОБЩЕСТВО" },
+        { "disaster", "БЕДСТВИЯ" }, { "politics", "ПОЛИТИКА" },
+        { "creator", "СОЗДАТ." }, { "lifecycle", "ЭПОХИ" }
     }
     local filter = self.history_filter or "all"
     local offset = self.history_offset or 0
     local entries, total, era = EON.Chronicle.page(self.world, offset, filter, HISTORY_PAGE_SIZE)
+    if self.history_event then
+        local event,cause,effect=ChronicleView.links(self.world,self.history_event)
+        if event then draw_history_event(self,g,event,cause,effect,era); return end
+        self.history_event=nil
+    end
     if offset >= total and offset > 0 then
         offset = math.floor(math.max(0, total - 1) / HISTORY_PAGE_SIZE) * HISTORY_PAGE_SIZE
         self.history_offset = offset
@@ -1704,15 +1779,10 @@ local function draw_history(self, g)
     end
     add_text(self, center, heading_y, "ХРОНИКА · " .. era, .70, COLORS.accent)
     for index, item in ipairs(filters) do
-        add_button(self, center + (index - 3.5) * width / 6, heading_y - 34, width / 6 - 5, 28,
+        add_button(self, center + (index - (#filters+1)/2) * width / #filters, heading_y - 34, width / #filters - 5, 28,
             item[2], "history_filter_" .. item[1], filter == item[1])
     end
 
-    local art = {
-        disaster = "famine", extinction = "disease", speciation = "evolution", biome = "recovery",
-        recovery = "recovery", creator = "insight", politics = "war", civilization = "agriculture",
-        lifecycle = "space"
-    }
     local tints = {
         disaster = COLORS.disaster, extinction = COLORS.disaster, speciation = COLORS.producer,
         biome = COLORS.accent, recovery = COLORS.producer, creator = COLORS.season,
@@ -1727,23 +1797,22 @@ local function draw_history(self, g)
         local tint = tints[event.source] or COLORS.accent
         add_box(self, x, top - card_height * .5, card_width, card_height, COLORS.panel)
         add_box(self, x, top - 1, card_width, 2, tint)
-        local image_height = card_height * .40
-        add_atlas_image(self, x, top - 12 - image_height * .5,
-            card_width - 14, image_height, art[event.source] or "insight", .20)
+        local image_height = card_height * .49
+        local iy=top-12-image_height*.5
+        local _,to=ChronicleView.biomes(event)
+        if not to or not history_landscape(self,event,to,index,x,iy,card_width-14,image_height) then
+            add_atlas_image(self,x,iy,card_width-14,image_height,ChronicleView.art(event),.20)
+        end
         add_box(self, x, top - 28, math.min(card_width - 24, 135), 24, COLORS.panel)
         add_text(self, x, top - 28, "ГОД " .. event.year, .47, tint)
 
-        local title_y = top - image_height - 33
-        local title = add_text(self, x, title_y,
-            event.title .. (event.related_id and "  ← #" .. event.related_id or ""), .49, tint)
-        gui.set_size(title, vmath.vector3((card_width - 22) / (.49 * 1.3), 28, 0))
-        gui.set_line_break(title, true)
-        local subject = event.subject_name or ""
-        local detail = add_text(self, x, title_y - 36,
-            (subject ~= "" and subject .. " · " or "") .. event.detail, .49, COLORS.text)
-        gui.set_size(detail, vmath.vector3((card_width - 22) / (.49 * 1.3), 94, 0))
-        gui.set_pivot(detail, gui.PIVOT_N)
-        gui.set_line_break(detail, true)
+        local title_y = top - image_height - 28
+        history_wrap(self,x,title_y,card_width-20,event.title,.63,tint)
+        add_text(self,x,title_y-55,ChronicleView.category(event),.51,COLORS.muted)
+        add_button(self,x,top-card_height+28,card_width-24,32,"ОТКРЫТЬ","history_event_"..event.id,false)
+        -- The illustration and rest of the card are also a forgiving touch target.
+        local hit=add_box(self,x,top-card_height*.5,card_width,card_height,vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1]={node=hit,action="history_event_"..event.id}
     end
 
     if total == 0 then
@@ -2290,7 +2359,7 @@ local function set_world(self, world, index, save_blocked)
     self.layer, self.layer_label = "biome", "БИОМЫ"
     self.map_layers = {}
     self.selected_region, self.selected_species = 1, 1
-    self.history_offset, self.history_filter = nil, nil
+    self.history_offset, self.history_filter, self.history_event, self.history_colors = nil, nil, nil, nil
     self.technology_selected, self.creator_status = nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
     sync_audio(self, true)
@@ -2445,7 +2514,16 @@ local function apply_action(self, action)
         end
     elseif action == "view_history" then
         self.view="history"
-        self.history_offset=0
+        self.history_offset,self.history_event=0,nil
+    elseif string.sub(action,1,14)=="history_event_" then
+        local id=tonumber(string.sub(action,15))
+        if ChronicleView.links(self.world,id) then
+            self.history_event=id
+            if self.android_probe then print("EON ANDROID HISTORY EVENT "..id) end
+        end
+    elseif action=="history_list" then
+        self.history_event=nil
+        if self.android_probe then print("EON ANDROID HISTORY LIST") end
     elseif string.sub(action,1,15)=="history_filter_" then
         self.history_filter=string.sub(action,16)
         self.history_offset=0
