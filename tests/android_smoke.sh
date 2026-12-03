@@ -149,7 +149,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -193,7 +193,9 @@ print(y(28), x(right - 30), x(tabs - 61), y(28),
       tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(side_left + side_width / 2), gui_y(75), tab(4), tab(5), tab(6),
       x(species_layer), y(467), x(species_layer + (map_width - 10) / 9), x(logical_width / 2), gui_y(540 * .40),
       x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), gui_y(540 - 17), gui_y(270 + 82), gui_y(270 - 148),
-      x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28))
+      x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
+      x(side_left + side_width / 2), gui_y(540 * (.145 + .11) + 540 * .11 + 12 + 4),
+      x(margin + 80), gui_y(540 - 70))
 PY
 )
     # Exercise the actual settings controls in both layouts and persistence across app restart.
@@ -220,6 +222,12 @@ PY
     tap_and_wait "$civilization_x" "$y" "EON ANDROID VIEW civilization"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-civilization.png"
+    tap_and_wait "$settlement_x" "$settlement_y" "EON ANDROID VIEW settlement"
+    sleep 1
+    adb exec-out screencap -p > "$reports/$phase-settlement.png"
+    local city_views
+    city_views=$(grep -Fc "EON ANDROID VIEW civilization" "$reports/$phase.log")
+    tap_and_wait "$settlement_back_x" "$settlement_back_y" "EON ANDROID VIEW civilization" "$((city_views + 1))"
     tap_and_wait "$founder_x" "$founder_y" "EON ANDROID FOUNDER SPECIES"
     wait_log "EON ANDROID VIEW tree"
     sleep 1

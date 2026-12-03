@@ -1,7 +1,7 @@
 -- Observatory navigation. Parameters and manual pause are presentation state only.
 local M={}
 local views={
-    map=true, tree=true, civilization=true, technology=true, science=true,
+    map=true, tree=true, civilization=true, settlement=true, technology=true, science=true,
     history=true, creator=true, outcome=true, settings=true
 }
 local function stopped(world)
@@ -15,6 +15,7 @@ function M.reset(state,world)
     state.view=stopped(world) and "outcome" or "map"
     state.paused=not not stopped(world)
     state.worlds_return_view,state.settings_return_view=nil,nil
+    state.settlement_region=nil
     state.creator_modal,state.creator_previous_pause=false,nil
     if world.creator and world.creator.pending then M.open_creator(state) end
 end

@@ -4,7 +4,9 @@ local function byte(value)
     return math.floor(math.max(0, math.min(1, value)) * 255 + 0.5)
 end
 
-function M.rasterize(seed, region, era, color, district_count)
+function M.rasterize(seed, region, era, color, district_count, size)
+    size = size or M.SIZE
+    local scale = (M.SIZE - 1) / (size - 1)
     local state = (seed + region.id * 7411) % 65521
     local water = region.biome == "ocean" or region.biome == "wetland"
     local district = {}
@@ -20,8 +22,10 @@ function M.rasterize(seed, region, era, color, district_count)
     end
 
     local pixels = {}
-    for y = 0, M.SIZE - 1 do
-        for x = 0, M.SIZE - 1 do
+    for iy = 0, size - 1 do
+        local y = iy * scale
+        for ix = 0, size - 1 do
+            local x = ix * scale
             local dx = (x - 23.5) / 23.5
             local dy = (y - 17) / 24
             local halo = math.max(0, 1 - dx * dx - dy * dy)
@@ -44,7 +48,7 @@ function M.rasterize(seed, region, era, color, district_count)
                     local light = 0.39 + (1 - side) * 0.22 + height / (building.height + 6) * 0.31
                     if height >= building.height then light = light + 0.23 end
                     r, g, b = color.x * light, color.y * light, color.z * light
-                    if height > 1 and height < building.height and x % 3 ~= 0 and y % 4 == 0 then
+                    if height > 1 and height < building.height and math.floor(x) % 3 ~= 0 and math.floor(y) % 4 == 0 then
                         r, g, b = 1, water and .92 or .75, water and 1 or .36
                     end
                     alpha = 1
@@ -57,39 +61,41 @@ function M.rasterize(seed, region, era, color, district_count)
 end
 
 -- Composite a premultiplied settlement onto an opaque landscape with bottom-up rows.
-function M.in_landscape(background, width, height, sprite, water, pollution)
+function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size)
+    sprite_size = sprite_size or M.SIZE
+    local waterline = sprite_size / 4
     local size_x = math.max(1, math.floor(math.min(width, height * 1.65)))
     local size_y = math.max(1, math.floor(height * 0.97))
     local left = math.floor((width - size_x) * 0.5)
-    local bottom = math.floor(height * 0.36 - size_y * 12 / M.SIZE)
+    local bottom = math.floor(height * 0.36 - size_y * .25)
     local haze = math.max(0, math.min(1, pollution or 0))
     local rows = {}
     for y = 0, height - 1 do
         local row = {}
         for x = 0, width - 1 do
             local offset = (y * width + x) * 4 + 1
-            local sx = math.floor((x - left) * M.SIZE / size_x)
-            local sy = math.floor((y - bottom) * M.SIZE / size_y)
-            local reflection = water and sy < 12
+            local sx = math.floor((x - left) * sprite_size / size_x)
+            local sy = math.floor((y - bottom) * sprite_size / size_y)
+            local reflection = water and sy < waterline
             if reflection then
-                sy = 24 - sy
-                sx = sx + math.floor(math.sin(y * 1.8) * 2)
+                sy = waterline * 2 - sy
+                sx = sx + math.floor(math.sin(y * 1.8 * 64 / height) * 2 * sprite_size / M.SIZE)
             end
             local dx = (x - width * .54) / math.max(1, size_x * .70)
             local dy = (y - height * .60) / math.max(1, height * .34)
             local opacity = haze * .48 * math.max(0, 1 - dx * dx - dy * dy)
-            if opacity == 0 and (sx < 0 or sx >= M.SIZE or sy < 0 or sy >= M.SIZE) then
+            if opacity == 0 and (sx < 0 or sx >= sprite_size or sy < 0 or sy >= sprite_size) then
                 row[#row + 1] = background:sub(offset, offset + 3)
             else
-                local sprite_offset = (sy * M.SIZE + sx) * 4 + 1
+                local sprite_offset = (sy * sprite_size + sx) * 4 + 1
                 local r, g, b, a = 0, 0, 0, 0
-                if sx >= 0 and sx < M.SIZE and sy >= 0 and sy < M.SIZE then
+                if sx >= 0 and sx < sprite_size and sy >= 0 and sy < sprite_size then
                     r, g, b, a = sprite:byte(sprite_offset, sprite_offset + 3)
                 end
                 local br, bg, bb = background:byte(offset, offset + 2)
                 br, bg, bb = br + (120 - br) * opacity, bg + (91 - bg) * opacity, bb + (69 - bb) * opacity
                 if reflection then
-                    local fade = 0.27 * math.max(0, 1 - (sy - 12) / 21)
+                    local fade = 0.27 * math.max(0, 1 - (sy - waterline) / (21 * sprite_size / M.SIZE))
                     r, g, b, a = r * fade * 0.66, g * fade, b * fade, a * fade
                 end
                 local transmission = 1 - a / 255

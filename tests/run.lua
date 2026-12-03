@@ -352,6 +352,11 @@ test("settlement art composes into land and water panoramas", function()
         "pollution or water did not change the scenery")
     check(polluted == SettlementArt.in_landscape(background, 192, 64, sprite, false, .75),
         "settlement scenery is not deterministic")
+    local large_sprite = SettlementArt.rasterize(919, region, 2, color, 5, 96)
+    local wide = PlanetMap.landscape(region, {r=.34, g=.62, b=.41}, 919, 384, 160)
+    local close = SettlementArt.in_landscape(wide, 384, 160, large_sprite, true, .5, 96)
+    check(#wide == 384*160*4 and #close == #wide and close ~= wide,
+        "close settlement view has incorrect artwork dimensions")
 end)
 
 test("food web is complete and trophically acyclic", function()
