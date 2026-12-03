@@ -1008,7 +1008,6 @@ local function draw_tree(self, g)
     table.sort(root_slots)
     local slot_by_root = {}
     for slot, id in ipairs(root_slots) do slot_by_root[id] = slot end
-    local active_root = tree_root(selected, by_id).id
     table.sort(all, function(a,b)
         local ay,by = a.origin_year or 0,b.origin_year or 0
         if ay ~= by then return ay < by end
@@ -1059,6 +1058,21 @@ local function draw_tree(self, g)
         groups[generation][#groups[generation] + 1] = item
     end
 
+    -- Keep relatives together in each generation rather than interleaving
+    -- unrelated families by the year their branches appeared.
+    local family_slot = {}
+    for _, item in ipairs(visible) do
+        family_slot[item.id] = slot_by_root[tree_root(item, by_id).id] or 0
+    end
+    for _, group in pairs(groups) do
+        table.sort(group, function(a, b)
+            if family_slot[a.id] ~= family_slot[b.id] then
+                return family_slot[a.id] < family_slot[b.id]
+            end
+            return tostring(a.id) < tostring(b.id)
+        end)
+    end
+
     local top_y, bottom_y = g.height - 155, 145
     local graph_width = math.max(50, width - 185)
     local positions = {}
@@ -1076,24 +1090,29 @@ local function draw_tree(self, g)
         end
     end
 
-    -- Draw ancestry links first so the lineage nodes sit clearly above them.
-    for _, item in ipairs(visible) do
-        local child = positions[item.id]
-        local parent = item.parent_species_id and positions[item.parent_species_id]
-        if parent and child and child.x > parent.x then
-            local highlighted = tree_root(item, by_id).id == active_root
-            local color = highlighted and vmath.vector4(.55,.65,.36,.95) or
-                vmath.vector4(COLORS.border.x, COLORS.border.y, COLORS.border.z, 0.72)
-            -- Route branches above the species labels so links never run through names.
-            local route_y = math.min(top_y - 4, math.max(parent.y, child.y) + 10)
-            local parent_height = math.abs(route_y - parent.y)
-            local child_height = math.abs(route_y - child.y)
-            if parent_height > 2 then
-                add_box(self, parent.x, (route_y + parent.y) * 0.5, 2, parent_height, color)
-            end
-            add_box(self, (parent.x + child.x) * 0.5, route_y, child.x - parent.x, 2, color)
-            if child_height > 2 then
-                add_box(self, child.x, (route_y + child.y) * 0.5, 2, child_height, color)
+    -- The branches have horizontal tangents at each portrait. The same
+    -- bounded set of visible species drives the curves and the touch targets.
+    for pass = 1, 2 do
+        for _, item in ipairs(visible) do
+            local child = positions[item.id]
+            local parent = item.parent_species_id and positions[item.parent_species_id]
+            local highlighted = family_slot[item.id] == family_slot[selected.id]
+            if parent and child.x > parent.x and highlighted == (pass == 2) then
+                local color = highlighted and vmath.vector4(.62,.76,.45,.95) or
+                    vmath.vector4(.23,.48,.51,.73)
+                local margin = math.min(18, (child.x - parent.x) * .17)
+                local ax, bx = parent.x + margin, child.x - margin
+                local px, py = ax, parent.y
+                for i = 1, 6 do
+                    local t = i / 6
+                    local x = ax + (bx - ax) * t
+                    local y = parent.y + (child.y - parent.y) * t * t * (3 - 2 * t)
+                    local dx, dy = x - px, y - py
+                    local line = add_box(self, (x + px) * .5, (y + py) * .5,
+                        math.sqrt(dx * dx + dy * dy) + 1, highlighted and 3 or 2, color)
+                    gui.set_rotation(line, vmath.quat_rotation_z(math.atan2(dy, dx)))
+                    px, py = x, y
+                end
             end
         end
     end
@@ -1118,22 +1137,16 @@ local function draw_tree(self, g)
             vmath.vector4(0,0,0,0))
         self.buttons[#self.buttons+1] = {node=hit, action="tree_species_"..index_by_id[item.id]}
         if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
-        local limit_right = left + width
-        for _, generation in ipairs(generations) do
-            if generation > point.generation then
-                local next_x = left + 34 + graph_width *
-                    ((generation - min_generation) / (max_generation - min_generation))
-                limit_right = math.min(limit_right, next_x - 27)
-                break
-            end
+        local max_label = math.min(144, (left + width - point.x) * 2, (point.x - left) * 2)
+        if max_generation > min_generation then
+            local column_spacing = graph_width / (max_generation - min_generation)
+            max_label = math.min(max_label, column_spacing - 8)
         end
-        local label_left = point.x + diameter * .5 + 5
-        local available = limit_right - label_left
-        if available >= 25 then
-            local label = add_text(self, label_left, point.y,
-                compact_species_name(item.name, available, .40), .40,
-                item.extinct and COLORS.muted or COLORS.text)
-            gui.set_pivot(label, gui.PIVOT_W)
+        if point.row_gap >= 43 and max_label >= 36 then
+            add_text(self, point.x, point.y - diameter * .5 - 9,
+                compact_species_name(item.name, max_label, .39), .39,
+                item.id == selected.id and COLORS.accent or
+                    (item.extinct and COLORS.muted or COLORS.text))
         end
     end
 
