@@ -1,0 +1,108 @@
+name: EON planetary balance evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Быстрая проверка конвейера или финальные 1000 миров по 1000 лет
+        type: choice
+        options: [probe, final]
+        default: probe
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eon-planetary-balance
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'Magral/EON' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      years: ${{ steps.plan.outputs.years }}
+      worlds: ${{ steps.plan.outputs.worlds }}
+    steps:
+      - id: plan
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          worlds, years, size = {"probe": (1, 100, 1), "final": (1000, 1000, 25)}[os.environ["MODE"]]
+          shards = [{"first": i, "count": min(size, worlds - i + 1)} for i in range(1, worlds + 1, size)]
+          print("matrix=" + json.dumps({"include": shards}, separators=(",", ":")))
+          print(f"worlds={worlds}\nyears={years}")
+          PY
+  simulate:
+    needs: plan
+    name: Seeds from ${{ matrix.first }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      max-parallel: 10
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends luajit
+      - name: Simulate the assigned world indexes
+        env:
+          FIRST: ${{ matrix.first }}
+          COUNT: ${{ matrix.count }}
+          YEARS: ${{ needs.plan.outputs.years }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/balance
+          luajit tests/balance.lua "$FIRST" "$COUNT" "$YEARS" >build/balance/worlds.tsv 2>build/balance/summary.txt
+          cat build/balance/summary.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eon-balance-${{ matrix.first }}
+          path: build/balance
+          if-no-files-found: error
+          retention-days: 14
+  aggregate:
+    needs: [plan, simulate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: eon-balance-*
+          path: build/shards
+      - name: Validate full coverage and report diversity
+        env:
+          YEARS: ${{ needs.plan.outputs.years }}
+          WORLDS: ${{ needs.plan.outputs.worlds }}
+          MODE: ${{ inputs.mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/balance
+          python3 tests/aggregate_balance.py build/shards --worlds "$WORLDS" --years "$YEARS" >build/balance/balance.json
+          printf 'Mode: %s\nCommit: %s\n' "$MODE" "$GITHUB_SHA" >build/balance/source.txt
+          {
+            cat build/balance/source.txt
+            printf '\n```json\n'
+            cat build/balance/balance.json
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eon-balance-report
+          path: build/balance
+          if-no-files-found: error
+          retention-days: 30
