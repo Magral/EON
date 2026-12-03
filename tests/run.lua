@@ -692,6 +692,20 @@ test("migration overlay records regional in and out flows", function()
     check(events[1].id ~= nil, "migration event sequence ID missing")
 end)
 
+test("map migration corridors aggregate direction and rank strongest routes", function()
+    local world = { planet = { biosphere = { last_migration_events = {
+        {from_region=1,to_region=16,amount=4}, {from_region=1,to_region=16,amount=3},
+        {from_region=16,to_region=1,amount=6}, {from_region=8,to_region=9,amount=6},
+        {from_region=1,to_region=1,amount=100}, {from_region=4,to_region=3,amount=-1}
+    } } } }
+    local routes = Observatory.migration_routes(world, 2)
+    check(#routes == 2, "visible corridor limit was not enforced")
+    check(routes[1].from_region == 1 and routes[1].to_region == 16 and routes[1].amount == 7,
+        "seasonal moves through the seam were not summed")
+    check(routes[2].from_region == 8 and routes[2].amount == 6, "equal flows lost stable ordering")
+    check(#Observatory.migration_routes(world) == 3, "reverse flow was collapsed")
+end)
+
 test("mutations form parent-child lineage nodes for the evolution tree", function()
     local world = EON.WorldGen.generate(9004)
     for _, species in ipairs(world.planet.biosphere.species) do species.mutation_rate = 1 end

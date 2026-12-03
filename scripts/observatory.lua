@@ -308,4 +308,32 @@ function M.latest_migrations(world, species_id, limit)
     return result
 end
 
+
+-- Combine repeated seasonal moves into directed corridors for the map overlay.
+function M.migration_routes(world, limit)
+    local routes, by_source = {}, {}
+    local biosphere = world and world.planet and world.planet.biosphere
+    for _, event in ipairs((biosphere and biosphere.last_migration_events) or {}) do
+        local source, target, amount = event.from_region, event.to_region, tonumber(event.amount)
+        if source and target and source ~= target and amount and amount > 0 and amount < math.huge then
+            local outgoing = by_source[source] or {}
+            by_source[source] = outgoing
+            local route = outgoing[target]
+            if not route then
+                route = { from_region = source, to_region = target, amount = 0 }
+                outgoing[target] = route
+                routes[#routes + 1] = route
+            end
+            route.amount = route.amount + amount
+        end
+    end
+    table.sort(routes, function(a, b)
+        if a.amount ~= b.amount then return a.amount > b.amount end
+        if a.from_region ~= b.from_region then return a.from_region < b.from_region end
+        return a.to_region < b.to_region
+    end)
+    for i = #routes, (limit or 10) + 1, -1 do routes[i] = nil end
+    return routes
+end
+
 return M

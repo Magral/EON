@@ -305,6 +305,52 @@ local function region_position(g, region)
         g.planet_bottom + (g.map_rows - region.y + 0.5) * g.cell
 end
 
+local function draw_migration_routes(self, g, regions)
+    local routes = Observatory.migration_routes(self.world, 10)
+    if #routes == 0 then return end
+    local max_amount = routes[1].amount
+    local function segment(ax, ay, bx, by, thickness, color)
+        local dx, dy = bx - ax, by - ay
+        local distance = math.sqrt(dx * dx + dy * dy)
+        if distance < 0.1 then return end
+        local line = add_box(self, (ax + bx) * 0.5, (ay + by) * 0.5, distance, thickness, color)
+        gui.set_rotation(line, vmath.quat_rotation_z(math.atan2(dy, dx)))
+    end
+    local function arrow(ax, ay, bx, by, thickness, color, side_offset)
+        local dx, dy = bx - ax, by - ay
+        local distance = math.sqrt(dx * dx + dy * dy)
+        if distance < 2 then return end
+        local ux, uy = dx / distance, dy / distance
+        ax, ay = ax - uy * side_offset, ay + ux * side_offset
+        bx, by = bx - uy * side_offset, by + ux * side_offset
+        segment(ax, ay, bx, by, thickness, color)
+        local head = math.min(distance * 0.39, 3.8 + thickness)
+        local mx, my = bx - ux * head, by - uy * head
+        segment(bx, by, mx - uy * head * 0.55, my + ux * head * 0.55, thickness, color)
+        segment(bx, by, mx + uy * head * 0.55, my - ux * head * 0.55, thickness, color)
+    end
+    for i = #routes, 1, -1 do
+        local route = routes[i]
+        local source, target = regions[route.from_region], regions[route.to_region]
+        if source and target then
+            local ax, ay = region_position(g, source)
+            local bx, by = region_position(g, target)
+            local weight = math.sqrt(route.amount / max_amount)
+            local color = vmath.vector4(0.52, 0.92, 0.99, 0.50 + weight * 0.40)
+            local thickness = 1.1 + weight * 1.5
+            if source.y == target.y and math.abs(source.x - target.x) == g.map_columns - 1 then
+                -- The wrapped seam is visualized at the two rims, not across the globe.
+                local direction = source.x > target.x and 1 or -1
+                local half_cell = g.cell_x * region_row_scale(g, source) * 0.42
+                arrow(ax, ay, ax + direction * half_cell, ay, thickness, color, 0.9)
+                arrow(bx - direction * half_cell, by, bx, by, thickness, color, 0.9)
+            else
+                arrow(ax, ay, bx, by, thickness, color, 2.4)
+            end
+        end
+    end
+end
+
 local function sync_migration_particles(self, g)
     local year = self.world.meta.year
     if self.particle_year ~= year then
@@ -716,7 +762,12 @@ local function draw_map(self, g)
             add_pie(self, x, y, size * .92, size * .92, color)
         end
     end
-    sync_migration_particles(self, g)
+    if self.view == "map" and self.layer == "migration" then
+        if self.particle_year then clear_particles(self) end
+        draw_migration_routes(self, g, map.regions)
+    else
+        sync_migration_particles(self, g)
+    end
 
     local selected_focus_region
     if species and not species.extinct then
@@ -775,6 +826,7 @@ local function draw_map(self, g)
 
     local legend = self.view == "civilization"
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
+        or self.layer == "migration" and "СТРЕЛКИ: КУДА ДВИЖУТСЯ ПОПУЛЯЦИИ   ·   ТОЛЩИНА: ОБЪЁМ"
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
             "   ·   ЖИЗНЬ: ПОПУЛЯЦИИ   ·   ВИДЫ: ИКОНКИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
     add_text(self, center_x, 49, legend, 0.54, COLORS.muted)
@@ -873,6 +925,19 @@ local function draw_region_panel(self, g)
     add_button(self, center + g.side_width * 0.34, 86, 54, 22, "ВИД ▶", "species_next", false)
 end
 
+-- eon_ui uses a monospace font. Limit visible names on character boundaries.
+local function compact_species_name(value, width, scale)
+    local name = tostring(value or "Безымянный вид")
+    local limit = math.max(1, math.floor(width / (12 * 1.3 * scale)))
+    local count, last = 0, 0
+    for glyph in name:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        count = count + 1
+        if count > limit then return name:sub(1, last) .. "…" end
+        if count < limit then last = last + #glyph end
+    end
+    return name
+end
+
 local function draw_tree(self, g)
     local selected = selected_species(self)
     local left = g.map_left + 12
@@ -948,7 +1013,8 @@ local function draw_tree(self, g)
             local node_x = left + 34 + graph_width * progress
             for index, item in ipairs(group) do
                 local node_y = top_y - index / (#group + 1) * (top_y - bottom_y)
-                positions[item.id] = { x = node_x, y = node_y, item = item, generation = generation }
+                positions[item.id] = { x = node_x, y = node_y, item = item, generation = generation,
+                    row_gap = (top_y - bottom_y) / (#group + 1) }
             end
         end
     end
@@ -979,20 +1045,33 @@ local function draw_tree(self, g)
             (item.role == "producer" and COLORS.producer or
             (item.role == "predator" and COLORS.disaster or
             (item.role == "herbivore" and COLORS.selected or COLORS.consumer)))
+        local diameter = math.min(40, point.row_gap - 7)
         if item.id == selected.id then
-            add_pie(self, point.x, point.y, 48, 48, COLORS.selected)
-            gui.set_inner_radius(self.nodes[#self.nodes], 22)
+            add_pie(self, point.x, point.y, diameter + 5, diameter + 5, COLORS.selected)
+            gui.set_inner_radius(self.nodes[#self.nodes], (diameter + 1) * 0.5)
         end
-        add_pie(self, point.x, point.y, 40, 40, role_color)
-        gui.set_inner_radius(self.nodes[#self.nodes], 17)
-        local portrait = add_atlas_image(self, point.x, point.y, 34, 34,
+        add_pie(self, point.x, point.y, diameter, diameter, role_color)
+        gui.set_inner_radius(self.nodes[#self.nodes], diameter * .43)
+        local portrait = add_atlas_image(self, point.x, point.y, diameter * .85, diameter * .85,
             species_art_role(item.role), .25)
         if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
-        local label = add_text(self, point.x + 24, point.y, item.name or "безымянный вид", .40,
-            item.extinct and COLORS.muted or COLORS.text)
-        gui.set_pivot(label, gui.PIVOT_W)
-        local available = math.max(40, left + width - point.x - 14)
-        gui.set_size(label, vmath.vector3(available / .40, 16, 0))
+        local limit_right = left + width
+        for _, generation in ipairs(generations) do
+            if generation > point.generation then
+                local next_x = left + 34 + graph_width *
+                    ((generation - min_generation) / (max_generation - min_generation))
+                limit_right = math.min(limit_right, next_x - 27)
+                break
+            end
+        end
+        local label_left = point.x + diameter * .5 + 5
+        local available = limit_right - label_left
+        if available >= 25 then
+            local label = add_text(self, label_left, point.y,
+                compact_species_name(item.name, available, .40), .40,
+                item.extinct and COLORS.muted or COLORS.text)
+            gui.set_pivot(label, gui.PIVOT_W)
+        end
     end
 
     for _, generation in ipairs(generations) do
@@ -1035,7 +1114,8 @@ local function draw_species_panel(self, g)
             gui.set_size(node, vmath.vector3(g.side_width * .47 / scale, 20, 0))
             return node
         end
-        detail(species.name, g.height - 129, 0.54, COLORS.text)
+        detail(compact_species_name(species.name, g.side_width * .46, .54),
+            g.height - 129, 0.54, COLORS.text)
         detail(string.upper(species_label_role(species.role)), g.height - 153, 0.39, COLORS.accent)
         detail("ПОПУЛЯЦИЯ  " .. integer(species.total_population), g.height - 178, 0.43, COLORS.text)
         detail("ПОКОЛЕНИЕ  " .. tostring(species.generation or 0), g.height - 199, 0.40, COLORS.muted)
