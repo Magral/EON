@@ -1,3 +1,5 @@
+local AudioSettings = require "scripts.audio_settings"
+local AudioDirector = require "scripts.audio_director"
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
@@ -421,6 +423,8 @@ local function draw_header(self, g)
     add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
     local title = add_text(self, g.margin + 6, g.height - 16, "EON / ЖИВАЯ ПЛАНЕТА", 0.72, COLORS.accent)
     gui.set_pivot(title, gui.PIVOT_W)
+    add_button(self, g.margin + 258, g.height - 17, 82, 28,
+        "ЗВУК", "view_settings", self.view == "settings")
     local climate = self.world.planet.climate or {}
     local light = climate.insolation and "  ·  СВЕТ "..integer(climate.insolation*100).."%" or ""
     local subtitle = add_text(self, g.margin + 6, g.height - 39,
@@ -2131,6 +2135,23 @@ local function draw_creator_decision_modal(self,g)
     end
 end
 
+local function draw_audio_settings(self, g)
+    local x, y = g.width * .5, g.height * .5
+    add_box(self, x, y, math.min(540, g.width - g.margin * 2), 342, COLORS.panel)
+    add_text(self, x, y + 135, "НАСТРОЙКИ ЗВУКА", .72, COLORS.accent)
+    local tune = self.audio_settings
+    add_button(self, x, y + 82, 252, 38,
+        tune.enabled and "ЗВУК ВКЛЮЧЁН" or "ЗВУК ВЫКЛЮЧЕН", "sound_toggle", tune.enabled)
+    add_text(self, x, y + 19, "БИОМЫ  " .. integer(tune.ambience * 100) .. "%", .58, COLORS.text)
+    add_button(self, x - 134, y + 19, 52, 38, "-", "ambience_down", false)
+    add_button(self, x + 134, y + 19, 52, 38, "+", "ambience_up", false)
+    add_text(self, x, y - 45, "СОБЫТИЯ  " .. integer(tune.effects * 100) .. "%", .58, COLORS.text)
+    add_button(self, x - 134, y - 45, 52, 38, "-", "effects_down", false)
+    add_button(self, x + 134, y - 45, 52, 38, "+", "effects_up", false)
+    add_text(self, x, y - 120, self.audio_status or
+        "Громкость сохраняется для всех миров.", .48, COLORS.muted)
+end
+
 local function render(self)
     local profile = self.profile
     local started = profile and socket.gettime()
@@ -2174,6 +2195,9 @@ local function render(self)
     elseif self.view == "history" then
         clear_particles(self)
         draw_history(self,g)
+    elseif self.view == "settings" then
+        clear_particles(self)
+        draw_audio_settings(self, g)
     elseif self.view == "creator" then
         clear_particles(self)
         draw_creator(self,g)
@@ -2201,6 +2225,53 @@ local function save_world(self)
     return WorldSlots.save(self.world_index, self.world)
 end
 
+local function audio_effect(self, component, name)
+    if not self.audio_settings.enabled or self.audio_settings.effects <= 0 then return end
+    sound.play(component, { gain = self.audio_settings.effects })
+    if self.android_probe then print("EON ANDROID AUDIO EFFECT " .. name) end
+end
+
+local function sync_audio(self, new_world)
+    local current = AudioDirector.resolve(self.world, self.selected_region)
+    local transition = AudioDirector.transition(self.audio_context, current, self.paused)
+    local settings = self.audio_settings
+    local component = settings.enabled and settings.ambience > 0 and "#eon_ambience_" .. current.ambience or nil
+    if self.audio_component and (component ~= self.audio_component or transition.start_ambience) then
+        sound.stop(self.audio_component)
+        self.audio_component = nil
+    end
+    if component and not self.audio_component then
+        sound.play(component, { speed = current.speed, gain = settings.ambience })
+        self.audio_component = component
+        if self.android_probe then print("EON ANDROID AUDIO BIOME " .. current.ambience) end
+    elseif component and settings.ambience ~= self.audio_gain then
+        sound.set_gain(component, settings.ambience)
+    end
+    self.audio_gain = settings.ambience
+    if not new_world and transition.start_crisis then audio_effect(self, "#eon_crisis_pulse", "crisis") end
+    self.audio_context = current
+end
+
+local SETTINGS_ACTIONS = {
+    sound_toggle = "toggle", ambience_up = "ambience_up", ambience_down = "ambience_down",
+    effects_up = "effects_up", effects_down = "effects_down"
+}
+
+local function change_audio_settings(self, action)
+    self.audio_settings = AudioSettings.adjust(self.audio_settings, SETTINGS_ACTIONS[action])
+    if not self.audio_settings.enabled or self.audio_settings.effects == 0 then
+        sound.stop("#eon_crisis_pulse")
+        sound.stop("#eon_creator_chime")
+    end
+    sync_audio(self)
+    local saved = AudioSettings.save(self.audio_settings)
+    self.audio_status = saved and "Настройки сохранены." or "Не удалось сохранить; действуют до перезапуска."
+    if self.android_probe then
+        print("EON ANDROID AUDIO SETTINGS enabled=" .. tostring(self.audio_settings.enabled)
+            .. " saved=" .. tostring(saved))
+    end
+end
+
 local function set_world(self, world, index, save_blocked)
     clear_particles(self)
     self.planet_texture_key = nil
@@ -2222,6 +2293,7 @@ local function set_world(self, world, index, save_blocked)
     self.history_offset, self.history_filter = nil, nil
     self.technology_selected, self.creator_status = nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
+    sync_audio(self, true)
 end
 
 local WORLD_ERRORS = {
@@ -2340,6 +2412,10 @@ local function apply_action(self, action)
     local previous_slot = self.world_index
     if action == "view_worlds" or self.view == "worlds" then
         apply_world_action(self, action)
+    elseif action == "view_settings" then
+        self.view = "settings"
+    elseif self.view == "settings" and SETTINGS_ACTIONS[action] then
+        change_audio_settings(self, action)
     elseif action == "view_map" then
         self.view = "map"
     elseif action == "view_civilization" then
@@ -2396,6 +2472,7 @@ local function apply_action(self, action)
         local ok,reason=EON.Creator.choose(self.world,tonumber(id),choice)
         if ok then
             EON.Chronicle.collect(self.world)
+            audio_effect(self, "#eon_creator_chime", "creator")
             local saved=save_world(self)
             self.creator_status=saved and "Решение принято и сохранено" or "Решение принято; ошибка сохранения"
             if self.creator_modal then
@@ -2478,6 +2555,10 @@ function init(self)
         slots_smoke = sys.get_config_int("eon.world_slots_smoke", 0) == 1
     end
     local smoke = self.smoke_year and self.smoke_year > 0
+    self.audio_settings = AudioSettings.load()
+    if self.android_probe then
+        print("EON ANDROID AUDIO INITIAL enabled=" .. tostring(self.audio_settings.enabled))
+    end
     self.season_duration = smoke and 0.01 or 0.65
     self.nodes, self.buttons, self.map_nodes, self.migration_particles = {}, {}, {}, {}
     self.dynamic_textures = {}
@@ -2659,6 +2740,7 @@ function update(self, dt)
             end
             self.scene_dirty = true
             self.season_accumulator = self.season_accumulator - self.season_duration
+            sync_audio(self)
             if self.world.planetary.outcome and not self.world.planetary.observing then
                 self.paused=true
                 self.view="outcome"
@@ -2716,6 +2798,7 @@ function on_input(self, action_id, action)
                 local node = self.map_nodes[index]
                 if gui.pick_node(node, action.x, action.y) then
                     self.selected_region = index
+                    sync_audio(self)
                     self.scene_dirty = true
                     return true
                 end
