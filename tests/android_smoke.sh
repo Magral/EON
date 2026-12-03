@@ -111,13 +111,38 @@ tap_and_wait() {
     return 1
 }
 
+# API 35 can destroy the native activity while applying its first theme after
+# sys.boot_completed. Wait for a stable overlay snapshot before launching EON.
+wait_for_emulator_theme() {
+    local deadline=$((SECONDS + 35)) prev="" now="" focus="" stable=0
+    while ((SECONDS < deadline)); do
+        now=$(adb shell cmd overlay list --user 0 | tr -d '\r' | LC_ALL=C sort)
+        focus=$(adb shell dumpsys window displays | grep -m1 'mCurrentFocus=' || true)
+        if [[ "$focus" == *'Application Not Responding: com.android.launcher3'* ]]; then
+            adb shell am force-stop com.android.launcher3
+            stable=0
+        elif [[ -n "$now" && "$now" == "$prev" && "$focus" == *launcher* ]]; then
+            stable=$((stable+1))
+            if ((stable >= 4)); then return 0; fi
+        else
+            stable=0
+        fi
+        prev=$now
+        sleep 1
+    done
+    printf '%s\n' "$now" > "$reports/$phase-emulator-overlays.txt"
+    printf '%s\n' "$focus" > "$reports/$phase-emulator-focus.txt"
+    echo "The fresh Android emulator theme did not settle before EON launch"
+    return 1
+}
+
 run() {
     phase=$1
     local viewport=$2 start_year=$3 loaded=$4 save_year=$5 logical_width=$6
     adb shell am force-stop "$package"
     adb shell wm size "$viewport"
     adb shell wm density 160
-    sleep 2
+    if [[ "$loaded" == "false" ]]; then wait_for_emulator_theme; else sleep 2; fi
     start_capture
     adb shell am start -W -n "$activity"
     wait_log "EON ANDROID START year=$start_year loaded=$loaded" 1 150
