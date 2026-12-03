@@ -108,7 +108,7 @@ local function consumer_shape(x, y, form)
     return parts
 end
 
-function M.rasterize(species, seed)
+function M.rasterize(species, seed, cutout)
     local form = morphology(species, seed)
     local pixels = {}
     for row = 0, M.SIZE - 1 do
@@ -122,6 +122,7 @@ function M.rasterize(species, seed)
                 local glow = math.max(0, 1 - radius) * (0.60 + y * 0.24)
                 r, g, b = 0.024 + glow * 0.09, 0.055 + glow * 0.22, 0.092 + glow * 0.29
                 local shape = form.producer and producer_shape(x, y, form) or consumer_shape(x, y, form)
+                if cutout then alpha = byte(shape * 42) end
                 if shape > 0 then
                     local bands = math.sin(x * (24 + form.warmth * 14) + y * 13)
                     local flecks = math.sin(x * 83 + y * 42) * math.sin(y * 66 - x * 35)

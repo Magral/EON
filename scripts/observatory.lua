@@ -135,6 +135,19 @@ function M.region_summary(world, region_index, species_id)
     }
 end
 
+-- The illustrated habitat follows the largest living population, not a random tile.
+function M.species_home(world, species)
+    local map = world and world.planet and world.planet.map
+    if not map or not species or species.extinct then return nil end
+    local best_region, best_population = nil, 0
+    for index, population in ipairs(species.populations or {}) do
+        if population > best_population and map.regions[index] then
+            best_region, best_population = map.regions[index], population
+        end
+    end
+    return best_region
+end
+
 function M.population_series(world, species_id, limit)
     local result = {}
     if not world or not world.planet or not world.planet.biosphere then return result end

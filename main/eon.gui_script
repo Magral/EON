@@ -139,19 +139,19 @@ local function species_art_role(role)
     return "herbivore"
 end
 
-local function add_species_portrait(self, species, x, y, diameter)
+local function add_species_portrait(self, species, x, y, diameter, cutout)
     local seed = self.world.meta.seed
     local traits = species.traits or {}
     local key = table.concat({ tostring(seed), tostring(species.id), tostring(species.role),
         tostring(species.lineage_id or species.parent_lineage_id or ""), tostring(species.mutation_count or 0),
         tostring(traits.thermal_optimum), tostring(traits.defense),
         tostring(traits.attack), tostring(traits.senses),
-        tostring((species.habitats or {}).ocean) }, ":")
+        tostring((species.habitats or {}).ocean), tostring(not not cutout) }, ":")
     local name = "eon_selected_organism"
     local size = SpeciesPortrait.SIZE
     if self.species_portrait_key ~= key then
         local pixels = cached_pixels(self, "species", key, function()
-            return SpeciesPortrait.rasterize(species, seed)
+            return SpeciesPortrait.rasterize(species, seed, cutout)
         end)
         local ready = upload_texture(self, name, size, size, pixels, key)
         if ready then self.species_portrait_key = key end
@@ -1094,8 +1094,32 @@ local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
     add_box(self, center, g.height * 0.467, g.side_width, g.height * 0.735, COLORS.panel)
-    add_text(self, center, g.height - 88, "ВИД И ЕГО ЭКОЛОГИЯ", 0.62, COLORS.accent)
-    if species then
+    add_text(self, center, g.height - 88, self.species_details and "АДАПТАЦИИ ВИДА" or "ВИД И ЕГО СРЕДА",
+        0.62, COLORS.accent)
+    if species and not self.species_details then
+        local region = Observatory.species_home(self.world, species)
+        local biome = region and EON.Biomes[region.biome]
+        local w = g.side_width - 18
+        local scene_y = g.height - 213
+        add_box(self, center, scene_y, w, 169, COLORS.border)
+        add_box(self, center, scene_y, w - 2, 167, COLORS.panel_alt)
+        if region then draw_region_landscape(self, region, center, scene_y, w - 2, 166) end
+        add_box(self, center, scene_y, w - 2, 166, vmath.vector4(.023,.055,.085,.38))
+        local role_color = species.role == "producer" and COLORS.producer or
+            (species.role == "predator" and COLORS.disaster or COLORS.consumer)
+        local portrait_size = math.min(169, w * .81)
+        add_species_portrait(self, species, center, scene_y + 4, portrait_size, true)
+        add_box(self, center, scene_y - 67, w-2, 31, vmath.vector4(.019,.046,.066,.89))
+        local habitat = biome and biome.name or (species.extinct and "Вымерший вид" or "Среда пока не освоена")
+        add_text(self, center, scene_y - 68, compact_species_name(habitat, w - 12, .43), .43, COLORS.accent)
+        add_text(self, center, g.height - 111, compact_species_name(species.name, w - 8, .53), .53, COLORS.text)
+        add_text(self, center, g.height - 315, string.upper(species_label_role(species.role)), .43, role_color)
+        add_text(self, center, g.height - 357, integer(species.total_population), 1.13, COLORS.text)
+        add_text(self, center, g.height - 378, "ЧИСЛЕННОСТЬ ВИДА", .38, COLORS.muted)
+        local generation = "ПОКОЛЕНИЕ " .. tostring(species.generation or 0)
+        if species.extinct then generation = "ВЫМЕР" end
+        add_text(self, center, g.height - 407, generation, .46, COLORS.muted)
+    elseif species then
         local portrait_x = center - g.side_width * 0.31
         local portrait_y = g.height - 202
         local portrait_size = math.min(96, g.side_width * 0.29)
@@ -1150,15 +1174,10 @@ local function draw_species_panel(self, g)
                 { label = "СЛОЖНОСТЬ ЭКОСИСТЕМЫ", value = profile.ecological_complexity }
             }, g.height - 409)
         end
-        local migrations = Observatory.latest_migrations(self.world, species.id, 2)
-        if #migrations > 0 then
-            add_text(self, center, g.height - 452, "ПОСЛЕДНИЕ ПЕРЕМЕЩЕНИЯ", .38, COLORS.text)
-            for index, event in ipairs(migrations) do
-                local x = center + (index - (#migrations + 1) * .5) * g.side_width * .46
-                add_text(self, x, g.height - 469, "#" .. tostring(event.from_region) .. " → #" ..
-                    tostring(event.to_region) .. "  ·  " .. number(event.amount), .39, COLORS.migration)
-            end
-        end
+    end
+    if species then
+        add_button(self, center, 75, g.side_width * .84, 23,
+            self.species_details and "ОБЛИК И СРЕДА" or "АДАПТАЦИИ И РАЗУМ", "species_details", self.species_details)
     end
     add_button(self, center - g.side_width * .26, 47, g.side_width * .43, 28, "◀ ВИД", "species_prev", false)
     add_button(self, center + g.side_width * .26, 47, g.side_width * .43, 28, "ВИД ▶", "species_next", false)
@@ -2338,6 +2357,7 @@ local function apply_action(self, action)
         local species=index and self.world.planet.biosphere.species[index]
         if species then
             self.selected_species=index
+            self.species_details=false
             self.view="tree"
             if self.android_probe then print("EON ANDROID FOUNDER SPECIES "..tostring(species.id)) end
         end
@@ -2347,6 +2367,9 @@ local function apply_action(self, action)
         if self.world.planetary.outcome and not self.world.planetary.observing then
             self.view="outcome"
         else self.paused = not self.paused end
+    elseif action == "species_details" then
+        self.species_details = not self.species_details
+        if self.android_probe then print("EON ANDROID SPECIES DETAILS "..tostring(self.species_details)) end
     elseif action == "species_prev" then
         self.selected_species = self.selected_species - 1
         if self.selected_species < 1 then self.selected_species = #self.world.planet.biosphere.species end

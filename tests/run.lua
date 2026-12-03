@@ -280,6 +280,17 @@ test("procedural identity exposes a reusable climate palette API", function()
         "palette omitted a biome color")
 end)
 
+test("species habitat illustration selects the densest occupied biome", function()
+    local regions = {{biome="ocean"}, {biome="grassland"}, {biome="tundra"}}
+    local world = {planet={map={regions=regions}}}
+    local species = {populations={1,4,4}}
+    check(Observatory.species_home(world, species) == regions[2], "expected stable first tie")
+    species.populations[3] = 9
+    check(Observatory.species_home(world, species) == regions[3], "portrait should follow the main population")
+    species.extinct = true
+    check(Observatory.species_home(world, species) == nil, "extinct species has no live habitat")
+end)
+
 test("species portraits are deterministic and habitat-aware", function()
     local traits = { thermal_optimum = 0.61, defense = 0.48, attack = 0.32, senses = 0.74 }
     local land = { id = "visual-test-producer", role = "producer", traits = traits,
@@ -292,6 +303,16 @@ test("species portraits are deterministic and habitat-aware", function()
     check(#first == SpeciesPortrait.SIZE * SpeciesPortrait.SIZE * 4,
         "species portrait has the wrong RGBA size")
     check(first == repeat_image, "species portrait is not deterministic")
+    local foreground = SpeciesPortrait.rasterize(land, 812, true)
+    check(foreground == SpeciesPortrait.rasterize(land, 812, true) and #foreground == #first,
+        "habitat portrait foreground is not deterministic")
+    local opaque, blank = 0, 0
+    for i = 4, #foreground, 4 do
+        if foreground:byte(i) > 250 then opaque = opaque + 1 end
+        if foreground:byte(i) == 0 and first:byte(i) > 250 then blank = blank + 1 end
+    end
+    check(opaque > 200 and blank > 200, "foreground must retain the organism and show the habitat")
+
     check(first ~= aquatic, "aquatic habitat did not change producer morphology")
     local predator = SpeciesPortrait.rasterize({
         id = "visual-test-predator", role = "predator",
