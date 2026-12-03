@@ -257,6 +257,7 @@ function M.collect(world)
     end
     return #pending
 end
+local biosphere_sources={speciation=true,extinction=true,biome=true,recovery=true}
 function M.page(world,offset,filter,limit)
     local h=world.chronicle
     local out,total={},0
@@ -264,7 +265,8 @@ function M.page(world,offset,filter,limit)
     limit=math.max(1,math.min(30,math.floor(n(limit,8))))
     for i=#h.entries,1,-1 do
         local e=h.entries[i]
-        if not filter or filter=="all" or e.source==filter then
+        if not filter or filter=="all" or e.source==filter or
+            (filter=="biosphere" and biosphere_sources[e.source]) then
             total=total+1
             if total>offset and #out<limit then out[#out+1]=e end
         end

@@ -1,0 +1,77 @@
+-- Read-only presentation of the retained causal log, including old saves.
+local M={}
+local category={
+    disaster="Бедствия", extinction="Биосфера", speciation="Биосфера", biome="Биосфера",
+    recovery="Биосфера", creator="Создатель", politics="Политика", civilization="Общество",
+    lifecycle="Эпохи"
+}
+local artwork={
+    disaster="famine", extinction="disease", speciation="evolution", biome="insight",
+    recovery="recovery", creator="insight", politics="war", civilization="agriculture",
+    lifecycle="space"
+}
+local creator_scene={
+    recovery="Раненая биосфера", disease="Болезнь среди живых видов", famine="Поселение на грани голода",
+    war="Общества на грани разрушения", insight="Время открытий", evolution="Выживание эволюционной линии"
+}
+local creator_choice={
+    restore="Восстановление среды", adapt="Поддержка выживших", heal="Ослабление болезни",
+    immunity="Усиление иммунитета", relief="Дар пищи", conserve="Охрана природы",
+    mediate="Знак мира", shelter="Защита жителей", inspire="Дар вдохновения", diversify="Новая ниша"
+}
+local creator_art={
+    heal="disease", immunity="disease", restore="recovery", adapt="evolution",
+    relief="famine", conserve="recovery", mediate="war", shelter="war",
+    inspire="insight", diversify="evolution"
+}
+local biome_by_name={
+    ["океан"]="ocean", ["тундра"]="tundra", ["хвойный лес"]="boreal_forest",
+    ["умеренный лес"]="temperate_forest", ["влажный лес"]="rainforest", ["луга"]="grassland",
+    ["саванна"]="savanna", ["пустыня"]="desert", ["болотистые земли"]="wetland",
+    ["горные области"]="alpine"
+}
+function M.biomes(event)
+    if event.source~="biome" or not event.region_id or event.region_id<1 then return end
+    local from,to=(event.detail or ""):match("^(.-) → (.-)$")
+    return biome_by_name[from],biome_by_name[to]
+end
+local function creator_effect(event)
+    return event.kind=="effect_complete" or event.kind=="effect_lost"
+end
+function M.art(event)
+    if event.source=="creator" then
+        local v=event.detail
+        if creator_scene[v] then return v end
+        if creator_art[v] then return creator_art[v] end
+    end
+    return artwork[event.source] or "insight"
+end
+function M.category(event)
+    return category[event.source] or "Событие мира"
+end
+function M.detail(event)
+    local detail=event.detail or ""
+    if event.source=="creator" then
+        if creator_effect(event) then return creator_choice[detail] or detail end
+        return creator_scene[detail] or detail
+    end
+    local subject=event.subject_name or ""
+    if detail=="" then return subject end
+    if subject~="" and not detail:find(subject,1,true) then return subject.." · "..detail end
+    return detail
+end
+function M.links(world,id)
+    local entries=world.chronicle.entries
+    local event,cause,effect
+    for _,e in ipairs(entries) do
+        if e.id==id then event=e; break end
+    end
+    if not event then return end
+    -- Only explicit links are shown. The older end may have aged out of the log.
+    for _,e in ipairs(entries) do
+        if e.id==event.related_id then cause=e end
+        if not effect and e.related_id==event.id then effect=e end
+    end
+    return event,cause,effect
+end
+return M
