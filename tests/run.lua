@@ -2767,6 +2767,10 @@ test("producer species can form a society when its emergent profile supports it"
     check(society.species_id==s.id,"producer society lost its biological lineage")
 end)
 
+test("manual release check reads metadata only", function()
+    dofile("tests/release_check.lua")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)

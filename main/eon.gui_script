@@ -1,4 +1,5 @@
 local AudioSettings = require "scripts.audio_settings"
+local ReleaseCheck = require "scripts.release_check"
 local AudioDirector = require "scripts.audio_director"
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
@@ -426,7 +427,7 @@ local function draw_header(self, g)
     local title = add_text(self, g.margin + 6, g.height - 16, "EON / ЖИВАЯ ПЛАНЕТА", 0.72, COLORS.accent)
     gui.set_pivot(title, gui.PIVOT_W)
     add_button(self, g.margin + 258, g.height - 17, 82, 28,
-        "ЗВУК", "view_settings", self.view == "settings")
+        "НАСТР.", "view_settings", self.view == "settings")
     local climate = self.world.planet.climate or {}
     local line="ГОД "..integer(self.world.meta.year).."  ·  "..tostring(climate.season or "Весна")..
         "  ·  СИД "..tostring(self.world.meta.seed)
@@ -2321,6 +2322,15 @@ local function draw_audio_settings(self, g)
     add_text(self, x, y - 102, self.audio_status or
         "Громкость сохраняется для всех миров.", .48, COLORS.muted)
     add_button(self,x,y-148,184,34,"НАЗАД","settings_close",false)
+
+    add_box(self, x, 66, math.min(540, g.width - g.margin * 2), 68, COLORS.panel)
+    if self.release_busy then
+        add_text(self, x, 79, "ПРОВЕРЯЮ ВЕРСИЮ…", .52, COLORS.muted)
+    else
+        add_button(self, x, 79, 252, 29, "ПРОВЕРИТЬ ВЕРСИЮ", "release_check", false)
+    end
+    add_text(self, x, 48, self.release_status or ("Установлена версия " .. self.release_installed),
+        .49, self.release_available and COLORS.selected or COLORS.muted)
 end
 
 local function render(self)
@@ -2424,6 +2434,42 @@ local function sync_audio(self, new_world)
     self.audio_gain = settings.ambience
     if not new_world and transition.start_crisis then audio_effect(self, "#eon_crisis_pulse", "crisis") end
     self.audio_context = current
+end
+
+local function check_release(self)
+    if self.release_busy then return end
+    self.release_busy = true
+    self.release_available = false
+    self.release_status = "Проверка версии на GitHub…"
+    local request = http.request
+    if self.android_probe then
+        -- The existing debug-only Android smoke exercises the touch path without GitHub timing or rate limits.
+        request = function(_, _, callback)
+            print("EON ANDROID RELEASE CHECK REQUEST")
+            timer.delay(0.1, false, function()
+                callback(nil, nil, { status = 200, response = '{"tag_name":"v9.0.0","draft":false,"prerelease":false}' })
+            end)
+        end
+    end
+    ReleaseCheck.check("Magral", "EON", self.release_installed, request, json.decode, function(status, latest)
+        self.release_busy = false
+        self.release_available = status == "available"
+        if status == "available" then
+            self.release_status = "Доступна версия " .. latest .. " · Установлена " .. self.release_installed
+        elseif status == "current" then
+            self.release_status = "Более новой стабильной версии нет."
+        elseif status == "unpublished" then
+            self.release_status = "Стабильный релиз пока не опубликован."
+        elseif status == "limited" then
+            self.release_status = "GitHub ограничил запрос. Попробуйте позже."
+        elseif status == "network" then
+            self.release_status = "Нет связи с GitHub. Игра доступна офлайн."
+        else
+            self.release_status = "Не удалось проверить версию. Попробуйте позже."
+        end
+        if self.android_probe then print("EON ANDROID RELEASE CHECK " .. status .. " " .. tostring(latest)) end
+        if self.view == "settings" then self.scene_dirty = true end
+    end)
 end
 
 local SETTINGS_ACTIONS = {
@@ -2584,6 +2630,8 @@ local function apply_action(self, action)
     elseif action == "settings_close" and self.view == "settings" then
         Navigation.close_settings(self)
         if self.android_probe then print("EON ANDROID SETTINGS RETURN "..self.view) end
+    elseif self.view == "settings" and action == "release_check" then
+        check_release(self)
     elseif self.view == "settings" and SETTINGS_ACTIONS[action] then
         change_audio_settings(self, action)
     elseif action == "view_map" then
@@ -2735,6 +2783,7 @@ function init(self)
     end
     local smoke = self.smoke_year and self.smoke_year > 0
     self.audio_settings = AudioSettings.load()
+    self.release_installed = sys.get_config_string("project.version", "")
     if self.android_probe then
         print("EON ANDROID AUDIO INITIAL enabled=" .. tostring(self.audio_settings.enabled))
     end
