@@ -8,6 +8,7 @@ local PlanetMap = require "scripts.planet_map"
 local ProceduralIdentity = require "scripts.procedural_identity"
 local SpeciesPortrait = require "scripts.species_portrait"
 local SettlementArt = require "scripts.settlement_art"
+local SettlementCloseArt = require "scripts.settlement_close_art"
 local DynamicTexture = require "visual_core.dynamic_texture"
 local TextureCache = require "visual_core.texture_cache"
 local ScreenLayout = require "visual_core.screen_layout"
@@ -1257,7 +1258,7 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
     local w, h = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
     local name, sprite_size = "eon_settlement_scene", SettlementArt.SIZE
     if close then
-        w, h, sprite_size = 384, 160, 96
+        w, h, sprite_size = 384, 160, SettlementCloseArt.SIZE
         name = "eon_settlement_close"
     end
     self.settlement_scene_keys = self.settlement_scene_keys or {}
@@ -1266,7 +1267,9 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
             local background = PlanetMap.landscape(region, {r = r / 32, g = g / 32, b = b / 32}, seed, w, h)
             local aquatic = region.biome == "ocean" or region.biome == "wetland"
             local light = aquatic and vmath.vector4(.55, .91, 1, 1) or vmath.vector4(.98, .78, .51, 1)
-            local sprite = SettlementArt.rasterize(seed, region, era, light, density, sprite_size)
+            local sprite
+            if close then sprite = SettlementCloseArt.rasterize(seed, region, era, density)
+            else sprite = SettlementArt.rasterize(seed, region, era, light, density) end
             return SettlementArt.in_landscape(background, w, h, sprite, aquatic, haze / 4, sprite_size)
         end)
         if upload_texture(self, name, w, h, pixels, key) then self.settlement_scene_keys[name] = key end
