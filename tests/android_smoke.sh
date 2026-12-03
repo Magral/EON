@@ -149,7 +149,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x tree_x technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -184,9 +184,13 @@ map_left = margin + (map_area - map_width) / 2
 species_layer = map_left + 4.5 * (map_width - 10) / 9
 modal_width = min(logical_width * .88, 1080)
 free_choice = logical_width / 2 + (modal_width - 36) / 3
+side_left = margin + map_area + 28
+side_width = max(180, logical_width - map_area - 2*margin - 28)
+founder_x = side_left + side_width * .10 + 17
+founder_y = 540 - 76 - 159 + 1
 print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
-      tab(7), x(free_choice), y(368), tab(3), tab(2), tab(4), tab(5), tab(6),
+      tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), tab(4), tab(5), tab(6),
       x(species_layer), y(467), x(species_layer + (map_width - 10) / 9), x(logical_width / 2), gui_y(540 * .40),
       x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145))
 PY
@@ -201,7 +205,8 @@ PY
     tap_and_wait "$civilization_x" "$y" "EON ANDROID VIEW civilization"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-civilization.png"
-    tap_and_wait "$tree_x" "$y" "EON ANDROID VIEW tree"
+    tap_and_wait "$founder_x" "$founder_y" "EON ANDROID FOUNDER SPECIES"
+    wait_log "EON ANDROID VIEW tree"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-evolution.png"
     tap_and_wait "$technology_x" "$y" "EON ANDROID VIEW technology"

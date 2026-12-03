@@ -25,11 +25,21 @@ columns[#columns + 1] = "aquatic_innovations"
 columns[#columns + 1] = "pastoral_innovations"
 columns[#columns + 1] = "orbital_cycle"
 columns[#columns + 1] = "minimum_light"
+columns[#columns + 1] = "founder_lineages"
+columns[#columns + 1] = "founder_roles"
+columns[#columns + 1] = "subsistence_modes"
+local function sorted_keys(set)
+    local result = {}
+    for key in pairs(set) do result[#result + 1] = key end
+    table.sort(result)
+    return table.concat(result, ",")
+end
 io.stdout:setvbuf("line")
 print(table.concat(columns, "\t"))
 
 local totals, reached = {}, {}
 local sapient, surviving = 0, 0
+local all_founder_lineages = {}
 for index = first, first + count - 1 do
     -- Permute the positive 31-bit seed space so neighboring indices exercise distant seeds.
     local seed = index * 104729 % 2147483647
@@ -76,7 +86,16 @@ for index = first, first + count - 1 do
         reached[era_index] = (reached[era_index] or 0) + (first_era[era_index] and 1 or 0)
     end
     local aquatic, pastoral = 0, 0
+    local species_by_id, founder_lineages, founder_roles, subsistence_modes = {}, {}, {}, {}
+    for _, species in ipairs(world.planet.biosphere.species) do species_by_id[species.id] = species end
     for _, society in ipairs(civilization.societies) do
+        local founder = species_by_id[society.species_id]
+        assert(founder, "missing biological origin for " .. society.id .. " in seed " .. seed)
+        local lineage = founder.lineage_id or founder.id
+        local root = lineage:match("^([^/]+)") or lineage
+        founder_lineages[root], all_founder_lineages[root] = true, true
+        founder_roles[founder.role or "unknown"] = true
+        subsistence_modes[society.subsistence or "generalist"] = true
         local innovation = society.technologies[2]
         if innovation == "managed_filtration" then aquatic = aquatic + 1 end
         if innovation == "seasonal_ranges" then pastoral = pastoral + 1 end
@@ -85,11 +104,15 @@ for index = first, first + count - 1 do
     row[#row + 1] = pastoral
     row[#row + 1] = climate.orbit and "yes" or "no"
     row[#row + 1] = string.format("%.3f", minimum_light)
+    row[#row + 1] = sorted_keys(founder_lineages)
+    row[#row + 1] = sorted_keys(founder_roles)
+    row[#row + 1] = sorted_keys(subsistence_modes)
     print(table.concat(row, "\t"))
 end
 
 io.stderr:write(string.format("%d worlds over %d years, sapience %d, survivors %d\n",
     count, years, sapient, surviving))
+io.stderr:write("biological founder lineages: " .. sorted_keys(all_founder_lineages) .. "\n")
 for era_index, era in ipairs(eras) do
     io.stderr:write(string.format("%s: %d\n", era.id, reached[era_index]))
 end

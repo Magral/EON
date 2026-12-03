@@ -1176,7 +1176,7 @@ local function draw_civilization_panel(self,g)
     add_text(self,x,title_y-61,integer(c.living_societies).." АКТИВНЫХ ОБЩЕСТВ  ·  "..integer(c.settlement_count).." ПОСЕЛЕНИЙ",.49,COLORS.muted)
     add_box(self,x,title_y-82,g.side_width*.84,2,COLORS.border)
     add_text(self,x,title_y-103,c.era_name,.68,COLORS.selected)
-    add_text(self,x,title_y-131,"ВИДЫ, СРЕДА И ХОЗЯЙСТВО",.53,COLORS.accent)
+    add_text(self,x,title_y-131,"ЗНАЧОК ВИДА ОТКРЫВАЕТ РОДОСЛОВНУЮ",.43,COLORS.accent)
 
     local civs=self.world.civilization
     local living={}
@@ -1193,12 +1193,12 @@ local function draw_civilization_panel(self,g)
         return a.population>b.population
     end)
 
-    local species_by_id={}
-    for _,species in ipairs(self.world.planet.biosphere.species or {}) do
-        species_by_id[species.id]=species
+    local species_by_id, species_index_by_id={},{}
+    for index,species in ipairs(self.world.planet.biosphere.species or {}) do
+        species_by_id[species.id], species_index_by_id[species.id]=species,index
     end
     local ecology_roles={
-        herbivore="травоядный", predator="хищник", omnivore="всеядный",
+        producer="производитель", herbivore="травоядный", predator="хищник", omnivore="всеядный",
         detritivore="детритофаг", scavenger="падальщик", consumer="потребитель"
     }
     local row_gap=g.height>=600 and 55 or 44
@@ -1225,13 +1225,19 @@ local function draw_civilization_panel(self,g)
         local left=x-g.side_width*.40
         if species then
             local icon_x=left+17
-            add_atlas_image(self,icon_x,yy+1,32,32,species_art_role(species.role),.25)
+            local badge=add_pie(self,icon_x,yy+1,40,40,vmath.vector4(.18,.48,.53,.76))
+            gui.set_inner_radius(badge,18)
+            add_atlas_image(self,icon_x,yy+1,30,30,species_art_role(species.role),.25)
+            local pick=add_box(self,icon_x,yy+1,44,41,vmath.vector4(0,0,0,0))
+            self.buttons[#self.buttons+1]={node=pick,action="founder_species_"..species_index_by_id[species.id]}
             left=left+40
         end
-        local name=add_text(self,left,yy+10,display_name,.57,COLORS.text)
+        local name=add_text(self,left,yy+10,
+            compact_species_name(display_name,g.side_width*.79-(species and 83 or 43),.48),.48,COLORS.text)
         gui.set_pivot(name,gui.PIVOT_W)
         local descriptor=role.."  ·  "..subsistence.."  ·  "..habitat
-        local details=add_text(self,left,yy-4,descriptor,.39,COLORS.muted)
+        local details=add_text(self,left,yy-4,
+            compact_species_name(descriptor,g.side_width*.79-(species and 40 or 0),.37),.37,COLORS.muted)
         gui.set_pivot(details,gui.PIVOT_W)
         local share=c.population>0 and math.max(0,math.min(1,society.population/c.population)) or 0
         local bar_width=g.side_width*.69
@@ -2326,6 +2332,14 @@ local function apply_action(self, action)
             end
         else
             self.creator_status=reason=="insufficient_influence" and "Недостаточно Эхо" or "Решение недоступно"
+        end
+    elseif string.sub(action,1,16)=="founder_species_" then
+        local index=tonumber(string.sub(action,17))
+        local species=index and self.world.planet.biosphere.species[index]
+        if species then
+            self.selected_species=index
+            self.view="tree"
+            if self.android_probe then print("EON ANDROID FOUNDER SPECIES "..tostring(species.id)) end
         end
     elseif action == "view_tree" then
         self.view = "tree"
