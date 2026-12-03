@@ -153,6 +153,7 @@ run() {
     fi
     wait_for_game_focus
     wait_log "EON ANDROID PERF paused=false" 1 180
+    wait_log "EON ANDROID FRAME mode="
     sleep 1
     capture_landscape "$reports/$phase-map.png"
     grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
@@ -168,6 +169,11 @@ if not profiles:
 match = re.search(r"gui_calls=(\d+) gui_ms=([0-9.]+)", profiles[-1])
 if not match or int(match.group(1)) < 1:
     raise SystemExit("invalid active GUI profile")
+frame = next((re.search(r"FRAME mode=(live|accelerated|mixed) samples=180 "
+                        r"p95_ms=([0-9.]+) p99_ms=([0-9.]+) lua_heap_kib=([0-9.]+)", line)
+              for line in reversed(lines) if "FRAME mode=" in line), None)
+if not frame or not 0 < float(frame.group(2)) <= float(frame.group(3)):
+    raise SystemExit("invalid active frame timing sample")
 calls, elapsed_ms = int(match.group(1)), float(match.group(2))
 average_ms = elapsed_ms / calls
 print(f"Android GUI update average: {average_ms:.1f} ms")
@@ -286,6 +292,7 @@ PY
     tap_and_wait "$outcome_detail_x" "$outcome_detail_y" "EON ANDROID OUTCOME DETAILS false"
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
     wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
+    wait_log "EON ANDROID FRAME mode=paused samples=60"
     if [[ "$loaded" == "true" ]]; then
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
     fi
@@ -337,7 +344,7 @@ PY
         tail -n 150 "$reports/$phase.log"
         return 1
     fi
-    grep -E 'EON ANDROID (START|FPS|VIEW|SAVED|PERF|PAUSED|WORLD)' "$reports/$phase.log"
+    grep -E 'EON ANDROID (START|FPS|FRAME|VIEW|SAVED|PERF|PAUSED|WORLD)' "$reports/$phase.log"
 }
 
 alternate_seed=""

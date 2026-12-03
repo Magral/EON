@@ -2834,21 +2834,41 @@ local function smoke_slots_step(self)
     smoke.step = smoke.step + 1
 end
 
+-- Debug-only timings between consecutive GUI update calls; not GPU timings.
+local function probe_mode(self)
+    if self.paused then return "paused" end
+    return self.android_mature_target and "accelerated" or "live"
+end
+
 local function update_profile(self)
     if not self.probe_frames then return end
     self.probe_frames = self.probe_frames + 1
     if self.probe_frames == 31 then
+        local now = socket.gettime()
         self.profile = {
-            started = socket.gettime(), gui_calls = 0, gui_time = 0,
-            sim_steps = 0, sim_time = 0
+            started = now, last = now, intervals = {}, mode = probe_mode(self),
+            gui_calls = 0, gui_time = 0, sim_steps = 0, sim_time = 0
         }
-    elseif self.probe_frames == 31 + self.probe_length then
-        local profile = self.profile
-        local elapsed = socket.gettime() - profile.started
+        return
+    end
+    local profile = self.profile
+    if not profile then return end
+    local now = socket.gettime()
+    if probe_mode(self) ~= profile.mode then profile.mode = "mixed" end
+    profile.intervals[#profile.intervals + 1] = math.max(0, now - profile.last) * 1000
+    profile.last = now
+    if self.probe_frames == 31 + self.probe_length then
+        local elapsed = math.max(.001, now - profile.started)
         print(string.format("EON ANDROID FPS frames=%d rate=%.2f", self.probe_length, self.probe_length / elapsed))
         print(string.format("EON ANDROID PERF paused=%s gui_calls=%d gui_ms=%.2f sim_steps=%d sim_ms=%.2f",
             tostring(self.paused), profile.gui_calls, profile.gui_time * 1000,
             profile.sim_steps, profile.sim_time * 1000))
+        local samples = profile.intervals
+        table.sort(samples)
+        local count = #samples
+        print(string.format("EON ANDROID FRAME mode=%s samples=%d p95_ms=%.2f p99_ms=%.2f lua_heap_kib=%.1f",
+            profile.mode, count, samples[math.ceil(count * .95)], samples[math.ceil(count * .99)],
+            collectgarbage("count")))
         self.probe_frames = nil
         self.profile = nil
     end
