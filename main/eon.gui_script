@@ -3,6 +3,7 @@ local AudioDirector = require "scripts.audio_director"
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
+local Navigation = require "scripts.ui_navigation"
 local PlanetMap = require "scripts.planet_map"
 local ProceduralIdentity = require "scripts.procedural_identity"
 local SpeciesPortrait = require "scripts.species_portrait"
@@ -426,15 +427,13 @@ local function draw_header(self, g)
     add_button(self, g.margin + 258, g.height - 17, 82, 28,
         "ЗВУК", "view_settings", self.view == "settings")
     local climate = self.world.planet.climate or {}
-    local light = climate.insolation and "  ·  СВЕТ "..integer(climate.insolation*100).."%" or ""
-    local subtitle = add_text(self, g.margin + 6, g.height - 39,
-        "СИД " .. tostring(self.world.meta.seed) .. "   ·   ГОД " .. integer(self.world.meta.year) ..
-        "   ·   " .. tostring(climate.season or "Весна") .. "   ·   ΔT " .. number(climate.global_temperature_anomaly) ..
-        "   ·   ВИДОВ " .. tostring(self.world.planet.biosphere.living_species or 0) .. light ..
-        (self.world.planet.biosphere.recovery_state and self.world.planet.biosphere.recovery_state.active and
-            "   ·   ВОССТАНОВЛЕНИЕ " .. tostring(math.floor((self.world.planet.biosphere.recovery_state.progress or 0) * 100)) .. "%"
-            or ""),
-        0.43, COLORS.muted)
+    local line="ГОД "..integer(self.world.meta.year).."  ·  "..tostring(climate.season or "Весна")..
+        "  ·  СИД "..tostring(self.world.meta.seed)
+    if g.width>=1100 then
+        line=line.."  ·  ВИДОВ "..integer(self.world.planet.biosphere.living_species)
+        if climate.insolation then line=line.."  ·  СВЕТ "..integer(climate.insolation*100).."%" end
+    end
+    local subtitle=add_text(self,g.margin+6,g.height-39,line,.43,COLORS.muted)
     gui.set_pivot(subtitle, gui.PIVOT_W)
 
     local tabs = {
@@ -2206,7 +2205,7 @@ end
 
 local function draw_audio_settings(self, g)
     local x, y = g.width * .5, g.height * .5
-    add_box(self, x, y, math.min(540, g.width - g.margin * 2), 342, COLORS.panel)
+    add_box(self, x, y, math.min(540, g.width - g.margin * 2), 372, COLORS.panel)
     add_text(self, x, y + 135, "НАСТРОЙКИ ЗВУКА", .72, COLORS.accent)
     local tune = self.audio_settings
     add_button(self, x, y + 82, 252, 38,
@@ -2217,8 +2216,9 @@ local function draw_audio_settings(self, g)
     add_text(self, x, y - 45, "СОБЫТИЯ  " .. integer(tune.effects * 100) .. "%", .58, COLORS.text)
     add_button(self, x - 134, y - 45, 52, 38, "-", "effects_down", false)
     add_button(self, x + 134, y - 45, 52, 38, "+", "effects_up", false)
-    add_text(self, x, y - 120, self.audio_status or
+    add_text(self, x, y - 102, self.audio_status or
         "Громкость сохраняется для всех миров.", .48, COLORS.muted)
+    add_button(self,x,y-148,184,34,"НАЗАД","settings_close",false)
 end
 
 local function render(self)
@@ -2350,12 +2350,7 @@ local function set_world(self, world, index, save_blocked)
     self.cloud_angle = (world.meta.seed or 0) % 360
     self.rng = EON.RNG.for_biosphere(world)
     self.season_accumulator, self.refresh_accumulator = 0, 0
-    local stopped_outcome = world.planetary.outcome ~= nil and not world.planetary.observing
-    local pending_creator = world.creator and world.creator.pending ~= nil
-    self.paused = stopped_outcome or pending_creator
-    self.view = stopped_outcome and "outcome" or "map"
-    self.creator_modal = pending_creator and true or false
-    self.creator_modal_return_view = pending_creator and self.view or nil
+    Navigation.reset(self,world)
     self.layer, self.layer_label = "biome", "БИОМЫ"
     self.map_layers = {}
     self.selected_region, self.selected_species = 1, 1
@@ -2383,11 +2378,11 @@ end
 
 local function apply_world_action(self, action)
     if action == "view_worlds" then
-        self.return_view, self.view = self.view, "worlds"
+        Navigation.enter_worlds(self)
         self.confirm_slot, self.world_status = nil, nil
         self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked)
     elseif action == "world_close" then
-        self.view = self.return_view
+        Navigation.close_worlds(self)
     elseif action == "world_cancel" then
         self.confirm_slot = nil
     elseif action == "seed_cancel" then
@@ -2431,7 +2426,7 @@ local function apply_world_action(self, action)
         local index = replace and self.confirm_slot or tonumber(action:match("^world_open_(%d+)$"))
         if not index then return end
         if not replace and index == self.world_index then
-            self.view = self.return_view
+            Navigation.close_worlds(self)
             return
         end
         local entry = self.world_slots[index]
@@ -2458,9 +2453,7 @@ end
 
 local function open_creator_modal(self)
     if not (self.world.creator and self.world.creator.pending) then return false end
-    if not self.creator_modal then self.creator_modal_return_view=self.view end
-    self.creator_modal=true
-    self.paused=true
+    Navigation.open_creator(self)
     self.season_accumulator=0
     return true
 end
@@ -2482,17 +2475,20 @@ local function apply_action(self, action)
     if action == "view_worlds" or self.view == "worlds" then
         apply_world_action(self, action)
     elseif action == "view_settings" then
-        self.view = "settings"
+        Navigation.enter_settings(self)
+    elseif action == "settings_close" and self.view == "settings" then
+        Navigation.close_settings(self)
+        if self.android_probe then print("EON ANDROID SETTINGS RETURN "..self.view) end
     elseif self.view == "settings" and SETTINGS_ACTIONS[action] then
         change_audio_settings(self, action)
     elseif action == "view_map" then
-        self.view = "map"
+        Navigation.show(self, "map")
     elseif action == "view_civilization" then
-        self.view = "civilization"
+        Navigation.show(self, "civilization")
     elseif action == "view_technology" then
-        self.view = "technology"
+        Navigation.show(self, "technology")
     elseif action == "view_science" then
-        self.view = "science"
+        Navigation.show(self, "science")
     elseif action == "technology_next" then
         local count=0
         for _,v in ipairs(self.world.civilization.societies) do
@@ -2500,7 +2496,7 @@ local function apply_action(self, action)
         end
         self.technology_selected=(self.technology_selected or 1)%math.max(1,count)+1
     elseif action == "view_outcome" then
-        self.view="outcome"
+        Navigation.show(self, "outcome")
     elseif action=="outcome_live" then
         self.outcome_live=not self.outcome_live
     elseif action=="outcome_achievements" then
@@ -2513,8 +2509,7 @@ local function apply_action(self, action)
             if not ok then print("EON OUTCOME SAVE ERROR: "..tostring(reason)) end
         end
     elseif action == "view_history" then
-        self.view="history"
-        self.history_offset,self.history_event=0,nil
+        Navigation.show(self,"history")
     elseif string.sub(action,1,14)=="history_event_" then
         local id=tonumber(string.sub(action,15))
         if ChronicleView.links(self.world,id) then
@@ -2539,7 +2534,7 @@ local function apply_action(self, action)
         if open_creator_modal(self) then
             if self.android_probe then print("EON ANDROID CREATOR MODAL paused=true") end
         else
-            self.view = "creator"
+            Navigation.show(self, "creator")
         end
     elseif string.sub(action,1,14) == "creator_level_" then
         EON.Creator.set_level(self.world,string.sub(action,15))
@@ -2554,12 +2549,11 @@ local function apply_action(self, action)
             local saved=save_world(self)
             self.creator_status=saved and "Решение принято и сохранено" or "Решение принято; ошибка сохранения"
             if self.creator_modal then
-                self.creator_modal=false
-                self.paused=false
-                self.view=self.creator_modal_return_view or "map"
-                self.creator_modal_return_view=nil
+                Navigation.close_creator(self,self.world)
                 self.season_accumulator=0
-                if self.android_probe then print("EON ANDROID CREATOR RESUMED") end
+                if self.android_probe then
+                    print(self.paused and "EON ANDROID CREATOR CLOSED PAUSED" or "EON ANDROID CREATOR RESUMED")
+                end
             end
         else
             self.creator_status=reason=="insufficient_influence" and "Недостаточно Эхо" or "Решение недоступно"
@@ -2570,15 +2564,13 @@ local function apply_action(self, action)
         if species then
             self.selected_species=index
             self.species_details=false
-            self.view="tree"
+            Navigation.show(self, "tree")
             if self.android_probe then print("EON ANDROID FOUNDER SPECIES "..tostring(species.id)) end
         end
     elseif action == "view_tree" then
-        self.view = "tree"
+        Navigation.show(self, "tree")
     elseif action == "toggle_pause" then
-        if self.world.planetary.outcome and not self.world.planetary.observing then
-            self.view="outcome"
-        else self.paused = not self.paused end
+        Navigation.toggle_pause(self,self.world)
     elseif string.sub(action,1,13)=="tree_species_" then
         local index=tonumber(string.sub(action,14))
         if index and self.world.planet.biosphere.species[index] then

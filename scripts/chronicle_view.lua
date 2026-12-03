@@ -49,12 +49,16 @@ end
 function M.category(event)
     return category[event.source] or "Событие мира"
 end
+local civilization_detail={
+    expansion="Освоена новая территория", ["population collapse"]="Численность населения резко сократилась"
+}
 function M.detail(event)
     local detail=event.detail or ""
     if event.source=="creator" then
         if creator_effect(event) then return creator_choice[detail] or detail end
         return creator_scene[detail] or detail
     end
+    if event.source=="civilization" then detail=civilization_detail[detail] or detail end
     local subject=event.subject_name or ""
     if detail=="" then return subject end
     if subject~="" and not detail:find(subject,1,true) then return subject.." · "..detail end

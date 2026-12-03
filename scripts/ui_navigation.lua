@@ -1,0 +1,59 @@
+-- Observatory navigation. Parameters and manual pause are presentation state only.
+local M={}
+local views={
+    map=true, tree=true, civilization=true, technology=true, science=true,
+    history=true, creator=true, outcome=true, settings=true
+}
+local function stopped(world)
+    return world.planetary and world.planetary.outcome~=nil and not world.planetary.observing
+end
+local function return_view(view)
+    return views[view] and view or "map"
+end
+
+function M.reset(state,world)
+    state.view=stopped(world) and "outcome" or "map"
+    state.paused=not not stopped(world)
+    state.worlds_return_view,state.settings_return_view=nil,nil
+    state.creator_modal,state.creator_previous_pause=false,nil
+    if world.creator and world.creator.pending then M.open_creator(state) end
+end
+function M.show(state,view)
+    if not views[view] or view=="settings" then return false end
+    state.view=view
+    state.settings_return_view=nil
+    if view=="history" then state.history_offset,state.history_event=0,nil end
+    return true
+end
+function M.enter_worlds(state)
+    if state.view~="worlds" then state.worlds_return_view=state.view end
+    state.view="worlds"
+end
+function M.close_worlds(state)
+    state.view=return_view(state.worlds_return_view)
+    state.worlds_return_view=nil
+end
+function M.enter_settings(state)
+    if state.view~="settings" then state.settings_return_view=state.view end
+    state.view="settings"
+end
+function M.close_settings(state)
+    state.view=return_view(state.settings_return_view)
+    state.settings_return_view=nil
+end
+function M.toggle_pause(state,world)
+    if stopped(world) then M.show(state,"outcome"); state.paused=true
+    elseif not state.creator_modal then state.paused=not state.paused end
+end
+function M.open_creator(state)
+    if not state.creator_modal then state.creator_previous_pause=state.paused end
+    state.creator_modal=true
+    state.paused=true
+end
+function M.close_creator(state,world)
+    state.creator_modal=false
+    state.paused=not not (state.creator_previous_pause or stopped(world))
+    state.creator_previous_pause=nil
+    if stopped(world) then M.show(state,"outcome") end
+end
+return M
