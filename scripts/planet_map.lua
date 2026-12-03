@@ -266,7 +266,8 @@ end
 M.REGION_WIDTH = 192
 M.REGION_HEIGHT = 64
 
-function M.landscape(region, color, seed)
+function M.landscape(region, color, seed, width, height)
+    width, height = width or M.REGION_WIDTH, height or M.REGION_HEIGHT
     local salt = ((seed + region.id * 137) % 65521) * 144269
     local water = region.biome == "ocean" or region.biome == "wetland"
     local dry = region.biome == "desert" or region.biome == "savanna"
@@ -276,8 +277,9 @@ function M.landscape(region, color, seed)
     local pixels = {}
     local sun_x = 0.24 + salt % 511 / 970
 
-    for px = 0, M.REGION_WIDTH - 1 do
-        local x = px / (M.REGION_WIDTH - 1)
+    for ix = 0, width - 1 do
+        local x = ix / (width - 1)
+        local px = width == M.REGION_WIDTH and ix or x * (M.REGION_WIDTH - 1)
         local ridge = smooth_noise(px * 0.30, 15, salt)
         local ridge_detail = smooth_noise(px * 0.77, 61, salt)
         local horizon = water and 0.42 or 0.34 + ridge * (high and 0.33 or 0.21) + ridge_detail * 0.064
@@ -285,8 +287,9 @@ function M.landscape(region, color, seed)
         local trunk = math.abs(px % 9 - 4)
         local crown = 1 - math.abs(px % 9 - 4) / 4
         local canopy = foreground + crown * (0.048 + noise_sample(math.floor(px / 9), 8, salt) * 0.10)
-        for py = 0, M.REGION_HEIGHT - 1 do
-            local y = py / (M.REGION_HEIGHT - 1)
+        for iy = 0, height - 1 do
+            local y = iy / (height - 1)
+            local py = height == M.REGION_HEIGHT and iy or y * (M.REGION_HEIGHT - 1)
             local dx, dy = (x - sun_x) * 2.8, y - 0.76
             local distance = dx * dx + dy * dy
             local halo = clamp(1 - distance * 4.1, 0, 1) ^ 3
@@ -321,7 +324,7 @@ function M.landscape(region, color, seed)
                 local cloud = math.max(0, vapor - 0.67) * 0.68
                 r, g, b = r + cloud + sunlight, g + cloud + sunlight * 0.83, b + cloud + sunlight * 0.54
             end
-            pixels[py * M.REGION_WIDTH + px + 1] = string.char(byte(r), byte(g), byte(b), 255)
+            pixels[iy * width + ix + 1] = string.char(byte(r), byte(g), byte(b), 255)
         end
     end
     return table.concat(pixels)

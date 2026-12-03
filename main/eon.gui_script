@@ -454,6 +454,7 @@ local function draw_header(self, g)
         local item = tabs[index]
         local x = start_x + (index - 0.5) * tab_width
         local active = self.view == item.id or (self.view == "science" and item.id == "technology")
+            or (self.view == "settlement" and item.id == "civilization")
         add_button(self, x, g.height - 28, tab_width - 5, 30, item.label, item.action, active)
         if active then add_box(self, x, g.height - 42, tab_width - 9, 2, COLORS.selected) end
     end
@@ -1244,7 +1245,7 @@ local function draw_species_panel(self, g)
 
 end
 
-local function draw_settlement_scene(self, region, settlement, society, x, y, width, height)
+local function draw_settlement_scene(self, region, settlement, society, x, y, width, height, close)
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
     local era = society.technology and society.technology.era or 0
@@ -1254,18 +1255,23 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
         math.floor(color.z * 32 + .5)
     local key = table.concat({seed, region.id, region.biome, era, density, haze, r, g, b}, ":")
     local w, h = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
-    local name = "eon_settlement_scene"
-    if self.settlement_scene_key ~= key then
-        local pixels = cached_pixels(self, "settlement-scene", key, function()
-            local background = PlanetMap.landscape(region, {r = r / 32, g = g / 32, b = b / 32}, seed)
+    local name, sprite_size = "eon_settlement_scene", SettlementArt.SIZE
+    if close then
+        w, h, sprite_size = 384, 160, 96
+        name = "eon_settlement_close"
+    end
+    self.settlement_scene_keys = self.settlement_scene_keys or {}
+    if self.settlement_scene_keys[name] ~= key then
+        local pixels = cached_pixels(self, name, key, function()
+            local background = PlanetMap.landscape(region, {r = r / 32, g = g / 32, b = b / 32}, seed, w, h)
             local aquatic = region.biome == "ocean" or region.biome == "wetland"
             local light = aquatic and vmath.vector4(.55, .91, 1, 1) or vmath.vector4(.98, .78, .51, 1)
-            local sprite = SettlementArt.rasterize(seed, region, era, light, density)
-            return SettlementArt.in_landscape(background, w, h, sprite, aquatic, haze / 4)
+            local sprite = SettlementArt.rasterize(seed, region, era, light, density, sprite_size)
+            return SettlementArt.in_landscape(background, w, h, sprite, aquatic, haze / 4, sprite_size)
         end)
-        if upload_texture(self, name, w, h, pixels, key) then self.settlement_scene_key = key end
+        if upload_texture(self, name, w, h, pixels, key) then self.settlement_scene_keys[name] = key end
     end
-    if self.settlement_scene_key == key then
+    if self.settlement_scene_keys[name] == key then
         local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
     end
@@ -1380,6 +1386,8 @@ local function draw_civilization_panel(self,g)
         local label = settlement == c.settlement and "ПОСЕЛЕНИЕ РЕГИОНА" or "КРУПНЕЙШЕЕ ПОСЕЛЕНИЕ ОБЩЕСТВА"
         add_text(self, x, scene_y - 23, label .. "  ·  " .. integer(settlement.population) .. " ЖИТ.",
             .32, COLORS.text)
+        add_button(self, x, scene_y + 4, math.min(122, scene_w - 8), 24,
+            "КРУПНЫЙ ПЛАН", "settlement_region_" .. scene_region.id, false)
     end
     add_box(self,x,region_y+32,g.side_width*.84,2,COLORS.border)
     add_text(self,x,region_y+21,"СРЕДА И КУЛЬТУРА ВЫБРАННОГО РЕГИОНА",.43,COLORS.accent)
@@ -1420,6 +1428,55 @@ local function draw_civilization_panel(self,g)
         add_text(self,x,region_y-30,
             "МАРШРУТЫ "..integer(c.trade_routes).."  ·  СОБЫТИЯ ДИПЛОМАТИИ "..integer(c.diplomatic_events),.34,COLORS.muted)
     end
+end
+
+local function draw_settlement_close(self, g)
+    local margin = g.margin + 5
+    local region_id = self.settlement_region
+    local region = region_id and self.world.planet.map.regions[region_id]
+    local settlement, society
+    if region then settlement, society = EON.Civilization.region(self.world, region_id) end
+    local title_x, top = g.width * .5, g.height - 70
+    add_text(self, title_x, top, "ПОСЕЛЕНИЕ  ·  РЕГИОН " .. tostring(region_id or "—"), .72, COLORS.accent)
+    add_button(self, margin + 75, top, 150, 30, "К ГЛОБУСУ", "view_civilization", false)
+    if not settlement or not society or settlement.population <= 0 then
+        add_text(self, title_x, g.height * .5, "В регионе больше нет действующего поселения.", .62, COLORS.text)
+        return
+    end
+
+    local side_width = math.max(210, math.min(310, g.width * .29))
+    local scene_width = g.width - margin * 2 - side_width - 12
+    local scene_x, right = margin + scene_width * .5, g.width - margin - side_width * .5
+    local scene_h = math.min(g.height - 178, scene_width * .48)
+    local scene_y = (g.height - 106) - scene_h * .5
+    add_box(self, scene_x, scene_y, scene_width + 2, scene_h + 2, COLORS.border)
+    draw_settlement_scene(self, region, settlement, society, scene_x, scene_y, scene_width, scene_h, true)
+
+    local biome = EON.Biomes[region.biome]
+    add_text(self, scene_x, scene_y - scene_h * .5 - 22,
+        biome and biome.name or "Неизвестный биом", .57, COLORS.accent)
+    local panel_y = g.height - 246
+    add_box(self, right, panel_y, side_width, 278, COLORS.panel)
+    add_text(self, right, panel_y + 108, "ОБЩЕСТВО", .46, COLORS.muted)
+    local species = self.world.planet.biosphere.species or {}
+    local founder_name = society.name or "Неизвестный вид"
+    for index, item in ipairs(species) do
+        if item.id == society.species_id then
+            founder_name = item.name or founder_name
+            add_button(self, right, panel_y - 107, side_width - 24, 28,
+                "РОДОСЛОВНАЯ", "founder_species_" .. index, false)
+            break
+        end
+    end
+    add_text(self, right, panel_y + 81, compact_species_name(founder_name, side_width - 24, .52), .52, COLORS.text)
+    add_text(self, right, panel_y + 42, integer(settlement.population) .. " ЖИТ.", .81, COLORS.selected)
+    local era = society.technology and society.technology.era or 0
+    local stage = EON.Technology.eras()[era + 1]
+    add_text(self, right, panel_y + 6, stage and stage.name or "ТЕХНОЛОГИЧЕСКАЯ ЭПОХА " .. era, .43, COLORS.text)
+    add_text(self, right, panel_y - 31, "ПИЩА  " .. integer((settlement.food_security or 0) * 100) .. "%",
+        .44, COLORS.accent)
+    add_text(self, right, panel_y - 58, "ЗАГРЯЗНЕНИЕ  " .. integer((region.pollution or 0) * 100) .. "%",
+        .44, COLORS.muted)
 end
 
 local function draw_technology_panel(self,g)
@@ -2257,6 +2314,9 @@ local function render(self)
     elseif self.view == "civilization" then
         draw_map(self, g)
         draw_civilization_panel(self, g)
+    elseif self.view == "settlement" then
+        clear_particles(self)
+        draw_settlement_close(self, g)
     elseif self.view == "technology" then
         clear_particles(self)
         draw_technology_panel(self,g)
@@ -2490,6 +2550,9 @@ local function apply_action(self, action)
         Navigation.show(self, "map")
     elseif action == "view_civilization" then
         Navigation.show(self, "civilization")
+    elseif self.view == "civilization" and string.sub(action,1,18) == "settlement_region_" then
+        self.settlement_region = tonumber(string.sub(action,19))
+        Navigation.show(self, "settlement")
     elseif action == "view_technology" then
         Navigation.show(self, "technology")
     elseif action == "view_science" then
