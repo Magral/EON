@@ -347,6 +347,11 @@ test("settlement art composes into land and water panoramas", function()
         "settlement composition changed the panorama dimensions")
     check(land ~= background and water ~= background,
         "settlement composition did not draw onto the panorama")
+    local polluted = SettlementArt.in_landscape(background, 192, 64, sprite, false, .75)
+    check(#polluted == #land and polluted ~= land and water ~= land,
+        "pollution or water did not change the scenery")
+    check(polluted == SettlementArt.in_landscape(background, 192, 64, sprite, false, .75),
+        "settlement scenery is not deterministic")
 end)
 
 test("food web is complete and trophically acyclic", function()
