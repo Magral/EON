@@ -1244,6 +1244,33 @@ local function draw_species_panel(self, g)
 
 end
 
+local function draw_settlement_scene(self, region, settlement, society, x, y, width, height)
+    local seed = self.world.meta.seed
+    local color = self.biome_colors[region.biome] or self.biome_colors.ocean
+    local era = society.technology and society.technology.era or 0
+    local density = math.min(7, 3 + math.floor(math.sqrt(settlement.population) * .18))
+    local haze = math.floor(math.max(0, math.min(1, region.pollution or 0)) * 4 + .5)
+    local r, g, b = math.floor(color.x * 32 + .5), math.floor(color.y * 32 + .5),
+        math.floor(color.z * 32 + .5)
+    local key = table.concat({seed, region.id, region.biome, era, density, haze, r, g, b}, ":")
+    local w, h = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
+    local name = "eon_settlement_scene"
+    if self.settlement_scene_key ~= key then
+        local pixels = cached_pixels(self, "settlement-scene", key, function()
+            local background = PlanetMap.landscape(region, {r = r / 32, g = g / 32, b = b / 32}, seed)
+            local aquatic = region.biome == "ocean" or region.biome == "wetland"
+            local light = aquatic and vmath.vector4(.55, .91, 1, 1) or vmath.vector4(.98, .78, .51, 1)
+            local sprite = SettlementArt.rasterize(seed, region, era, light, density)
+            return SettlementArt.in_landscape(background, w, h, sprite, aquatic, haze / 4)
+        end)
+        if upload_texture(self, name, w, h, pixels, key) then self.settlement_scene_key = key end
+    end
+    if self.settlement_scene_key == key then
+        local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
+        gui.set_texture(node, name)
+    end
+end
+
 local function draw_civilization_panel(self,g)
     local c=Observatory.civilization_summary(self.world,self.selected_region)
     local x=g.side_left+g.side_width*.5
@@ -1283,6 +1310,7 @@ local function draw_civilization_panel(self,g)
     local row_gap=g.height>=600 and 55 or 44
     local row_top=title_y-159
     local row_limit=g.height>=700 and 4 or (g.height>=600 and 3 or 2)
+    local leading_settlement
     for row=1,math.min(#living,row_limit) do
         local society=living[row]
         local yy=row_top-(row-1)*row_gap
@@ -1299,6 +1327,7 @@ local function draw_civilization_panel(self,g)
                 home_region=self.world.planet.map.regions[settlement.region_id]
             end
         end
+        if row == 1 then leading_settlement = largest_settlement end
         local biome=home_region and EON.Biomes[home_region.biome]
         local habitat=biome and biome.name or "осваивает разные регионы"
         local left=x-g.side_width*.40
@@ -1339,51 +1368,18 @@ local function draw_civilization_panel(self,g)
     end
 
     local region_y=math.max(panel_bottom+g.height*.11,g.height*.23)
-    -- Keep a species population trend inside the civilization illustration panel.
-    -- The leading society is selected by population, while the plotted series stays
-    -- explicitly about its species across the whole planet.
-    local leading=living[1]
-    if leading then
-        local series=Observatory.population_series(self.world,leading.species_id,18)
-        local last=series[#series] or {year=self.world.meta.year or 0,value=leading.population}
-        local chart_width=g.side_width*.84
-        local chart_height=64
-        local chart_y=region_y+math.min(70,g.height*.10)
-        add_box(self,x,chart_y,chart_width,chart_height,COLORS.panel_alt)
-        add_text(self,x,chart_y+chart_height*.5-12,
-            "ВИД · ВСЯ ПЛАНЕТА · "..integer(last.value),.37,COLORS.selected)
-        local plot_width=chart_width-26
-        local plot_height=21
-        local plot_left=x-plot_width*.5
-        local plot_bottom=chart_y-15
-        local maximum=1
-        for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
-        add_box(self,x,plot_bottom,plot_width,1,COLORS.border)
-        local points={}
-        for index,point in ipairs(series) do
-            local progress=#series>1 and (index-1)/(#series-1) or .5
-            points[index]={
-                x=plot_left+plot_width*progress,
-                y=plot_bottom+plot_height*math.max(0,math.min(1,(point.value or 0)/maximum))
-            }
-        end
-        for index=2,#points do
-            local a,b=points[index-1],points[index]
-            local dx,dy=b.x-a.x,b.y-a.y
-            local length=math.sqrt(dx*dx+dy*dy)
-            if length>1 then
-                local line=add_box(self,(a.x+b.x)*.5,(a.y+b.y)*.5,length,2,COLORS.accent)
-                gui.set_rotation(line,vmath.quat_rotation_z(math.atan2(dy,dx)))
-            end
-        end
-        if #points>0 then
-            add_pie(self,points[#points].x,points[#points].y,6,6,COLORS.season)
-        end
-        local first=series[1] or {year=self.world.meta.year or 0}
-        add_text(self,x-chart_width*.5+8,chart_y-chart_height*.5+5,
-            "ГОД "..integer(first.year),.27,COLORS.muted)
-        add_text(self,x+chart_width*.5-8,chart_y-chart_height*.5+5,
-            "ГОД "..integer(last.year),.27,COLORS.muted)
+    local settlement = c.settlement and c.settlement.population > 0 and c.settlement or leading_settlement
+    local scene_society = settlement and (settlement == c.settlement and c.society or living[1])
+    local scene_region = settlement and self.world.planet.map.regions[settlement.region_id]
+    if scene_region and scene_society then
+        local scene_w, scene_h = g.side_width * .84, 64
+        local scene_y = region_y + math.min(72, g.height * .11 + 12)
+        add_box(self, x, scene_y, scene_w, scene_h, COLORS.panel_alt)
+        draw_settlement_scene(self, scene_region, settlement, scene_society, x, scene_y + 4, scene_w, 56)
+        add_box(self, x, scene_y - 23, scene_w, 18, COLORS.panel_alt)
+        local label = settlement == c.settlement and "ПОСЕЛЕНИЕ РЕГИОНА" or "КРУПНЕЙШЕЕ ПОСЕЛЕНИЕ ОБЩЕСТВА"
+        add_text(self, x, scene_y - 23, label .. "  ·  " .. integer(settlement.population) .. " ЖИТ.",
+            .32, COLORS.text)
     end
     add_box(self,x,region_y+32,g.side_width*.84,2,COLORS.border)
     add_text(self,x,region_y+21,"СРЕДА И КУЛЬТУРА ВЫБРАННОГО РЕГИОНА",.43,COLORS.accent)
