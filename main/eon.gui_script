@@ -1564,8 +1564,8 @@ local function draw_technology_panel(self,g)
     local era_images={"agriculture","industry","science","insight","space"}
     local gap=10
     local card_width=(w-gap*(#eras-1))/#eras
-    local card_y=y-132
-    local card_height=94
+    local card_y=y-117
+    local card_height=114
     for index,era in ipairs(eras) do
         local cx=x-w*.5+card_width*.5+(index-1)*(card_width+gap)
         local achieved=index-1<v.technology.era
@@ -1573,18 +1573,18 @@ local function draw_technology_panel(self,g)
         local accent=achieved and COLORS.accent or (current and COLORS.season or COLORS.border)
         add_box(self,cx,card_y,card_width,card_height,
             current and COLORS.accent_dark or COLORS.panel_alt)
-        add_box(self,cx,card_y+9,card_width-8,48,COLORS.panel)
-        add_atlas_image(self,cx,card_y+9,card_width-10,46,era_images[index],.16)
-        local veil=gui.new_box_node(vmath.vector3(cx,card_y+9,.27),
-            vmath.vector3(card_width-10,46,0))
+        add_box(self,cx,card_y+13,card_width-8,68,COLORS.panel)
+        add_atlas_image(self,cx,card_y+13,card_width-10,66,era_images[index],.16)
+        local veil=gui.new_box_node(vmath.vector3(cx,card_y+13,.27),
+            vmath.vector3(card_width-10,66,0))
         gui.set_color(veil,vmath.vector4(.018,.035,.055,current and .22 or (achieved and .35 or .68)))
         self.nodes[#self.nodes+1]=veil
-        local title=add_text(self,cx,card_y-20,era.name,.33,
+        local title=add_text(self,cx,card_y-25,era.name,.33,
             current and COLORS.text or (achieved and COLORS.accent or COLORS.muted))
         gui.set_size(title,vmath.vector3((card_width-12)/(.33*1.3),28,0))
         gui.set_line_break(title,true)
         local state=achieved and "✓" or (current and (integer(t.progress*100).."%") or "ЗАКРЫТА")
-        add_text(self,cx,card_y-38,state,.30,accent)
+        add_text(self,cx,card_y-44,state,.30,accent)
         if current then
             local bar_w=card_width-20
             add_box(self,cx,card_y-card_height*.5+4,bar_w,3,COLORS.border)
@@ -1595,72 +1595,37 @@ local function draw_technology_panel(self,g)
         end
     end
 
-    -- A compact population history stays attached to the selected society's species.
-    -- It is supporting context for the planet, not a separate analytics screen.
-    local chart_w=w*.42
-    local chart_h=156
-    local chart_y=168
-    add_box(self,x_left,chart_y,chart_w,chart_h,COLORS.panel_alt)
-    add_text(self,x_left,chart_y+chart_h*.5-15,"ЧИСЛЕННОСТЬ ВИДА",.48,COLORS.accent)
-    local series=Observatory.population_series(self.world,v.species_id,24)
-    local maximum=0
-    for _,point in ipairs(series) do maximum=math.max(maximum,point.value or 0) end
-    maximum=math.max(1,maximum)
-    local plot_w=chart_w-38
-    local plot_h=chart_h-58
-    local plot_left=x_left-plot_w*.5
-    local plot_bottom=chart_y-chart_h*.5+20
-    for row=1,3 do
-        local yy=plot_bottom+(row-1)*plot_h*.5
-        add_box(self,x_left,yy,plot_w,1,COLORS.border)
-    end
-    local points={}
-    for index,point in ipairs(series) do
-        local progress=#series>1 and (index-1)/(#series-1) or .5
-        points[index]={
-            x=plot_left+plot_w*progress,
-            y=plot_bottom+plot_h*math.max(0,math.min(1,(point.value or 0)/maximum)),
-            year=point.year or 0,
-            value=point.value or 0
-        }
-    end
-    for index=2,#points do
-        local a,b=points[index-1],points[index]
-        local dx,dy=b.x-a.x,b.y-a.y
-        local length=math.sqrt(dx*dx+dy*dy)
-        if length>1 then
-            local line=add_box(self,(a.x+b.x)*.5,(a.y+b.y)*.5,length,2,COLORS.accent)
-            gui.set_rotation(line,vmath.quat_rotation_z(math.atan2(dy,dx)))
+    -- Show the current era through an actual settlement of the selected society.
+    local scene_w=w*.42
+    local info_h,info_y=156,168
+    add_box(self,x_left,info_y,scene_w,info_h,COLORS.panel_alt)
+    local town_count,leading=0,nil
+    for _,settlement in ipairs(c.settlements) do
+        if settlement.civilization_id==v.id and settlement.population>0 then
+            town_count=town_count+1
+            if not leading or settlement.population>leading.population or
+                (settlement.population==leading.population and settlement.region_id<leading.region_id) then
+                leading=settlement
+            end
         end
     end
-    if #points==1 then
-        add_pie(self,points[1].x,points[1].y,7,7,COLORS.season)
-    elseif #points>1 then
-        for index=1,#points,math.max(1,math.floor(#points/8)) do
-            add_pie(self,points[index].x,points[index].y,4,4,COLORS.season)
-        end
-        add_pie(self,points[#points].x,points[#points].y,7,7,COLORS.season)
-    end
-    local first=series[1] or {year=self.world.meta.year or 0}
-    local last=series[#series] or {year=self.world.meta.year or 0,value=0}
-    add_text(self,x_left-chart_w*.5+8,chart_y-chart_h*.5+7,
-        "ГОД "..integer(first.year),.29,COLORS.muted)
-    add_text(self,x_left+chart_w*.5-8,chart_y-chart_h*.5+7,
-        integer(last.value).." · ГОД "..integer(last.year),.29,COLORS.text)
-    if #series<2 then
-        add_text(self,x_left,chart_y-3,"НАКАПЛИВАЕМ ИСТОРИЮ НАБЛЮДЕНИЙ",.34,COLORS.muted)
+    local region=leading and self.world.planet.map.regions[leading.region_id]
+    add_text(self,x_left,info_y+63,"ТЕКУЩАЯ ЭПОХА · ПОСЕЛЕНИЕ",.46,COLORS.accent)
+    if region then
+        draw_settlement_scene(self,region,leading,v,x_left,info_y-3,scene_w-16,95,true)
+        local biome=EON.Biomes[region.biome]
+        add_text(self,x_left,info_y-65,
+            "РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом").." · "..
+            integer(leading.population).." ЖИТ.",.39,COLORS.text)
+    else
+        add_atlas_image(self,x_left,info_y-3,scene_w-16,95,era_images[(v.technology.era or 0)+1] or "agriculture",.16)
+        add_text(self,x_left,info_y-65,"НЕТ АКТИВНОГО ПОСЕЛЕНИЯ",.39,COLORS.muted)
     end
 
-    local town_count=0
-    for _,settlement in ipairs(c.settlements) do
-        if settlement.civilization_id==v.id and settlement.population>0 then town_count=town_count+1 end
-    end
     local subsistence,early_technology=EON.Civilization.subsistence_summary(v)
     local info_w=w*.48
-    local info_h=chart_h
-    local info_y=chart_y
     add_box(self,x_right,info_y,info_w,info_h,COLORS.panel)
-    add_text(self,x_right,info_y+info_h*.5-15,v.name.." · "..t.name,.51,COLORS.selected)
+    add_text(self,x_right,info_y+info_h*.5-7,compact_species_name(v.name,info_w-24,.46),.46,COLORS.selected)
     local card_gap=6
     local stat_w=(info_w-24-card_gap*3)/4
     local stat_y=info_y+39
