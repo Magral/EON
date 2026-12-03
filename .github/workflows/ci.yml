@@ -24,6 +24,12 @@ jobs:
           luac5.1 -p main/main.script main/eon.gui_script
       - name: Run automated tests
         run: lua5.1 tests/run.lua
+      - name: Check upgrades from both published release sources
+        run: |
+          git fetch --no-tags --depth=1 origin \
+            230a4a8f3fd8588276db487f4395ae5fb1305199 \
+            c782293c66b40f18352aa85f481568782dff95ea
+          lua5.1 tests/release_save_upgrade.lua
 
   defold-arm64:
     name: Defold Android ARM64 package verification
