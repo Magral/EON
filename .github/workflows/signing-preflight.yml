@@ -1,0 +1,46 @@
+name: EON Android Signing Preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eon-android-signing-preflight
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'Magral/EON' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Проверить сертификат и возможность подписи
+        shell: bash
+        env:
+          EON_KEYSTORE_BASE64: ${{ secrets.EON_RELEASE_KEYSTORE_BASE64 }}
+          EON_KEYSTORE_PASSWORD: ${{ secrets.EON_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          if [[ -z "${EON_KEYSTORE_BASE64:-}" || -z "${EON_KEYSTORE_PASSWORD:-}" ]]; then
+            echo '::error::Нет настроенного хранилища или пароля. Нужен прежний постоянный ключ, новый не создавайте.'
+            exit 1
+          fi
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          if ! printf '%s' "$EON_KEYSTORE_BASE64" | base64 --decode > "$work/eon.jks" 2>/dev/null; then
+            echo '::error::Секрет хранилища не декодируется. Проверьте конфигурацию доверенного раннера.'
+            exit 1
+          fi
+          unset EON_KEYSTORE_BASE64
+          bash tools/verify-signing-key.sh "$work/eon.jks" e2592897c13feacdbe7771bbdebd3c6127d504279c8fee61ed64dde9cb48df32
