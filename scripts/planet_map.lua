@@ -143,13 +143,18 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
 
                 -- Climate and other data layers color the entire globe, including ocean cells.
                 if biome_layer and land < shoreline then
-                    local depth = clamp((shoreline - land) / math.max(0.18, shoreline), 0, 1)
-                    local shallows = clamp(1 - (shoreline - land) / 0.12, 0, 1)
-                    local deep_tint = 1.07 - depth * 0.20 + terrain * 0.15
-                    local reef = shallows * (0.55 + detail * 0.25)
-                    red = ocean_color.r * deep_tint * (1 - reef) + 0.04 * reef
-                    green = ocean_color.g * deep_tint * (1 - reef) + 0.66 * reef
-                    blue = (ocean_color.b * deep_tint + 0.065) * (1 - reef) + 0.72 * reef
+                    local distance = shoreline - land
+                    local depth = clamp(distance / math.max(0.18, shoreline), 0, 1)
+                    local shelf = clamp(1 - distance / (0.18 + terrain * 0.035), 0, 1)
+                    local shore = clamp(1 - distance / 0.042, 0, 1)
+                    local current = clamp((1 - math.abs(detail * 2 - 1) - 0.76) * 2.4, 0, 0.45)
+                    local deep_tint = 1.05 - depth * 0.28 + terrain * 0.25
+                    local turquoise = shelf * (0.55 + detail * 0.24) + shore * 0.12
+                    local foam = shore * (0.035 + clamp(fine + 0.16, 0, 0.44) * 0.31)
+                    red = ocean_color.r * deep_tint * (1 - turquoise) + 0.05 * turquoise + foam
+                    green = ocean_color.g * deep_tint * (1 - turquoise) + 0.68 * turquoise + foam
+                    blue = (ocean_color.b * deep_tint + 0.075 + current * 0.09) * (1 - turquoise) +
+                        0.77 * turquoise + foam
                 elseif biome_layer then
                     local coastal_sand = clamp(1 - (land - shoreline) / 0.12, 0, 1) *
                         0.15
@@ -166,8 +171,10 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     -- Shade the slope of the same noise field used to place the ridges.
                     local relief = clamp(0.76 + terrain * 0.29 + (detail - 0.5) * 0.22 +
                         fine * 0.26 + slope * (0.55 + upland * 1.65), 0.48, 1.32)
-                    local mountain = clamp(upland * 0.21 + peaks * 0.46, 0, 0.65)
-                    local frost = clamp((0.38 - temperature + peaks * 0.24) * 3.3, 0, 0.68)
+                    local facets = clamp(slope * (1.1 + 3.8 * peaks), -0.34, 0.36)
+                    relief = clamp(relief + facets * upland, 0.30, 1.50)
+                    local mountain = clamp(upland * 0.18 + peaks * 0.57, 0, 0.72)
+                    local frost = clamp((0.39 - temperature + peaks * 0.35 + fine * 0.064) * 3.6, 0, 0.73)
                     red = (red * relief * (1 - mountain) + 0.61 * mountain) * (1 - frost) + 0.75 * frost
                     green = (green * relief * (1 - mountain) + 0.59 * mountain) * (1 - frost) + 0.87 * frost
                     blue = (blue * relief * (1 - mountain) + 0.49 * mountain) * (1 - frost) + 0.95 * frost
