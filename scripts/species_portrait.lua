@@ -1,4 +1,4 @@
-local M = { SIZE = 96 }
+local M = { SIZE = 96, THUMBNAIL_SIZE = 40 }
 
 local function unit(value)
     return math.max(0, math.min(1, tonumber(value) or 0.5))
@@ -108,13 +108,14 @@ local function consumer_shape(x, y, form)
     return parts
 end
 
-function M.rasterize(species, seed, cutout)
+function M.rasterize(species, seed, cutout, thumbnail)
+    local size = thumbnail and M.THUMBNAIL_SIZE or M.SIZE
     local form = morphology(species, seed)
     local pixels = {}
-    for row = 0, M.SIZE - 1 do
-        local y = (row + 0.5) * 2 / M.SIZE - 1
-        for column = 0, M.SIZE - 1 do
-            local x = (column + 0.5) * 2 / M.SIZE - 1
+    for row = 0, size - 1 do
+        local y = (row + 0.5) * 2 / size - 1
+        for column = 0, size - 1 do
+            local x = (column + 0.5) * 2 / size - 1
             local radius = x * x + y * y
             local alpha = byte((1 - radius) * 26)
             local r, g, b = 0, 0, 0
