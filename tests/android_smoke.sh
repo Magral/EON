@@ -195,6 +195,8 @@ PY
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-species-layer.png"
     tap_and_wait "$migration_layer_x" "$species_layer_y" "EON ANDROID LAYER migration"
+    # The input marker precedes render/swap; let the onscreen layer settle like other tabs.
+    sleep 1
     adb exec-out screencap -p > "$reports/$phase-migration.png"
     tap_and_wait "$civilization_x" "$y" "EON ANDROID VIEW civilization"
     sleep 1
