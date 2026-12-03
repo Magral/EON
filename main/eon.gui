@@ -1,5 +1,6 @@
 script: "/main/eon.gui_script"
 max_nodes: 1024
+max_dynamic_textures: 32
 fonts {
   name: "default"
   font: "/assets/fonts/eon_ui.font"

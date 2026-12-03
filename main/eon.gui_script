@@ -938,6 +938,48 @@ local function compact_species_name(value, width, scale)
     return name
 end
 
+local function tree_root(item, species_by_id)
+    local current = item
+    local visited = {}
+    while current.parent_species_id and not visited[current.id] do
+        visited[current.id] = true
+        local parent = species_by_id[current.parent_species_id]
+        if not parent then break end
+        current = parent
+    end
+    return current
+end
+
+local function tree_thumbnail(self, species, slot, x, y, size)
+    if not slot or slot > 8 then
+        return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
+    end
+    local seed = self.world.meta.seed
+    local traits = species.founder_traits or species.traits or {}
+    local key = table.concat({seed, species.id, species.role,
+        tostring(traits.defense), tostring(traits.attack), tostring(traits.senses),
+        tostring(traits.thermal_optimum), tostring((species.habitats or {}).ocean)}, ":")
+    self.tree_thumbnail_keys = self.tree_thumbnail_keys or {}
+    local name = "eon_lineage_thumbnail_" .. slot
+    local raster_size = SpeciesPortrait.THUMBNAIL_SIZE
+    if self.tree_thumbnail_keys[slot] ~= key then
+        local pixels = cached_pixels(self, "lineage", key, function()
+            return SpeciesPortrait.rasterize({
+                id = species.id, role = species.role, traits = traits, habitats = species.habitats
+            }, seed, true, true)
+        end)
+        if upload_texture(self, name, raster_size, raster_size, pixels, key) then
+            self.tree_thumbnail_keys[slot] = key
+        end
+    end
+    if self.tree_thumbnail_keys[slot] == key then
+        local node = add_box(self, x, y, size, size, vmath.vector4(1,1,1,1))
+        gui.set_texture(node, name)
+        return node
+    end
+    return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
+end
+
 local function draw_tree(self, g)
     local selected = selected_species(self)
     local left = g.map_left + 12
@@ -946,12 +988,21 @@ local function draw_tree(self, g)
         "РОДОСЛОВНОЕ ДРЕВО · ВИДЫ И ЛИНИИ ПРОИСХОЖДЕНИЯ", 0.60, COLORS.muted)
     if not selected then return end
 
-    local all = {}
-    for _, item in ipairs(self.world.planet.biosphere.species or {}) do
+    local all, by_id, index_by_id = {}, {}, {}
+    for index, item in ipairs(self.world.planet.biosphere.species or {}) do
         all[#all + 1] = item
+        by_id[item.id], index_by_id[item.id] = item, index
     end
-    local by_id = {}
-    for _, item in ipairs(all) do by_id[item.id] = item end
+    local root_slots = {}
+    for _, item in ipairs(all) do
+        if not (item.parent_species_id and by_id[item.parent_species_id]) then
+            root_slots[#root_slots + 1] = item.id
+        end
+    end
+    table.sort(root_slots)
+    local slot_by_root = {}
+    for slot, id in ipairs(root_slots) do slot_by_root[id] = slot end
+    local active_root = tree_root(selected, by_id).id
     table.sort(all, function(a,b)
         local ay,by = a.origin_year or 0,b.origin_year or 0
         if ay ~= by then return ay < by end
@@ -1024,7 +1075,9 @@ local function draw_tree(self, g)
         local child = positions[item.id]
         local parent = item.parent_species_id and positions[item.parent_species_id]
         if parent and child and child.x > parent.x then
-            local color = vmath.vector4(COLORS.border.x, COLORS.border.y, COLORS.border.z, 0.86)
+            local highlighted = tree_root(item, by_id).id == active_root
+            local color = highlighted and vmath.vector4(.55,.65,.36,.95) or
+                vmath.vector4(COLORS.border.x, COLORS.border.y, COLORS.border.z, 0.72)
             -- Route branches above the species labels so links never run through names.
             local route_y = math.min(top_y - 4, math.max(parent.y, child.y) + 10)
             local parent_height = math.abs(route_y - parent.y)
@@ -1052,8 +1105,12 @@ local function draw_tree(self, g)
         end
         add_pie(self, point.x, point.y, diameter, diameter, role_color)
         gui.set_inner_radius(self.nodes[#self.nodes], diameter * .43)
-        local portrait = add_atlas_image(self, point.x, point.y, diameter * .85, diameter * .85,
-            species_art_role(item.role), .25)
+        local root = tree_root(item, by_id)
+        add_pie(self, point.x, point.y, diameter*.79, diameter*.79, COLORS.panel_alt)
+        local portrait = tree_thumbnail(self, root, slot_by_root[root.id], point.x, point.y, diameter*.95)
+        local hit = add_box(self, point.x, point.y, math.max(diameter,32), math.max(diameter,26),
+            vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1] = {node=hit, action="tree_species_"..index_by_id[item.id]}
         if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
         local limit_right = left + width
         for _, generation in ipairs(generations) do
@@ -1083,7 +1140,7 @@ local function draw_tree(self, g)
         end
     end
     add_text(self, left + width * 0.5, 110,
-        "МАРКЕРЫ: ПРОИЗВОДИТЕЛИ · ПОТРЕБИТЕЛИ · ХИЩНИКИ   /   ПРИГЛУШЁННЫЕ: ВЫМЕРШИЕ ВИДЫ",
+        "КОСНИТЕСЬ ВИДА · РОДСТВО ВИДНО ПО СИЛУЭТУ · ТУСКЛЫЕ ВИДЫ ВЫМЕРЛИ",
         .39, COLORS.muted)
     add_text(self, left + width * 0.5, 90,
         "ВИДОВ " .. tostring(#all) .. "   ·   НА ГРАФЕ " .. tostring(#visible) ..
@@ -2367,6 +2424,12 @@ local function apply_action(self, action)
         if self.world.planetary.outcome and not self.world.planetary.observing then
             self.view="outcome"
         else self.paused = not self.paused end
+    elseif string.sub(action,1,13)=="tree_species_" then
+        local index=tonumber(string.sub(action,14))
+        if index and self.world.planet.biosphere.species[index] then
+            self.selected_species=index
+            self.species_details=false
+        end
     elseif action == "species_details" then
         self.species_details = not self.species_details
         if self.android_probe then print("EON ANDROID SPECIES DETAILS "..tostring(self.species_details)) end
