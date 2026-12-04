@@ -324,8 +324,9 @@ local function pick_region(g, regions, x, y)
 end
 
 local function draw_migration_routes(self, g, regions)
-    local routes = Observatory.migration_routes(self.world, 10)
-    if #routes == 0 then return end
+    local focus = self.migration_focus and self.selected_region or nil
+    local routes = Observatory.migration_routes(self.world, 10, focus)
+    if #routes == 0 then return false end
     local max_amount = routes[1].amount
     local function segment(ax, ay, bx, by, thickness, color)
         local dx, dy = bx - ax, by - ay
@@ -354,7 +355,9 @@ local function draw_migration_routes(self, g, regions)
             local ax, ay = region_position(g, source)
             local bx, by = region_position(g, target)
             local weight = math.sqrt(route.amount / max_amount)
-            local color = vmath.vector4(0.52, 0.92, 0.99, 0.50 + weight * 0.40)
+            local color = focus and route.from_region == focus
+                and vmath.vector4(1, .75, .35, .58 + weight * .39)
+                or vmath.vector4(.52, .92, .99, .50 + weight * .40)
             local thickness = 1.1 + weight * 1.5
             if source.y == target.y and math.abs(source.x - target.x) == g.map_columns - 1 then
                 -- The wrapped seam is visualized at the two rims, not across the globe.
@@ -367,6 +370,7 @@ local function draw_migration_routes(self, g, regions)
             end
         end
     end
+    return true
 end
 
 local function sync_migration_particles(self, g)
@@ -814,9 +818,10 @@ local function draw_map(self, g)
             add_pie(self, x, y, size * .92, size * .92, color)
         end
     end
+    local migration_routes_visible
     if self.view == "map" and self.layer == "migration" then
         if self.particle_year then clear_particles(self) end
-        draw_migration_routes(self, g, map.regions)
+        migration_routes_visible = draw_migration_routes(self, g, map.regions)
     else
         sync_migration_particles(self, g)
     end
@@ -878,7 +883,10 @@ local function draw_map(self, g)
 
     local legend = self.view == "civilization"
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
-        or self.layer == "migration" and "СТРЕЛКИ: КУДА ДВИЖУТСЯ ПОПУЛЯЦИИ   ·   ТОЛЩИНА: ОБЪЁМ"
+        or self.layer == "migration" and (self.migration_focus and
+            ("РЕГИОН " .. tostring(self.selected_region) .. (migration_routes_visible
+                and "   ·   ГОЛУБЫЕ: ПРИТОК   ·   ЯНТАРНЫЕ: ОТТОК" or "   ·   НЕТ ПЕРЕМЕЩЕНИЙ В ЭТОМ СЕЗОНЕ"))
+            or "ВСЯ ПЛАНЕТА   ·   НАПРАВЛЕНИЕ И ОБЪЁМ ПОТОКОВ")
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
             (highlights and "   ·   ЗНАЧКИ: СКОПЛЕНИЯ ЖИЗНИ" or species_layer and "   ·   ТОЧКИ: ВЫБРАННЫЙ ВИД" or "") ..
             (highlights and "   ·   ПОСЕЛЕНИЯ: СИЛУЭТЫ И ТОЧКИ" or "   ·   ПОСЕЛЕНИЯ: ЗОЛОТО")
@@ -1016,7 +1024,10 @@ local function draw_region_panel(self, g)
 
     add_button(self, center - g.side_width * .30, 101, 60, 25, "◀ ВИД", "species_prev", false)
     add_button(self, center + g.side_width * .30, 101, 60, 25, "ВИД ▶", "species_next", false)
-    if self.region_species_pinned and self.layer == "biome" then
+    if self.layer == "migration" then
+        add_button(self, center, 101, g.side_width*.29, 25,
+            self.migration_focus and "ВСЕ" or "РЕГИОН", "migration_toggle_focus", self.migration_focus)
+    elseif self.region_species_pinned and self.layer == "biome" then
         add_button(self, center, 101, g.side_width*.30, 25, "МЕСТНЫЙ", "species_local", true)
     end
 end
@@ -2569,7 +2580,7 @@ local function change_audio_settings(self, action)
 end
 
 local function set_world(self, world, index, save_blocked)
-    self.tree_focus = false
+    self.tree_focus, self.migration_focus = false, false
     clear_particles(self)
     self.planet_texture_key = nil
     local surface = self.dynamic_textures["eon_planet_surface"]
@@ -2831,6 +2842,12 @@ local function apply_action(self, action)
         if count > 0 then
             local step = action == "species_prev" and -1 or 1
             self.selected_species = ((base or 1) - 1 + step) % count + 1
+        end
+    elseif action == "migration_toggle_focus" then
+        self.migration_focus = not self.migration_focus
+        if self.android_probe then
+            print("EON ANDROID MIGRATION FOCUS " .. tostring(self.migration_focus)
+                .. " region=" .. tostring(self.selected_region))
         end
     elseif action == "species_local" then
         self.region_species_pinned = false

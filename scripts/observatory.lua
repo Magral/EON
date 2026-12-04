@@ -323,12 +323,14 @@ end
 
 
 -- Combine repeated seasonal moves into directed corridors for the map overlay.
-function M.migration_routes(world, limit)
+function M.migration_routes(world, limit, region_id)
     local routes, by_source = {}, {}
     local biosphere = world and world.planet and world.planet.biosphere
     for _, event in ipairs((biosphere and biosphere.last_migration_events) or {}) do
         local source, target, amount = event.from_region, event.to_region, tonumber(event.amount)
-        if source and target and source ~= target and amount and amount > 0 and amount < math.huge then
+        if source and target and source ~= target and
+            (not region_id or source == region_id or target == region_id) and
+            amount and amount > 0 and amount < math.huge then
             local outgoing = by_source[source] or {}
             by_source[source] = outgoing
             local route = outgoing[target]

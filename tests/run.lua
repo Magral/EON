@@ -735,6 +735,13 @@ test("map migration corridors aggregate direction and rank strongest routes", fu
         "seasonal moves through the seam were not summed")
     check(routes[2].from_region == 8 and routes[2].amount == 6, "equal flows lost stable ordering")
     check(#Observatory.migration_routes(world) == 3, "reverse flow was collapsed")
+    local focused = Observatory.migration_routes(world, 2, 1)
+    check(#focused == 2 and focused[1].from_region == 1 and focused[2].to_region == 1,
+        "regional filter omitted incoming or outgoing flow")
+    local smaller = Observatory.migration_routes(world, 1, 9)
+    check(#smaller == 1 and smaller[1].from_region == 8,
+        "visible limit applied before the regional filter")
+    check(#Observatory.migration_routes(world, 2, 7) == 0, "disconnected region inherited another route")
 end)
 
 test("mutations form parent-child lineage nodes for the evolution tree", function()
