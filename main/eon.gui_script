@@ -749,8 +749,25 @@ local function draw_map(self, g)
         if a.population == b.population then return a.index < b.index end
         return a.population > b.population
     end)
+    -- Keep up to three large settlements visible on the living globe,
+    -- using the same cached skyline and society color as the civilization view.
+    -- Thematic layers still use small dots; close cities remain individually
+    -- inspectable without crowding the default globe.
+    local skyline, skyline_points = {}, {}
     if highlights then
-        local placed, used = {}, {}
+        for index, aggregate in ipairs(cities) do
+            local x, y = region_position(g, aggregate.region)
+            local clear = true
+            for _, point in ipairs(skyline_points) do
+                if (x-point.x)^2 + (y-point.y)^2 < 33^2 then clear = false; break end
+            end
+            if clear and index <= 8 then
+                skyline[index] = true
+                skyline_points[#skyline_points+1] = { x = x, y = y }
+                if #skyline_points >= 3 then break end
+            end
+        end
+        local placed, used = skyline_points, {}
         local glyph_colors = { predator = COLORS.disaster, omnivore = COLORS.selected,
             herbivore = COLORS.consumer, producer = COLORS.producer }
         local separation = math.max(34, g.planet_diameter * .105)
@@ -788,6 +805,11 @@ local function draw_map(self, g)
         local color = self.view == "civilization" and society_palette[color_index] or COLORS.selected
         if self.view == "civilization" and index <= 8 then
             draw_city(self, aggregate, index, x, y, size + 26, societies[aggregate.society_id], color, color_index)
+        elseif skyline[index] then
+            add_pie(self, x, y, size+13, size+13, vmath.vector4(.57,.34,.12,.25))
+            add_pie(self, x, y, size*.64, size*.64, COLORS.selected)
+            draw_city(self, aggregate, index, x, y, size+18, societies[aggregate.society_id],
+                society_palette[color_index] or COLORS.selected, color_index)
         else
             add_pie(self, x, y, size * .92, size * .92, color)
         end
@@ -859,7 +881,7 @@ local function draw_map(self, g)
         or self.layer == "migration" and "СТРЕЛКИ: КУДА ДВИЖУТСЯ ПОПУЛЯЦИИ   ·   ТОЛЩИНА: ОБЪЁМ"
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
             (highlights and "   ·   ЗНАЧКИ: СКОПЛЕНИЯ ЖИЗНИ" or species_layer and "   ·   ТОЧКИ: ВЫБРАННЫЙ ВИД" or "") ..
-            "   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
+            (highlights and "   ·   ПОСЕЛЕНИЯ: СИЛУЭТЫ И ТОЧКИ" or "   ·   ПОСЕЛЕНИЯ: ЗОЛОТО")
     add_text(self, center_x, 49, legend, 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
