@@ -93,12 +93,13 @@ function M.sapience_profile(world, species_or_id)
     local complexity = clamp(diversity * .55 + unit(species.competition_index) * .30 +
         climate_challenge * .15, 0, 1)
     local readiness = cognitive * (.42 + support * .22 + habitat_fit * .15 + stability * .08 + complexity * .13)
-    if cognitive < .40 or support < .25 or habitat_fit < .20 then eligible = false end
+    local cognitive_ready = eligible and cognitive >= .40
     return {
         factors=factors, cognition=cognitive, population_support=support,
         habitat_fit=habitat_fit, habitat_stability=stability,
         ecological_complexity=complexity, climate_challenge=climate_challenge, readiness=readiness,
-        eligible=eligible and population >= 12
+        cognitive_ready=cognitive_ready,
+        eligible=cognitive_ready and support >= .25 and habitat_fit >= .20 and population >= 12
     }
 end
 
@@ -188,15 +189,21 @@ local function founding_site(world,s,used)
     local best,score=nil,0
     for i,r in ipairs(world.planet.map.regions) do
         local n=positive(s.populations[i])
-        local food=local_food(world,i)
         local habitat=(s.habitats or {})[r.biome] or .05
-        if not used[i] and n>=1 and food>=3 and habitat>=.25 then
-            local value=math.min(n,8)*food*habitat*(.5+.5*r.fertility)*(1-r.disturbance)
-            if value>score then best,score=i,value end
+        if not used[i] and n>=1 and habitat>=.25 then
+            local food=local_food(world,i)
+            if food>=3 then
+                local value=math.min(n,8)*food*habitat*(.5+.5*r.fertility)*(1-r.disturbance)
+                if value>score then best,score=i,value end
+            end
         end
     end
     return best
 end
+local function founding_threshold(world,index)
+    return .72+.88*noise(world.meta.seed,index+500)
+end
+
 local function living_count(c)
     local count=0
     for _,v in ipairs(c.societies) do if not v.extinct and v.population>0 then count=count+1 end end
@@ -212,6 +219,39 @@ end
 local function can_found(c)
     return living_count(c)<4 and #c.societies<32
 end
+-- Read-only explanation for balance probes. Uses the simulation's actual gates
+-- instead of a second approximate implementation of founding.
+function M.founding_diagnostic(world,species_id)
+    local c=world.civilization
+    for index,species in ipairs(world.planet.biosphere.species) do
+        if species.id==species_id then
+            local progress=positive(c.candidates[species_id])
+            local threshold=founding_threshold(world,index)
+            local society
+            for _,v in ipairs(c.societies) do
+                if v.species_id==species_id then society=v; break end
+            end
+            local profile=M.sapience_profile(world,species)
+            if society then
+                return profile,nil,"founded",progress,threshold
+            end
+            if species.extinct then
+                return profile,nil,"extinct",progress,threshold
+            end
+            local site=founding_site(world,species,occupied(c))
+            local reason
+            if not profile.cognitive_ready then reason="cognition"
+            elseif positive(species.total_population)<12 then reason="population"
+            elseif not profile.eligible then reason="habitat"
+            elseif not site then reason="site"
+            elseif not can_found(c) then reason="capacity"
+            elseif progress<threshold then reason="time"
+            else reason="qualified" end
+            return profile,site,reason,progress,threshold
+        end
+    end
+end
+
 function M.found(world,species_id,region_id,year,predecessor)
     local c=world.civilization
     if not can_found(c) then return nil,"civilization_limit" end
@@ -280,7 +320,7 @@ local function emerge(world,year)
                 progress=math.max(0,progress-.012)
             end
             c.candidates[s.id]=progress
-            local threshold=.72+.88*noise(world.meta.seed,i+500)
+            local threshold=founding_threshold(world,i)
             if progress>=threshold and progress/threshold>best_score then
                 local location=founding_site(world,s,used)
                 if location then best,site,best_score=s,location,progress/threshold end
