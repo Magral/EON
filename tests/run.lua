@@ -374,7 +374,7 @@ end)
 test("world generation creates Genesis Core schema 2", function()
     local world = EON.WorldGen.generate(2026)
     validate(world)
-    check(world.meta.generator_version == 5, "new world generator version missing")
+    check(world.meta.generator_version == 6, "new world generator version missing")
     check(world.planet.profile and world.planet.profile.version == 1, "new planet profile missing")
     check(world.civilization and world.creator and world.history, "Genesis Core domains missing")
     check(world.rng_states.biosphere ~= nil, "biosphere RNG state missing")
@@ -439,7 +439,7 @@ test("Defold save adapter round trip", function()
     local loaded, load_reason = EON.Save.load("test_slot")
     check(loaded ~= nil, "load failed: " .. tostring(load_reason))
     check(loaded.meta.seed == 321, "loaded seed mismatch")
-    check(loaded.meta.generator_version == 5 and loaded.planet.profile.version == 1,
+    check(loaded.meta.generator_version == 6 and loaded.planet.profile.version == 1,
         "planet profile was lost in save round trip")
     _G.sys = previous_sys
 end)
@@ -2556,36 +2556,39 @@ test("mid-season save and reload preserve exact simulation and RNG state", funct
             world.rng_states.biosphere = rng:get_state()
         end
     end
-    local world = EON.WorldGen.generate(104729)
-    local rng = EON.RNG.for_biosphere(world)
-    advance(world, rng, 401)
-    check(#world.civilization.societies > 0 and world.planet.climate.season_index == 2,
-        "checkpoint must include a civilization and a partial year")
-    local file, saved
-    local previous_sys = _G.sys
-    _G.sys = {
-        get_save_file = function(app, slot) return app .. "/" .. slot end,
-        save = function(path, data) file, saved = path, copy(data); return true end,
-        load = function(path) return path == file and copy(saved) or {} end
-    }
-    local continuous = copy(world)
-    local ok, reason = EON.Save.save(world)
-    local loaded, load_reason = EON.Save.load()
-    _G.sys = previous_sys
-    check(ok and loaded, tostring(reason or load_reason))
-    check(file == "eon/eon_world", "expected a platform save path")
-    compare(continuous, world, "world after save")
-    compare(continuous, loaded, "world after load")
-    local resumed_rng = EON.RNG.for_biosphere(loaded)
-    check(resumed_rng:get_state() == rng:get_state(), "RNG did not restore its current state")
-    advance(continuous, rng, 123)
-    advance(loaded, resumed_rng, 123)
-    compare(continuous, loaded, "world after continuation")
+    -- Preserve the original legacy fixture and exercise a v6 civilization at the same phase.
+    for _, fixture in ipairs({ {104729, 5}, {1466206, 6} }) do
+        local world = EON.WorldGen.generate(fixture[1], fixture[2])
+        local rng = EON.RNG.for_biosphere(world)
+        advance(world, rng, 401)
+        check(#world.civilization.societies > 0 and world.planet.climate.season_index == 2,
+            "checkpoint must include a civilization and a partial year")
+        local file, saved
+        local previous_sys = _G.sys
+        _G.sys = {
+            get_save_file = function(app, slot) return app .. "/" .. slot end,
+            save = function(path, data) file, saved = path, copy(data); return true end,
+            load = function(path) return path == file and copy(saved) or {} end
+        }
+        local continuous = copy(world)
+        local ok, reason = EON.Save.save(world)
+        local loaded, load_reason = EON.Save.load()
+        _G.sys = previous_sys
+        check(ok and loaded, tostring(reason or load_reason))
+        check(file == "eon/eon_world", "expected a platform save path")
+        compare(continuous, world, "world after save")
+        compare(continuous, loaded, "world after load")
+        local resumed_rng = EON.RNG.for_biosphere(loaded)
+        check(resumed_rng:get_state() == rng:get_state(), "RNG did not restore its current state")
+        advance(continuous, rng, 123)
+        advance(loaded, resumed_rng, 123)
+        compare(continuous, loaded, "world after continuation")
+    end
 end)
 
 test("version 5 dim worlds use the same light in generation and recovery", function()
     local seed=60847549
-    local old,new=EON.WorldGen.generate(seed,4),EON.WorldGen.generate(seed)
+    local old,new=EON.WorldGen.generate(seed,4),EON.WorldGen.generate(seed,5)
     local weather=new.planet.climate
     check(new.meta.generator_version==5 and new.meta.schema_version==2,"wrong new world version")
     check(old.planet.climate.insolation>.65 and weather.insolation<.52,
