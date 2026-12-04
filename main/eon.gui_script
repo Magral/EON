@@ -1107,10 +1107,22 @@ local function draw_tree(self, g)
         end
     end
     include_lineage(selected)
-    for index = math.max(1, #all - 7), #all do
-        include_lineage(all[index])
-        if #visible >= node_limit then break end
+    local focused = self.tree_focus == true
+    local selected_root = tree_root(selected, by_id).id
+    if focused then
+        for index = #all, 1, -1 do
+            local item = all[index]
+            if tree_root(item, by_id).id == selected_root then include_lineage(item) end
+            if #visible >= node_limit then break end
+        end
+    else
+        for index = math.max(1, #all - 7), #all do
+            include_lineage(all[index])
+            if #visible >= node_limit then break end
+        end
     end
+    add_button(self, left + width * .5, g.height - 114, 220, 28,
+        focused and "← ВСЕ ЛИНИИ" or "ПОКАЗАТЬ РОДСТВЕННИКОВ", "tree_toggle_focus", focused)
     table.sort(visible, function(a,b)
         local ag,bg = a.generation or 0,b.generation or 0
         if ag ~= bg then return ag < bg end
@@ -1158,7 +1170,8 @@ local function draw_tree(self, g)
         if group then
             local progress = max_generation > min_generation
                 and (generation - min_generation) / (max_generation - min_generation) or 0
-            local node_x = left + 34 + graph_width * progress
+            local node_x = focused and max_generation == min_generation and (left + width * .5)
+                or left + 34 + graph_width * progress
             for index, item in ipairs(group) do
                 local node_y = top_y - index / (#group + 1) * (top_y - bottom_y)
                 positions[item.id] = { x = node_x, y = node_y, item = item, generation = generation,
@@ -1201,7 +1214,10 @@ local function draw_tree(self, g)
             (item.role == "predator" and COLORS.disaster or
             (item.role == "herbivore" and COLORS.selected or COLORS.consumer)))
         local show_label = point.row_gap >= 37
-        local diameter = math.min(40, point.row_gap - (show_label and 21 or 7))
+        local column_spacing = max_generation > min_generation
+            and graph_width / (max_generation - min_generation) or width
+        local diameter = math.min(focused and 61 or 40,
+            point.row_gap - (show_label and 21 or 7), math.max(14, column_spacing - 8))
         if item.id == selected.id then
             add_pie(self, point.x, point.y, diameter + 5, diameter + 5, COLORS.selected)
             gui.set_inner_radius(self.nodes[#self.nodes], (diameter + 1) * 0.5)
@@ -1234,12 +1250,14 @@ local function draw_tree(self, g)
         if groups[generation] then
             local progress = max_generation > min_generation
                 and (generation - min_generation) / (max_generation - min_generation) or 0
-            local node_x = left + 34 + graph_width * progress
+            local node_x = focused and max_generation == min_generation and (left + width * .5)
+                or left + 34 + graph_width * progress
             add_text(self, node_x, top_y + 20, "ПОК. " .. tostring(generation), .39, COLORS.muted)
         end
     end
     add_text(self, left + width * 0.5, 110,
-        "КОСНИТЕСЬ ВИДА · РОДСТВО ВИДНО ПО СИЛУЭТУ · ТУСКЛЫЕ ВИДЫ ВЫМЕРЛИ",
+        focused and "ТОЛЬКО РОДСТВЕННЫЕ ВИДЫ · ТУСКЛЫЕ ВИДЫ ВЫМЕРЛИ"
+            or "КОСНИТЕСЬ ВИДА · РОДСТВО ВИДНО ПО СИЛУЭТУ · ТУСКЛЫЕ ВИДЫ ВЫМЕРЛИ",
         .39, COLORS.muted)
     add_text(self, left + width * 0.5, 90,
         "ВИДОВ " .. tostring(#all) .. "   ·   НА ГРАФЕ " .. tostring(#visible) ..
@@ -2551,6 +2569,7 @@ local function change_audio_settings(self, action)
 end
 
 local function set_world(self, world, index, save_blocked)
+    self.tree_focus = false
     clear_particles(self)
     self.planet_texture_key = nil
     local surface = self.dynamic_textures["eon_planet_surface"]
@@ -2781,6 +2800,11 @@ local function apply_action(self, action)
             self.species_details=false
             Navigation.show(self, "tree")
             if self.android_probe then print("EON ANDROID FOUNDER SPECIES "..tostring(species.id)) end
+        end
+    elseif action == "tree_toggle_focus" then
+        self.tree_focus = not self.tree_focus
+        if self.android_probe then
+            print("EON ANDROID TREE FOCUS " .. tostring(self.tree_focus))
         end
     elseif action == "view_tree" then
         Navigation.show(self, "tree")
