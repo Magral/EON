@@ -1457,7 +1457,14 @@ test("sapience emerges autonomously from a viable wild population",function()
     s.populations[1]=20
     EON.Biosphere.recalculate(w.planet.map,w.planet.biosphere)
     local before=s.populations[1]
+    local body,site,gate,p,threshold=EON.Civilization.founding_diagnostic(w,s.id)
+    check(body.cognitive_ready and body.eligible and site==1 and gate=="time" and p==0 and threshold>0,
+        "founding diagnostic did not isolate the progression gate")
+    check(s.populations[1]==before and #c.societies==0 and c.candidates[s.id]==nil,
+        "founding diagnostic changed the simulation")
     c.candidates[s.id]=2
+    local _,_,qualified=EON.Civilization.founding_diagnostic(w,s.id)
+    check(qualified=="qualified","founding diagnostic did not identify a viable society")
     check(EON.Civilization.step(w,50),"annual civilization step failed")
     check(#c.societies==1 and #c.settlements==1,"no autonomous emergence")
     local v=c.societies[1]
