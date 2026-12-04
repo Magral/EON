@@ -1060,7 +1060,20 @@ local function apply_predation(map, biosphere, by_id, scale)
     end
 end
 
-local function update_consumers(map, biosphere, by_id, scale)
+local NICHE_DEMOGRAPHY_VERSION = 6
+local function recruitment_reserve(species)
+    local best = 0
+    for _, habitat in pairs(species.habitats or {}) do best = math.max(best, habitat) end
+    local ceiling = math.max(.05, best * (.72 + (species.traits.resilience or .5) * .28))
+    -- Some inherited baselines cannot replace natural losses even in the
+    -- species' ideal habitat. Give those populations a bounded recruitment
+    -- reserve, available only with preferred habitat and sufficient food.
+    local ideal_recruitment = (species.base_mortality + (1 - ceiling) * .045 +
+        species.base_growth * .25) / ceiling
+    return ceiling, math.max(0, ideal_recruitment - species.base_growth)
+end
+
+local function update_consumers(map, biosphere, by_id, scale, niche_demography)
     scale = tonumber(scale) or 1
     local snapshot = {}
     for species_index = 1, #biosphere.species do
@@ -1078,6 +1091,8 @@ local function update_consumers(map, biosphere, by_id, scale)
         local fitness_sum = 0
         local competition_sum, occupied_regions = 0, 0
         if species.role ~= "producer" and not species.extinct then
+            local ceiling, reserve
+            if niche_demography then ceiling, reserve = recruitment_reserve(species) end
             for region_index = 1, #map.regions do
                 local region = map.regions[region_index]
                 local population = snapshot[species.id][region_index]
@@ -1096,7 +1111,11 @@ local function update_consumers(map, biosphere, by_id, scale)
                     region.competition_pressure = math.max(region.competition_pressure or 0, pressure)
                     competition_sum = competition_sum + pressure
                     occupied_regions = occupied_regions + 1
-                    local births = population * species.base_growth * fit * food_factor * competition_factor * scale
+                    local recruitment = species.base_growth
+                    if reserve and reserve > 0 then
+                        recruitment = recruitment + reserve * clamp(fit / ceiling, 0, 1) * food_factor
+                    end
+                    local births = population * recruitment * fit * food_factor * competition_factor * scale
                     local deaths = population * (species.base_mortality + (1 - food_factor) * 0.12 + (1 - fit) * 0.045 + pressure * 0.008) * scale
                     species.populations[region_index] = clamp(population + births - deaths, 0, capacity)
                 end
@@ -1438,7 +1457,8 @@ function Biosphere.season_step(world, rng)
     local recovery = ensure_recovery_state(biosphere)
     update_producers(map, biosphere, 0.25, recovery.active and recovery.intensity or 0, climate.insolation)
     apply_predation(map, biosphere, by_id, 0.25)
-    update_consumers(map, biosphere, by_id, 0.25)
+    update_consumers(map, biosphere, by_id, 0.25,
+        (world.meta.generator_version or 1) >= NICHE_DEMOGRAPHY_VERSION)
     local migration_scale = 0.25 * (1 + (recovery.active and recovery.intensity or 0) * 0.35)
     Ecology.season(world, 0.25)
     Biosphere.migrate(map, biosphere, migration_scale, season_index ~= 1)
@@ -1506,7 +1526,7 @@ end
 EON.Biosphere = Biosphere
 
 local WorldGen = {}
-local CURRENT_GENERATOR = 5
+local CURRENT_GENERATOR = NICHE_DEMOGRAPHY_VERSION
 local function orbit_roll(root, version)
     local rng = root:fork(version == 2 and "eon.planet.orbit.v1" or "eon.planet.orbit.v2")
     if not rng:chance(0.10) then return nil end
@@ -1603,7 +1623,7 @@ end
 function WorldGen.generate(seed, requested_generator_version)
     seed = tonumber(seed) or 1
     local requested = tonumber(requested_generator_version)
-    local generator_version = (requested == 2 or requested == 3 or requested == 4) and requested or CURRENT_GENERATOR
+    local generator_version = (requested == 2 or requested == 3 or requested == 4 or requested == 5) and requested or CURRENT_GENERATOR
     local root = RNG.new(seed)
     local orbit = orbit_roll(root, generator_version)
     local profile = world_profile(root, generator_version, orbit)
@@ -1656,7 +1676,7 @@ function Save.migrate(world)
 
     local generator_version = tonumber(world.meta.generator_version)
     local regenerated_world_state = false
-    local regeneration_version = (generator_version == 3 or generator_version == 4 or
+    local regeneration_version = (generator_version == 3 or generator_version == 4 or generator_version == 5 or
         generator_version == CURRENT_GENERATOR) and generator_version or 2
     local seed = tonumber(world.meta.seed) or 1
     local root = RNG.new(seed)

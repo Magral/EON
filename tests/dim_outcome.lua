@@ -3,9 +3,11 @@
 local E = require "scripts.eon"
 local view = require "scripts.outcome_view"
 local seed = 216579572
-local world = E.WorldGen.generate(seed)
+local version=tonumber(arg[1]) or 5
+assert(version==5 or version==6,"expected generator 5 or 6")
+local world = E.WorldGen.generate(seed, version)
 local rng = E.RNG.for_biosphere(world)
-assert(world.meta.generator_version==5 and world.planet.climate.insolation<.45,
+assert(world.meta.generator_version==version and world.planet.climate.insolation<.45,
     "the selected seed must generate a new dim world")
 
 while world.planetary.no_life_years<5 and world.meta.year<240 do
@@ -52,5 +54,5 @@ assert(E.Planetary.observe(loaded),"observation unavailable")
 E.Biosphere.step(loaded,resumed)
 assert(loaded.meta.year==outcome.year+1 and loaded.planetary.outcome.year==outcome.year,
     "observation replaced the first planetary outcome")
-print(string.format("PASS v5 seed=%d countdown=%d extinction=%d observation=%d",
-    seed,checkpoint,outcome.year,loaded.meta.year))
+print(string.format("PASS v%d seed=%d countdown=%d extinction=%d observation=%d",
+    version,seed,checkpoint,outcome.year,loaded.meta.year))
