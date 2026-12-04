@@ -1113,7 +1113,10 @@ local function update_consumers(map, biosphere, by_id, scale, niche_demography)
                     occupied_regions = occupied_regions + 1
                     local recruitment = species.base_growth
                     if reserve and reserve > 0 then
-                        recruitment = recruitment + reserve * clamp(fit / ceiling, 0, 1) * food_factor
+                        -- At intermediate habitat quality the linear reserve made founding
+                        -- nearly universal. Concentrate it toward the best habitat instead.
+                        local affinity = clamp(fit / ceiling, 0, 1)
+                        recruitment = recruitment + reserve * affinity^1.36 * food_factor
                     end
                     local births = population * recruitment * fit * food_factor * competition_factor * scale
                     local deaths = population * (species.base_mortality + (1 - food_factor) * 0.12 + (1 - fit) * 0.045 + pressure * 0.008) * scale
