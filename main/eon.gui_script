@@ -234,7 +234,7 @@ local function clear_scene(self)
     end
     self.nodes = {}
     self.buttons = {}
-    self.map_nodes = {}
+    self.map_geometry = nil
 end
 
 local function clear_particles(self)
@@ -308,6 +308,19 @@ local function region_position(g, region)
     return g.map_left + g.grid_width * 0.5 +
         (region.x - (g.map_columns + 1) * 0.5) * g.cell_x * scale,
         g.planet_bottom + (g.map_rows - region.y + 0.5) * g.cell
+end
+
+-- Hit-test the same projected cell rectangles in index order. Invisible
+-- picking nodes do not have to be allocated, laid out, or deleted per frame.
+local function pick_region(g, regions, x, y)
+    if not g or not x or not y then return end
+    for index, region in ipairs(regions) do
+        local cx, cy = region_position(g, region)
+        if math.abs(y - cy) <= (g.cell + 1) * .5 and
+            math.abs(x - cx) <= (g.cell_x * region_row_scale(g, region) + 1) * .5 then
+            return index
+        end
+    end
 end
 
 local function draw_migration_routes(self, g, regions)
@@ -575,6 +588,7 @@ local function draw_map(self, g)
         0.70, COLORS.muted)
     local species = selected_species(self)
     local map = self.world.planet.map
+    self.map_geometry = g
     local identity = ProceduralIdentity.planet(self.world)
     local biome_colors = vector_palette(identity.biome_colors)
     self.biome_colors = biome_colors
@@ -670,14 +684,13 @@ local function draw_map(self, g)
         end
     end
 
-    local transparent = vmath.vector4(1, 1, 1, 0)
     for index, region in ipairs(map.regions) do
         local x, y = region_position(g, region)
         local scale = region_row_scale(g, region)
         local cell_width = g.cell_x * scale + 1
         if not texture_ready then
             local color = colors[index]
-            self.map_nodes[index] = add_box(self, x, y, cell_width, g.cell + 1,
+            add_box(self, x, y, cell_width, g.cell + 1,
                 vmath.vector4(color.r, color.g, color.b, 1))
         else
             if index == self.selected_region then
@@ -685,7 +698,6 @@ local function draw_map(self, g)
                 local ring = add_pie(self, x, y, diameter, diameter, COLORS.selected)
                 gui.set_inner_radius(ring, diameter * 0.39)
             end
-            self.map_nodes[index] = add_box(self, x, y, cell_width, g.cell + 1, transparent)
         end
 
         -- The species layer retains every real occupied region of the chosen species.
@@ -2819,7 +2831,7 @@ function init(self)
         print("EON ANDROID AUDIO INITIAL enabled=" .. tostring(self.audio_settings.enabled))
     end
     self.season_duration = smoke and 0.01 or 0.65
-    self.nodes, self.buttons, self.map_nodes, self.migration_particles = {}, {}, {}, {}
+    self.nodes, self.buttons, self.migration_particles = {}, {}, {}
     self.dynamic_textures = {}
     self.pixel_cache = TextureCache.new(96, 4 * 1024 * 1024)
     local world_seed = smoke and 104729 or (self.android_probe and
@@ -3073,15 +3085,14 @@ function on_input(self, action_id, action)
         end
 
         if self.view == "map" or self.view == "civilization" then
-            for index = 1, #self.map_nodes do
-                local node = self.map_nodes[index]
-                if gui.pick_node(node, action.x, action.y) then
-                    self.selected_region = index
-                    self.region_species_pinned = false
-                    sync_audio(self)
-                    self.scene_dirty = true
-                    return true
-                end
+            local index = pick_region(self.map_geometry, self.world.planet.map.regions, action.x, action.y)
+            if index then
+                self.selected_region = index
+                self.region_species_pinned = false
+                sync_audio(self)
+                self.scene_dirty = true
+                if self.android_probe then print("EON ANDROID REGION index=" .. index) end
+                return true
             end
         end
     end
