@@ -613,25 +613,36 @@ local function draw_map(self, g)
         if texture_ready then self.planet_texture_key = texture_key end
     end
 
-    local populations, dominant = {}, {}
-    if species_layer and species then
-        for index = 1, #map.regions do
-            populations[index] = math.max(0, species.populations[index] or 0)
-            dominant[index] = species.role
-        end
-    else
-        local largest = {}
-        for index = 1, #map.regions do populations[index], largest[index] = 0, 0 end
+    local highlights = self.view == "map" and self.layer == "biome"
+    local ranks = {}
+    if highlights then
+        local groups = {}
         for _, current in ipairs(self.world.planet.biosphere.species) do
             if not current.extinct then
+                local bucket = groups[current.role]
+                if not bucket then bucket = {}; groups[current.role] = bucket end
                 for index = 1, #map.regions do
                     local amount = math.max(0, current.populations[index] or 0)
-                    populations[index] = populations[index] + amount
-                    if amount > largest[index] then
-                        largest[index], dominant[index] = amount, current.role
-                    end
+                    bucket[index] = (bucket[index] or 0) + amount
                 end
             end
+        end
+        -- Cap each role independently so abundant producers cannot hide fauna.
+        -- Reserve space for the strongest concentration of each surviving role.
+        for _, role in ipairs({"predator", "omnivore", "herbivore", "producer"}) do
+            local bucket, candidates = groups[role], {}
+            if bucket then
+                for index, population in ipairs(bucket) do
+                    if population > 0.5 then
+                        candidates[#candidates+1] = { region = index, population = population, role = role }
+                    end
+                end
+                table.sort(candidates, function(l, r)
+                    if l.population == r.population then return l.region < r.region end
+                    return l.population > r.population
+                end)
+            end
+            ranks[#ranks+1] = candidates
         end
     end
 
@@ -648,18 +659,17 @@ local function draw_map(self, g)
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
         draw_clouds(self, g, center_x, center_y)
-        for _, latitude in ipairs({ -0.58, 0, 0.58 }) do
-            local half_width = g.planet_diameter * 0.5 * math.sqrt(1 - latitude * latitude)
-            add_box(self, center_x, center_y + latitude * g.planet_diameter * 0.5,
-                half_width * 2, 1.2, vmath.vector4(0.72, 0.91, 0.94, 0.16))
+        -- The natural atmosphere is the edge on the biome view; guide lines
+        -- remain on thematic layers where they help read location.
+        if self.layer ~= "biome" then
+            for _, latitude in ipairs({ -0.58, 0, 0.58 }) do
+                local half_width = g.planet_diameter * 0.5 * math.sqrt(1 - latitude * latitude)
+                add_box(self, center_x, center_y + latitude * g.planet_diameter * 0.5,
+                    half_width * 2, 1.2, vmath.vector4(0.72, 0.91, 0.94, 0.16))
+            end
         end
-        add_pie(self, center_x, center_y, g.planet_diameter * 0.995, g.planet_diameter * 0.995,
-            vmath.vector4(0.72, 0.91, 0.94, 0.12))
-        gui.set_inner_radius(self.nodes[#self.nodes], g.planet_diameter * 0.493)
-        gui.set_fill_angle(self.nodes[#self.nodes], 360)
     end
 
-    local organism_marks = {}
     local transparent = vmath.vector4(1, 1, 1, 0)
     for index, region in ipairs(map.regions) do
         local x, y = region_position(g, region)
@@ -678,37 +688,16 @@ local function draw_map(self, g)
             self.map_nodes[index] = add_box(self, x, y, cell_width, g.cell + 1, transparent)
         end
 
-        local amount, role = populations[index], dominant[index]
-        if amount > 0.5 and role then
-            local marker_color = role == "producer" and COLORS.producer or
-                (role == "predator" and COLORS.disaster or COLORS.consumer)
-            local size = math.min(g.cell_x * scale * 0.46, 7 + math.sqrt(amount) * 1.05)
-            if not species_layer then
-                size = math.min(size, 2 + math.sqrt(amount) * 0.39)
-                marker_color = vmath.vector4(marker_color.x, marker_color.y, marker_color.z, 0.64)
+        -- The species layer retains every real occupied region of the chosen species.
+        if species_layer and species then
+            local amount = species.populations[index] or 0
+            if amount > 0.5 then
+                local color = species.role == "producer" and COLORS.producer or
+                    (species.role == "predator" and COLORS.disaster or COLORS.consumer)
+                local size = math.min(g.cell_x * scale * 0.46, 7 + math.sqrt(amount) * 1.05)
+                add_pie(self, x, y, size, size, color)
             end
-            add_pie(self, x, y, size, size, marker_color)
-            organism_marks[#organism_marks + 1] = {
-                region_index = index, population = amount, role = role
-            }
         end
-    end
-
-    -- The largest concentrations keep the same priority and atlas silhouettes.
-    table.sort(organism_marks, function(a, b)
-        if a.population == b.population then return a.region_index < b.region_index end
-        return a.population > b.population
-    end)
-    for index = 1, math.min(8, #organism_marks) do
-        local mark = organism_marks[index]
-        local region = map.regions[mark.region_index]
-        local x, y = region_position(g, region)
-        local size = math.min(g.cell_x * region_row_scale(g, region) * 0.78, 22)
-        local color = mark.role == "producer" and COLORS.producer or
-            (mark.role == "predator" and COLORS.disaster or COLORS.consumer)
-        add_pie(self, x, y, size + 6, size + 6,
-            vmath.vector4(color.x, color.y, color.z, 0.46))
-        add_atlas_image(self, x, y, size, size, species_art_role(mark.role), 0.26)
     end
 
     local society_palette = { COLORS.accent, COLORS.selected, COLORS.consumer, COLORS.migration,
@@ -746,6 +735,36 @@ local function draw_map(self, g)
         if a.population == b.population then return a.index < b.index end
         return a.population > b.population
     end)
+    if highlights then
+        local placed, used = {}, {}
+        local glyph_colors = { predator = COLORS.disaster, omnivore = COLORS.selected,
+            herbivore = COLORS.consumer, producer = COLORS.producer }
+        local separation = math.max(34, g.planet_diameter * .105)
+        -- Two pass round robin: try each role once before adding second icons.
+        for _ = 1, 2 do
+            for _, candidates in ipairs(ranks) do
+                for _, mark in ipairs(candidates) do
+                    if not used[mark.region] and not settlements_by_region[mark.region] then
+                        local x, y = region_position(g, map.regions[mark.region])
+                        local near = false
+                        for _, point in ipairs(placed) do
+                            if (x-point.x)^2 + (y-point.y)^2 < separation^2 then near = true; break end
+                        end
+                        if not near then
+                            local color = glyph_colors[mark.role]
+                            add_pie(self, x, y, 29, 29, vmath.vector4(.025,.075,.105,.87))
+                            local edge = add_pie(self, x, y, 30, 30, vmath.vector4(color.x,color.y,color.z,.8))
+                            gui.set_inner_radius(edge, 13.8)
+                            add_atlas_image(self, x, y, 23, 23, species_art_role(mark.role), .26)
+                            placed[#placed+1] = { x = x, y = y }
+                            used[mark.region] = true
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
     draw_civilization_trade_routes(self, g, map)
     for index, aggregate in ipairs(cities) do
         local x, y = region_position(g, aggregate.region)
@@ -767,7 +786,7 @@ local function draw_map(self, g)
     end
 
     local selected_focus_region
-    if species and not species.extinct then
+    if (species_layer or self.layer == "migration") and species and not species.extinct then
         local focus_region, focus_population = nil, 0
         for index, population in ipairs(species.populations or {}) do
             if population > focus_population then
@@ -825,7 +844,8 @@ local function draw_map(self, g)
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
         or self.layer == "migration" and "СТРЕЛКИ: КУДА ДВИЖУТСЯ ПОПУЛЯЦИИ   ·   ТОЛЩИНА: ОБЪЁМ"
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
-            "   ·   ЖИЗНЬ: ПОПУЛЯЦИИ   ·   ВИДЫ: ИКОНКИ   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
+            (highlights and "   ·   ЗНАЧКИ: СКОПЛЕНИЯ ЖИЗНИ" or species_layer and "   ·   ТОЧКИ: ВЫБРАННЫЙ ВИД" or "") ..
+            "   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
     add_text(self, center_x, 49, legend, 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
