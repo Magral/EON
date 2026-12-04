@@ -1506,37 +1506,55 @@ end
 EON.Biosphere = Biosphere
 
 local WorldGen = {}
+local CURRENT_GENERATOR = 5
+local function orbit_roll(root, version)
+    local rng = root:fork(version == 2 and "eon.planet.orbit.v1" or "eon.planet.orbit.v2")
+    if not rng:chance(0.10) then return nil end
+    local mean, swing = rng:float(), rng:float()
+    local dim = rng:fork("eon.planet.orbit.dim"):chance(0.25)
+    local period, phase = rng:int(180, 460), 2 * math.pi * rng:float()
+    return {mean=mean, swing=swing, dim=dim, period=period, phase=phase}
+end
+
+local function world_profile(root, version, orbit)
+    if version < 3 then return nil end
+    local profile = generate_planet_profile(root:fork("eon.planet.profile.v1"))
+    -- In v3/v4 the dim orbit inherited a narrow swing but ordinary light.
+    -- Only new dim worlds express the lower long-term irradiation in the profile.
+    if version >= 5 and orbit and orbit.dim then
+        profile.insolation = profile.insolation * (0.63 + 0.04 * orbit.mean)
+    end
+    return profile
+end
 
 function WorldGen.map_for_seed(seed, requested_generator_version)
     seed = tonumber(seed) or 1
-    if tonumber(requested_generator_version) == 2 then
+    local version = tonumber(requested_generator_version) or CURRENT_GENERATOR
+    if version == 2 then
         return map_generate(RNG.new(seed):fork("eon.planet.map.v2")), nil
     end
     local root = RNG.new(seed)
-    local profile = generate_planet_profile(root:fork("eon.planet.profile.v1"))
+    local profile = world_profile(root, math.max(3, version), orbit_roll(root, version))
     return map_generate(root:fork("eon.planet.map.v3"), profile), profile
 end
 
-local function initial_climate(root, generator_version, profile)
-    local orbit_rng = root:fork(generator_version == 2 and "eon.planet.orbit.v1" or "eon.planet.orbit.v2")
+local function initial_climate(orbit, version, profile)
     local climate = {}
-    -- An independent stream keeps stable worlds and old saves on their existing trajectories.
-    if orbit_rng:chance(0.10) then
-        local mean, swing = orbit_rng:float(), orbit_rng:float()
-        local dim = orbit_rng:fork("eon.planet.orbit.dim"):chance(0.25)
-        if generator_version == 2 then
+    if orbit then
+        local mean, swing, dim = orbit.mean, orbit.swing, orbit.dim
+        if version == 2 then
             climate.orbit = {
                 mean = dim and (0.45 + 0.025 * mean) or (0.32 + 0.44 * mean),
                 amplitude = dim and (0.005 + 0.020 * swing) or (0.10 + 0.40 * swing),
-                period = orbit_rng:int(180, 460),
-                phase = 2 * math.pi * orbit_rng:float()
+                period = orbit.period,
+                phase = orbit.phase
             }
         else
             climate.orbit = {
                 mean = clamp(profile.insolation * (0.92 + mean * 0.08), 0.04, 0.99),
                 amplitude = dim and (0.005 + 0.020 * swing) or (0.08 + 0.28 * swing),
-                period = orbit_rng:int(180, 460),
-                phase = 2 * math.pi * orbit_rng:float()
+                period = orbit.period,
+                phase = orbit.phase
             }
         end
         climate.insolation = orbit_light(climate.orbit, 0)
@@ -1554,7 +1572,7 @@ local function seed_founder_traits(biosphere, root, generator_version)
         predator = { attack = 0.60, defense = 0.50, immunity = 0.54 }
     }
     -- A separate stream preserves the existing map, populations and cognition rolls.
-    if generator_version == 4 then
+    if generator_version >= 4 then
         local phenotype_rng = root:fork("eon.biosphere.phenotype.v1")
         for _, species in ipairs(biosphere.species) do
             local base = role_genes[species.role] or role_genes.herbivore
@@ -1585,14 +1603,14 @@ end
 function WorldGen.generate(seed, requested_generator_version)
     seed = tonumber(seed) or 1
     local requested = tonumber(requested_generator_version)
-    local generator_version = (requested == 2 or requested == 3) and requested or 4
+    local generator_version = (requested == 2 or requested == 3 or requested == 4) and requested or CURRENT_GENERATOR
     local root = RNG.new(seed)
-    local profile = generator_version >= 3 and
-        generate_planet_profile(root:fork("eon.planet.profile.v1")) or nil
+    local orbit = orbit_roll(root, generator_version)
+    local profile = world_profile(root, generator_version, orbit)
     local map_rng = root:fork(generator_version == 2 and "eon.planet.map.v2" or "eon.planet.map.v3")
     local biosphere_rng = root:fork(generator_version == 2 and "eon.planet.biosphere.v2" or "eon.planet.biosphere.v3")
     local map = map_generate(map_rng, profile)
-    local climate = initial_climate(root, generator_version, profile)
+    local climate = initial_climate(orbit, generator_version, profile)
     local biosphere = biosphere_generate(map, biosphere_rng, climate.insolation)
     seed_founder_traits(biosphere, root, generator_version)
 
@@ -1638,28 +1656,30 @@ function Save.migrate(world)
 
     local generator_version = tonumber(world.meta.generator_version)
     local regenerated_world_state = false
-    local regeneration_version = (generator_version == 3 or generator_version == 4) and generator_version or 2
+    local regeneration_version = (generator_version == 3 or generator_version == 4 or
+        generator_version == CURRENT_GENERATOR) and generator_version or 2
     local seed = tonumber(world.meta.seed) or 1
+    local root = RNG.new(seed)
     if regeneration_version >= 3 then
         world.planet.profile = world.planet.profile or
-            generate_planet_profile(RNG.new(seed):fork("eon.planet.profile.v1"))
+            world_profile(root, regeneration_version, orbit_roll(root, regeneration_version))
     else
         world.planet.profile = nil
     end
     if not world.planet.map or not world.planet.biosphere then
         regenerated_world_state = true
-        local root = RNG.new(seed)
         local map_rng = root:fork(regeneration_version >= 3 and "eon.planet.map.v3" or "eon.planet.map.v2")
         local biosphere_rng = root:fork(regeneration_version >= 3 and
             "eon.planet.biosphere.v3" or "eon.planet.biosphere.v2")
         if not world.planet.map then world.planet.map = map_generate(map_rng, world.planet.profile) end
         if not world.planet.biosphere then
             local initial_light = world.planet.profile and world.planet.profile.insolation
-            if regeneration_version == 4 then
-                initial_light = initial_climate(root, regeneration_version, world.planet.profile).insolation
+            if regeneration_version >= 4 then
+                local orbit = orbit_roll(root, regeneration_version)
+                initial_light = initial_climate(orbit, regeneration_version, world.planet.profile).insolation
             end
             world.planet.biosphere = biosphere_generate(world.planet.map, biosphere_rng, initial_light)
-            if regeneration_version == 4 then
+            if regeneration_version >= 4 then
                 seed_founder_traits(world.planet.biosphere, root, regeneration_version)
             end
         end
