@@ -49,7 +49,7 @@ local function bilerp(a, b, c, d, tx, ty, key, fallback)
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
-function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds)
+function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
     if grid then
@@ -193,6 +193,16 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     red = red * (1 - river) + 0.06 * river
                     green = green * (1 - river) + 0.64 * river
                     blue = blue * (1 - river) + 0.78 * river
+                elseif geography_context then
+                    -- A restrained geographic underlay keeps the same coast as
+                    -- the biome view, without replacing the thematic data colors.
+                    local coast = land - shoreline
+                    local dry_land = clamp(0.5 + coast * 6.5, 0, 1)
+                    local shore = clamp(1 - math.abs(coast) * 13, 0, 1)
+                    local contour = dry_land * (0.78 + terrain * 0.30) + shore * 0.34
+                    red = red * .80 + .095 * contour
+                    green = green * .82 + .163 * contour
+                    blue = blue * .90 + .070 * contour + .023 * (1 - dry_land)
                 end
 
                 local light, atmosphere, alpha
