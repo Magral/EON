@@ -234,7 +234,7 @@ local function clear_scene(self)
     end
     self.nodes = {}
     self.buttons = {}
-    self.map_geometry = nil
+    self.map_geometry, self.map_position_node = nil, nil
 end
 
 local function clear_particles(self)
@@ -672,6 +672,7 @@ local function draw_map(self, g)
         gui.set_texture(surface, "eon_planet_surface")
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
+        self.map_position_node = surface
         draw_clouds(self, g, center_x, center_y)
         -- The natural atmosphere is the edge on the biome view; guide lines
         -- remain on thematic layers where they help read location.
@@ -690,8 +691,9 @@ local function draw_map(self, g)
         local cell_width = g.cell_x * scale + 1
         if not texture_ready then
             local color = colors[index]
-            add_box(self, x, y, cell_width, g.cell + 1,
+            local tile = add_box(self, x, y, cell_width, g.cell + 1,
                 vmath.vector4(color.r, color.g, color.b, 1))
+            if index == 1 then self.map_position_node = tile end
         else
             if index == self.selected_region then
                 local diameter = math.min(cell_width, g.cell) * 0.85
@@ -3084,8 +3086,13 @@ function on_input(self, action_id, action)
             end
         end
 
-        if self.view == "map" or self.view == "civilization" then
-            local index = pick_region(self.map_geometry, self.world.planet.map.regions, action.x, action.y)
+        if self.map_position_node and action.screen_x and action.screen_y then
+            -- action.x/y are normalized to the project resolution, not the
+            -- active display profile. Reuse an unanchored box in the map's
+            -- adjustment mode to invert the actual screen transform.
+            local position = gui.screen_to_local(self.map_position_node,
+                vmath.vector3(action.screen_x, action.screen_y, 0))
+            local index = pick_region(self.map_geometry, self.world.planet.map.regions, position.x, position.y)
             if index then
                 self.selected_region = index
                 self.region_species_pinned = false
