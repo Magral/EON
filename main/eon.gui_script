@@ -624,7 +624,8 @@ local function draw_map(self, g)
         local ocean = biome_colors.ocean
         local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
             PlanetMap.WIDTH, PlanetMap.HEIGHT,
-            { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome", nil, true)
+            { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome", nil, true,
+            species_layer or self.layer == "migration")
         texture_ready = upload_texture(self, "eon_planet_surface", PlanetMap.WIDTH,
             PlanetMap.HEIGHT, buffer, texture_key)
         self.planet_texture_ready = texture_ready
@@ -885,7 +886,7 @@ local function draw_map(self, g)
         and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
         or self.layer == "migration" and (self.migration_focus and
             ("РЕГИОН " .. tostring(self.selected_region) .. (migration_routes_visible
-                and "   ·   ГОЛУБЫЕ: ПРИТОК   ·   ЯНТАРНЫЕ: ОТТОК" or "   ·   НЕТ ПЕРЕМЕЩЕНИЙ В ЭТОМ СЕЗОНЕ"))
+                and "   ·   ВСЕ ВИДЫ   ·   ГОЛУБЫЕ: ПРИТОК   ·   ЯНТАРНЫЕ: ОТТОК" or "   ·   НЕТ ПЕРЕМЕЩЕНИЙ В ЭТОМ СЕЗОНЕ"))
             or "ВСЯ ПЛАНЕТА   ·   НАПРАВЛЕНИЕ И ОБЪЁМ ПОТОКОВ")
         or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
             (highlights and "   ·   ЗНАЧКИ: СКОПЛЕНИЯ ЖИЗНИ" or species_layer and "   ·   ТОЧКИ: ВЫБРАННЫЙ ВИД" or "") ..

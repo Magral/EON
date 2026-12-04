@@ -2725,6 +2725,32 @@ test("world slots preserve the original planet and change selection only after a
 end)
 
 
+test("life overlays retain coast without flattening population values", function()
+    local regions, baseline, signal = {}, {}, {}
+    for y=1,8 do
+        for x=1,16 do
+            local index=(y-1)*16+x
+            regions[index]={biome=x<=8 and "ocean" or "grassland"}
+            baseline[index]={r=.10,g=.15,b=.22}
+            signal[index]=x>=12 and {r=.25,g=.84,b=.94} or baseline[index]
+        end
+    end
+    local ocean={r=.04,g=.16,b=.30}
+    local function raster(colors,context)
+        return PlanetMap.rasterize(regions,colors,104729,112,56,ocean,false,nil,true,context)
+    end
+    local flat, coast, peak=raster(baseline,false),raster(baseline,true),raster(signal,true)
+    check(coast==raster(baseline,true), "coast context not deterministic")
+    local function green(image,x)
+        return image:byte((28*112+x)*4+2)
+    end
+    local contrast=green(coast,84)-green(coast,27)
+    check(contrast>16 and contrast>green(flat,84)-green(flat,27)+14,
+        "land and water do not separate under a quiet overlay")
+    check(green(peak,84)>green(coast,84)+55, "strong ocean/land data lost under relief")
+    check(coast:byte(4)==0 and coast:byte((28*112+56)*4+4)==255, "globe alpha changed")
+end)
+
 test("planet surface raster is deterministic, round and separates ocean from land", function()
     local PlanetMap = require "scripts.planet_map"
     local regions, colors = {}, {}
