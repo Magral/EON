@@ -574,49 +574,36 @@ local function draw_map(self, g)
         self.view == "civilization" and "ПОСЕЛЕНИЯ И ПУТИ ОБМЕНА" or "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ",
         0.70, COLORS.muted)
     local species = selected_species(self)
-    local values = Observatory.layer_values(self.world, self.layer, species and species.id)
     local map = self.world.planet.map
     local identity = ProceduralIdentity.planet(self.world)
     local biome_colors = vector_palette(identity.biome_colors)
     self.biome_colors = biome_colors
-    local colors, populations, dominant = {}, {}, {}
-    for index, region in ipairs(map.regions) do
-        local color = layer_color(self.layer, values[index], biome_colors)
-        if self.layer == "biome" and region.biome_transition then
-            local transition = region.biome_transition
-            color = blend_color(biome_colors[transition.from] or color,
-                biome_colors[transition.to] or color, transition.progress or 0)
-        end
-        if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
-            color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
-        end
-        colors[index] = { r = color.x, g = color.y, b = color.z }
-        populations[index], dominant[index] = 0, nil
-    end
-
-    for _, current in ipairs(self.world.planet.biosphere.species) do
-        if not current.extinct then
-            for index = 1, #map.regions do
-                local amount = math.max(0, current.populations[index] or 0)
-                populations[index] = populations[index] + amount
-                if amount > (dominant[index] and dominant[index].amount or 0) then
-                    dominant[index] = { amount = amount, role = current.role }
-                end
-            end
-        end
-    end
-
-    local ocean = biome_colors.ocean
-    -- The map's climate and biome colors do not need a full raster rebuild every simulation year.
-    -- An eight-year visual cadence keeps the planet lively without blocking the mobile frame.
+    -- Only these two layers sample the selected species. A change of portrait
+    -- should not re-rasterize continents, weather, or any of the other layers.
+    local species_layer = self.layer == "species"
+    local species_filter = (species_layer or self.layer == "migration") and species and species.id
     local visual_year = math.floor((self.world.meta.year or 0) / 8)
     local texture_key = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
-        tostring(visual_year), tostring(self.layer or "biome"),
-        tostring(species and species.id or "")
+        tostring(visual_year), tostring(self.layer or "biome"), tostring(species_filter or "")
     }, ":")
-    local texture_ready = self.planet_texture_ready
-    if self.planet_texture_key ~= texture_key then
+    local texture_ready, colors = self.planet_texture_ready, nil
+    if not texture_ready or self.planet_texture_key ~= texture_key then
+        local values = Observatory.layer_values(self.world, self.layer, species_filter)
+        colors = {}
+        for index, region in ipairs(map.regions) do
+            local color = layer_color(self.layer, values[index], biome_colors)
+            if self.layer == "biome" and region.biome_transition then
+                local transition = region.biome_transition
+                color = blend_color(biome_colors[transition.from] or color,
+                    biome_colors[transition.to] or color, transition.progress or 0)
+            end
+            if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
+                color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
+            end
+            colors[index] = { r = color.x, g = color.y, b = color.z }
+        end
+        local ocean = biome_colors.ocean
         local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
             PlanetMap.WIDTH, PlanetMap.HEIGHT,
             { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome", nil, true)
@@ -624,6 +611,28 @@ local function draw_map(self, g)
             PlanetMap.HEIGHT, buffer, texture_key)
         self.planet_texture_ready = texture_ready
         if texture_ready then self.planet_texture_key = texture_key end
+    end
+
+    local populations, dominant = {}, {}
+    if species_layer and species then
+        for index = 1, #map.regions do
+            populations[index] = math.max(0, species.populations[index] or 0)
+            dominant[index] = species.role
+        end
+    else
+        local largest = {}
+        for index = 1, #map.regions do populations[index], largest[index] = 0, 0 end
+        for _, current in ipairs(self.world.planet.biosphere.species) do
+            if not current.extinct then
+                for index = 1, #map.regions do
+                    local amount = math.max(0, current.populations[index] or 0)
+                    populations[index] = populations[index] + amount
+                    if amount > largest[index] then
+                        largest[index], dominant[index] = amount, current.role
+                    end
+                end
+            end
+        end
     end
 
     local center_x = g.map_left + g.grid_width * 0.5
@@ -650,12 +659,14 @@ local function draw_map(self, g)
         gui.set_fill_angle(self.nodes[#self.nodes], 360)
     end
 
+    local organism_marks = {}
+    local transparent = vmath.vector4(1, 1, 1, 0)
     for index, region in ipairs(map.regions) do
         local x, y = region_position(g, region)
         local scale = region_row_scale(g, region)
         local cell_width = g.cell_x * scale + 1
-        local color = colors[index]
         if not texture_ready then
+            local color = colors[index]
             self.map_nodes[index] = add_box(self, x, y, cell_width, g.cell + 1,
                 vmath.vector4(color.r, color.g, color.b, 1))
         else
@@ -664,46 +675,26 @@ local function draw_map(self, g)
                 local ring = add_pie(self, x, y, diameter, diameter, COLORS.selected)
                 gui.set_inner_radius(ring, diameter * 0.39)
             end
-            local hit = add_box(self, x, y, cell_width, g.cell + 1, vmath.vector4(1, 1, 1, 0))
-            self.map_nodes[index] = hit
+            self.map_nodes[index] = add_box(self, x, y, cell_width, g.cell + 1, transparent)
         end
 
-        local amount = populations[index]
-        local marker = dominant[index]
-        if self.layer == "species" and species then
-            amount = math.max(0, species.populations[index] or 0)
-            marker = amount > 0.5 and { role = species.role, amount = amount } or nil
-        end
-        if amount > 0.5 and marker then
-            local marker_color = marker.role == "producer" and COLORS.producer or
-                (marker.role == "predator" and COLORS.disaster or COLORS.consumer)
-            -- Larger, cell-bounded discs make populations legible on mobile. The
-            -- selected-species layer sizes each mark from that species alone.
+        local amount, role = populations[index], dominant[index]
+        if amount > 0.5 and role then
+            local marker_color = role == "producer" and COLORS.producer or
+                (role == "predator" and COLORS.disaster or COLORS.consumer)
             local size = math.min(g.cell_x * scale * 0.46, 7 + math.sqrt(amount) * 1.05)
-            if self.layer ~= "species" then
+            if not species_layer then
                 size = math.min(size, 2 + math.sqrt(amount) * 0.39)
                 marker_color = vmath.vector4(marker_color.x, marker_color.y, marker_color.z, 0.64)
             end
             add_pie(self, x, y, size, size, marker_color)
-        end
-    end
-
-    -- A small set of organism portraits turns population density into visible life
-    -- without covering the continent texture or region hit targets.
-    local organism_marks = {}
-    for index = 1, #map.regions do
-        local amount = populations[index]
-        local marker = dominant[index]
-        if self.layer == "species" and species then
-            amount = math.max(0, species.populations[index] or 0)
-            marker = amount > 0.5 and { role = species.role } or nil
-        end
-        if amount > 0.5 and marker then
             organism_marks[#organism_marks + 1] = {
-                region_index = index, population = amount, role = marker.role
+                region_index = index, population = amount, role = role
             }
         end
     end
+
+    -- The largest concentrations keep the same priority and atlas silhouettes.
     table.sort(organism_marks, function(a, b)
         if a.population == b.population then return a.region_index < b.region_index end
         return a.population > b.population
