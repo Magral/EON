@@ -70,9 +70,12 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         fields = globe_noise
     end
     -- Resolve regional attributes once, not for each of the four neighbours of every pixel.
-    local land_mask = {}
-    for i = 1, columns * rows do
-        land_mask[i] = regions[i].biome ~= "ocean" and 1 or 0
+    local land_mask
+    if biome_layer or geography_context then
+        land_mask = {}
+        for i = 1, columns * rows do
+            land_mask[i] = regions[i].biome ~= "ocean" and 1 or 0
+        end
     end
     local pixels = {}
     local output = 0
@@ -104,15 +107,19 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 local tx = map_x - x0
                 local west, east = (x0 - 1) % columns + 1, x0 % columns + 1
                 local nw, ne, sw, se = north + west, north + east, south + west, south + east
-                local r00, r10, r01, r11 = regions[nw], regions[ne], regions[sw], regions[se]
                 local c00, c10, c01, c11 = colors[nw], colors[ne], colors[sw], colors[se]
-                local red = bilerp(c00, c10, c01, c11, tx, ty, "r")
-                local green = bilerp(c00, c10, c01, c11, tx, ty, "g")
-                local blue = bilerp(c00, c10, c01, c11, tx, ty, "b")
+                local west_weight, north_weight = 1 - tx, 1 - ty
+                -- Share interpolation weights across channels, keeping the
+                -- same operation order before conversion to RGBA bytes.
+                local red = (c00.r * west_weight + c10.r * tx) * north_weight + (c01.r * west_weight + c11.r * tx) * ty
+                local green = (c00.g * west_weight + c10.g * tx) * north_weight + (c01.g * west_weight + c11.g * tx) * ty
+                local blue = (c00.b * west_weight + c10.b * tx) * north_weight + (c01.b * west_weight + c11.b * tx) * ty
 
-                local land00, land10, land01, land11 = land_mask[nw], land_mask[ne], land_mask[sw], land_mask[se]
-                local land = land00 * (1 - tx) * (1 - ty) + land10 * tx * (1 - ty) +
-                    land01 * (1 - tx) * ty + land11 * tx * ty
+                local land
+                if land_mask then
+                    land = land_mask[nw] * west_weight * north_weight + land_mask[ne] * tx * north_weight +
+                        land_mask[sw] * west_weight * ty + land_mask[se] * tx * ty
+                end
                 -- Share a few deterministic noise fields across relief, water and cloud detail.
                 -- Recomputing many independent fields for every pixel stalled mobile rendering.
                 local terrain, detail, slope, broad_coast, fine
@@ -162,6 +169,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     green = green * (1 - coastal_sand) + 0.68 * coastal_sand
                     blue = blue * (1 - coastal_sand) + 0.42 * coastal_sand
 
+                    local r00, r10, r01, r11 = regions[nw], regions[ne], regions[sw], regions[se]
                     local elevation = bilerp(r00, r10, r01, r11, tx, ty, "elevation", 0.55)
                     local temperature = bilerp(r00, r10, r01, r11, tx, ty, "temperature", 0.55)
                     local moisture = bilerp(r00, r10, r01, r11, tx, ty, "moisture", 0.55)
@@ -218,15 +226,17 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     end
                 end
                 local texture = 0.84 + terrain * 0.30
-                local cloud_limit = land < shoreline and 0.085 or 0.43
-                local cloud_alpha = biome_layer and not external_clouds and
-                    clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, cloud_limit) or 0
-                local sun_glint = biome_layer and land < shoreline and clamp(detail - 0.90, 0, 0.08) or 0
-
                 red, green, blue = red * light * texture, green * light * texture, blue * light * texture
-                red = red * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.12
-                green = green * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.28
-                blue = blue * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.38
+                if biome_layer then
+                    local is_water = land < shoreline
+                    local cloud_limit = is_water and 0.085 or 0.43
+                    local cloud_alpha = not external_clouds and
+                        clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, cloud_limit) or 0
+                    local sun_glint = is_water and clamp(detail - 0.90, 0, 0.08) or 0
+                    red = red * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.12
+                    green = green * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.28
+                    blue = blue * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.38
+                end
                 red = red * (1 - atmosphere) + 0.29 * atmosphere
                 green = green * (1 - atmosphere) + 0.72 * atmosphere
                 blue = blue * (1 - atmosphere) + atmosphere
