@@ -374,7 +374,7 @@ end)
 test("world generation creates Genesis Core schema 2", function()
     local world = EON.WorldGen.generate(2026)
     validate(world)
-    check(world.meta.generator_version == 4, "new world generator version missing")
+    check(world.meta.generator_version == 5, "new world generator version missing")
     check(world.planet.profile and world.planet.profile.version == 1, "new planet profile missing")
     check(world.civilization and world.creator and world.history, "Genesis Core domains missing")
     check(world.rng_states.biosphere ~= nil, "biosphere RNG state missing")
@@ -439,7 +439,7 @@ test("Defold save adapter round trip", function()
     local loaded, load_reason = EON.Save.load("test_slot")
     check(loaded ~= nil, "load failed: " .. tostring(load_reason))
     check(loaded.meta.seed == 321, "loaded seed mismatch")
-    check(loaded.meta.generator_version == 4 and loaded.planet.profile.version == 1,
+    check(loaded.meta.generator_version == 5 and loaded.planet.profile.version == 1,
         "planet profile was lost in save round trip")
     _G.sys = previous_sys
 end)
@@ -573,8 +573,8 @@ end)
 
 test("version 4 seeds heritable physiology without changing old maps or initial populations", function()
     local seed = 818181
-    local first, repeated, different = EON.WorldGen.generate(seed), EON.WorldGen.generate(seed),
-        EON.WorldGen.generate(seed + 1)
+    local first, repeated, different = EON.WorldGen.generate(seed, 4), EON.WorldGen.generate(seed, 4),
+        EON.WorldGen.generate(seed + 1, 4)
     local legacy = EON.WorldGen.generate(seed, 3)
     local recovered = clone(first)
     recovered.planet.biosphere = nil
@@ -2581,6 +2581,32 @@ test("mid-season save and reload preserve exact simulation and RNG state", funct
     advance(continuous, rng, 123)
     advance(loaded, resumed_rng, 123)
     compare(continuous, loaded, "world after continuation")
+end)
+
+test("version 5 dim worlds use the same light in generation and recovery", function()
+    local seed=60847549
+    local old,new=EON.WorldGen.generate(seed,4),EON.WorldGen.generate(seed)
+    local weather=new.planet.climate
+    check(new.meta.generator_version==5 and new.meta.schema_version==2,"wrong new world version")
+    check(old.planet.climate.insolation>.65 and weather.insolation<.52,
+        "dim case did not change independently of the original")
+    check(weather.orbit.phase==old.planet.climate.orbit.phase and weather.orbit.period==old.planet.climate.orbit.period,
+        "dim profile changed orbit sampling")
+    local map,profile=EON.WorldGen.map_for_seed(seed,5)
+    check(near(profile.insolation,new.planet.profile.insolation)
+        and near(map.regions[1].temperature,new.planet.map.regions[1].base_temperature),
+        "planet preview does not use the generated profile")
+    local n=new.planet.biosphere.species[1].populations[1]
+    local partial=clone(new)
+    partial.planet.map,partial.planet.profile,partial.planet.biosphere=nil,nil,nil
+    check(EON.Save.migrate(partial)~=nil,"dim world recovery failed")
+    check(near(partial.planet.profile.insolation,profile.insolation)
+        and near(partial.planet.biosphere.species[1].populations[1],n)
+        and near(partial.planet.climate.insolation,weather.insolation)
+        and partial.meta.generator_version==5,"dim world recovery changed its trajectory")
+    local ordinary_old,ordinary_new=EON.WorldGen.generate(1466206,4),EON.WorldGen.generate(1466206)
+    check(near(ordinary_old.planet.profile.insolation,ordinary_new.planet.profile.insolation),
+        "normal world profile changed")
 end)
 
 test("seeded planetary scenarios reproduce climates and rare natural outcomes",function()
