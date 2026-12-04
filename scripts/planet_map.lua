@@ -273,7 +273,7 @@ end
 M.REGION_WIDTH = 192
 M.REGION_HEIGHT = 64
 
-function M.landscape(region, color, seed, width, height)
+function M.landscape(region, color, seed, width, height, display_aspect)
     width, height = width or M.REGION_WIDTH, height or M.REGION_HEIGHT
     local salt = ((seed + region.id * 137) % 65521) * 144269
     local water = region.biome == "ocean" or region.biome == "wetland"
@@ -283,6 +283,7 @@ function M.landscape(region, color, seed, width, height)
     local high = region.biome == "alpine" or region.biome == "tundra"
     local pixels = {}
     local sun_x = 0.24 + salt % 511 / 970
+    local aspect = display_aspect or 2.8
 
     for ix = 0, width - 1 do
         local x = ix / (width - 1)
@@ -297,7 +298,7 @@ function M.landscape(region, color, seed, width, height)
         for iy = 0, height - 1 do
             local y = iy / (height - 1)
             local py = height == M.REGION_HEIGHT and iy or y * (M.REGION_HEIGHT - 1)
-            local dx, dy = (x - sun_x) * 2.8, y - 0.76
+            local dx, dy = (x - sun_x) * aspect, y - 0.76
             local distance = dx * dx + dy * dy
             local halo = clamp(1 - distance * 4.1, 0, 1) ^ 3
             local sunlight = clamp((0.005 - distance) * 650, 0, 1)

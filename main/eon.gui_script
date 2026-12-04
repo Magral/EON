@@ -855,7 +855,7 @@ local function draw_map(self, g)
     end
 end
 
-local function draw_region_landscape(self, region, x, y, width, height)
+local function draw_region_landscape(self, region, x, y, width, height, round_sun)
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
     -- Fine seasonal color drift should not trigger a new landscape raster.
@@ -863,12 +863,14 @@ local function draw_region_landscape(self, region, x, y, width, height)
     local steps = 32
     local r, g, b = math.floor(color.x * steps + 0.5), math.floor(color.y * steps + 0.5),
         math.floor(color.z * steps + 0.5)
-    local key = table.concat({ seed, region.id, region.biome, r, g, b }, ":")
+    local aspect = round_sun and math.floor(width / height * 8 + .5) / 8 or nil
+    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect or "wide" }, ":")
     local name = "eon_selected_biome"
     local texture_width, texture_height = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
     if self.landscape_key ~= key then
         local pixels = cached_pixels(self, "landscape", key, function()
-            return PlanetMap.landscape(region, { r = r / steps, g = g / steps, b = b / steps }, seed)
+            return PlanetMap.landscape(region, { r = r / steps, g = g / steps, b = b / steps }, seed,
+                texture_width, texture_height, aspect)
         end)
         local ready = upload_texture(self, name, texture_width, texture_height, pixels, key)
         if ready then self.landscape_key = key end
@@ -877,69 +879,6 @@ local function draw_region_landscape(self, region, x, y, width, height)
         local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
     end
-end
-
-local function draw_region_panel(self, g)
-    local species = selected_species(self)
-    local summary = Observatory.region_summary(self.world, self.selected_region, species and species.id)
-    if not summary then return end
-
-    local center = g.side_left + g.side_width * 0.5
-    local panel_height = g.height * 0.69
-    local panel_y = g.height * 0.49
-    add_box(self, center, panel_y, g.side_width, panel_height, COLORS.panel)
-    local biome = EON.Biomes[summary.biome]
-    add_text(self, center, g.height - 82,
-        "РЕГИОН " .. tostring(summary.id) .. "  ·  " .. (biome and biome.name or "—"), 0.63, COLORS.accent)
-    draw_region_landscape(self, summary, center, g.height - 135, g.side_width - 16, 72)
-    add_meter(self, center, g.height - 190, g.side_width * 0.84, "ТЕМПЕРАТУРА",
-        summary.temperature, heat_color(summary.temperature, vmath.vector3(0.10, 0.36, 0.78),
-            vmath.vector3(0.91, 0.28, 0.16)))
-    add_meter(self, center, g.height - 211, g.side_width * 0.84, "ВЛАЖНОСТЬ",
-        summary.moisture, COLORS.migration)
-    add_meter(self, center, g.height - 232, g.side_width * 0.84, "ПЛОДОРОДИЕ",
-        summary.fertility, COLORS.producer)
-    add_meter(self, center, g.height - 253, g.side_width * 0.84, "БИОМАССА",
-        summary.biomass, COLORS.accent)
-    add_text(self, center, g.height - 273, "ВСЕ ПОПУЛЯЦИИ  " .. integer(summary.total_population), 0.58, COLORS.accent)
-    add_text(self, center, g.height - 292,
-        "СРЕДНИЙ КЛИМАТ  " .. number(summary.climate_mean_temperature) .. " / " .. number(summary.climate_mean_moisture),
-        0.50, COLORS.muted)
-    if summary.disturbance > 0 then
-        add_text(self, center, g.height - 311,
-            "КАТАКЛИЗМ: " .. tostring(summary.disaster_type or "нарушение") .. "  " .. number(summary.disturbance),
-            0.50, COLORS.disaster)
-    end
-    add_text(self, center, g.height - 330, "КОНКУР. " .. number(summary.competition_pressure) ..
-        "  БОЛЕЗНИ " .. number(summary.disease_pressure), 0.46, COLORS.season)
-    if summary.recovery_active then
-        add_text(self, center, g.height - 349,
-            "ВОССТАНОВЛЕНИЕ  " .. tostring(math.floor((summary.recovery_progress or 0) * 100)) .. "%",
-            0.50, COLORS.accent)
-    end
-
-    if species then
-        local portrait_x, portrait_y = g.side_left + 50, g.height - 394
-        add_pie(self, portrait_x, portrait_y, 56, 56, vmath.vector4(.09,.27,.31,1))
-        gui.set_inner_radius(self.nodes[#self.nodes], 25)
-        add_species_portrait(self, species, portrait_x, portrait_y, 48)
-
-        local detail_x = portrait_x + 35
-        local name = add_text(self, detail_x, g.height - 372, species.name, 0.48, COLORS.text)
-        gui.set_pivot(name, gui.PIVOT_W)
-        local population = add_text(self, detail_x, g.height - 391,
-            "ЧИСЛЕННОСТЬ " .. integer(summary.species_population), 0.46, COLORS.text)
-        gui.set_pivot(population, gui.PIVOT_W)
-        local migration = add_text(self, detail_x, g.height - 411,
-            "МИГРАЦИЯ +" .. number(summary.migration_in) .. " / -" .. number(summary.migration_out),
-            0.42, COLORS.migration)
-        gui.set_pivot(migration, gui.PIVOT_W)
-        add_text(self, center, g.height - 434,
-            "ПОПУЛЯЦИЯ ВИДА  " .. integer(species.total_population), 0.48, COLORS.muted)
-    end
-
-    add_button(self, center - g.side_width * 0.34, 86, 54, 22, "◀ ВИД", "species_prev", false)
-    add_button(self, center + g.side_width * 0.34, 86, 54, 22, "ВИД ▶", "species_next", false)
 end
 
 -- eon_ui uses a monospace font. Limit visible names on character boundaries.
@@ -953,6 +892,97 @@ local function compact_species_name(value, width, scale)
         if count < limit then last = last + #glyph end
     end
     return name
+end
+
+local function region_species_index(self)
+    local species = self.world.planet.biosphere.species
+    local region = self.selected_region
+    local best, largest, fauna, fauna_largest = nil, 0, nil, 0
+    for index, current in ipairs(species) do
+        if not current.extinct then
+            local population = (current.populations or {})[region] or 0
+            if population > largest and population > .5 then best, largest = index, population end
+            if current.role ~= "producer" and population > fauna_largest and population > .5 then
+                fauna, fauna_largest = index, population
+            end
+        end
+    end
+    return fauna or best
+end
+
+local function draw_region_panel(self, g)
+    local automatic = self.layer == "biome" and not self.region_species_pinned
+    local local_index = automatic and region_species_index(self)
+    local species = local_index and self.world.planet.biosphere.species[local_index]
+        or not automatic and selected_species(self) or nil
+    local summary = Observatory.region_summary(self.world, self.selected_region, species and species.id)
+    if not summary then return end
+
+    local center = g.side_left + g.side_width * 0.5
+    local top = g.height - 70
+    add_box(self, center, (top+62)*.5, g.side_width, top-62, COLORS.panel)
+    local biome = EON.Biomes[summary.biome]
+    add_text(self, center, top-12, "РЕГИОН " .. tostring(summary.id) .. "  ·  " ..
+        (biome and biome.name or "—"), .63, COLORS.accent)
+
+    -- The habitat gets the first and largest card. Keep the four local
+    -- conditions legible without a dashboard of gauges.
+    local scene_width = g.side_width - 16
+    draw_region_landscape(self, summary, center, top-99, scene_width, 133, true)
+    local number_y = top-151
+    add_box(self, center, number_y, scene_width, 24, vmath.vector4(.025,.055,.08,.91))
+    add_text(self, center, number_y, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .49, COLORS.text)
+    local readings = {
+        { "ТЕПЛО", summary.temperature, COLORS.selected },
+        { "ВЛАГА", summary.moisture, COLORS.migration },
+        { "ПЛОДОРОДИЕ", summary.fertility, COLORS.producer },
+        { "БИОМАССА", summary.biomass, COLORS.accent },
+    }
+    for i, reading in ipairs(readings) do
+        local y = top - (i<=2 and 186 or 209)
+        local x = center + (i%2==1 and -1 or 1) * scene_width*.25
+        add_box(self, x, y, scene_width*.5-3, 20, COLORS.panel_alt)
+        add_text(self, x, y, reading[1].." "..number(reading[2]), .43, reading[3])
+    end
+
+    local event
+    if summary.disturbance > 0 then
+        event = "НАРУШЕНИЕ СРЕДЫ  ·  " .. number(summary.disturbance)
+    elseif summary.recovery_active then
+        event = "БИОСФЕРА ВОССТАНАВЛИВАЕТСЯ  ·  " .. integer((summary.recovery_progress or 0)*100) .. "%"
+    end
+    if event then add_text(self, center, top-232, event, .40, COLORS.selected) end
+
+    local card_y = top-292
+    add_box(self, center, card_y, scene_width, 89, COLORS.panel_alt)
+    if species then
+        local portrait_x, detail_x = g.side_left+40, g.side_left+72
+        add_pie(self, portrait_x, card_y, 54, 54, vmath.vector4(.09,.27,.31,1))
+        gui.set_inner_radius(self.nodes[#self.nodes], 24)
+        add_species_portrait(self, species, portrait_x, card_y, 47)
+        local function line(y, value, scale, color)
+            local node = add_text(self, detail_x, y, value, scale, color)
+            gui.set_pivot(node, gui.PIVOT_W)
+        end
+        line(card_y+27, automatic and "МЕСТНЫЙ ВИД" or "ВЫБРАННЫЙ ВИД", .39, COLORS.accent)
+        line(card_y+9, compact_species_name(species.name, g.side_width-80, .49), .49, COLORS.text)
+        if summary.species_population > .5 then
+            line(card_y-11, "В РЕГИОНЕ  " .. integer(summary.species_population), .44, COLORS.text)
+        else
+            line(card_y-11, "В РЕГИОНЕ НЕ ОТМЕЧЕН", .41, COLORS.muted)
+        end
+        line(card_y-29, "МИГРАЦИЯ +" .. number(summary.migration_in) .. " / -" .. number(summary.migration_out),
+            .40, COLORS.migration)
+    else
+        add_text(self, center, card_y+9, "МЕСТНЫЙ ВИД", .45, COLORS.accent)
+        add_text(self, center, card_y-12, "ЖИЗНЬ ПОКА НЕ ОБНАРУЖЕНА", .45, COLORS.muted)
+    end
+
+    add_button(self, center - g.side_width * .30, 101, 60, 25, "◀ ВИД", "species_prev", false)
+    add_button(self, center + g.side_width * .30, 101, 60, 25, "ВИД ▶", "species_next", false)
+    if self.region_species_pinned and self.layer == "biome" then
+        add_button(self, center, 101, g.side_width*.30, 25, "МЕСТНЫЙ", "species_local", true)
+    end
 end
 
 local function tree_root(item, species_by_id)
@@ -2729,12 +2759,21 @@ local function apply_action(self, action)
     elseif action == "species_details" then
         self.species_details = not self.species_details
         if self.android_probe then print("EON ANDROID SPECIES DETAILS "..tostring(self.species_details)) end
-    elseif action == "species_prev" then
-        self.selected_species = self.selected_species - 1
-        if self.selected_species < 1 then self.selected_species = #self.world.planet.biosphere.species end
-    elseif action == "species_next" then
-        self.selected_species = self.selected_species + 1
-        if self.selected_species > #self.world.planet.biosphere.species then self.selected_species = 1 end
+    elseif action == "species_prev" or action == "species_next" then
+        local base = self.selected_species
+        if self.view == "map" then
+            if self.layer == "biome" and not self.region_species_pinned then
+                base = region_species_index(self) or base
+            end
+            self.region_species_pinned = true
+        end
+        local count = #self.world.planet.biosphere.species
+        if count > 0 then
+            local step = action == "species_prev" and -1 or 1
+            self.selected_species = ((base or 1) - 1 + step) % count + 1
+        end
+    elseif action == "species_local" then
+        self.region_species_pinned = false
     elseif string.sub(action, 1, 6) == "layer_" then
         local layer = string.sub(action, 7)
         self.map_layers[self.view] = layer
@@ -3038,6 +3077,7 @@ function on_input(self, action_id, action)
                 local node = self.map_nodes[index]
                 if gui.pick_node(node, action.x, action.y) then
                     self.selected_region = index
+                    self.region_species_pinned = false
                     sync_audio(self)
                     self.scene_dirty = true
                     return true
