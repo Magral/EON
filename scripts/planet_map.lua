@@ -77,13 +77,20 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
             land_mask[i] = regions[i].biome ~= "ocean" and 1 or 0
         end
     end
-    local canopy
+    local canopy, grades
     if biome_layer then
-        canopy = {}
+        canopy, grades = {}, {}
+        local function elevation(x, y)
+            return regions[(clamp(y, 0, rows - 1) * columns) + x % columns + 1].elevation or .55
+        end
         for i = 1, columns * rows do
             local r = regions[i]
             canopy[i] = land_mask[i] * clamp(((r.biomass or 0)-.12)*1.8,0,.92)
                 * clamp(((r.moisture or .55)-.28)*2.5,0,1)
+            local x, y = (i - 1) % columns, math.floor((i - 1) / columns)
+            local east_rise = elevation(x + 1, y) - elevation(x - 1, y)
+            local north_rise = elevation(x, y - 1) - elevation(x, y + 1)
+            grades[i] = clamp(east_rise * .79 - north_rise * .66, -.29, .28)
         end
     end
     local starlight = biome_layer and tonumber(insolation_band)
@@ -194,21 +201,26 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
 
                     local r00, r10, r01, r11 = regions[nw], regions[ne], regions[sw], regions[se]
                     local elevation = bilerp(r00, r10, r01, r11, tx, ty, "elevation", 0.55)
+                    -- Interpolate slope illumination across cells so the broad
+                    -- landforms have no seams on region boundaries.
+                    local inland = clamp((land - shoreline) * 5, 0, 1)
+                    local hillshade = ((grades[nw] * west_weight + grades[ne] * tx) * north_weight +
+                        (grades[sw] * west_weight + grades[se] * tx) * ty) * inland
                     local temperature = bilerp(r00, r10, r01, r11, tx, ty, "temperature", 0.55)
                     local moisture = bilerp(r00, r10, r01, r11, tx, ty, "moisture", 0.55)
                     local ridge = 1 - math.abs(detail * 2 - 1)
                     local upland = clamp((elevation - 0.48 + (terrain - 0.5) * 0.17) * 2.4, 0, 1)
                     local peaks = clamp((ridge - 0.62) * 2.6, 0, 1) * upland
-                    -- Shade the slope of the same noise field used to place the ridges.
-                    local relief = clamp(0.76 + terrain * 0.29 + (detail - 0.5) * 0.22 +
-                        fine * 0.26 + slope * (0.55 + upland * 1.65), 0.48, 1.32)
-                    local facets = clamp(slope * (1.1 + 3.8 * peaks), -0.34, 0.36)
-                    relief = clamp(relief + facets * upland, 0.30, 1.50)
-                    local mountain = clamp(upland * 0.18 + peaks * 0.57, 0, 0.72)
-                    local frost = clamp((0.39 - temperature + peaks * 0.35 + fine * 0.064) * 3.6, 0, 0.73)
-                    red = (red * relief * (1 - mountain) + 0.61 * mountain) * (1 - frost) + 0.75 * frost
-                    green = (green * relief * (1 - mountain) + 0.59 * mountain) * (1 - frost) + 0.87 * frost
-                    blue = (blue * relief * (1 - mountain) + 0.49 * mountain) * (1 - frost) + 0.95 * frost
+                    -- Combine broad and cached detail slopes in one light term.
+                    local relief = clamp(.76 + terrain * .29 + fine * .32 +
+                        slope * (.65 + upland * 2.8) + hillshade, .32, 1.48)
+                    local mountain = clamp(upland * .18 + peaks * .57, 0, .72)
+                    local frost = clamp((.39 - temperature + peaks * .35 + fine * .064) * 3.6, 0, .73)
+                    local base_light = relief * (1 - mountain) * (1 - frost)
+                    local rock = mountain * (1 - frost) * (1 + hillshade * .78 + slope * 1.6)
+                    red = red * base_light + .61 * rock + .75 * frost
+                    green = green * base_light + .59 * rock + .87 * frost
+                    blue = blue * base_light + .49 * rock + .95 * frost
 
                     -- The same region can become dusty when warm and dry, without changing its biome.
                     local dry = clamp((0.42 - moisture) * 2.8, 0, 0.65) *
