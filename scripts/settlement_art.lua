@@ -61,13 +61,13 @@ function M.rasterize(seed, region, era, color, district_count, size)
 end
 
 -- Composite a premultiplied settlement onto an opaque landscape with bottom-up rows.
-function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size)
+function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height)
     sprite_size = sprite_size or M.SIZE
     local waterline = sprite_size / 4
     local size_x = math.max(1, math.floor(math.min(width, height * 1.65)))
     local size_y = math.max(1, math.floor(height * 0.97))
     local left = math.floor((width - size_x) * 0.5)
-    local bottom = math.floor(height * 0.36 - size_y * .25)
+    local bottom = math.floor(height * (foundation_height or .36) - size_y * .25)
     local haze = math.max(0, math.min(1, pollution or 0))
     local rows = {}
     for y = 0, height - 1 do

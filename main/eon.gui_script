@@ -1437,7 +1437,10 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
     local haze = math.floor(math.max(0, math.min(1, region.pollution or 0)) * 4 + .5)
     local r, g, b = math.floor(color.x * 32 + .5), math.floor(color.y * 32 + .5),
         math.floor(color.z * 32 + .5)
-    local key = table.concat({seed, region.id, region.biome, era, density, haze, r, g, b}, ":")
+    local aspect = close and math.floor(width / height * 8 + .5) / 8 or nil
+    local climate = self.world.planet.climate
+    local light = close and math.floor(((climate and climate.insolation) or .80) * 12 + .5) or nil
+    local key = table.concat({seed, region.id, region.biome, era, density, haze, r, g, b, aspect or "-", light or "-"}, ":")
     local w, h = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
     local name, sprite_size = "eon_settlement_scene", SettlementArt.SIZE
     if close then
@@ -1448,13 +1451,14 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
     self.settlement_scene_keys = self.settlement_scene_keys or {}
     if self.settlement_scene_keys[name] ~= key then
         local pixels = cached_pixels(self, name, key, function()
-            local background = PlanetMap.landscape(region, {r = r / 32, g = g / 32, b = b / 32}, seed, w, h)
+            local background = PlanetMap.landscape(region, {r = r / 32, g = g / 32, b = b / 32}, seed, w, h, aspect, light)
             local aquatic = region.biome == "ocean" or region.biome == "wetland"
-            local light = aquatic and vmath.vector4(.55, .91, 1, 1) or vmath.vector4(.98, .78, .51, 1)
+            local accent = aquatic and vmath.vector4(.55, .91, 1, 1) or vmath.vector4(.98, .78, .51, 1)
             local sprite
-            if close then sprite = SettlementCloseArt.rasterize(seed, region, era, density)
-            else sprite = SettlementArt.rasterize(seed, region, era, light, density) end
-            return SettlementArt.in_landscape(background, w, h, sprite, aquatic, haze / 4, sprite_size)
+            if close then sprite = SettlementCloseArt.rasterize(seed, region, era, density, light)
+            else sprite = SettlementArt.rasterize(seed, region, era, accent, density) end
+            return SettlementArt.in_landscape(background, w, h, sprite, aquatic, haze / 4, sprite_size,
+                close and not aquatic and .24 or nil)
         end)
         if upload_texture(self, name, w, h, pixels, key) then self.settlement_scene_keys[name] = key end
     end
