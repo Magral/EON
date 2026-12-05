@@ -55,9 +55,15 @@ function M.list(active, current, save_blocked)
                     end
                 end
             end
+            local regions = world.planet.map.regions
+            local ocean = 0
+            for _, region in ipairs(regions) do
+                if region.biome == "ocean" then ocean = ocean + 1 end
+            end
             preview = {
-                regions = world.planet.map.regions,
+                regions = regions,
                 profile = world.planet.profile,
+                ocean_share = #regions > 0 and ocean / #regions or nil,
                 living_species = world.planet.biosphere.living_species or 0,
                 population = population,
                 living_societies = world.civilization.living_societies or 0,

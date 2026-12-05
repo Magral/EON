@@ -522,7 +522,7 @@ local function draw_civilization_trade_routes(self, g, map)
     end
 end
 
-local function draw_space(self, g, center_x, center_y)
+local function draw_space(self, g, center_x, center_y, frame_width, frame_height, tint)
     local seed = self.world.meta.seed
     local name = "eon_starfield"
     local width, height = PlanetMap.SPACE_WIDTH, PlanetMap.SPACE_HEIGHT
@@ -534,8 +534,8 @@ local function draw_space(self, g, center_x, center_y)
         if ready then self.space_seed = seed end
     end
     if self.space_seed == seed then
-        local node = add_box(self, center_x, center_y, g.grid_width + 26, g.planet_diameter + 10,
-            vmath.vector4(1, 1, 1, 1))
+        local node = add_box(self, center_x, center_y, frame_width or g.grid_width + 26,
+            frame_height or g.planet_diameter + 10, tint or vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
     end
 end
@@ -1996,7 +1996,8 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
         if ready then self.archive_textures[slot] = key end
     end
 
-    add_pie(self, x, y, diameter + 5, diameter + 5, vmath.vector4(.025, .07, .12, 1))
+    add_pie(self, x, y, diameter + 12, diameter + 12, vmath.vector4(.06, .16, .23, .42))
+    add_pie(self, x, y, diameter + 4, diameter + 4, vmath.vector4(.12, .29, .38, .82))
     if self.archive_textures[slot] == key then
         local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
@@ -2211,15 +2212,24 @@ local function draw_worlds(self, g)
     local card_height = g.height * .72
     local bottom = g.height * .12
     local card_top = bottom + card_height
-    local globe_size = math.min(card_width * .70, card_height * .46)
-    local globe_y = card_top - card_height * .33
+    -- Each saved planet is the primary visual, with one shared star texture.
+    -- The cards and actions keep their geometry on both Android aspect ratios.
+    local portrait_w = card_width - 12
+    local portrait_h = card_height * .49
+    local globe_size = math.min(portrait_w * .72, portrait_h - 21)
+    local globe_y = card_top - card_height * .315
+    local star_tint = vmath.vector4(.76, .86, 1, 1)
     for index, entry in ipairs(self.world_slots) do
         local x = center - width * .5 + card_width * .5 + (index - 1) * (card_width + gap)
         local accent = entry.active and COLORS.selected or COLORS.border
         add_box(self, x, bottom + card_height * .5, card_width, card_height, accent)
         add_box(self, x, bottom + card_height * .5, card_width - 3, card_height - 3, COLORS.panel)
-        add_text(self, x, card_top - 24, "ПЛАНЕТА " .. index, .80,
+        local live = entry.active and "   ·   ТЕКУЩАЯ" or ""
+        add_text(self, x, card_top - 17, "ПЛАНЕТА " .. index .. live, .62,
             entry.active and COLORS.selected or COLORS.accent)
+        add_box(self, x, globe_y, portrait_w + 2, portrait_h + 2, COLORS.border)
+        add_box(self, x, globe_y, portrait_w, portrait_h, COLORS.background)
+        draw_space(self, g, x, globe_y, portrait_w, portrait_h, star_tint)
 
         if entry.seed and entry.preview then
             draw_world_preview(self, entry, index, x, globe_y, globe_size)
@@ -2240,11 +2250,9 @@ local function draw_worlds(self, g)
             add_text(self, x, detail_y - 42, "ВИДОВ " .. integer(preview.living_species) ..
                 "  ·  ПОПУЛЯЦИЯ " .. archive_population(preview.population) ..
                 "  ·  ОБЩЕСТВ " .. integer(preview.living_societies), .43, COLORS.muted)
-            if preview.profile then
-                local profile = preview.profile
-                add_text(self, x, detail_y - 60, "ВОДА " .. integer(profile.water_inventory * 100) ..
-                    "% · ГЕОЛОГИЯ " .. integer(profile.geological_activity * 100) ..
-                    "% · СВЕТ " .. integer(profile.insolation * 100) .. "%", .38, COLORS.muted)
+            if preview.ocean_share then
+                add_text(self, x, detail_y - 60, "ОКЕАН   " .. integer(preview.ocean_share * 100) ..
+                    "% КАРТЫ", .43, COLORS.muted)
             end
         end
 
