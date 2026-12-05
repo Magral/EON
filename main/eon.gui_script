@@ -2239,11 +2239,11 @@ local function draw_outcome(self, g)
 
     local world = self.world
     draw_world_preview(self, { seed = world.meta.seed, year = math.floor(world.meta.year / 8),
-        preview = { regions = world.planet.map.regions } }, 0, globe_x, globe_y, 193)
+        preview = { regions = world.planet.map.regions } }, 0, globe_x, globe_y, 212)
     if final and stats.year ~= world.meta.year then
-        add_text(self, globe_x, globe_y - 108, "ОБЛИК ПЛАНЕТЫ СЕЙЧАС", .46, COLORS.muted)
+        add_text(self, globe_x, globe_y - 122, "ОБЛИК ПЛАНЕТЫ СЕЙЧАС", .46, COLORS.muted)
     else
-        add_text(self, globe_x, globe_y - 108, "СИД " .. tostring(world.meta.seed), .45, COLORS.muted)
+        add_text(self, globe_x, globe_y - 122, "СИД " .. tostring(world.meta.seed), .45, COLORS.muted)
     end
 
     add_box(self, detail_x, 293, detail_width, 228, COLORS.panel)
@@ -2276,20 +2276,24 @@ local function draw_outcome(self, g)
         history_wrap(self, detail_x, 384, detail_width - 30, view.reason, .53, COLORS.text)
         local best = stats.best
         local tiles = {
-            { "БИОСФЕРА", integer(stats.biomass * 100) .. "%", stats.living_species .. " ЖИВЫХ ВИДОВ", "recovery", COLORS.producer },
-            { "ОБЩЕСТВА", tostring(stats.living_societies), integer(stats.population) .. " ЖИТЕЛЕЙ", "agriculture", COLORS.selected },
-            { "ЗРЕЛОСТЬ", best and (best.passed .. " / " .. #best.checks) or "—", "УСЛОВИЙ ВЫПОЛНЕНО", "science", COLORS.consumer },
-            { "СОЗДАТЕЛЬ", tostring(stats.creator.chosen), "РЕШЕНИЙ", "insight", COLORS.migration }
+            { "БИОСФЕРА", integer(stats.biomass * 100) .. "%", stats.living_species .. " ЖИВЫХ ВИДОВ",
+                COLORS.producer, stats.living_species > 0 },
+            { "ОБЩЕСТВА", tostring(stats.living_societies), integer(stats.population) .. " ЖИТЕЛЕЙ",
+                COLORS.selected, stats.living_societies > 0 },
+            { "ЗРЕЛОСТЬ", best and (best.passed .. " / " .. #best.checks) or "—", "УСЛОВИЙ ВЫПОЛНЕНО",
+                COLORS.consumer, best ~= nil },
+            { "СОЗДАТЕЛЬ", tostring(stats.creator.chosen), "РЕШЕНИЙ",
+                COLORS.migration, stats.creator.chosen > 0 }
         }
         local tile_width = (detail_width - 42) / #tiles
         for index, tile in ipairs(tiles) do
             local x = detail_x + (index - (#tiles + 1) * .5) * (tile_width + 7)
+            local tone = tile[5] and tile[4] or COLORS.muted
             add_box(self, x, 292, tile_width, 111, COLORS.panel_alt)
-            add_atlas_image(self, x, 323, tile_width - 2, 45, tile[4], .20)
-            add_box(self, x, 312, tile_width - 2, 19, COLORS.panel)
-            add_text(self, x, 311, tile[1], .45, tile[5])
-            add_text(self, x, 283, tile[2], .70, tile[5])
-            add_text(self, x, 252, tile[3], .37, COLORS.muted)
+            add_box(self, x, 347, tile_width, 2, tile[5] and tone or COLORS.border)
+            add_text(self, x, 327, tile[1], .45, tone)
+            add_text(self, x, 289, tile[2], .88, tone)
+            add_text(self, x, 253, tile[3], .37, COLORS.muted)
         end
         add_text(self, detail_x, 215, "ПОСЕЛЕНИЙ " .. stats.settlements .. "  ·  ОТКРЫТИЙ " ..
             stats.discoveries .. "  ·  ПИК НАСЕЛЕНИЯ " .. integer(stats.peak_population), .47, COLORS.text)
@@ -2321,7 +2325,7 @@ local function draw_outcome(self, g)
     if info.outcome and not info.observing then
         add_button(self, center, 43, width * .70, 32, "ПРОДОЛЖИТЬ НАБЛЮДЕНИЕ", "outcome_continue", true)
     elseif info.observing then
-        add_text(self, center, 43, "ПЛАНЕТА ПРОДОЛЖАЕТ ЖИТЬ  ·  ПЕРВЫЙ ИТОГ СОХРАНЁН", .49, COLORS.accent)
+        add_text(self, center, 43, "РЕЖИМ НАБЛЮДЕНИЯ  ·  ПЕРВЫЙ ИТОГ СОХРАНЁН", .49, COLORS.accent)
     end
 end
 
