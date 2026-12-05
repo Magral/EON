@@ -61,11 +61,14 @@ function M.rasterize(seed, region, era, color, district_count, size)
 end
 
 -- Composite a premultiplied settlement onto an opaque landscape with bottom-up rows.
-function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height)
+function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height, hero_aspect)
     sprite_size = sprite_size or M.SIZE
     local waterline = sprite_size / 4
-    local size_x = math.max(1, math.floor(math.min(width, height * 1.65)))
-    local size_y = math.max(1, math.floor(height * 0.97))
+    -- Close observation fills the frame without stretching the city on 20:9.
+    -- The regular scenes keep their composition and exact previous pixels.
+    local size_x = math.max(1, math.floor(hero_aspect
+        and math.min(width*.88, width*2.15/hero_aspect) or math.min(width, height * 1.65)))
+    local size_y = math.max(1, math.floor(height * (hero_aspect and 1.14 or 0.97)))
     local left = math.floor((width - size_x) * 0.5)
     local bottom = math.floor(height * (foundation_height or .36) - size_y * .25)
     local haze = math.max(0, math.min(1, pollution or 0))
