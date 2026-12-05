@@ -21,6 +21,7 @@ def read_shards(root, worlds, years, comparison=False):
     rows = {}
     seeds, counts = set(), collections.Counter()
     diversity = collections.defaultdict(collections.Counter)
+    species_at_horizon = []
     for path in sorted(root.glob("*/worlds.tsv")):
         with path.open(encoding="utf-8", newline="") as stream:
             r = csv.DictReader(stream, delimiter="\t")
@@ -44,13 +45,16 @@ def read_shards(root, worlds, years, comparison=False):
                 living, historical = int(row["living_at_horizon"]), int(row["historical_societies"])
                 check(0 <= living <= historical and (not living or bool(year["sapience_year"])),
                       f"{path}: inconsistent survivor count for {seed}")
+                living_species = int(row["living_species"])
+                check(living_species >= 0, f"{path}: negative living species count for {seed}")
+                species_at_horizon.append(living_species)
                 if comparison:
                     roles = set(filter(None, row["founder_roles"].split(",")))
                     lineages = set(filter(None, row["founder_lineages"].split(",")))
                     peak = int(row["peak_population"])
                     gap = int(row["longest_without_society_after_emergence"])
                     check(peak >= 0 and 0 <= gap <= years, f"{path}: inconsistent peak or society gap for {seed}")
-                    rows[seed] = (year["sapience_year"], living > 0, kind, peak, roles, lineages, gap)
+                    rows[seed] = (year["sapience_year"], living > 0, kind, peak, roles, lineages, gap, living_species)
                 local["worlds"] += 1
                 local["sapience"] += year["sapience_year"] is not None
                 local["survivors"] += living > 0
@@ -75,6 +79,12 @@ def read_shards(root, worlds, years, comparison=False):
         "sapience": counts["sapience"], "survivors": counts["survivors"],
         "eras": {key: counts[key] for key in eras},
         "outcomes": {key: counts[key] for key in outcomes},
+        "living_species_at_horizon": {
+            "min": min(species_at_horizon),
+            "median": statistics.median(species_at_horizon),
+            "max": max(species_at_horizon),
+            "worlds_without_living_species": species_at_horizon.count(0)
+        },
         "worlds_by_founder_or_economy": diversity
     }, rows
 
@@ -82,10 +92,18 @@ def read_shards(root, worlds, years, comparison=False):
 def paired(old, new):
     check(old.keys() == new.keys(), "different seed sets; cannot pair")
     comparable = sorted(old)
-    sapience, survivor, outcome, peak, roles, lineages, gap = range(7)
+    sapience, survivor, outcome, peak, roles, lineages, gap, species = range(8)
     emerged = [s for s in comparable if old[s][sapience] is not None and new[s][sapience] is not None]
     ratios = [new[s][peak] / old[s][peak] for s in comparable if old[s][peak] > 0]
+    species_deltas = [new[s][species] - old[s][species] for s in comparable]
     return {
+        "living_species_delta_at_horizon": {
+            "median": statistics.median(species_deltas) if species_deltas else None,
+            "worlds_with_fewer": sum(delta < 0 for delta in species_deltas),
+            "worlds_with_more": sum(delta > 0 for delta in species_deltas),
+            "newly_lifeless_seeds": [s for s in comparable if old[s][species] and not new[s][species]],
+            "recovered_biosphere_seeds": [s for s in comparable if not old[s][species] and new[s][species]]
+        },
         "gained_sapience_seeds": [s for s in comparable if not old[s][sapience] and new[s][sapience]],
         "lost_sapience_seeds": [s for s in comparable if old[s][sapience] and not new[s][sapience]],
         "gained_survivor_seeds": [s for s in comparable if not old[s][survivor] and new[s][survivor]],
