@@ -2467,7 +2467,7 @@ local function draw_worlds(self, g)
 
         local detail_y = bottom + card_height * .40
         local description = entry.failed and "Сохранение недоступно" or
-            (entry.seed and ("СИД " .. entry.seed .. "  ·  " .. integer(entry.year) .. " ЛЕТ") or "Свободный слот")
+            (entry.seed and ("СИД " .. entry.seed .. "  ·  ГОД " .. integer(entry.year)) or "Свободный слот")
         add_text(self, x, detail_y, description, .52, COLORS.text)
         if entry.preview then
             local preview = entry.preview
@@ -2476,15 +2476,19 @@ local function draw_worlds(self, g)
             add_text(self, x, detail_y - 42, "ВИДОВ " .. integer(preview.living_species) ..
                 "  ·  ПОПУЛЯЦИЯ " .. archive_population(preview.population) ..
                 "  ·  ОБЩЕСТВ " .. integer(preview.living_societies), .43, COLORS.muted)
-            if preview.ocean_share then
+            if preview.outcome_year then
+                add_text(self, x, detail_y - 60, "ПЕРВЫЙ ИТОГ  ·  ГОД " .. integer(preview.outcome_year),
+                    .43, COLORS.muted)
+            elseif preview.ocean_share then
                 add_text(self, x, detail_y - 60, "ОКЕАН   " .. integer(preview.ocean_share * 100) ..
                     "% КАРТЫ", .43, COLORS.muted)
             end
         end
 
         if not entry.failed or entry.active then
-            local label = entry.active and "ПРОДОЛЖИТЬ НАБЛЮДЕНИЕ" or
-                (entry.seed and "ОТКРЫТЬ МИР" or "НОВЫЙ МИР")
+            local label = entry.preview and entry.preview.stopped and "ОТКРЫТЬ ИТОГ" or
+                (entry.active and "ПРОДОЛЖИТЬ НАБЛЮДЕНИЕ" or
+                    (entry.seed and "ОТКРЫТЬ МИР" or "НОВЫЙ МИР"))
             add_button(self, x, bottom + 62, card_width * .87, 38,
                 label, "world_open_" .. index, entry.active)
         end
@@ -2928,11 +2932,15 @@ local function apply_world_action(self, action)
         local replace = action == "world_replace_yes"
         local index = replace and self.confirm_slot or tonumber(action:match("^world_open_(%d+)$"))
         if not index then return end
+        local entry = self.world_slots[index]
         if not replace and index == self.world_index then
             Navigation.close_worlds(self)
+            if entry and entry.preview and entry.preview.stopped then
+                self.outcome_live, self.outcome_achievements = nil, nil
+                Navigation.show(self,"outcome")
+            end
             return
         end
-        local entry = self.world_slots[index]
         if replace or (entry and not entry.seed and not entry.failed) then
             self.confirm_slot = nil
             open_seed_editor(self, index, replace)

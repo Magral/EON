@@ -60,6 +60,7 @@ function M.list(active, current, save_blocked)
             for _, region in ipairs(regions) do
                 if region.biome == "ocean" then ocean = ocean + 1 end
             end
+            local outcome = world.planetary.outcome
             preview = {
                 regions = regions,
                 profile = world.planet.profile,
@@ -67,7 +68,9 @@ function M.list(active, current, save_blocked)
                 living_species = world.planet.biosphere.living_species or 0,
                 population = population,
                 living_societies = world.civilization.living_societies or 0,
-                outcome = world.planetary.outcome and world.planetary.outcome.kind or nil
+                outcome = outcome and outcome.kind or nil,
+                outcome_year = outcome and outcome.year or nil,
+                stopped = outcome ~= nil and not world.planetary.observing
             }
         end
         entries[index] = {
