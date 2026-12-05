@@ -530,7 +530,10 @@ function M.fragment(world,parent,year)
 end
 function M.region(world,id)
     local c=world.civilization
-    local settlement=occupied(c)[id]
+    local settlement
+    for _,s in ipairs(c.settlements) do
+        if s.region_id==id and s.population>0 then settlement=s end
+    end
     if not settlement then return nil,nil end
     for _,v in ipairs(c.societies) do if v.id==settlement.civilization_id then return settlement,v end end
 end

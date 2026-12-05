@@ -15,7 +15,7 @@ function M.reset(state,world)
     state.view=stopped(world) and "outcome" or "map"
     state.paused=not not stopped(world)
     state.worlds_return_view,state.settings_return_view=nil,nil
-    state.settlement_region,state.diplomacy_index=nil,nil
+    state.settlement_region,state.settlement_return_view,state.diplomacy_index=nil,nil,nil
     state.creator_modal,state.creator_previous_pause=false,nil
     if world.creator and world.creator.pending then M.open_creator(state) end
 end
@@ -25,6 +25,18 @@ function M.show(state,view)
     state.settings_return_view=nil
     if view=="history" then state.history_offset,state.history_event=0,nil end
     return true
+end
+local settlement_origins={map=true,region=true,civilization=true}
+function M.open_settlement(state,region)
+    if not settlement_origins[state.view] or type(region)~="number" or region%1~=0 or region<1 then return false end
+    state.settlement_region,state.settlement_return_view=region,state.view
+    return M.show(state,"settlement")
+end
+function M.close_settlement(state)
+    if state.view~="settlement" then return false end
+    local origin=state.settlement_return_view
+    state.settlement_return_view=nil
+    return M.show(state,settlement_origins[origin] and origin or "civilization")
 end
 function M.enter_worlds(state)
     if state.view~="worlds" then state.worlds_return_view=state.view end
