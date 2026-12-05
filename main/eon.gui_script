@@ -2504,6 +2504,22 @@ local function creator_region_banner(self, event, x, y, w, h, art)
     return true
 end
 
+local function wrap_creator_description(value,width,scale)
+    local limit=math.max(12,math.floor(width/(12*1.25*scale)))
+    local lines,line,count={},"",0
+    for word in value:gmatch("%S+") do
+        local n=0
+        for _ in word:gmatch("[%z\1-\127\194-\244][\128-\191]*") do n=n+1 end
+        if count>0 and count+n+1>limit then
+            lines[#lines+1],line,count=line,"",0
+        end
+        if count>0 then line,count=line.." ",count+1 end
+        line,count=line..word,count+n
+    end
+    lines[#lines+1]=line
+    return table.concat(lines,"\n")
+end
+
 local function draw_creator_decision_modal(self,g)
     local event = self.world.creator.pending
     if not self.creator_modal or not event then return end
@@ -2518,7 +2534,8 @@ local function draw_creator_decision_modal(self,g)
     local x,y=g.width*.5,g.height*.5
     add_box(self,x,y,w,h,COLORS.panel)
     add_box(self,x,y+h*.5-2,w-8,3,COLORS.accent)
-    add_text(self,x,y+h*.5-30,"СИМУЛЯЦИЯ НА ПАУЗЕ",.63,COLORS.selected)
+    add_box(self,x,y+h*.5-28,234,25,vmath.vector4(.20,.135,.06,1))
+    add_text(self,x,y+h*.5-28,"СИМУЛЯЦИЯ НА ПАУЗЕ",.60,COLORS.selected)
     add_text(self,x,y+h*.5-56,"ЗНАК СОЗДАТЕЛЯ",.86,COLORS.accent)
     add_text(self,x,y+h*.5-78,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
@@ -2551,9 +2568,10 @@ local function draw_creator_decision_modal(self,g)
     }
     local count=math.max(1,#options)
     local gap=12
-    local card_h=math.min(108,h*.25)
+    local card_h=math.min(124,h*.273)
     local card_w=(w-48-gap*(count-1))/count
-    local card_y=y-h*.215
+    local card_y=y-h*.224
+    local art_h=card_h*.36
     local accents={
         vmath.vector4(.12,.45,.40,1),
         vmath.vector4(.52,.32,.13,1),
@@ -2563,35 +2581,40 @@ local function draw_creator_decision_modal(self,g)
         local cx=x-w*.5+24+card_w*.5+(i-1)*(card_w+gap)
         local accent=accents[i] or COLORS.accent_dark
         local affordable=o.cost==0 or self.world.creator.influence>=o.cost
-        local base=add_box(self,cx,card_y,card_w,card_h,
-            affordable and COLORS.panel_alt or vmath.vector4(.18,.10,.12,1))
-        gui.set_color(base,blend_color(COLORS.panel_alt,accent,.20))
+        local top,bottom=card_y+card_h*.5,card_y-card_h*.5
+        local base=add_box(self,cx,card_y,card_w,card_h,accent)
         self.buttons[#self.buttons+1]={
             node=base,action="creator_choice_"..tostring(event.id).."_"..o.id
         }
-        add_atlas_image(self,cx,card_y,card_w,card_h,
-            option_art[o.id] or event_art[event.kind] or "recovery",.18)
-        local art_veil=gui.new_box_node(vmath.vector3(cx,card_y,.28),vmath.vector3(card_w,card_h,0))
-        gui.set_color(art_veil,vmath.vector4(.025,.055,.07,.83))
-        self.nodes[#self.nodes+1]=art_veil
-        add_box(self,cx,card_y+card_h*.5-2,card_w-4,3,accent)
-        add_pie(self,cx-card_w*.5+26,card_y+card_h*.5-23,28,28,accent)
-        add_text(self,cx-card_w*.5+26,card_y+card_h*.5-23,string.format("%02d",i),.37,COLORS.text)
-        local label=add_text(self,cx,card_y+card_h*.5-49,o.label,.48,affordable and COLORS.text or COLORS.selected)
-        gui.set_size(label,vmath.vector3(card_w/.64-18,38,0))
-        gui.set_line_break(label,true)
-        local detail=o.description
-        if o.cost>0 then detail=detail.."  ·  "..integer(o.cost).." ЭХО" end
-        if not affordable then detail=detail.."  ·  НЕ ХВАТАЕТ ЭХО" end
-        local desc=add_text(self,cx,card_y-card_h*.5+34,detail,.36,
-            affordable and COLORS.text or COLORS.selected)
-        gui.set_size(desc,vmath.vector3(card_w/.48-20,48,0))
-        gui.set_line_break(desc,true)
+        local body=affordable and COLORS.panel_alt or vmath.vector4(.14,.08,.102,1)
+        add_box(self,cx,(top-art_h+bottom)*.5,card_w-4,card_h-art_h-2,body)
+        local art_y=top-art_h*.5-2
+        local crop=add_box(self,cx,art_y,card_w-4,art_h,vmath.vector4(1,1,1,1))
+        gui.set_clipping_mode(crop,gui.CLIPPING_MODE_STENCIL)
+        gui.set_clipping_visible(crop,false)
+        local preview=add_atlas_image(self,cx,art_y,card_w-4,(card_w-4)/3,
+            option_art[o.id] or (o.id=="observe" and "insight") or event_art[event.kind] or "recovery",.18)
+        gui.set_parent(preview,crop,true)
+        gui.set_color(preview,affordable and vmath.vector4(1,1,1,1) or vmath.vector4(.63,.63,.63,1))
+        add_box(self,cx,top-1,card_w-4,2,accent)
+
+        local badge_w=not affordable and 134 or 93
+        local badge_x=cx+card_w*.5-badge_w*.5-7
+        local amount=o.cost==0 and "БЕЗ ЗАТРАТ" or (integer(o.cost).." ЭХО")
+        if not affordable then amount=amount.." · МАЛО ЭХА" end
+        add_box(self,badge_x,top-16,badge_w,20,vmath.vector4(.025,.055,.075,.94))
+        add_text(self,badge_x,top-16,amount,.39,affordable and COLORS.text or COLORS.selected)
+
+        local label=add_text(self,cx,top-art_h-14,
+            compact_species_name(o.label,card_w-14,.51),.51,affordable and COLORS.text or COLORS.selected)
+        gui.set_size(label,vmath.vector3((card_w-12)/.51,24,0))
+        add_text(self,cx,bottom+27,wrap_creator_description(o.description,card_w-24,.40),
+            .40,affordable and COLORS.text or COLORS.muted)
     end
 
-    add_text(self,x,y-h*.5+42,
-        "МИР ОСТАНЕТСЯ НА ПАУЗЕ, ПОКА ВЫ НЕ ВЫБЕРЕТЕ ДЕЙСТВИЕ ИЛИ НАБЛЮДЕНИЕ",
-        .43,COLORS.selected)
+    add_text(self,x,y-h*.5+38,
+        "ВЫБЕРИТЕ ДЕЙСТВИЕ ИЛИ НАБЛЮДЕНИЕ, ЧТОБЫ ЗАКРЫТЬ МЕНЮ",
+        .44,COLORS.selected)
     if self.creator_status then
         add_text(self,x,y-h*.5+18,self.creator_status,.40,COLORS.disaster)
     end
