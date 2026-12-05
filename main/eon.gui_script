@@ -578,6 +578,36 @@ local function draw_clouds(self, g, center_x, center_y)
     self.cloud_node = node
 end
 
+local function organism_thumbnail(self, species, slot, x, y, size, live_traits)
+    if not slot or slot > 8 then
+        return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
+    end
+    local seed = self.world.meta.seed
+    local traits = (not live_traits and species.founder_traits) or species.traits or {}
+    local key = table.concat({seed, species.id, species.role,
+        tostring(traits.defense), tostring(traits.attack), tostring(traits.senses),
+        tostring(traits.thermal_optimum), tostring((species.habitats or {}).ocean)}, ":")
+    self.tree_thumbnail_keys = self.tree_thumbnail_keys or {}
+    local name = "eon_lineage_thumbnail_" .. slot
+    local raster_size = SpeciesPortrait.THUMBNAIL_SIZE
+    if self.tree_thumbnail_keys[slot] ~= key then
+        local pixels = cached_pixels(self, "lineage", key, function()
+            return SpeciesPortrait.rasterize({
+                id = species.id, role = species.role, traits = traits, habitats = species.habitats
+            }, seed, true, true)
+        end)
+        if upload_texture(self, name, raster_size, raster_size, pixels, key) then
+            self.tree_thumbnail_keys[slot] = key
+        end
+    end
+    if self.tree_thumbnail_keys[slot] == key then
+        local node = add_box(self, x, y, size, size, vmath.vector4(1,1,1,1))
+        gui.set_texture(node, name)
+        return node
+    end
+    return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
+end
+
 local function draw_map(self, g)
     add_text(self, g.map_left + g.grid_width * 0.5, g.height - 62,
         self.view == "civilization" and "ПОСЕЛЕНИЯ И ПУТИ ОБМЕНА" or "ПОВЕРХНОСТЬ ПЛАНЕТЫ · БИОМЫ И ЖИЗНЬ",
@@ -633,10 +663,19 @@ local function draw_map(self, g)
         for _, current in ipairs(self.world.planet.biosphere.species) do
             if not current.extinct then
                 local bucket = groups[current.role]
-                if not bucket then bucket = {}; groups[current.role] = bucket end
+                if not bucket then
+                    bucket = { total = {}, lead = {}, lead_population = {} }
+                    groups[current.role] = bucket
+                end
                 for index = 1, #map.regions do
                     local amount = math.max(0, current.populations[index] or 0)
-                    bucket[index] = (bucket[index] or 0) + amount
+                    if amount > 0 then
+                        bucket.total[index] = (bucket.total[index] or 0) + amount
+                        local lead_population = bucket.lead_population[index] or 0
+                        if amount > lead_population or (amount == lead_population and current.id < bucket.lead[index].id) then
+                            bucket.lead[index], bucket.lead_population[index] = current, amount
+                        end
+                    end
                 end
             end
         end
@@ -645,9 +684,11 @@ local function draw_map(self, g)
         for _, role in ipairs({"predator", "omnivore", "herbivore", "producer"}) do
             local bucket, candidates = groups[role], {}
             if bucket then
-                for index, population in ipairs(bucket) do
+                for index = 1, #map.regions do
+                    local population = bucket.total[index] or 0
                     if population > 0.5 then
-                        candidates[#candidates+1] = { region = index, population = population, role = role }
+                        candidates[#candidates+1] = { region = index, population = population,
+                            role = role, species = bucket.lead[index] }
                     end
                 end
                 table.sort(candidates, function(l, r)
@@ -767,6 +808,7 @@ local function draw_map(self, g)
             end
         end
         local placed, used = skyline_points, {}
+        local portrait_slot = 0
         local glyph_colors = { predator = COLORS.disaster, omnivore = COLORS.selected,
             herbivore = COLORS.consumer, producer = COLORS.producer }
         local separation = math.max(34, g.planet_diameter * .105)
@@ -785,7 +827,10 @@ local function draw_map(self, g)
                             add_pie(self, x, y, 29, 29, vmath.vector4(.025,.075,.105,.87))
                             local edge = add_pie(self, x, y, 30, 30, vmath.vector4(color.x,color.y,color.z,.8))
                             gui.set_inner_radius(edge, 13.8)
-                            add_atlas_image(self, x, y, 23, 23, species_art_role(mark.role), .26)
+                            -- The tree and globe are separate views. Share the
+                            -- same eight thumbnail slots instead of growing GPU allocations.
+                            portrait_slot = portrait_slot + 1
+                            organism_thumbnail(self, mark.species, portrait_slot, x, y, 27, true)
                             placed[#placed+1] = { x = x, y = y }
                             used[mark.region] = true
                             break
@@ -1106,35 +1151,6 @@ local function tree_root(item, species_by_id)
     return current
 end
 
-local function tree_thumbnail(self, species, slot, x, y, size)
-    if not slot or slot > 8 then
-        return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
-    end
-    local seed = self.world.meta.seed
-    local traits = species.founder_traits or species.traits or {}
-    local key = table.concat({seed, species.id, species.role,
-        tostring(traits.defense), tostring(traits.attack), tostring(traits.senses),
-        tostring(traits.thermal_optimum), tostring((species.habitats or {}).ocean)}, ":")
-    self.tree_thumbnail_keys = self.tree_thumbnail_keys or {}
-    local name = "eon_lineage_thumbnail_" .. slot
-    local raster_size = SpeciesPortrait.THUMBNAIL_SIZE
-    if self.tree_thumbnail_keys[slot] ~= key then
-        local pixels = cached_pixels(self, "lineage", key, function()
-            return SpeciesPortrait.rasterize({
-                id = species.id, role = species.role, traits = traits, habitats = species.habitats
-            }, seed, true, true)
-        end)
-        if upload_texture(self, name, raster_size, raster_size, pixels, key) then
-            self.tree_thumbnail_keys[slot] = key
-        end
-    end
-    if self.tree_thumbnail_keys[slot] == key then
-        local node = add_box(self, x, y, size, size, vmath.vector4(1,1,1,1))
-        gui.set_texture(node, name)
-        return node
-    end
-    return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
-end
 
 local function draw_tree(self, g)
     local selected = selected_species(self)
@@ -1299,7 +1315,7 @@ local function draw_tree(self, g)
         gui.set_inner_radius(self.nodes[#self.nodes], diameter * .43)
         local root = tree_root(item, by_id)
         add_pie(self, point.x, point.y, diameter*.79, diameter*.79, COLORS.panel_alt)
-        local portrait = tree_thumbnail(self, root, slot_by_root[root.id], point.x, point.y, diameter*.95)
+        local portrait = organism_thumbnail(self, root, slot_by_root[root.id], point.x, point.y, diameter*.95)
         local hit = add_box(self, point.x, point.y, math.max(diameter,32), math.max(diameter,26),
             vmath.vector4(0,0,0,0))
         self.buttons[#self.buttons+1] = {node=hit, action="tree_species_"..index_by_id[item.id]}
