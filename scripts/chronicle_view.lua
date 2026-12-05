@@ -64,18 +64,24 @@ function M.detail(event)
     if subject~="" and not detail:find(subject,1,true) then return subject.." · "..detail end
     return detail
 end
-function M.links(world,id)
-    local entries=world.chronicle.entries
-    local event,cause,effect
-    for _,e in ipairs(entries) do
-        if e.id==id then event=e; break end
+function M.index(world)
+    local by_id,effect_by_cause={},{}
+    for _,event in ipairs(world.chronicle.entries) do
+        if event.id then by_id[event.id]=event end
+        local cause_id=event.related_id
+        if cause_id and not effect_by_cause[cause_id] then
+            effect_by_cause[cause_id]=event
+        end
     end
+    return { by_id=by_id,effect_by_cause=effect_by_cause }
+end
+
+function M.links(world,id,index)
+    index=index or M.index(world)
+    local event=index.by_id[id]
     if not event then return end
     -- Only explicit links are shown. The older end may have aged out of the log.
-    for _,e in ipairs(entries) do
-        if e.id==event.related_id then cause=e end
-        if not effect and e.related_id==event.id then effect=e end
-    end
-    return event,cause,effect
+    return event,index.by_id[event.related_id],index.effect_by_cause[id]
 end
+
 return M
