@@ -17,7 +17,7 @@ def check(test, why):
         raise SystemExit(why)
 
 
-def read_shards(root, worlds, years, comparison=False):
+def read_shards(root, world_indices, years, comparison=False):
     rows = {}
     seeds, counts = set(), collections.Counter()
     diversity = collections.defaultdict(collections.Counter)
@@ -72,7 +72,7 @@ def read_shards(root, worlds, years, comparison=False):
             check(all(reported.get(key) == local[key] for key in eras + outcomes),
                   f"{path}: era/outcome summary does not match TSV")
             counts.update(local)
-    expected = {index * 104729 % 2147483647 for index in range(1, worlds + 1)}
+    expected = {index * 104729 % 2147483647 for index in world_indices}
     check(seeds == expected, f"coverage: missing {len(expected - seeds)} / unexpected {len(seeds - expected)} seeds")
     return {
         "worlds": counts["worlds"], "years_per_world": years,
@@ -127,16 +127,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="existing candidate shards")
     parser.add_argument("--baseline", type=Path, help="compare against existing shards from another commit")
-    parser.add_argument("--worlds", type=int, default=64)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--worlds", type=int, help="first N consecutive world indexes (default: 64)")
+    selection.add_argument("--indices", type=int, nargs="+", help="explicit world indexes for a focused sample")
     parser.add_argument("--years", type=int, default=1000)
     args = parser.parse_args()
-    if args.worlds < 1 or args.years < 1:
+    if (args.worlds is not None and args.worlds < 1) or args.years < 1:
         parser.error("--worlds and --years must be positive")
+    if args.indices is not None and (len(args.indices) != len(set(args.indices)) or
+                                     not all(1 <= i < 2147483646 for i in args.indices)):
+        parser.error("--indices must contain distinct positive world indexes below 2147483646")
+    world_indices = sorted(args.indices) if args.indices is not None else range(1, (args.worlds or 64) + 1)
     try:
-        candidate, new = read_shards(args.root, args.worlds, args.years, comparison=args.baseline is not None)
+        candidate, new = read_shards(args.root, world_indices, args.years, comparison=args.baseline is not None)
         if args.baseline is not None:
-            baseline, old = read_shards(args.baseline, args.worlds, args.years, comparison=True)
+            baseline, old = read_shards(args.baseline, world_indices, args.years, comparison=True)
             candidate = {"baseline": baseline, "candidate": candidate, "paired": paired(old, new)}
+        if args.indices is not None:
+            candidate["sample_world_indices"] = world_indices
     except (OSError, KeyError, ValueError, csv.Error) as err:
         parser.exit(1, f"invalid balance report: {err}\n")
     print(json.dumps(candidate, ensure_ascii=False, indent=2))
