@@ -105,7 +105,8 @@ tap_and_wait() {
         done
         sleep 1
     done
-    echo "Missing runtime marker after repeated input: $pattern"
+    echo "Missing runtime marker after repeated input: $pattern (expected count $count, tap $x,$y)"
+    adb exec-out screencap -p > "$reports/$phase-input-failure.png" || true
     stop_capture
     grep -E "EON |ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)" "$reports/$phase.log" | tail -n 65 || true
     return 1
@@ -293,7 +294,11 @@ PY
     local council_views
     council_views=$(grep -Fc "EON ANDROID VIEW civilization" "$reports/$phase.log")
     tap_and_wait "$settlement_back_x" "$settlement_back_y" "EON ANDROID VIEW civilization" "$((council_views + 1))"
-    tap_and_wait "$settlement_x" "$settlement_y" "EON ANDROID VIEW settlement"
+    # The 16:9 path has already opened a local settlement from the map.
+    # Require a fresh view so a dropped tap cannot pass on that earlier marker.
+    local settlement_views
+    settlement_views=$(grep -Fc "EON ANDROID VIEW settlement" "$reports/$phase.log" || true)
+    tap_and_wait "$settlement_x" "$settlement_y" "EON ANDROID VIEW settlement" "$((settlement_views + 1))"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-settlement.png"
     local city_views
