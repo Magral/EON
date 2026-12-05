@@ -83,6 +83,36 @@ function M.layer_values(world, layer, species_id)
     return values, maximum
 end
 
+-- Only live links from the last five completed years are painted on the globe.
+-- The ledger is historical and its endpoint direction is ambiguous for mixed goods.
+function M.recent_trade_links(world, limit)
+    local c = world.civilization
+    local politics = c and c.politics
+    local ledger = politics and politics.trade_routes or {}
+    local year = world.meta.year or 0
+    local cutoff = year - 4
+    local settlements, seen, links = {}, {}, {}
+    for _, settlement in ipairs(c and c.settlements or {}) do
+        if settlement.population > 0 then settlements[settlement.id] = settlement.region_id end
+    end
+    for i = #ledger, 1, -1 do
+        local route = ledger[i]
+        if type(route.year) == "number" and route.year >= cutoff and route.year <= year then
+            local a, b = settlements[route.from], settlements[route.to]
+            if a and b and a ~= b then
+                local first, last = math.min(a,b), math.max(a,b)
+                seen[first] = seen[first] or {}
+                if not seen[first][last] then
+                    seen[first][last] = true
+                    links[#links+1] = {first = first, last = last, year = route.year}
+                    if #links >= (limit or 12) then break end
+                end
+            end
+        end
+    end
+    return links
+end
+
 function M.civilization_summary(world, region_index)
     local c = world.civilization
     local region = world.planet.map.regions[region_index]

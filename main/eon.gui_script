@@ -482,44 +482,36 @@ local function draw_header(self, g)
 end
 
 local function draw_civilization_trade_routes(self, g, map)
-    local civilization = self.world.civilization
-    local politics = civilization and civilization.politics
-    local routes = politics and politics.trade_routes or {}
-    if self.view ~= "civilization" or #routes == 0 then return end
-
-    local settlements = {}
-    for _, settlement in ipairs(civilization.settlements or {}) do
-        settlements[settlement.id] = settlement
-    end
-
-    local seen = {}
-    local first = math.max(1, #routes - 11)
-    for index = #routes, first, -1 do
-        local route = routes[index]
-        local key = tostring(route.from) .. ":" .. tostring(route.to)
-        if not seen[key] then
-            seen[key] = true
-            local from = settlements[route.from]
-            local to = settlements[route.to]
-            local source = from and map.regions[from.region_id]
-            local target = to and map.regions[to.region_id]
-            if source and target then
-                local x1, y1 = region_position(g, source)
-                local x2, y2 = region_position(g, target)
-                local distance = math.sqrt((x2 - x1)^2 + (y2 - y1)^2)
-                local dots = math.min(5, math.max(2, math.floor(distance / math.max(6, g.cell_x * .56))))
-                local size = math.max(3, g.cell_x * .18)
-                for step = 1, dots do
-                    if step % 2 == 1 then
-                        local t = step / (dots + 1)
-                        add_pie(self, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t,
-                            size, size, COLORS.migration)
-                    end
-                end
-                add_pie(self, x2, y2, size * 1.35, size * 1.35, COLORS.selected)
-            end
+    if self.view ~= "civilization" then return false end
+    local routes = Observatory.recent_trade_links(self.world, 12)
+    local size = math.max(3, g.cell_x * .19)
+    local ink = vmath.vector4(.55, .91, 1, .95)
+    local function dashes(ax, ay, bx, by, count)
+        for i = 1, count do
+            local t = i / (count + 1)
+            local x, y = ax + (bx - ax) * t, ay + (by - ay) * t
+            add_pie(self, x, y, size + 2, size + 2, COLORS.panel_alt)
+            add_pie(self, x, y, size, size, ink)
         end
     end
+    local visible = 0
+    for _, route in ipairs(routes) do
+        local source, target = map.regions[route.first], map.regions[route.last]
+        if source and target then
+            local ax, ay = region_position(g, source)
+            local bx, by = region_position(g, target)
+            if source.y == target.y and math.abs(source.x - target.x) == g.map_columns - 1 then
+                local direction = source.x > target.x and 1 or -1
+                local reach = g.cell_x * region_row_scale(g, source) * .78
+                dashes(ax, ay, ax + direction * reach, ay, 2)
+                dashes(bx, by, bx - direction * reach, by, 2)
+            else
+                dashes(ax, ay, bx, by, 3)
+            end
+            visible = visible + 1
+        end
+    end
+    return visible > 0
 end
 
 local function draw_space(self, g, center_x, center_y, frame_width, frame_height, tint)
@@ -801,7 +793,6 @@ local function draw_map(self, g)
             end
         end
     end
-    draw_civilization_trade_routes(self, g, map)
     for index, aggregate in ipairs(cities) do
         local x, y = region_position(g, aggregate.region)
         local size = math.min(g.cell_x * region_row_scale(g, aggregate.region) * 0.84,
@@ -819,6 +810,7 @@ local function draw_map(self, g)
             add_pie(self, x, y, size * .92, size * .92, color)
         end
     end
+    local trade_visible = draw_civilization_trade_routes(self, g, map)
     local migration_routes_visible
     if self.view == "map" and self.layer == "migration" then
         if self.particle_year then clear_particles(self) end
@@ -883,7 +875,8 @@ local function draw_map(self, g)
     end
 
     local legend = self.view == "civilization"
-        and "ОБЩЕСТВА: ЦВЕТ МАРКЕРА   ·   ОБМЕН: ГОЛУБЫЕ ПУНКТИРЫ"
+        and (trade_visible and "ОБЩЕСТВА: ЦВЕТ   ·   ОБМЕН ЗА 5 ЛЕТ: ГОЛУБЫЕ ТОЧКИ"
+            or "ОБЩЕСТВА: ЦВЕТ   ·   НЕТ ОБМЕНА ЗА 5 ЛЕТ")
         or self.layer == "migration" and (self.migration_focus and
             ("РЕГИОН " .. tostring(self.selected_region) .. (migration_routes_visible
                 and "   ·   ВСЕ ВИДЫ   ·   ГОЛУБЫЕ: ПРИТОК   ·   ЯНТАРНЫЕ: ОТТОК" or "   ·   НЕТ ПЕРЕМЕЩЕНИЙ В ЭТОМ СЕЗОНЕ"))
@@ -1553,7 +1546,7 @@ local function draw_civilization_panel(self,g)
         add_text(self,x,region_y-13,
             "Биом "..region_line:match("· (.-) ·").." · загрязнение "..number(c.pollution),.36,COLORS.muted)
         add_text(self,x,region_y-30,
-            "МАРШРУТЫ "..integer(c.trade_routes).."  ·  СОБЫТИЯ ДИПЛОМАТИИ "..integer(c.diplomatic_events),.34,COLORS.muted)
+            "ЗАПИСИ ОБМЕНА "..integer(c.trade_routes).."  ·  СОБЫТИЯ ДИПЛОМАТИИ "..integer(c.diplomatic_events),.34,COLORS.muted)
     end
 end
 

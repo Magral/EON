@@ -1491,6 +1491,28 @@ test("sapience emerges autonomously from a viable wild population",function()
     check(not EON.Civilization.step(w,50),"duplicate annual update")
 end)
 
+test("civilization globe retains only recent living trade links",function()
+    local w={meta={year=100},civilization={settlements={
+        {id="a",region_id=18,population=20}, {id="b",region_id=1,population=15},
+        {id="c",region_id=2,population=15}, {id="old",region_id=3,population=0},
+        {id="d",region_id=4,population=15}
+    },politics={trade_routes={
+        {year=95,from="c",to="d"}, {year=96,from="b",to="c"},
+        {year=98,from="b",to="a"}, {year=99,from="a",to="b"},
+        {year=100,from="a",to="old"}, {year=100,from="a",to="missing"},
+        {year=101,from="a",to="d"}
+    }}}}
+    local links=Observatory.recent_trade_links(w)
+    check(#links==2 and links[1].first==1 and links[1].last==18 and links[1].year==99,
+        "newest undirected trade link not selected")
+    check(links[2].first==1 and links[2].last==2 and links[2].year==96,
+        "fifth year was not included or an invalid link was selected")
+    check(#Observatory.recent_trade_links(w,1)==1 and #w.civilization.politics.trade_routes==7,
+        "link limit or observational ledger contract violated")
+    w.meta.year=106
+    check(#Observatory.recent_trade_links(w)==0,"stale trade still painted on globe")
+end)
+
 test("civilization consumes resources, grows, innovates and changes climate",function()
     local w,s,r=civilization_fixture(9202)
     local v=EON.Civilization.found(w,s.id,1,1)
