@@ -293,7 +293,7 @@ end
 M.REGION_WIDTH = 192
 M.REGION_HEIGHT = 64
 
-function M.landscape(region, color, seed, width, height, display_aspect)
+function M.landscape(region, color, seed, width, height, display_aspect, panorama)
     width, height = width or M.REGION_WIDTH, height or M.REGION_HEIGHT
     local salt = ((seed + region.id * 137) % 65521) * 144269
     local water = region.biome == "ocean" or region.biome == "wetland"
@@ -315,6 +315,22 @@ function M.landscape(region, color, seed, width, height, display_aspect)
         local trunk = math.abs(px % 9 - 4)
         local crown = 1 - math.abs(px % 9 - 4) / 4
         local canopy = foreground + crown * (0.048 + noise_sample(math.floor(px / 9), 8, salt) * 0.10)
+        local far, mid, middle_trees, tree, tree_edge
+        if panorama then
+            local far_scale = high and 0.39 or 0.28
+            far = 0.49 + smooth_noise(px * .19, 97, salt + 19) * far_scale +
+                smooth_noise(px * .52, 121, salt + 73) * .049
+            mid = water and horizon or 0.22 + smooth_noise(px*.17, 112, salt+61)*.16
+            local grove = math.floor((px + 3) / 4.9)
+            local form = clamp(1 - math.abs((px + 3) % 4.9 - 2.45) / 2.45, 0, 1)
+            middle_trees = mid + form * (.014 + noise_sample(grove, 92, salt) * .087)
+            local cell = math.floor(px / 12)
+            local jitter = (noise_sample(cell, 47, salt) - .5) * 3.2
+            local skew = math.abs(px % 12 - (6 + jitter))
+            local taper = clamp(1 - skew / (3.4 + noise_sample(cell, 48, salt)*1.8), 0, 1)
+            tree_edge = clamp(1 - skew / 5.2, 0, 1)
+            tree = foreground + taper^1.25 * (.055 + noise_sample(cell, 49, salt) * .24)
+        end
         for iy = 0, height - 1 do
             local y = iy / (height - 1)
             local py = height == M.REGION_HEIGHT and iy or y * (M.REGION_HEIGHT - 1)
@@ -351,6 +367,36 @@ function M.landscape(region, color, seed, width, height, display_aspect)
             else
                 local cloud = math.max(0, vapor - 0.67) * 0.68
                 r, g, b = r + cloud + sunlight, g + cloud + sunlight * 0.83, b + cloud + sunlight * 0.54
+            end
+            if panorama then
+                local wetland = region.biome == "wetland"
+                local distance_haze = clamp(1 - math.abs((y-.51)*2.1), 0, 1) * .10
+                if y >= horizon and y < far and (not water or wetland) then
+                    local light = .20 + y * .22 + (vapor-.5)*.11 + halo * .07
+                    r, g, b = light * .69, light * .91, light * 1.15
+                    if high and far-y < (.015 + ridge_detail*.048) then
+                        r, g, b = r+.13, g+.17, b+.20
+                    end
+                elseif y < horizon and not water then
+                    if y < mid or (forest and y < middle_trees) then
+                        local light = .15 + vapor * .29 + tree_edge * .09
+                        r, g, b = color.r * light + .039, color.g * light + .068, color.b * light + .091
+                    else
+                        r, g, b = r*.66 + .064, g*.66 + .087, b*.70 + .115
+                        if dry then
+                            local dune = math.sin(py*.86 + ridge_detail*4 + px*.064)*.024
+                            r, g = r+dune, g+dune*.58
+                        end
+                    end
+                end
+                if forest and y < tree then
+                    local light = .16 + vapor*.28 + tree_edge*.12
+                    r, g, b = color.r * light*.56 + .015, color.g * light*.69 + .037,
+                        color.b * light*.70 + .042
+                elseif wetland and y < foreground*.73 and tree_edge > .64 then
+                    r,g,b = r*.53+.028,g*.63+.046,b*.59+.054
+                end
+                r,g,b = r+distance_haze*.18, g+distance_haze*.32, b+distance_haze*.49
             end
             pixels[iy * width + ix + 1] = string.char(byte(r), byte(g), byte(b), 255)
         end
