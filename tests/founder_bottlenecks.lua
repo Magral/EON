@@ -11,6 +11,19 @@ rank.extinct=0
 local columns={"seed","lineage","role","first_founding","eligible_years","viable_site_years",
     "joint_years","longest_joint_streak","peak_progress_fraction"}
 for _,reason in ipairs(reasons) do columns[#columns+1]="years_"..reason end
+-- For eligible but site-limited years, assign the farthest reached gate of
+-- one eligible descendant. An available site for any eligible descendant
+-- means that year isn't reported as site-limited for the lineage.
+local gates={"density","habitat","food","disturbance","occupied"}
+for _,gate in ipairs(gates) do columns[#columns+1]="site_block_"..gate end
+local function site_block(funnel)
+    if funnel.free>0 then return 6 end
+    if funnel.viable>0 then return 5 end
+    if funnel.food>0 then return 4 end
+    if funnel.habitat>0 then return 3 end
+    if funnel.density>0 then return 2 end
+    return 1
+end
 print(table.concat(columns,"\t"))
 local used={}
 for i=2,#arg do
@@ -28,7 +41,7 @@ for i=2,#arg do
                 if s.role~="producer" then
                     local root=(s.lineage_id or s.id):match("^([^/]+)")
                     if not data[root] then
-                        data[root]={role=s.role, counts={}, eligible=0, site=0, joint=0, run=0, longest=0, peak=0}
+                        data[root]={role=s.role, counts={}, site_block={}, eligible=0, site=0, joint=0, run=0, longest=0, peak=0}
                         order[#order+1]=root
                     end
                 end
@@ -39,7 +52,7 @@ for i=2,#arg do
             for _,s in ipairs(w.planet.biosphere.species) do
                 if s.role~="producer" then
                     local root=(s.lineage_id or s.id):match("^([^/]+)")
-                    local profile,site,why,p,need=C.founding_diagnostic(w,s.id)
+                    local profile,site,why,p,need,funnel=C.founding_diagnostic(w,s.id,true)
                     local a=data[root]
                     a.peak=math.max(a.peak,p/need)
                     local y=year[root] or {why=why}
@@ -48,6 +61,10 @@ for i=2,#arg do
                         y.eligible=y.eligible or profile.eligible
                         y.site=y.site or site~=nil
                         y.joint=y.joint or (profile.eligible and site~=nil)
+                        if profile.eligible then
+                            assert((funnel.free>0)==(site~=nil),"site diagnostics mismatch")
+                            y.site_block=math.max(y.site_block or 0,site_block(funnel))
+                        end
                     end
                     if why=="founded" and not a.found then a.found=t end
                     year[root]=y
@@ -59,6 +76,9 @@ for i=2,#arg do
                 a.eligible=a.eligible+(y.eligible and 1 or 0)
                 a.site=a.site+(y.site and 1 or 0)
                 a.joint=a.joint+(y.joint and 1 or 0)
+                if y.site_block and y.site_block<=#gates then
+                    a.site_block[y.site_block]=(a.site_block[y.site_block] or 0)+1
+                end
                 a.run=y.joint and a.run+1 or 0
                 a.longest=math.max(a.longest,a.run)
             end
@@ -74,6 +94,12 @@ for i=2,#arg do
             row[#row+1]=n; total=total+n
         end
         assert(total==years-24,"incomplete lineage series: "..root)
+        local limited=0
+        for i=1,#gates do
+            local n=a.site_block[i] or 0
+            row[#row+1]=n; limited=limited+n
+        end
+        assert(limited==a.eligible-a.joint,"incomplete founder-site series: "..root)
         print(table.concat(row,"\t"))
     end
 end
