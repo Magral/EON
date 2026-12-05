@@ -893,7 +893,7 @@ local function draw_map(self, g)
     end
 end
 
-local function draw_region_landscape(self, region, x, y, width, height, round_sun)
+local function draw_region_landscape(self, region, x, y, width, height, round_sun, panorama)
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
     -- Fine seasonal color drift should not trigger a new landscape raster.
@@ -903,17 +903,19 @@ local function draw_region_landscape(self, region, x, y, width, height, round_su
         math.floor(color.z * steps + 0.5)
     local aspect = round_sun and math.floor(width / height * 8 + .5) / 8 or nil
     local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect or "wide" }, ":")
-    local name = "eon_selected_biome"
-    local texture_width, texture_height = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
-    if self.landscape_key ~= key then
-        local pixels = cached_pixels(self, "landscape", key, function()
+    local name = panorama and "eon_region_panorama" or "eon_selected_biome"
+    local field = panorama and "region_panorama_key" or "landscape_key"
+    local factor = panorama and 2 or 1
+    local texture_width, texture_height = PlanetMap.REGION_WIDTH * factor, PlanetMap.REGION_HEIGHT * factor
+    if self[field] ~= key then
+        local pixels = cached_pixels(self, name, key, function()
             return PlanetMap.landscape(region, { r = r / steps, g = g / steps, b = b / steps }, seed,
-                texture_width, texture_height, aspect)
+                texture_width, texture_height, aspect, panorama)
         end)
         local ready = upload_texture(self, name, texture_width, texture_height, pixels, key)
-        if ready then self.landscape_key = key end
+        if ready then self[field] = key end
     end
-    if self.landscape_key == key then
+    if self[field] == key then
         local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
     end
@@ -967,7 +969,8 @@ local function draw_region_panel(self, g)
     -- conditions legible without a dashboard of gauges.
     local scene_width = g.side_width - 16
     draw_region_landscape(self, summary, center, top-99, scene_width, 133, true)
-    local number_y = top-151
+    add_button(self, center, top-145, scene_width - 12, 31, "РАССМОТРЕТЬ БИОМ", "view_region", false)
+    local number_y = top-174
     add_box(self, center, number_y, scene_width, 24, vmath.vector4(.025,.055,.08,.91))
     add_text(self, center, number_y, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .49, COLORS.text)
     local readings = {
@@ -977,7 +980,7 @@ local function draw_region_panel(self, g)
         { "БИОМАССА", summary.biomass, COLORS.accent },
     }
     for i, reading in ipairs(readings) do
-        local y = top - (i<=2 and 186 or 209)
+        local y = top - (i<=2 and 201 or 221)
         local x = center + (i%2==1 and -1 or 1) * scene_width*.25
         add_box(self, x, y, scene_width*.5-3, 20, COLORS.panel_alt)
         add_text(self, x, y, reading[1].." "..number(reading[2]), .43, reading[3])
@@ -989,7 +992,7 @@ local function draw_region_panel(self, g)
     elseif summary.recovery_active then
         event = "БИОСФЕРА ВОССТАНАВЛИВАЕТСЯ  ·  " .. integer((summary.recovery_progress or 0)*100) .. "%"
     end
-    if event then add_text(self, center, top-232, event, .40, COLORS.selected) end
+    if event then add_text(self, center, top-240, event, .40, COLORS.selected) end
 
     local card_y = top-292
     add_box(self, center, card_y, scene_width, 89, COLORS.panel_alt)
@@ -1023,6 +1026,53 @@ local function draw_region_panel(self, g)
             self.migration_focus and "ВСЕ" or "РЕГИОН", "migration_toggle_focus", self.migration_focus)
     elseif self.region_species_pinned and self.layer == "biome" then
         add_button(self, center, 101, g.side_width*.30, 25, "МЕСТНЫЙ", "species_local", true)
+    end
+end
+
+-- A habitat is an observation view, not a new simulation state. Its largest
+-- local living animal (or producer) and the counts come from this same region.
+local function draw_region_panorama(self, g)
+    local index = region_species_index(self)
+    local species = index and self.world.planet.biosphere.species[index]
+    local summary = Observatory.region_summary(self.world, self.selected_region, species and species.id)
+    if not summary then return end
+    local width = g.width - g.margin * 2
+    local center = g.width * .5
+    local biome = EON.Biomes[summary.biome]
+    add_box(self, center, 414, width, 54, COLORS.panel)
+    add_text(self, center, 427, "ПАНОРАМА  ·  РЕГИОН " .. summary.id, .51, COLORS.accent)
+    add_text(self, center, 404, biome and biome.name or "Неизвестный биом", .78, COLORS.text)
+    add_box(self, center, 236, width, 300, COLORS.border)
+    add_box(self, center, 236, width - 2, 298, COLORS.panel_alt)
+    draw_region_landscape(self, summary, center, 236, width - 2, 298, true, true)
+    local column = math.min(324, width * .41)
+    local card_x = g.margin + column * .5 + 13
+    add_box(self, card_x, 145, column, 94, vmath.vector4(.025,.055,.08,.91))
+    if species then
+        local portrait_x, text_x = card_x-column*.5+49, card_x-column*.5+92
+        add_species_portrait(self, species, portrait_x, 145, 78)
+        local function line(y, value, scale, color)
+            gui.set_pivot(add_text(self, text_x, y, value, scale, color), gui.PIVOT_W)
+        end
+        line(172, "МЕСТНЫЙ ВИД", .40, COLORS.accent)
+        line(149, compact_species_name(species.name, column-100, .54), .54, COLORS.text)
+        line(122, "В РЕГИОНЕ  " .. integer(summary.species_population), .49, COLORS.muted)
+    else
+        add_text(self, card_x, 145, "ЖИЗНЬ НЕ ОБНАРУЖЕНА", .50, COLORS.muted)
+    end
+    local reading_x = g.width - g.margin - column * .5 - 13
+    add_box(self, reading_x, 145, column, 94, vmath.vector4(.025,.055,.08,.91))
+    add_text(self, reading_x, 168, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .49, COLORS.text)
+    add_text(self, reading_x, 145, "ТЕПЛО " .. number(summary.temperature) ..
+        "  ·  ВЛАГА " .. number(summary.moisture), .45, COLORS.accent)
+    add_text(self, reading_x, 122, summary.disturbance > 0 and
+        ("НАРУШЕНИЕ СРЕДЫ  ·  " .. number(summary.disturbance)) or
+        ("ПЛОДОРОДИЕ  " .. number(summary.fertility)), .45,
+        summary.disturbance > 0 and COLORS.selected or COLORS.muted)
+    add_button(self, center, 58, 190, 33, "К КАРТЕ", "view_map", false)
+    if self.android_probe then
+        print("EON ANDROID PANORAMA region=" .. summary.id .. " biome=" .. summary.biome ..
+            " population=" .. integer(summary.total_population))
     end
 end
 
@@ -2561,6 +2611,9 @@ local function render(self)
     if self.view == "map" then
         draw_map(self, g)
         draw_region_panel(self, g)
+    elseif self.view == "region" then
+        clear_particles(self)
+        draw_region_panorama(self, g)
     elseif self.view == "civilization" then
         draw_map(self, g)
         draw_civilization_panel(self, g)
@@ -2840,6 +2893,8 @@ local function apply_action(self, action)
         change_audio_settings(self, action)
     elseif action == "view_map" then
         Navigation.show(self, "map")
+    elseif action == "view_region" and self.view == "map" then
+        Navigation.show(self, "region")
     elseif action == "view_civilization" then
         Navigation.show(self, "civilization")
     elseif self.view == "civilization" and action == "view_diplomacy" then

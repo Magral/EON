@@ -1,7 +1,7 @@
 -- Observatory navigation. Parameters and manual pause are presentation state only.
 local M={}
 local views={
-    map=true, tree=true, civilization=true, diplomacy=true, settlement=true, technology=true, science=true,
+    map=true, region=true, tree=true, civilization=true, diplomacy=true, settlement=true, technology=true, science=true,
     history=true, creator=true, outcome=true, settings=true
 }
 local function stopped(world)
