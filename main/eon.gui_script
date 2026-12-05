@@ -1812,21 +1812,66 @@ local function draw_science_panel(self,g)
     local v=active[self.technology_selected]
     add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
     local info=EON.Science.summary(self.world,v.id)
-    add_text(self,x,y-38,v.name,.65,COLORS.selected)
-    if not info then add_text(self,x,y-85,"Научная статистика появится после годового цикла.",.53,COLORS.muted); return end
-    add_text(self,x,y-66,"ЦЕНТРОВ ИССЛЕДОВАНИЯ "..integer(info.schools).." · СЕТЕЙ ОБУЧЕНИЯ "..integer(info.universities).." · ОБМЕН ЗНАНИЯМИ "..number(info.exchange),.50,COLORS.text)
-    for i,f in ipairs(info.fields) do
-        local yy=y-96-(i-1)*37
-        add_text(self,x-w*.27,yy,f.name..(info.focus==f.id and " *" or ""),.54,COLORS.text)
-        local bw=w*.22
-        add_box(self,x,yy,bw,8,COLORS.panel_alt)
-        if f.progress>0 then add_box(self,x-bw*.5+bw*f.progress*.5,yy,bw*f.progress,6,COLORS.accent) end
-        add_text(self,x+w*.29,yy,f.year and (f.discovery.." · "..f.year) or (integer(f.progress*100).."%"),.43,f.year and COLORS.selected or COLORS.muted)
+    add_text(self,x,y-38,compact_species_name(v.name,w*.80,.60),.60,COLORS.selected)
+    if not info then
+        add_text(self,x,y-85,"Научная статистика появится после годового цикла.",.53,COLORS.muted)
+        return
     end
-    add_text(self,x,y-252,"ЭНЕРГООБЕСПЕЧЕНИЕ "..integer(info.energy_coverage*100).."% · ЧИСТАЯ ЭНЕРГИЯ "..integer(info.clean_share*100).."%",.55,COLORS.text)
-    add_text(self,x,y-279,info.crisis and "ЭНЕРГЕТИЧЕСКИЙ КРИЗИС" or "ЭНЕРГЕТИКА: БЕЗ АКТИВНОГО КРИЗИСА",.53,info.crisis and COLORS.disaster or COLORS.accent)
-    add_text(self,x,y-306,"УРБАНИЗАЦИЯ "..integer(info.urbanization*100).."% · ЭКОДВИЖЕНИЕ "..integer(info.movement*100).."%",.54,COLORS.text)
-    add_text(self,x,y-332,info.green_policy and "ЭКОЛОГИЧЕСКАЯ ПОЛИТИКА АКТИВНА" or "ЭКОЛОГИЧЕСКАЯ ПОЛИТИКА НЕ АКТИВНА",.49,COLORS.muted)
+
+    local left_x,right_x=x-w*.267,x+w*.229
+    local left_w,right_w=w*.445,w*.51
+    local area_y=y-189
+    add_box(self,left_x,area_y,left_w,239,COLORS.panel_alt)
+    add_box(self,right_x,area_y,right_w,239,COLORS.panel_alt)
+    add_text(self,left_x,y-86,"ПОСЕЛЕНИЕ ОБЩЕСТВА",.52,COLORS.accent)
+    add_text(self,right_x,y-86,"ИССЛЕДОВАНИЯ И ОТКРЫТИЯ",.52,COLORS.accent)
+    local leading
+    for _,town in ipairs(self.world.civilization.settlements or {}) do
+        if town.civilization_id==v.id and town.population>0 and
+            (not leading or town.population>leading.population or
+              (town.population==leading.population and town.region_id<leading.region_id)) then
+            leading=town
+        end
+    end
+    local region=leading and self.world.planet.map.regions[leading.region_id]
+    local scene_y=y-166
+    if region then
+        draw_settlement_scene(self,region,leading,v,left_x,scene_y,left_w-22,126,true)
+        local biome=EON.Biomes[region.biome]
+        add_text(self,left_x,y-243,"РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом")..
+            " · "..integer(leading.population).." ЖИТ.",.44,COLORS.text)
+        if self.android_probe and self.science_region_probe~=region.id then
+            self.science_region_probe=region.id
+            print("EON ANDROID SCIENCE SCENE region="..region.id.." biome="..region.biome)
+        end
+    else
+        add_atlas_image(self,left_x,scene_y,left_w-22,126,"science",.16)
+        add_text(self,left_x,y-243,"НЕТ АКТИВНОГО ПОСЕЛЕНИЯ",.44,COLORS.muted)
+    end
+    add_text(self,left_x,y-270,"ЦЕНТРОВ "..integer(info.schools).."   ·   СЕТЕЙ ОБУЧЕНИЯ "..integer(info.universities),.45,COLORS.text)
+    add_text(self,left_x,y-291,"ОБМЕН ЗНАНИЯМИ "..number(info.exchange),.43,COLORS.muted)
+
+    local field_art={energy="industry", engineering="science", biology="agriculture", information="insight"}
+    for i,f in ipairs(info.fields) do
+        local yy=y-124-(i-1)*50
+        local focused=info.focus==f.id
+        local icon_x=right_x-right_w*.42
+        add_box(self,right_x,yy,right_w-20,44,focused and COLORS.accent_dark or COLORS.panel)
+        add_atlas_image(self,icon_x,yy,40,34,field_art[f.id] or "science",.16)
+        local label_x=icon_x+28
+        local label=f.name..(focused and " · ПРИОРИТЕТ" or "")
+        local value=f.year and (f.discovery.." · год "..f.year) or ("Готовность · "..integer(f.progress*100).."%")
+        local heading=add_text(self,label_x,yy+9,label,.52,focused and COLORS.accent or COLORS.text)
+        gui.set_pivot(heading,gui.PIVOT_W)
+        local detail=add_text(self,label_x,yy-10,value,.42,f.year and COLORS.selected or COLORS.muted)
+        gui.set_pivot(detail,gui.PIVOT_W)
+    end
+    add_text(self,left_x,y-330,(info.crisis and "КРИЗИС" or "ЭНЕРГИЯ").." · ПОКРЫТИЕ "..
+        integer(info.energy_coverage*100).."%  ·  ЧИСТАЯ "..integer(info.clean_share*100).."%",.46,
+        info.crisis and COLORS.disaster or COLORS.accent)
+    add_text(self,right_x,y-330,"ГОРОДА "..integer(info.urbanization*100).."%"..
+        "  ·  ЭКОДВИЖЕНИЕ "..integer(info.movement*100).."%",.46,COLORS.text)
+    add_text(self,right_x,y-354,info.green_policy and "ЭКОПОЛИТИКА АКТИВНА" or "ЭКОПОЛИТИКА НЕ АКТИВНА",.42,COLORS.muted)
 end
 
 local HISTORY_PAGE_SIZE = 4
