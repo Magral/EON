@@ -1491,6 +1491,40 @@ test("sapience emerges autonomously from a viable wild population",function()
     check(not EON.Civilization.step(w,50),"duplicate annual update")
 end)
 
+test("diplomacy presents current living pairs and their real events",function()
+    local w=EON.WorldGen.generate(3874973)
+    w.meta.year=160
+    w.civilization={
+        societies={{id="d",population=50,extinct=true},{id="b",population=35},{id="a",population=60}},
+        settlements={
+            {civilization_id="a",population=30,region_id=9},
+            {civilization_id="a",population=30,region_id=8},
+            {civilization_id="b",population=35,region_id=1},
+            {civilization_id="b",population=0,region_id=4},
+            {civilization_id="d",population=50,region_id=12},
+        },
+        politics={
+            relations={
+                ["a|b"]={a_id="b",b_id="a",treaty="peace",last_trade_year=157},
+                ["b|d"]={a_id="b",b_id="d",treaty="war"},
+            },
+            events={
+                {a_id="a",b_id="b",year=150,kind="war"},
+                {a_id="b",b_id="a",year=159,kind="peace"},
+                {a_id="b",b_id="a",year=161,kind="war"},
+                {a_id="b",b_id="",year=160,kind="government"},
+            },
+        },
+    }
+    local pairs=Observatory.diplomacy_pairs(w)
+    check(#pairs==1 and pairs[1].a.id=="a" and pairs[1].b.id=="b")
+    check(pairs[1].home_a.region_id==8 and pairs[1].home_b.region_id==1)
+    check(pairs[1].treaty=="peace" and pairs[1].event.year==159 and pairs[1].trade_year==157)
+    check(w.civilization.politics.relations["a|b"].a_id=="b","view reordered simulation data")
+    w.civilization.settlements[3].population=0
+    check(#Observatory.diplomacy_pairs(w)==0,"abandoned settlement shown")
+end)
+
 test("civilization globe retains only recent living trade links",function()
     local w={meta={year=100},civilization={settlements={
         {id="a",region_id=18,population=20}, {id="b",region_id=1,population=15},

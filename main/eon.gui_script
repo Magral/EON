@@ -473,7 +473,7 @@ local function draw_header(self, g)
         local item = tabs[index]
         local x = start_x + (index - 0.5) * tab_width
         local active = self.view == item.id or (self.view == "science" and item.id == "technology")
-            or (self.view == "settlement" and item.id == "civilization")
+            or ((self.view == "settlement" or self.view == "diplomacy") and item.id == "civilization")
         add_button(self, x, g.height - 28, tab_width - 5, 30, item.label, item.action, active)
         if active then add_box(self, x, g.height - 42, tab_width - 9, 2, COLORS.selected) end
     end
@@ -1363,7 +1363,7 @@ local function draw_species_panel(self, g)
 
 end
 
-local function draw_settlement_scene(self, region, settlement, society, x, y, width, height, close)
+local function draw_settlement_scene(self, region, settlement, society, x, y, width, height, close, texture_name)
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
     local era = society.technology and society.technology.era or 0
@@ -1378,6 +1378,7 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
         w, h, sprite_size = 384, 160, SettlementCloseArt.SIZE
         name = "eon_settlement_close"
     end
+    name = texture_name or name
     self.settlement_scene_keys = self.settlement_scene_keys or {}
     if self.settlement_scene_keys[name] ~= key then
         local pixels = cached_pixels(self, name, key, function()
@@ -1404,6 +1405,7 @@ local function draw_civilization_panel(self,g)
     add_box(self,x,g.height*.49,g.side_width,g.height*.69,COLORS.panel)
     local title_y=g.height-76
     add_text(self,x,title_y,"ОБЩЕСТВА ПЛАНЕТЫ",.78,COLORS.accent)
+    add_button(self, x, 47, math.min(200, g.side_width * .84), 32, "ДИПЛОМАТИЯ", "view_diplomacy", false)
     add_text(self,x,title_y-38,integer(c.population),1.14,COLORS.text)
     add_text(self,x,title_y-61,integer(c.living_societies).." АКТИВНЫХ ОБЩЕСТВ  ·  "..integer(c.settlement_count).." ПОСЕЛЕНИЙ",.49,COLORS.muted)
     add_box(self,x,title_y-82,g.side_width*.84,2,COLORS.border)
@@ -1547,6 +1549,70 @@ local function draw_civilization_panel(self,g)
             "Биом "..region_line:match("· (.-) ·").." · загрязнение "..number(c.pollution),.36,COLORS.muted)
         add_text(self,x,region_y-30,
             "ЗАПИСИ ОБМЕНА "..integer(c.trade_routes).."  ·  СОБЫТИЯ ДИПЛОМАТИИ "..integer(c.diplomatic_events),.34,COLORS.muted)
+    end
+end
+
+local function draw_diplomacy(self, g)
+    local x, top = g.width * .5, g.height - 70
+    add_text(self, x, top, "ДИПЛОМАТИЯ", .74, COLORS.accent)
+    add_button(self, g.margin + 77, top, 144, 30, "К ГЛОБУСУ", "view_civilization", false)
+    local pairs = Observatory.diplomacy_pairs(self.world)
+    local index = math.min(self.diplomacy_index or 1, #pairs)
+    local pair = pairs[index]
+    if not pair then
+        add_atlas_image(self, x, g.height * .54, 100, 79, "insight", .24)
+        add_text(self, x, g.height * .40, "Нет двух действующих обществ с поселениями.", .57, COLORS.text)
+        if self.android_probe and self.diplomacy_probe ~= "none" then
+            self.diplomacy_probe = "none"
+            print("EON ANDROID DIPLOMACY none")
+        end
+        return
+    end
+    local treaty = ({
+        war={"ВОЙНА",COLORS.disaster}, peace={"МИР",COLORS.accent},
+        alliance={"СОЮЗ",COLORS.accent}, trade={"ТОРГОВЫЙ ДОГОВОР",COLORS.consumer},
+    })[pair.treaty] or {"НЕТ ДОГОВОРА",COLORS.muted}
+    local card_w = math.min(420, (g.width - 2 * g.margin - 112) * .5)
+    local scene_top = top - 48
+    local scene_bottom = math.max(180, g.height * .32)
+    local scene_h = math.min(scene_top - scene_bottom, card_w * .49)
+    local scene_y = scene_top - scene_h * .5
+    local map = self.world.planet.map.regions
+    local function card(society, home, direction, name)
+        local cx = x + direction * (card_w * .5 + 41)
+        add_box(self, cx, scene_y - 19, card_w + 2, scene_h + 40, COLORS.panel_alt)
+        draw_settlement_scene(self, map[home.region_id], home, society, cx, scene_y,
+            card_w, scene_h, true, name)
+        local label = society.name or "Общество"
+        add_text(self, cx, scene_y - scene_h * .5 - 10,
+            compact_species_name(label, card_w - 12, .48), .48, COLORS.text)
+        add_text(self, cx, scene_y - scene_h * .5 - 27,
+            "РЕГИОН " .. home.region_id .. "  ·  " .. integer(home.population) .. " ЖИТ.", .37, COLORS.muted)
+    end
+    card(pair.a, pair.home_a, -1, "eon_diplomacy_a")
+    card(pair.b, pair.home_b, 1, "eon_diplomacy_b")
+    add_box(self, x, scene_y, 67, 2, treaty[2])
+    add_pie(self, x, scene_y, 13, 13, treaty[2])
+    local summary_y = scene_y - scene_h * .5 - 65
+    add_text(self, x, summary_y, treaty[1], .75, treaty[2])
+    local event_labels = {war="Началась война", peace="Заключён мир", alliance="Образован союз"}
+    if pair.event then
+        add_text(self, x, summary_y - 28, event_labels[pair.event.kind] .. " · год " .. pair.event.year, .47, COLORS.text)
+    end
+    if pair.trade_year and pair.trade_year <= self.world.meta.year then
+        add_text(self, x, summary_y - 51, "Последний обмен · год " .. pair.trade_year, .42, COLORS.muted)
+    end
+    if #pairs > 1 then
+        add_button(self, x - 125, 45, 154, 32, "◀ ПРЕДЫДУЩИЕ", "diplomacy_prev", false)
+        add_text(self, x, 45, index .. " / " .. #pairs, .44, COLORS.text)
+        add_button(self, x + 125, 45, 154, 32, "СЛЕДУЮЩИЕ ▶", "diplomacy_next", false)
+    end
+    if self.android_probe then
+        local mark = table.concat({pair.a.id, pair.b.id, pair.home_a.region_id, pair.home_b.region_id, pair.treaty or "neutral"}, " ")
+        if self.diplomacy_probe ~= mark then
+            self.diplomacy_probe = mark
+            print("EON ANDROID DIPLOMACY " .. mark)
+        end
     end
 end
 
@@ -2498,6 +2564,9 @@ local function render(self)
     elseif self.view == "civilization" then
         draw_map(self, g)
         draw_civilization_panel(self, g)
+    elseif self.view == "diplomacy" then
+        clear_particles(self)
+        draw_diplomacy(self, g)
     elseif self.view == "settlement" then
         clear_particles(self)
         draw_settlement_close(self, g)
@@ -2773,6 +2842,15 @@ local function apply_action(self, action)
         Navigation.show(self, "map")
     elseif action == "view_civilization" then
         Navigation.show(self, "civilization")
+    elseif self.view == "civilization" and action == "view_diplomacy" then
+        self.diplomacy_index = 1
+        Navigation.show(self, "diplomacy")
+    elseif self.view == "diplomacy" and (action == "diplomacy_next" or action == "diplomacy_prev") then
+        local count = #Observatory.diplomacy_pairs(self.world)
+        if count > 0 then
+            local step = action == "diplomacy_next" and 1 or -1
+            self.diplomacy_index = (math.min(self.diplomacy_index or 1, count) - 1 + step) % count + 1
+        end
     elseif self.view == "civilization" and string.sub(action,1,18) == "settlement_region_" then
         self.settlement_region = tonumber(string.sub(action,19))
         Navigation.show(self, "settlement")
