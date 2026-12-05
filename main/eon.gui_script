@@ -1252,7 +1252,7 @@ local function draw_tree(self, g)
     end
 
     local top_y, bottom_y = g.height - 155, 145
-    local graph_width = math.max(50, width - 185)
+    local graph_width = math.max(50, width - 139)
     local positions = {}
     for _, generation in ipairs(generations) do
         local group = groups[generation]
@@ -1305,9 +1305,11 @@ local function draw_tree(self, g)
         local show_label = point.row_gap >= 37
         local column_spacing = max_generation > min_generation
             and graph_width / (max_generation - min_generation) or width
-        local diameter = math.min(focused and 61 or 40,
-            point.row_gap - (show_label and 21 or 7), math.max(14, column_spacing - 8))
-        if item.id == selected.id then
+        local active=item.id==selected.id
+        local diameter = math.min(active and 72 or focused and 57 or 38,
+            point.row_gap - (show_label and 19 or 8), math.max(14, column_spacing - 8))
+        if active then
+            add_pie(self,point.x,point.y,diameter+11,diameter+11,vmath.vector4(.98,.78,.36,.19))
             add_pie(self, point.x, point.y, diameter + 5, diameter + 5, COLORS.selected)
             gui.set_inner_radius(self.nodes[#self.nodes], (diameter + 1) * 0.5)
         end
@@ -1315,7 +1317,12 @@ local function draw_tree(self, g)
         gui.set_inner_radius(self.nodes[#self.nodes], diameter * .43)
         local root = tree_root(item, by_id)
         add_pie(self, point.x, point.y, diameter*.79, diameter*.79, COLORS.panel_alt)
-        local portrait = organism_thumbnail(self, root, slot_by_root[root.id], point.x, point.y, diameter*.95)
+        -- Relatives retain the ancestor silhouette; the selected node shows
+        -- its own live traits. Share the existing eight slots with the globe.
+        local root_slot=slot_by_root[root.id]
+        local slot=active and 8 or (root_slot and root_slot<8 and root_slot or nil)
+        local portrait = organism_thumbnail(self,active and item or root,slot,point.x,point.y,
+            diameter*(active and 1.12 or .98),active)
         local hit = add_box(self, point.x, point.y, math.max(diameter,32), math.max(diameter,26),
             vmath.vector4(0,0,0,0))
         self.buttons[#self.buttons+1] = {node=hit, action="tree_species_"..index_by_id[item.id]}
@@ -1363,20 +1370,21 @@ local function draw_species_panel(self, g)
         local region = Observatory.species_home(self.world, species)
         local biome = region and EON.Biomes[region.biome]
         local w = g.side_width - 18
-        local scene_y = g.height - 213
-        add_box(self, center, scene_y, w, 169, COLORS.border)
-        add_box(self, center, scene_y, w - 2, 167, COLORS.panel_alt)
-        if region then draw_region_landscape(self, region, center, scene_y, w - 2, 166) end
-        add_box(self, center, scene_y, w - 2, 166, vmath.vector4(.023,.055,.085,.38))
+        local scene_y,scene_h = g.height - 229,197
+        add_box(self,center,scene_y,w,scene_h,COLORS.border)
+        add_box(self,center,scene_y,w-2,scene_h-2,COLORS.panel_alt)
+        if region then draw_region_landscape(self,region,center,scene_y,w-2,scene_h-2,true,true) end
+        add_box(self,center,scene_y,w-2,scene_h-2,vmath.vector4(.023,.055,.085,.29))
         local role_color = species.role == "producer" and COLORS.producer or
             (species.role == "predator" and COLORS.disaster or COLORS.consumer)
-        local portrait_size = math.min(169, w * .81)
-        add_species_portrait(self, species, center, scene_y + 4, portrait_size, true)
-        add_box(self, center, scene_y - 67, w-2, 31, vmath.vector4(.019,.046,.066,.89))
+        local portrait_size = math.min(202,w*.90)
+        add_species_portrait(self,species,center,scene_y+6,portrait_size,true)
+        local caption_y=scene_y-scene_h*.5+14
+        add_box(self,center,caption_y,w-2,27,vmath.vector4(.019,.046,.066,.89))
         local habitat = biome and biome.name or (species.extinct and "Вымерший вид" or "Среда пока не освоена")
-        add_text(self, center, scene_y - 68, compact_species_name(habitat, w - 12, .43), .43, COLORS.accent)
+        add_text(self, center, caption_y, compact_species_name(habitat, w - 12, .43), .43, COLORS.accent)
         add_text(self, center, g.height - 111, compact_species_name(species.name, w - 8, .53), .53, COLORS.text)
-        add_text(self, center, g.height - 315, string.upper(species_label_role(species.role)), .43, role_color)
+        add_text(self, center, g.height - 335, string.upper(species_label_role(species.role)), .43, role_color)
         add_text(self, center, g.height - 357, integer(species.total_population), 1.13, COLORS.text)
         add_text(self, center, g.height - 378, "ЧИСЛЕННОСТЬ ВИДА", .38, COLORS.muted)
         local generation = "ПОКОЛЕНИЕ " .. tostring(species.generation or 0)
