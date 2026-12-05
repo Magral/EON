@@ -1,0 +1,45 @@
+{
+  "worlds": 1000,
+  "years_per_world": 1000,
+  "sapience": 651,
+  "survivors": 632,
+  "eras": {
+    "agrarian": 651,
+    "industrial": 494,
+    "scientific": 493,
+    "information": 472,
+    "prespace": 437
+  },
+  "outcomes": {
+    "sustainable": 280,
+    "fragile": 156,
+    "collapse": 26,
+    "extinction": 0,
+    "unrealized": 365,
+    "pending": 173
+  },
+  "living_species_at_horizon": {
+    "min": 1,
+    "median": 27.0,
+    "max": 29,
+    "worlds_without_living_species": 0
+  },
+  "worlds_by_founder_or_economy": {
+    "founder_lineages": {
+      "grazer": 498,
+      "burrower": 110,
+      "filter_feeder": 209,
+      "spore_fern": 15,
+      "cyanobacteria": 3
+    },
+    "founder_roles": {
+      "herbivore": 644,
+      "producer": 18
+    },
+    "subsistence_modes": {
+      "pastoral": 497,
+      "general": 137,
+      "aquatic": 211
+    }
+  }
+}
