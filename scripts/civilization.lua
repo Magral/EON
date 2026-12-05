@@ -185,20 +185,32 @@ local function new_settlement(c,v,r,p,food,materials)
     c.settlements[#c.settlements+1]=s
     return s
 end
-local function founding_site(world,s,used)
+local function founding_site(world,s,used,include_funnel)
     local best,score=nil,0
+    local funnel=include_funnel and {density=0,habitat=0,food=0,viable=0,free=0} or nil
     for i,r in ipairs(world.planet.map.regions) do
         local n=positive(s.populations[i])
-        local habitat=(s.habitats or {})[r.biome] or .05
-        if not used[i] and n>=1 and habitat>=.25 then
-            local food=local_food(world,i)
-            if food>=3 then
-                local value=math.min(n,8)*food*habitat*(.5+.5*r.fertility)*(1-r.disturbance)
-                if value>score then best,score=i,value end
+        if n>=1 and (funnel or not used[i]) then
+            if funnel then funnel.density=funnel.density+1 end
+            local habitat=(s.habitats or {})[r.biome] or .05
+            if habitat>=.25 then
+                if funnel then funnel.habitat=funnel.habitat+1 end
+                local food=local_food(world,i)
+                if food>=3 then
+                    if funnel then funnel.food=funnel.food+1 end
+                    local value=math.min(n,8)*food*habitat*(.5+.5*r.fertility)*(1-r.disturbance)
+                    if value>0 then
+                        if funnel then funnel.viable=funnel.viable+1 end
+                        if not used[i] then
+                            if funnel then funnel.free=funnel.free+1 end
+                            if value>score then best,score=i,value end
+                        end
+                    end
+                end
             end
         end
     end
-    return best
+    return best,funnel
 end
 local function founding_threshold(world,index)
     return .72+.88*noise(world.meta.seed,index+500)
@@ -221,7 +233,7 @@ local function can_found(c)
 end
 -- Read-only explanation for balance probes. Uses the simulation's actual gates
 -- instead of a second approximate implementation of founding.
-function M.founding_diagnostic(world,species_id)
+function M.founding_diagnostic(world,species_id,include_funnel)
     local c=world.civilization
     for index,species in ipairs(world.planet.biosphere.species) do
         if species.id==species_id then
@@ -238,7 +250,7 @@ function M.founding_diagnostic(world,species_id)
             if species.extinct then
                 return profile,nil,"extinct",progress,threshold
             end
-            local site=founding_site(world,species,occupied(c))
+            local site,funnel=founding_site(world,species,occupied(c),include_funnel)
             local reason
             if not profile.cognitive_ready then reason="cognition"
             elseif positive(species.total_population)<12 then reason="population"
@@ -247,7 +259,7 @@ function M.founding_diagnostic(world,species_id)
             elseif not can_found(c) then reason="capacity"
             elseif progress<threshold then reason="time"
             else reason="qualified" end
-            return profile,site,reason,progress,threshold
+            return profile,site,reason,progress,threshold,funnel
         end
     end
 end

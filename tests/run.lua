@@ -1460,6 +1460,39 @@ test("ocean and steppe societies unlock different subsistence and reduce harvest
     end
 end)
 
+test("founder-site diagnostic separates missing habitat from unavailable settlements",function()
+    local w,s,r=civilization_fixture(9201)
+    local C=EON.Civilization
+    local bio=w.planet.biosphere
+    for i in ipairs(w.planet.map.regions) do
+        s.populations[i]=0
+        for _,species in ipairs(bio.species) do
+            if species.role=="producer" then species.populations[i]=0 end
+        end
+    end
+    local function expect(site,density,habitat,food,viable,free)
+        local _,place,_,_,_,f=C.founding_diagnostic(w,s.id,true)
+        check(place==site and f.density==density and f.habitat==habitat and
+            f.food==food and f.viable==viable and f.free==free,"incorrect founding-site funnel")
+    end
+    expect(nil,0,0,0,0,0)
+    s.populations[1]=5
+    s.habitats[r.biome]=.2
+    expect(nil,1,0,0,0,0)
+    s.habitats[r.biome]=.4
+    expect(nil,1,1,0,0,0)
+    bio.species[1].populations[1]=10
+    r.disturbance=1
+    expect(nil,1,1,1,0,0)
+    r.disturbance=0
+    w.civilization.settlements[1]={region_id=1,population=8}
+    expect(nil,1,1,1,1,0)
+    w.civilization.settlements[1]=nil
+    expect(1,1,1,1,1,1)
+    local _,regular,_,_,_,detail=C.founding_diagnostic(w,s.id)
+    check(regular==1 and detail==nil and s.populations[1]==5,"probe modified game state")
+end)
+
 test("sapience emerges autonomously from a viable wild population",function()
     local w,s,r=civilization_fixture(9201)
     local c=w.civilization
