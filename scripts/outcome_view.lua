@@ -19,8 +19,10 @@ function M.present(info, show_current)
     local outcome = not show_current and info.outcome or nil
     local stats = outcome and outcome.stats or info.current
     local reason = outcome and reasons[outcome.kind] or nil
+    local lifeless = stats.living_species == 0 and stats.living_societies == 0
     if not reason then
         if outcome then reason = "Зафиксирован первый итог. Наблюдение доступно и после него."
+        elseif lifeless then reason = "Сейчас на планете нет живых видов и обществ."
         elseif not stats.best then reason = "Жизнь меняется. Зрелое общество ещё не сформировалось."
         else reason = "Развитие продолжается. Учитывается путь одного общества, а не суммы их достижений." end
     end
