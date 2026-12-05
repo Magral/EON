@@ -77,6 +77,15 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
             land_mask[i] = regions[i].biome ~= "ocean" and 1 or 0
         end
     end
+    local canopy
+    if biome_layer then
+        canopy = {}
+        for i = 1, columns * rows do
+            local r = regions[i]
+            canopy[i] = land_mask[i] * clamp(((r.biomass or 0)-.12)*1.8,0,.92)
+                * clamp(((r.moisture or .55)-.28)*2.5,0,1)
+        end
+    end
     local starlight = biome_layer and tonumber(insolation_band)
     local stellar_gain, dusk_strength, rim_cool
     if starlight then
@@ -170,6 +179,12 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     green = ocean_color.g * deep_tint * (1 - turquoise) + 0.68 * turquoise + foam
                     blue = (ocean_color.b * deep_tint + 0.075 + current * 0.09) * (1 - turquoise) +
                         0.77 * turquoise + foam
+                    -- Chain shallow-water bands to the shelf, not to the
+                    -- open-ocean palette or coastline shape.
+                    local shoal = shelf * (1 - shore * .75)
+                        * clamp((fine + detail * .18 - .14) * 2.8, 0, .60)
+                    green = green + shoal * .29
+                    blue = blue + shoal * .21
                 elseif biome_layer then
                     local coastal_sand = clamp(1 - (land - shoreline) / 0.12, 0, 1) *
                         0.15
@@ -201,6 +216,18 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     red = red * (1 - dry) + 0.61 * dry
                     green = green * (1 - dry) + 0.40 * dry
                     blue = blue * (1 - dry) + 0.21 * dry
+
+                    -- Living cover follows the simulated plants: rough bright crowns
+                    -- and cooler openings, not a generic green filter on bare rock.
+                    local cover = ((canopy[nw]*west_weight + canopy[ne]*tx)*north_weight
+                        + (canopy[sw]*west_weight + canopy[se]*tx)*ty)
+                        * (1-frost) * (1-upland*.59)
+                    local crowns = clamp((fine * 2.25 + .27 + (detail-.5)*.52),0,1)
+                    local shaded = cover * (1-crowns) * .64
+                    local sunlit = cover * crowns * .59
+                    red = red * (1-shaded*.54) + sunlit * (.14 + temperature*.19)
+                    green = green * (1-shaded*.37) + sunlit * .47
+                    blue = blue * (1-shaded*.28) + shaded * .085 + sunlit * .06
 
                     local river_noise = detail
                     local river = clamp((0.022 - math.abs(river_noise - 0.5)) / 0.022, 0, 1) *
