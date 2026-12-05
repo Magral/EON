@@ -1024,6 +1024,11 @@ local function draw_region_panel(self, g)
         add_text(self, center, card_y-12, "ЖИЗНЬ ПОКА НЕ ОБНАРУЖЕНА", .45, COLORS.muted)
     end
 
+    local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
+    if local_city and local_society and not local_society.extinct then
+        add_button(self, center, 73, scene_width-12, 24,
+            "ПОСЕЛЕНИЕ  ·  "..integer(local_city.population).." ЖИТ.", "settlement_local", false)
+    end
     add_button(self, center - g.side_width * .30, 101, 60, 25, "◀ ВИД", "species_prev", false)
     add_button(self, center + g.side_width * .30, 101, 60, 25, "ВИД ▶", "species_next", false)
     if self.layer == "migration" then
@@ -1074,7 +1079,13 @@ local function draw_region_panorama(self, g)
         ("НАРУШЕНИЕ СРЕДЫ  ·  " .. number(summary.disturbance)) or
         ("ПЛОДОРОДИЕ  " .. number(summary.fertility)), .45,
         summary.disturbance > 0 and COLORS.selected or COLORS.muted)
-    add_button(self, center, 58, 190, 33, "К КАРТЕ", "view_map", false)
+    local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
+    local city_visible=local_city and local_society and not local_society.extinct
+    add_button(self, center-(city_visible and 131 or 0), 58, 190, 33, "К КАРТЕ", "view_map", false)
+    if city_visible then
+        add_button(self, center+107, 58, 259, 33,
+            "ПОСЕЛЕНИЕ  ·  "..integer(local_city.population).." ЖИТ.", "settlement_local", false)
+    end
     if self.android_probe then
         print("EON ANDROID PANORAMA region=" .. summary.id .. " biome=" .. summary.biome ..
             " population=" .. integer(summary.total_population))
@@ -1679,7 +1690,10 @@ local function draw_settlement_close(self, g)
     if region then settlement, society = EON.Civilization.region(self.world, region_id) end
     local title_x, top = g.width * .5, g.height - 70
     add_text(self, title_x, top, "ПОСЕЛЕНИЕ  ·  РЕГИОН " .. tostring(region_id or "—"), .72, COLORS.accent)
-    add_button(self, margin + 75, top, 150, 30, "К ГЛОБУСУ", "view_civilization", false)
+    local origin=self.settlement_return_view
+    add_button(self, margin + 75, top, 150, 30,
+        origin=="region" and "К ПАНОРАМЕ" or origin=="map" and "К КАРТЕ" or "К ГЛОБУСУ",
+        "settlement_back", false)
     if not settlement or not society or settlement.population <= 0 then
         add_text(self, title_x, g.height * .5, "В регионе больше нет действующего поселения.", .62, COLORS.text)
         return
@@ -2911,9 +2925,19 @@ local function apply_action(self, action)
             local step = action == "diplomacy_next" and 1 or -1
             self.diplomacy_index = (math.min(self.diplomacy_index or 1, count) - 1 + step) % count + 1
         end
+    elseif action == "settlement_local" and (self.view == "map" or self.view == "region") then
+        local city, society=EON.Civilization.region(self.world,self.selected_region)
+        if city and society and not society.extinct then
+            local origin=self.view
+            Navigation.open_settlement(self,self.selected_region)
+            if self.android_probe then
+                print("EON ANDROID SETTLEMENT LOCAL region="..self.selected_region.." from="..origin)
+            end
+        end
     elseif self.view == "civilization" and string.sub(action,1,18) == "settlement_region_" then
-        self.settlement_region = tonumber(string.sub(action,19))
-        Navigation.show(self, "settlement")
+        Navigation.open_settlement(self,tonumber(string.sub(action,19)))
+    elseif action == "settlement_back" then
+        Navigation.close_settlement(self)
     elseif action == "view_technology" then
         Navigation.show(self, "technology")
     elseif action == "view_science" then
