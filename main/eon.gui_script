@@ -2145,6 +2145,7 @@ local function draw_history(self, g)
     local card_width = (width - gap * 3) / HISTORY_PAGE_SIZE
     local card_height = math.min(345, heading_y - 139)
     local top = heading_y - 62
+    local links = ChronicleView.index(self.world)
     for index, event in ipairs(entries) do
         local x = g.margin + card_width * .5 + (index - 1) * (card_width + gap)
         local tint = tints[event.source] or COLORS.accent
@@ -2162,10 +2163,23 @@ local function draw_history(self, g)
         local title_y = top - image_height - 28
         history_wrap(self,x,title_y,card_width-20,event.title,.63,tint)
         add_text(self,x,title_y-55,ChronicleView.category(event),.51,COLORS.muted)
-        add_button(self,x,top-card_height+28,card_width-24,32,"ОТКРЫТЬ","history_event_"..event.id,false)
-        -- The illustration and rest of the card are also a forgiving touch target.
+        -- The whole card opens its event, but footer links have hit priority.
         local hit=add_box(self,x,top-card_height*.5,card_width,card_height,vmath.vector4(0,0,0,0))
         self.buttons[#self.buttons+1]={node=hit,action="history_event_"..event.id}
+        local _,cause,effect=ChronicleView.links(self.world,event.id,links)
+        local y=top-card_height+28
+        local footer=card_width-24
+        if cause and effect then
+            local w=(footer-6)*.5
+            add_button(self,x-(w+6)*.5,y,w,32,"ДО · "..cause.year,"history_event_"..cause.id,false)
+            add_button(self,x+(w+6)*.5,y,w,32,"ПОСЛЕ · "..effect.year,"history_event_"..effect.id,false)
+        elseif cause then
+            add_button(self,x,y,footer,32,"ПРИЧИНА · ГОД "..cause.year,"history_event_"..cause.id,false)
+        elseif effect then
+            add_button(self,x,y,footer,32,"СЛЕДСТВИЕ · ГОД "..effect.year,"history_event_"..effect.id,false)
+        else
+            add_button(self,x,y,footer,32,"ОТКРЫТЬ","history_event_"..event.id,false)
+        end
     end
 
     if total == 0 then
