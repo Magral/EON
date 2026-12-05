@@ -593,9 +593,11 @@ local function draw_map(self, g)
     local species_layer = self.layer == "species"
     local species_filter = (species_layer or self.layer == "migration") and species and species.id
     local visual_year = math.floor((self.world.meta.year or 0) / 8)
+    local climate = self.world.planet.climate
+    local insolation_band = self.layer == "biome" and math.floor(((climate and climate.insolation) or .80) * 12 + .5) or nil
     local texture_key = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
-        tostring(visual_year), tostring(self.layer or "biome"), tostring(species_filter or "")
+        tostring(visual_year), tostring(self.layer or "biome"), tostring(species_filter or ""), tostring(insolation_band or "")
     }, ":")
     local texture_ready, colors = self.planet_texture_ready, nil
     if not texture_ready or self.planet_texture_key ~= texture_key then
@@ -617,7 +619,7 @@ local function draw_map(self, g)
         local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
             PlanetMap.WIDTH, PlanetMap.HEIGHT,
             { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome", nil, true,
-            species_layer or self.layer == "migration")
+            species_layer or self.layer == "migration",insolation_band)
         texture_ready = upload_texture(self, "eon_planet_surface", PlanetMap.WIDTH,
             PlanetMap.HEIGHT, buffer, texture_key)
         self.planet_texture_ready = texture_ready
