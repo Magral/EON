@@ -226,11 +226,13 @@ side_left = margin + map_area + 28
 side_width = max(180, logical_width - map_area - 2*margin - 28)
 founder_x = side_left + side_width * .10 + 17
 founder_y = 540 - 76 - 159 + 1
+# Stay inside the button (3..31), below the transient Android status bar.
+settings_tap_y = 27
 print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(side_left + side_width / 2), gui_y(75), tab(4), tab(5), tab(6),
       x(species_layer), y(467), x(species_layer + (map_width - 10) / 9), x(logical_width / 2), gui_y(540 * .40),
-      x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), gui_y(540 - 17), gui_y(270 + 82), gui_y(270 - 148),
+      x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
       x(side_left + side_width / 2), gui_y(540 * (.145 + .11) + 540 * .11 + 12 + 4),
       x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(map_left + map_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
