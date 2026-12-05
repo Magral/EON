@@ -113,6 +113,53 @@ function M.recent_trade_links(world, limit)
     return links
 end
 
+-- Read-only current relations. An initialized neutral pair does not imply contact.
+function M.diplomacy_pairs(world)
+    local c = world.civilization or {}
+    local politics = c.politics or {}
+    local regions = world.planet.map.regions
+    local living, homes, events, out = {}, {}, {}, {}
+    for _, society in ipairs(c.societies or {}) do
+        if not society.extinct and society.population > 0 then living[society.id] = society end
+    end
+    for _, home in ipairs(c.settlements or {}) do
+        local id = home.civilization_id
+        local best = homes[id]
+        if living[id] and home.population > 0 and regions[home.region_id] and
+            (not best or home.population > best.population or
+                (home.population == best.population and home.region_id < best.region_id)) then
+            homes[id] = home
+        end
+    end
+    local ledger = politics.events or {}
+    for i = #ledger, 1, -1 do
+        local e = ledger[i]
+        if living[e.a_id] and living[e.b_id] and e.a_id ~= e.b_id and
+            (e.kind == "war" or e.kind == "peace" or e.kind == "alliance") and e.year <= world.meta.year then
+            local a, b = e.a_id, e.b_id
+            if a > b then a, b = b, a end
+            events[a] = events[a] or {}
+            events[a][b] = events[a][b] or e
+        end
+    end
+    for _, relation in pairs(politics.relations or {}) do
+        local a, b = relation.a_id, relation.b_id
+        if a and b and a ~= b and living[a] and living[b] and homes[a] and homes[b] then
+            if a > b then a, b = b, a end
+            out[#out + 1] = {
+                a = living[a], b = living[b], home_a = homes[a], home_b = homes[b],
+                treaty = relation.treaty, event = events[a] and events[a][b],
+                trade_year = relation.last_trade_year,
+            }
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.a.id == b.a.id then return a.b.id < b.b.id end
+        return a.a.id < b.a.id
+    end)
+    return out
+end
+
 function M.civilization_summary(world, region_index)
     local c = world.civilization
     local region = world.planet.map.regions[region_index]
