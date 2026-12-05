@@ -531,6 +531,12 @@ test("archive creates a selected world from the entered seed", function()
     local current = EON.WorldGen.generate(321)
     local entries = WorldSlots.list(1, current, false)
     check(entries[1].preview.profile.version == 1, "archive preview omitted the planetary profile")
+    local regions = entries[1].preview.regions
+    local ocean = 0
+    for _, region in ipairs(regions) do
+        if region.biome == "ocean" then ocean = ocean + 1 end
+    end
+    check(entries[1].preview.ocean_share == ocean / #regions, "archive ocean share must reflect map regions")
     local world, reason = WorldSlots.open(2, { active = 1, current = current, time = 500, seed = 777 })
     check(world ~= nil, "seeded archive creation failed: " .. tostring(reason))
     check(world.meta.seed == 777, "archive ignored entered seed")
