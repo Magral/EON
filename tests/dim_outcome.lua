@@ -3,7 +3,7 @@
 local E = require "scripts.eon"
 local view = require "scripts.outcome_view"
 local seed = 216579572
-local world = E.WorldGen.generate(seed)
+local world = E.WorldGen.generate(seed,5)
 local rng = E.RNG.for_biosphere(world)
 assert(world.meta.generator_version==5 and world.planet.climate.insolation<.45,
     "the selected seed must generate a new dim world")

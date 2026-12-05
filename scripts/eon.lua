@@ -1506,7 +1506,7 @@ end
 EON.Biosphere = Biosphere
 
 local WorldGen = {}
-local CURRENT_GENERATOR = 5
+local CURRENT_GENERATOR = 6
 local function orbit_roll(root, version)
     local rng = root:fork(version == 2 and "eon.planet.orbit.v1" or "eon.planet.orbit.v2")
     if not rng:chance(0.10) then return nil end
@@ -1564,7 +1564,22 @@ local function initial_climate(orbit, version, profile)
     return climate
 end
 
-local function seed_founder_traits(biosphere, root, generator_version)
+local function seed_founder_traits(biosphere, root, generator_version, map)
+    local coastal_pattern=0
+    -- The coastline is a starting condition only; old worlds keep their trajectory.
+    if generator_version>=6 then
+        local ocean,coasts=0,0
+        for _,r in ipairs(map.regions) do
+            if r.biome=="ocean" then
+                ocean=ocean+1
+                for _,index in ipairs(r.neighbors) do
+                    if map.regions[index].biome~="ocean" then coasts=coasts+1; break end
+                end
+            end
+        end
+        coastal_pattern=clamp((coasts/math.max(1,ocean)-.61)/.18,0,1)
+            *clamp((ocean/#map.regions-.18)/.12,0,1)
+    end
     local role_genes = {
         producer = { attack = 0.27, defense = 0.54, immunity = 0.60 },
         herbivore = { attack = 0.39, defense = 0.57, immunity = 0.53 },
@@ -1596,6 +1611,17 @@ local function seed_founder_traits(biosphere, root, generator_version)
             local base = species.traits[trait] or 0.25
             species.traits[trait] = clamp(base + (cognition_rng:float() - 0.5) * 0.28, 0.02, 0.98)
         end
+        local h,t=species.habitats,species.traits
+        if coastal_pattern>0 and species.role~="producer" and (h.ocean or 0)>=.60
+            and (h.wetland or 0)>=.55 then
+            -- A broken shoreline favours tool use and shared cues, at
+            -- the expense of long-distance sensing and group cohesion.
+            t.manipulation=clamp(t.manipulation+.23*coastal_pattern,.02,.98)
+            t.learning=clamp(t.learning+.15*coastal_pattern,.02,.98)
+            t.communication=clamp(t.communication+.13*coastal_pattern,.02,.98)
+            t.senses=clamp(t.senses-.16*coastal_pattern,.02,.98)
+            t.sociality=clamp(t.sociality-.11*coastal_pattern,.02,.98)
+        end
         species.founder_traits = clone(species.traits)
     end
 end
@@ -1603,7 +1629,7 @@ end
 function WorldGen.generate(seed, requested_generator_version)
     seed = tonumber(seed) or 1
     local requested = tonumber(requested_generator_version)
-    local generator_version = (requested == 2 or requested == 3 or requested == 4) and requested or CURRENT_GENERATOR
+    local generator_version = (requested == 2 or requested == 3 or requested == 4 or requested == 5) and requested or CURRENT_GENERATOR
     local root = RNG.new(seed)
     local orbit = orbit_roll(root, generator_version)
     local profile = world_profile(root, generator_version, orbit)
@@ -1612,7 +1638,7 @@ function WorldGen.generate(seed, requested_generator_version)
     local map = map_generate(map_rng, profile)
     local climate = initial_climate(orbit, generator_version, profile)
     local biosphere = biosphere_generate(map, biosphere_rng, climate.insolation)
-    seed_founder_traits(biosphere, root, generator_version)
+    seed_founder_traits(biosphere, root, generator_version, map)
 
     local world = {
         meta = { version = "0.2.0", schema_version = 2, generator_version = generator_version, seed = seed, year = 0 },
@@ -1657,7 +1683,7 @@ function Save.migrate(world)
     local generator_version = tonumber(world.meta.generator_version)
     local regenerated_world_state = false
     local regeneration_version = (generator_version == 3 or generator_version == 4 or
-        generator_version == CURRENT_GENERATOR) and generator_version or 2
+        generator_version == 5 or generator_version == CURRENT_GENERATOR) and generator_version or 2
     local seed = tonumber(world.meta.seed) or 1
     local root = RNG.new(seed)
     if regeneration_version >= 3 then
@@ -1680,7 +1706,7 @@ function Save.migrate(world)
             end
             world.planet.biosphere = biosphere_generate(world.planet.map, biosphere_rng, initial_light)
             if regeneration_version >= 4 then
-                seed_founder_traits(world.planet.biosphere, root, regeneration_version)
+                seed_founder_traits(world.planet.biosphere, root, regeneration_version, world.planet.map)
             end
         end
         world.rng_states = world.rng_states or {}

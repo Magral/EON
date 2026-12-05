@@ -374,7 +374,7 @@ end)
 test("world generation creates Genesis Core schema 2", function()
     local world = EON.WorldGen.generate(2026)
     validate(world)
-    check(world.meta.generator_version == 5, "new world generator version missing")
+    check(world.meta.generator_version == 6, "new world generator version missing")
     check(world.planet.profile and world.planet.profile.version == 1, "new planet profile missing")
     check(world.civilization and world.creator and world.history, "Genesis Core domains missing")
     check(world.rng_states.biosphere ~= nil, "biosphere RNG state missing")
@@ -439,7 +439,7 @@ test("Defold save adapter round trip", function()
     local loaded, load_reason = EON.Save.load("test_slot")
     check(loaded ~= nil, "load failed: " .. tostring(load_reason))
     check(loaded.meta.seed == 321, "loaded seed mismatch")
-    check(loaded.meta.generator_version == 5 and loaded.planet.profile.version == 1,
+    check(loaded.meta.generator_version == 6 and loaded.planet.profile.version == 1,
         "planet profile was lost in save round trip")
     _G.sys = previous_sys
 end)
@@ -2687,7 +2687,7 @@ end)
 
 test("version 5 dim worlds use the same light in generation and recovery", function()
     local seed=60847549
-    local old,new=EON.WorldGen.generate(seed,4),EON.WorldGen.generate(seed)
+    local old,new=EON.WorldGen.generate(seed,4),EON.WorldGen.generate(seed,5)
     local weather=new.planet.climate
     check(new.meta.generator_version==5 and new.meta.schema_version==2,"wrong new world version")
     check(old.planet.climate.insolation>.65 and weather.insolation<.52,
@@ -2709,6 +2709,32 @@ test("version 5 dim worlds use the same light in generation and recovery", funct
     local ordinary_old,ordinary_new=EON.WorldGen.generate(1466206,4),EON.WorldGen.generate(1466206)
     check(near(ordinary_old.planet.profile.insolation,ordinary_new.planet.profile.insolation),
         "normal world profile changed")
+end)
+
+test("v6 shoreline specialisation preserves legacy founders and world generation",function()
+    local seed=4817534
+    local legacy=EON.WorldGen.generate(seed,5)
+    local current=EON.WorldGen.generate(seed)
+    check(current.meta.generator_version==6 and current.meta.schema_version==2,"wrong new shoreline version")
+    local function traits(world)
+        for _, species in ipairs(world.planet.biosphere.species) do
+            if species.id=="filter_feeder" then return species.traits end
+        end
+    end
+    local old,new=traits(legacy),traits(current)
+    check(new.manipulation>old.manipulation and new.learning>old.learning
+        and new.senses<old.senses and new.sociality<old.sociality,"expected coastal tradeoff")
+    local saved=clone(legacy)
+    check(EON.Save.migrate(saved) and saved.meta.generator_version==5,"legacy version changed")
+    check(traits(saved).manipulation==old.manipulation,"legacy founder reapplied")
+    local restored={meta=clone(current.meta),planet={}}
+    check(EON.Save.migrate(restored),"v6 regeneration failed")
+    check(near(traits(restored).manipulation,new.manipulation)
+        and near(traits(restored).senses,new.senses),"coast pattern did not regenerate")
+    for i,r in ipairs(legacy.planet.map.regions) do
+        check(r.biome==current.planet.map.regions[i].biome,"map changed with cognitive traits")
+    end
+    check(legacy.rng_states.biosphere==current.rng_states.biosphere,"changed RNG consumption")
 end)
 
 test("seeded planetary scenarios reproduce climates and rare natural outcomes",function()
