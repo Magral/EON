@@ -902,7 +902,12 @@ local function draw_region_landscape(self, region, x, y, width, height, round_su
     local r, g, b = math.floor(color.x * steps + 0.5), math.floor(color.y * steps + 0.5),
         math.floor(color.z * steps + 0.5)
     local aspect = round_sun and math.floor(width / height * 8 + .5) / 8 or nil
-    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect or "wide" }, ":")
+    local light
+    if panorama then
+        local climate = self.world.planet.climate
+        light = math.floor(((climate and climate.insolation) or .80) * 12 + .5)
+    end
+    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect or "wide", light or "-" }, ":")
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
     local factor = panorama and 2 or 1
@@ -910,7 +915,7 @@ local function draw_region_landscape(self, region, x, y, width, height, round_su
     if self[field] ~= key then
         local pixels = cached_pixels(self, name, key, function()
             return PlanetMap.landscape(region, { r = r / steps, g = g / steps, b = b / steps }, seed,
-                texture_width, texture_height, aspect, panorama)
+                texture_width, texture_height, aspect, light)
         end)
         local ready = upload_texture(self, name, texture_width, texture_height, pixels, key)
         if ready then self[field] = key end
