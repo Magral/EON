@@ -1447,7 +1447,7 @@ local function draw_species_panel(self, g)
 
 end
 
-local function draw_settlement_scene(self, region, settlement, society, x, y, width, height, close, texture_name)
+local function draw_settlement_scene(self, region, settlement, society, x, y, width, height, close, texture_name, hero)
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
     local era = society.technology and society.technology.era or 0
@@ -1458,7 +1458,7 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
     local aspect = close and math.floor(width / height * 8 + .5) / 8 or nil
     local climate = self.world.planet.climate
     local light = close and math.floor(((climate and climate.insolation) or .80) * 12 + .5) or nil
-    local key = table.concat({seed, region.id, region.biome, era, density, haze, r, g, b, aspect or "-", light or "-"}, ":")
+    local key = table.concat({seed, region.id, region.biome, era, density, haze, r, g, b, aspect or "-", light or "-", hero and "hero" or "base"}, ":")
     local w, h = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
     local name, sprite_size = "eon_settlement_scene", SettlementArt.SIZE
     if close then
@@ -1476,7 +1476,7 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
             if close then sprite = SettlementCloseArt.rasterize(seed, region, era, density, light)
             else sprite = SettlementArt.rasterize(seed, region, era, accent, density) end
             return SettlementArt.in_landscape(background, w, h, sprite, aquatic, haze / 4, sprite_size,
-                close and not aquatic and .24 or nil)
+                close and not aquatic and .24 or nil, hero and aspect or nil)
         end)
         if upload_texture(self, name, w, h, pixels, key) then self.settlement_scene_keys[name] = key end
     end
@@ -1721,39 +1721,44 @@ local function draw_settlement_close(self, g)
         return
     end
 
-    local side_width = math.max(210, math.min(310, g.width * .29))
-    local scene_width = g.width - margin * 2 - side_width - 12
-    local scene_x, right = margin + scene_width * .5, g.width - margin - side_width * .5
-    local scene_h = math.min(g.height - 178, scene_width * .48)
-    local scene_y = (g.height - 106) - scene_h * .5
-    add_box(self, scene_x, scene_y, scene_width + 2, scene_h + 2, COLORS.border)
-    draw_settlement_scene(self, region, settlement, society, scene_x, scene_y, scene_width, scene_h, true)
+    local scene_width = g.width - margin * 2
+    local scene_top,scene_bottom = g.height - 98, 102
+    local scene_h = scene_top - scene_bottom
+    local scene_y = (scene_top + scene_bottom)*.5
+    add_box(self, title_x, scene_y, scene_width+2, scene_h+2,COLORS.border)
+    draw_settlement_scene(self,region,settlement,society,title_x,scene_y,scene_width,scene_h,true,nil,true)
 
     local biome = EON.Biomes[region.biome]
-    add_text(self, scene_x, scene_y - scene_h * .5 - 22,
-        biome and biome.name or "Неизвестный биом", .57, COLORS.accent)
-    local panel_y = g.height - 246
-    add_box(self, right, panel_y, side_width, 278, COLORS.panel)
-    add_text(self, right, panel_y + 108, "ОБЩЕСТВО", .46, COLORS.muted)
+    local tag_x=margin+99
+    add_box(self,tag_x,scene_top-18,184,25,vmath.vector4(.025,.055,.085,.94))
+    add_text(self,tag_x,scene_top-18,compact_species_name(biome and biome.name or "Неизвестный биом",174,.52),
+        .52,COLORS.accent)
+
     local species = self.world.planet.biosphere.species or {}
-    local founder_name = society.name or "Неизвестный вид"
-    for index, item in ipairs(species) do
+    local founder_name,founder_index = society.name or "Неизвестный вид",nil
+    for index,item in ipairs(species) do
         if item.id == society.species_id then
-            founder_name = item.name or founder_name
-            add_button(self, right, panel_y - 107, side_width - 24, 28,
-                "РОДОСЛОВНАЯ", "founder_species_" .. index, false)
+            founder_name,founder_index=item.name or founder_name,index
             break
         end
     end
-    add_text(self, right, panel_y + 81, compact_species_name(founder_name, side_width - 24, .52), .52, COLORS.text)
-    add_text(self, right, panel_y + 42, integer(settlement.population) .. " ЖИТ.", .81, COLORS.selected)
     local era = society.technology and society.technology.era or 0
     local stage = EON.Technology.eras()[era + 1]
-    add_text(self, right, panel_y + 6, stage and stage.name or "ТЕХНОЛОГИЧЕСКАЯ ЭПОХА " .. era, .43, COLORS.text)
-    add_text(self, right, panel_y - 31, "ПИЩА  " .. integer((settlement.food_security or 0) * 100) .. "%",
-        .44, COLORS.accent)
-    add_text(self, right, panel_y - 58, "ЗАГРЯЗНЕНИЕ  " .. integer((region.pollution or 0) * 100) .. "%",
-        .44, COLORS.muted)
+    local footer_y,cell_w=65,scene_width/3
+    for index=1,3 do
+        local x=margin+(index-.5)*cell_w
+        add_box(self,x,footer_y,cell_w-5,57,COLORS.panel)
+        add_box(self,x,footer_y+27,cell_w-7,1,COLORS.border)
+    end
+    local left,right=title_x-cell_w,title_x+cell_w
+    add_text(self,left,footer_y+14,compact_species_name(founder_name,cell_w-18,.49),.49,COLORS.text)
+    if founder_index then
+        add_button(self,left,footer_y-11,math.min(178,cell_w*.82),24,"РОДОСЛОВНАЯ","founder_species_"..founder_index,false)
+    end
+    add_text(self,title_x,footer_y+11,integer(settlement.population).." ЖИТ.",.78,COLORS.selected)
+    add_text(self,title_x,footer_y-13,compact_species_name(stage and stage.name or "ЭПОХА "..era,cell_w-18,.42),.42,COLORS.text)
+    add_text(self,right,footer_y+10,"ПИЩА  "..integer((settlement.food_security or 0)*100).."%",.49,COLORS.accent)
+    add_text(self,right,footer_y-11,"ЗАГРЯЗНЕНИЕ  "..integer((region.pollution or 0)*100).."%",.46,COLORS.muted)
 end
 
 local function draw_technology_panel(self,g)
