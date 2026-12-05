@@ -49,7 +49,7 @@ local function bilerp(a, b, c, d, tx, ty, key, fallback)
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
-function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context)
+function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
     if grid then
@@ -76,6 +76,14 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         for i = 1, columns * rows do
             land_mask[i] = regions[i].biome ~= "ocean" and 1 or 0
         end
+    end
+    local starlight = biome_layer and tonumber(insolation_band)
+    local stellar_gain, dusk_strength, rim_cool
+    if starlight then
+        local warmth = clamp((starlight - 8) * .17, -.70, .72)
+        stellar_gain = .83 + .23 * clamp((starlight - 4) / 8, 0, 1)
+        dusk_strength = .26 - warmth * .08
+        rim_cool = -.12 * warmth
     end
     local pixels = {}
     local output = 0
@@ -227,6 +235,14 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 end
                 local texture = 0.84 + terrain * 0.30
                 red, green, blue = red * light * texture, green * light * texture, blue * light * texture
+                if stellar_gain then
+                    -- More colour falls away on the dim side; the underlying
+                    -- coastline and selection area never change with lighting.
+                    local twilight = clamp((.97 - light) * 2.45, 0, 1) * dusk_strength
+                    local shade = stellar_gain * (1 - twilight*.57)
+                    red, green, blue = red * shade * (1 - twilight*.64),
+                        green * shade * (1 - twilight*.34), blue * shade + twilight*.038
+                end
                 if biome_layer then
                     local is_water = land < shoreline
                     local cloud_limit = is_water and 0.085 or 0.43
@@ -237,8 +253,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     green = green * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.28
                     blue = blue * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.38
                 end
-                red = red * (1 - atmosphere) + 0.29 * atmosphere
-                green = green * (1 - atmosphere) + 0.72 * atmosphere
+                red = red * (1 - atmosphere) + (0.29 - (rim_cool or 0)) * atmosphere
+                green = green * (1 - atmosphere) + (0.72 - (rim_cool or 0)*.37) * atmosphere
                 blue = blue * (1 - atmosphere) + atmosphere
                 -- GUI alpha blending expects premultiplied RGB in dynamic textures.
                 pixels[output] = string.char(byte(red * alpha), byte(green * alpha), byte(blue * alpha), byte(alpha))
