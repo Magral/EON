@@ -324,6 +324,7 @@ PY
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-evolution.png"
     tap_and_wait "$tree_focus_x" "$tree_focus_y" "EON ANDROID TREE FOCUS true"
+    wait_log "EON ANDROID TREE FAMILY nodes="
     capture_landscape "$reports/$phase-evolution-family.png"
     tap_and_wait "$tree_focus_x" "$tree_focus_y" "EON ANDROID TREE FOCUS false"
     tap_and_wait "$species_details_x" "$species_details_y" "EON ANDROID SPECIES DETAILS true"

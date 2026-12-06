@@ -1360,19 +1360,33 @@ local function draw_tree(self, g)
     end
 
     local top_y, bottom_y = g.height - 155, 145
-    local graph_width = math.max(50, width - 139)
+    local generation_span=max_generation-min_generation
+    -- Give short families more room without sacrificing the dense overview.
+    -- The same diameter drives the medallion, branch endpoint and target.
+    local sparse=focused and #visible<=6 and generation_span<=5
+    local inset=sparse and math.max(64,math.min(151,width/(#generations*2))) or 34
+    local graph_width=math.max(50,width-(sparse and 2*inset or 139))
+    local column_spacing=generation_span>0 and graph_width/generation_span or width
+    local function generation_x(generation)
+        if focused and generation_span==0 then return left+width*.5 end
+        local progress=generation_span>0 and (generation-min_generation)/generation_span or 0
+        return left+inset+graph_width*progress
+    end
     local positions = {}
+    local largest=0
     for _, generation in ipairs(generations) do
         local group = groups[generation]
         if group then
-            local progress = max_generation > min_generation
-                and (generation - min_generation) / (max_generation - min_generation) or 0
-            local node_x = focused and max_generation == min_generation and (left + width * .5)
-                or left + 34 + graph_width * progress
-            for index, item in ipairs(group) do
-                local node_y = top_y - index / (#group + 1) * (top_y - bottom_y)
-                positions[item.id] = { x = node_x, y = node_y, item = item, generation = generation,
-                    row_gap = (top_y - bottom_y) / (#group + 1) }
+            local node_x=generation_x(generation)
+            local gap=(top_y-bottom_y)/(#group+1)
+            local show_label=gap>=37
+            for index,item in ipairs(group) do
+                local active=item.id==selected.id
+                local cap=sparse and (active and 104 or 92) or (active and 72 or focused and 62 or 47)
+                local diameter=math.min(cap,gap-(show_label and 19 or 8),math.max(14,column_spacing-8))
+                local node_y=top_y-index*gap
+                positions[item.id]={x=node_x,y=node_y,diameter=diameter,show_label=show_label}
+                largest=math.max(largest,diameter)
             end
         end
     end
@@ -1387,8 +1401,10 @@ local function draw_tree(self, g)
             if parent and child.x > parent.x and highlighted == (pass == 2) then
                 local color = highlighted and vmath.vector4(.62,.76,.45,.95) or
                     vmath.vector4(.23,.48,.51,.73)
-                local margin = math.min(8, (child.x - parent.x) * .17)
-                local ax, bx = parent.x + margin, child.x - margin
+                local distance=child.x-parent.x
+                local margin=math.min(8,distance*.17)
+                local ax=parent.x+(sparse and math.min(parent.diameter*.5+2,distance*.42) or margin)
+                local bx=child.x-(sparse and math.min(child.diameter*.5+2,distance*.42) or margin)
                 local px, py = ax, parent.y
                 for i = 1, 6 do
                     local t = i / 6
@@ -1427,6 +1443,15 @@ local function draw_tree(self, g)
     end
     for _,item in ipairs(visible) do portrait_for(item) end
     if self.android_probe then
+        if focused then
+            local mark=string.format("nodes=%d diameter=%d sparse=%s",#visible,math.floor(largest+.5),tostring(sparse))
+            if self.family_layout_probe~=mark then
+                self.family_layout_probe=mark
+                print("EON ANDROID TREE FAMILY "..mark)
+            end
+        else
+            self.family_layout_probe=nil
+        end
         local key=tostring(focused)..":"..table.concat(portrait_order,",")
         if self.tree_portrait_probe~=key then
             self.tree_portrait_probe=key
@@ -1441,12 +1466,8 @@ local function draw_tree(self, g)
             (item.role == "producer" and COLORS.producer or
             (item.role == "predator" and COLORS.disaster or
             (item.role == "herbivore" and COLORS.selected or COLORS.consumer)))
-        local show_label = point.row_gap >= 37
-        local column_spacing = max_generation > min_generation
-            and graph_width / (max_generation - min_generation) or width
+        local show_label,diameter=point.show_label,point.diameter
         local active=item.id==selected.id
-        local diameter = math.min(active and 72 or focused and 62 or 47,
-            point.row_gap - (show_label and 19 or 8), math.max(14, column_spacing - 8))
         if active then
             add_pie(self,point.x,point.y,diameter+11,diameter+11,vmath.vector4(.98,.78,.36,.19))
             add_pie(self, point.x, point.y, diameter + 5, diameter + 5, COLORS.selected)
@@ -1461,16 +1482,14 @@ local function draw_tree(self, g)
             vmath.vector4(0,0,0,0))
         self.buttons[#self.buttons+1] = {node=hit, action="tree_species_"..index_by_id[item.id]}
         if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
-        local max_label = math.min(144, width)
-        if max_generation > min_generation then
-            local column_spacing = graph_width / (max_generation - min_generation)
-            max_label = math.min(max_label, column_spacing - 8)
-        end
+        local label_scale=sparse and .44 or .39
+        local max_label=math.min(sparse and 210 or 144,width)
+        if generation_span>0 then max_label=math.min(max_label,column_spacing-8) end
         if show_label and max_label >= 36 then
             local label_x = math.max(left + max_label * .5,
                 math.min(left + width - max_label * .5, point.x))
             add_text(self, label_x, point.y - diameter * .5 - 8,
-                compact_species_name(item.name, max_label, .39), .39,
+                compact_species_name(item.name,max_label,label_scale),label_scale,
                 item.id == selected.id and COLORS.accent or
                     (item.extinct and COLORS.muted or COLORS.text))
         end
@@ -1478,11 +1497,7 @@ local function draw_tree(self, g)
 
     for _, generation in ipairs(generations) do
         if groups[generation] then
-            local progress = max_generation > min_generation
-                and (generation - min_generation) / (max_generation - min_generation) or 0
-            local node_x = focused and max_generation == min_generation and (left + width * .5)
-                or left + 34 + graph_width * progress
-            add_text(self, node_x, top_y + 20, "ПОК. " .. tostring(generation), .39, COLORS.muted)
+            add_text(self,generation_x(generation),top_y+20,"ПОК. "..tostring(generation),.39,COLORS.muted)
         end
     end
     add_text(self, left + width * 0.5, 110,
