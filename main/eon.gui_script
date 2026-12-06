@@ -2763,10 +2763,51 @@ local function archive_outcome(preview,current_year)
     return "ДОЦИВИЛЬНАЯ БИОСФЕРА", COLORS.muted
 end
 
+local function draw_archive_dossier(self,entry,x,bottom,width,height)
+    local top=bottom+height
+    local preview=entry.preview
+    local inner=width-20
+    add_box(self,x,bottom+height*.5,width,height,COLORS.accent_dark)
+    add_box(self,x,bottom+height*.5,width-2,height-2,COLORS.panel)
+    add_box(self,x,top-1,width-2,2,COLORS.selected)
+    add_text(self,x,top-17,"ТЕКУЩИЙ МИР",.62,COLORS.selected)
+    if not preview then return end
+    local id=self.selected_region or 1
+    local region=Observatory.region_summary(self.world,id)
+    local biome=region and EON.Biomes[region.biome]
+    if region and biome then
+        add_box(self,x,top-94,inner+2,106,COLORS.accent_dark)
+        add_box(self,x,top-94,inner,104,COLORS.background)
+        self.archive_dossier={region=region,x=x,y=top-94,width=inner}
+        add_text(self,x,top-159,compact_species_name(biome.name,inner-12,.53),.53,COLORS.accent)
+        add_text(self,x,top-175,"РЕГИОН "..region.id,.42,COLORS.muted)
+    end
+    local readings={
+        {"ВИДОВ",integer(preview.living_species),COLORS.producer},
+        {"ПОПУЛЯЦИЯ",archive_population(preview.population),COLORS.text},
+        {"ОБЩЕСТВ",integer(preview.living_societies),COLORS.selected},
+        {"ОКЕАН",preview.ocean_share and (integer(preview.ocean_share*100).."%") or "—",COLORS.migration},
+    }
+    for i,r in ipairs(readings) do
+        local y=top-(i<=2 and 211 or 253)
+        local cx=x+(i%2==1 and -1 or 1)*inner*.25
+        add_box(self,cx,y,inner*.5-3,38,COLORS.panel_alt)
+        add_text(self,cx,y+6,r[2],.59,r[3])
+        add_text(self,cx,y-11,r[1],.37,COLORS.muted)
+    end
+    local status,tone=archive_outcome(preview,entry.year)
+    add_text(self,x,top-289,compact_species_name(status,inner-8,.44),.44,tone)
+    add_button(self,x,bottom+62,inner,38,preview.stopped and "ОТКРЫТЬ ИТОГ" or "К НАБЛЮДЕНИЮ",
+        "world_open_"..self.world_index,true)
+end
+
 local function draw_worlds(self, g)
+    self.archive_dossier=nil
     local center = g.width * .5
     local width = g.width - g.margin * 4
-    add_text(self, center, g.height - 47, "АРХИВ МИРОВ", .85, COLORS.accent)
+    local modal=self.seed_slot or self.confirm_slot
+    local heading=add_text(self,modal and center or g.margin*2,g.height-47,"АРХИВ МИРОВ",.85,COLORS.accent)
+    if not modal then gui.set_pivot(heading,gui.PIVOT_W) end
     if self.seed_slot then
         add_text(self, center, g.height * .70, "СИД МИРА · СЛОТ " .. self.seed_slot, .82, COLORS.text)
         add_text(self, center, g.height * .62, self.seed_entry or "", .9, COLORS.selected)
@@ -2795,7 +2836,8 @@ local function draw_worlds(self, g)
 
     add_button(self, g.width - g.margin - 65, g.height - 47, 120, 34, "НАЗАД", "world_close", false)
     local gap = g.width * .018
-    local card_width = (width - gap * 2) / 3
+    local dossier_width=width*.25
+    local card_width=(width-dossier_width-gap*3)/3
     local card_height = g.height * .72
     local bottom = g.height * .12
     local card_top = bottom + card_height
@@ -2803,7 +2845,7 @@ local function draw_worlds(self, g)
     -- The cards and actions keep their geometry on both Android aspect ratios.
     local portrait_w = card_width - 12
     local portrait_h = card_height * .49
-    local globe_size = math.min(portrait_w * .72, portrait_h - 21)
+    local globe_size = math.min(portrait_w * .87, portrait_h - 21)
     local globe_y = card_top - card_height * .315
     local star_tint = vmath.vector4(.76, .86, 1, 1)
     for index, entry in ipairs(self.world_slots) do
@@ -2811,8 +2853,8 @@ local function draw_worlds(self, g)
         local accent = entry.active and COLORS.selected or COLORS.border
         add_box(self, x, bottom + card_height * .5, card_width, card_height, accent)
         add_box(self, x, bottom + card_height * .5, card_width - 3, card_height - 3, COLORS.panel)
-        local live = entry.active and "   ·   ТЕКУЩАЯ" or ""
-        add_text(self, x, card_top - 17, "ПЛАНЕТА " .. index .. live, .62,
+        local live = entry.active and "  ·  АКТИВНА" or ""
+        add_text(self, x, card_top - 17, "ПЛАНЕТА " .. index .. live, .57,
             entry.active and COLORS.selected or COLORS.accent)
         add_box(self, x, globe_y, portrait_w + 2, portrait_h + 2, COLORS.border)
         add_box(self, x, globe_y, portrait_w, portrait_h, COLORS.background)
@@ -2826,29 +2868,27 @@ local function draw_worlds(self, g)
                 entry.failed and COLORS.disaster or COLORS.accent)
         end
 
-        local detail_y = bottom + card_height * .40
-        local description = entry.failed and "Сохранение недоступно" or
-            (entry.seed and ("СИД " .. entry.seed .. "  ·  ГОД " .. integer(entry.year)) or "Свободный слот")
-        add_text(self, x, detail_y, description, .52, COLORS.text)
+        local detail_y = bottom + card_height*.40
         if entry.preview then
-            local preview = entry.preview
-            local status, status_color, first_label = archive_outcome(preview,entry.year)
-            add_text(self, x, detail_y - 22, status, .48, status_color)
-            add_text(self, x, detail_y - 42, "ВИДОВ " .. integer(preview.living_species) ..
-                "  ·  ПОПУЛЯЦИЯ " .. archive_population(preview.population) ..
-                "  ·  ОБЩЕСТВ " .. integer(preview.living_societies), .43, COLORS.muted)
+            local preview=entry.preview
+            local status,tone=archive_outcome(preview,entry.year)
+            add_text(self,x,detail_y,"ГОД "..integer(entry.year),.67,COLORS.text)
+            add_text(self,x,detail_y-21,"СИД "..entry.seed,.43,COLORS.muted)
+            add_text(self,x,detail_y-42,compact_species_name(status,card_width-15,.46),.46,tone)
             if preview.outcome_year then
-                local first = first_label and ("ПЕРВЫЙ: " .. first_label .. "  ·  ") or "ПЕРВЫЙ ИТОГ  ·  ГОД "
-                add_text(self, x, detail_y - 60, first .. integer(preview.outcome_year), .43, COLORS.muted)
-            elseif preview.ocean_share then
-                add_text(self, x, detail_y - 60, "ОКЕАН   " .. integer(preview.ocean_share * 100) ..
-                    "% КАРТЫ", .43, COLORS.muted)
+                add_text(self,x,detail_y-61,"ПЕРВЫЙ ИТОГ · "..integer(preview.outcome_year),.40,COLORS.muted)
+            else
+                add_text(self,x,detail_y-61,"ВИДОВ "..integer(preview.living_species).."  ·  ОБЩЕСТВ "..
+                    integer(preview.living_societies),.40,COLORS.muted)
             end
+        else
+            add_text(self,x,detail_y,entry.failed and "Сохранение недоступно" or "Свободный слот",
+                .51,entry.failed and COLORS.disaster or COLORS.text)
         end
 
         if not entry.failed or entry.active then
             local label = entry.preview and entry.preview.stopped and "ОТКРЫТЬ ИТОГ" or
-                (entry.active and "ПРОДОЛЖИТЬ НАБЛЮДЕНИЕ" or
+                (entry.active and "ПРОДОЛЖИТЬ" or
                     (entry.seed and "ОТКРЫТЬ МИР" or "НОВЫЙ МИР"))
             add_button(self, x, bottom + 62, card_width * .87, 38,
                 label, "world_open_" .. index, entry.active)
@@ -2857,6 +2897,10 @@ local function draw_worlds(self, g)
             add_button(self, x, bottom + 23, card_width * .87, 31,
                 "ЗАМЕНИТЬ", "world_replace_" .. index, false)
         end
+    end
+    local current=self.world_slots[self.world_index]
+    if current then
+        draw_archive_dossier(self,current,center+width*.5-dossier_width*.5,bottom,dossier_width,card_height)
     end
     if self.world_status then
         add_text(self, center, 38, self.world_status, .55, COLORS.disaster)
@@ -3741,6 +3785,13 @@ function update(self, dt)
             render(self)
         else
             advance_archive_portrait(self)
+            local target=self.archive_dossier
+            local portraits=self.archive_portrait_targets
+            if target and not self.archive_portrait_job and (not portraits or not next(portraits)) then
+                self.archive_dossier=nil
+                self.biome_colors=vector_palette(ProceduralIdentity.planet(self.world).biome_colors)
+                draw_region_landscape(self,target.region,target.x,target.y,target.width,104,false)
+            end
         end
         return
     end
