@@ -2776,7 +2776,19 @@ end
 
 local function creator_region_banner(self, event, x, y, w, h, art)
     local world=self.world
-    local region=world.planet.map.regions[event.region_id or 0]
+    local region_id=event.region_id
+    if not region_id and event.kind == "insight" then
+        local largest
+        for _, town in ipairs(world.civilization.settlements) do
+            if town.civilization_id == event.society_id and town.population > 0
+                and (not largest or town.population > largest.population
+                    or (town.population == largest.population and town.region_id < largest.region_id)) then
+                largest=town
+            end
+        end
+        region_id=largest and largest.region_id
+    end
+    local region=world.planet.map.regions[region_id or 0]
     local biome=region and EON.Biomes[region.biome]
     if not biome then return false end
 
@@ -2790,16 +2802,24 @@ local function creator_region_banner(self, event, x, y, w, h, art)
     local ice=math.floor(PlanetMap.sea_ice_strength(region)*8+.5)
     if ice<=4 then ice=0 end
     local impact,band=PlanetMap.landscape_impact(region)
-    local key=table.concat({seed,region.id,region.biome,color.r,color.g,color.b,light,aspect,ice,impact or "-",band or 0},":")
+    local w_px,h_px=PlanetMap.REGION_WIDTH * 2,PlanetMap.REGION_HEIGHT
+    local elevation=math.floor(math.max(0,math.min(1, tonumber(region.elevation) or .55))*16+.5)
+    local flora=PanoramaForeground.settings(region)
+    local moisture
+    if region.biome == "boreal_forest" or region.biome == "temperate_forest" or region.biome == "rainforest" then
+        moisture=math.floor(math.max(0,math.min(1, tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
+    end
+    local key=table.concat({seed,region.id,region.biome,color.r,color.g,color.b,light,aspect,ice,
+        impact or "-",band or 0,elevation,flora and flora.key or "-",moisture or "-"},":")
     local texture=self.dynamic_textures[name]
     if not texture or texture.revision~=key then
         local pixels=cached_pixels(self,"creator-landscape",key,function()
-            return PlanetMap.landscape(region,color,seed,PlanetMap.REGION_WIDTH,PlanetMap.REGION_HEIGHT,
-                aspect,light,ice,impact,band)
+            local site={id=region.id,biome=region.biome,elevation=elevation/16}
+            local base=PlanetMap.landscape(site,color,seed,w_px,h_px,aspect,light,ice/8,impact,band,
+                moisture and moisture/8)
+            return PanoramaForeground.compose(base,w_px,h_px,seed,region.id,flora,light)
         end)
-        if not upload_texture(self,name,PlanetMap.REGION_WIDTH,PlanetMap.REGION_HEIGHT,pixels,key) then
-            return false
-        end
+        if not upload_texture(self,name,w_px,h_px,pixels,key) then return false end
     end
 
     local node=add_box(self,x,y,w,h,vmath.vector4(1,1,1,1))
@@ -2846,11 +2866,14 @@ local function draw_creator_decision_modal(self,g)
     local w=math.min(g.width*.88,1080)
     local h=math.min(g.height*.84,700)
     local x,y=g.width*.5,g.height*.5
-    add_box(self,x,y,w,h,COLORS.panel)
-    add_box(self,x,y+h*.5-2,w-8,3,COLORS.accent)
-    add_box(self,x,y+h*.5-22,234,25,vmath.vector4(.20,.135,.06,1))
+    local gold=vmath.vector4(.78,.56,.28,1)
+    add_box(self,x,y,w+4,h+4,vmath.vector4(.14,.25,.32,1))
+    add_box(self,x,y,w,h,vmath.vector4(.028,.062,.10,1))
+    add_box(self,x,y+h*.5-2,w-14,2,gold)
+    add_box(self,x,y+h*.5-22,245,27,vmath.vector4(.38,.25,.12,1))
+    add_box(self,x,y+h*.5-22,241,23,vmath.vector4(.12,.083,.045,1))
     add_text(self,x,y+h*.5-22,"СИМУЛЯЦИЯ НА ПАУЗЕ",.60,COLORS.selected)
-    add_text(self,x,y+h*.5-47,"ЗНАК СОЗДАТЕЛЯ",.86,COLORS.accent)
+    add_text(self,x,y+h*.5-47,"ЗНАК СОЗДАТЕЛЯ",.86,gold)
     add_text(self,x,y+h*.5-72,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
     local event_art = {
@@ -2876,9 +2899,9 @@ local function draw_creator_decision_modal(self,g)
 
     local options=EON.Creator.options(self.world)
     local option_art={
-        restore="recovery", adapt="evolution", heal="disease", immunity="disease",
-        relief="famine", conserve="insight", mediate="war", shelter="recovery",
-        inspire="insight", diversify="evolution"
+        restore="recovery", adapt="evolution", heal="disease", immunity="evolution",
+        relief="agriculture", conserve="agriculture", mediate="insight", shelter="recovery",
+        inspire="science", diversify="evolution", observe="insight"
     }
     local count=math.max(1,#options)
     local gap=12
@@ -2907,7 +2930,7 @@ local function draw_creator_decision_modal(self,g)
         gui.set_clipping_mode(crop,gui.CLIPPING_MODE_STENCIL)
         gui.set_clipping_visible(crop,false)
         local preview=add_atlas_image(self,cx,art_y,card_w-4,math.max(art_h,(card_w-4)/2.8),
-            option_art[o.id] or (o.id=="observe" and "insight") or event_art[event.kind] or "recovery",.18)
+            option_art[o.id] or event_art[event.kind] or "recovery",.18)
         gui.set_parent(preview,crop,true)
         gui.set_color(preview,affordable and vmath.vector4(1,1,1,1) or vmath.vector4(.63,.63,.63,1))
         add_box(self,cx,top-1,card_w-4,2,accent)
