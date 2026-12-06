@@ -1188,12 +1188,49 @@ local function tree_root(item, species_by_id)
 end
 
 
+local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index_by_id, selected_root)
+    local counts = {}
+    for _, species in ipairs(all) do
+        if not species.extinct then
+            local root_id = tree_root(species, by_id).id
+            counts[root_id] = (counts[root_id] or 0) + 1
+        end
+    end
+    -- All standard worlds have eight roots. Reserve the existing eight
+    -- portrait slots; imported extra lines use the role atlas fallback.
+    local columns = math.min(4, #roots)
+    local rows = math.ceil(#roots / columns)
+    local cell_w, cell_h = width / columns, (g.height - 310) / rows
+    local portrait_size = math.max(12, math.min(85, cell_w - 22, cell_h - 40))
+    for i, id in ipairs(roots) do
+        local root = by_id[id]
+        local live = counts[id] or 0
+        local col, row = (i - 1) % columns, math.floor((i - 1) / columns)
+        local x = left + (col + .5) * cell_w
+        local y = g.height - 157 - (row + .5) * cell_h
+        local active = id == selected_root
+        local border = active and COLORS.selected or COLORS.border
+        add_box(self,x,y,cell_w-8,cell_h-7,border)
+        add_box(self,x,y,cell_w-10,cell_h-9,COLORS.panel_alt)
+        add_pie(self,x,y+12,portrait_size*.87,portrait_size*.87,
+            active and vmath.vector4(.30,.23,.12,.8) or vmath.vector4(.08,.19,.22,.85))
+        local portrait = organism_thumbnail(self,root,i,x,y+12,portrait_size,false)
+        if live == 0 then gui.set_color(portrait,vmath.vector4(.48,.52,.56,.63)) end
+        local bottom = y - cell_h*.5
+        add_text(self,x,bottom+29,compact_species_name(root.name,cell_w-17,.48),.48,
+            active and COLORS.accent or COLORS.text)
+        add_text(self,x,bottom+14,live == 0 and "ЛИНИЯ ВЫМЕРЛА" or
+            ("ЖИВЫХ ВИДОВ  ·  "..tostring(live)),.36,COLORS.muted)
+        local hit = add_box(self,x,y,cell_w-8,cell_h-7,vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1] = {node=hit,action="tree_species_"..index_by_id[id]}
+    end
+    add_text(self,left+width*.5,105,"КОСНИТЕСЬ ПОРТРЕТА, ЧТОБЫ УВИДЕТЬ ОСНОВАТЕЛЯ В ЕГО СРЕДЕ",.43,COLORS.muted)
+end
+
 local function draw_tree(self, g)
     local selected = selected_species(self)
     local left = g.map_left + 12
     local width = g.grid_width - 24
-    add_text(self, left + width * 0.5, g.height - 88,
-        "РОДОСЛОВНОЕ ДРЕВО · ВИДЫ И ЛИНИИ ПРОИСХОЖДЕНИЯ", 0.60, COLORS.muted)
     if not selected then return end
 
     local all, by_id, index_by_id = {}, {}, {}
@@ -1216,6 +1253,19 @@ local function draw_tree(self, g)
         return tostring(a.id) < tostring(b.id)
     end)
 
+    local gallery = self.tree_gallery
+    if gallery == nil then gallery = #root_slots == #all end
+    local selected_root = tree_root(selected, by_id).id
+    add_text(self, left + width * .5, g.height - 88, gallery and
+        "АТЛАС ЖИЗНИ · ОСНОВАТЕЛИ ЛИНИЙ" or "РОДОСЛОВНОЕ ДРЕВО · ВИДЫ И ЛИНИИ ПРОИСХОЖДЕНИЯ",
+        .60,COLORS.muted)
+    add_button(self,left+width-75,g.height-114,139,28,
+        gallery and "К ДРЕВУ" or "АТЛАС ЛИНИЙ",gallery and "tree_show_branches" or "tree_show_atlas",gallery)
+    if gallery then
+        draw_lineage_atlas(self,g,left,width,root_slots,all,by_id,index_by_id,selected_root)
+        return
+    end
+
     -- Show the selected lineage and recent branches, while keeping the graph
     -- readable and under the GUI node budget on worlds with long histories.
     local visible, visible_by_id = {}, {}
@@ -1233,7 +1283,6 @@ local function draw_tree(self, g)
     end
     include_lineage(selected)
     local focused = self.tree_focus == true
-    local selected_root = tree_root(selected, by_id).id
     if focused then
         for index = #all, 1, -1 do
             local item = all[index]
@@ -2946,7 +2995,7 @@ local function set_world(self, world, index, save_blocked)
         self.archive_previews[self.world_index or index] = nil
         self.archive_previews[index] = nil
     end
-    self.tree_focus, self.migration_focus = false, false
+    self.tree_focus, self.migration_focus, self.tree_gallery = false, false, nil
     clear_particles(self)
     self.planet_texture_key = nil
     local surface = self.dynamic_textures["eon_planet_surface"]
@@ -3203,8 +3252,14 @@ local function apply_action(self, action)
         if species then
             self.selected_species=index
             self.species_details=false
+            self.tree_gallery=false
             Navigation.show(self, "tree")
             if self.android_probe then print("EON ANDROID FOUNDER SPECIES "..tostring(species.id)) end
+        end
+    elseif action == "tree_show_atlas" or action == "tree_show_branches" then
+        self.tree_gallery = action == "tree_show_atlas"
+        if self.android_probe then
+            print("EON ANDROID TREE ATLAS " .. tostring(self.tree_gallery))
         end
     elseif action == "tree_toggle_focus" then
         self.tree_focus = not self.tree_focus
@@ -3220,6 +3275,9 @@ local function apply_action(self, action)
         if index and self.world.planet.biosphere.species[index] then
             self.selected_species=index
             self.species_details=false
+            if self.android_probe then
+                print("EON ANDROID TREE PICK id="..tostring(self.world.planet.biosphere.species[index].id))
+            end
         end
     elseif action == "species_details" then
         self.species_details = not self.species_details
