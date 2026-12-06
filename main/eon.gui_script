@@ -2515,11 +2515,11 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
     local name = "eon_archive_surface_" .. slot
     local key = table.concat({ entry.seed, entry.year or 0, color_set.signature }, ":")
     self.archive_textures = self.archive_textures or {}
-    local ready = self.archive_textures[slot] == key
+    local outcome_world = slot == 0 and self.world or nil
+    local previous = outcome_world and self.outcome_portrait_world == outcome_world
+    local ready = self.archive_textures[slot] == key and (slot > 0 or previous)
     local size = slot == 0 and OUTCOME_PORTRAIT_SIZE or ARCHIVE_PORTRAIT_SIZE
-    -- Keep the previous frame visible during climate refreshes of the same
-    -- outcome globe, never while switching to another seed.
-    local previous = slot == 0 and self.outcome_portrait_seed == entry.seed
+    -- Keep the previous frame visible during refreshes of this world only.
     add_pie(self, x, y, diameter + 12, diameter + 12, vmath.vector4(.06, .16, .23, .42))
     add_pie(self, x, y, diameter + 4, diameter + 4, vmath.vector4(.12, .29, .38, .82))
     local placeholder
@@ -2533,7 +2533,7 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
         if not ready and #regions == 128 then
             self.archive_portrait_targets = self.archive_portrait_targets or {}
             self.archive_portrait_targets[slot] = {node=node, placeholder=placeholder, seed=entry.seed,
-                key=key, texture=name, size=size, regions=regions, biome_colors=biome_colors}
+                key=key, texture=name, size=size, regions=regions, biome_colors=biome_colors, world=outcome_world}
         end
     end
 end
@@ -2542,13 +2542,16 @@ local function advance_archive_portrait(self)
     local targets = self.archive_portrait_targets
     local job = self.archive_portrait_job
     local target = job and targets and targets[job.slot]
-    if not target or target.key ~= job.key then
+    -- Redraws can replace the GUI node and change the climate key faster
+    -- than the slices can finish. Complete the old snapshot on the new node
+    -- for the same live world; a different world still cancels it.
+    if not target or target.world ~= job.world or (job.slot ~= 0 and target.key ~= job.key) then
         job = nil
         for slot=0,3 do
             target = targets and targets[slot]
             if target then
                 local seed, regions, biome_colors, size = target.seed, target.regions, target.biome_colors, target.size
-                job = {slot=slot, key=target.key, worker=coroutine.create(function()
+                job = {slot=slot, key=target.key, world=target.world, worker=coroutine.create(function()
                     return rasterize_world_preview(regions, seed, biome_colors, size, function(row, height)
                         if row < height and row % (slot == 0 and 8 or 16) == 0 then coroutine.yield() end
                     end)
@@ -2565,12 +2568,15 @@ local function advance_archive_portrait(self)
     targets[job.slot] = nil
     if not ok then
         print("EON ARCHIVE PORTRAIT ERROR: " .. tostring(pixels))
-    elseif upload_texture(self, target.texture, target.size, target.size, pixels, target.key) then
-        self.archive_textures[job.slot] = target.key
-        if job.slot == 0 then self.outcome_portrait_seed = target.seed end
+    elseif upload_texture(self, target.texture, target.size, target.size, pixels, job.key) then
+        self.archive_textures[job.slot] = job.key
+        if job.slot == 0 then self.outcome_portrait_world = target.world end
         gui.set_texture(target.node, target.texture)
         gui.set_enabled(target.node, true)
         if target.placeholder then gui.set_enabled(target.placeholder, false) end
+        if job.slot == 0 and job.key ~= target.key then
+            targets[0] = target
+        end
         if self.android_probe then
             print((job.slot == 0 and "EON ANDROID OUTCOME PORTRAIT" or "EON ANDROID ARCHIVE PORTRAIT slot=" .. job.slot) .. " seed=" .. target.seed)
         end
@@ -3335,6 +3341,7 @@ local function set_world(self, world, index, save_blocked)
     self.paused_map_cache:clear()
     local surface = self.dynamic_textures["eon_planet_surface"]
     if surface then DynamicTexture.invalidate(surface) end
+    self.outcome_portrait_world, self.archive_portrait_job = nil, nil
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
     self.cloud_angle = (world.meta.seed or 0) % 360
     self.water_phase = (world.meta.seed or 0) % 97 * .17
