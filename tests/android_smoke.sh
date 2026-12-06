@@ -225,7 +225,8 @@ free_choice = logical_width / 2 + (modal_width - 36) / 3
 side_left = margin + map_area + 28
 side_width = max(180, logical_width - map_area - 2*margin - 28)
 founder_x = side_left + side_width * .10 + 17
-founder_y = 540 - 76 - 159 + 1
+civ_scene_bottom = 540 - 100 - 540 * .263
+founder_y = civ_scene_bottom - 79 + 1
 # Stay inside the button (3..31), below the transient Android status bar.
 settings_tap_y = 27
 print(y(28), x(right - 30), x(tabs - 61), y(28),
@@ -234,7 +235,7 @@ print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(species_layer), y(467), x(species_layer + (map_width - 10) / 9), x(logical_width / 2), gui_y(540 * .40),
       x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
-      x(side_left + side_width / 2), gui_y(540 * (.145 + .11) + 540 * .11 + 12 + 4),
+      x(side_left + side_width / 2), gui_y(civ_scene_bottom - 37),
       x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(map_left + map_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
       x(side_left + side_width / 2), gui_y(540 - 70 - 145), gui_y(58),
       x(map_left + map_width / 2 + 2.5 * planet_diameter / 16 * (1-(1/8)**2)**.5),
@@ -289,6 +290,7 @@ PY
     capture_landscape "$reports/$phase-migration-region.png"
     tap_and_wait "$migration_focus_x" "$migration_focus_y" "EON ANDROID MIGRATION FOCUS false region=56"
     tap_and_wait "$civilization_x" "$y" "EON ANDROID VIEW civilization"
+    wait_log "EON ANDROID CIVILIZATION PANORAMA "
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-civilization.png"
     tap_and_wait "$diplomacy_x" "$diplomacy_y" "EON ANDROID VIEW diplomacy"
