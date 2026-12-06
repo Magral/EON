@@ -1603,155 +1603,103 @@ end
 local function draw_civilization_panel(self,g)
     local c=Observatory.civilization_summary(self.world,self.selected_region)
     local x=g.side_left+g.side_width*.5
-    local panel_bottom=g.height*.145
-    add_box(self,x,g.height*.49,g.side_width,g.height*.69,COLORS.panel)
+    local panel_w=g.side_width
     local title_y=g.height-76
-    add_text(self,x,title_y,"ОБЩЕСТВА ПЛАНЕТЫ",.78,COLORS.accent)
-    add_button(self, x, 47, math.min(200, g.side_width * .84), 32, "ДИПЛОМАТИЯ", "view_diplomacy", false)
-    add_text(self,x,title_y-38,integer(c.population),1.14,COLORS.text)
-    add_text(self,x,title_y-61,integer(c.living_societies).." АКТИВНЫХ ОБЩЕСТВ  ·  "..integer(c.settlement_count).." ПОСЕЛЕНИЙ",.49,COLORS.muted)
-    add_box(self,x,title_y-82,g.side_width*.84,2,COLORS.border)
-    add_text(self,x,title_y-103,c.era_name,.68,COLORS.selected)
-    add_text(self,x,title_y-131,"ЗНАЧОК ВИДА ОТКРЫВАЕТ РОДОСЛОВНУЮ",.43,COLORS.accent)
+    local scene_top=g.height-100
+    local scene_h=math.min(180,math.max(106,g.height*.263))
+    local scene_bottom=scene_top-scene_h
+    add_box(self,x,(title_y+85)*.5,panel_w,title_y-85+30,COLORS.panel)
+    add_text(self,x,title_y,"ОБЩЕСТВА ПЛАНЕТЫ",.73,COLORS.accent)
+    add_button(self,x,47,math.min(200,panel_w*.84),32,"ДИПЛОМАТИЯ","view_diplomacy",false)
 
     local civs=self.world.civilization
     local living={}
     for _,society in ipairs(civs.societies or {}) do
         if not society.extinct and (society.population or 0)>0 then living[#living+1]=society end
     end
-    local selected_society_id=c.society and c.society.id
+    local selected=c.society and c.society.id
     table.sort(living,function(a,b)
-        if selected_society_id then
-            if a.id==selected_society_id then return true end
-            if b.id==selected_society_id then return false end
-        end
+        local a_selected,b_selected=a.id==selected,b.id==selected
+        if a_selected~=b_selected then return a_selected end
         if a.population==b.population then return tostring(a.id)<tostring(b.id) end
         return a.population>b.population
     end)
-
-    local species_by_id, species_index_by_id={},{}
-    for index,species in ipairs(self.world.planet.biosphere.species or {}) do
-        species_by_id[species.id], species_index_by_id[species.id]=species,index
-    end
-    local ecology_roles={
-        producer="производитель", herbivore="травоядный", predator="хищник", omnivore="всеядный",
-        detritivore="детритофаг", scavenger="падальщик", consumer="потребитель"
-    }
-    local row_gap=g.height>=600 and 55 or 44
-    local row_top=title_y-159
-    local row_limit=g.height>=700 and 4 or (g.height>=600 and 3 or 2)
-    local leading_settlement
-    for row=1,math.min(#living,row_limit) do
-        local society=living[row]
-        local yy=row_top-(row-1)*row_gap
-        local species=species_by_id[society.species_id]
-        local display_name=species and species.name or society.name or "Неизвестный вид"
-        local role=species and (ecology_roles[species.role] or "экологическая роль не указана") or "экологическая роль неизвестна"
-        local subsistence=select(1,EON.Civilization.subsistence_summary(society))
-        local home_region,largest_settlement
-        for _,settlement in ipairs(civs.settlements or {}) do
-            if settlement.civilization_id==society.id and settlement.population>0 and
-                (not largest_settlement or settlement.population>largest_settlement.population or
-                (settlement.population==largest_settlement.population and settlement.region_id<largest_settlement.region_id)) then
-                largest_settlement=settlement
-                home_region=self.world.planet.map.regions[settlement.region_id]
+    local settlement,scene_society=c.settlement,c.society
+    if not settlement or settlement.population<=0 then
+        settlement,scene_society=nil,living[1]
+        if scene_society then
+            for _,home in ipairs(civs.settlements or {}) do
+                if home.civilization_id==scene_society.id and home.population>0 and
+                    (not settlement or home.population>settlement.population or
+                    (home.population==settlement.population and home.region_id<settlement.region_id)) then
+                    settlement=home
+                end
             end
         end
-        if row == 1 then leading_settlement = largest_settlement end
-        local biome=home_region and EON.Biomes[home_region.biome]
-        local habitat=biome and biome.name or "осваивает разные регионы"
-        local left=x-g.side_width*.40
-        if species then
-            local icon_x=left+17
-            local badge=add_pie(self,icon_x,yy+1,40,40,vmath.vector4(.18,.48,.53,.76))
-            gui.set_inner_radius(badge,18)
-            add_atlas_image(self,icon_x,yy+1,30,30,species_art_role(species.role),.25)
-            local pick=add_box(self,icon_x,yy+1,44,41,vmath.vector4(0,0,0,0))
-            self.buttons[#self.buttons+1]={node=pick,action="founder_species_"..species_index_by_id[species.id]}
-            left=left+40
-        end
-        local name=add_text(self,left,yy+10,
-            compact_species_name(display_name,g.side_width*.79-(species and 83 or 43),.48),.48,COLORS.text)
-        gui.set_pivot(name,gui.PIVOT_W)
-        local descriptor=role.."  ·  "..subsistence.."  ·  "..habitat
-        local details=add_text(self,left,yy-4,
-            compact_species_name(descriptor,g.side_width*.79-(species and 40 or 0),.37),.37,COLORS.muted)
-        gui.set_pivot(details,gui.PIVOT_W)
-        local share=c.population>0 and math.max(0,math.min(1,society.population/c.population)) or 0
-        local bar_width=g.side_width*.69
-        local bar_x=x-g.side_width*.035
-        add_box(self,bar_x,yy-17,bar_width,4,COLORS.border)
-        if share>0 then
-            add_box(self,bar_x-g.side_width*.69*.5+bar_width*share*.5,yy-17,
-                math.max(3,bar_width*share),4,row%2==1 and COLORS.accent or COLORS.consumer)
-        end
-        local count_text=add_text(self,x+g.side_width*.39,yy+10,
-            integer(society.population),.42,COLORS.selected)
-        gui.set_pivot(count_text,gui.PIVOT_E)
     end
-    if #living>row_limit then
-        add_text(self,x,row_top-row_limit*row_gap+12,
-            "+"..integer(#living-row_limit).." других обществ · подробности в разделе ТЕХНО",.38,COLORS.muted)
-    elseif #living==0 then
-        add_text(self,x,row_top,"Разумная жизнь ещё не возникла",.58,COLORS.text)
-        add_text(self,x,row_top-23,"Условия подходящего вида и среды пока не совпали.",.43,COLORS.muted)
-    end
-
-    local region_y=math.max(panel_bottom+g.height*.11,g.height*.23)
-    local settlement = c.settlement and c.settlement.population > 0 and c.settlement or leading_settlement
-    local scene_society = settlement and (settlement == c.settlement and c.society or living[1])
-    local scene_region = settlement and self.world.planet.map.regions[settlement.region_id]
+    local regions=self.world.planet.map.regions
+    local scene_region=settlement and regions[settlement.region_id]
+    local scene_w=panel_w-18
+    add_box(self,x,scene_bottom+scene_h*.5,scene_w+2,scene_h+2,COLORS.border)
+    add_box(self,x,scene_bottom+scene_h*.5,scene_w,scene_h,COLORS.panel_alt)
     if scene_region and scene_society then
-        local scene_w, scene_h = g.side_width * .84, 64
-        local scene_y = region_y + math.min(72, g.height * .11 + 12)
-        add_box(self, x, scene_y, scene_w, scene_h, COLORS.panel_alt)
-        draw_settlement_scene(self, scene_region, settlement, scene_society, x, scene_y + 4, scene_w, 56)
-        add_box(self, x, scene_y - 23, scene_w, 18, COLORS.panel_alt)
-        local label = settlement == c.settlement and "ПОСЕЛЕНИЕ РЕГИОНА" or "КРУПНЕЙШЕЕ ПОСЕЛЕНИЕ ОБЩЕСТВА"
-        add_text(self, x, scene_y - 23, label .. "  ·  " .. integer(settlement.population) .. " ЖИТ.",
-            .32, COLORS.text)
-        add_button(self, x, scene_y + 4, math.min(122, scene_w - 8), 24,
-            "КРУПНЫЙ ПЛАН", "settlement_region_" .. scene_region.id, false)
-    end
-    add_box(self,x,region_y+32,g.side_width*.84,2,COLORS.border)
-    add_text(self,x,region_y+21,"СРЕДА И КУЛЬТУРА ВЫБРАННОГО РЕГИОНА",.43,COLORS.accent)
-    local region=self.world.planet.map.regions[self.selected_region]
-    local biome=region and EON.Biomes[region.biome]
-    local region_line=biome and biome.name or "неизвестный биом"
-    region_line="РЕГИОН "..tostring(self.selected_region).." · "..region_line..
-        " · минералы "..integer(c.minerals)
-    local region_text=add_text(self,x,region_y+5,region_line,.40,COLORS.text)
-    gui.set_size(region_text,vmath.vector3(g.side_width/.52-12,22,0))
-    gui.set_line_break(region_text,true)
-    local society=c.society
-    if society then
-        local species=species_by_id[society.species_id]
-        local name=species and species.name or society.name or "общество"
-        local role=species and (ecology_roles[species.role] or species.role) or "неизвестная роль"
-        local subsistence=select(1,EON.Civilization.subsistence_summary(society))
-        local origin=add_text(self,x,region_y-12,name.." · "..role.." · "..subsistence,.36,COLORS.muted)
-        gui.set_size(origin,vmath.vector3(g.side_width/.48-10,20,0))
-        gui.set_line_break(origin,true)
-        local culture=society.culture or {}
-        local factors={
-            {label="СОТРУД.",value=culture.cooperation or 0,color=COLORS.accent},
-            {label="ПОЗНАНИЕ",value=culture.curiosity or 0,color=COLORS.consumer},
-            {label="ЭКОСРЕДА",value=culture.conservation or 0,color=COLORS.selected}
-        }
-        local segment=g.side_width*.27
-        for index,factor in ipairs(factors) do
-            local fx=x+(index-2)*segment
-            add_text(self,fx,region_y-29,factor.label,.30,COLORS.muted)
-            add_box(self,fx,region_y-39,segment*.72,3,COLORS.border)
-            local fill=math.max(1,segment*.72*math.max(0,math.min(1,factor.value)))
-            add_box(self,fx-segment*.36+fill*.5,region_y-39,fill,3,factor.color)
+        draw_settlement_scene(self,scene_region,settlement,scene_society,x,scene_bottom+scene_h*.5,
+            scene_w,scene_h,true,nil,true)
+        local label=settlement==c.settlement and "ПОСЕЛЕНИЕ РЕГИОНА" or "КРУПНЕЙШЕЕ ПОСЕЛЕНИЕ"
+        add_text(self,x,scene_bottom-13,label.." · "..integer(settlement.population).." ЖИТ.",.41,COLORS.text)
+        add_button(self,x,scene_bottom-37,scene_w,27,"КРУПНЫЙ ПЛАН","settlement_region_"..scene_region.id,false)
+        local probe_key=scene_region.id..":"..tostring(g.width)
+        if self.android_probe and self.civ_scene_probe~=probe_key then
+            self.civ_scene_probe=probe_key
+            print(string.format("EON ANDROID CIVILIZATION PANORAMA region=%d biome=%s population=%d height=%d",
+                scene_region.id,scene_region.biome,settlement.population,scene_h))
         end
     else
-        add_text(self,x,region_y-13,
-            "Биом "..region_line:match("· (.-) ·").." · загрязнение "..number(c.pollution),.36,COLORS.muted)
-        add_text(self,x,region_y-30,
-            "ЗАПИСИ ОБМЕНА "..integer(c.trade_routes).."  ·  СОБЫТИЯ ДИПЛОМАТИИ "..integer(c.diplomatic_events),.34,COLORS.muted)
+        local state=#living==0 and "Разумная жизнь ещё не возникла" or "В этом мире пока нет поселений"
+        local empty=add_text(self,x,scene_bottom+scene_h*.57,state,.57,COLORS.text)
+        gui.set_size(empty,vmath.vector3((scene_w-22)/.57,44,0))
+        gui.set_line_break(empty,true)
+        local hint=add_text(self,x,scene_bottom+scene_h*.30,"Поселения появятся здесь по мере развития мира.",.42,COLORS.muted)
+        gui.set_size(hint,vmath.vector3((scene_w-20)/.42,40,0))
+        gui.set_line_break(hint,true)
     end
+    local species_by_id,species_index_by_id={},{}
+    for index,species in ipairs(self.world.planet.biosphere.species or {}) do
+        species_by_id[species.id],species_index_by_id[species.id]=species,index
+    end
+    local row_max=math.min(#living,2)
+    for row=1,row_max do
+        local society=living[row]
+        local yy=scene_bottom-79-(row-1)*46
+        local species=species_by_id[society.species_id]
+        local icon_x=g.side_left+panel_w*.10+17
+        add_box(self,x,yy,scene_w,41,COLORS.panel_alt)
+        if species then
+            local badge=add_pie(self,icon_x,yy+1,36,36,vmath.vector4(.18,.48,.53,.76))
+            gui.set_inner_radius(badge,16)
+            add_atlas_image(self,icon_x,yy+1,29,29,species_art_role(species.role),.25)
+            local pick=add_box(self,icon_x,yy+1,42,37,vmath.vector4(0,0,0,0))
+            self.buttons[#self.buttons+1]={node=pick,action="founder_species_"..species_index_by_id[species.id]}
+        end
+        local left=species and icon_x+24 or g.side_left+19
+        local name=add_text(self,left,yy+9,compact_species_name(
+            species and species.name or society.name or "Неизвестный вид",panel_w-103,.46),.46,COLORS.text)
+        gui.set_pivot(name,gui.PIVOT_W)
+        local subsistence=select(1,EON.Civilization.subsistence_summary(society))
+        local detail=add_text(self,left,yy-8,compact_species_name(subsistence,panel_w-84,.39),.39,COLORS.muted)
+        gui.set_pivot(detail,gui.PIVOT_W)
+        local count=add_text(self,x+scene_w*.5-10,yy+9,integer(society.population),.41,COLORS.selected)
+        gui.set_pivot(count,gui.PIVOT_E)
+    end
+    local stats_y=scene_bottom-164
+    add_text(self,x,stats_y,integer(c.living_societies).." ОБЩЕСТВ · "..integer(c.settlement_count)..
+        " ПОСЕЛЕНИЙ",.49,COLORS.accent)
+    local region=regions[self.selected_region]
+    local biome=region and EON.Biomes[region.biome]
+    local location="РЕГИОН "..tostring(self.selected_region).." · "..(biome and biome.name or "неизвестный биом")
+    add_text(self,x,stats_y-19,compact_species_name(location,scene_w-6,.41),.41,COLORS.text)
+    add_text(self,x,stats_y-35,"Минералы "..integer(c.minerals).." · загрязнение "..number(c.pollution),
+        .39,COLORS.muted)
 end
 
 local function draw_diplomacy(self, g)
