@@ -367,6 +367,15 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
     local sun_x = 0.24 + salt % 511 / 970
     local aspect = display_aspect or 2.8
 
+    local sculpt_ridge = panorama and not water
+    local site_elevation = clamp(tonumber(region.elevation) or .55, 0, 1)
+    local massif = high and 1 or (.42 + site_elevation * .33)
+    local function ridge_line(px)
+        local peak = 1 - math.abs(smooth_noise(px * .094, 112, salt+301) * 2 - 1)
+        local jag = smooth_noise(px * .37, 89, salt+271)
+        return .43 + (.18 + .23 * peak^2) * massif + jag * .068
+    end
+
     for ix = 0, width - 1 do
         local x = ix / (width - 1)
         local px = width == M.REGION_WIDTH and ix or x * (M.REGION_WIDTH - 1)
@@ -377,12 +386,17 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
         local trunk = math.abs(px % 9 - 4)
         local crown = 1 - math.abs(px % 9 - 4) / 4
         local canopy = foreground + crown * (0.048 + noise_sample(math.floor(px / 9), 8, salt) * 0.10)
-        local far, mid, middle_trees, tree, tree_edge, bank, canopy_bottom, stem, dune
+        local far, mid, middle_trees, tree, tree_edge, bank, canopy_bottom, stem, dune, cliff, slope, skyline
         if panorama then
             local far_scale = high and 0.39 or 0.28
             far = 0.49 + smooth_noise(px * .19, 97, salt + 19) * far_scale +
                 smooth_noise(px * .52, 121, salt + 73) * .049
+            if sculpt_ridge then
+                cliff = ridge_line(px)
+                slope = (ridge_line(px+1.5)-ridge_line(px-1.5))*13
+            end
             mid = water and horizon or 0.22 + smooth_noise(px*.17, 112, salt+61)*.16
+            skyline = math.max(far, cliff or 0)
             local grove = math.floor((px + 3) / 4.9)
             local form = clamp(1 - math.abs((px + 3) % 4.9 - 2.45) / 2.45, 0, 1)
             middle_trees = mid + form * (.014 + noise_sample(grove, 92, salt) * .087)
@@ -453,11 +467,20 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
             end
             if panorama then
                 local distance_haze = clamp(1 - math.abs((y-.51)*2.1), 0, 1) * .10
-                if y >= horizon and y < far and (not water or wetland) then
+                if y >= horizon and y < skyline and (not water or wetland) then
                     local light = .20 + y * .22 + (vapor-.5)*.11 + halo * .07
                     r, g, b = light * .69, light * .91, light * 1.15
                     if high and far-y < (.015 + ridge_detail*.048) then
                         r, g, b = r+.13, g+.17, b+.20
+                    end
+                    if sculpt_ridge and y < cliff then
+                        local crest = clamp((cliff-y)*9,0,1)
+                        local face = clamp(.24 + slope*.175+(vapor-.5)*.11,.115,.44)
+                        local fog = .11 + crest*.23
+                        local snow = high and clamp((y-.61)*5 + ridge_detail*.30 - crest*.58,0,.76) or 0
+                        r,g,b = face*(.71+.14*color.r)+fog*.32+snow*.20,
+                            face*(.78+.17*color.g)+fog*.49+snow*.27,
+                            face*.90+fog*.72+snow*.32
                     end
                 elseif y < horizon and not water then
                     if y < mid or (forest and y < middle_trees) then
