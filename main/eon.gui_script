@@ -2317,6 +2317,7 @@ end
 
 local HISTORY_PAGE_SIZE = 4
 local ChronicleView = require "scripts.chronicle_view"
+local ChronicleArt = require "scripts.chronicle_art"
 local OutcomeView = require "scripts.outcome_view"
 
 local function history_wrap(self, x, y, width, value, scale, color)
@@ -2327,19 +2328,27 @@ local function history_wrap(self, x, y, width, value, scale, color)
     return node
 end
 
-local function history_landscape(self,event,biome,slot,x,y,w,h)
+local function history_landscape(self,event,biome,slot,x,y,w,h,earlier)
     local seed=self.world.meta.seed
     self.history_colors=self.history_colors or ProceduralIdentity.planet(self.world).biome_colors
     local color=self.history_colors[biome]
-    if not color then return false end
+    local earlier_color=earlier and self.history_colors[earlier]
+    if not color or (earlier and not earlier_color) then return false end
+    local region=self.world.planet.map.regions[event.region_id]
+    local elevation=math.floor((region and region.elevation or .55)*16+.5)
+    local climate=self.world.planet.climate
+    local light=math.floor(((climate and climate.insolation) or .80)*12+.5)
+    local aspect=math.floor(w/h*8+.5)/8
     local name="eon_history_biome_"..slot
-    local key=table.concat({seed,event.region_id,biome,color.r,color.g,color.b},":")
+    local key=table.concat({seed,event.region_id,biome,earlier or "-",elevation,light,aspect,color.r,color.g,color.b,
+        earlier_color and earlier_color.r or "-",earlier_color and earlier_color.g or "-",
+        earlier_color and earlier_color.b or "-"},":")
     local texture=self.dynamic_textures[name]
     if not texture or texture.revision~=key then
         local pixels=cached_pixels(self,"history-landscape",key,function()
-            return PlanetMap.landscape({id=event.region_id,biome=biome},color,seed)
+            return ChronicleArt.raster(seed,event.region_id,biome,color,elevation/16,light,aspect,earlier,earlier_color)
         end)
-        if not upload_texture(self,name,PlanetMap.REGION_WIDTH,PlanetMap.REGION_HEIGHT,pixels,key) then
+        if not upload_texture(self,name,ChronicleArt.WIDTH,ChronicleArt.HEIGHT,pixels,key) then
             return false
         end
     end
@@ -2408,7 +2417,10 @@ local function draw_history(self, g)
         self.history_offset = offset
         entries, total, era = EON.Chronicle.page(self.world, offset, filter, HISTORY_PAGE_SIZE)
     end
-    add_text(self, center, heading_y, "ХРОНИКА · " .. era, .70, COLORS.accent)
+    local title=add_text(self,g.margin+9,heading_y,"ПЛАНЕТАРНАЯ ХРОНИКА",.70,COLORS.accent)
+    gui.set_pivot(title,gui.PIVOT_W)
+    local epoch=add_text(self,g.width-g.margin-9,heading_y,era,.51,COLORS.muted)
+    gui.set_pivot(epoch,gui.PIVOT_E)
     for index, item in ipairs(filters) do
         add_button(self, center + (index - (#filters+1)/2) * width / #filters, heading_y - 34, width / #filters - 5, 28,
             item[2], "history_filter_" .. item[1], filter == item[1])
@@ -2427,20 +2439,30 @@ local function draw_history(self, g)
     for index, event in ipairs(entries) do
         local x = g.margin + card_width * .5 + (index - 1) * (card_width + gap)
         local tint = tints[event.source] or COLORS.accent
-        add_box(self, x, top - card_height * .5, card_width, card_height, COLORS.panel)
-        add_box(self, x, top - 1, card_width, 2, tint)
-        local image_height = card_height * .49
-        local iy=top-12-image_height*.5
-        local _,to=ChronicleView.biomes(event)
-        if not to or not history_landscape(self,event,to,index,x,iy,card_width-14,image_height) then
-            add_atlas_image(self,x,iy,card_width-14,image_height,ChronicleView.art(event),.20)
+        add_box(self,x,top-card_height*.5,card_width,card_height,COLORS.border)
+        add_box(self,x,top-card_height*.5,card_width-2,card_height-2,COLORS.panel)
+        add_box(self,x,top-1,card_width-2,1.5,tint)
+        local image_height=card_height*.47
+        local iy=top-29-image_height*.5
+        local from,to=ChronicleView.biomes(event)
+        local pair=from and to and history_landscape(self,event,to,index,x,iy,card_width-12,image_height,from)
+        if not pair then
+            add_atlas_image(self,x,iy,card_width-12,image_height,ChronicleView.art(event),.20)
+        else
+            local frame_y=iy-image_height*.5+9
+            add_box(self,x,iy,1.5,image_height,COLORS.season)
+            add_box(self,x,frame_y,card_width-12,18,vmath.vector4(.023,.055,.083,.92))
+            local dx=(card_width-12)*.25
+            add_text(self,x-dx,frame_y,"ДО",.43,COLORS.muted)
+            add_text(self,x+dx,frame_y,"ПОСЛЕ",.43,COLORS.accent)
         end
-        add_box(self, x, top - 28, math.min(card_width - 24, 135), 24, COLORS.panel)
-        add_text(self, x, top - 28, "ГОД " .. event.year, .47, tint)
+        add_text(self,x,top-15,"ГОД "..event.year,.50,tint)
 
-        local title_y = top - image_height - 28
-        history_wrap(self,x,title_y,card_width-20,event.title,.63,tint)
-        add_text(self,x,title_y-55,ChronicleView.category(event),.51,COLORS.muted)
+        local title_y=top-image_height-42
+        local first=pair and EON.Biomes[to].name or event.title
+        local subtitle=pair and ("Было: "..EON.Biomes[from].name) or ChronicleView.category(event)
+        history_wrap(self,x,title_y,card_width-20,first,.63,tint)
+        add_text(self,x,title_y-(pair and 37 or 50),subtitle,.49,COLORS.muted)
         -- The whole card opens its event, but footer links have hit priority.
         local hit=add_box(self,x,top-card_height*.5,card_width,card_height,vmath.vector4(0,0,0,0))
         self.buttons[#self.buttons+1]={node=hit,action="history_event_"..event.id}
