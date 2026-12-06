@@ -65,12 +65,13 @@ function M.rasterize(seed, region, era, density, light)
     local columns,pixels={},{}
     for px=0,M.SIZE-1 do
         local x=(px+.5)*96/M.SIZE
-        local column={}
+        local column,foundations={},{}
         for _,c in ipairs(town) do
             local v=(x-c.x)/c.w
             if abs(v)<=1 then column[#column+1]={house=c,v=v,roof=c.roof*mount(v,kind)} end
+            if kind~="shell" and abs(v)<=1.58 then foundations[#foundations+1]={house=c,v=v} end
         end
-        columns[px]=column
+        columns[px],columns[px+M.SIZE]=column,foundations
     end
     for py=0,M.SIZE-1 do
         local y=(py+.5)*96/M.SIZE
@@ -132,6 +133,24 @@ function M.rasterize(seed, region, era, density, light)
                 end
             end
             local grain=sin(x*1.72+y*.51+region.id)*.043+sin(x*.38+y*1.93)*.023
+            -- Rear dwellings sit above the lane. Continue the terrain under
+            -- their thresholds with battered terraces before painting roofs.
+            -- Front foundations bridge the smaller gap to the same lane.
+            if kind~="shell" and y>=path_y-2 then
+                for _,slice in ipairs(columns[px+M.SIZE]) do
+                    local c,v=slice.house,slice.v
+                    local t=unit((y-path_y+2)/(c.base-path_y+3))
+                    local width=1.56-.50*t
+                    if y<c.base+.28 and abs(v)<width then
+                        local edge=unit((width-abs(v))*7)
+                        local course=(y+(x-c.x)*.18+c.id*.51)%2.9
+                        local shade=.27+t*.29-v*.10+grain+(course<.42 and -.09 or 0)
+                        r,g,b=low[1]*.83+high[1]*shade*.33,low[2]*.86+high[2]*shade*.38,
+                            low[3]*.90+high[3]*shade*.35
+                        a=max(a,edge*.98)
+                    end
+                end
+            end
             for _,slice in ipairs(columns[px]) do
                 local c,v,roof=slice.house,slice.v,slice.roof
                 local h=y-c.base
