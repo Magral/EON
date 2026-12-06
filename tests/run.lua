@@ -546,6 +546,50 @@ test("archive creates a selected world from the entered seed", function()
     _G.sys = previous_sys
 end)
 
+test("archive preview cache never replaces reading a world from disk", function()
+    local previous_sys = _G.sys
+    local saved, reads = {}, {}
+    _G.sys = {
+        get_save_file = function(app, slot) return app .. ":" .. slot end,
+        save = function(slot, value) saved[slot] = clone(value); return true end,
+        load = function(slot)
+            reads[slot] = (reads[slot] or 0) + 1
+            return clone(saved[slot] or {})
+        end
+    }
+
+    local current = EON.WorldGen.generate(321)
+    local other = EON.WorldGen.generate(777)
+    check(WorldSlots.save(2, other), "second slot did not save")
+    local cache, slot = {}, "eon:eon_world_2"
+    local first = WorldSlots.list(1, current, false, cache)
+    local initial_reads = reads[slot]
+    current.meta.year = 10
+    local again = WorldSlots.list(1, current, false, cache)
+    check(again[2] == first[2] and reads[slot] == initial_reads, "archive reread a healthy inactive slot")
+    check(again[1].year == 10 and not cache[1] and not cache[3], "active or empty preview was cached")
+    saved[slot].meta.integrity_checksum = "corrupt"
+    local opened, reason = WorldSlots.open(2, {active=1, current=current, time=500})
+    check(not opened and reason == "world_read_failed" and reads[slot] > initial_reads,
+        "an inactive preview allowed a corrupted save to open")
+    cache[2] = nil -- The GUI clears the preview after a failed open.
+    local failed = WorldSlots.list(1, current, false, cache)
+    check(failed[2].failed and not cache[2], "invalid slot retained a successful preview")
+
+    check(WorldSlots.save(2, other), "could not restore the second slot")
+    other.meta.year = 1
+    check(WorldSlots.save(2, other), "could not make a valid backup")
+    saved[slot].meta.integrity_checksum = "corrupt_again"
+    local recovered = WorldSlots.list(1, current, false, cache)
+    check(recovered[2].seed == 777 and recovered[2].year == 0 and not cache[2],
+        "backup recovery should be displayed but verified again")
+    local repaired = WorldSlots.list(1, current, false, cache)
+    check(repaired[2].seed == 777 and cache[2], "repaired primary did not pass validation")
+    local switched = WorldSlots.list(2, other, false, cache)
+    check(switched[2].year == 1 and not cache[2], "new active slot reused a cached summary")
+    _G.sys = previous_sys
+end)
+
 test("legacy schema migration marks the preserved generator trajectory", function()
     local legacy = EON.WorldGen.generate(31337, 2)
     legacy.meta.schema_version = 1
