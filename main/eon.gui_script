@@ -2416,7 +2416,8 @@ local function draw_outcome(self, g)
     local center = g.width * .5
     local width = g.width - g.margin * 2
     local heading = g.height - 76
-    local globe_x, globe_y = g.margin + width * .175, g.height - 238
+    local globe_x, globe_y = g.margin + width * .175, g.height - 248
+    local globe_diameter = math.min(258, width * .295)
     local detail_width = width * .63
     local detail_x = g.width - g.margin - detail_width * .5
     local tint = final and COLORS.selected or COLORS.accent
@@ -2433,11 +2434,12 @@ local function draw_outcome(self, g)
 
     local world = self.world
     draw_world_preview(self, { seed = world.meta.seed, year = math.floor(world.meta.year / 8),
-        preview = { regions = world.planet.map.regions } }, 0, globe_x, globe_y, 212)
+        preview = { regions = world.planet.map.regions } }, 0, globe_x, globe_y, globe_diameter)
+    local globe_caption = globe_y - globe_diameter * .5 - 12
     if final and stats.year ~= world.meta.year then
-        add_text(self, globe_x, globe_y - 122, "ОБЛИК ПЛАНЕТЫ СЕЙЧАС", .46, COLORS.muted)
+        add_text(self, globe_x, globe_caption, "ОБЛИК ПЛАНЕТЫ СЕЙЧАС", .46, COLORS.muted)
     else
-        add_text(self, globe_x, globe_y - 122, "СИД " .. tostring(world.meta.seed), .45, COLORS.muted)
+        add_text(self, globe_x, globe_caption, "СИД " .. tostring(world.meta.seed), .45, COLORS.muted)
     end
 
     add_box(self, detail_x, 293, detail_width, 228, COLORS.panel)
@@ -2496,25 +2498,31 @@ local function draw_outcome(self, g)
             .43, COLORS.muted)
     end
 
-    add_box(self, center, 115, width, 107, COLORS.panel)
-    add_text(self, center, 153, "ВЕХИ ПЛАНЕТЫ", .49, COLORS.accent)
+    add_box(self, center, 102, width, 86, COLORS.panel)
+    add_box(self, center, 145, width, 1, COLORS.border)
+    add_text(self, center, 156, "ВЕХИ ПЛАНЕТЫ", .49, COLORS.accent)
     local milestones = view.milestones
     if #milestones > 0 then
         local start = math.max(1, #milestones - 3)
         local count = #milestones - start + 1
-        local card_width = width * .233
+        local card_width = math.min(260, width * .238)
+        if count > 1 then
+            add_box(self, center, 101, (count - 1) * card_width, 2, COLORS.border)
+        end
         for index = start, #milestones do
             local milestone = milestones[index]
             local x = center + (index - start - (count - 1) * .5) * card_width
-            add_atlas_image(self, x, 106, card_width - 10, 58, milestone.art, .18)
-            add_box(self, x, 84, card_width - 10, 23, COLORS.panel_alt)
-            add_text(self, x, 84, milestone.name,
-                .40, COLORS.text)
-            add_box(self, x, 124, 77, 18, COLORS.panel)
-            add_text(self, x, 124, "ГОД " .. integer(milestone.year), .39, COLORS.selected)
+            local inner = card_width - 14
+            add_box(self, x, 100, inner + 2, 80, COLORS.border)
+            add_atlas_image(self, x, 100, inner, 78, milestone.art, .18)
+            add_box(self, x, 73, inner, 23, COLORS.panel_alt)
+            add_text(self, x, 73, milestone.name, .40, COLORS.text)
+            local date_x = x - inner * .5 + 44
+            add_box(self, date_x, 126, 80, 18, COLORS.panel)
+            add_text(self, date_x, 126, "ГОД " .. integer(milestone.year), .39, COLORS.selected)
         end
     else
-        add_text(self, center, 108, "Здесь появятся первые вехи развития планеты.", .50, COLORS.muted)
+        add_text(self, center, 101, "Здесь появятся первые вехи развития планеты.", .50, COLORS.muted)
     end
     if info.outcome and not info.observing then
         add_button(self, center, 43, width * .70, 32, "ПРОДОЛЖИТЬ НАБЛЮДЕНИЕ", "outcome_continue", true)
