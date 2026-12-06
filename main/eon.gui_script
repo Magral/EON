@@ -15,7 +15,7 @@ local TextureCache = require "visual_core.texture_cache"
 local ScreenLayout = require "visual_core.screen_layout"
 local PlanetAtmosphere = require "scripts.planet_atmosphere"
 
--- Only repeatable visual assets are cached; live map surfaces are not.
+-- Shared cache for reusable local art; paused map layers have their own budget.
 local function cached_pixels(self, kind, key, generate)
     local cache_key = kind .. ":" .. tostring(key)
     local pixels = self.pixel_cache:get(cache_key)
@@ -631,6 +631,7 @@ local function draw_map(self, g)
         tostring(visual_year), tostring(self.layer or "biome"), tostring(species_filter or ""), tostring(insolation_band or "")
     }, ":")
     local texture_ready, colors = self.planet_texture_ready, nil
+    if not self.paused and self.paused_map_cache.count > 0 then self.paused_map_cache:clear() end
     if not texture_ready or self.planet_texture_key ~= texture_key then
         local values = Observatory.layer_values(self.world, self.layer, species_filter)
         colors = {}
@@ -647,10 +648,25 @@ local function draw_map(self, g)
             colors[index] = { r = color.x, g = color.y, b = color.z }
         end
         local ocean = biome_colors.ocean
-        local buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed,
-            PlanetMap.WIDTH, PlanetMap.HEIGHT,
-            { r = ocean.x, g = ocean.y, b = ocean.z }, self.layer == "biome", nil, true,
-            species_layer or self.layer == "migration",insolation_band)
+        local deep_water = {r=ocean.x,g=ocean.y,b=ocean.z}
+        local biome_layer, geography_context = self.layer=="biome",species_layer or self.layer=="migration"
+        local started = self.android_probe and socket.gettime()
+        local cache_key, buffer
+        if self.paused then
+            local signature = PlanetMap.surface_signature(map.regions,colors,deep_water,biome_layer,geography_context)
+            cache_key = texture_key .. ":" .. signature
+            buffer = self.paused_map_cache:get(cache_key)
+        end
+        local hit = buffer ~= nil
+        if not buffer then
+            buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed, PlanetMap.WIDTH,
+                PlanetMap.HEIGHT,deep_water,biome_layer,nil,true,geography_context,insolation_band)
+            if cache_key then self.paused_map_cache:put(cache_key,buffer,#cache_key+#buffer) end
+        end
+        if cache_key and started then
+            print(string.format("EON ANDROID MAP CACHE %s layer=%s cpu_ms=%.2f",hit and "hit" or "miss",
+                self.layer,(socket.gettime()-started)*1000))
+        end
         texture_ready = upload_texture(self, "eon_planet_surface", PlanetMap.WIDTH,
             PlanetMap.HEIGHT, buffer, texture_key)
         self.planet_texture_ready = texture_ready
@@ -3003,6 +3019,7 @@ local function set_world(self, world, index, save_blocked)
     self.tree_focus, self.migration_focus, self.tree_gallery = false, false, nil
     clear_particles(self)
     self.planet_texture_key = nil
+    self.paused_map_cache:clear()
     local surface = self.dynamic_textures["eon_planet_surface"]
     if surface then DynamicTexture.invalidate(surface) end
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
@@ -3366,6 +3383,7 @@ function init(self)
     self.nodes, self.buttons, self.migration_particles = {}, {}, {}
     self.dynamic_textures = {}
     self.pixel_cache = TextureCache.new(96, 4 * 1024 * 1024)
+    self.paused_map_cache = TextureCache.new(3, 720 * 1024)
     local world_seed = smoke and 104729 or (self.android_probe and
         sys.get_config_int("eon.android_seed", 104729) or os.time())
     local world = loaded or EON.WorldGen.generate(world_seed)
