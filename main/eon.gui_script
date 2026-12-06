@@ -2495,13 +2495,13 @@ local function draw_history(self, g)
     end
 end
 
-local ARCHIVE_PORTRAIT_SIZE = 96
-local function rasterize_world_preview(regions, seed, biome_colors, row_checkpoint)
+local ARCHIVE_PORTRAIT_SIZE, OUTCOME_PORTRAIT_SIZE = 96, 160
+local function rasterize_world_preview(regions, seed, biome_colors, size, row_checkpoint)
     local colors = {}
     for index, region in ipairs(regions) do
         colors[index] = biome_colors[region.biome] or biome_colors.ocean
     end
-    return PlanetMap.rasterize(regions, colors, seed, ARCHIVE_PORTRAIT_SIZE, ARCHIVE_PORTRAIT_SIZE,
+    return PlanetMap.rasterize(regions, colors, seed, size, size,
         biome_colors.ocean, true, nil, nil, nil, nil, row_checkpoint)
 end
 
@@ -2516,27 +2516,24 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
     local key = table.concat({ entry.seed, entry.year or 0, color_set.signature }, ":")
     self.archive_textures = self.archive_textures or {}
     local ready = self.archive_textures[slot] == key
-    -- The outcome uses the same art, but only the three-card archive defers it.
-    if slot == 0 and not ready and #regions == 128 then
-        local pixels = rasterize_world_preview(regions, entry.seed, biome_colors)
-        ready = upload_texture(self, name, ARCHIVE_PORTRAIT_SIZE, ARCHIVE_PORTRAIT_SIZE, pixels, key)
-        if ready then self.archive_textures[slot] = key end
-    end
-
+    local size = slot == 0 and OUTCOME_PORTRAIT_SIZE or ARCHIVE_PORTRAIT_SIZE
+    -- Keep the previous frame visible during climate refreshes of the same
+    -- outcome globe, never while switching to another seed.
+    local previous = slot == 0 and self.outcome_portrait_seed == entry.seed
     add_pie(self, x, y, diameter + 12, diameter + 12, vmath.vector4(.06, .16, .23, .42))
     add_pie(self, x, y, diameter + 4, diameter + 4, vmath.vector4(.12, .29, .38, .82))
-    if ready then
-        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
-    else
+    local placeholder
+    if not (ready or previous) then
         local ocean = biome_colors.ocean
-        local placeholder = add_pie(self, x, y, diameter, diameter, vmath.vector4(ocean.r, ocean.g, ocean.b, 1))
-        if slot > 0 and #regions == 128 then
-            local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
-            gui.set_enabled(node, false)
+        placeholder = add_pie(self, x, y, diameter, diameter, vmath.vector4(ocean.r, ocean.g, ocean.b, 1))
+    end
+    if ready or previous or #regions == 128 then
+        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
+        if ready or previous then gui.set_texture(node, name) else gui.set_enabled(node, false) end
+        if not ready and #regions == 128 then
             self.archive_portrait_targets = self.archive_portrait_targets or {}
             self.archive_portrait_targets[slot] = {node=node, placeholder=placeholder, seed=entry.seed,
-                key=key, texture=name, regions=regions, biome_colors=biome_colors}
+                key=key, texture=name, size=size, regions=regions, biome_colors=biome_colors}
         end
     end
 end
@@ -2547,13 +2544,13 @@ local function advance_archive_portrait(self)
     local target = job and targets and targets[job.slot]
     if not target or target.key ~= job.key then
         job = nil
-        for slot=1,3 do
+        for slot=0,3 do
             target = targets and targets[slot]
             if target then
-                local seed, regions, biome_colors = target.seed, target.regions, target.biome_colors
+                local seed, regions, biome_colors, size = target.seed, target.regions, target.biome_colors, target.size
                 job = {slot=slot, key=target.key, worker=coroutine.create(function()
-                    return rasterize_world_preview(regions, seed, biome_colors, function(row, height)
-                        if row < height and row % 16 == 0 then coroutine.yield() end
+                    return rasterize_world_preview(regions, seed, biome_colors, size, function(row, height)
+                        if row < height and row % (slot == 0 and 8 or 16) == 0 then coroutine.yield() end
                     end)
                 end)}
                 break
@@ -2568,13 +2565,14 @@ local function advance_archive_portrait(self)
     targets[job.slot] = nil
     if not ok then
         print("EON ARCHIVE PORTRAIT ERROR: " .. tostring(pixels))
-    elseif upload_texture(self, target.texture, ARCHIVE_PORTRAIT_SIZE, ARCHIVE_PORTRAIT_SIZE, pixels, target.key) then
+    elseif upload_texture(self, target.texture, target.size, target.size, pixels, target.key) then
         self.archive_textures[job.slot] = target.key
+        if job.slot == 0 then self.outcome_portrait_seed = target.seed end
         gui.set_texture(target.node, target.texture)
         gui.set_enabled(target.node, true)
-        gui.set_enabled(target.placeholder, false)
+        if target.placeholder then gui.set_enabled(target.placeholder, false) end
         if self.android_probe then
-            print("EON ANDROID ARCHIVE PORTRAIT slot=" .. job.slot .. " seed=" .. target.seed)
+            print((job.slot == 0 and "EON ANDROID OUTCOME PORTRAIT" or "EON ANDROID ARCHIVE PORTRAIT slot=" .. job.slot) .. " seed=" .. target.seed)
         end
     end
 end
@@ -2586,9 +2584,9 @@ local function draw_outcome(self, g)
     local center = g.width * .5
     local width = g.width - g.margin * 2
     local heading = g.height - 76
-    local globe_x, globe_y = g.margin + width * .175, g.height - 248
-    local globe_diameter = math.min(258, width * .295)
-    local detail_width = width * .63
+    local globe_x, globe_y = g.margin + width * .165, g.height - 242
+    local globe_diameter = math.min(262, width * .287)
+    local detail_width = width * .655
     local detail_x = g.width - g.margin - detail_width * .5
     local tint = final and COLORS.selected or COLORS.accent
 
@@ -2596,7 +2594,7 @@ local function draw_outcome(self, g)
     add_text(self, center, heading - 28, (final and "ПЕРВЫЙ ИТОГ" or "ТЕКУЩЕЕ СОСТОЯНИЕ") ..
         "  ·  ГОД " .. integer(stats.year), .47, COLORS.text)
     if info.outcome then
-        add_button(self, g.margin + 75, heading - 28, 144, 28,
+        add_button(self, g.margin + 75, heading - 20, 144, 28,
             final and "ПОКАЗАТЬ СЕЙЧАС" or "ПЕРВЫЙ ИТОГ", "outcome_live", false)
     end
     add_button(self, g.width - g.margin - 80, heading - 28, 156, 28,
@@ -2605,16 +2603,17 @@ local function draw_outcome(self, g)
     local world = self.world
     draw_world_preview(self, { seed = world.meta.seed, year = math.floor(world.meta.year / 8),
         preview = { regions = world.planet.map.regions } }, 0, globe_x, globe_y, globe_diameter)
-    local globe_caption = globe_y - globe_diameter * .5 - 12
+    local globe_caption = 180
+    add_box(self, globe_x, globe_caption, 174, 18, COLORS.panel)
     if final and stats.year ~= world.meta.year then
         add_text(self, globe_x, globe_caption, "ОБЛИК ПЛАНЕТЫ СЕЙЧАС", .46, COLORS.muted)
     else
         add_text(self, globe_x, globe_caption, "СИД " .. tostring(world.meta.seed), .45, COLORS.muted)
     end
 
-    add_box(self, detail_x, 293, detail_width, 228, COLORS.panel)
-    add_box(self, detail_x, 406, detail_width, 2, tint)
     if self.outcome_achievements then
+        add_box(self, detail_x, 296, detail_width, 222, COLORS.panel)
+        add_box(self, detail_x, 406, detail_width, 2, tint)
         local best = stats.best
         local lx = detail_x - detail_width * .245
         local rx = detail_x + detail_width * .245
@@ -2639,60 +2638,96 @@ local function draw_outcome(self, g)
                 .40, year and COLORS.accent or COLORS.muted)
         end
     else
-        history_wrap(self, detail_x, 384, detail_width - 30, view.reason, .53, COLORS.text)
+        add_box(self, detail_x, 379, detail_width, 53, COLORS.panel)
+        add_box(self, detail_x, 406, detail_width, 2, tint)
+        history_wrap(self, detail_x, 380, detail_width - 30, view.reason, .53, COLORS.text)
         local best = stats.best
         local tiles = {
             { "БИОСФЕРА", integer(stats.biomass * 100) .. "%", stats.living_species .. " ЖИВЫХ ВИДОВ",
-                COLORS.producer, stats.living_species > 0 },
+                COLORS.producer, stats.living_species > 0, "life" },
             { "ОБЩЕСТВА", tostring(stats.living_societies), integer(stats.population) .. " ЖИТЕЛЕЙ",
-                COLORS.selected, stats.living_societies > 0 },
+                COLORS.selected, stats.living_societies > 0, "city" },
             { "ЗРЕЛОСТЬ", best and (best.passed .. " / " .. #best.checks) or "—", "УСЛОВИЙ ВЫПОЛНЕНО",
-                COLORS.consumer, best ~= nil },
+                COLORS.consumer, best ~= nil, "maturity" },
             { "СОЗДАТЕЛЬ", tostring(stats.creator.chosen), "РЕШЕНИЙ",
-                COLORS.migration, stats.creator.chosen > 0 }
+                COLORS.migration, stats.creator.chosen > 0, "creator" }
         }
-        local tile_width = (detail_width - 42) / #tiles
+        local tile_width = (detail_width - 21) / #tiles
         for index, tile in ipairs(tiles) do
             local x = detail_x + (index - (#tiles + 1) * .5) * (tile_width + 7)
             local tone = tile[5] and tile[4] or COLORS.muted
-            add_box(self, x, 292, tile_width, 111, COLORS.panel_alt)
-            add_box(self, x, 347, tile_width, 2, tile[5] and tone or COLORS.border)
-            add_text(self, x, 327, tile[1], .45, tone)
-            add_text(self, x, 289, tile[2], .88, tone)
-            add_text(self, x, 253, tile[3], .37, COLORS.muted)
+            add_box(self, x, 286, tile_width, 116, COLORS.panel)
+            add_box(self, x, 286, tile_width - 2, 114, COLORS.panel_alt)
+            add_box(self, x, 228, tile_width, 1, tone)
+            add_pie(self, x, 320, 33, 33, vmath.vector4(tone.x, tone.y, tone.z, .16))
+            if tile[6] == "life" then
+                local leaf = add_pie(self, x, 321, 17, 8, tone)
+                gui.set_rotation(leaf, vmath.vector3(0, 0, 42))
+                local stem = add_box(self, x-2, 317, 13, 1, tone)
+                gui.set_rotation(stem, vmath.vector3(0, 0, 44))
+            elseif tile[6] == "city" then
+                for j, height in ipairs({10, 17, 12}) do
+                    add_box(self, x+(j-2)*6, 314+height*.5, 4, height, tone)
+                end
+            elseif tile[6] == "maturity" then
+                add_box(self, x, 320, 14, 14, tone)
+                local core = add_box(self, x, 320, 8, 8, COLORS.panel_alt)
+                gui.set_rotation(core, vmath.vector3(0, 0, 45))
+            else
+                for _, angle in ipairs({0, 60, 120}) do
+                    local ray = add_box(self, x, 320, 18, 2, tone)
+                    gui.set_rotation(ray, vmath.vector3(0, 0, angle))
+                end
+                add_pie(self, x, 320, 7, 7, tone)
+            end
+            add_text(self, x, 295, tile[1], .45, tone)
+            add_text(self, x, 267, tile[2], .80, tone)
+            add_text(self, x, 242, tile[3], .37, COLORS.muted)
         end
-        add_text(self, detail_x, 215, "ПОСЕЛЕНИЙ " .. stats.settlements .. "  ·  ОТКРЫТИЙ " ..
-            stats.discoveries .. "  ·  ПИК НАСЕЛЕНИЯ " .. integer(stats.peak_population), .47, COLORS.text)
-        add_text(self, detail_x, 193, stats.creator.style .. "  ·  ЭХО ПОТРАЧЕНО " ..
+        add_text(self, detail_x, 202, stats.creator.style .. "  ·  ЭХО ПОТРАЧЕНО " ..
             integer(stats.creator.spent) .. (stats.creator.partial and "  ·  ЧАСТИЧНЫЙ УЧЁТ" or ""),
-            .43, COLORS.muted)
+            .44, COLORS.muted)
     end
 
-    add_box(self, center, 102, width, 86, COLORS.panel)
-    add_box(self, center, 145, width, 1, COLORS.border)
-    add_text(self, center, 156, "ВЕХИ ПЛАНЕТЫ", .49, COLORS.accent)
+    local facts_width = width * .243
+    local band_width = width - facts_width - 10
+    local band_x = g.margin + band_width * .5
+    local facts_x = g.width - g.margin - facts_width * .5
+    add_box(self, band_x, 113, band_width, 108, COLORS.panel)
+    add_box(self, band_x, 167, band_width, 1, COLORS.accent)
+    add_text(self, band_x, 155, "ВЕХИ ПЛАНЕТЫ", .44, COLORS.accent)
+    add_box(self, facts_x, 113, facts_width, 108, COLORS.panel)
+    add_box(self, facts_x, 167, facts_width, 1, tint)
+    add_text(self, facts_x, 151, "СВОДКА МИРА", .46, COLORS.accent)
+    for i, fact in ipairs({
+        {"Поселений", stats.settlements},
+        {"Открытий", stats.discoveries},
+        {"Пик населения", stats.peak_population}
+    }) do
+        local y = 131 - i * 18
+        add_text(self, facts_x - facts_width * .20, y, fact[1], .43, COLORS.muted)
+        add_text(self, facts_x + facts_width * .29, y, integer(fact[2]), .48, COLORS.text)
+    end
+
     local milestones = view.milestones
     if #milestones > 0 then
         local start = math.max(1, #milestones - 3)
         local count = #milestones - start + 1
-        local card_width = math.min(260, width * .238)
-        if count > 1 then
-            add_box(self, center, 101, (count - 1) * card_width, 2, COLORS.border)
-        end
+        local card_width = math.min(249, (band_width - 14) / 4)
+        add_box(self, band_x, 76, (count - 1) * card_width + card_width * .78, 1, tint)
         for index = start, #milestones do
             local milestone = milestones[index]
-            local x = center + (index - start - (count - 1) * .5) * card_width
-            local inner = card_width - 14
-            add_box(self, x, 100, inner + 2, 80, COLORS.border)
-            add_atlas_image(self, x, 100, inner, 78, milestone.art, .18)
-            add_box(self, x, 73, inner, 23, COLORS.panel_alt)
-            add_text(self, x, 73, milestone.name, .40, COLORS.text)
-            local date_x = x - inner * .5 + 44
-            add_box(self, date_x, 126, 80, 18, COLORS.panel)
-            add_text(self, date_x, 126, "ГОД " .. integer(milestone.year), .39, COLORS.selected)
+            local x = band_x + (index - start - (count - 1) * .5) * card_width
+            local inner = card_width - 8
+            add_box(self, x, 112, inner + 2, 73, COLORS.border)
+            add_atlas_image(self, x, 112, inner, 71, milestone.art, .18)
+            add_box(self, x, 90, inner, 17, COLORS.panel_alt)
+            add_text(self, x, 90, milestone.name, .36, COLORS.text)
+            add_pie(self, x, 76, 5, 5, tint)
+            add_text(self, x, 68, "ГОД " .. integer(milestone.year), .35, tint)
         end
     else
-        add_text(self, center, 101, "Здесь появятся первые вехи развития планеты.", .50, COLORS.muted)
+        add_text(self, band_x, 106, "Здесь появятся первые вехи развития планеты.", .46, COLORS.muted)
     end
     if info.outcome and not info.observing then
         add_button(self, center, 43, width * .70, 32, "ПРОДОЛЖИТЬ НАБЛЮДЕНИЕ", "outcome_continue", true)
@@ -3795,7 +3830,7 @@ function update(self, dt)
         end
         return
     end
-    self.archive_portrait_job = nil
+    if self.view ~= "outcome" then self.archive_portrait_job = nil end
     if self.android_probe then update_profile(self) end
     if self.smoke_view_wait then
         self.smoke_view_wait = nil
@@ -3923,6 +3958,8 @@ function update(self, dt)
     end
     if self.scene_dirty then
         render(self)
+    elseif self.view == "outcome" then
+        advance_archive_portrait(self)
     else
         advance_biome_refresh(self)
     end
