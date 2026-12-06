@@ -35,51 +35,63 @@ function M.save(index, world)
     return EON.Save.save(world, SLOTS[index])
 end
 
-function M.list(active, current, save_blocked)
-    local entries = {}
-    for index = 1, #SLOTS do
-        local world, reason
-        if index == active then
-            world = current
-            if save_blocked then reason = "save_blocked" end
-        else
-            world, reason = M.load(index)
-        end
-        local preview
-        if world then
-            local population = 0
-            for _, species in ipairs(world.planet.biosphere.species or {}) do
-                if not species.extinct then
-                    for _, amount in ipairs(species.populations or {}) do
-                        population = population + math.max(0, amount or 0)
-                    end
+local function archive_entry(world, reason, active)
+    local preview
+    if world then
+        local population = 0
+        for _, species in ipairs(world.planet.biosphere.species or {}) do
+            if not species.extinct then
+                for _, amount in ipairs(species.populations or {}) do
+                    population = population + math.max(0, amount or 0)
                 end
             end
-            local regions = world.planet.map.regions
-            local ocean = 0
-            for _, region in ipairs(regions) do
-                if region.biome == "ocean" then ocean = ocean + 1 end
-            end
-            local outcome = world.planetary.outcome
-            preview = {
-                regions = regions,
-                profile = world.planet.profile,
-                ocean_share = #regions > 0 and ocean / #regions or nil,
-                living_species = world.planet.biosphere.living_species or 0,
-                population = population,
-                living_societies = world.civilization.living_societies or 0,
-                outcome = outcome and outcome.kind or nil,
-                outcome_year = outcome and outcome.year or nil,
-                stopped = outcome ~= nil and not world.planetary.observing
-            }
         end
-        entries[index] = {
-            seed = world and world.meta.seed,
-            year = world and world.meta.year,
-            active = index == active,
-            failed = reason ~= nil and reason ~= "save_not_found",
-            preview = preview
+        local regions = world.planet.map.regions
+        local ocean = 0
+        for _, region in ipairs(regions) do
+            if region.biome == "ocean" then ocean = ocean + 1 end
+        end
+        local outcome = world.planetary.outcome
+        preview = {
+            regions = regions,
+            profile = world.planet.profile,
+            ocean_share = #regions > 0 and ocean / #regions or nil,
+            living_species = world.planet.biosphere.living_species or 0,
+            population = population,
+            living_societies = world.civilization.living_societies or 0,
+            outcome = outcome and outcome.kind or nil,
+            outcome_year = outcome and outcome.year or nil,
+            stopped = outcome ~= nil and not world.planetary.observing
         }
+    end
+    return {
+        seed = world and world.meta.seed,
+        year = world and world.meta.year,
+        active = active,
+        failed = reason ~= nil and reason ~= "save_not_found",
+        preview = preview
+    }
+end
+
+function M.list(active, current, save_blocked, previews)
+    local entries = {}
+    for index = 1, #SLOTS do
+        if index == active then
+            -- The active world keeps changing; never reuse an old preview.
+            if previews then previews[index] = nil end
+            entries[index] = archive_entry(current, save_blocked and "save_blocked" or nil, true)
+        else
+            local entry = previews and previews[index]
+            if not entry then
+                local world, reason = M.load(index)
+                entry = archive_entry(world, reason, false)
+                -- Failed, empty and recovered slots are checked again next time.
+                if previews and world and not reason and not world.meta.recovered_from_backup then
+                    previews[index] = entry
+                end
+            end
+            entries[index] = entry
+        end
     end
     return entries
 end

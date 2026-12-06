@@ -2856,6 +2856,10 @@ local function change_audio_settings(self, action)
 end
 
 local function set_world(self, world, index, save_blocked)
+    if self.archive_previews then
+        self.archive_previews[self.world_index or index] = nil
+        self.archive_previews[index] = nil
+    end
     self.tree_focus, self.migration_focus = false, false
     clear_particles(self)
     self.planet_texture_key = nil
@@ -2895,7 +2899,8 @@ local function apply_world_action(self, action)
     if action == "view_worlds" then
         Navigation.enter_worlds(self)
         self.confirm_slot, self.world_status = nil, nil
-        self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked)
+        self.archive_previews = self.archive_previews or {}
+        self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked, self.archive_previews)
     elseif action == "world_close" then
         Navigation.close_worlds(self)
     elseif action == "world_cancel" then
@@ -2965,7 +2970,9 @@ local function apply_world_action(self, action)
             set_world(self, world, index, false)
         else
             self.world_status = WORLD_ERRORS[reason] or "Не удалось открыть мир."
-            self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked)
+            -- Opening always reads the actual file. Refresh a stale card after a failed open.
+            if self.archive_previews then self.archive_previews[index] = nil end
+            self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked, self.archive_previews)
         end
     end
 end
