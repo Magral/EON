@@ -108,9 +108,9 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
             land_mask[i] = regions[i].biome ~= "ocean" and 1 or 0
         end
     end
-    local canopy, grades, cold_seas
+    local canopy, grades, cold_seas, coastal_elevation
     if biome_layer then
-        canopy, grades = {}, {}
+        canopy, grades, coastal_elevation = {}, {}, {}
         local freezing, has_frost = {}, false
         local function elevation(x, y)
             return regions[(clamp(y, 0, rows - 1) * columns) + x % columns + 1].elevation or .55
@@ -121,6 +121,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
             freezing[i], has_frost = ice, has_frost or ice > 0
             canopy[i] = land_mask[i] * clamp(((r.biomass or 0)-.12)*1.8,0,.92)
                 * clamp(((r.moisture or .55)-.28)*2.5,0,1)
+            coastal_elevation[i] = land_mask[i] * (r.elevation or .55)
             local x, y = (i - 1) % columns, math.floor((i - 1) / columns)
             local east_rise = elevation(x + 1, y) - elevation(x - 1, y)
             local north_rise = elevation(x, y - 1) - elevation(x, y + 1)
@@ -206,12 +207,25 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     end
                 end
                 local shoreline = 0.5 + broad_coast + fine * 0.16
+                local cliff, facing = 0, .5
+                if biome_layer and math.abs(land - shoreline) < .26 and land > 0 then
+                    -- Exclude the ocean's elevation when estimating the rock
+                    -- behind the coastline; the land/water classification is unchanged.
+                    local high = ((coastal_elevation[nw]*west_weight + coastal_elevation[ne]*tx)*north_weight +
+                        (coastal_elevation[sw]*west_weight + coastal_elevation[se]*tx)*ty) / land
+                    cliff = clamp((high - .47 + fine*.08) * 3.9, 0, 1)
+                    local east_rise = (land_mask[ne]-land_mask[nw])*north_weight +
+                        (land_mask[se]-land_mask[sw])*ty
+                    local south_rise = (land_mask[sw]-land_mask[nw])*west_weight +
+                        (land_mask[se]-land_mask[ne])*tx
+                    facing = clamp(.5 + east_rise*.45 + south_rise*.36, 0, 1)
+                end
 
                 -- Climate and other data layers color the entire globe, including ocean cells.
                 if biome_layer and land < shoreline then
                     local distance = shoreline - land
                     local depth = clamp(distance / math.max(0.18, shoreline), 0, 1)
-                    local shelf = clamp(1 - distance / (0.18 + terrain * 0.035), 0, 1)
+                    local shelf = clamp(1 - distance / (.22 + terrain*.035 - cliff*.087), 0, 1)
                     local shore = clamp(1 - distance / 0.042, 0, 1)
                     local current = clamp((1 - math.abs(detail * 2 - 1) - 0.76) * 2.4, 0, 0.45)
                     local deep_tint = 1.05 - depth * 0.28 + terrain * 0.25
@@ -227,6 +241,10 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         * clamp((fine + detail * .18 - .14) * 2.8, 0, .60)
                     green = green + shoal * .29
                     blue = blue + shoal * .21
+                    -- Steep opposing banks cast a cool fringe; at low
+                    -- coasts bright, broader shallows remain visible.
+                    local cast = cliff * (1-facing) * clamp(1-distance/.072,0,1)
+                    red, green, blue = red*(1-cast*.39),green*(1-cast*.34),blue*(1-cast*.11)
                     if cold_seas then
                         local freezing = ((cold_seas[nw] * west_weight + cold_seas[ne] * tx) * north_weight +
                             (cold_seas[sw] * west_weight + cold_seas[se] * tx) * ty)
@@ -246,8 +264,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         end
                     end
                 elseif biome_layer then
-                    local coastal_sand = clamp(1 - (land - shoreline) / 0.12, 0, 1) *
-                        0.15
+                    local coastal_sand = clamp(1 - (land - shoreline) / .12, 0, 1) *
+                        (.21 - cliff*.17)
                     red = red * (1 - coastal_sand) + 0.78 * coastal_sand
                     green = green * (1 - coastal_sand) + 0.68 * coastal_sand
                     blue = blue * (1 - coastal_sand) + 0.42 * coastal_sand
@@ -301,6 +319,14 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     red = red * (1 - river) + 0.06 * river
                     green = green * (1 - river) + 0.64 * river
                     blue = blue * (1 - river) + 0.78 * river
+                    local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
+                        * (.42+clamp(.24+fine*.56,0,.5))
+                    if ledge > 0 then
+                        local strata = clamp(.44 + facing*.30 + slope*.63 + fine*.20,.33,.79)
+                        red = red*(1-ledge) + strata*ledge
+                        green = green*(1-ledge) + (strata-.055)*ledge
+                        blue = blue*(1-ledge) + (strata-.080)*ledge
+                    end
                 elseif geography_context then
                     -- A restrained geographic underlay keeps the same coast as
                     -- the biome view, without replacing the thematic data colors.
