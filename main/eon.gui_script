@@ -1402,6 +1402,37 @@ local function draw_tree(self, g)
         end
     end
 
+    -- Give nearby branches real portraits rather than stamping every
+    -- descendant with its founder's face. Use at most the eight shared slots.
+    local portrait_slots,portrait_order={[selected.id]=8},{selected.id}
+    local next_slot,descendant_portraits=1,selected.parent_species_id and 1 or 0
+    local function portrait_for(item)
+        if not item or not visible_by_id[item.id] or portrait_slots[item.id] or next_slot>7 then return end
+        portrait_slots[item.id]=next_slot
+        portrait_order[#portrait_order+1]=item.id
+        if item.parent_species_id then descendant_portraits=descendant_portraits+1 end
+        next_slot=next_slot+1
+    end
+    portrait_for(by_id[selected.parent_species_id])
+    for _,item in ipairs(visible) do
+        if item.parent_species_id==selected.id then portrait_for(item) end
+    end
+    for _,item in ipairs(visible) do
+        if family_slot[item.id]==family_slot[selected.id] and not item.extinct then portrait_for(item) end
+    end
+    for _,item in ipairs(visible) do
+        if item.parent_species_id and not item.extinct then portrait_for(item) end
+    end
+    for _,item in ipairs(visible) do portrait_for(item) end
+    if self.android_probe then
+        local key=tostring(focused)..":"..table.concat(portrait_order,",")
+        if self.tree_portrait_probe~=key then
+            self.tree_portrait_probe=key
+            print(string.format("EON ANDROID TREE PORTRAITS count=%d descendants=%d focused=%s",
+                #portrait_order,descendant_portraits,tostring(focused)))
+        end
+    end
+
     for _, item in ipairs(visible) do
         local point = positions[item.id]
         local role_color = item.extinct and COLORS.muted or
@@ -1412,7 +1443,7 @@ local function draw_tree(self, g)
         local column_spacing = max_generation > min_generation
             and graph_width / (max_generation - min_generation) or width
         local active=item.id==selected.id
-        local diameter = math.min(active and 72 or focused and 57 or 38,
+        local diameter = math.min(active and 72 or focused and 62 or 47,
             point.row_gap - (show_label and 19 or 8), math.max(14, column_spacing - 8))
         if active then
             add_pie(self,point.x,point.y,diameter+11,diameter+11,vmath.vector4(.98,.78,.36,.19))
@@ -1421,14 +1452,9 @@ local function draw_tree(self, g)
         end
         add_pie(self, point.x, point.y, diameter, diameter, role_color)
         gui.set_inner_radius(self.nodes[#self.nodes], diameter * .43)
-        local root = tree_root(item, by_id)
         add_pie(self, point.x, point.y, diameter*.79, diameter*.79, COLORS.panel_alt)
-        -- Relatives retain the ancestor silhouette; the selected node shows
-        -- its own live traits. Share the existing eight slots with the globe.
-        local root_slot=slot_by_root[root.id]
-        local slot=active and 8 or (root_slot and root_slot<8 and root_slot or nil)
-        local portrait = organism_thumbnail(self,active and item or root,slot,point.x,point.y,
-            diameter*(active and 1.12 or .98),active)
+        local portrait = organism_thumbnail(self,item,portrait_slots[item.id],point.x,point.y,
+            diameter*(active and 1.12 or .98),active or item.parent_species_id~=nil)
         local hit = add_box(self, point.x, point.y, math.max(diameter,32), math.max(diameter,26),
             vmath.vector4(0,0,0,0))
         self.buttons[#self.buttons+1] = {node=hit, action="tree_species_"..index_by_id[item.id]}
@@ -1459,7 +1485,7 @@ local function draw_tree(self, g)
     end
     add_text(self, left + width * 0.5, 110,
         focused and "ТОЛЬКО РОДСТВЕННЫЕ ВИДЫ · ТУСКЛЫЕ ВИДЫ ВЫМЕРЛИ"
-            or "КОСНИТЕСЬ ВИДА · РОДСТВО ВИДНО ПО СИЛУЭТУ · ТУСКЛЫЕ ВИДЫ ВЫМЕРЛИ",
+            or "КОСНИТЕСЬ ВИДА · РОДСТВО ПО ВЕТВЯМ · ТУСКЛЫЕ ВИДЫ ВЫМЕРЛИ",
         .39, COLORS.muted)
     add_text(self, left + width * 0.5, 90,
         "ВИДОВ " .. tostring(#all) .. "   ·   НА ГРАФЕ " .. tostring(#visible) ..
