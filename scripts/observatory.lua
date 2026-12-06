@@ -184,6 +184,7 @@ function M.region_summary(world, region_index, species_id)
         id = region.id,
         biome = region.biome,
         temperature = region.temperature or 0,
+        elevation = region.elevation,
         moisture = region.moisture or 0,
         fertility = region.fertility or 0,
         biomass = region.biomass or 0,

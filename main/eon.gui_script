@@ -16,6 +16,7 @@ local ScreenLayout = require "visual_core.screen_layout"
 local PlanetAtmosphere = require "scripts.planet_atmosphere"
 local UiChrome = require "scripts.ui_chrome"
 local WaterMotion = require "visual_core.water_motion"
+local PanoramaForeground = require "scripts.panorama_foreground"
 local LightMask = require "visual_core.light_mask"
 
 -- Shared cache for reusable local art; paused map layers have their own budget.
@@ -986,23 +987,30 @@ local function draw_region_landscape(self, region, x, y, width, height, round_su
     local r, g, b = math.floor(color.x * steps + 0.5), math.floor(color.y * steps + 0.5),
         math.floor(color.z * steps + 0.5)
     local aspect = round_sun and math.floor(width / height * 8 + .5) / 8 or nil
-    local light
+    local light, elevation_band, foreground
     if panorama then
         local climate = self.world.planet.climate
         light = math.floor(((climate and climate.insolation) or .80) * 12 + .5)
+        if region.biome ~= "ocean" then
+            elevation_band = math.floor(math.max(0, math.min(1, tonumber(region.elevation) or .55)) * 16 + .5)
+            foreground = PanoramaForeground.settings(region)
+        end
     end
     local ice = math.floor(PlanetMap.sea_ice_strength(region) * 8 + .5)
     if ice <= 4 then ice = 0 end
     local impact, band = PlanetMap.landscape_impact(region)
-    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect or "wide", light or "-", ice, impact, band }, ":")
+    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect or "wide", light or "-", elevation_band or "-", foreground and foreground.key or "-", ice, impact, band }, ":")
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
     local factor = panorama and 2 or 1
     local texture_width, texture_height = PlanetMap.REGION_WIDTH * factor, PlanetMap.REGION_HEIGHT * factor
     if self[field] ~= key then
         local pixels = cached_pixels(self, name, key, function()
-            return PlanetMap.landscape(region, { r = r / steps, g = g / steps, b = b / steps }, seed,
+            local scene_region = elevation_band and
+                {id = region.id, biome = region.biome, elevation = elevation_band / 16} or region
+            local base = PlanetMap.landscape(scene_region, { r = r / steps, g = g / steps, b = b / steps }, seed,
                 texture_width, texture_height, aspect, light, ice / 8, impact, band)
+            return PanoramaForeground.compose(base, texture_width, texture_height, seed, region.id, foreground, light)
         end)
         local ready = upload_texture(self, name, texture_width, texture_height, pixels, key)
         if ready then self[field] = key end
