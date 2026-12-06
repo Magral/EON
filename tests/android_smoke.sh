@@ -213,11 +213,10 @@ archive_card = ((logical_width - margin * 4)*.75 - logical_width*.054) / 3
 map_area = logical_width * .67
 map_width = min(map_area, min(540 * .68, map_area * .59) * 1.76)
 map_left = margin + (map_area - map_width) / 2
-layer_y = 65
-globe_min_y, globe_max_y = layer_y + 19, 540 - 54
+layer_y = 51
+globe_min_y, globe_max_y = layer_y + 17, 540 - 49
 planet_y = (globe_min_y + globe_max_y) / 2
-planet_height = min(540 * .68, map_area * .59, map_area / 1.76)
-planet_diameter = min(map_width * .72, planet_height * 1.18, (globe_max_y - globe_min_y) / 1.035)
+planet_diameter = min(map_area - 24, (globe_max_y - globe_min_y) / 1.035)
 # Center of row 4, column 8 (region 56), away from an edge or another control.
 region_x = map_left + map_width / 2 - planet_diameter / 32 * (1-(1/8)**2)**.5
 region_y = planet_y + planet_diameter / 16

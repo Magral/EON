@@ -289,14 +289,20 @@ local function get_geometry(self)
     local map_area = width * 0.67
     local _, _, _, _, grid_width, grid_height = ScreenLayout.fit(
         1.76, 1, map_area, math.min(height * 0.68, map_area * 0.59), "contain")
-    -- Preserve the map's 2:1 data while projecting its live surface onto a globe.
-    local layer_y, legend_y = 65, 42
-    local globe_min_y, globe_max_y = layer_y + 19, height - 54
-    -- The active tab and layer already name the view. Give the freed vertical
-    -- space to the globe without covering the header, legend or touch targets.
+    -- The Planet tab uses most of the available height for the scene.
+    -- Keep the civilizations map at its own geometry for its existing panels.
+    local planet_stage = self.view == "map"
+    local layer_y, legend_y = planet_stage and 51 or 65, planet_stage and 29 or 42
+    local globe_min_y = layer_y + (planet_stage and 17 or 19)
+    local globe_max_y = height - (planet_stage and 49 or 54)
     local planet_center_y = (globe_min_y + globe_max_y) * .5
-    local planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
-        (globe_max_y - globe_min_y) / 1.035)
+    local planet_diameter
+    if planet_stage then
+        planet_diameter = math.min(map_area - 24, (globe_max_y - globe_min_y) / 1.035)
+    else
+        planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
+            (globe_max_y - globe_min_y) / 1.035)
+    end
     local cell_x = planet_diameter / 16
     local cell = planet_diameter / 8
     return {
@@ -811,7 +817,14 @@ local function draw_map(self, g)
     local center_x = g.map_left + g.grid_width * 0.5
     local center_y = g.map_bottom + g.grid_height * 0.5
     if texture_ready then
-        draw_space(self, g, center_x, center_y)
+        if self.view == "map" then
+            local frame_w, frame_h = g.grid_width + 16, g.planet_diameter * 1.035 + 4
+            add_box(self, center_x, center_y, frame_w + 2, frame_h + 2, COLORS.border)
+            add_box(self, center_x, center_y, frame_w, frame_h, COLORS.background)
+            draw_space(self, g, center_x, center_y, frame_w, frame_h)
+        else
+            draw_space(self, g, center_x, center_y)
+        end
         -- The atmospheric halo belongs behind the opaque terrain, not over it.
         add_pie(self, center_x, center_y, g.planet_diameter * 1.035, g.planet_diameter * 1.035,
             vmath.vector4(0.12, 0.46, 0.65, 0.42))
@@ -3251,7 +3264,7 @@ local function render(self)
         draw_species_panel(self, g)
     end
 
-    local footer = add_text(self, g.margin + 6, 22,
+    local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or 22,
         "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or "") ..
         (self.world.meta.recovered_from_backup and "  ·  МИР ВОССТАНОВЛЕН ИЗ РЕЗЕРВНОЙ КОПИИ" or ""),
