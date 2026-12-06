@@ -61,7 +61,7 @@ function M.rasterize(seed, region, era, color, district_count, size)
 end
 
 -- Composite a premultiplied settlement onto an opaque landscape with bottom-up rows.
-function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height, hero_aspect)
+function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height, hero_aspect, water_foreground)
     sprite_size = sprite_size or M.SIZE
     local waterline = sprite_size / 4
     -- Close observation fills the frame without stretching the city on 20:9.
@@ -80,6 +80,11 @@ function M.in_landscape(background, width, height, sprite, water, pollution, spr
             local sx = math.floor((x - left) * sprite_size / size_x)
             local sy = math.floor((y - bottom) * sprite_size / size_y)
             local reflection = water and sy < waterline
+            -- Close scenes can put real dock pixels in front of the waterline.
+            -- Leave water reflection in the transparent gaps between decks.
+            if reflection and water_foreground and sx >= 0 and sx < sprite_size and sy >= 0 then
+                reflection = sprite:byte((sy * sprite_size + sx) * 4 + 4) == 0
+            end
             if reflection then
                 sy = waterline * 2 - sy
                 sx = sx + math.floor(math.sin(y * 1.8 * 64 / height) * 2 * sprite_size / M.SIZE)
