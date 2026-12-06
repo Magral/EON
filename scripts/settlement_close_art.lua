@@ -52,6 +52,16 @@ function M.rasterize(seed, region, era, density, light)
         end
     end
 
+    -- Two or three routes lead from near ground to the existing main lane.
+    -- The front row determines the points they serve; composition still follows
+    -- population and era instead of adding new fictional settlements.
+    local approaches={}
+    for i=1,density>=6 and 3 or 2 do
+        local c=town[#town-density+floor((i-.5)*density/(density>=6 and 3 or 2))+1]
+        local x=c.x-.08*c.w
+        approaches[i]={x=x, lean=(x-48)*.24, top=24+sin(x*.07+region.id)*1.4,
+            base=7+(c.id%3)*1.3, width=2.1+era*.17}
+    end
     local columns,pixels={},{}
     for px=0,M.SIZE-1 do
         local x=(px+.5)*96/M.SIZE
@@ -75,6 +85,39 @@ function M.rasterize(seed, region, era, density, light)
                 r,g,b=low[1]*floor_light+high[1]*moss*.18,low[2]*floor_light+high[2]*moss*.18,
                     low[3]*floor_light+high[3]*moss*.12
                 a=unit((1-q)*4)*.85
+            end
+            -- Tapered connections read as depth. Pontoons have beams and
+            -- cross-planks; dry and cold sites share a lower route grade only.
+            if y>=5 and y<27 then
+                for _,route in ipairs(approaches) do
+                    local t=unit((y-route.base)/(route.top-route.base))
+                    local center=route.x+route.lean*(1-t)
+                    local side=(x-center)/(route.width*(1.16-.42*t))
+                    if y>=route.base and y<=route.top and abs(side)<1.23 then
+                        local edge=unit((1.24-abs(side))*4)
+                        local join=unit((route.top-y)*.66+.8)
+                        local boards=(y+region.id*.11)%2.1<.32 and .70 or 1
+                        if kind=="shell" then
+                            local l=(.72+.24*(1-side))*boards*join
+                            if abs(side)>.84 then
+                                r,g,b,a=.15*l,.27*l,.26*l,edge*.96
+                            else
+                                r,g,b,a=.43*l,.61*l,.52*l,edge*.98
+                            end
+                        else
+                            local marl=(kind=="terrace" and .85 or .62)+.08*sin(x*2+y*1.1)
+                            local shade=marl*(.76+.18*t)*(1-abs(side)*.21)
+                            local rough=(.36+.44*unit(y/25))*edge
+                            r,g,b=(r*(1-rough)+(low[1]+high[1]*.39)*shade*rough),
+                                (g*(1-rough)+(low[2]+high[2]*.39)*shade*rough),
+                                (b*(1-rough)+(low[3]+high[3]*.28)*shade*rough)
+                            a=max(a,rough*.83)
+                        end
+                    elseif kind=="shell" and y>=route.base-1.6 and y<route.base and abs(x-route.x-route.lean)<route.width*1.48 then
+                        local beam=(x-route.x-route.lean+route.width*1.5)%(route.width*1.75)<.85
+                        if beam or y>route.base-.65 then r,g,b,a=.15,.25,.25,.94 end
+                    end
+                end
             end
             -- Parallel docks in wetlands/ocean, terraces or roads on land.
             local path_y=24+sin(x*.07+region.id)*1.4
