@@ -1254,7 +1254,7 @@ local function set_ocean_glints(self, phase)
     end
 end
 
-local function draw_ocean_glints(self, region, center, scene_y, width, height)
+local function draw_ocean_glints(self, region, center, scene_y, width, height, waterfront)
     if region.biome ~= "ocean" or PlanetMap.sea_ice_strength(region) >= .53 then return end
     local name, size = "eon_water_glint", 32
     if not self.dynamic_textures[name] or self.dynamic_textures[name].revision ~= 1 then
@@ -1273,19 +1273,36 @@ local function draw_ocean_glints(self, region, center, scene_y, width, height)
         local depth = (i - 1) / 13
         local jitter = ((salt % 1021 + i * 61) % 103) / 102 - .5
         local u = math.max(.09, math.min(.91, sun + jitter * (.12 + depth * .24)))
+        local band = .08 + depth * .31
+        if waterfront then
+            -- The composited pier occupies the middle band. Put moving glints
+            -- below its ends and outside the platform, not over its planks.
+            if i <= 10 then
+                u = .12 + ((salt % 1021 + i * 31) % 97) / 96 * .76
+                band = .033 + depth * .087
+            else
+                u = (i % 2 == 0 and .12 or .88) + jitter * .065
+                band = .15 + (i-10) * .022
+            end
+        end
         local x = center + width * (u - .5)
-        local y = bottom + height * (.08 + depth * .31)
+        local y = bottom + height * band
         local tint = vmath.vector4(.55 + light * .38, .81 + light * .10, 1, 0)
         local node = add_box(self, x, y, 14 + (1 - depth) * 41, 2 + (1 - depth) * 4, tint)
         gui.set_texture(node, name)
         self.water_glints[i] = {node = node, x = x, y = y, phase = i * 1.83 + salt % 7,
-            travel = .16 + (1 - depth) * .52, strength = .22 + light * .23,
+            travel = .16 + (1 - depth) * .52, strength = (.22 + light * .23) * (waterfront and .81 or 1),
             position = vmath.vector3(x, y, 0), color = tint}
     end
     set_ocean_glints(self, self.water_phase)
-    if self.android_probe and self.water_probe_region ~= region.id then
-        self.water_probe_region = region.id
-        print("EON ANDROID PANORAMA WATER region=" .. region.id .. " glints=" .. #self.water_glints)
+    if self.android_probe then
+        local probe = waterfront and "waterfront_probe" or "water_probe_region"
+        local key = waterfront and (self.view .. ":" .. region.id) or region.id
+        if self[probe] ~= key then
+            self[probe] = key
+            print((waterfront and "EON ANDROID WATERFRONT view=" .. self.view or "EON ANDROID PANORAMA WATER")
+                .. " region=" .. region.id .. " glints=" .. #self.water_glints)
+        end
     end
 end
 
@@ -1832,6 +1849,7 @@ local function draw_civilization_hero(self,g,region,settlement,society)
     add_box(self,x,y,w+2,h+2,COLORS.border)
     add_box(self,x,y,w,h,COLORS.panel_alt)
     draw_settlement_scene(self,region,settlement,society,x,y,w,h,true,nil,true)
+    draw_ocean_glints(self,region,x,y,w,h,true)
     local biome=EON.Biomes[region.biome]
     add_box(self,g.margin+106,top-18,190,25,vmath.vector4(.025,.055,.085,.94))
     add_text(self,g.margin+106,top-18,compact_species_name(biome and biome.name or "Неизвестный биом",180,.54),
@@ -2005,6 +2023,7 @@ local function draw_settlement_close(self, g)
     local scene_y = (scene_top + scene_bottom)*.5
     add_box(self, title_x, scene_y, scene_width+2, scene_h+2,COLORS.border)
     draw_settlement_scene(self,region,settlement,society,title_x,scene_y,scene_width,scene_h,true,nil,true)
+    draw_ocean_glints(self,region,title_x,scene_y,scene_width,scene_h,true)
 
     local biome = EON.Biomes[region.biome]
     local tag_x=margin+99
@@ -3345,7 +3364,7 @@ local function set_world(self, world, index, save_blocked)
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
     self.cloud_angle = (world.meta.seed or 0) % 360
     self.water_phase = (world.meta.seed or 0) % 97 * .17
-    self.water_probe_region = nil
+    self.water_probe_region, self.waterfront_probe = nil, nil
     self.rng = EON.RNG.for_biosphere(world)
     self.season_accumulator, self.refresh_accumulator = 0, 0
     Navigation.reset(self,world)
