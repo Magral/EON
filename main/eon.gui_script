@@ -154,7 +154,7 @@ local function add_species_portrait(self, species, x, y, diameter, cutout)
     local key = table.concat({ tostring(seed), tostring(species.id), tostring(species.role),
         tostring(species.lineage_id or species.parent_lineage_id or ""), tostring(species.mutation_count or 0),
         tostring(traits.thermal_optimum), tostring(traits.defense),
-        tostring(traits.attack), tostring(traits.senses),
+        tostring(traits.attack), tostring(traits.senses), tostring(traits.mobility), tostring(traits.resilience),
         tostring((species.habitats or {}).ocean), tostring(not not cutout) }, ":")
     local name = "eon_selected_organism"
     local size = SpeciesPortrait.SIZE
@@ -609,8 +609,11 @@ local function organism_thumbnail(self, species, slot, x, y, size, live_traits)
     end
     local seed = self.world.meta.seed
     local traits = (not live_traits and species.founder_traits) or species.traits or {}
-    local key = table.concat({seed, species.id, species.role,
+    local lineage = species.lineage_id or species.parent_lineage_id or species.id
+    local founder = tostring(lineage):match("^([^/]+)") or tostring(lineage)
+    local key = table.concat({seed, species.id, species.role, founder,
         tostring(traits.defense), tostring(traits.attack), tostring(traits.senses),
+        tostring(traits.mobility), tostring(traits.resilience),
         tostring(traits.thermal_optimum), tostring((species.habitats or {}).ocean)}, ":")
     self.tree_thumbnail_keys = self.tree_thumbnail_keys or {}
     local name = "eon_lineage_thumbnail_" .. slot
@@ -618,7 +621,8 @@ local function organism_thumbnail(self, species, slot, x, y, size, live_traits)
     if self.tree_thumbnail_keys[slot] ~= key then
         local pixels = cached_pixels(self, "lineage", key, function()
             return SpeciesPortrait.rasterize({
-                id = species.id, role = species.role, traits = traits, habitats = species.habitats
+                id = species.id, role = species.role, lineage_id = founder,
+                traits = traits, habitats = species.habitats
             }, seed, true, true)
         end)
         if upload_texture(self, name, raster_size, raster_size, pixels, key) then
