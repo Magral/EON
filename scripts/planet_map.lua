@@ -277,22 +277,24 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         (temperatures[sw]*west_weight + temperatures[se]*tx)*ty
                     local moisture = (moistures[nw]*west_weight + moistures[ne]*tx)*north_weight +
                         (moistures[sw]*west_weight + moistures[se]*tx)*ty
-                    -- Broad ridges combine two existing seed fields, rather
-                    -- than letting high-frequency detail scatter rock spots.
-                    -- Real elevation still sets where rock can rise.
-                    local fold = terrain*.67 + detail*.33
+                    -- A compact, asymmetric ridge profile has a broad
+                    -- sunward shoulder and a narrow, darker lee side. The
+                    -- same cached fields keep neighbouring ridges connected.
+                    local fold = terrain*.60 + detail*.32 + fine*.08
                     local crest = clamp(1 - math.abs(fold-.51)*6.8, 0, 1)
                     local upland = clamp((elevation-.46+(terrain-.5)*.12)*2.65, 0, 1)
-                    local peaks = crest*upland
-                    local relief = clamp(.80 + terrain*.23 + fine*.24 +
-                        slope*(.62+upland*2.7) + hillshade, .34, 1.43)
-                    local mountain = upland*(.22+crest*.49)
-                    local frost = clamp((.38-temperature+peaks*.43+fine*.075)*3.95, 0, .81)
+                    local facing = (fold-.51)*crest
+                    local peaks = crest*upland*inland
+                    local relief = clamp(.80 + terrain*.23 + fine*.16 +
+                        slope*(.62+upland*2.35) + hillshade + facing*upland*3.1, .34, 1.43)
+                    local mountain = upland*(.18+crest*.60)
+                    local frost = clamp((.38-temperature+peaks*.54+fine*.075)*3.95, 0, .85)
                     local base_light = relief*(1-mountain)*(1-frost)
-                    local rock = mountain*(1-frost)*(.89+hillshade*.96+slope*1.72)
-                    red = red*base_light + .65*rock + .77*frost
-                    green = green*base_light + .60*rock + .88*frost
-                    blue = blue*base_light + .51*rock + .97*frost
+                    local rock = mountain*(1-frost)*(.85+hillshade*.96+slope*1.72+facing*3.5+fine*.24)
+                    local snow = frost*(1+facing*upland*1.6)
+                    red = red*base_light + .65*rock + .77*snow
+                    green = green*base_light + .60*rock + .88*snow
+                    blue = blue*base_light + .51*rock + .97*snow
 
                     -- The same region can become dusty when warm and dry, without changing its biome.
                     local dry = clamp((0.42 - moisture) * 2.8, 0, 0.65) *
