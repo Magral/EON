@@ -277,19 +277,22 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         (temperatures[sw]*west_weight + temperatures[se]*tx)*ty
                     local moisture = (moistures[nw]*west_weight + moistures[ne]*tx)*north_weight +
                         (moistures[sw]*west_weight + moistures[se]*tx)*ty
-                    local ridge = 1 - math.abs(detail * 2 - 1)
-                    local upland = clamp((elevation - 0.48 + (terrain - 0.5) * 0.17) * 2.4, 0, 1)
-                    local peaks = clamp((ridge - 0.62) * 2.6, 0, 1) * upland
-                    -- Combine broad and cached detail slopes in one light term.
-                    local relief = clamp(.76 + terrain * .29 + fine * .32 +
-                        slope * (.65 + upland * 2.8) + hillshade, .32, 1.48)
-                    local mountain = clamp(upland * .18 + peaks * .57, 0, .72)
-                    local frost = clamp((.39 - temperature + peaks * .35 + fine * .064) * 3.6, 0, .73)
-                    local base_light = relief * (1 - mountain) * (1 - frost)
-                    local rock = mountain * (1 - frost) * (1 + hillshade * .78 + slope * 1.6)
-                    red = red * base_light + .61 * rock + .75 * frost
-                    green = green * base_light + .59 * rock + .87 * frost
-                    blue = blue * base_light + .49 * rock + .95 * frost
+                    -- Broad ridges combine two existing seed fields, rather
+                    -- than letting high-frequency detail scatter rock spots.
+                    -- Real elevation still sets where rock can rise.
+                    local fold = terrain*.67 + detail*.33
+                    local crest = clamp(1 - math.abs(fold-.51)*6.8, 0, 1)
+                    local upland = clamp((elevation-.46+(terrain-.5)*.12)*2.65, 0, 1)
+                    local peaks = crest*upland
+                    local relief = clamp(.80 + terrain*.23 + fine*.24 +
+                        slope*(.62+upland*2.7) + hillshade, .34, 1.43)
+                    local mountain = upland*(.22+crest*.49)
+                    local frost = clamp((.38-temperature+peaks*.43+fine*.075)*3.95, 0, .81)
+                    local base_light = relief*(1-mountain)*(1-frost)
+                    local rock = mountain*(1-frost)*(.89+hillshade*.96+slope*1.72)
+                    red = red*base_light + .65*rock + .77*frost
+                    green = green*base_light + .60*rock + .88*frost
+                    blue = blue*base_light + .51*rock + .97*frost
 
                     -- The same region can become dusty when warm and dry, without changing its biome.
                     local dry = clamp((0.42 - moisture) * 2.8, 0, 0.65) *
@@ -303,20 +306,25 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local cover = ((canopy[nw]*west_weight + canopy[ne]*tx)*north_weight
                         + (canopy[sw]*west_weight + canopy[se]*tx)*ty)
                         * (1-frost) * (1-upland*.59)
-                    local crowns = clamp((fine * 2.25 + .27 + (detail-.5)*.52),0,1)
-                    local shaded = cover * (1-crowns) * .64
-                    local sunlit = cover * crowns * .59
-                    red = red * (1-shaded*.54) + sunlit * (.14 + temperature*.19)
-                    green = green * (1-shaded*.37) + sunlit * .47
-                    blue = blue * (1-shaded*.28) + shaded * .085 + sunlit * .06
+                    local crowns = clamp(fine*1.32 + .39 + (detail-.5)*.42, 0, 1)
+                    local shaded = cover*(1-crowns)*.64
+                    local sunlit = cover*crowns*.58
+                    -- A muted forest floor makes brighter crowns and pale
+                    -- ridgelines readable without turning every belt neon.
+                    red = red*(1-shaded*.53) + sunlit*(.16+temperature*.15)
+                    green = green*(1-shaded*.40) + sunlit*.31
+                    blue = blue*(1-shaded*.26) + shaded*.085 + sunlit*.055
 
-                    local river_noise = detail
-                    local river = clamp((0.022 - math.abs(river_noise - 0.5)) / 0.022, 0, 1) *
-                        clamp((land - shoreline - 0.025) * 6, 0, 1)
-                    river = river * 0.54 * moisture * (1 - upland * 0.65)
-                    red = red * (1 - river) + 0.06 * river
-                    green = green * (1 - river) + 0.64 * river
-                    blue = blue * (1 - river) + 0.78 * river
+                    -- Most pixels are outside the very narrow channel:
+                    -- skip the moisture blend when its opacity is exactly zero.
+                    local river_edge = .022 - math.abs(detail-.5)
+                    if river_edge > 0 then
+                        local river = river_edge/.022 * clamp((land-shoreline-.025)*6,0,1)
+                        river = river*.54*moisture*(1-upland*.65)
+                        red = red*(1-river) + .06*river
+                        green = green*(1-river) + .64*river
+                        blue = blue*(1-river) + .78*river
+                    end
                     local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
                         * (.42+clamp(.24+fine*.56,0,.5))
                     if ledge > 0 then
