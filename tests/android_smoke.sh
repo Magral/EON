@@ -349,7 +349,7 @@ PY
     adb exec-out screencap -p > "$reports/$phase-history-event.png"
     tap_and_wait "$history_back_x" "$history_back_y" "EON ANDROID HISTORY LIST"
     tap_and_wait "$outcome_x" "$y" "EON ANDROID VIEW outcome" 1
-    sleep 1
+    wait_log "EON ANDROID OUTCOME PORTRAIT seed="
     adb exec-out screencap -p > "$reports/$phase-outcome.png"
     tap_and_wait "$outcome_detail_x" "$outcome_detail_y" "EON ANDROID OUTCOME DETAILS true"
     sleep 1
