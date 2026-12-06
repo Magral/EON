@@ -213,9 +213,11 @@ archive_card = (logical_width - margin * 4 - logical_width * .036) / 3
 map_area = logical_width * .67
 map_width = min(map_area, min(540 * .68, map_area * .59) * 1.76)
 map_left = margin + (map_area - map_width) / 2
-planet_y = 540 * .51
+layer_y = 65
+globe_min_y, globe_max_y = layer_y + 19, 540 - 54
+planet_y = (globe_min_y + globe_max_y) / 2
 planet_height = min(540 * .68, map_area * .59, map_area / 1.76)
-planet_diameter = min(map_width * .72, planet_height * 1.18, 2 * min(planet_y-93, 540-79-planet_y) / 1.035)
+planet_diameter = min(map_width * .72, planet_height * 1.18, (globe_max_y - globe_min_y) / 1.035)
 # Center of row 4, column 8 (region 56), away from an edge or another control.
 region_x = map_left + map_width / 2 - planet_diameter / 32 * (1-(1/8)**2)**.5
 region_y = planet_y + planet_diameter / 16
@@ -232,7 +234,7 @@ settings_tap_y = 27
 print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
       tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(side_left + side_width / 2), gui_y(75), tab(4), tab(5), tab(6),
-      x(species_layer), y(467), x(species_layer + (map_width - 10) / 9), x(logical_width / 2), gui_y(540 * .40),
+      x(species_layer), gui_y(layer_y), x(species_layer + (map_width - 10) / 9), x(logical_width / 2), gui_y(540 * .40),
       x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
       x(side_left + side_width / 2), gui_y(civ_scene_bottom - 37),
