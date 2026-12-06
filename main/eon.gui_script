@@ -2130,49 +2130,42 @@ local function draw_technology_panel(self,g)
     self.technology_selected=math.max(1,math.min(#active,self.technology_selected or 1))
     local v=active[self.technology_selected]
     local t=EON.Technology.summary(self.world,v.id)
-    local x_left=x-w*.275
-    local x_right=x+w*.255
     add_button(self,g.margin+68,y,120,26,"НАУКА","view_science",false)
     add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
 
     local eras=EON.Technology.eras()
     local era_images={"agriculture","industry","science","insight","space"}
-    local gap=8
-    local small_width=(w-gap*(#eras-1))/(#eras+1)
-    local cursor=x-w*.5
+    local info_w=w*.451
+    local x_right=x+w*.272
+    local scene_w=w*.516
+    local x_left=g.margin+scene_w*.5
+    local gap=7
+    local card_width=(info_w-2*gap)/3
     for index,era in ipairs(eras) do
-        local achieved=index-1<t.era
+        local row=index<=3 and 0 or 1
+        local column=row==0 and index-2 or index-4.5
+        local future=index-1>t.era
         local current=index-1==t.era
-        local card_width=small_width*(current and 2 or 1)
-        local cx=cursor+card_width*.5
-        cursor=cursor+card_width+gap
-        local card_y=y-(current and 110 or 118)
-        local card_height=current and 128 or 104
-        local art_height=current and 77 or 59
-        local art_y=card_y+15
-        local title_scale=current and .49 or .33
-        local accent=current and COLORS.season or (achieved and COLORS.accent or COLORS.muted)
-        add_box(self,cx,card_y,card_width,card_height,
-            current and COLORS.accent_dark or COLORS.panel_alt)
-        add_box(self,cx,card_y+card_height*.5-1,card_width,current and 3 or 1,
-            current and COLORS.season or COLORS.border)
-        add_atlas_image(self,cx,art_y,card_width-10,art_height,era_images[index],.16)
-        local veil=gui.new_box_node(vmath.vector3(cx,art_y,.27),
-            vmath.vector3(card_width-10,art_height,0))
-        gui.set_color(veil,vmath.vector4(.018,.035,.055,current and .18 or (achieved and .35 or .68)))
+        local cx=x_right+column*(card_width+gap)
+        local cy=374-row*97
+        local tint=current and COLORS.season or (future and COLORS.muted or COLORS.accent)
+        add_box(self,cx,cy,card_width,89,current and COLORS.accent_dark or COLORS.panel_alt)
+        add_box(self,cx,cy+44,card_width,current and 3 or 1,current and tint or COLORS.border)
+        add_atlas_image(self,cx,cy+17,card_width-5,49,era_images[index],.16)
+        local veil=gui.new_box_node(vmath.vector3(cx,cy+17,.27),vmath.vector3(card_width-5,49,0))
+        gui.set_color(veil,vmath.vector4(.018,.035,.055,future and .35 or .10))
         self.nodes[#self.nodes+1]=veil
-        local title=add_text(self,cx,card_y-(current and 28 or 22),era.name,title_scale,
-            current and COLORS.text or accent)
-        gui.set_size(title,vmath.vector3((card_width-12)/(title_scale*1.3),28,0))
+        local title_scale=.36
+        local title=add_text(self,cx,cy-19,era.name,title_scale,COLORS.text)
+        gui.set_size(title,vmath.vector3((card_width-8)/(title_scale*1.3),26,0))
         gui.set_line_break(title,true)
-        local state=current and "ТЕКУЩАЯ ЭПОХА" or (achieved and "ПРОЙДЕНА" or "ВПЕРЕДИ")
-        add_text(self,cx,card_y-(current and 50 or 42),state,current and .36 or .27,accent)
+        local state=current and "ТЕКУЩАЯ" or (future and "ВПЕРЕДИ" or "ПРОЙДЕНА")
+        add_text(self,cx,cy-37,state,.29,tint)
+        add_pie(self,cx-card_width*.5+9,cy-37,5,5,tint)
     end
 
-    -- Show the current era through an actual settlement of the selected society.
-    local scene_w=w*.42
-    local info_h,info_y=156,168
-    add_box(self,x_left,info_y,scene_w,info_h,COLORS.panel_alt)
+    -- The actual settlement leads; illustrations of other epochs are
+    -- labelled context, not a fabricated snapshot of this planet.
     local town_count,leading=0,nil
     for _,settlement in ipairs(c.settlements) do
         if settlement.civilization_id==v.id and settlement.population>0 then
@@ -2184,20 +2177,25 @@ local function draw_technology_panel(self,g)
         end
     end
     local region=leading and self.world.planet.map.regions[leading.region_id]
-    add_text(self,x_left,info_y+63,"ТЕКУЩАЯ ЭПОХА · ПОСЕЛЕНИЕ",.46,COLORS.accent)
+    local scene_y,scene_h=267,306
+    add_box(self,x_left,scene_y,scene_w,scene_h+2,COLORS.border)
     if region then
-        draw_settlement_scene(self,region,leading,v,x_left,info_y-3,scene_w-16,95,true)
-        local biome=EON.Biomes[region.biome]
-        add_text(self,x_left,info_y-65,
-            "РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом").." · "..
-            integer(leading.population).." ЖИТ.",.39,COLORS.text)
+        draw_settlement_scene(self,region,leading,v,x_left,scene_y,scene_w-2,scene_h,true,nil,true)
     else
-        add_atlas_image(self,x_left,info_y-3,scene_w-16,95,era_images[(v.technology.era or 0)+1] or "agriculture",.16)
-        add_text(self,x_left,info_y-65,"НЕТ АКТИВНОГО ПОСЕЛЕНИЯ",.39,COLORS.muted)
+        add_box(self,x_left,scene_y,scene_w-2,scene_h,COLORS.panel_alt)
+        add_text(self,x_left,scene_y,"НЕТ АКТИВНОГО ПОСЕЛЕНИЯ",.48,COLORS.muted)
+    end
+    add_box(self,x_left,407,scene_w-2,27,vmath.vector4(.025,.055,.085,.89))
+    local current=eras[t.era+1]
+    add_text(self,x_left,407,current and current.name or "",.55,COLORS.selected)
+    if region then
+        local biome=EON.Biomes[region.biome]
+        add_text(self,x_left,95,"РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом")..
+            " · "..integer(leading.population).." ЖИТ.",.44,COLORS.text)
     end
 
+    local info_h,info_y=156,139
     local subsistence,early_technology=EON.Civilization.subsistence_summary(v)
-    local info_w=w*.48
     add_box(self,x_right,info_y,info_w,info_h,COLORS.panel)
     add_text(self,x_right,info_y+info_h*.5-7,compact_species_name(v.name,info_w-24,.46),.46,COLORS.selected)
     local card_gap=6
