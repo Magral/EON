@@ -63,6 +63,9 @@ for _,case in ipairs(cases) do
         and not now.outcome and now.stats.year>year,"first outcome was overwritten")
     if expected_recovery then
         assert(past.stats.living_societies==0 and now.stats.living_societies>0)
+        local status,recorded,explanation=view.after_first(kind,year,now.stats.year,now.stats.living_societies)
+        assert(status and recorded and now.reason==explanation)
+        assert(not view.after_first(kind,year,year,1) and not view.after_first(kind,year,now.stats.year,0))
     end
     print(string.format("PASS seed=%d v6 %s first=%d observing=%d first_societies=%d current_societies=%d",
         seed,kind,year,now.stats.year,past.stats.living_societies,now.stats.living_societies))
