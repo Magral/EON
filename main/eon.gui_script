@@ -1485,7 +1485,7 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
             if close then sprite = SettlementCloseArt.rasterize(seed, region, era, density, light)
             else sprite = SettlementArt.rasterize(seed, region, era, accent, density) end
             return SettlementArt.in_landscape(background, w, h, sprite, aquatic, haze / 4, sprite_size,
-                close and not aquatic and .24 or nil, hero and aspect or nil)
+                close and not aquatic and .24 or nil, hero and aspect or nil, close and aquatic)
         end)
         if upload_texture(self, name, w, h, pixels, key) then self.settlement_scene_keys[name] = key end
     end
