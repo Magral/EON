@@ -14,6 +14,7 @@ local DynamicTexture = require "visual_core.dynamic_texture"
 local TextureCache = require "visual_core.texture_cache"
 local ScreenLayout = require "visual_core.screen_layout"
 local PlanetAtmosphere = require "scripts.planet_atmosphere"
+local UiChrome = require "scripts.ui_chrome"
 
 -- Shared cache for reusable local art; paused map layers have their own budget.
 local function cached_pixels(self, kind, key, generate)
@@ -203,10 +204,22 @@ local function add_text(self, x, y, value, scale, color)
 end
 
 local function add_button(self, x, y, width, height, label, action, active)
+    local control = action == "toggle_pause" or action == "view_settings"
+    local state = active and "selected" or (control and "control" or "idle")
     local color = active and COLORS.accent_dark or COLORS.panel_alt
-    local node = add_box(self, x, y, width, height, color)
+    local name = "eon_ui_button_" .. state
+    local texture = self.dynamic_textures[name]
+    if not texture or texture.revision ~= UiChrome.REVISION then
+        local pixels = cached_pixels(self, "chrome", state, function() return UiChrome.rasterize(state) end)
+        if upload_texture(self, name, UiChrome.WIDTH, UiChrome.HEIGHT, pixels, UiChrome.REVISION) then
+            texture = self.dynamic_textures[name]
+        end
+    end
+    local ready = texture and texture.revision == UiChrome.REVISION
+    local node = add_box(self, x, y, width, height, ready and vmath.vector4(1, 1, 1, 1) or color)
+    if ready then gui.set_texture(node, name) end
     self.buttons[#self.buttons + 1] = { node = node, action = action }
-    add_text(self, x, y, label, 0.58, active and COLORS.accent or COLORS.text)
+    add_text(self, x, y, label, 0.58, active and COLORS.selected or COLORS.text)
     return node
 end
 
@@ -447,8 +460,11 @@ end
 
 local function draw_header(self, g)
     add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
-    local title = add_text(self, g.margin + 6, g.height - 16, "EON / ЖИВАЯ ПЛАНЕТА", 0.72, COLORS.accent)
+    add_box(self, g.width * 0.5, g.height - 48, g.width, 1, COLORS.border)
+    local title = add_text(self, g.margin + 6, g.height - 16, "EON", .94, COLORS.text)
     gui.set_pivot(title, gui.PIVOT_W)
+    local descriptor = add_text(self, g.margin + 68, g.height - 16, "ЖИВАЯ ПЛАНЕТА", .54, COLORS.accent)
+    gui.set_pivot(descriptor, gui.PIVOT_W)
     add_button(self, g.margin + 258, g.height - 17, 82, 28,
         "НАСТР.", "view_settings", self.view == "settings")
     local climate = self.world.planet.climate or {}
@@ -481,7 +497,6 @@ local function draw_header(self, g)
         local active = self.view == item.id or (self.view == "science" and item.id == "technology")
             or ((self.view == "settlement" or self.view == "diplomacy") and item.id == "civilization")
         add_button(self, x, g.height - 28, tab_width - 5, 30, item.label, item.action, active)
-        if active then add_box(self, x, g.height - 42, tab_width - 9, 2, COLORS.selected) end
     end
     add_button(self, controls_right - 30, g.height - 28, 54, 30,
         self.paused and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused)
