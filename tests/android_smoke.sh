@@ -181,7 +181,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_x city_region_y city_open_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -238,7 +238,8 @@ print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(map_left + map_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
       x(side_left + side_width / 2), gui_y(540 - 70 - 145), gui_y(58),
       x(map_left + map_width / 2 + 2.5 * planet_diameter / 16 * (1-(1/8)**2)**.5),
-      gui_y(planet_y - planet_diameter / 16), gui_y(73))
+      gui_y(planet_y - planet_diameter / 16), gui_y(73),
+      x(map_left + map_width - 12 - 75), x(map_left + 12 + (map_width - 24) * .375), gui_y(325))
 PY
 )
     # Exercise the actual settings controls in both layouts and persistence across app restart.
@@ -317,6 +318,11 @@ PY
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-species-details.png"
     tap_and_wait "$species_details_x" "$species_details_y" "EON ANDROID SPECIES DETAILS false"
+    tap_and_wait "$tree_atlas_x" "$tree_focus_y" "EON ANDROID TREE ATLAS true"
+    capture_landscape "$reports/$phase-lineage-atlas.png"
+    tap_and_wait "$tree_card_x" "$tree_card_y" "EON ANDROID TREE PICK id="
+    capture_landscape "$reports/$phase-lineage-picked.png"
+    tap_and_wait "$tree_atlas_x" "$tree_focus_y" "EON ANDROID TREE ATLAS false"
     tap_and_wait "$technology_x" "$y" "EON ANDROID VIEW technology"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-technology.png"
