@@ -56,6 +56,29 @@ local function bilerp(a, b, c, d, tx, ty, key, fallback)
     return top * (1 - ty) + bottom * ty
 end
 
+-- Exact renderer input for paused map reuse. In normal play the surface
+-- keeps its existing refresh cadence. Values use round-trip precision.
+function M.surface_signature(regions, colors, ocean, biome_layer, geography_context)
+    local f = string.format
+    local samples = {f("%.17g:%.17g:%.17g",ocean.r,ocean.g,ocean.b)}
+    for i, color in ipairs(colors) do
+        local r = regions[i]
+        local rgb = f("%.17g:%.17g:%.17g",color.r,color.g,color.b)
+        local coast = r.biome == "ocean" and "o" or "l"
+        if biome_layer then
+            local temperature = r.temperature or .55
+            samples[i+1] = rgb .. coast .. f("%.17g:%.17g:%.17g:%.17g:%.17g",
+                r.elevation or .55,temperature,r.moisture or .55,r.biomass or 0,
+                r.climate_mean_temperature or temperature)
+        elseif geography_context then
+            samples[i+1] = rgb .. coast
+        else
+            samples[i+1] = rgb
+        end
+    end
+    return table.concat(samples,";")
+end
+
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint)
     width, height = width or M.WIDTH, height or M.HEIGHT

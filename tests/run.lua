@@ -2916,6 +2916,27 @@ test("life overlays retain coast without flattening population values", function
     check(coast:byte(4)==0 and coast:byte((28*112+56)*4+4)==255, "globe alpha changed")
 end)
 
+test("paused surface reuse includes exact renderer inputs", function()
+    local region={biome="ocean",temperature=.21,climate_mean_temperature=.19,moisture=.51,elevation=.33,biomass=.14}
+    local regions,colors,ocean={region},{{r=.05,g=.38,b=.76}},{r=.07,g=.16,b=.30}
+    local function signature(biome,context)
+        return PlanetMap.surface_signature(regions,colors,ocean,biome,context)
+    end
+    local original=signature(true,false)
+    for _,field in ipairs({"temperature","climate_mean_temperature","moisture","elevation","biomass"}) do
+        local v=region[field]
+        region[field]=v+.00000000001
+        check(signature(true,false)~=original,"missed map input: "..field)
+        region[field]=v
+    end
+    check(signature(true,false)==original,"identical map inputs changed key")
+    local coast,plain=signature(false,true),signature(false,false)
+    region.biome="grassland"
+    check(signature(false,true)~=coast and signature(false,false)==plain,"coast isolation failed")
+    colors[1].g=.39
+    check(signature(false,false)~=plain,"missed changed thematic color")
+end)
+
 test("planet surface raster is deterministic, round and separates ocean from land", function()
     local PlanetMap = require "scripts.planet_map"
     local regions, colors = {}, {}
