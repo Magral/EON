@@ -15,6 +15,8 @@ local TextureCache = require "visual_core.texture_cache"
 local ScreenLayout = require "visual_core.screen_layout"
 local PlanetAtmosphere = require "scripts.planet_atmosphere"
 local UiChrome = require "scripts.ui_chrome"
+local WaterMotion = require "visual_core.water_motion"
+local LightMask = require "visual_core.light_mask"
 
 -- Shared cache for reusable local art; paused map layers have their own budget.
 local function cached_pixels(self, kind, key, generate)
@@ -243,6 +245,7 @@ end
 local function clear_scene(self)
     self.archive_portrait_targets = nil
     self.cloud_node = nil
+    self.water_glints = nil
     for index = #self.nodes, 1, -1 do
         gui.delete_node(self.nodes[index])
     end
@@ -1158,6 +1161,55 @@ local function draw_region_panel(self, g)
 
 end
 
+-- A separate bounded motion layer over the cached panorama. Conditions
+-- choose its placement and strength; animation never advances the world RNG.
+local function set_ocean_glints(self, phase)
+    for _, glint in ipairs(self.water_glints) do
+        local dx, dy = WaterMotion.flow(glint.x, glint.y, phase + glint.phase)
+        glint.position.x = glint.x + dx * glint.travel
+        glint.position.y = glint.y + dy * .10
+        local flash = .52 + .48 * math.sin(phase * 2.3 + glint.phase)
+        glint.color.w = glint.strength * (.28 + .72 * flash * flash)
+        gui.set_position(glint.node, glint.position)
+        gui.set_color(glint.node, glint.color)
+    end
+end
+
+local function draw_ocean_glints(self, region, center, scene_y, width, height)
+    if region.biome ~= "ocean" or PlanetMap.sea_ice_strength(region) >= .53 then return end
+    local name, size = "eon_water_glint", 32
+    if not self.dynamic_textures[name] or self.dynamic_textures[name].revision ~= 1 then
+        local pixels = cached_pixels(self, "effects", name, function()
+            return LightMask.generate(size, size, { falloff = .92 })
+        end)
+        if not upload_texture(self, name, size, size, pixels, 1) then return end
+    end
+    local light = ((self.world.planet.climate or {}).insolation or .8)
+    local seed = self.world.meta.seed
+    local salt = ((seed + region.id * 137) % 65521) * 144269
+    local sun = .24 + salt % 511 / 970
+    self.water_glints = {}
+    local bottom = scene_y - height * .5
+    for i = 1, 14 do
+        local depth = (i - 1) / 13
+        local jitter = ((salt % 1021 + i * 61) % 103) / 102 - .5
+        local u = math.max(.09, math.min(.91, sun + jitter * (.12 + depth * .24)))
+        local x = center + width * (u - .5)
+        local y = bottom + height * (.08 + depth * .31)
+        local tint = vmath.vector4(.55 + light * .38, .81 + light * .10, 1, 0)
+        local node = add_box(self, x, y, 14 + (1 - depth) * 41, 2 + (1 - depth) * 4, tint)
+        gui.set_texture(node, name)
+        self.water_glints[i] = {node = node, x = x, y = y, phase = i * 1.83 + salt % 7,
+            travel = .16 + (1 - depth) * .52, strength = .22 + light * .23,
+            position = vmath.vector3(x, y, 0), color = tint}
+    end
+    set_ocean_glints(self, self.water_phase)
+    if self.android_probe and self.water_probe_region ~= region.id then
+        self.water_probe_region = region.id
+        print("EON ANDROID PANORAMA WATER region=" .. region.id .. " glints=" .. #self.water_glints)
+    end
+end
+
 -- A habitat is an observation view, not a new simulation state. Its largest
 -- local living animal (or producer) and the counts come from this same region.
 local function draw_region_panorama(self, g)
@@ -1174,6 +1226,7 @@ local function draw_region_panorama(self, g)
     add_box(self, center, 236, width, 300, COLORS.border)
     add_box(self, center, 236, width - 2, 298, COLORS.panel_alt)
     draw_region_landscape(self, summary, center, 236, width - 2, 298, true, true)
+    draw_ocean_glints(self, summary, center, 236, width - 2, 298)
     local column = math.min(324, width * .41)
     local card_x = g.margin + column * .5 + 13
     add_box(self, card_x, 145, column, 94, vmath.vector4(.025,.055,.08,.91))
@@ -3079,6 +3132,8 @@ local function set_world(self, world, index, save_blocked)
     if surface then DynamicTexture.invalidate(surface) end
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
     self.cloud_angle = (world.meta.seed or 0) % 360
+    self.water_phase = (world.meta.seed or 0) % 97 * .17
+    self.water_probe_region = nil
     self.rng = EON.RNG.for_biosphere(world)
     self.season_accumulator, self.refresh_accumulator = 0, 0
     Navigation.reset(self,world)
@@ -3676,6 +3731,10 @@ function update(self, dt)
     if not self.paused and self.cloud_node then
         self.cloud_angle = (self.cloud_angle + dt * 1.8) % 360
         gui.set_rotation(self.cloud_node, vmath.vector3(0, 0, self.cloud_angle))
+    end
+    if not self.paused and self.water_glints then
+        self.water_phase = self.water_phase + dt
+        set_ocean_glints(self, self.water_phase)
     end
     self.refresh_accumulator = self.refresh_accumulator + dt
     if self.refresh_accumulator >= 0.35 then
