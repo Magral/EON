@@ -209,7 +209,7 @@ tabs = right - tab_width * 7 - 62
 def tab(index):
     return x(tabs + (index - 0.5) * tab_width)
 
-archive_card = (logical_width - margin * 4 - logical_width * .036) / 3
+archive_card = ((logical_width - margin * 4)*.75 - logical_width*.054) / 3
 map_area = logical_width * .67
 map_width = min(map_area, min(540 * .68, map_area * .59) * 1.76)
 map_left = margin + (map_area - map_width) / 2
@@ -232,7 +232,7 @@ founder_y = civ_scene_bottom - 79 + 1
 # Stay inside the button (3..31), below the transient Android status bar.
 settings_tap_y = 27
 print(y(28), x(right - 30), x(tabs - 61), y(28),
-      x(margin * 2 + archive_card / 2), x(logical_width / 2), y(413),
+      x(margin * 2 + archive_card / 2), x(margin * 2 + archive_card * 1.5 + logical_width*.018), y(413),
       tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(side_left + side_width / 2), gui_y(75), tab(4), tab(5), tab(6),
       x(species_layer), gui_y(layer_y), x(species_layer + (map_width - 10) / 9), x(logical_width / 2), gui_y(540 * .40),
       x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
