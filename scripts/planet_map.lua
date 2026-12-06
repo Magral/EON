@@ -13,6 +13,14 @@ local function clamp(value, low, high)
     return value
 end
 
+function M.sea_ice_strength(region)
+    if region.biome ~= "ocean" then return 0 end
+    -- Mean climate matches the globe's refresh cadence. Seasonal snapshots
+    -- can change without invalidating the cached raster.
+    local temperature = region.climate_mean_temperature or region.temperature or .55
+    return clamp((.41 - temperature) * 7.1, 0, 1)
+end
+
 local function noise_sample(ix, iy, salt)
     local hash = (ix * 374761 + iy * 668265 + salt) % 65521
     return ((hash * (hash + 7919)) % 65521) / 65521
@@ -77,14 +85,17 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
             land_mask[i] = regions[i].biome ~= "ocean" and 1 or 0
         end
     end
-    local canopy, grades
+    local canopy, grades, cold_seas
     if biome_layer then
         canopy, grades = {}, {}
+        local freezing, has_frost = {}, false
         local function elevation(x, y)
             return regions[(clamp(y, 0, rows - 1) * columns) + x % columns + 1].elevation or .55
         end
         for i = 1, columns * rows do
             local r = regions[i]
+            local ice = M.sea_ice_strength(r)
+            freezing[i], has_frost = ice, has_frost or ice > 0
             canopy[i] = land_mask[i] * clamp(((r.biomass or 0)-.12)*1.8,0,.92)
                 * clamp(((r.moisture or .55)-.28)*2.5,0,1)
             local x, y = (i - 1) % columns, math.floor((i - 1) / columns)
@@ -92,6 +103,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
             local north_rise = elevation(x, y - 1) - elevation(x, y + 1)
             grades[i] = clamp(east_rise * .79 - north_rise * .66, -.29, .28)
         end
+        if has_frost then cold_seas = freezing end
     end
     local starlight = biome_layer and tonumber(insolation_band)
     local stellar_gain, dusk_strength, rim_cool
@@ -192,6 +204,24 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         * clamp((fine + detail * .18 - .14) * 2.8, 0, .60)
                     green = green + shoal * .29
                     blue = blue + shoal * .21
+                    if cold_seas then
+                        local freezing = ((cold_seas[nw] * west_weight + cold_seas[ne] * tx) * north_weight +
+                            (cold_seas[sw] * west_weight + cold_seas[se] * tx) * ty)
+                        if freezing > .29 then
+                            -- Broken floes and narrow darker leads reuse the
+                            -- existing seed fields, without changing land or depth.
+                            local pack = clamp((freezing - .53 + (terrain - .5) * .38 + fine * .095) * 4.1, 0, .92)
+                            if pack > 0 then
+                                local lead = clamp(1 - math.abs(detail - .51) * 37, 0, 1)
+                                local ridges = clamp((fine + .21) * .85 + detail * .20, 0, .55)
+                                local tint = .68 + ridges * .20 - lead * .10
+                                local cover = pack * (1 - lead * .43)
+                                red = red * (1 - cover) + (tint - .13) * cover
+                                green = green * (1 - cover) + tint * cover
+                                blue = blue * (1 - cover) + (tint + .11) * cover
+                            end
+                        end
+                    end
                 elseif biome_layer then
                     local coastal_sand = clamp(1 - (land - shoreline) / 0.12, 0, 1) *
                         0.15
@@ -349,7 +379,7 @@ end
 M.REGION_WIDTH = 192
 M.REGION_HEIGHT = 64
 
-function M.landscape(region, color, seed, width, height, display_aspect, panorama_light)
+function M.landscape(region, color, seed, width, height, display_aspect, panorama_light, ice_strength)
     width, height = width or M.REGION_WIDTH, height or M.REGION_HEIGHT
     local salt = ((seed + region.id * 137) % 65521) * 144269
     local water = region.biome == "ocean" or region.biome == "wetland"
@@ -448,6 +478,17 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
                     r = color.r * (0.58 + depth * 0.7) + reflection * 0.30 + wave * 0.15
                     g = color.g * (0.81 + depth * 0.9) + reflection * 0.29 + wave * 0.20
                     b = color.b * (0.94 + depth * 0.8) + reflection * 0.17 + wave * 0.25
+                    if ice_strength and ice_strength > .5 and region.biome == "ocean" then
+                        -- Perspective packs the narrow floes toward the horizon.
+                        local distance = 1 - depth
+                        local cracks = smooth_noise(px / (5 + distance * 10) + vapor * .9,
+                            py * (.44 + depth * .80),salt+553)
+                        local ice = clamp((cracks - .50 + (ice_strength - .6)*.57) * 5.2,0,.91)
+                        local edge = clamp(1 - math.abs(cracks - .54)*15,0,1)
+                        local ice_light = (.48 + vapor*.23 + depth*.13 + edge*.09)
+                        r,g,b = r*(1-ice)+(ice_light-.13)*ice,g*(1-ice)+ice_light*ice,
+                            b*(1-ice)+(ice_light+.13)*ice
+                    end
                 else
                     local surface = (0.46 + ridge_detail * 0.65 + vapor * 0.42) * (0.48 + depth * 0.57)
                     local haze = math.max(0, depth - 0.83) * 0.75
