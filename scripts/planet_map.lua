@@ -50,12 +50,6 @@ local function byte(value)
     return math.floor(value * 255 + 0.5)
 end
 
-local function bilerp(a, b, c, d, tx, ty, key, fallback)
-    local top = (a[key] or fallback) * (1 - tx) + (b[key] or fallback) * tx
-    local bottom = (c[key] or fallback) * (1 - tx) + (d[key] or fallback) * tx
-    return top * (1 - ty) + bottom * ty
-end
-
 -- Exact renderer input for paused map reuse. In normal play the surface
 -- keeps its existing refresh cadence. Values use round-trip precision.
 function M.surface_signature(regions, colors, ocean, biome_layer, geography_context)
@@ -108,9 +102,10 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
             land_mask[i] = regions[i].biome ~= "ocean" and 1 or 0
         end
     end
-    local canopy, grades, cold_seas, coastal_elevation
+    local canopy, grades, cold_seas, coastal_elevation, elevations, temperatures, moistures
     if biome_layer then
         canopy, grades, coastal_elevation = {}, {}, {}
+        elevations, temperatures, moistures = {}, {}, {}
         local freezing, has_frost = {}, false
         local function elevation(x, y)
             return regions[(clamp(y, 0, rows - 1) * columns) + x % columns + 1].elevation or .55
@@ -121,7 +116,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
             freezing[i], has_frost = ice, has_frost or ice > 0
             canopy[i] = land_mask[i] * clamp(((r.biomass or 0)-.12)*1.8,0,.92)
                 * clamp(((r.moisture or .55)-.28)*2.5,0,1)
-            coastal_elevation[i] = land_mask[i] * (r.elevation or .55)
+            elevations[i],temperatures[i],moistures[i]=r.elevation or .55,r.temperature or .55,r.moisture or .55
+            coastal_elevation[i] = land_mask[i] * elevations[i]
             local x, y = (i - 1) % columns, math.floor((i - 1) / columns)
             local east_rise = elevation(x + 1, y) - elevation(x - 1, y)
             local north_rise = elevation(x, y - 1) - elevation(x, y + 1)
@@ -270,15 +266,17 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     green = green * (1 - coastal_sand) + 0.68 * coastal_sand
                     blue = blue * (1 - coastal_sand) + 0.42 * coastal_sand
 
-                    local r00, r10, r01, r11 = regions[nw], regions[ne], regions[sw], regions[se]
-                    local elevation = bilerp(r00, r10, r01, r11, tx, ty, "elevation", 0.55)
+                    local elevation = (elevations[nw]*west_weight + elevations[ne]*tx)*north_weight +
+                        (elevations[sw]*west_weight + elevations[se]*tx)*ty
                     -- Interpolate slope illumination across cells so the broad
                     -- landforms have no seams on region boundaries.
                     local inland = clamp((land - shoreline) * 5, 0, 1)
                     local hillshade = ((grades[nw] * west_weight + grades[ne] * tx) * north_weight +
                         (grades[sw] * west_weight + grades[se] * tx) * ty) * inland
-                    local temperature = bilerp(r00, r10, r01, r11, tx, ty, "temperature", 0.55)
-                    local moisture = bilerp(r00, r10, r01, r11, tx, ty, "moisture", 0.55)
+                    local temperature = (temperatures[nw]*west_weight + temperatures[ne]*tx)*north_weight +
+                        (temperatures[sw]*west_weight + temperatures[se]*tx)*ty
+                    local moisture = (moistures[nw]*west_weight + moistures[ne]*tx)*north_weight +
+                        (moistures[sw]*west_weight + moistures[se]*tx)*ty
                     local ridge = 1 - math.abs(detail * 2 - 1)
                     local upland = clamp((elevation - 0.48 + (terrain - 0.5) * 0.17) * 2.4, 0, 1)
                     local peaks = clamp((ridge - 0.62) * 2.6, 0, 1) * upland
