@@ -2555,8 +2555,11 @@ local function archive_population(value)
     return integer(value)
 end
 
-local function archive_outcome(preview)
+local function archive_outcome(preview,current_year)
     if not preview then return "НЕТ ДАННЫХ", COLORS.muted end
+    local current,first=OutcomeView.after_first(preview.outcome,preview.outcome_year,current_year,
+        preview.living_societies)
+    if current then return current,COLORS.accent,first end
     if preview.outcome == "sustainable" then return "УСТОЙЧИВАЯ ЦИВИЛИЗАЦИЯ", COLORS.accent end
     if preview.outcome == "fragile" then return "ХРУПКАЯ ЦИВИЛИЗАЦИЯ", COLORS.selected end
     if preview.outcome == "collapse" then return "КРАХ ЦИВИЛИЗАЦИИ", COLORS.disaster end
@@ -2635,14 +2638,14 @@ local function draw_worlds(self, g)
         add_text(self, x, detail_y, description, .52, COLORS.text)
         if entry.preview then
             local preview = entry.preview
-            local status, status_color = archive_outcome(preview)
+            local status, status_color, first_label = archive_outcome(preview,entry.year)
             add_text(self, x, detail_y - 22, status, .48, status_color)
             add_text(self, x, detail_y - 42, "ВИДОВ " .. integer(preview.living_species) ..
                 "  ·  ПОПУЛЯЦИЯ " .. archive_population(preview.population) ..
                 "  ·  ОБЩЕСТВ " .. integer(preview.living_societies), .43, COLORS.muted)
             if preview.outcome_year then
-                add_text(self, x, detail_y - 60, "ПЕРВЫЙ ИТОГ  ·  ГОД " .. integer(preview.outcome_year),
-                    .43, COLORS.muted)
+                local first = first_label and ("ПЕРВЫЙ: " .. first_label .. "  ·  ") or "ПЕРВЫЙ ИТОГ  ·  ГОД "
+                add_text(self, x, detail_y - 60, first .. integer(preview.outcome_year), .43, COLORS.muted)
             elseif preview.ocean_share then
                 add_text(self, x, detail_y - 60, "ОКЕАН   " .. integer(preview.ocean_share * 100) ..
                     "% КАРТЫ", .43, COLORS.muted)
