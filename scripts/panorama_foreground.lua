@@ -24,12 +24,12 @@ end
 
 local function byte(x) return floor(max(0, min(255, x)) + .5) end
 
-function M.compose(base, width, height, seed, region_id, scene, light)
+function M.compose(base, width, height, seed, region_id, scene, light, sprite_size)
     if not scene then return base end
     local recipe = scene.recipe
     local rng = Random.new((seed + 137 * region_id) % 2147483647):fork("eon.panorama.foreground.v1")
     local sprites, rows = {}, {}
-    local size = 80
+    local size = sprite_size or 80
     for i = 1, 3 do
         sprites[i] = Nature.rasterize(recipe[i + 1], rng:integer(1, 2147483646), size, size,
             { palette = recipe[1] })

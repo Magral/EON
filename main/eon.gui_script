@@ -978,7 +978,7 @@ local function draw_map(self, g)
     end
 end
 
-local function draw_region_landscape(self, region, x, y, width, height, round_sun, panorama)
+local function draw_region_landscape(self, region, x, y, width, height, panorama)
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
     -- Fine seasonal color drift should not trigger a new landscape raster.
@@ -986,35 +986,35 @@ local function draw_region_landscape(self, region, x, y, width, height, round_su
     local steps = 32
     local r, g, b = math.floor(color.x * steps + 0.5), math.floor(color.y * steps + 0.5),
         math.floor(color.z * steps + 0.5)
-    local aspect = round_sun and math.floor(width / height * 8 + .5) / 8 or nil
+    local aspect = math.floor(width / height * 8 + .5) / 8
     local light, elevation_band, foreground, forest_moisture
-    if panorama then
-        local climate = self.world.planet.climate
-        light = math.floor(((climate and climate.insolation) or .80) * 12 + .5)
-        if region.biome ~= "ocean" then
-            elevation_band = math.floor(math.max(0, math.min(1, tonumber(region.elevation) or .55)) * 16 + .5)
-            foreground = PanoramaForeground.settings(region)
-            if region.biome == "temperate_forest" or region.biome == "boreal_forest" or region.biome == "rainforest" then
-                forest_moisture = math.floor(math.max(0, math.min(1,
-                    tonumber(region.climate_mean_moisture or region.moisture) or 0)) * 8 + .5)
-            end
+    local climate = self.world.planet.climate
+    light = math.floor(((climate and climate.insolation) or .80) * 12 + .5)
+    if region.biome ~= "ocean" then
+        elevation_band = math.floor(math.max(0, math.min(1, tonumber(region.elevation) or .55)) * 16 + .5)
+        foreground = PanoramaForeground.settings(region)
+        if region.biome == "temperate_forest" or region.biome == "boreal_forest" or region.biome == "rainforest" then
+            forest_moisture = math.floor(math.max(0, math.min(1,
+                tonumber(region.climate_mean_moisture or region.moisture) or 0)) * 8 + .5)
         end
     end
     local ice = math.floor(PlanetMap.sea_ice_strength(region) * 8 + .5)
     if ice <= 4 then ice = 0 end
     local impact, band = PlanetMap.landscape_impact(region)
-    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect or "wide", light or "-", elevation_band or "-", foreground and foreground.key or "-", forest_moisture or "-", ice, impact, band }, ":")
+    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect, light, elevation_band or "-", foreground and foreground.key or "-", forest_moisture or "-", ice, impact, band }, ":")
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
     local factor = panorama and 2 or 1
-    local texture_width, texture_height = PlanetMap.REGION_WIDTH * factor, PlanetMap.REGION_HEIGHT * factor
+    local texture_width = PlanetMap.REGION_WIDTH * factor
+    -- The map uses the same scene recipe with a smaller, separately cached raster.
+    local texture_height = panorama and PlanetMap.REGION_HEIGHT * factor or 96
     if self[field] ~= key then
         local pixels = cached_pixels(self, name, key, function()
             local scene_region = elevation_band and
                 {id = region.id, biome = region.biome, elevation = elevation_band / 16} or region
             local base = PlanetMap.landscape(scene_region, { r = r / steps, g = g / steps, b = b / steps }, seed,
                 texture_width, texture_height, aspect, light, ice / 8, impact, band, forest_moisture and forest_moisture / 8)
-            return PanoramaForeground.compose(base, texture_width, texture_height, seed, region.id, foreground, light)
+            return PanoramaForeground.compose(base, texture_width, texture_height, seed, region.id, foreground, light, not panorama and 40 or nil)
         end)
         local ready = upload_texture(self, name, texture_width, texture_height, pixels, key)
         if ready then self[field] = key end
@@ -1089,9 +1089,10 @@ local function draw_region_panel(self, g)
     -- The habitat gets the first and largest card. Keep the four local
     -- conditions legible without a dashboard of gauges.
     local scene_width = g.side_width - 16
-    draw_region_landscape(self, summary, center, top-99, scene_width, 133, true)
-    add_button(self, center, top-145, scene_width - 12, 31, "РАССМОТРЕТЬ БИОМ", "view_region", false)
-    local number_y = top-174
+    add_box(self, center, top-89, scene_width+2, 120, COLORS.accent_dark)
+    draw_region_landscape(self, summary, center, top-89, scene_width, 118, false)
+    add_button(self, center, top-164, scene_width, 26, "РАССМОТРЕТЬ БИОМ", "view_region", false)
+    local number_y = top-190
     add_box(self, center, number_y, scene_width, 24, vmath.vector4(.025,.055,.08,.91))
     add_text(self, center, number_y, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .49, COLORS.text)
     local readings = {
@@ -1101,7 +1102,7 @@ local function draw_region_panel(self, g)
         { "БИОМАССА", summary.biomass, COLORS.accent },
     }
     for i, reading in ipairs(readings) do
-        local y = top - (i<=2 and 201 or 221)
+        local y = top - (i<=2 and 214 or 234)
         local x = center + (i%2==1 and -1 or 1) * scene_width*.25
         add_box(self, x, y, scene_width*.5-3, 20, COLORS.panel_alt)
         add_text(self, x, y, reading[1].." "..number(reading[2]), .43, reading[3])
@@ -1113,9 +1114,9 @@ local function draw_region_panel(self, g)
     elseif summary.recovery_active then
         event = "БИОСФЕРА ВОССТАНАВЛИВАЕТСЯ  ·  " .. integer((summary.recovery_progress or 0)*100) .. "%"
     end
-    if event then add_text(self, center, top-240, event, .40, COLORS.selected) end
+    if event then add_text(self, center, top-252, event, .40, COLORS.selected) end
 
-    local card_y = top-292
+    local card_y = top-302
     add_box(self, center, card_y, scene_width, 89, COLORS.panel_alt)
     if species then
         local portrait_x, detail_x = g.side_left+40, g.side_left+72
@@ -1238,7 +1239,7 @@ local function draw_region_panorama(self, g)
     local scene_y, scene_height = 287, 298
     add_box(self, center, scene_y, width, scene_height + 2, COLORS.border)
     add_box(self, center, scene_y, width - 2, scene_height, COLORS.panel_alt)
-    draw_region_landscape(self, summary, center, scene_y, width - 2, scene_height, true, true)
+    draw_region_landscape(self, summary, center, scene_y, width - 2, scene_height, true)
     draw_ocean_glints(self, summary, center, scene_y, width - 2, scene_height)
 
     -- Captions belong to the frame, never to the illustration or motion layer.
@@ -1603,7 +1604,7 @@ local function draw_species_panel(self, g)
         local scene_y,scene_h = g.height - 229,197
         add_box(self,center,scene_y,w,scene_h,COLORS.border)
         add_box(self,center,scene_y,w-2,scene_h-2,COLORS.panel_alt)
-        if region then draw_region_landscape(self,region,center,scene_y,w-2,scene_h-2,true,true) end
+        if region then draw_region_landscape(self,region,center,scene_y,w-2,scene_h-2,true) end
         add_box(self,center,scene_y,w-2,scene_h-2,vmath.vector4(.023,.055,.085,.29))
         local role_color = species.role == "producer" and COLORS.producer or
             (species.role == "predator" and COLORS.disaster or COLORS.consumer)

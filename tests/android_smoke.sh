@@ -239,7 +239,7 @@ print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
       x(side_left + side_width / 2), gui_y(civ_scene_bottom - 37),
       x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(map_left + map_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
-      x(side_left + side_width / 2), gui_y(540 - 70 - 145), gui_y(58),
+      x(side_left + side_width / 2), gui_y(540 - 70 - 164), gui_y(58),
       x(map_left + map_width / 2 + 2.5 * planet_diameter / 16 * (1-(1/8)**2)**.5),
       gui_y(planet_y - planet_diameter / 16), gui_y(73),
       x(map_left + map_width - 12 - 75), x(map_left + 12 + (map_width - 24) * .375), gui_y(325), x(side_left + side_width / 2), gui_y(540 - 117))
