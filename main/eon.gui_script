@@ -1655,11 +1655,11 @@ local function draw_civilization_panel(self,g)
                 scene_region.id,scene_region.biome,settlement.population,scene_h))
         end
     else
-        local state=#living==0 and "Разумная жизнь ещё не возникла" or "В этом мире пока нет поселений"
+        local state=#living==0 and "Разумная жизнь\nещё не возникла" or "В этом мире пока\nнет поселений"
         local empty=add_text(self,x,scene_bottom+scene_h*.57,state,.57,COLORS.text)
         gui.set_size(empty,vmath.vector3((scene_w-22)/.57,44,0))
         gui.set_line_break(empty,true)
-        local hint=add_text(self,x,scene_bottom+scene_h*.30,"Поселения появятся здесь по мере развития мира.",.42,COLORS.muted)
+        local hint=add_text(self,x,scene_bottom+scene_h*.27,"Здесь появятся поселения",.42,COLORS.muted)
         gui.set_size(hint,vmath.vector3((scene_w-20)/.42,40,0))
         gui.set_line_break(hint,true)
     end
@@ -1692,8 +1692,8 @@ local function draw_civilization_panel(self,g)
         gui.set_pivot(count,gui.PIVOT_E)
     end
     local stats_y=scene_bottom-164
-    add_text(self,x,stats_y,integer(c.living_societies).." ОБЩЕСТВ · "..integer(c.settlement_count)..
-        " ПОСЕЛЕНИЙ",.49,COLORS.accent)
+    add_text(self,x,stats_y,"ОБЩЕСТВА "..integer(c.living_societies).." · ПОСЕЛЕНИЯ "..
+        integer(c.settlement_count),.49,COLORS.accent)
     local region=regions[self.selected_region]
     local biome=region and EON.Biomes[region.biome]
     local location="РЕГИОН "..tostring(self.selected_region).." · "..(biome and biome.name or "неизвестный биом")
