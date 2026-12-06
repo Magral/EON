@@ -1228,37 +1228,38 @@ local function draw_region_panorama(self, g)
     local width = g.width - g.margin * 2
     local center = g.width * .5
     local biome = EON.Biomes[summary.biome]
-    add_box(self, center, 414, width, 54, COLORS.panel)
-    add_text(self, center, 427, "ПАНОРАМА  ·  РЕГИОН " .. summary.id, .51, COLORS.accent)
-    add_text(self, center, 404, biome and biome.name or "Неизвестный биом", .78, COLORS.text)
-    add_box(self, center, 236, width, 300, COLORS.border)
-    add_box(self, center, 236, width - 2, 298, COLORS.panel_alt)
-    draw_region_landscape(self, summary, center, 236, width - 2, 298, true, true)
-    draw_ocean_glints(self, summary, center, 236, width - 2, 298)
-    local column = math.min(324, width * .41)
-    local card_x = g.margin + column * .5 + 13
-    add_box(self, card_x, 145, column, 94, vmath.vector4(.025,.055,.08,.91))
-    if species then
-        local portrait_x, text_x = card_x-column*.5+49, card_x-column*.5+92
-        add_species_portrait(self, species, portrait_x, 145, 78)
-        local function line(y, value, scale, color)
-            gui.set_pivot(add_text(self, text_x, y, value, scale, color), gui.PIVOT_W)
-        end
-        line(172, "МЕСТНЫЙ ВИД", .40, COLORS.accent)
-        line(149, compact_species_name(species.name, column-100, .54), .54, COLORS.text)
-        line(122, "В РЕГИОНЕ  " .. integer(summary.species_population), .49, COLORS.muted)
-    else
-        add_text(self, card_x, 145, "ЖИЗНЬ НЕ ОБНАРУЖЕНА", .50, COLORS.muted)
+    add_box(self, center, 459, width, 44, COLORS.panel)
+    add_text(self, center, 469, "ПАНОРАМА  ·  РЕГИОН " .. summary.id, .46, COLORS.accent)
+    add_text(self, center, 450, biome and biome.name or "Неизвестный биом", .74, COLORS.text)
+    local scene_y, scene_height = 287, 298
+    add_box(self, center, scene_y, width, scene_height + 2, COLORS.border)
+    add_box(self, center, scene_y, width - 2, scene_height, COLORS.panel_alt)
+    draw_region_landscape(self, summary, center, scene_y, width - 2, scene_height, true, true)
+    draw_ocean_glints(self, summary, center, scene_y, width - 2, scene_height)
+
+    -- Captions belong to the frame, never to the illustration or motion layer.
+    local caption_y, column = 108, width * .5 - 5
+    local left_x, right_x = g.margin + column * .5, g.width - g.margin - column * .5
+    add_box(self, left_x, caption_y, column, 54, COLORS.panel)
+    add_box(self, right_x, caption_y, column, 54, COLORS.panel)
+    local function caption(x, y, value, scale, color)
+        gui.set_pivot(add_text(self, x, y, value, scale, color), gui.PIVOT_W)
     end
-    local reading_x = g.width - g.margin - column * .5 - 13
-    add_box(self, reading_x, 145, column, 94, vmath.vector4(.025,.055,.08,.91))
-    add_text(self, reading_x, 168, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .49, COLORS.text)
-    add_text(self, reading_x, 145, "ТЕПЛО " .. number(summary.temperature) ..
-        "  ·  ВЛАГА " .. number(summary.moisture), .45, COLORS.accent)
+    local left_edge, right_edge = g.margin + 14, right_x - column * .5 + 14
+    if species then
+        add_species_portrait(self, species, left_edge + 24, caption_y, 48)
+        caption(left_edge + 57, 123, "МЕСТНЫЙ ВИД  ·  " .. integer(summary.species_population), .39, COLORS.accent)
+        caption(left_edge + 57, 102, compact_species_name(species.name, column - 84, .54), .54, COLORS.text)
+    else
+        caption(left_edge, caption_y, "ЖИЗНЬ НЕ ОБНАРУЖЕНА", .50, COLORS.muted)
+    end
+    caption(right_edge, 124, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .47, COLORS.text)
     local impact, band, impact_name = PlanetMap.landscape_impact(summary)
-    add_text(self, reading_x, 122, summary.disturbance > 0 and
+    local climate = "ТЕПЛО " .. number(summary.temperature) .. "  ·  ВЛАГА " .. number(summary.moisture)
+    caption(right_edge, 109, climate, .42, COLORS.accent)
+    caption(right_edge, 94, summary.disturbance > 0 and
         ((impact_name or "НАРУШЕНИЕ СРЕДЫ") .. "  ·  " .. number(summary.disturbance)) or
-        ("ПЛОДОРОДИЕ  " .. number(summary.fertility)), .45,
+        ("ПЛОДОРОДИЕ  " .. number(summary.fertility)), .41,
         summary.disturbance > 0 and COLORS.selected or COLORS.muted)
     local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
     local city_visible=local_city and local_society and not local_society.extinct
