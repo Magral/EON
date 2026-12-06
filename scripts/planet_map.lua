@@ -442,7 +442,34 @@ function M.landscape_impact(region)
     return kind,band,name
 end
 
-function M.landscape(region, color, seed, width, height, display_aspect, panorama_light, ice_strength, impact, impact_band)
+-- Ground material only: no hydrology or change to the simulated region.
+-- The stream narrows with depth and appears only on sufficiently moist forest sites.
+local function forest_floor(r, g, b, x, y, px, py, foreground, vapor, salt, wet, channel)
+    local shade = smooth_noise(px * .19, py * .61, salt + 509)
+    local fleck = (noise_sample(math.floor(px*1.6), math.floor(py*1.7), salt + 519) - .5)
+    local litter = clamp((shade - .31) * 1.65, 0, 1)
+    local warm = (1 - wet) * .026 + litter * .029
+    local green = litter * (.032 + wet*.054)
+    local blue = (1-litter)*.026
+    r,g,b = r + warm + fleck*.022, g + green + fleck*.028, b + blue + fleck*.018
+
+    if not channel then return r,g,b end
+    local offset = channel.half - math.abs(x-channel.center)
+    local bank = clamp(1 + offset * channel.shore, 0, 1)
+    if bank <= 0 then return r,g,b end
+    local cut = clamp((foreground-y)*44,0,1) * channel.fade
+    local deep = clamp(offset * channel.depth, 0, 1)
+    local stone = (.48 + shade*.35 + fleck*.14)
+    local light = clamp(.45+shade*.34+vapor*.18-channel.distance*.19,0,1)
+    local band = math.max(0, math.sin((py+y*48)*1.20+shade*3.4)-.57)
+    local rr,gg,bb = .075+light*.11+band*.10, .18+light*.27+band*.19, .23+light*.31+band*.21
+    local edge = bank*cut
+    r,g,b = r+(stone*.34-r)*edge, g+(stone*.48-g)*edge, b+(stone*.44-b)*edge
+    deep=deep*cut
+    return r+(rr-r)*deep,g+(gg-g)*deep,b+(bb-b)*deep
+end
+
+function M.landscape(region, color, seed, width, height, display_aspect, panorama_light, ice_strength, impact, impact_band, forest_moisture)
     width, height = width or M.REGION_WIDTH, height or M.REGION_HEIGHT
     local salt = ((seed + region.id * 137) % 65521) * 144269
     local water = region.biome == "ocean" or region.biome == "wetland"
@@ -465,6 +492,24 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
     local sculpt_ridge = panorama and not water
     local site_elevation = clamp(tonumber(region.elevation) or .55, 0, 1)
     local massif = high and 1 or (.42 + site_elevation * .33)
+    local forest_material = panorama and forest and forest_moisture ~= nil
+    local channels = {}
+    if forest_material and forest_moisture >= .5 then
+        local flow = (salt % 163) / 163 * 6.283
+        local end_y = .244 + site_elevation*.029
+        local sin = math.sin
+        for iy = 0, math.floor(end_y*(height-1)) do
+            local y = iy/(height-1)
+            local distance = clamp(y/end_y,0,1)
+            local sn = .64*sin(flow+y*14) + .36*sin(flow*.23+y*31)
+            channels[iy] = {
+                center = .50 + sn * (.10 + site_elevation*.043) * ((1-distance)^.44),
+                half = (.036 + (forest_moisture-.5)*.064) * ((1-distance)^1.08) + .0025,
+                shore = 1/(.014*(1-distance)+.004), depth = 38+distance*78,
+                fade = clamp((end_y-y)*14,0,1), distance = distance,
+            }
+        end
+    end
     local function ridge_line(px)
         local peak = 1 - math.abs(smooth_noise(px * .094, 112, salt+301) * 2 - 1)
         local jag = smooth_noise(px * .37, 89, salt+271)
@@ -653,6 +698,9 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
                 elseif wetland and (y < bank or (y < middle_trees and y > mid-.038)) then
                     local reed=math.max(0,tree_edge-.58)
                     r,g,b=.052+vapor*.07+reed*.14,.131+vapor*.12+reed*.22,.116+vapor*.08
+                end
+                if forest_material and y < foreground then
+                    r,g,b = forest_floor(r,g,b,x,y,px,py,foreground,vapor,salt,forest_moisture,channels[iy])
                 end
                 r,g,b = r+distance_haze*.18, g+distance_haze*.32, b+distance_haze*.49
                 r,g,b = r*(1-dim*.73), g*(1-dim*.55), b*(1-dim*.28)+dim*.023
