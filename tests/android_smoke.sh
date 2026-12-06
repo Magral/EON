@@ -311,6 +311,7 @@ PY
     tap_and_wait "$settlement_back_x" "$settlement_back_y" "EON ANDROID VIEW civilization" "$((city_views + 1))"
     tap_and_wait "$founder_x" "$founder_y" "EON ANDROID FOUNDER SPECIES"
     wait_log "EON ANDROID VIEW tree"
+    wait_log "EON ANDROID TREE PORTRAITS "
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-evolution.png"
     tap_and_wait "$tree_focus_x" "$tree_focus_y" "EON ANDROID TREE FOCUS true"
