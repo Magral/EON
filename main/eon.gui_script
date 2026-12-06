@@ -1628,18 +1628,8 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
     end
 end
 
-local function draw_civilization_panel(self,g)
+local function civilization_presentation(self)
     local c=Observatory.civilization_summary(self.world,self.selected_region)
-    local x=g.side_left+g.side_width*.5
-    local panel_w=g.side_width
-    local title_y=g.height-76
-    local scene_top=g.height-100
-    local scene_h=math.min(180,math.max(106,g.height*.263))
-    local scene_bottom=scene_top-scene_h
-    add_box(self,x,(title_y+85)*.5,panel_w,title_y-85+30,COLORS.panel)
-    add_text(self,x,title_y,"ОБЩЕСТВА ПЛАНЕТЫ",.73,COLORS.accent)
-    add_button(self,x,47,math.min(200,panel_w*.84),32,"ДИПЛОМАТИЯ","view_diplomacy",false)
-
     local civs=self.world.civilization
     local living={}
     for _,society in ipairs(civs.societies or {}) do
@@ -1652,36 +1642,70 @@ local function draw_civilization_panel(self,g)
         if a.population==b.population then return tostring(a.id)<tostring(b.id) end
         return a.population>b.population
     end)
+    local regions=self.world.planet.map.regions
     local settlement,scene_society=c.settlement,c.society
-    if not settlement or settlement.population<=0 then
-        settlement,scene_society=nil,living[1]
-        if scene_society then
+    if not settlement or settlement.population<=0 or not scene_society
+        or scene_society.extinct or not regions[settlement.region_id] then
+        settlement,scene_society=nil,nil
+        for _,candidate in ipairs(living) do
             for _,home in ipairs(civs.settlements or {}) do
-                if home.civilization_id==scene_society.id and home.population>0 and
+                if home.civilization_id==candidate.id and home.population>0 and regions[home.region_id] and
                     (not settlement or home.population>settlement.population or
                     (home.population==settlement.population and home.region_id<settlement.region_id)) then
                     settlement=home
                 end
             end
+            if settlement then scene_society=candidate; break end
         end
     end
-    local regions=self.world.planet.map.regions
-    local scene_region=settlement and regions[settlement.region_id]
+    return c,living,settlement,scene_society,settlement and regions[settlement.region_id]
+end
+
+local function draw_civilization_hero(self,g,region,settlement,society)
+    local x=(g.margin+g.side_left-18)*.5
+    local w=g.side_left-18-g.margin
+    local top,bottom=g.height-78,73
+    local y,h=(top+bottom)*.5,top-bottom
+    add_box(self,x,y,w+2,h+2,COLORS.border)
+    add_box(self,x,y,w,h,COLORS.panel_alt)
+    draw_settlement_scene(self,region,settlement,society,x,y,w,h,true,nil,true)
+    local biome=EON.Biomes[region.biome]
+    add_box(self,g.margin+106,top-18,190,25,vmath.vector4(.025,.055,.085,.94))
+    add_text(self,g.margin+106,top-18,compact_species_name(biome and biome.name or "Неизвестный биом",180,.54),
+        .54,COLORS.accent)
+    local era=society.technology and society.technology.era or 0
+    local stage=EON.Technology.eras()[era+1]
+    add_text(self,x,49,(stage and stage.name or "Поселение")
+        .."   ·   РЕГИОН "..region.id.."   ·   "..integer(settlement.population).." ЖИТ.",.58,COLORS.text)
+    local probe_key=region.id..":"..tostring(g.width)
+    if self.android_probe and self.civ_scene_probe~=probe_key then
+        self.civ_scene_probe=probe_key
+        print(string.format("EON ANDROID CIVILIZATION PANORAMA region=%d biome=%s population=%d height=%d",
+            region.id,region.biome,settlement.population,h))
+    end
+end
+
+local function draw_civilization_panel(self,g,c,living,settlement,scene_region,show_map)
+    local x=g.side_left+g.side_width*.5
+    local panel_w=g.side_width
+    local title_y=g.height-76
+    local scene_top=g.height-100
+    local scene_h=math.min(180,math.max(106,g.height*.263))
+    local scene_bottom=scene_top-scene_h
     local scene_w=panel_w-18
-    add_box(self,x,scene_bottom+scene_h*.5,scene_w+2,scene_h+2,COLORS.border)
-    add_box(self,x,scene_bottom+scene_h*.5,scene_w,scene_h,COLORS.panel_alt)
-    if scene_region and scene_society then
-        draw_settlement_scene(self,scene_region,settlement,scene_society,x,scene_bottom+scene_h*.5,
-            scene_w,scene_h,true,nil,true)
-        local label=settlement==c.settlement and "ПОСЕЛЕНИЕ РЕГИОНА" or "КРУПНЕЙШЕЕ ПОСЕЛЕНИЕ"
-        add_text(self,x,scene_bottom-13,label.." · "..integer(settlement.population).." ЖИТ.",.41,COLORS.text)
+    add_box(self,x,(title_y+85)*.5,panel_w,title_y-85+30,COLORS.panel)
+    add_text(self,x,title_y,"ОБЩЕСТВА ПЛАНЕТЫ",.73,COLORS.accent)
+    add_button(self,x,47,math.min(200,panel_w*.84),32,"ДИПЛОМАТИЯ","view_diplomacy",false)
+    if scene_region then
+        add_button(self,x,scene_top-17,scene_w,34,show_map and "К ПОСЕЛЕНИЮ" or "КАРТА ОБЩЕСТВ",
+            "civ_toggle_map",show_map)
+        local biome=EON.Biomes[scene_region.biome]
+        add_text(self,x,scene_top-58,settlement==c.settlement and "ПОСЕЛЕНИЕ РЕГИОНА" or "КРУПНЕЙШЕЕ ПОСЕЛЕНИЕ",
+            .43,COLORS.accent)
+        add_text(self,x,scene_top-83,integer(settlement.population).." ЖИТ.",.72,COLORS.text)
+        add_text(self,x,scene_top-110,compact_species_name("РЕГИОН "..scene_region.id.." · "..
+            (biome and biome.name or "неизвестный биом"),scene_w-12,.42),.42,COLORS.muted)
         add_button(self,x,scene_bottom-37,scene_w,27,"КРУПНЫЙ ПЛАН","settlement_region_"..scene_region.id,false)
-        local probe_key=scene_region.id..":"..tostring(g.width)
-        if self.android_probe and self.civ_scene_probe~=probe_key then
-            self.civ_scene_probe=probe_key
-            print(string.format("EON ANDROID CIVILIZATION PANORAMA region=%d biome=%s population=%d height=%d",
-                scene_region.id,scene_region.biome,settlement.population,scene_h))
-        end
     else
         local state=#living==0 and "Разумная жизнь\nещё не возникла" or "В этом мире пока\nнет поселений"
         local empty=add_text(self,x,scene_bottom+scene_h*.57,state,.57,COLORS.text)
@@ -1722,18 +1746,19 @@ local function draw_civilization_panel(self,g)
     local stats_y=scene_bottom-164
     add_text(self,x,stats_y,"ОБЩЕСТВА "..integer(c.living_societies).." · ПОСЕЛЕНИЯ "..
         integer(c.settlement_count),.49,COLORS.accent)
-    local region=regions[self.selected_region]
-    local biome=region and EON.Biomes[region.biome]
-    local location="РЕГИОН "..tostring(self.selected_region).." · "..(biome and biome.name or "неизвестный биом")
-    add_text(self,x,stats_y-19,compact_species_name(location,scene_w-6,.41),.41,COLORS.text)
-    add_text(self,x,stats_y-35,"Минералы "..integer(c.minerals).." · загрязнение "..number(c.pollution),
-        .39,COLORS.muted)
+    local region=show_map and self.world.planet.map.regions[self.selected_region] or scene_region
+    if region then
+        add_text(self,x,stats_y-19,"РЕГИОН "..region.id.." · "..(show_map and "ВЫБРАН НА КАРТЕ" or "НА ПАНОРАМЕ"),
+            .40,COLORS.text)
+        add_text(self,x,stats_y-35,"Минералы "..integer(region.minerals).." · загрязнение "..number(region.pollution),
+            .39,COLORS.muted)
+    end
 end
 
 local function draw_diplomacy(self, g)
     local x, top = g.width * .5, g.height - 70
     add_text(self, x, top, "ДИПЛОМАТИЯ", .74, COLORS.accent)
-    add_button(self, g.margin + 77, top, 144, 30, "К ГЛОБУСУ", "view_civilization", false)
+    add_button(self, g.margin + 77, top, 144, 30, "К ОБЩЕСТВАМ", "view_civilization", false)
     local pairs = Observatory.diplomacy_pairs(self.world)
     local index = math.min(self.diplomacy_index or 1, #pairs)
     local pair = pairs[index]
@@ -1804,7 +1829,7 @@ local function draw_settlement_close(self, g)
     add_text(self, title_x, top, "ПОСЕЛЕНИЕ  ·  РЕГИОН " .. tostring(region_id or "—"), .72, COLORS.accent)
     local origin=self.settlement_return_view
     add_button(self, margin + 75, top, 150, 30,
-        origin=="region" and "К ПАНОРАМЕ" or origin=="map" and "К КАРТЕ" or "К ГЛОБУСУ",
+        origin=="region" and "К ПАНОРАМЕ" or origin=="map" and "К КАРТЕ" or "К ОБЩЕСТВАМ",
         "settlement_back", false)
     if not settlement or not society or settlement.population <= 0 then
         add_text(self, title_x, g.height * .5, "В регионе больше нет действующего поселения.", .62, COLORS.text)
@@ -2857,8 +2882,14 @@ local function render(self)
         clear_particles(self)
         draw_region_panorama(self, g)
     elseif self.view == "civilization" then
-        draw_map(self, g)
-        draw_civilization_panel(self, g)
+        local c,living,settlement,society,region=civilization_presentation(self)
+        local show_map=self.civ_map_open or not region
+        if show_map then draw_map(self,g)
+        else
+            clear_particles(self)
+            draw_civilization_hero(self,g,region,settlement,society)
+        end
+        draw_civilization_panel(self,g,c,living,settlement,region,show_map)
     elseif self.view == "diplomacy" then
         clear_particles(self)
         draw_diplomacy(self, g)
@@ -3008,6 +3039,7 @@ local function set_world(self, world, index, save_blocked)
     Navigation.reset(self,world)
     self.layer, self.layer_label = "biome", "БИОМЫ"
     self.map_layers = {}
+    self.civ_map_open,self.civ_scene_probe=false,nil
     self.selected_region, self.selected_species = 1, 1
     self.history_offset, self.history_filter, self.history_event, self.history_colors = nil, nil, nil, nil
     self.technology_selected, self.creator_status = nil, nil
@@ -3150,7 +3182,13 @@ local function apply_action(self, action)
     elseif action == "view_region" and self.view == "map" then
         Navigation.show(self, "region")
     elseif action == "view_civilization" then
+        if self.view~="diplomacy" and self.view~="civilization" then self.civ_map_open=false end
         Navigation.show(self, "civilization")
+    elseif self.view == "civilization" and action == "civ_toggle_map" then
+        self.civ_map_open=not self.civ_map_open
+        if self.android_probe then
+            print("EON ANDROID CIVILIZATION MAP "..tostring(self.civ_map_open))
+        end
     elseif self.view == "civilization" and action == "view_diplomacy" then
         self.diplomacy_index = 1
         Navigation.show(self, "diplomacy")
