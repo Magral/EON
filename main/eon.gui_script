@@ -1003,6 +1003,23 @@ local function region_species_index(self)
     return fauna or best
 end
 
+local function nearby_species(self)
+    local candidates = {}
+    local first = region_species_index(self)
+    for index, species in ipairs(self.world.planet.biosphere.species) do
+        local population = (species.populations or {})[self.selected_region] or 0
+        if not species.extinct and population > .5 then
+            candidates[#candidates+1] = {index=index, species=species, population=population}
+        end
+    end
+    table.sort(candidates, function(l,r)
+        if l.index==first or r.index==first then return l.index==first and r.index~=first end
+        if l.population==r.population then return l.index<r.index end
+        return l.population>r.population
+    end)
+    return candidates
+end
+
 local function draw_region_panel(self, g)
     local automatic = self.layer == "biome" and not self.region_species_pinned
     local local_index = automatic and region_species_index(self)
@@ -1058,7 +1075,7 @@ local function draw_region_panel(self, g)
             local node = add_text(self, detail_x, y, value, scale, color)
             gui.set_pivot(node, gui.PIVOT_W)
         end
-        line(card_y+27, automatic and "МЕСТНЫЙ ВИД" or "ВЫБРАННЫЙ ВИД", .39, COLORS.accent)
+        line(card_y+27, (automatic or summary.species_population>.5) and "МЕСТНЫЙ ВИД" or "ВЫБРАННЫЙ ВИД", .39, COLORS.accent)
         line(card_y+9, compact_species_name(species.name, g.side_width-80, .49), .49, COLORS.text)
         if summary.species_population > .5 then
             line(card_y-11, "В РЕГИОНЕ  " .. integer(summary.species_population), .44, COLORS.text)
@@ -1077,14 +1094,32 @@ local function draw_region_panel(self, g)
         add_button(self, center, 73, scene_width-12, 24,
             "ПОСЕЛЕНИЕ  ·  "..integer(local_city.population).." ЖИТ.", "settlement_local", false)
     end
-    add_button(self, center - g.side_width * .30, 101, 60, 25, "◀ ВИД", "species_prev", false)
-    add_button(self, center + g.side_width * .30, 101, 60, 25, "ВИД ▶", "species_next", false)
-    if self.layer == "migration" then
-        add_button(self, center, 101, g.side_width*.29, 25,
-            self.migration_focus and "ВСЕ" or "РЕГИОН", "migration_toggle_focus", self.migration_focus)
-    elseif self.region_species_pinned and self.layer == "biome" then
-        add_button(self, center, 101, g.side_width*.30, 25, "МЕСТНЫЙ", "species_local", true)
+    local nearby = self.layer=="biome" and nearby_species(self) or {}
+    if #nearby>1 then
+        local count = math.min(#nearby,3)
+        local tile_width = (scene_width-12)/count
+        for n=1,count do
+            local item=nearby[n]
+            local x=center+(n-(count+1)*.5)*tile_width
+            local active=item.species==species
+            local tile=add_box(self,x,101,tile_width-5,28,active and COLORS.accent_dark or COLORS.panel_alt)
+            self.buttons[#self.buttons+1]={node=tile,action="local_species_"..item.index}
+            if active then add_box(self,x,88,tile_width-8,2,COLORS.selected) end
+            add_atlas_image(self,x-tile_width*.25,102,18,18,species_art_role(item.species.role),.25)
+            add_text(self,x+tile_width*.12,106,integer(item.population),.41,active and COLORS.selected or COLORS.text)
+            add_text(self,x+tile_width*.12,96,compact_species_name(item.species.name,tile_width*.63,.31),.31,COLORS.muted)
+        end
+    else
+        add_button(self, center - g.side_width * .30, 101, 60, 25, "◀ ВИД", "species_prev", false)
+        add_button(self, center + g.side_width * .30, 101, 60, 25, "ВИД ▶", "species_next", false)
+        if self.layer == "migration" then
+            add_button(self, center, 101, g.side_width*.29, 25,
+                self.migration_focus and "ВСЕ" or "РЕГИОН", "migration_toggle_focus", self.migration_focus)
+        elseif self.region_species_pinned and self.layer == "biome" then
+            add_button(self, center, 101, g.side_width*.30, 25, "МЕСТНЫЙ", "species_local", true)
+        end
     end
+
 end
 
 -- A habitat is an observation view, not a new simulation state. Its largest
@@ -3189,6 +3224,16 @@ local function apply_action(self, action)
     elseif action == "species_details" then
         self.species_details = not self.species_details
         if self.android_probe then print("EON ANDROID SPECIES DETAILS "..tostring(self.species_details)) end
+    elseif string.sub(action,1,14)=="local_species_" then
+        local index=tonumber(string.sub(action,15))
+        local species=index and self.world.planet.biosphere.species[index]
+        if self.view=="map" and self.layer=="biome" and species and not species.extinct
+            and ((species.populations or {})[self.selected_region] or 0) > .5 then
+            self.selected_species,self.region_species_pinned=index,true
+            if self.android_probe then
+                print("EON ANDROID LOCAL SPECIES region="..self.selected_region.." id="..species.id)
+            end
+        end
     elseif action == "species_prev" or action == "species_next" then
         local base = self.selected_species
         if self.view == "map" then
