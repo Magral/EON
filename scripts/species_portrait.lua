@@ -25,6 +25,9 @@ local function morphology(species, seed)
     local armor = unit(traits.defense)
     local attack = unit(traits.attack)
     local senses = unit(traits.senses)
+    local mobility = unit(traits.mobility)
+    local resilience = unit(traits.resilience)
+    local keel = state / 65521
     local role = species.role
     local aquatic = ((species.habitats or {}).ocean or 0) >= 0.8
     local colony = {}
@@ -44,12 +47,20 @@ local function morphology(species, seed)
         producer = role == "producer",
         predator = role == "predator",
         omnivore = role == "omnivore",
-        shell = 0.20 + armor * 0.14,
+        shell = 0.16 + armor * 0.12 + (1-mobility)*.11 + resilience*.05,
+        span = aquatic and (.49 + mobility*.17) or (.40 + mobility*.13),
+        limb = .14 + mobility*.29,
+        fin = .18 + mobility*.21,
+        crest = .08 + armor*.10 + attack*.08,
+        shoulder = .34 + resilience*.16,
+        head_x = .39 + mobility*.13,
+        head_y = .11 + mobility*.16,
+        keel = keel,
         armor = armor,
         rib_count = 5 + math.floor(armor*3 + state%2),
         pattern_shift = (state%311)/311,
-        eye_offset = .44 + attack*.08,
-        jaw = 0.16 + attack * 0.09,
+        eye_offset = .40 + mobility*.14 + attack*.04,
+        jaw = 0.13 + attack * 0.15,
         eye = 0.018 + senses * 0.027,
         slope = 0.12 + state % 17 / 80,
         warmth = warmth,
@@ -82,32 +93,37 @@ end
 
 local function consumer_shape(x, y, form)
     if form.aquatic then
+        local upper_fin = .29 + form.crest*.49
         return math.max(
-            ellipse(x, y, 0.04, 0.06, 0.62, form.shell, form.slope),
-            ellipse(x, y, -0.45, 0.35, 0.28, 0.09, -0.63),
-            ellipse(x, y, -0.51, -0.18, 0.24, 0.11, 0.48),
-            ellipse(x, y, 0.05, -0.26, 0.29, 0.084, 0.63))
+            ellipse(x, y, 0.04, 0.06, form.span, form.shell, form.slope),
+            ellipse(x, y, -.34-form.fin*.21, upper_fin, form.fin*.86, .059+form.armor*.045, -.42-form.keel*.44),
+            ellipse(x, y, -.40-form.fin*.31, -.09-form.fin*.29, form.fin*.82, .075+form.armor*.06, .33+form.keel*.24),
+            ellipse(x, y, .06, -.15-form.fin*.35, form.fin, .056+form.armor*.063, .48+form.keel*.36))
     end
-    local shell = ellipse(x, y, -0.12, 0.06, 0.54, form.shell, form.slope)
+    local shell = ellipse(x, y, -.12, .06, form.span, form.shell, form.slope)
     if not form.predator then
-        shell = math.max(shell, ellipse(x, y, -0.16, 0.20, 0.41, form.shell * 0.76, -form.slope))
+        shell = math.max(shell, ellipse(x, y, -.16, .17, form.shoulder, form.shell*.80, -form.slope))
     end
-    local head = ellipse(x, y, 0.47, 0.14, form.jaw, 0.16, -0.12)
-    local tail = ellipse(x, y, -0.59, 0.04, 0.26, 0.09, -0.67)
-    local parts = math.max(shell, head, tail)
+    local head = ellipse(x, y, form.head_x, form.head_y, form.jaw, .10+form.shoulder*.14, -.18)
+    local neck = ellipse(x, y, form.head_x-.14, form.head_y-.061, .19, .105, .27)
+    local tail = ellipse(x, y, -.48-form.fin*.27, .034, .13+form.fin*.32, .073, -.48-form.keel*.31)
+    local parts = math.max(shell, head, neck, tail)
     for index = 1, 4 do
-        local shoulder = -0.46 + index * 0.20
+        local shoulder = -.14 + (index-2.5)*form.span*.40
+        local lean = index<3 and .12+form.keel*.27 or -.16-form.keel*.15
+        local foot_y = -.10-form.limb
         parts = math.max(parts,
-            ellipse(x, y, shoulder, -0.19, 0.085, 0.25, 0.10),
-            ellipse(x, y, shoulder - 0.04, -0.43, 0.13, 0.065, 0.21))
+            ellipse(x, y, shoulder, -.11-form.limb*.42, .067+form.armor*.035, form.limb*.66, lean),
+            ellipse(x, y, shoulder-.025, foot_y, .100+form.armor*.051, .059, lean*.52))
         if form.predator then
-            parts = math.max(parts, ellipse(x, y, shoulder, 0.30, 0.055, 0.14, 0.36))
+            local reach=form.crest*(.85+(index%2)*.24)
+            parts=math.max(parts,ellipse(x,y,shoulder,.19+form.shell*.42,.056,reach,.43))
         end
     end
     if form.omnivore then
         parts = math.max(parts,
-            ellipse(x, y, 0.56, 0.31, 0.18, 0.028, 0.72),
-            ellipse(x, y, 0.48, 0.32, 0.07, 0.034, -1.1))
+            ellipse(x,y,form.head_x+.055,form.head_y+.16,.17,.028,.72),
+            ellipse(x,y,form.head_x-.035,form.head_y+.16,.08,.034,-1.1))
     end
     return parts
 end
@@ -116,7 +132,7 @@ end
 -- lineage badges keep their established silhouettes and sampling cost.
 local function anatomy_light(x,y,form,r,g,b)
     local ax,cy,slope = form.aquatic and .04 or -.12, .06, form.slope
-    local body = ellipse(x,y,ax,cy,form.aquatic and .62 or .54,form.shell,slope)
+    local body = ellipse(x,y,ax,cy,form.span,form.shell,slope)
     local ux=(x-ax)*.84
     local uy=(y-cy-ux*slope)/form.shell
     if body>0 then
@@ -146,8 +162,8 @@ local function anatomy_light(x,y,form,r,g,b)
         local joint=unit(.28+math.sin((y+x*.08)*41)*.37)
         r,g,b=r*(.69+joint*.36),g*(.57+joint*.34),b*(.68+joint*.27)
     end
-    local ex = form.aquatic and form.eye_offset or .47
-    local ey = form.aquatic and .06+form.slope*(ex-.04)+.02 or .19
+    local ex = form.aquatic and form.eye_offset or form.head_x+.017
+    local ey = form.aquatic and .06+form.slope*(ex-.04)+.02 or form.head_y+.038
     local socket=ellipse(x,y,ex,ey,form.eye*1.65,form.eye*1.31,-.15)
     if socket>0 then
         r,g,b=r*.43,g*.40,b*.37
@@ -187,8 +203,10 @@ function M.rasterize(species, seed, cutout, thumbnail)
                     b = form.b * light + edge * 0.66
                     if not form.producer and not thumbnail then
                         r,g,b = anatomy_light(x,y,form,r,g,b)
-                    elseif not form.producer and ellipse(x, y, 0.54, 0.19, form.eye, form.eye, 0) > 0 then
-                        r, g, b = 1, 0.88, 0.49
+                    elseif not form.producer then
+                        local ex = form.aquatic and form.eye_offset or form.head_x+.017
+                        local ey = form.aquatic and .08+form.slope*(ex-.04) or form.head_y+.038
+                        if ellipse(x, y, ex, ey, form.eye, form.eye, 0) > 0 then r,g,b=1,.88,.49 end
                     end
                 end
             end
