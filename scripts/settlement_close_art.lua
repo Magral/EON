@@ -8,18 +8,24 @@ local styles={
     aquatic={{.135,.24,.28}, {.54,.78,.70}, "shell"},
     dry={{.35,.20,.14}, {.89,.66,.42}, "terrace"},
     cold={{.18,.24,.34}, {.68,.78,.86}, "spine"},
+    steppe={{.34,.235,.145}, {.76,.64,.41}, "gable"},
+    canopy={{.12,.25,.23}, {.40,.69,.55}, "fold"},
     grove={{.19,.224,.16}, {.55,.67,.40}, "ridge"}
 }
 local function style(b)
     if b=="ocean" or b=="wetland" then return styles.aquatic end
     if b=="desert" or b=="savanna" then return styles.dry end
     if b=="alpine" or b=="tundra" then return styles.cold end
+    if b=="grassland" then return styles.steppe end
+    if b=="rainforest" then return styles.canopy end
     return styles.grove
 end
 local function mount(u,kind)
     if kind=="shell" then return sqrt(max(0,1-u*u)) end
     if kind=="terrace" then return abs(u)<.68 and 1 or .59 end
     if kind=="spine" then return (1-abs(u))^1.55 end
+    if kind=="gable" then return 1-abs(u)*.96 end
+    if kind=="fold" then return max(0,1-abs(u*.91+.22)^.67) end
     return max(0,1-abs(u+.12)*1.02)
 end
 
@@ -162,6 +168,12 @@ function M.rasterize(seed, region, era, density, light)
                     local seam=(h>=c.h and ((x-c.x)*.91+h*.53)%2.9<.47)
                         or (h<c.h and (h+floor(x*.31)*.62)%2.7<.27)
                     if h>=c.h then shade=shade+.12 end
+                    if kind=="gable" and h<c.h then
+                        -- Layered plaster and a lower stone plinth on open grassland.
+                        -- Keep the same houses and terrain foundations.
+                        if h<1.6 then shade=shade-.16
+                        elseif h<c.h*.72 and (h+v*.45+c.id*.23)%2.18<.44 then shade=shade+.07 end
+                    end
                     if seam then shade=shade-.15 end
                     if h>=c.h and roof+c.h-h<.56 then shade=shade+.14 end
                     if v>.49 then shade=shade-.15 end
