@@ -35,6 +35,7 @@ function M.rasterize(seed, region, era, density, light)
     local brightness=.72+.35*unit(((light or 10)-3)/10)
     local material=style(region.biome)
     local low,high,kind=material[1],material[2],material[3]
+    local marsh=region.biome=="wetland"
     local state=(seed+region.id*8837)%65521
     local function random()
         state=(state*25173+13849)%65521
@@ -52,9 +53,15 @@ function M.rasterize(seed, region, era, density, light)
             local roof=4+random()*6+(kind=="spine" and 4 or 0)
             local hub=row==1 and i==floor((n+1)/2) and era>0
             if hub then height=height+era*2; w=w+era*.75 end
+            -- A marine settlement uses three hull forms instead of copying
+            -- one dome. Reuse the seeded span/roof samples so land is identical.
+            local hull=kind=="shell" and (state+i+row*2)%3 or nil
+            if hull==0 then w=w*1.12; roof=roof*.73
+            elseif hull==1 then roof=roof*1.22 end
+            if marsh then roof=roof*.84 end
             local crown=hub and (era>=3 and 11 or 7) or 1
             height=min(height,95-base-roof-crown)
-            town[#town+1]={x=x,base=base,w=w,h=height,roof=roof,row=row,id=i,hub=hub}
+            town[#town+1]={x=x,base=base,w=w,h=height,roof=roof,row=row,id=i,hub=hub,hull=hull}
         end
     end
 
@@ -74,7 +81,15 @@ function M.rasterize(seed, region, era, density, light)
         local column,foundations={},{}
         for _,c in ipairs(town) do
             local v=(x-c.x)/c.w
-            if abs(v)<=1 then column[#column+1]={house=c,v=v,roof=c.roof*mount(v,kind)} end
+            if abs(v)<=1 then
+                local roof_shape=mount(v,kind)
+                if c.hull==0 then
+                    roof_shape=unit(1.19-abs(v)*1.32)
+                elseif c.hull==2 then
+                    roof_shape=unit(1-abs(v+.22)^.72)
+                end
+                column[#column+1]={house=c,v=v,roof=c.roof*roof_shape}
+            end
             if kind~="shell" and abs(v)<=1.58 then foundations[#foundations+1]={house=c,v=v} end
         end
         columns[px],columns[px+M.SIZE]=column,foundations
@@ -186,6 +201,46 @@ function M.rasterize(seed, region, era, density, light)
                         or era==0 and h<3.6 and abs(v+.49)<.17) then
                         local warm=era<2
                         r,g,b=warm and .95 or .46,warm and .66 or .80,warm and .32 or .87
+                    end
+                    if c.hull then
+                        local row_light=c.row==1 and .71 or 1
+                        if h>=c.h then
+                            -- Curving ribs follow the cross-section, not a screen grid.
+                            local belly=unit((h-c.h)/max(c.roof,1))
+                            local ribs=(v*(6.4+c.hull)+belly*(.43+.64*abs(v))+c.id*.17)%1
+                            local sheet=unit(.33+(1-v)*.16+belly*.33+grain)
+                            if ribs<.12 then sheet=sheet+.16
+                            elseif ribs<.21 then sheet=sheet-.14 end
+                            if c.h+roof-h<.54 then sheet=sheet+.17 end
+                            if marsh then
+                                -- Mud, reeds and shorter overhangs in shallows.
+                                r,g,b=(.22+.43*sheet)*row_light,
+                                    (.25+.39*sheet)*row_light,(.13+.30*sheet)*row_light
+                            else
+                                r,g,b=(.15+.40*sheet)*row_light,
+                                    (.29+.44*sheet)*row_light,(.29+.47*sheet)*row_light
+                            end
+                        elseif h>c.h-1.10 then
+                            -- Dark eave and a slightly oxidised outer band.
+                            local lip=h>c.h-.36 and .32 or .12
+                            r,g,b=(.075+lip*.48)*row_light,
+                                (.17+lip*.64)*row_light,(.20+lip*.61)*row_light
+                        elseif h<1.38 then
+                            r,g,b=.085*row_light,.15*row_light,.17*row_light
+                        elseif h>=2 and h<c.h-1.55 then
+                            local pane_x=(v+.65)*(c.hull==0 and 1.77 or 1.32)
+                            local pane_y=era==0 and (h-3.65) or ((h-3.1)%5.1-1)
+                            local q=((pane_x+.51)%1-.51)^2/.034+(pane_y*.59)^2
+                            if q<1.55 and abs(v)>.22 and abs(v)<.84 then
+                                if q<.82 then
+                                    local warm=era<2
+                                    r,g,b=(warm and .94 or .46)*row_light,
+                                        (warm and .66 or .88)*row_light,(warm and .37 or .94)*row_light
+                                else
+                                    r,g,b=.095*row_light,.17*row_light,.18*row_light
+                                end
+                            end
+                        end
                     end
                     a=1
                 end
