@@ -45,6 +45,10 @@ local function morphology(species, seed)
         predator = role == "predator",
         omnivore = role == "omnivore",
         shell = 0.20 + armor * 0.14,
+        armor = armor,
+        rib_count = 5 + math.floor(armor*3 + state%2),
+        pattern_shift = (state%311)/311,
+        eye_offset = .44 + attack*.08,
         jaw = 0.16 + attack * 0.09,
         eye = 0.018 + senses * 0.027,
         slope = 0.12 + state % 17 / 80,
@@ -108,6 +112,53 @@ local function consumer_shape(x, y, form)
     return parts
 end
 
+-- Large portraits separate shell, joint and membrane materials. The small
+-- lineage badges keep their established silhouettes and sampling cost.
+local function anatomy_light(x,y,form,r,g,b)
+    local ax,cy,slope = form.aquatic and .04 or -.12, .06, form.slope
+    local body = ellipse(x,y,ax,cy,form.aquatic and .62 or .54,form.shell,slope)
+    local ux=(x-ax)*.84
+    local uy=(y-cy-ux*slope)/form.shell
+    if body>0 then
+        local phase = (ux+.56)*form.rib_count + uy*uy*.35 + uy*.19 + form.pattern_shift
+        local seam = math.max(0,1-math.abs(phase%1-.1)*8)
+        local upper = unit(.37+uy*.68-ux*.32)
+        local rotation=math.sin(phase*6.283-.96)*.5+.5
+        local shell_weight = form.aquatic and .54 + form.armor*.34 or .40 + form.armor*.55
+        local shade = 1 - seam*(.35+shell_weight*.33)
+        local enamel = rotation*upper*(.10+shell_weight*.23)
+        local belly = unit((-uy-.29)*2.1)*.45
+        r = (r*shade+enamel*(form.aquatic and .29 or .76))*(1-belly*.29)
+        g = (g*shade+enamel*.83)*(1-belly*.20)
+        b = b*shade+enamel*.64+belly*.085
+        if form.aquatic then
+            local pore = unit(1-math.abs(uy+.15+.14*rotation)*7)*seam*unit(1-math.abs(ux)*1.6)
+            r,g,b = r+pore*.10, g+pore*.24, b+pore*.31
+        else
+            local pores=math.max(0,math.sin(x*92+uy*17)*math.sin(uy*41-x*31)-.57)
+            r,g,b = r+pores*.11*upper, g+pores*.075*upper, b+pores*.048*upper
+        end
+    elseif form.aquatic then
+        -- Thin fin rays are lit differently from the carapace.
+        local ray=unit(.5+math.sin(x*34+y*111+form.pattern_shift*5)*.49)
+        r,g,b = r*(.55+ray*.43),g*(.58+ray*.50),b*(.76+ray*.27)+.05*ray
+    elseif y<-.10 then
+        local joint=unit(.28+math.sin((y+x*.08)*41)*.37)
+        r,g,b=r*(.69+joint*.36),g*(.57+joint*.34),b*(.68+joint*.27)
+    end
+    local ex = form.aquatic and form.eye_offset or .47
+    local ey = form.aquatic and .06+form.slope*(ex-.04)+.02 or .19
+    local socket=ellipse(x,y,ex,ey,form.eye*1.65,form.eye*1.31,-.15)
+    if socket>0 then
+        r,g,b=r*.43,g*.40,b*.37
+        if ellipse(x,y,ex,ey,form.eye,form.eye*.77,-.15)>0 then
+            r,g,b=1,.89,.53
+            if ellipse(x,y,ex+.008,ey-.003,form.eye*.38,form.eye*.60,.05)>0 then r,g,b=.09,.11,.14 end
+        end
+    end
+    return r,g,b
+end
+
 function M.rasterize(species, seed, cutout, thumbnail)
     local size = thumbnail and M.THUMBNAIL_SIZE or M.SIZE
     local form = morphology(species, seed)
@@ -134,7 +185,9 @@ function M.rasterize(species, seed, cutout, thumbnail)
                     r = form.r * light + edge * 0.27
                     g = form.g * light + edge * 0.58
                     b = form.b * light + edge * 0.66
-                    if not form.producer and ellipse(x, y, 0.54, 0.19, form.eye, form.eye, 0) > 0 then
+                    if not form.producer and not thumbnail then
+                        r,g,b = anatomy_light(x,y,form,r,g,b)
+                    elseif not form.producer and ellipse(x, y, 0.54, 0.19, form.eye, form.eye, 0) > 0 then
                         r, g, b = 1, 0.88, 0.49
                     end
                 end
