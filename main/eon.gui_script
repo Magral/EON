@@ -2681,28 +2681,35 @@ local function creator_region_banner(self, event, x, y, w, h, art)
     if not color then return false end
     local seed=world.meta.seed
     local name="eon_creator_biome"
-    local key=table.concat({seed,region.id,region.biome,color.r,color.g,color.b},":")
+    local light=math.floor(((world.planet.climate and world.planet.climate.insolation) or .80)*12+.5)
+    local aspect=math.floor(w/h*8+.5)/8
+    local ice=math.floor(PlanetMap.sea_ice_strength(region)*8+.5)
+    if ice<=4 then ice=0 end
+    local impact,band=PlanetMap.landscape_impact(region)
+    local key=table.concat({seed,region.id,region.biome,color.r,color.g,color.b,light,aspect,ice,impact or "-",band or 0},":")
     local texture=self.dynamic_textures[name]
     if not texture or texture.revision~=key then
         local pixels=cached_pixels(self,"creator-landscape",key,function()
-            return PlanetMap.landscape(region,color,seed)
+            return PlanetMap.landscape(region,color,seed,PlanetMap.REGION_WIDTH,PlanetMap.REGION_HEIGHT,
+                aspect,light,ice,impact,band)
         end)
         if not upload_texture(self,name,PlanetMap.REGION_WIDTH,PlanetMap.REGION_HEIGHT,pixels,key) then
             return false
         end
     end
 
-    local badge_w=math.min(w*.24,h*1.35)
-    local landscape_w=w-badge_w-8
-    add_atlas_image(self,x-w*.5+badge_w*.5,y,badge_w,h,art,.2)
-    local cx=x+w*.5-landscape_w*.5
-    local node=add_box(self,cx,y,landscape_w,h,vmath.vector4(1,1,1,1))
+    local node=add_box(self,x,y,w,h,vmath.vector4(1,1,1,1))
     gui.set_texture(node,name)
-    add_box(self,cx,y-h*.5+11,landscape_w,22,vmath.vector4(.025,.055,.085,.94))
-    add_text(self,cx,y-h*.5+11,"РЕГИОН "..region.id.."  ·  "..biome.name,.45,COLORS.text)
+    local inset_h,inset_w=h*.53,math.min(w*.17,h*.98)
+    local ix,iy=x-w*.5+inset_w*.5+12,y+h*.5-inset_h*.5-10
+    add_box(self,ix,iy,inset_w+4,inset_h+4,vmath.vector4(.025,.055,.085,.93))
+    add_atlas_image(self,ix,iy,inset_w,inset_h,art,.2)
+    add_box(self,x,y-h*.5+11,w,22,vmath.vector4(.025,.055,.085,.94))
+    add_text(self,x,y-h*.5+11,"РЕГИОН "..region.id.."  ·  "..biome.name,.49,COLORS.text)
     if self.android_probe and self.creator_banner_probe~=event then
         self.creator_banner_probe=event
-        print("EON ANDROID CREATOR SCENE region="..region.id.." biome="..region.biome)
+        print("EON ANDROID CREATOR SCENE region="..region.id.." biome="..region.biome
+            .." kind="..event.kind.." year="..integer(event.year))
     end
     return true
 end
@@ -2737,10 +2744,10 @@ local function draw_creator_decision_modal(self,g)
     local x,y=g.width*.5,g.height*.5
     add_box(self,x,y,w,h,COLORS.panel)
     add_box(self,x,y+h*.5-2,w-8,3,COLORS.accent)
-    add_box(self,x,y+h*.5-28,234,25,vmath.vector4(.20,.135,.06,1))
-    add_text(self,x,y+h*.5-28,"СИМУЛЯЦИЯ НА ПАУЗЕ",.60,COLORS.selected)
-    add_text(self,x,y+h*.5-56,"ЗНАК СОЗДАТЕЛЯ",.86,COLORS.accent)
-    add_text(self,x,y+h*.5-78,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
+    add_box(self,x,y+h*.5-22,234,25,vmath.vector4(.20,.135,.06,1))
+    add_text(self,x,y+h*.5-22,"СИМУЛЯЦИЯ НА ПАУЗЕ",.60,COLORS.selected)
+    add_text(self,x,y+h*.5-47,"ЗНАК СОЗДАТЕЛЯ",.86,COLORS.accent)
+    add_text(self,x,y+h*.5-72,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
     local event_art = {
         recovery = "recovery",
@@ -2750,17 +2757,17 @@ local function draw_creator_decision_modal(self,g)
         insight = "insight",
         evolution = "evolution"
     }
-    local banner_w, banner_h = w-48, math.min(140,h*.30)
-    local banner_y = y+h*.14
+    local banner_w, banner_h = w-48, math.min(142,h*.29)
+    local banner_y = y+h*.5-87-banner_h*.5
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
     local art=event_art[event.kind] or "recovery"
     if not creator_region_banner(self,event,x,banner_y,banner_w,banner_h,art) then
         add_atlas_image(self,x,banner_y,banner_w,banner_h,art,.2)
     end
 
-    add_box(self,x,y-22,banner_w,34,vmath.vector4(.035,.075,.095,.98))
-    local context=add_text(self,x,y-22,event.context,.47,COLORS.muted)
-    gui.set_size(context,vmath.vector3(w/.62-36,32,0))
+    add_box(self,x,y-13,banner_w,31,vmath.vector4(.035,.075,.095,.98))
+    local context=add_text(self,x,y-13,event.context,.49,COLORS.muted)
+    gui.set_size(context,vmath.vector3((banner_w-30)/.49,58,0))
     gui.set_line_break(context,true)
 
     local options=EON.Creator.options(self.world)
@@ -2771,10 +2778,10 @@ local function draw_creator_decision_modal(self,g)
     }
     local count=math.max(1,#options)
     local gap=12
-    local card_h=math.min(124,h*.273)
+    local card_h=math.min(154,h*.34)
     local card_w=(w-48-gap*(count-1))/count
-    local card_y=y-h*.224
-    local art_h=card_h*.36
+    local card_y=y-h*.238
+    local art_h=card_h*.45
     local accents={
         vmath.vector4(.12,.45,.40,1),
         vmath.vector4(.52,.32,.13,1),
@@ -2795,7 +2802,7 @@ local function draw_creator_decision_modal(self,g)
         local crop=add_box(self,cx,art_y,card_w-4,art_h,vmath.vector4(1,1,1,1))
         gui.set_clipping_mode(crop,gui.CLIPPING_MODE_STENCIL)
         gui.set_clipping_visible(crop,false)
-        local preview=add_atlas_image(self,cx,art_y,card_w-4,(card_w-4)/3,
+        local preview=add_atlas_image(self,cx,art_y,card_w-4,math.max(art_h,(card_w-4)/2.8),
             option_art[o.id] or (o.id=="observe" and "insight") or event_art[event.kind] or "recovery",.18)
         gui.set_parent(preview,crop,true)
         gui.set_color(preview,affordable and vmath.vector4(1,1,1,1) or vmath.vector4(.63,.63,.63,1))
@@ -2815,11 +2822,11 @@ local function draw_creator_decision_modal(self,g)
             .40,affordable and COLORS.text or COLORS.muted)
     end
 
-    add_text(self,x,y-h*.5+38,
+    add_text(self,x,y-h*.5+29,
         "ВЫБЕРИТЕ ДЕЙСТВИЕ ИЛИ НАБЛЮДЕНИЕ, ЧТОБЫ ЗАКРЫТЬ МЕНЮ",
         .44,COLORS.selected)
     if self.creator_status then
-        add_text(self,x,y-h*.5+18,self.creator_status,.40,COLORS.disaster)
+        add_text(self,x,y-h*.5+13,self.creator_status,.40,COLORS.disaster)
     end
 end
 
@@ -3548,7 +3555,7 @@ function update(self, dt)
             EON.Biosphere.season_step(self.world, self.rng)
             self.world.rng_states.biosphere = self.rng:get_state()
             if not creator_was_pending and self.world.creator and self.world.creator.pending then
-                if self.smoke_year or (self.android_probe and (self.android_mature_year or 0) > 0) then
+                if (self.smoke_year or 0)>0 or (self.android_probe and (self.android_mature_year or 0)>0) then
                     -- Keep unattended runtime smoke deterministic when a real
                     -- Creator event interrupts accelerated simulation.
                     local event = self.world.creator.pending
