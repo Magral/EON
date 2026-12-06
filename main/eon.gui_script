@@ -1784,7 +1784,8 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
     local aspect = close and math.floor(width / height * 8 + .5) / 8 or nil
     local climate = self.world.planet.climate
     local light = close and math.floor(((climate and climate.insolation) or .80) * 12 + .5) or nil
-    local key = table.concat({seed, region.id, region.biome, era, density, haze, r, g, b, aspect or "-", light or "-", hero and "hero" or "base"}, ":")
+    local ground = close and region.biome=="grassland" and PanoramaForeground.settings(region)
+    local key = table.concat({seed, region.id, region.biome, era, density, haze, r, g, b, aspect or "-", light or "-", hero and "hero" or "base", ground and ground.key or "-"}, ":")
     local w, h = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
     local name, sprite_size = "eon_settlement_scene", SettlementArt.SIZE
     if close then
@@ -1796,6 +1797,7 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
     if self.settlement_scene_keys[name] ~= key then
         local pixels = cached_pixels(self, name, key, function()
             local background = PlanetMap.landscape(region, {r = r / 32, g = g / 32, b = b / 32}, seed, w, h, aspect, light)
+            if ground then background = PanoramaForeground.compose(background,w,h,seed,region.id,ground,light) end
             local aquatic = region.biome == "ocean" or region.biome == "wetland"
             local accent = aquatic and vmath.vector4(.55, .91, 1, 1) or vmath.vector4(.98, .78, .51, 1)
             local sprite
