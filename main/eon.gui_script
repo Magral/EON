@@ -633,6 +633,58 @@ local function organism_thumbnail(self, species, slot, x, y, size, live_traits)
     return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
 end
 
+-- Only routine biome revisions can leave the preceding texture visible.
+-- Take scalar inputs now; the simulation may advance while rows are rendering.
+local function queue_biome_refresh(self, key, scope, regions, colors, seed, ocean, insolation)
+    local snapshot = {}
+    for i, region in ipairs(regions) do
+        snapshot[i] = { biome=region.biome, elevation=region.elevation, temperature=region.temperature,
+            moisture=region.moisture, biomass=region.biomass,
+            climate_mean_temperature=region.climate_mean_temperature }
+    end
+    local job = {key=key, scope=scope, chunks=0, max_slice=0}
+    job.worker = coroutine.create(function()
+        local start_row, started = 0, socket.gettime()
+        return PlanetMap.rasterize(snapshot, colors, seed, PlanetMap.WIDTH, PlanetMap.HEIGHT,
+            ocean, true, nil, true, false, insolation, function(row, height)
+                if row < height and row % 4 == 0 and
+                    (row-start_row >= 12 or socket.gettime()-started >= .0025) then
+                    coroutine.yield()
+                    start_row, started = row, socket.gettime()
+                end
+            end)
+    end)
+    self.planet_surface_job = job
+    if self.android_probe then print("EON ANDROID BIOME QUEUED key=" .. key) end
+end
+
+local function advance_biome_refresh(self)
+    local job = self.planet_surface_job
+    if not job then return end
+    if self.view ~= "map" or self.paused or self.layer ~= "biome" or
+        self.planet_surface_scope ~= job.scope then
+        self.planet_surface_job = nil
+        return
+    end
+    local started = self.android_probe and socket.gettime()
+    local ok, pixels = coroutine.resume(job.worker)
+    job.chunks = job.chunks + 1
+    if started then job.max_slice = math.max(job.max_slice, socket.gettime()-started) end
+    if ok and coroutine.status(job.worker) ~= "dead" then return end
+    self.planet_surface_job = nil
+    if ok and upload_texture(self, "eon_planet_surface", PlanetMap.WIDTH, PlanetMap.HEIGHT, pixels, job.key) then
+        self.planet_texture_key = job.key
+        if started then
+            print(string.format("EON ANDROID BIOME REFRESH key=%s slices=%d max_cpu_ms=%.2f",
+                job.key,job.chunks,job.max_slice*1000))
+        end
+    else
+        print("EON BIOME REFRESH ERROR: " .. (ok and "upload" or tostring(pixels)))
+        self.planet_surface_async_failed = true
+        self.scene_dirty = true
+    end
+end
+
 local function draw_map(self, g)
     local species = selected_species(self)
     local map = self.world.planet.map
@@ -647,13 +699,21 @@ local function draw_map(self, g)
     local visual_year = math.floor((self.world.meta.year or 0) / 8)
     local climate = self.world.planet.climate
     local insolation_band = self.layer == "biome" and math.floor(((climate and climate.insolation) or .80) * 12 + .5) or nil
-    local texture_key = table.concat({
+    local scope = table.concat({
         tostring(self.world_index or 1), tostring(self.world.meta.seed),
-        tostring(visual_year), tostring(self.layer or "biome"), tostring(species_filter or ""), tostring(insolation_band or "")
+        tostring(self.layer or "biome"), tostring(species_filter or ""), tostring(insolation_band or "")
     }, ":")
+    local texture_key = scope .. ":" .. tostring(visual_year)
     local texture_ready, colors = self.planet_texture_ready, nil
     if not self.paused and self.paused_map_cache.count > 0 then self.paused_map_cache:clear() end
-    if not texture_ready or self.planet_texture_key ~= texture_key then
+    local slice = self.view == "map" and self.layer == "biome" and not self.paused and
+        self.season_duration >= .2 and texture_ready and self.planet_surface_scope == scope and
+        not self.planet_surface_async_failed
+    local pending = self.planet_surface_job
+    if pending and (not slice or pending.key ~= texture_key) then
+        self.planet_surface_job, pending = nil, nil
+    end
+    if (not texture_ready or self.planet_texture_key ~= texture_key) and not pending then
         local values = Observatory.layer_values(self.world, self.layer, species_filter)
         colors = {}
         for index, region in ipairs(map.regions) do
@@ -671,27 +731,33 @@ local function draw_map(self, g)
         local ocean = biome_colors.ocean
         local deep_water = {r=ocean.x,g=ocean.y,b=ocean.z}
         local biome_layer, geography_context = self.layer=="biome",species_layer or self.layer=="migration"
-        local started = self.android_probe and socket.gettime()
-        local cache_key, buffer
-        if self.paused then
-            local signature = PlanetMap.surface_signature(map.regions,colors,deep_water,biome_layer,geography_context)
-            cache_key = texture_key .. ":" .. signature
-            buffer = self.paused_map_cache:get(cache_key)
+        if slice then
+            queue_biome_refresh(self,texture_key,scope,map.regions,colors,self.world.meta.seed,deep_water,insolation_band)
+        else
+            local started = self.android_probe and socket.gettime()
+            local cache_key, buffer
+            if self.paused then
+                local signature = PlanetMap.surface_signature(map.regions,colors,deep_water,biome_layer,geography_context)
+                cache_key = texture_key .. ":" .. signature
+                buffer = self.paused_map_cache:get(cache_key)
+            end
+            local hit = buffer ~= nil
+            if not buffer then
+                buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed, PlanetMap.WIDTH,
+                    PlanetMap.HEIGHT,deep_water,biome_layer,nil,true,geography_context,insolation_band)
+                if cache_key then self.paused_map_cache:put(cache_key,buffer,#cache_key+#buffer) end
+            end
+            if cache_key and started then
+                print(string.format("EON ANDROID MAP CACHE %s layer=%s cpu_ms=%.2f",hit and "hit" or "miss",
+                    self.layer,(socket.gettime()-started)*1000))
+            end
+            texture_ready = upload_texture(self, "eon_planet_surface", PlanetMap.WIDTH,
+                PlanetMap.HEIGHT, buffer, texture_key)
+            self.planet_texture_ready = texture_ready
+            if texture_ready then
+                self.planet_texture_key, self.planet_surface_scope = texture_key, scope
+            end
         end
-        local hit = buffer ~= nil
-        if not buffer then
-            buffer = PlanetMap.rasterize(map.regions, colors, self.world.meta.seed, PlanetMap.WIDTH,
-                PlanetMap.HEIGHT,deep_water,biome_layer,nil,true,geography_context,insolation_band)
-            if cache_key then self.paused_map_cache:put(cache_key,buffer,#cache_key+#buffer) end
-        end
-        if cache_key and started then
-            print(string.format("EON ANDROID MAP CACHE %s layer=%s cpu_ms=%.2f",hit and "hit" or "miss",
-                self.layer,(socket.gettime()-started)*1000))
-        end
-        texture_ready = upload_texture(self, "eon_planet_surface", PlanetMap.WIDTH,
-            PlanetMap.HEIGHT, buffer, texture_key)
-        self.planet_texture_ready = texture_ready
-        if texture_ready then self.planet_texture_key = texture_key end
     end
 
     local highlights = self.view == "map" and self.layer == "biome"
@@ -3163,7 +3229,8 @@ local function set_world(self, world, index, save_blocked)
     end
     self.tree_focus, self.migration_focus, self.tree_gallery = false, false, nil
     clear_particles(self)
-    self.planet_texture_key = nil
+    self.planet_texture_key, self.planet_surface_scope, self.planet_surface_job = nil, nil, nil
+    self.planet_surface_async_failed = false
     self.paused_map_cache:clear()
     local surface = self.dynamic_textures["eon_planet_surface"]
     if surface then DynamicTexture.invalidate(surface) end
@@ -3647,6 +3714,7 @@ function update(self, dt)
         return
     end
     if self.view == "worlds" then
+        self.planet_surface_job = nil
         if self.scene_dirty or self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then
             render(self)
         else
@@ -3780,7 +3848,11 @@ function update(self, dt)
             self.scene_dirty = true
         end
     end
-    if self.scene_dirty then render(self) end
+    if self.scene_dirty then
+        render(self)
+    else
+        advance_biome_refresh(self)
+    end
 end
 
 function on_input(self, action_id, action)
