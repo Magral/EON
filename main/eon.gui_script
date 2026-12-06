@@ -957,7 +957,8 @@ local function draw_region_landscape(self, region, x, y, width, height, round_su
     end
     local ice = math.floor(PlanetMap.sea_ice_strength(region) * 8 + .5)
     if ice <= 4 then ice = 0 end
-    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect or "wide", light or "-", ice }, ":")
+    local impact, band = PlanetMap.landscape_impact(region)
+    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect or "wide", light or "-", ice, impact, band }, ":")
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
     local factor = panorama and 2 or 1
@@ -965,7 +966,7 @@ local function draw_region_landscape(self, region, x, y, width, height, round_su
     if self[field] ~= key then
         local pixels = cached_pixels(self, name, key, function()
             return PlanetMap.landscape(region, { r = r / steps, g = g / steps, b = b / steps }, seed,
-                texture_width, texture_height, aspect, light, ice / 8)
+                texture_width, texture_height, aspect, light, ice / 8, impact, band)
         end)
         local ready = upload_texture(self, name, texture_width, texture_height, pixels, key)
         if ready then self[field] = key end
@@ -1160,8 +1161,9 @@ local function draw_region_panorama(self, g)
     add_text(self, reading_x, 168, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .49, COLORS.text)
     add_text(self, reading_x, 145, "ТЕПЛО " .. number(summary.temperature) ..
         "  ·  ВЛАГА " .. number(summary.moisture), .45, COLORS.accent)
+    local impact, band, impact_name = PlanetMap.landscape_impact(summary)
     add_text(self, reading_x, 122, summary.disturbance > 0 and
-        ("НАРУШЕНИЕ СРЕДЫ  ·  " .. number(summary.disturbance)) or
+        ((impact_name or "НАРУШЕНИЕ СРЕДЫ") .. "  ·  " .. number(summary.disturbance)) or
         ("ПЛОДОРОДИЕ  " .. number(summary.fertility)), .45,
         summary.disturbance > 0 and COLORS.selected or COLORS.muted)
     local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
@@ -1174,6 +1176,7 @@ local function draw_region_panorama(self, g)
     if self.android_probe then
         print("EON ANDROID PANORAMA region=" .. summary.id .. " biome=" .. summary.biome ..
             " population=" .. integer(summary.total_population))
+        if band > 0 then print("EON ANDROID PANORAMA IMPACT region="..summary.id.." kind="..impact.." band="..band) end
     end
 end
 

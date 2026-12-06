@@ -379,7 +379,23 @@ end
 M.REGION_WIDTH = 192
 M.REGION_HEIGHT = 64
 
-function M.landscape(region, color, seed, width, height, display_aspect, panorama_light, ice_strength)
+local impact_names={
+    wildfire="СЛЕДЫ ПОЖАРА",
+    drought="СЛЕДЫ ЗАСУХИ",
+    flood="СЛЕДЫ ПАВОДКА"
+}
+function M.landscape_impact(region)
+    local kind = region.disaster_type
+    local name = impact_names[kind]
+    if region.biome == "ocean" or not name then return "",0 end
+    -- One visual step per .04 of the simulation's disturbance; do not
+    -- regenerate the scene for every fraction of a recovery tick.
+    local band = math.min(8,math.floor((region.disturbance or 0) * 25 + .5))
+    if band <= 0 then return "",0 end
+    return kind,band,name
+end
+
+function M.landscape(region, color, seed, width, height, display_aspect, panorama_light, ice_strength, impact, impact_band)
     width, height = width or M.REGION_WIDTH, height or M.REGION_HEIGHT
     local salt = ((seed + region.id * 137) % 65521) * 144269
     local water = region.biome == "ocean" or region.biome == "wetland"
@@ -396,6 +412,7 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
     local pixels = {}
     local sun_x = 0.24 + salt % 511 / 970
     local aspect = display_aspect or 2.8
+    local damage = (impact_band or 0) / 8
 
     local sculpt_ridge = panorama and not water
     local site_elevation = clamp(tonumber(region.elevation) or .55, 0, 1)
@@ -558,6 +575,33 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
                 end
                 r,g,b = r+distance_haze*.18, g+distance_haze*.32, b+distance_haze*.49
                 r,g,b = r*(1-dim*.73), g*(1-dim*.55), b*(1-dim*.28)+dim*.023
+            end
+            if damage > 0 and y < horizon then
+                local depth = y / horizon
+                local ground_detail = smooth_noise(px*.52,py*.77,salt+683)
+                local fade = 1-dim*.48
+                if impact == "wildfire" then
+                    -- Existing land and silhouettes remain. Irregular ash
+                    -- covers parts of the grass and canopy, not the sky.
+                    local scar = clamp((ground_detail + ridge_detail*.37 - .35) * 1.65,0,1)
+                    local ash = (.09 + vapor*.12 + ground_detail*.09) * fade
+                    local cover = damage * (.19 + scar*.77) * (1-depth*.27)
+                    r,g,b = r*(1-cover)+ash*cover, g*(1-cover)+ash*.79*cover,
+                        b*(1-cover)+ash*.69*cover
+                elseif impact == "drought" then
+                    local fissure = clamp(1-math.abs(ground_detail-.52)*24,0,1)
+                    local dry_light = (.32+vapor*.19+ridge_detail*.10-fissure*.16)*fade
+                    local cover = damage * (.22+.63*(1-depth*.72))
+                    r,g,b = r*(1-cover)+dry_light*cover, g*(1-cover)+dry_light*.65*cover,
+                        b*(1-cover)+dry_light*.35*cover
+                elseif impact == "flood" then
+                    local bank = .08 + damage*.21 + ridge_detail*.065
+                    local cover = clamp((bank-y)*20,0,.92) * damage
+                    local glint = math.max(0,math.sin(py*2.15+vapor*3.4+px*.028)-.61)
+                    local silt = (.21 + vapor*.26 + glint*.32)*fade
+                    r,g,b = r*(1-cover)+silt*.72*cover, g*(1-cover)+silt*.94*cover,
+                        b*(1-cover)+silt*cover
+                end
             end
             pixels[iy * width + ix + 1] = string.char(byte(r), byte(g), byte(b), 255)
         end
