@@ -431,6 +431,7 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
     local wetland = region.biome == "wetland"
     local savanna = region.biome == "savanna"
     local rainforest = region.biome == "rainforest"
+    local temperate = panorama and region.biome == "temperate_forest"
     local sun_y = .76 - dim * .17
     local pixels = {}
     local sun_x = 0.24 + salt % 511 / 970
@@ -476,7 +477,26 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
             local taper = clamp(1 - skew / (3.4 + noise_sample(cell, 48, salt)*1.8), 0, 1)
             tree_edge = clamp(1 - skew / 5.2, 0, 1)
             tree = foreground + taper^1.25 * (.055 + noise_sample(cell, 49, salt) * .24)
-            if rainforest then
+            if temperate then
+                -- Spreading crowns instead of the narrow conifers used in
+                -- the boreal biome. Different size and spacing by depth.
+                local grove_x = (px + 3) % 12 - 6
+                local round = math.sqrt(clamp(1-(grove_x/6.4)^2,0,1))
+                middle_trees = mid + round*(.032+noise_sample(math.floor((px+3)/12),93,salt)*.096)
+                local stand = math.floor((px + 7) / 31)
+                local offset = (noise_sample(stand,158,salt)-.5)*6.5
+                local u = (px + 7) % 31 - 15.5 - offset
+                local crown_width = 8.5 + noise_sample(stand,159,salt)*6.6
+                local peak = math.sqrt(clamp(1-(u/crown_width)^2,0,1))
+                local lobe = math.sqrt(clamp(1-((u+4.4)/(crown_width*.78))^2,0,1))
+                local upper = math.max(peak, lobe*.83)
+                tree_edge = clamp(upper*.89+ridge_detail*.15,0,1)
+                tree = foreground+.072+upper*(.084+noise_sample(stand,160,salt)*.106)
+                canopy_bottom = foreground+.067+upper*.017
+                stem = math.abs(u + .7) < 1.15 or
+                    (math.abs(u+3.1)<.7 and upper>.65)
+                if upper<=0 then tree=foreground end
+            elseif rainforest then
                 local bulge = math.sqrt(clamp(1 - (skew / 7)^2, 0, 1))
                 tree = foreground + bulge * (.13 + noise_sample(cell, 49, salt) * .25)
                 canopy_bottom = tree - bulge * .09
@@ -575,7 +595,21 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
                         end
                     end
                 end
-                if forest and y < tree then
+                if temperate then
+                    if y < foreground then
+                        local light = .22+vapor*.30+ridge_detail*.11
+                        r,g,b = color.r*light*.49+.024,color.g*light*.66+.036,color.b*light*.54+.026
+                    elseif y < tree and y >= canopy_bottom then
+                        local sunward = clamp((y-canopy_bottom)*7,0,1)
+                        local grain = clamp((vapor-.25)*1.5+ridge_detail*.24,0,1)
+                        local light = .23+tree_edge*.15+grain*.19+sunward*.28
+                        r,g,b = color.r*light*.78+.027+sunward*.040,color.g*light*.81+.037,
+                            color.b*light*.63+.029
+                    elseif stem and y < tree then
+                        local wood = .045+vapor*.043+ridge_detail*.010
+                        r,g,b = wood*1.23,wood*.98,wood*.75
+                    end
+                elseif forest and y < tree then
                     local light = .16 + vapor*.28 + tree_edge*.12
                     r, g, b = color.r * light*.56 + .015, color.g * light*.69 + .037,
                         color.b * light*.70 + .042
