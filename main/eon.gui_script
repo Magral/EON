@@ -839,7 +839,15 @@ local function advance_orbital_detail(self)
         end
     else
         self.orbital_failed=job.key
-        print("EON ORBITAL DETAIL ERROR: "..(ok and "upload" or tostring(pixels)))
+        if ok then
+            local reserved=0
+            for _,state in pairs(self.dynamic_textures) do
+                if DynamicTexture.is_ready(state) then reserved=reserved+1 end
+            end
+            print("EON ORBITAL DETAIL ERROR: upload; ready textures="..reserved)
+        else
+            print("EON ORBITAL DETAIL ERROR: "..tostring(pixels))
+        end
     end
 end
 
