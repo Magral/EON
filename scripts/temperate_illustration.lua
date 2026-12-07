@@ -33,6 +33,12 @@ local function load_elements(family, names)
     return result
 end
 
+-- A reusable geological element, shared with the coastal illustration.
+function M.terrace()
+    if midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
+    return midland and midland[1]
+end
+
 local function no_checkpoint() end
 
 function M.supports(biome)
