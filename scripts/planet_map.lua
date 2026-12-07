@@ -471,9 +471,25 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
     if not row_sink then return table.concat(pixels) end
 end
 
+-- Sample the art as a repeatable material, never as a predetermined map.
+-- Seeded longitude, latitude and terrain warp place the crown clusters.
+local function canopy_tone(tile,sx,sy,warp,seed)
+    local size=tile.width
+    local x=(sx*.25+warp*.13)*size+seed%size
+    local y=(sy/3-warp*.09)*size+math.floor(seed/size)%size
+    local ix,iy=math.floor(x),math.floor(y)
+    local fx,fy=x-ix,y-iy
+    local ax,bx=ix%size,(ix+1)%size
+    local north,south=(iy%size)*size,((iy+1)%size)*size
+    local p=tile.tones
+    local nw,ne=p:byte(north+ax+1),p:byte(north+bx+1)
+    local sw,se=p:byte(south+ax+1),p:byte(south+bx+1)
+    return ((nw+(ne-nw)*fx)*(1-fy)+(sw+(se-sw)*fx)*fy)/255
+end
+
 -- This coast pass is attached to scanlines only for the paused detail globe.
 -- The live/touch-path raster never evaluates the extra shoreline materials.
-function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint)
+function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile)
     local columns,rows=16,8
     local land,sediment,height,forest={},{},{},{}
     for i,r in ipairs(regions) do
@@ -561,6 +577,14 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint)
                             local dr,dg,db
                             if treeline>rocks then
                                 dr,dg,db=.068+grain*.13,.18+grain*.34,.115+grain*.19
+                                if canopy_tile then
+                                    local crown=canopy_tone(canopy_tile,sx,sy,patch,raster_seed)
+                                    local lit=clamp((crown-.33)*1.62,0,1)
+                                    -- Dark canopy gaps do not obscure the
+                                    -- large terrain shadow from the globe.
+                                    dr,dg,db=.052+lit*.23,.16+lit*.43,.097+lit*.15
+                                    strength=clamp(strength+treeline*.31*scale,0,.62)
+                                end
                             else
                                 dr,dg,db=.34+grain*.25,.33+grain*.21,.28+grain*.21
                             end

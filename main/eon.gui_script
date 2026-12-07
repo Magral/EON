@@ -811,6 +811,20 @@ end
 -- schedules one high-detail texture. World/epoch/scene changes discard stale
 -- workers, without caching high-resolution rasters for other planets.
 local ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE="eon_orbital_detail",448
+local function load_orbital_canopy(self)
+    if self.orbital_canopy_tile~=nil then return self.orbital_canopy_tile end
+    local size=128
+    local tones=sys.load_resource("/assets/landscape/orbital/canopy.r8")
+    if type(tones)~="string" or #tones~=size*size then
+        self.orbital_canopy_tile=false
+        return nil
+    end
+    -- Author the color and contrast in the material. The packed luminance
+    -- tile is 16 KiB, with no image decode or additional GPU texture.
+    self.orbital_canopy_tile={width=size,tones=tones}
+    if self.android_probe then print("EON ANDROID ORBITAL CANOPY texels="..size*size) end
+    return self.orbital_canopy_tile
+end
 local function show_orbital_detail(self,node,key,regions,colors,ocean,insolation)
     self.orbital_target={node=node,key=key}
     if self.orbital_ready==key then
@@ -833,7 +847,7 @@ local function show_orbital_detail(self,node,key,regions,colors,ocean,insolation
         return PlanetMap.detail_surface(snapshot,colors,seed,size,ocean,insolation,
             function(row,height)
                 if row<height and socket.gettime()>=job.deadline then coroutine.yield() end
-            end)
+            end,load_orbital_canopy(self))
     end)
     self.orbital_job=job
     if self.android_probe then print("EON ANDROID ORBITAL QUEUED key="..key) end
@@ -1009,7 +1023,7 @@ local function draw_map(self, g)
         self.map_position_node = surface
         if self.paused and not self.creator_modal and self.view=="map" and
             self.layer=="biome" and self.planet_texture_key==texture_key then
-            local key=texture_key..":orbital-coast-v1:"..tostring(self.world.meta.year)
+            local key=texture_key..":orbital-canopy-v2:"..tostring(self.world.meta.year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (self.orbital_job and self.orbital_job.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
