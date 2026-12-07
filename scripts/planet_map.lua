@@ -221,22 +221,24 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 if biome_layer and land < shoreline then
                     local distance = shoreline - land
                     local depth = clamp(distance / math.max(0.18, shoreline), 0, 1)
-                    local shelf = clamp(1 - distance / (.15 + detail*.065 - cliff*.062), 0, 1)
-                    local shore = clamp(1 - distance / 0.028, 0, 1)
-                    local current = clamp((1 - math.abs(detail * 2 - 1) - 0.76) * 2.4, 0, 0.45)
-                    local deep_tint = 1.05 - depth * 0.28 + terrain * 0.25
-                    local turquoise = shelf * (0.61 + detail * 0.17) + shore * 0.10
-                    local foam = shore * (0.035 + clamp(fine + 0.16, 0, 0.44) * 0.31)
+                    local shelf = clamp(1 - distance / (.114 + detail*.093 - cliff*.057), 0, 1)
+                    local shore = clamp(1 - distance / 0.024, 0, 1)
+                    local current = clamp((1 - math.abs(detail * 2 - 1) - 0.81) * 2.3, 0, 0.37)
+                    local deep_tint = 1.13 - depth * 0.29 + terrain * 0.33
+                    local turquoise = shelf * (0.50 + detail * 0.25) + shore * 0.07
+                    local foam = shore * (0.026 + clamp(fine + 0.10, 0, 0.40) * 0.35)
                     red = ocean_color.r * deep_tint * (1 - turquoise) + 0.05 * turquoise + foam
                     green = ocean_color.g * deep_tint * (1 - turquoise) + 0.68 * turquoise + foam
                     blue = (ocean_color.b * deep_tint + 0.075 + current * 0.09) * (1 - turquoise) +
                         0.77 * turquoise + foam
                     -- Chain shallow-water bands to the shelf, not to the
                     -- open-ocean palette or coastline shape.
-                    local shoal = shelf * (1 - shore * .75)
-                        * clamp((fine + detail * .18 - .14) * 2.8, 0, .60)
-                    green = green + shoal * .29
-                    blue = blue + shoal * .21
+                    -- Broken banks are distinct from the shoreline. A narrow
+                    -- sandbar may light up seaward of a darker tidal channel.
+                    local banks = clamp((detail + terrain*.35 + fine*.54 - .72)*3.1,0,.80)
+                    local channel = clamp(1-math.abs(shelf-.55)*4.5,0,1)
+                    local shoal = shelf*(1-shore*.80)*banks*(.22+channel*.78)*(1-cliff*.64)
+                    red, green, blue = red+shoal*.08,green+shoal*.34,blue+shoal*.24
                     -- Steep opposing banks cast a cool fringe; at low
                     -- coasts bright, broader shallows remain visible.
                     local cast = cliff * (1-facing) * clamp(1-distance/.072,0,1)
@@ -276,57 +278,64 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     -- mountain chains; its second scale breaks the flanks
                     -- into spurs. One packed sample per active globe pixel.
                     local packed = fields and fields.rock[output]
-                    local fold, striae
-                    if packed then
-                        fold, striae = (packed%256)/255, math.floor(packed/256)/255
-                    else
-                        fold = smooth_noise(detail_x*1.35+detail_y*.96+(terrain-.5)*11,
+                    local crest, face, ravine, striae
+                    if not packed then
+                        local fold = smooth_noise(detail_x*1.35+detail_y*.96+(terrain-.5)*11,
                             detail_y*2.7-detail_x*.58+(detail-.5)*6, detail_salt+17391)
                         striae = smooth_noise(detail_x*4.8+detail_y*2.2+(detail-.5)*8,
                             detail_y*8.6-detail_x*2.35, terrain_salt+4369)
-                        -- Quantize on both paths so cached and uncached
-                        -- samples never produce different surface pixels.
-                        local fi,si = byte(fold),byte(striae)
-                        if fields then fields.rock[output] = fi+si*256 end
-                        fold,striae = fi/255,si/255
+                        local spine = fold-.51+(striae-.5)*.117
+                        local cv = byte(clamp(1-math.abs(spine)*6.8,0,1))
+                        local fv = byte(clamp(1-math.abs(spine-.051)*8.4,0,1))
+                        local rv = byte(clamp(1-math.abs(spine+.104)*6.2,0,1))
+                        packed = ((byte(striae)*256+rv)*256+fv)*256+cv
+                        if fields then fields.rock[output] = packed end
                     end
-                    local spine = fold-.52 + (striae-.5)*.10
-                    local crest = clamp(1-math.abs(spine)*5.9,0,1)
-                    local uplift = clamp((elevation-.44)*3.1 + (detail-.5)*.19,0,1)*inland
-                    local flank = clamp(spine*7,-.85,.85)*crest
-                    local rock = uplift*(.22+crest*.72)
-                    local peaks = crest*uplift
-                    local frost = clamp((.37-temperature+uplift*.075+peaks^1.8*.32+(striae-.5)*.044)*4.65,0,.92)
-                    local relief = clamp(.94 + hillshade + flank*uplift*.61 +
-                        slope*.46 + (striae-.5)*(.17+uplift*.37),.42,1.30)
+                    -- One cached integer stores all three fold features and
+                    -- fine strata, even when the regional color has changed.
+                    local lo = math.floor(packed/256)
+                    local mid = math.floor(lo/256)
+                    local hi = math.floor(mid/256)
+                    crest,face,ravine,striae=(packed-lo*256)/255,(lo-mid*256)/255,
+                        (mid-hi*256)/255,hi/255
+                    local uplift = clamp((elevation-.40)*3.5 + (terrain-.5)*.34,0,1)*inland
+                    local incision = ravine*uplift*clamp(.24+striae*.91,0,.96)
+                    local stone_cover = uplift*(.24+crest*.58)*(1-incision*.40)
+                    local snow_line = .34-temperature+uplift*.048+crest*uplift*.25+(striae-.5)*.070
+                    local frost = clamp(snow_line*5.1,0,.94)
+                    local relief = clamp(.96+hillshade+face*uplift*.43-incision*.41+
+                        slope*.42+(striae-.5)*(.13+uplift*.29),.38,1.34)
                     local cover = ((canopy[nw]*west_weight + canopy[ne]*tx)*north_weight
                         + (canopy[sw]*west_weight + canopy[se]*tx)*ty) / land
-                    cover = clamp(cover*(.69+(striae-.5)*.69),0,.87)
-                    local dry = clamp((.56-moisture)*2.5,0,.90) * clamp((temperature-.35)*3.15,0,1)
-                    local soil_r,soil_g,soil_b = .29+dry*.43,.36+dry*.15,.24+dry*.032
-                    -- Muted parent biome pigment is retained without
-                    -- spreading luminous blue or grass green across land.
-                    local hue_r = 0.16 * clamp(red-.28,-.20,.32)
-                    local hue_g = 0.15 * clamp(green-.34,-.16,.33)
-                    local hue_b = 0.12 * clamp(blue-.22,-.13,.30)
-                    local foliage = .16 + .31*striae
-                    local coast = clamp(1-(land-shoreline)/.075,0,1)*(.78-cliff*.55)
-                    local base = (1-rock)*(1-frost)*(1-coast)
-                    local stone = rock*(1-frost)*(1-coast)
-                    red = ((soil_r*(1-cover)+(.07+foliage*.25)*cover+hue_r)*base +
-                        (.55+(striae-.5)*.16)*stone + .78*frost + .67*coast)*relief
-                    green = ((soil_g*(1-cover)+(.19+foliage*.38)*cover+hue_g)*base +
-                        (.48+(striae-.5)*.13)*stone + .88*frost + .55*coast)*relief
-                    blue = ((soil_b*(1-cover)+(.125+foliage*.17)*cover+hue_b)*base +
-                        (.405+(striae-.5)*.12)*stone + .98*frost + .33*coast)*relief
-
-                    local river_edge = .012 - math.abs(detail-.5)
+                    local grove = clamp(.48+(terrain-.5)*1.12+(striae-.5)*.63+
+                        (detail-.5)*.48+incision*.18,0,1)
+                    cover = clamp(cover*(.45+grove*.93),0,.87)
+                    local dry = clamp((.56-moisture)*2.5,0,.91)*clamp((temperature-.35)*3.15,0,1)
+                    local dune = dry*clamp(.10+detail*.50+striae*.43,0,1)
+                    local patch = clamp(.15+terrain*.62+fine*.52,0,1)
+                    local soil_r,soil_g,soil_b = .245+patch*.094+dune*.46,.34+patch*.092+dune*.13,
+                        .195+patch*.09+dune*.017
+                    local hue_r = 0.13*clamp(red-.28,-.20,.32)
+                    local hue_g = 0.18*clamp(green-.34,-.16,.33)
+                    local hue_b = 0.14*clamp(blue-.22,-.13,.30)
+                    local foliage = .10 + grove*.72
+                    local coast = clamp(1-(land-shoreline)/.064,0,1)*(.72-cliff*.49)
+                    local base = (1-stone_cover)*(1-frost)*(1-coast)
+                    local stone = stone_cover*(1-frost)*(1-coast)
+                    local sediment = striae*.22 + face*.16
+                    red = ((soil_r*(1-cover)+(.07+foliage*.17)*cover+hue_r)*base +
+                        (.37+sediment)*stone + .85*frost + .70*coast)*relief
+                    green = ((soil_g*(1-cover)+(.20+foliage*.40)*cover+hue_g)*base +
+                        (.34+sediment)*stone + .91*frost + .61*coast)*relief
+                    blue = ((soil_b*(1-cover)+(.12+foliage*.12)*cover+hue_b)*base +
+                        (.33+sediment*.69)*stone + .99*frost + .40*coast)*relief
+                    local river_edge = .016 - math.abs(detail-.5 + (terrain-.5)*.036)
                     if river_edge > 0 then
-                        local river = river_edge/.012 * clamp((land-shoreline-.025)*6,0,1)
-                        river = river*.46*moisture*(1-uplift*.80)
-                        red = red*(1-river) + .06*river
-                        green = green*(1-river) + .64*river
-                        blue = blue*(1-river) + .78*river
+                        local river = river_edge/.016*clamp((land-shoreline-.022)*5,0,1)
+                        river=river*.62*moisture*(1-uplift*.73)
+                        red = red*(1-river)+.05*river
+                        green = green*(1-river)+.59*river
+                        blue = blue*(1-river)+.77*river
                     end
                     local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
                         * (.42+clamp(.24+fine*.56,0,.5))
