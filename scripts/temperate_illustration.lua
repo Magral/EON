@@ -2,6 +2,7 @@
 -- the caller; no simulation state, files, or unbounded caches are consumed.
 local Random = require "visual_core.random"
 local M = {}
+local trees
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
 local function pixel(r,g,b)
@@ -17,6 +18,23 @@ local function mottle(x,y,salt)
     dx,dy=dx*dx*(3-2*dx),dy*dy*(3-2*dy)
     local a,b,c,d=fleck(ix,iy,salt),fleck(ix+1,iy,salt),fleck(ix,iy+1,salt),fleck(ix+1,iy+1,salt)
     return (a+(b-a)*dx)*(1-dy)+(c+(d-c)*dx)*dy
+end
+local function tree_elements()
+    if trees ~= nil then return trees end
+    if not sys or not image then return nil end
+    local result={}
+    for i,name in ipairs({"ridgewood","fernwood"}) do
+        local png=sys.load_resource("/assets/landscape/trees/"..name..".png")
+        local art=png and image.load(png,{premultiply_alpha=true,flip_vertically=true})
+        if not art or art.type~=image.TYPE_RGBA or art.width>256 or art.height>256
+            or #art.buffer~=art.width*art.height*4 then
+            trees=false
+            return nil
+        end
+        result[i]=art
+    end
+    trees=result
+    return trees
 end
 
 function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life)
@@ -119,6 +137,51 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local br,bg,bb=cloth[idx]:byte(1,3)
         cloth[idx]=pixel(br/255+(r*gain-br/255)*a,bg/255+(g*gain-bg/255)*a,bb/255+(b*gain-bb/255)*a)
     end
+    local botanical=tree_elements()
+    local function planted_tree(q,index,mirror,haze,tint)
+        local source=botanical[index]
+        local sh,sw=source.height,source.width
+        local h=q.h*1.52
+        local w=h*(sw/sh)*width/height/aspect*q.v
+        local left=q.x-w*.49
+        local rx,ry=w*.52,max(1,h*.07)
+        for y=max(0,floor(q.y-ry)),min(height-1,floor(q.y+ry)) do
+            local dy=(y-q.y)/ry
+            for x=max(0,floor(q.x-rx)),min(width-1,floor(q.x+rx)) do
+                local dx=(x-q.x)/rx
+                blend(x,y,.063,.087,.033,unit(1-dx*dx-dy*dy)*.56)
+            end
+        end
+        local src=source.buffer
+        for y=max(0,floor(q.y)),min(height-1,floor(q.y+h)-1) do
+            local sy=unit((y+.5-q.y)/h)*(sh-1)
+            local iy=floor(sy);local dy=sy-iy
+            local row,next_row=iy*sw,min(sh-1,iy+1)*sw
+            for x=max(0,floor(left)),min(width-1,floor(left+w)-1) do
+                local u=unit((x+.5-left)/w)
+                local sx=(mirror and 1-u or u)*(sw-1)
+                local ix=floor(sx);local dx=sx-ix
+                local k,l=(row+ix)*4+1,(next_row+ix)*4+1
+                local step=ix<sw-1 and 4 or 0
+                local r1,g1,b1,a1=src:byte(k,k+3)
+                local r2,g2,b2,a2=src:byte(k+step,k+step+3)
+                local r3,g3,b3,a3=src:byte(l,l+3)
+                local r4,g4,b4,a4=src:byte(l+step,l+step+3)
+                local p,s,t,u=(1-dx)*(1-dy),dx*(1-dy),(1-dx)*dy,dx*dy
+                local a=(a1*p+a2*s+a3*t+a4*u)/255
+                if a>.01 then
+                    local r,g,b=(r1*p+r2*s+r3*t+r4*u)/255,
+                        (g1*p+g2*s+g3*t+g4*u)/255,(b1*p+b2*s+b3*t+b4*u)/255
+                    local front=1-haze
+                    local i=y*width+x+1
+                    local br,bg,bb=cloth[i]:byte(1,3)
+                    cloth[i]=pixel(br/255*(1-a)+gain*(r*front*tint+a*haze*.30),
+                        bg/255*(1-a)+gain*(g*front*(.89+moisture*.14)+a*haze*.42),
+                        bb/255*(1-a)+gain*(b*front+a*haze*.43))
+                end
+            end
+        end
+    end
     local function stone(cx,cy,radius,distance,shape)
         local rx=max(1,radius*width/height/aspect)
         local ry=max(.8,radius*.48)
@@ -195,24 +258,30 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             end
         end
         table.sort(trees,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
+        local placement=rng:fork("detailed.specimens."..layer)
         for _,q in ipairs(trees) do
-            local x,y,h=q.x,q.y,q.h
-            local sx=q.v*width/height/aspect
-            local lean=rng:float(-.23,.23)*h*sx
-            local tx,ty=x+lean,y+h*.91
-            limb(x,y,tx,ty,h*.045,dist)
-            for k=1,4 do
-                local f=h*(.46+k*.09)
-                local spread=(k%2==0 and 1 or -1)*h*sx*rng:float(.16,.50)
-                local bx,by=x+lean*.68+spread,y+f+h*rng:float(.01,.18)
-                limb(x+lean*.25,y+f-h*.14,bx,by,h*.022,dist)
-                crown(bx,by,h*sx*rng:float(.17,.32),h*rng:float(.14,.24),dist,rng:float(-.5,.9),-.11)
-                for _=1,3 do
-                    crown(bx+h*sx*rng:float(-.17,.17),by+h*rng:float(-.06,.15),
-                        h*sx*rng:float(.10,.19),h*rng:float(.09,.15),dist,rng:float(-.5,1.4),.075)
+            if botanical and (layer==1 or (layer==2 and placement:float(0,1)<.47)) then
+                local index=placement:float(0,1)<(.19+.62*moisture) and 2 or 1
+                planted_tree(q,index,side==1,dist*.74,placement:float(.73,1.02))
+            else
+                local x,y,h=q.x,q.y,q.h
+                local sx=q.v*width/height/aspect
+                local lean=rng:float(-.23,.23)*h*sx
+                local tx,ty=x+lean,y+h*.91
+                limb(x,y,tx,ty,h*.045,dist)
+                for k=1,4 do
+                    local f=h*(.46+k*.09)
+                    local spread=(k%2==0 and 1 or -1)*h*sx*rng:float(.16,.50)
+                    local bx,by=x+lean*.68+spread,y+f+h*rng:float(.01,.18)
+                    limb(x+lean*.25,y+f-h*.14,bx,by,h*.022,dist)
+                    crown(bx,by,h*sx*rng:float(.17,.32),h*rng:float(.14,.24),dist,rng:float(-.5,.9),-.11)
+                    for _=1,3 do
+                        crown(bx+h*sx*rng:float(-.17,.17),by+h*rng:float(-.06,.15),
+                            h*sx*rng:float(.10,.19),h*rng:float(.09,.15),dist,rng:float(-.5,1.4),.075)
+                    end
                 end
+                crown(tx,ty,h*sx*.26,h*.16,dist,rng:float(.1,1.1),.16)
             end
-            crown(tx,ty,h*sx*.26,h*.16,dist,rng:float(.1,1.1),.16)
         end
     end
     -- Fronds meet the open water in small groups rather than random dots.

@@ -2,7 +2,7 @@
 dependencies#0 = https://github.com/Magral/Defold-Visual-Core/archive/f5308bf901c9026c2ea3d50003b4878612c5d880.zip
 title = EON
 version = 0.2.1
-custom_resources = assets/fonts/LICENSE-DejaVu.txt
+custom_resources = assets/fonts/LICENSE-DejaVu.txt,assets/landscape/trees/ridgewood.png,assets/landscape/trees/fernwood.png
 
 [bootstrap]
 main_collection = /main/main.collectionc
