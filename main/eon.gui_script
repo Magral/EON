@@ -252,7 +252,7 @@ local function add_button(self, x, y, width, height, label, action, active)
     if ready then gui.set_texture(node, name) end
     self.buttons[#self.buttons + 1] = { node = node, action = action }
     local label_scale = self.view=="map" and action:sub(1,6)=="layer_" and .49 or .58
-    add_text(self,x,y,label,label_scale,active and COLORS.selected or COLORS.text)
+    if label then add_text(self,x,y,label,label_scale,active and COLORS.selected or COLORS.text) end
     return node
 end
 
@@ -897,6 +897,82 @@ local function advance_orbital_detail(self)
     end
 end
 
+local SURFACE_MODES={
+    {id="biome",label="БИОМЫ"},
+    {id="species",label="ВИДЫ"},
+    {id="migration",label="МИГРАЦИЯ"},
+}
+local MAP_OVERLAYS={
+    {id="temperature",label="ТЕПЛО",title="ТЕМПЕРАТУРА"},
+    {id="moisture",label="ВЛАГА",title="ВЛАЖНОСТЬ"},
+    {id="biomass",label="БИОМАССА",title="БИОМАССА"},
+    {id="competition",label="КОНКУР.",title="КОНКУРЕНЦИЯ"},
+    {id="disease",label="БОЛЕЗНИ",title="БОЛЕЗНИ"},
+    {id="disaster",label="БЕДСТВИЯ",title="БЕДСТВИЯ"},
+}
+local function overlay_icon(self,x,y,id,ink)
+    local function oval(dx,dy,w,h)
+        return add_pie(self,x+dx,y+dy,w,h,ink)
+    end
+    local function bar(dx,dy,w,h,angle)
+        local shape=add_box(self,x+dx,y+dy,w,h,ink)
+        if angle then gui.set_rotation(shape,vmath.quat_rotation_z(angle)) end
+    end
+    if id=="temperature" then
+        bar(0,2.1,2.2,12)
+        oval(0,-4,7,7)
+        bar(3.2,5.4,2.3,1)
+        bar(3.2,2.1,2.3,1)
+    elseif id=="moisture" then
+        bar(0,2.5,7.3,7.3,.785)
+        oval(0,-2.1,10.4,9.3)
+    elseif id=="biomass" then
+        gui.set_rotation(oval(.9,1.9,13,7),vmath.quat_rotation_z(.63))
+        bar(-3.2,-4.2,1.4,7.5,-.69)
+    elseif id=="competition" then
+        gui.set_inner_radius(oval(-3.3,0,10,10),3.6)
+        gui.set_inner_radius(oval(3.3,0,10,10),3.6)
+    elseif id=="disease" then
+        gui.set_inner_radius(oval(0,0,11,11),3.4)
+        for k=0,5 do
+            local angle=k*math.pi/3
+            oval(math.cos(angle)*7,math.sin(angle)*7,2.7,2.7)
+        end
+    else
+        bar(-5.1,-.8,1.6,11,-.62)
+        bar(1.7,-.8,1.6,11,.62)
+        bar(-1.6,-5,13,1.4)
+        oval(4.4,4.2,3.8,3.8)
+    end
+end
+
+local function draw_planet_modes(self,g,legend)
+    local center=g.map_left+g.grid_width*.5
+    add_box(self,center,g.layer_y,322,35,vmath.vector4(.055,.108,.150,1))
+    add_box(self,center,g.layer_y,320,33,vmath.vector4(.025,.051,.080,1))
+    for index,item in ipairs(SURFACE_MODES) do
+        add_button(self,center+(index-2)*104,g.layer_y,100,29,item.label,
+            "layer_"..item.id,self.layer==item.id)
+    end
+
+    local rail_x=math.max(g.margin+30,center-g.planet_diameter*.5-41)
+    local rail_y=g.map_bottom+g.grid_height*.5
+    local edge=vmath.vector4(.12,.25,.32,.88)
+    local shell=vmath.vector4(.039,.074,.115,.96)
+    add_box(self,rail_x,rail_y,60,272,edge)
+    add_box(self,rail_x,rail_y,58,270,shell)
+    for index,item in ipairs(MAP_OVERLAYS) do
+        local y=rail_y+(3.5-index)*43
+        local active=self.layer==item.id
+        local ink=active and COLORS.selected or vmath.vector4(.68,.85,.87,1)
+        add_button(self,rail_x,y,51,40,nil,"layer_"..item.id,active)
+        overlay_icon(self,rail_x,y+6,item.id,ink)
+        add_text(self,rail_x,y-10,item.label,.31,ink)
+        if active then legend="СЛОЙ: "..item.title.."   ·   ПОСЕЛЕНИЯ: ЗОЛОТО" end
+    end
+    add_text(self,center,g.legend_y,legend,.49,COLORS.muted)
+end
+
 local function draw_map(self, g)
     local species = selected_species(self)
     local map = self.world.planet.map
@@ -1261,6 +1337,10 @@ local function draw_map(self, g)
             or "ВСЯ ПЛАНЕТА   ·   НАПРАВЛЕНИЕ И ОБЪЁМ ПОТОКОВ")
         or (highlights and "Жизнь региона  ·  Поселения" or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
             (species_layer and "   ·   ТОЧКИ: ВЫБРАННЫЙ ВИД" or "") .. "   ·   ПОСЕЛЕНИЯ: ЗОЛОТО")
+    if self.view=="map" then
+        draw_planet_modes(self,g,legend)
+        return
+    end
     add_text(self, center_x, g.legend_y, legend, 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
