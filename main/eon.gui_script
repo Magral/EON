@@ -602,25 +602,73 @@ local function draw_city(self, aggregate, index, x, y, extent, society, color, c
     end
 end
 
+local function draw_atmospheric_rim(self, center_x, center_y, diameter)
+    local name, size = "eon_atmospheric_rim", PlanetAtmosphere.RIM_SIZE
+    local state = self.dynamic_textures[name]
+    if not state or state.revision ~= 1 then
+        local pixels = cached_pixels(self, "chrome", "atmospheric-rim-v1", PlanetAtmosphere.rim)
+        if not upload_texture(self,name,size,size,pixels,1) then return end
+    end
+    local extent=diameter*PlanetAtmosphere.RIM_SCALE
+    local node=add_box(self,center_x,center_y,extent,extent,vmath.vector4(1,1,1,1))
+    gui.set_texture(node,name)
+end
+
+-- Hold at most one weather raster job. Keep existing same-world clouds
+-- visible while a new climate band is being rendered.
+local CLOUD_TEXTURE = "eon_planet_clouds"
 local function draw_clouds(self, g, center_x, center_y)
     if self.layer ~= "biome" then return end
     local seed, style, density, key = PlanetAtmosphere.parameters(self.world)
-    local name = "eon_planet_clouds"
     local size = PlanetAtmosphere.SIZE
     if self.cloud_key ~= key then
-        local pixels = cached_pixels(self, "clouds", key, function()
-            return PlanetAtmosphere.rasterize(seed, style, density)
-        end)
-        if upload_texture(self, name, size, size, pixels, key) then
-            self.cloud_key = key
+        local pixels = self.pixel_cache:get("clouds:" .. key)
+        if pixels and upload_texture(self,CLOUD_TEXTURE,size,size,pixels,key) then
+            self.cloud_key,self.cloud_ready_seed,self.cloud_job=key,seed,nil
+        elseif self.cloud_failed ~= key and (not self.cloud_job or self.cloud_job.key~=key) then
+            local job={key=key,seed=seed,world=self.world,slices=0,wall=0}
+            job.worker=coroutine.create(function()
+                return PlanetAtmosphere.rasterize(seed,style,density,function()
+                    if socket.gettime()>=job.deadline then coroutine.yield() end
+                end)
+            end)
+            self.cloud_job=job
         end
     end
-    if self.cloud_key ~= key then return end
-    local node = add_box(self, center_x, center_y, g.planet_diameter, g.planet_diameter,
-        vmath.vector4(1, 1, 1, 1))
-    gui.set_texture(node, name)
-    gui.set_rotation(node, vmath.vector3(0, 0, self.cloud_angle))
-    self.cloud_node = node
+    local ready=self.cloud_ready_seed==seed
+    local node=add_box(self,center_x,center_y,g.planet_diameter,g.planet_diameter,
+        vmath.vector4(1,1,1,ready and 1 or 0))
+    if ready then gui.set_texture(node,CLOUD_TEXTURE) end
+    gui.set_rotation(node,vmath.vector3(0,0,self.cloud_angle))
+    self.cloud_node=node
+    self.cloud_target=key
+end
+
+local function advance_clouds(self)
+    local job=self.cloud_job
+    if not job then return end
+    if self.world~=job.world or not self.cloud_node or self.cloud_target~=job.key then
+        self.cloud_job=nil
+        return
+    end
+    local started=socket.gettime()
+    job.deadline=started+.0025
+    local ok,pixels=coroutine.resume(job.worker)
+    job.slices,job.wall=job.slices+1,math.max(job.wall,socket.gettime()-started)
+    if ok and coroutine.status(job.worker)~="dead" then return end
+    self.cloud_job=nil
+    if ok and upload_texture(self,CLOUD_TEXTURE,PlanetAtmosphere.SIZE,PlanetAtmosphere.SIZE,pixels,job.key) then
+        self.pixel_cache:put("clouds:"..job.key,pixels,#pixels)
+        self.cloud_key,self.cloud_ready_seed=job.key,job.seed
+        gui.set_texture(self.cloud_node,CLOUD_TEXTURE)
+        gui.set_color(self.cloud_node,vmath.vector4(1,1,1,1))
+        if self.android_probe then
+            print(string.format("EON ANDROID CLOUD READY slices=%d max_cpu_ms=%.2f",job.slices,job.wall*1000))
+        end
+    else
+        self.cloud_failed=job.key
+        print("EON CLOUD ERROR: "..(ok and "upload" or tostring(pixels)))
+    end
 end
 
 local function organism_thumbnail(self, species, slot, x, y, size, live_traits)
@@ -839,9 +887,8 @@ local function draw_map(self, g)
         else
             draw_space(self, g, center_x, center_y)
         end
-        -- The atmospheric halo belongs behind the opaque terrain, not over it.
-        add_pie(self, center_x, center_y, g.planet_diameter * 1.035, g.planet_diameter * 1.035,
-            vmath.vector4(0.12, 0.46, 0.65, 0.42))
+        -- Behind the opaque terrain, so light scatters outside the limb.
+        draw_atmospheric_rim(self,center_x,center_y,g.planet_diameter)
         local surface = gui.new_box_node(vmath.vector3(center_x, center_y, 0.05),
             vmath.vector3(g.planet_diameter, g.planet_diameter, 0))
         gui.set_texture(surface, "eon_planet_surface")
@@ -1165,6 +1212,10 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         and math.floor(math.max(0,math.min(1,tonumber(region.temperature) or .33))*12+.5)
     local season = climate_band and climate_band/12 or nil
     local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect, light, elevation_band or "-", foreground and foreground.key or "-", forest_moisture or "-", ice, impact, band, life_band or "-", climate_band or "-" }, ":")
+    if layered then
+        key = table.concat({seed,region.id,region.biome,aspect,light,elevation_band,
+            forest_moisture,life_band,climate_band or "-"}, ":")
+    end
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
     local factor = panorama and 2 or 1
@@ -3542,6 +3593,7 @@ local function set_world(self, world, index, save_blocked)
     if surface then DynamicTexture.invalidate(surface) end
     self.outcome_portrait_world, self.archive_portrait_job = nil, nil
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
+    self.cloud_job,self.cloud_target,self.cloud_failed=nil,nil,nil
     self.cloud_angle = (world.meta.seed or 0) % 360
     self.water_phase = (world.meta.seed or 0) % 97 * .17
     self.water_probe_region, self.waterfront_probe = nil, nil
@@ -4021,6 +4073,7 @@ function update(self, dt)
         return
     end
     if self.view ~= "region" then self.forest_detail_job = nil end
+    if not self.cloud_node then self.cloud_job=nil end
     if self.view == "worlds" then
         self.planet_surface_job = nil
         if self.scene_dirty or self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then
@@ -4171,6 +4224,7 @@ function update(self, dt)
         advance_biome_refresh(self)
     end
     if self.view == "region" then advance_forest_detail(self) end
+    advance_clouds(self)
 end
 
 function on_input(self, action_id, action)
