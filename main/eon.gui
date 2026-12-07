@@ -13,6 +13,15 @@ textures {
   name: "eon_art"
   texture: "/assets/creator_events.atlas"
 }
+layers {
+  name: "planet_controls"
+}
+layers {
+  name: "planet_controls_icons"
+}
+layers {
+  name: "planet_controls_text"
+}
 layouts {
   name: "Landscape"
 }

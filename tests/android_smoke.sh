@@ -220,7 +220,7 @@ planet_diameter = min(map_area - 24, (globe_max_y - globe_min_y - 32) * 8 / 7)
 # Center of row 4, column 8 (region 56), away from an edge or another control.
 region_x = map_left + map_width / 2 - planet_diameter / 32 * (1-(1/8)**2)**.5
 region_y = planet_y + planet_diameter / 16
-species_layer = map_left + 4.5 * (map_width - 10) / 9
+species_layer = map_left + map_width / 2
 modal_width = min(logical_width * .88, 1080)
 free_choice = logical_width / 2 + (modal_width - 36) / 3
 side_left = margin + map_area + 28
@@ -233,7 +233,7 @@ settings_tap_y = 27
 print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin * 2 + archive_card / 2), x(margin * 2 + archive_card * 1.5 + logical_width*.018), y(413),
       tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(side_left + side_width / 2), gui_y(75), tab(4), tab(5), tab(6),
-      x(species_layer), gui_y(layer_y), x(species_layer + (map_width - 10) / 9), x(logical_width / 2), gui_y(540 * .40),
+      x(species_layer), gui_y(layer_y), x(species_layer + 104), x(logical_width / 2), gui_y(540 * .40),
       x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
       x(side_left + side_width / 2), gui_y(civ_scene_bottom - 37),
