@@ -6,6 +6,7 @@ local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
 local Navigation = require "scripts.ui_navigation"
 local PlanetMap = require "scripts.planet_map"
+local TemperateIllustration = require "scripts.temperate_illustration"
 local ProceduralIdentity = require "scripts.procedural_identity"
 local SpeciesPortrait = require "scripts.species_portrait"
 local SettlementArt = require "scripts.settlement_art"
@@ -1096,7 +1097,9 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local ice = math.floor(PlanetMap.sea_ice_strength(region) * 8 + .5)
     if ice <= 4 then ice = 0 end
     local impact, band = PlanetMap.landscape_impact(region)
-    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect, light, elevation_band or "-", foreground and foreground.key or "-", forest_moisture or "-", ice, impact, band }, ":")
+    local temperate = region.biome == "temperate_forest" and band == 0
+    local life_band = temperate and math.floor(math.max(0,math.min(1,tonumber(region.biomass) or 0))*8+.5)
+    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect, light, elevation_band or "-", foreground and foreground.key or "-", forest_moisture or "-", ice, impact, band, life_band or "-" }, ":")
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
     local factor = panorama and 2 or 1
@@ -1105,6 +1108,10 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local texture_height = panorama and PlanetMap.REGION_HEIGHT * factor or 96
     if self[field] ~= key then
         local pixels = cached_pixels(self, name, key, function()
+            if temperate then
+                return TemperateIllustration.rasterize(seed, region.id, texture_width, texture_height,
+                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8)
+            end
             local scene_region = elevation_band and
                 {id = region.id, biome = region.biome, elevation = elevation_band / 16} or region
             local base = PlanetMap.landscape(scene_region, { r = r / steps, g = g / steps, b = b / steps }, seed,
