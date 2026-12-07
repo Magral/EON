@@ -1246,6 +1246,26 @@ local function nearby_species(self)
     return candidates
 end
 
+-- Small reference-style pictograms, not gauges or extra simulated values.
+local function habitat_mark(self, x, y, kind, color)
+    if kind == 1 then
+        add_box(self,x,y+2,2,9,color)
+        add_pie(self,x,y-3,6,6,color)
+    elseif kind == 2 then
+        local tip=add_box(self,x,y+1.6,6,6,color)
+        gui.set_rotation(tip,vmath.quat_rotation_z(math.pi*.25))
+        add_pie(self,x,y-1.6,7,7,color)
+    elseif kind == 3 then
+        add_box(self,x,y-3.1,10,1.3,color)
+        gui.set_rotation(add_box(self,x+1,y+1,1.4,8,color),vmath.quat_rotation_z(-.51))
+        gui.set_rotation(add_pie(self,x+3.1,y+3.4,6,3,color),vmath.quat_rotation_z(.61))
+    else
+        local outline=add_pie(self,x,y,10,10,color)
+        gui.set_inner_radius(outline,3.8)
+        add_pie(self,x,y,3.6,3.6,color)
+    end
+end
+
 local function draw_region_panel(self, g)
     local automatic = self.layer == "biome" and not self.region_species_pinned
     local local_index = automatic and region_species_index(self)
@@ -1255,65 +1275,82 @@ local function draw_region_panel(self, g)
     if not summary then return end
 
     local center = g.side_left + g.side_width * 0.5
-    local top = g.height - 70
-    add_box(self, center, (top+62)*.5, g.side_width, top-62, COLORS.panel)
+    local top, bottom = g.height-50, 59
+    local scene_width = g.side_width-16
+    local left, right = center-scene_width*.5, center+scene_width*.5
     local biome = EON.Biomes[summary.biome]
-    add_text(self, center, top-12, "РЕГИОН " .. tostring(summary.id) .. "  ·  " ..
-        (biome and biome.name or "—"), .63, COLORS.accent)
-
-    -- The habitat gets the first and largest card. Keep the four local
-    -- conditions legible without a dashboard of gauges.
-    local scene_width = g.side_width - 16
-    add_box(self, center, top-89, scene_width+2, 120, COLORS.accent_dark)
-    draw_region_landscape(self, summary, center, top-89, scene_width, 118, false)
-    add_button(self, center, top-164, scene_width, 26, "РАССМОТРЕТЬ БИОМ", "view_region", false)
-    local number_y = top-190
-    add_box(self, center, number_y, scene_width, 24, vmath.vector4(.025,.055,.08,.91))
-    add_text(self, center, number_y, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .49, COLORS.text)
+    local mood = self.biome_colors[summary.biome] or COLORS.accent
+    local edge = vmath.vector4(.15+mood.x*.21,.24+mood.y*.23,.31+mood.z*.22,1)
+    local shell = vmath.vector4(.035,.070,.104,1)
+    local well = vmath.vector4(.028,.053,.079,1)
+    local function text_at(x, y, value, scale, color, pivot)
+        local node = add_text(self,x,y,value,scale,color)
+        gui.set_pivot(node,pivot or gui.PIVOT_W)
+        return node
+    end
+    -- First the world, then its name and facts. Keep the existing action
+    -- centers so the observer's touch flow does not change.
+    add_box(self,center,(top+bottom)*.5,g.side_width,top-bottom,edge)
+    add_box(self,center,(top+bottom)*.5,g.side_width-2,top-bottom-2,shell)
+    add_box(self,center,top-6,scene_width,1,edge)
+    add_box(self,center,top-73,scene_width+2,130,edge)
+    draw_region_landscape(self,summary,center,top-73,scene_width,128,false)
+    text_at(left+3,top-151,biome and biome.name or "Неизвестный биом",.69,COLORS.text)
+    text_at(left+3,top-169,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
+    add_button(self,center,top-184,scene_width,24,"РАССМОТРЕТЬ БИОМ","view_region",false)
+    -- Habitat model uses 0–1 indexes. Humidity is a percentage of the
+    -- model scale; do not imply that the temperature is a Celsius reading.
     local readings = {
-        { "ТЕПЛО", summary.temperature, COLORS.selected },
-        { "ВЛАГА", summary.moisture, COLORS.migration },
-        { "ПЛОДОРОДИЕ", summary.fertility, COLORS.producer },
-        { "БИОМАССА", summary.biomass, COLORS.accent },
+        { "Тепло", summary.temperature, COLORS.selected },
+        { "Влажность", summary.moisture, COLORS.migration },
+        { "Плодородие", summary.fertility, COLORS.producer },
+        { "Биомасса", summary.biomass, COLORS.accent },
     }
     for i, reading in ipairs(readings) do
-        local y = top - (i<=2 and 214 or 234)
-        local x = center + (i%2==1 and -1 or 1) * scene_width*.25
-        add_box(self, x, y, scene_width*.5-3, 20, COLORS.panel_alt)
-        add_text(self, x, y, reading[1].." "..number(reading[2]), .43, reading[3])
+        local y = top-213-(i-1)*21
+        local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
+        add_box(self,center,y,scene_width,20,well)
+        habitat_mark(self,left+12,y,i,reading[3])
+        text_at(left+23,y,reading[1],.46,COLORS.muted)
+        text_at(right-8,y,percent,.51,COLORS.text,gui.PIVOT_E)
     end
 
-    local event
+    local highlight, event
     if summary.disturbance > 0 then
-        event = "НАРУШЕНИЕ СРЕДЫ  ·  " .. number(summary.disturbance)
+        highlight, event = COLORS.disaster, "Нарушение среды"
     elseif summary.recovery_active then
-        event = "БИОСФЕРА ВОССТАНАВЛИВАЕТСЯ  ·  " .. integer((summary.recovery_progress or 0)*100) .. "%"
+        highlight, event = COLORS.selected, "Восстановление биосферы"
     end
-    if event then add_text(self, center, top-252, event, .40, COLORS.selected) end
+    local number_y=top-302
+    text_at(left+8,number_y,event or "Жизнь региона",.44,highlight or COLORS.muted)
+    local value = integer(summary.total_population)
+    if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"
+    elseif summary.recovery_active then value=integer((summary.recovery_progress or 0)*100).."%" end
+    text_at(right-8,number_y,value,.49,highlight or COLORS.text,gui.PIVOT_E)
+    if event then
+        text_at(right-8,number_y-13,"Жизнь  "..integer(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
+    end
 
-    local card_y = top-302
-    add_box(self, center, card_y, scene_width, 89, COLORS.panel_alt)
+    local card_y = 143
+    add_box(self,center,card_y,scene_width,59,well)
+    add_box(self,center,card_y+29,scene_width,1,edge)
     if species then
-        local portrait_x, detail_x = g.side_left+40, g.side_left+72
-        add_pie(self, portrait_x, card_y, 54, 54, vmath.vector4(.09,.27,.31,1))
-        gui.set_inner_radius(self.nodes[#self.nodes], 24)
-        add_species_portrait(self, species, portrait_x, card_y, 47)
-        local function line(y, value, scale, color)
-            local node = add_text(self, detail_x, y, value, scale, color)
-            gui.set_pivot(node, gui.PIVOT_W)
-        end
-        line(card_y+27, (automatic or summary.species_population>.5) and "МЕСТНЫЙ ВИД" or "ВЫБРАННЫЙ ВИД", .39, COLORS.accent)
-        line(card_y+9, compact_species_name(species.name, g.side_width-80, .49), .49, COLORS.text)
+        local portrait_x, detail_x = left+27, left+54
+        local ring=add_pie(self,portrait_x,card_y,41,41,edge)
+        gui.set_inner_radius(ring,19.5)
+        add_species_portrait(self,species,portrait_x,card_y,43)
+        local label=(automatic or summary.species_population>.5) and "Местный вид" or "Выбранный вид"
+        text_at(detail_x,card_y+17,label,.37,COLORS.accent)
+        text_at(detail_x,card_y+2,compact_species_name(species.name,scene_width-60,.49),.49,COLORS.text)
         if summary.species_population > .5 then
-            line(card_y-11, "В РЕГИОНЕ  " .. integer(summary.species_population), .44, COLORS.text)
+            local stats=integer(summary.species_population).."  ·  +"..number(summary.migration_in).." / −"..number(summary.migration_out)
+            text_at(detail_x,card_y-16,stats,.41,COLORS.migration)
         else
-            line(card_y-11, "В РЕГИОНЕ НЕ ОТМЕЧЕН", .41, COLORS.muted)
+            text_at(detail_x,card_y-16,"В регионе не отмечен",.40,COLORS.muted)
         end
-        line(card_y-29, "МИГРАЦИЯ +" .. number(summary.migration_in) .. " / -" .. number(summary.migration_out),
-            .40, COLORS.migration)
     else
-        add_text(self, center, card_y+9, "МЕСТНЫЙ ВИД", .45, COLORS.accent)
-        add_text(self, center, card_y-12, "ЖИЗНЬ ПОКА НЕ ОБНАРУЖЕНА", .45, COLORS.muted)
+        text_at(left+8,card_y+9,"Местные виды",.44,COLORS.accent)
+        text_at(left+8,card_y-11,"Жизнь пока не обнаружена",.43,COLORS.muted)
     end
 
     local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
