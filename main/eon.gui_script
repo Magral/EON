@@ -17,6 +17,7 @@ local PlanetAtmosphere = require "scripts.planet_atmosphere"
 local UiChrome = require "scripts.ui_chrome"
 local WaterMotion = require "visual_core.water_motion"
 local PanoramaForeground = require "scripts.panorama_foreground"
+local CreatorCardArt = require "scripts.creator_card_art"
 local CreatorScene = require "scripts.creator_scene"
 local LightMask = require "visual_core.light_mask"
 
@@ -3097,7 +3098,8 @@ local function draw_creator_decision_modal(self,g)
     local banner_y = y+h*.5-87-banner_h*.5
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
     local art=event_art[event.kind] or "recovery"
-    if not creator_region_banner(self,event,x,banner_y,banner_w,banner_h) then
+    local regional_art=creator_region_banner(self,event,x,banner_y,banner_w,banner_h)
+    if not regional_art then
         add_atlas_image(self,x,banner_y,banner_w,banner_h,art,.2)
     end
 
@@ -3107,11 +3109,9 @@ local function draw_creator_decision_modal(self,g)
     gui.set_line_break(context,true)
 
     local options=EON.Creator.options(self.world)
-    local option_art={
-        restore="recovery", adapt="evolution", heal="disease", immunity="evolution",
-        relief="agriculture", conserve="agriculture", mediate="insight", shelter="recovery",
-        inspire="science", diversify="evolution", observe="insight"
-    }
+    local seed=self.world.meta.seed
+    local climate=self.world.planet.climate
+    local light=math.floor(((climate and climate.insolation) or .80)*12+.5)
     local count=math.max(1,#options)
     local gap=12
     local card_h=math.min(154,h*.34)
@@ -3135,13 +3135,26 @@ local function draw_creator_decision_modal(self,g)
         local body=affordable and COLORS.panel_alt or vmath.vector4(.14,.08,.102,1)
         add_box(self,cx,(top-art_h+bottom)*.5,card_w-4,card_h-art_h-2,body)
         local art_y=top-art_h*.5-2
-        local crop=add_box(self,cx,art_y,card_w-4,art_h,vmath.vector4(1,1,1,1))
-        gui.set_clipping_mode(crop,gui.CLIPPING_MODE_STENCIL)
-        gui.set_clipping_visible(crop,false)
-        local preview=add_atlas_image(self,cx,art_y,card_w-4,math.max(art_h,(card_w-4)/2.8),
-            option_art[o.id] or event_art[event.kind] or "recovery",.18)
-        gui.set_parent(preview,crop,true)
-        gui.set_color(preview,affordable and vmath.vector4(1,1,1,1) or vmath.vector4(.63,.63,.63,1))
+        local name="eon_creator_choice_"..i
+        local key=table.concat({CreatorCardArt.REVISION,seed,event.region_id or 0,event.year or 0,o.id,light},":")
+        local texture=self.dynamic_textures[name]
+        if not texture or texture.revision~=key then
+            local pixels=cached_pixels(self,"creator-choice",key,function()
+                return CreatorCardArt.raster(seed,event.region_id or 0,event.year or 0,o.id,light)
+            end)
+            upload_texture(self,name,CreatorCardArt.WIDTH,CreatorCardArt.HEIGHT,pixels,key)
+            texture=self.dynamic_textures[name]
+        end
+        local ready=texture and texture.revision==key
+        local tone=ready and (affordable and 1 or .57) or nil
+        if regional_art then
+            local tint=affordable and .65 or .42
+            local backdrop=add_box(self,cx,art_y,card_w-4,art_h,vmath.vector4(tint,tint,tint,1))
+            gui.set_texture(backdrop,"eon_creator_biome")
+        end
+        local preview=add_box(self,cx,art_y,card_w-4,art_h,
+            tone and vmath.vector4(tone,tone,tone,1) or accent)
+        if ready then gui.set_texture(preview,name) end
         add_box(self,cx,top-1,card_w-4,2,accent)
 
         local badge_w=not affordable and 134 or 93
