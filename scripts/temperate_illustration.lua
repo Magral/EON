@@ -41,8 +41,14 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local rng=Random.new((seed+region_id*371)%2147483647):fork("eon.forest.valley.v1")
     local phase,weather=rng:float(0,6.283),rng:float(0,6.283)
     local side=rng:integer(0,1)==0 and -1 or 1
-    local sun=.5+side*.21
-    local gain=.64+unit((light-3)/10)*.39
+    local sun=.5+side*.26
+    local solar=unit((light-3)/10)
+    -- Same light field for the valley, cast shadows, foliage and the river.
+    local function sunfield(x,y)
+        local d=(x-sun)*aspect+side*(.83-y)*.51
+        return unit(1-abs(d)*1.6)^2
+    end
+    local gain=.59+solar*.45
     local ridge_gain=.74+elevation*.39
     local wet=moisture>=.50
     local salt=seed%65521+region_id*371
@@ -59,14 +65,17 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     for i=0,width-1 do
         local x=(i+.5)/width
         local v=(x-.5)*aspect
-        local slopes={}
+        local slopes,faces={},{}
         for plane=1,3 do
             local u=v+(plane-1)*.92
             local spine=.5+.36*sin(u*3.1+phase)+.12*sin(u*8.9+weather)
             local ledge=sin(u*19.1-weather)+sin(u*27.3+phase)*.36
-            slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.011)*ridge_gain
+            slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014)*ridge_gain
+            local normal=.36*3.1*math.cos(u*3.1+phase)
+                +.12*8.9*math.cos(u*8.9+weather)+.22*math.cos(u*19.1-weather)
+            faces[plane]=unit(.53-side*normal*.31)
         end
-        skyline[i]=slopes
+        skyline[i]={slopes=slopes,faces=faces}
     end
     for j=0,height-1 do
         local y=(j+.5)/height
@@ -78,52 +87,73 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local strata=mottle(v*11+y*3,y*23+sin(v*7)*2,salt)*1.25+seam*.53
             local dx =(x-sun)*aspect
             local glow=unit(1-(dx*dx+(y-.82)^2)*3.2)^3
-            local mist=unit(1-abs(y-.58)*7)
+            local shaft=sunfield(x,y)*(.26+solar*.74)
+            local mist=unit(1-abs(y-.54)*8)
+            local profile=skyline[i]
             local cloud=unit(sin(v*6.4+y*21+weather)+sin(v*2-y*32+phase)*.49-.74)
                 *unit(1-abs(y-.84)*7)*.14
-            local r,g,b=.18+.49*(1-y)+glow*.23+cloud,.36+.43*(1-y)+glow*.13+cloud,.51+.32*(1-y)+glow*.08+cloud
+            local r,g,b=.14+.46*(1-y)+glow*.28+cloud+shaft*.068,
+                .32+.49*(1-y)+glow*.23+cloud+shaft*.054,
+                .52+.36*(1-y)+glow*.13+cloud+shaft*.032
             for plane=1,3 do
-                local cover=unit((skyline[i][plane]-y)*height)
+                local below=profile.slopes[plane]-y
+                local cover=unit(below*height)
                 if cover>0 then
-                    local t=1-(plane-1)*.32
-                    local dark=unit((skyline[i][plane]-y)*4)
-                    local grain=strata*(.022+(1-t)*.05)
-                    local ravine=unit(sin(v*18+y*21+phase)*.5+.32)*.08
-                    local sunwash=glow*.08+mist*t*.062
-                    local lr=.093+t*.22+sunwash-dark*.047+grain-ravine*(1-t)
-                    local lg=.26+t*.22+sunwash-dark*.09+grain-ravine*(1-t)
-                    local lb=.20+t*.37+sunwash-dark*.065+grain
+                    local air=.18+(3-plane)*.23
+                    local face=profile.faces[plane]
+                    local gully=sin(v*64+(y+v*.49)*31+phase)
+                    local bedding=sin((below+gully*.021)*180+v*13+weather)
+                    local rock=unit((face+.24*gully+strata*.22-.49)*2.1)*(.34+elevation*.66)
+                    local rim=unit(1-below*48)*face
+                    local illumination=(face*.24+shaft*.29)*(1-air*.48)
+                    local grain=(strata*.079+bedding*rock*.053)*(1-air)
+                    local haze=air*(.77+mist*.20)
+                    local lr=.073+illumination*.63+rock*.22+grain+rim*.052
+                    local lg=.185+illumination*.87+rock*.13+grain+rim*.048
+                    local lb=.124+illumination*.53+rock*.098+grain+rim*.026
+                    lr,lg,lb=lr+(r*.84-lr)*haze,lg+(g*.88-lg)*haze,lb+(b*.88-lb)*haze
                     r,g,b=r+(lr-r)*cover,g+(lg-g)*cover,b+(lb-b)*cover
                 end
             end
-            local bank=.418+.060*sin(v*1.49+phase)+.017*sin(v*10.4)
+            local bank=.418+.060*sin(v*1.49+phase)+.017*sin(v*10.4)+strata*.0045
             local land=unit((bank-y)*height)
             if land>0 then
                 local damp=unit(1-abs(x-open)/(w*2.7+.05))
                 local d=unit((bank-y)*3.2)
-                local patch=unit(.53+mottle(v*9,y*15,salt+173)*1.3+seam*.15)
-                local shade=.75+glow*.24-d*.12+strata*(.072+.035*d)
-                local lr=(.24+patch*.13-damp*.054)*shade
-                local lg=(.34+patch*.15-damp*.055)*shade
-                local lb=(.16+patch*.08+damp*.032)*shade
+                local patch=mottle(v*(9+6*d),y*(15+14*d),salt+173)
+                local moss=unit((patch+.28*strata+.13+moisture*.21)*2.7)*(.48+life*.52)
+                local shear=sin(v*31+phase+y*22+patch*4)
+                local lit=unit(.58+shaft*.34+shear*.17+patch*.17)
+                local strata_edge=unit((patch+strata*.21-.18)*5)*d
+                local grit=(strata*.12+seam*.040)*(.53+.47*d)
+                local clay=.4+.2*(1-moisture)+strata_edge*.16
+                local lr=(clay+(.22-clay)*moss)*lit+grit+shaft*.050-damp*.031
+                local lg=(.26+(.42-.26)*moss)*lit+grit+shaft*.048-damp*.027
+                local lb=(.18+(.11-.18)*moss)*lit+grit+shaft*.022+damp*.018
+                local veil=unit(1-d)*mist*.36
+                lr,lg,lb=lr+(r-lr)*veil,lg+(g-lg)*veil,lb+(b-lb)*veil
                 r,g,b=r+(lr-r)*land,g+(lg-g)*land,b+(lb-b)*land
             end
             if y<channel_top then
                 local edge=abs(x-open)-w*(1+.11*strata)
                 local channel=unit(.5-edge*width*.85)*unit((channel_top-y)*38)
-                local gravel=unit(1-abs(edge)*width*.32)*unit((channel_top-y)*35)
-                local sand=.37+.13*seam+glow*.10
-                r,g,b=r+(sand-r)*gravel*.74,g+(sand*.91-g)*gravel*.74,b+(sand*.62-b)*gravel*.74
+                local d=unit((channel_top-y)/channel_top)
+                local shelf=.0025+w*.17
+                local gravel=unit(1-abs(edge-shelf*.57)/(shelf+.003))*unit((channel_top-y)*35)
+                local face=unit(.56+side*(x<open and .30 or -.30)+strata*.58)
+                local sand=.23+.17*face+.22*strata+shaft*.14
+                r,g,b=r+(sand-r)*gravel*.90,g+(sand*.83-g)*gravel*.90,b+(sand*.58-b)*gravel*.90
                 if channel>0 then
                     local ripple=unit(sin(y*207+sin(v*39+y*22)*1.1+weather)*.58-.36)
                         *unit(.66+strata*1.1)
                     local depth=unit(-edge/(w*.67+.006))
-                    local reflection=unit(.58-abs(x-sun)*aspect*.38)*unit(.33+strata*.95)
+                    local reflection=shaft*unit(.27+strata*.76+ripple*.50)
+                    local spray=unit(1-abs(edge)*width*.75)*ripple*(.25+d*.75)
                     local lr,lg,lb=.46+strata*.064,.39+strata*.072,.25+strata*.050
                     if wet then
-                        lr=.16-depth*.10+ripple*.18+reflection*.13
-                        lg=.36-depth*.125+ripple*.23+reflection*.24
-                        lb=.34+depth*.013+ripple*.20+reflection*.24
+                        lr=.17-depth*.12+ripple*.12+reflection*.24+spray*.19
+                        lg=.38-depth*.13+ripple*.18+reflection*.25+spray*.24
+                        lb=.34+depth*.061+ripple*.17+reflection*.27+spray*.19
                     end
                     r,g,b=r+(lr-r)*channel,g+(lg-g)*channel,b+(lb-b)*channel
                 end
@@ -144,14 +174,22 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local h=q.h*1.52
         local w=h*(sw/sh)*width/height/aspect*q.v
         local left=q.x-w*.49
-        local rx,ry=w*.52,max(1,h*.07)
-        for y=max(0,floor(q.y-ry)),min(height-1,floor(q.y+ry)) do
+        local rx,ry=w*.78,max(1,h*.11)
+        local length=min(h*.97,w*1.45)
+        for y=max(0,floor(q.y-ry*1.9)),min(height-1,floor(q.y+ry)) do
             local dy=(y-q.y)/ry
-            for x=max(0,floor(q.x-rx)),min(width-1,floor(q.x+rx)) do
-                local dx=(x-q.x)/rx
-                blend(x,y,.063,.087,.033,unit(1-dx*dx-dy*dy)*.56)
+            local open,river=course((y+.5)/height)
+            local cx=q.x-side*(.40-dy*.27)*length
+            for x=max(0,floor(cx-rx)),min(width-1,floor(cx+rx)) do
+                if abs((x+.5)/width-open)>river then
+                    local dx=(x-cx)/rx
+                    local shade=unit(1-dx*dx-(dy+.45)^2*.46)
+                    local stipple=.86+fleck(x,y,salt+871)*.24
+                    blend(x,y,.060,.094,.069,shade*(.31+solar*.33)*stipple)
+                end
             end
         end
+        local cast=sunfield(q.x/width,q.y/height)*solar
         local src=source.buffer
         for y=max(0,floor(q.y)),min(height-1,floor(q.y+h)-1) do
             local sy=unit((y+.5-q.y)/h)*(sh-1)
@@ -175,9 +213,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local front=1-haze
                     local i=y*width+x+1
                     local br,bg,bb=cloth[i]:byte(1,3)
-                    cloth[i]=pixel(br/255*(1-a)+gain*(r*front*tint+a*haze*.30),
-                        bg/255*(1-a)+gain*(g*front*(.89+moisture*.14)+a*haze*.42),
-                        bb/255*(1-a)+gain*(b*front+a*haze*.43))
+                    local rim=unit(.52+side*((x+.5-left)/w-.5)*.51+sy/sh*.50)*cast
+                    cloth[i]=pixel(br/255*(1-a)+gain*(r*front*(tint+rim*.48)+a*haze*.26),
+                        bg/255*(1-a)+gain*(g*front*(.89+moisture*.14+rim*.39)+a*haze*.41),
+                        bb/255*(1-a)+gain*(b*front*(.95+rim*.22)+a*haze*.47))
                 end
             end
         end
