@@ -74,7 +74,7 @@ function M.surface_signature(regions, colors, ocean, biome_layer, geography_cont
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
-function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, detailed_coast)
+function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
     if grid then
@@ -87,7 +87,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
     local coast_salt = (seed + 419) * 144269
     local shore_salt = (seed + 887) * 144269
     local fields
-    if width == M.WIDTH and height == M.HEIGHT and not grid and not detailed_coast then
+    if width == M.WIDTH and height == M.HEIGHT and not grid then
         if not globe_noise or globe_noise.seed ~= seed then
             globe_noise = { seed = seed, terrain = {}, detail = {}, slope = {}, rock = {},
                 coast = {}, fine = {}, cloud = {}, light = {}, atmosphere = {}, alpha = {} }
@@ -103,7 +103,6 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         end
     end
     local canopy, grades, cold_seas, coastal_elevation, temperatures, moistures
-    local shore_sediment=detailed_coast and biome_layer and {}
     if biome_layer then
         canopy, grades, coastal_elevation = {}, {}, {}
         temperatures, moistures = {}, {}
@@ -119,10 +118,6 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 * clamp(((r.moisture or .55)-.28)*2.5,0,1)
             temperatures[i],moistures[i]=r.temperature or .55,r.moisture or .55
             coastal_elevation[i] = land_mask[i] * (r.elevation or .55)
-            if shore_sediment then
-                shore_sediment[i]=land_mask[i]*clamp((temperatures[i]-.33)*2.1,0,1)
-                    *clamp((.88-moistures[i])*2.4,0,1)
-            end
             local x, y = (i - 1) % columns, math.floor((i - 1) / columns)
             local east_rise = elevation(x + 1, y) - elevation(x - 1, y)
             local north_rise = elevation(x, y - 1) - elevation(x, y + 1)
@@ -139,7 +134,6 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         rim_cool = -.12 * warmth
     end
     local pixels = {}
-    local packed_rows=detailed_coast and {}
     local output = 0
     local transparent = string.char(0, 0, 0, 0)
 
@@ -213,17 +207,13 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     green = (c00.g * west_weight + c10.g * tx) * north_weight + (c01.g * west_weight + c11.g * tx) * ty
                     blue = (c00.b * west_weight + c10.b * tx) * north_weight + (c01.b * west_weight + c11.b * tx) * ty
                 end
-                local cliff, facing, sand = 0, .5, 0
+                local cliff, facing = 0, .5
                 if biome_layer and math.abs(land - shoreline) < .26 and land > 0 then
                     -- Exclude the ocean's elevation when estimating the rock
                     -- behind the coastline; the land/water classification is unchanged.
                     local high = ((coastal_elevation[nw]*west_weight + coastal_elevation[ne]*tx)*north_weight +
                         (coastal_elevation[sw]*west_weight + coastal_elevation[se]*tx)*ty) / land
                     cliff = clamp((high - .47 + fine*.08) * 3.9, 0, 1)
-                    if shore_sediment then
-                        sand=((shore_sediment[nw]*west_weight+shore_sediment[ne]*tx)*north_weight
-                            +(shore_sediment[sw]*west_weight+shore_sediment[se]*tx)*ty)/land
-                    end
                     local east_rise = (land_mask[ne]-land_mask[nw])*north_weight +
                         (land_mask[se]-land_mask[sw])*ty
                     local south_rise = (land_mask[sw]-land_mask[nw])*west_weight +
@@ -247,18 +237,6 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         0.77 * turquoise + foam
                     -- Chain shallow-water bands to the shelf, not to the
                     -- open-ocean palette or coastline shape.
-                    if shore_sediment then
-                        -- Visible seabed at low sand cliffs is wide and broken;
-                        -- cold or steep coasts keep darker rock and deeper water.
-                        shelf=clamp(1-distance/(.073+detail*.10+sand*.11-cliff*.053),0,1)
-                        local fingers=clamp((detail+(terrain-.5)*.51+fine*.21-.40)*2.8,0,1)
-                        local bottom=shelf*(.23+sand*.72)*(.50+fingers*.58)*(1-cliff*.55)
-                        local foam_bands=shore*clamp((fine+detail*.23-.13)*5.0,0,1)*(.082+facing*.16)
-                        red=ocean_color.r*deep_tint*(1-bottom)+(.060+sand*.15)*bottom+foam_bands
-                        green=ocean_color.g*deep_tint*(1-bottom)+(.49+sand*.32)*bottom+foam_bands
-                        blue=(ocean_color.b*deep_tint+.075+current*.09)*(1-bottom)
-                            +(.63+sand*.18)*bottom+foam_bands
-                    end
                     -- Broken banks are distinct from the shoreline. A narrow
                     -- sandbar may light up seaward of a darker tidal channel.
                     if shelf > 0 then
@@ -361,14 +339,6 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         (.34+sediment)*stone + .91*frost + .61*coast)*relief
                     blue = ((soil_b*(1-cover)+(.12+foliage*.12)*cover+hue_b)*base +
                         (.33+sediment*.69)*stone + .99*frost + .40*coast)*relief
-                    if shore_sediment then
-                        local wet_edge=clamp(1-(land-shoreline)/(.021+sand*.054),0,1)
-                            *(.46+sand*.44)*(1-cliff*.67)
-                        local mineral=.052+fine*.15+facing*.17
-                        red=red*(1-wet_edge)+(.24+sand*.43+mineral)*wet_edge
-                        green=green*(1-wet_edge)+(.26+sand*.31+mineral)*wet_edge
-                        blue=blue*(1-wet_edge)+(.23+sand*.13+mineral)*wet_edge
-                    end
                     local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
                         * (.42+clamp(.24+fine*.56,0,.5))
                     if ledge > 0 then
@@ -430,16 +400,123 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 pixels[output] = string.char(byte(red * alpha), byte(green * alpha), byte(blue * alpha), byte(alpha))
             end
         end
-        -- In the larger raster do not retain hundreds of thousands of
-        -- per-pixel strings and table entries until the last rendered row.
-        if packed_rows then
-            packed_rows[py+1]=table.concat(pixels)
+        if row_sink then
+            row_sink(py,pixels)
             output=0
         end
         if row_checkpoint then row_checkpoint(py + 1, height) end
     end
 
-    return table.concat(packed_rows or pixels)
+    if not row_sink then return table.concat(pixels) end
+end
+
+-- This coast pass is attached to scanlines only for the paused detail globe.
+-- The live/touch-path raster never evaluates the extra shoreline materials.
+function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint)
+    local columns,rows=16,8
+    local land,sediment,height,forest={},{},{},{}
+    for i,r in ipairs(regions) do
+        local dry=r.biome~="ocean" and 1 or 0
+        land[i]=dry
+        height[i]=dry*(r.elevation or .55)
+        local wooded=r.biome=="temperate_forest" or r.biome=="boreal_forest" or r.biome=="rainforest"
+        forest[i]=wooded and clamp((r.biomass or 0)*1.5,0,1) or 0
+        sediment[i]=dry*clamp(((r.temperature or .55)-.33)*2.1,0,1)
+            *clamp((.88-(r.moisture or .55))*2.4,0,1)
+    end
+    local raster_seed=math.floor(math.abs(tonumber(seed) or 1))%65521
+    local coast_salt=(raster_seed+419)*144269
+    local shore_salt=(raster_seed+887)*144269
+    local detail_salt=(raster_seed+4099)*144269
+    local finished={}
+    local function coat_row(py,pixels)
+        local v=(py+.5)/size
+        local ny=v*2-1
+        local scale=math.sqrt(1-ny*ny)
+        local sy=rows+.5-v*rows
+        local y0=math.floor(sy)
+        local ty=sy-y0
+        local n=(clamp(y0,1,rows)-1)*columns
+        local s=(clamp(y0+1,1,rows)-1)*columns
+        for px=0,size-1 do
+            local u=(px+.5)/size
+            local nx=u*2-1
+            if math.abs(nx)<scale then
+                local sx=(columns+1)*.5+nx*columns*.5/scale
+                local x0=math.floor(sx)
+                local tx=sx-x0
+                local w,e=(x0-1)%columns+1,x0%columns+1
+                local nw,ne,sw,se=n+w,n+e,s+w,s+e
+                local a,b,c,d=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
+                local cover=land[nw]*a+land[ne]*b+land[sw]*c+land[se]*d
+                if cover>.15 and cover<.85 then
+                    local x,y=u*224,v*112
+                    local broad=(smooth_noise(x*.52,y*.52,coast_salt)-.5)*.30
+                    local fine=smooth_noise(x*2.61,y*2.61,shore_salt)-.5
+                    local margin=cover-(.50+broad+fine*.16)
+                    if math.abs(margin)<.18 then
+                        local high=(height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d)/cover
+                        local sand=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
+                        local cliff=clamp((high-.47+fine*.08)*3.9,0,1)
+                        local grain=smooth_noise(x*1.76+y*.44,y*3.6-x*.17,detail_salt+317)
+                        local r,g,b,alpha=string.byte(pixels[px+1],1,4)
+                        local strength,rr,gg,bb
+                        if margin<0 then
+                            local shelf=clamp(1+margin/(.065+sand*.11-cliff*.038),0,1)
+                            local channel=clamp(.17+grain*.92+fine*.26,0,1)
+                            local foam=clamp(1+margin/.014,0,1)*clamp((grain+fine*.7-.49)*2.8,0,.62)
+                            strength=shelf*(.22+sand*.39)*(1-cliff*.52)+foam*.18
+                            rr,gg,bb=.04+sand*.10+foam*.36,.36+channel*.33+sand*.12+foam*.25,
+                                .45+channel*.32+sand*.07+foam*.18
+                        else
+                            local bank=clamp(1-margin/(.021+sand*.058),0,1)
+                            strength=bank*(.31+sand*.43+cliff*.11)
+                            local ridge=.62+grain*.44
+                            rr,gg,bb=(.30+sand*.44)*ridge,(.32+sand*.34)*ridge,(.27+sand*.19)*ridge
+                        end
+                        if strength>0 then
+                            local k=1-strength
+                            pixels[px+1]=string.char(
+                                math.min(alpha,math.floor(r*k+rr*alpha*strength+.5)),
+                                math.min(alpha,math.floor(g*k+gg*alpha*strength+.5)),
+                                math.min(alpha,math.floor(b*k+bb*alpha*strength+.5)),alpha)
+                        end
+                    end
+                elseif cover>=.85 then
+                    -- Individual ridge faces remain visible between coherent
+                    -- forest stands; their locations are controlled by biome
+                    -- and biomass, not colored circles sprinkled on the map.
+                    local canopy=forest[nw]*a+forest[ne]*b+forest[sw]*c+forest[se]*d
+                    local high=height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d
+                    if canopy>.09 or high>.60 then
+                        local x,y=u*224,v*112
+                        local patch=smooth_noise(x*1.83+y*.33,y*2.28-x*.54,detail_salt+317)
+                        local grain=smooth_noise(x*5.2,y*4.4,shore_salt+1987)
+                        local treeline=clamp((patch+grain*.19-.50)*4.5,0,1)*canopy
+                        local rocks=clamp((high-.58)*3.2,0,1)*clamp((grain-.43)*2.8,0,1)*(1-treeline)
+                        local strength=(treeline*.26+rocks*.24)
+                        if strength>0 then
+                            local r,g,b,alpha=string.byte(pixels[px+1],1,4)
+                            local dr,dg,db
+                            if treeline>rocks then
+                                dr,dg,db=.068+grain*.13,.18+grain*.34,.115+grain*.19
+                            else
+                                dr,dg,db=.34+grain*.25,.33+grain*.21,.28+grain*.21
+                            end
+                            local k=1-strength
+                            pixels[px+1]=string.char(
+                                math.min(alpha,math.floor(r*k+dr*alpha*strength+.5)),
+                                math.min(alpha,math.floor(g*k+dg*alpha*strength+.5)),
+                                math.min(alpha,math.floor(b*k+db*alpha*strength+.5)),alpha)
+                        end
+                    end
+                end
+            end
+        end
+        finished[py+1]=table.concat(pixels)
+    end
+    M.rasterize(regions,colors,seed,size,size,ocean,true,nil,true,false,insolation,checkpoint,coat_row)
+    return table.concat(finished)
 end
 
 M.SPACE_WIDTH = 192
