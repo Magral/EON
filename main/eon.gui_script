@@ -17,6 +17,7 @@ local PlanetAtmosphere = require "scripts.planet_atmosphere"
 local UiChrome = require "scripts.ui_chrome"
 local WaterMotion = require "visual_core.water_motion"
 local PanoramaForeground = require "scripts.panorama_foreground"
+local CreatorScene = require "scripts.creator_scene"
 local LightMask = require "visual_core.light_mask"
 
 -- Shared cache for reusable local art; paused map layers have their own budget.
@@ -2984,7 +2985,7 @@ local function draw_worlds(self, g)
     end
 end
 
-local function creator_region_banner(self, event, x, y, w, h, art)
+local function creator_region_banner(self, event, x, y, w, h)
     local world=self.world
     local region_id=event.region_id
     if not region_id and event.kind == "insight" then
@@ -3020,24 +3021,22 @@ local function creator_region_banner(self, event, x, y, w, h, art)
         moisture=math.floor(math.max(0,math.min(1, tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
     end
     local key=table.concat({seed,region.id,region.biome,color.r,color.g,color.b,light,aspect,ice,
-        impact or "-",band or 0,elevation,flora and flora.key or "-",moisture or "-"},":")
+        impact or "-",band or 0,elevation,flora and flora.key or "-",moisture or "-",
+        event.kind,event.year or 0,CreatorScene.REVISION},":")
     local texture=self.dynamic_textures[name]
     if not texture or texture.revision~=key then
         local pixels=cached_pixels(self,"creator-landscape",key,function()
             local site={id=region.id,biome=region.biome,elevation=elevation/16}
             local base=PlanetMap.landscape(site,color,seed,w_px,h_px,aspect,light,ice/8,impact,band,
                 moisture and moisture/8)
-            return PanoramaForeground.compose(base,w_px,h_px,seed,region.id,flora,light)
+            base = PanoramaForeground.compose(base,w_px,h_px,seed,region.id,flora,light)
+            return CreatorScene.compose(base,w_px,h_px,seed,region.id,event.kind,event.year or 0,light)
         end)
         if not upload_texture(self,name,w_px,h_px,pixels,key) then return false end
     end
 
     local node=add_box(self,x,y,w,h,vmath.vector4(1,1,1,1))
     gui.set_texture(node,name)
-    local inset_h,inset_w=h*.53,math.min(w*.17,h*.98)
-    local ix,iy=x-w*.5+inset_w*.5+12,y+h*.5-inset_h*.5-10
-    add_box(self,ix,iy,inset_w+4,inset_h+4,vmath.vector4(.025,.055,.085,.93))
-    add_atlas_image(self,ix,iy,inset_w,inset_h,art,.2)
     add_box(self,x,y-h*.5+11,w,22,vmath.vector4(.025,.055,.085,.94))
     add_text(self,x,y-h*.5+11,"РЕГИОН "..region.id.."  ·  "..biome.name,.49,COLORS.text)
     if self.android_probe and self.creator_banner_probe~=event then
@@ -3098,7 +3097,7 @@ local function draw_creator_decision_modal(self,g)
     local banner_y = y+h*.5-87-banner_h*.5
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
     local art=event_art[event.kind] or "recovery"
-    if not creator_region_banner(self,event,x,banner_y,banner_w,banner_h,art) then
+    if not creator_region_banner(self,event,x,banner_y,banner_w,banner_h) then
         add_atlas_image(self,x,banner_y,banner_w,banner_h,art,.2)
     end
 
