@@ -330,7 +330,12 @@ local function get_geometry(self)
     local planet_center_y = (globe_min_y + globe_max_y) * .5
     local planet_diameter
     if planet_stage then
-        planet_diameter = math.min(map_area - 24, (globe_max_y - globe_min_y) / 1.035)
+        -- Frame the planet behind the chrome, not in a small circle within
+        -- the map card. All eight row centres stay inside the open area.
+        -- The first and last centres are seven sixteenths of d from center.
+        -- Leave room for the markers themselves, not just touch centres.
+        local row_center_span=globe_max_y-globe_min_y-32
+        planet_diameter=math.min(map_area-24,row_center_span*8/7)
     else
         planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
             (globe_max_y - globe_min_y) / 1.035)
@@ -1242,6 +1247,11 @@ local function draw_map(self, g)
         end
     end
 
+    if self.view=="map" then
+        -- The southern limb may extend behind the layer strip, not behind
+        -- labels or buttons. Polar region centres remain above the strip.
+        add_box(self,g.width*.5,32,g.width,64,COLORS.background)
+    end
     local legend = self.view == "civilization"
         and (trade_visible and "ОБЩЕСТВА: ЦВЕТ   ·   ОБМЕН ЗА 5 ЛЕТ: ГОЛУБЫЕ ТОЧКИ"
             or "ОБЩЕСТВА: ЦВЕТ   ·   НЕТ ОБМЕНА ЗА 5 ЛЕТ")
@@ -3603,7 +3613,7 @@ local function render(self)
         draw_creator_decision_modal(self,g)
         return
     end
-    draw_header(self, g)
+    if self.view~="map" then draw_header(self,g) end
     if self.view == "map" or self.view == "civilization" then
         self.layer = self.map_layers[self.view] or "biome"
         for _, layer in ipairs(LAYERS) do
@@ -3612,8 +3622,9 @@ local function render(self)
     end
 
     if self.view == "map" then
-        draw_map(self, g)
-        draw_region_panel(self, g)
+        draw_map(self,g)
+        draw_region_panel(self,g)
+        draw_header(self,g)
     elseif self.view == "region" then
         clear_particles(self)
         draw_region_panorama(self, g)

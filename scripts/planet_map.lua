@@ -491,10 +491,11 @@ end
 -- The live/touch-path raster never evaluates the extra shoreline materials.
 function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile)
     local columns,rows=16,8
-    local land,sediment,height,forest={},{},{},{}
+    local land,sediment,height,forest,sea_ice={},{},{},{},{}
     for i,r in ipairs(regions) do
         local dry=r.biome~="ocean" and 1 or 0
         land[i]=dry
+        sea_ice[i]=M.sea_ice_strength(r)
         height[i]=dry*(r.elevation or .55)
         local wooded=r.biome=="temperate_forest" or r.biome=="boreal_forest" or r.biome=="rainforest"
         forest[i]=wooded and clamp((r.biomass or 0)*1.5,0,1) or 0
@@ -531,20 +532,26 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local broad=(smooth_noise(x*.52,y*.52,coast_salt)-.5)*.30
                     local fine=smooth_noise(x*2.61,y*2.61,shore_salt)-.5
                     local margin=cover-(.50+broad+fine*.16)
-                    if math.abs(margin)<.18 then
+                    if math.abs(margin)<.24 then
                         local high=(height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d)/cover
                         local sand=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
                         local cliff=clamp((high-.47+fine*.08)*3.9,0,1)
                         local grain=smooth_noise(x*1.76+y*.44,y*3.6-x*.17,detail_salt+317)
-                        local r,g,b,alpha=string.byte(pixels[px+1],1,4)
+                        local r,g,blue,alpha=string.byte(pixels[px+1],1,4)
                         local strength,rr,gg,bb
                         if margin<0 then
-                            local shelf=clamp(1+margin/(.065+sand*.11-cliff*.038),0,1)
-                            local channel=clamp(.17+grain*.92+fine*.26,0,1)
+                            local ice=(sea_ice[nw]*a+sea_ice[ne]*b+sea_ice[sw]*c+sea_ice[se]*d)
+                                /math.max(.15,1-cover)
+                            local shelf=clamp(1+margin/(.077+sand*.155-cliff*.043),0,1)
+                            local channel=clamp(.13+grain*.99+fine*.29,0,1)
                             local foam=clamp(1+margin/.014,0,1)*clamp((grain+fine*.7-.49)*2.8,0,.62)
-                            strength=shelf*(.22+sand*.39)*(1-cliff*.52)+foam*.18
-                            rr,gg,bb=.04+sand*.10+foam*.36,.36+channel*.33+sand*.12+foam*.25,
-                                .45+channel*.32+sand*.07+foam*.18
+                            -- Shallow warm shelves hold a visible lagoon.
+                            -- Broken channels preserve depth; an ice-covered
+                            -- coast must not acquire tropical turquoise.
+                            local lagoon=shelf*(.59+channel*.41)
+                            strength=(lagoon*(.26+sand*.52)*(1-cliff*.65)+foam*.18)*(1-ice*.91)
+                            rr,gg,bb=.034+sand*.10+foam*.36,.39+channel*.35+sand*.14+foam*.24,
+                                .50+channel*.26+sand*.10+foam*.17
                         else
                             local bank=clamp(1-margin/(.021+sand*.058),0,1)
                             strength=bank*(.31+sand*.43+cliff*.11)
@@ -556,7 +563,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             pixels[px+1]=string.char(
                                 math.min(alpha,math.floor(r*k+rr*alpha*strength+.5)),
                                 math.min(alpha,math.floor(g*k+gg*alpha*strength+.5)),
-                                math.min(alpha,math.floor(b*k+bb*alpha*strength+.5)),alpha)
+                                math.min(alpha,math.floor(blue*k+bb*alpha*strength+.5)),alpha)
                         end
                     end
                 elseif cover>=.85 then
