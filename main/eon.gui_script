@@ -1272,36 +1272,56 @@ end
 
 local FOREST_DETAIL_NAME = "eon_temperate_detail"
 local FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT = 768, 224
+local HABITAT_WIDTH, HABITAT_HEIGHT = PlanetMap.REGION_WIDTH * 2, 192
 
-local function show_forest_detail(self, node, key, generate, tag)
-    local state = self.dynamic_textures[FOREST_DETAIL_NAME]
+-- Keep the existing texture slot. The temporary, small preview is doubled
+-- only for upload; a generated full-resolution card replaces these pixels.
+local function expand_habitat_preview(pixels)
+    local rows={}
+    local stride=PlanetMap.REGION_WIDTH*4
+    local function double(pixel) return pixel..pixel end
+    for line=0,95 do
+        local row=pixels:sub(line*stride+1,(line+1)*stride):gsub("....",double)
+        rows[line+line+1],rows[line+line+2]=row,row
+    end
+    return table.concat(rows)
+end
+
+local function show_forest_detail(self, node, key, generate, tag, card)
+    local name=card and "eon_selected_biome" or FOREST_DETAIL_NAME
+    local width,height=card and HABITAT_WIDTH or FOREST_DETAIL_WIDTH,card and HABITAT_HEIGHT or FOREST_DETAIL_HEIGHT
+    local state = self.dynamic_textures[name]
     if state and state.revision == key and DynamicTexture.is_ready(state) then
-        gui.set_texture(node, FOREST_DETAIL_NAME)
+        gui.set_texture(node, name)
         return
     end
-    local pixels = self.pixel_cache:get(FOREST_DETAIL_NAME .. ":" .. key)
-    if pixels and upload_texture(self, FOREST_DETAIL_NAME, FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT, pixels, key) then
-        gui.set_texture(node, FOREST_DETAIL_NAME)
+    local pixels = self.pixel_cache:get(name .. ":" .. key)
+    if pixels and upload_texture(self, name, width, height, pixels, key) then
+        gui.set_texture(node, name)
         return
     end
     if self.forest_detail_failed == key then return end
     self.forest_detail_target = {key=key,node=node,world=self.world}
     local job = self.forest_detail_job
     if not job or job.key ~= key or job.world ~= self.world then
-        job = {key=key,world=self.world,slices=0,max_cpu=0,tag=tag}
+        job = {key=key,world=self.world,slices=0,max_cpu=0,tag=tag,card=card,name=name,width=width,height=height}
         job.worker = coroutine.create(function()
             return generate(function()
                 if socket.gettime() >= job.deadline then coroutine.yield() end
             end)
         end)
         self.forest_detail_job = job
+        if card and self.android_probe then
+            print(string.format("EON ANDROID HABITAT QUEUED region=%d",self.selected_region))
+        end
     end
 end
 
 local function advance_forest_detail(self)
     local job, target = self.forest_detail_job, self.forest_detail_target
     if not job then return end
-    if self.view ~= "region" or not target or target.world ~= self.world
+    if (job.card and (self.view ~= "map" or not self.paused) or not job.card and self.view ~= "region")
+        or not target or target.world ~= self.world
         or job.world ~= self.world or target.key ~= job.key then
         self.forest_detail_job = nil
         return
@@ -1313,12 +1333,12 @@ local function advance_forest_detail(self)
     job.max_cpu = math.max(job.max_cpu, socket.gettime() - started)
     if ok and coroutine.status(job.worker) ~= "dead" then return end
     self.forest_detail_job = nil
-    if ok and upload_texture(self, FOREST_DETAIL_NAME, FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT, pixels, job.key) then
-        self.pixel_cache:put(FOREST_DETAIL_NAME .. ":" .. job.key, pixels, #pixels)
-        gui.set_texture(target.node, FOREST_DETAIL_NAME)
+    if ok and upload_texture(self, job.name, job.width, job.height, pixels, job.key) then
+        self.pixel_cache:put(job.name .. ":" .. job.key, pixels, #pixels)
+        gui.set_texture(target.node, job.name)
         if self.android_probe then
             print(string.format("EON ANDROID %s DETAIL region=%d pixels=%dx%d slices=%d max_cpu_ms=%.2f",
-                job.tag, self.selected_region, FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT, job.slices, job.max_cpu * 1000))
+                job.tag, self.selected_region, job.width, job.height, job.slices, job.max_cpu * 1000))
         end
     else
         self.forest_detail_failed = job.key
@@ -1373,8 +1393,11 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local texture_width = PlanetMap.REGION_WIDTH * factor
     -- The map uses the same scene recipe with a smaller, separately cached raster.
     local texture_height = panorama and PlanetMap.REGION_HEIGHT * factor or 96
+    local card = not panorama and self.view=="map" and layered and self.paused
+    local card_key = card and key..":habitat-detail-v1"
     if self[field] ~= key then
-        local pixels = cached_pixels(self, name, key, function()
+        local cached_card = card_key and self.pixel_cache:get(name..":"..card_key)
+        local pixels = cached_card or cached_pixels(self, name, key, function()
             if layered then
                 return ValleyIllustration.rasterize(seed, region.id, texture_width, texture_height,
                     aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid,close_forest)
@@ -1388,13 +1411,21 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
                 texture_width, texture_height, aspect, light, ice / 8, impact, band, forest_moisture and forest_moisture / 8)
             return PanoramaForeground.compose(base, texture_width, texture_height, seed, region.id, foreground, light, not panorama and 40 or nil)
         end)
-        local ready = upload_texture(self, name, texture_width, texture_height, pixels, key)
+        if not panorama and not cached_card then pixels=expand_habitat_preview(pixels) end
+        local ready=upload_texture(self,name,panorama and texture_width or HABITAT_WIDTH,
+            panorama and texture_height or HABITAT_HEIGHT,pixels,cached_card and card_key or key)
         if ready then self[field] = key end
     end
     if self[field] == key then
         local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
-        if layered and panorama and self.view == "region" then
+        if card then
+            local id=region.id
+            show_forest_detail(self,node,card_key,function(checkpoint)
+                return ValleyIllustration.rasterize(seed,id,HABITAT_WIDTH,HABITAT_HEIGHT,
+                    aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid,close_forest)
+            end,"HABITAT",true)
+        elseif layered and panorama and self.view == "region" then
             local id = region.id
             local detail_key = table.concat({seed,id,region.biome,aspect,light,elevation_band,forest_moisture,life_band,climate_band or "-"}, ":")
             show_forest_detail(self,node,detail_key,function(checkpoint)
@@ -4269,7 +4300,7 @@ function update(self, dt)
         if self.scene_dirty then render(self) end
         return
     end
-    if self.view ~= "region" then self.forest_detail_job = nil end
+    if self.view ~= "region" and (self.view~="map" or not self.paused) then self.forest_detail_job=nil end
     if not self.cloud_node then self.cloud_job=nil end
     if not self.orbital_target then self.orbital_job=nil end
     if self.view == "worlds" then
@@ -4422,9 +4453,10 @@ function update(self, dt)
     -- Dirty scenes and the surface worker may both progress in one frame,
     -- so rapid seasons cannot starve the bounded visual work.
     advance_biome_refresh(self)
-    if self.view == "region" then advance_forest_detail(self) end
     advance_clouds(self)
-    advance_orbital_detail(self)
+    -- Avoid running the two heavy map illustrations in the same frame.
+    if self.orbital_job then advance_orbital_detail(self)
+    else advance_forest_detail(self) end
 end
 
 function on_input(self, action_id, action)
