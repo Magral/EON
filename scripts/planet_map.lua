@@ -288,14 +288,15 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local packed = fields and fields.rock[output]
                     local crest, face, ravine, striae
                     if not packed then
-                        local fold = smooth_noise(detail_x*1.35+detail_y*.96+(terrain-.5)*11,
-                            detail_y*2.7-detail_x*.58+(detail-.5)*6, detail_salt+17391)
+                        local fold, flank = smooth_noise(detail_x*.67+detail_y*.52+(terrain-.5)*8,
+                            detail_y*2.9-detail_x*1.42+(detail-.5)*5, detail_salt+17391, true)
                         striae = smooth_noise(detail_x*4.8+detail_y*2.2+(detail-.5)*8,
                             detail_y*8.6-detail_x*2.35, terrain_salt+4369)
-                        local spine = fold-.51+(striae-.5)*.117
-                        local cv = byte(clamp(1-math.abs(spine)*6.8,0,1))
-                        local fv = byte(clamp(1-math.abs(spine-.051)*8.4,0,1))
-                        local rv = byte(clamp(1-math.abs(spine+.104)*6.2,0,1))
+                        -- Tint true high ground and the lit/shadowed slopes,
+                        -- rather than tracing bright closed isolines through noise.
+                        local cv = byte(clamp((fold-.42)*2.1+(striae-.5)*.26,0,1))
+                        local fv = byte(clamp(.5+flank*3.4,0,1))
+                        local rv = byte(clamp((.55-fold)*1.42-flank*1.28,0,1))
                         packed = ((byte(striae)*256+rv)*256+fv)*256+cv
                         if fields then fields.rock[output] = packed end
                     end
@@ -306,12 +307,12 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local hi = math.floor(mid/256)
                     crest,face,ravine,striae=(packed-lo*256)/255,(lo-mid*256)/255,
                         (mid-hi*256)/255,hi/255
-                    local uplift = clamp((elevation-.40)*3.5 + (terrain-.5)*.34,0,1)*inland
+                    local uplift = clamp((elevation-.43)*3.65 + (terrain-.5)*.61,0,1)*inland
                     local incision = ravine*uplift*clamp(.24+striae*.91,0,.96)
-                    local stone_cover = uplift*(.24+crest*.58)*(1-incision*.40)
+                    local stone_cover = uplift*(.13+crest*.72)*(1-incision*.48)
                     local snow_line = .34-temperature+uplift*.048+crest*uplift*.25+(striae-.5)*.070
                     local frost = clamp(snow_line*5.1,0,.94)
-                    local relief = clamp(.96+hillshade+face*uplift*.43-incision*.41+
+                    local relief = clamp(1.02+hillshade+(face-.50)*uplift*.76-incision*.29+
                         slope*.42+(striae-.5)*(.13+uplift*.29),.38,1.34)
                     local cover = ((canopy[nw]*west_weight + canopy[ne]*tx)*north_weight
                         + (canopy[sw]*west_weight + canopy[se]*tx)*ty) / land
@@ -321,7 +322,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local dry = clamp((.56-moisture)*2.5,0,.91)*clamp((temperature-.35)*3.15,0,1)
                     local dune = dry*clamp(.10+detail*.50+striae*.43,0,1)
                     local patch = clamp(.15+terrain*.62+fine*.52,0,1)
-                    local soil_r,soil_g,soil_b = .245+patch*.094+dune*.46,.34+patch*.092+dune*.13,
+                    -- Diffuse sky fill keeps wet grassland distinct from even bright shallows.
+                    local soil_r,soil_g,soil_b = .245+patch*.094+dune*.46,.378+patch*.092+dune*.096,
                         .195+patch*.09+dune*.017
                     local hue_r = 0.13*clamp(red-.28,-.20,.32)
                     local hue_g = 0.18*clamp(green-.34,-.16,.33)
@@ -330,21 +332,13 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local coast = clamp(1-(land-shoreline)/.064,0,1)*(.72-cliff*.49)
                     local base = (1-stone_cover)*(1-frost)*(1-coast)
                     local stone = stone_cover*(1-frost)*(1-coast)
-                    local sediment = striae*.22 + face*.16
+                    local sediment = striae*.10 + crest*.19 + face*.18
                     red = ((soil_r*(1-cover)+(.07+foliage*.17)*cover+hue_r)*base +
                         (.37+sediment)*stone + .85*frost + .70*coast)*relief
                     green = ((soil_g*(1-cover)+(.20+foliage*.40)*cover+hue_g)*base +
                         (.34+sediment)*stone + .91*frost + .61*coast)*relief
                     blue = ((soil_b*(1-cover)+(.12+foliage*.12)*cover+hue_b)*base +
                         (.33+sediment*.69)*stone + .99*frost + .40*coast)*relief
-                    local river_edge = .016 - math.abs(detail-.5 + (terrain-.5)*.036)
-                    if river_edge > 0 then
-                        local river = river_edge/.016*clamp((land-shoreline-.022)*5,0,1)
-                        river=river*.62*moisture*(1-uplift*.73)
-                        red = red*(1-river)+.05*river
-                        green = green*(1-river)+.59*river
-                        blue = blue*(1-river)+.77*river
-                    end
                     local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
                         * (.42+clamp(.24+fine*.56,0,.5))
                     if ledge > 0 then
