@@ -74,6 +74,62 @@ function M.surface_signature(regions, colors, ocean, biome_layer, geography_cont
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
+-- Geographic drainage is illustration only. Each catchment links downhill
+-- on the wrapped region grid. Accumulation follows a strictly decreasing height
+-- field: no arbitrary noise contours, no closed rivers and no simulation edits.
+local function drainage(regions, land_mask, columns, rows, seed)
+    local height, flux, ordered, routes = {}, {}, {}, {}
+    for i, r in ipairs(regions) do
+        height[i] = land_mask[i] == 1 and (r.elevation or .55) or -1
+        if land_mask[i] == 1 then
+            ordered[#ordered + 1] = i
+            flux[i] = clamp(((r.moisture or .55) - .32) * 2.2, 0, 1)
+        end
+    end
+    table.sort(ordered, function(a,b)
+        return height[a] == height[b] and a < b or height[a] > height[b]
+    end)
+    for _, i in ipairs(ordered) do
+        local x,y=(i-1)%columns,math.floor((i-1)/columns)
+        local best, dx, dy, slope = nil, 0, 0, 0
+        -- Cardinal links so a river reaches the genuine shared cell edge.
+        for n=1,4 do
+            local ox = n==1 and -1 or n==2 and 1 or 0
+            local oy = n==3 and -1 or n==4 and 1 or 0
+            local row=y+oy
+            if row>=0 and row<rows then
+                local j=row*columns+(x+ox)%columns+1
+                local drop=height[i]-height[j]
+                if drop>slope then
+                    best,dx,dy,slope=j,ox,oy,drop
+                end
+            end
+        end
+        if best then
+            local amount=flux[i]
+            if land_mask[best]==1 then flux[best]=flux[best]+amount end
+            if amount>.68 then
+                routes[i]={dx=dx,dy=dy, strength=clamp((amount-.67)*.52,.07,.87),
+                    bend=(noise_sample(i, i%23, seed*127+1093)-.5)*.51}
+            end
+        end
+    end
+    return routes
+end
+
+local function stream(route, x, y)
+    if not route then return 0 end
+    local along=x*route.dx+y*route.dy
+    if along<-.035 or along>1.035 then return 0 end
+    local cross=x*route.dy-y*route.dx
+    -- The curve starts/ends at region centres, guaranteeing joins at confluences.
+    local u=clamp(along,0,1)
+    local bend=route.bend*4*u*(1-u)*(1-.55*u)
+    local distance=math.abs(cross-bend)
+    local width=.019+route.strength*.052
+    return clamp((width-distance)/(.018+width*.50),0,1)*route.strength
+end
+
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
@@ -125,6 +181,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         end
         if has_frost then cold_seas = freezing end
     end
+    local routes = biome_layer and drainage(regions, land_mask, columns, rows, seed)
     local starlight = biome_layer and tonumber(insolation_band)
     local stellar_gain, dusk_strength, rim_cool
     if starlight then
@@ -288,14 +345,15 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local packed = fields and fields.rock[output]
                     local crest, face, ravine, striae
                     if not packed then
-                        local fold = smooth_noise(detail_x*1.35+detail_y*.96+(terrain-.5)*11,
-                            detail_y*2.7-detail_x*.58+(detail-.5)*6, detail_salt+17391)
+                        local fold, flank = smooth_noise(detail_x*.67+detail_y*.52+(terrain-.5)*8,
+                            detail_y*2.9-detail_x*1.42+(detail-.5)*5, detail_salt+17391, true)
                         striae = smooth_noise(detail_x*4.8+detail_y*2.2+(detail-.5)*8,
                             detail_y*8.6-detail_x*2.35, terrain_salt+4369)
-                        local spine = fold-.51+(striae-.5)*.117
-                        local cv = byte(clamp(1-math.abs(spine)*6.8,0,1))
-                        local fv = byte(clamp(1-math.abs(spine-.051)*8.4,0,1))
-                        local rv = byte(clamp(1-math.abs(spine+.104)*6.2,0,1))
+                        -- Tint true high ground and the lit/shadowed slopes,
+                        -- rather than tracing bright closed isolines through noise.
+                        local cv = byte(clamp((fold-.42)*2.1+(striae-.5)*.26,0,1))
+                        local fv = byte(clamp(.5+flank*3.4,0,1))
+                        local rv = byte(clamp((.55-fold)*1.42-flank*1.28,0,1))
                         packed = ((byte(striae)*256+rv)*256+fv)*256+cv
                         if fields then fields.rock[output] = packed end
                     end
@@ -306,12 +364,12 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local hi = math.floor(mid/256)
                     crest,face,ravine,striae=(packed-lo*256)/255,(lo-mid*256)/255,
                         (mid-hi*256)/255,hi/255
-                    local uplift = clamp((elevation-.40)*3.5 + (terrain-.5)*.34,0,1)*inland
+                    local uplift = clamp((elevation-.43)*3.65 + (terrain-.5)*.61,0,1)*inland
                     local incision = ravine*uplift*clamp(.24+striae*.91,0,.96)
-                    local stone_cover = uplift*(.24+crest*.58)*(1-incision*.40)
+                    local stone_cover = uplift*(.13+crest*.72)*(1-incision*.48)
                     local snow_line = .34-temperature+uplift*.048+crest*uplift*.25+(striae-.5)*.070
                     local frost = clamp(snow_line*5.1,0,.94)
-                    local relief = clamp(.96+hillshade+face*uplift*.43-incision*.41+
+                    local relief = clamp(.96+hillshade+(face-.50)*uplift*.85-incision*.34+
                         slope*.42+(striae-.5)*(.13+uplift*.29),.38,1.34)
                     local cover = ((canopy[nw]*west_weight + canopy[ne]*tx)*north_weight
                         + (canopy[sw]*west_weight + canopy[se]*tx)*ty) / land
@@ -330,20 +388,23 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local coast = clamp(1-(land-shoreline)/.064,0,1)*(.72-cliff*.49)
                     local base = (1-stone_cover)*(1-frost)*(1-coast)
                     local stone = stone_cover*(1-frost)*(1-coast)
-                    local sediment = striae*.22 + face*.16
+                    local sediment = striae*.10 + crest*.19 + face*.18
                     red = ((soil_r*(1-cover)+(.07+foliage*.17)*cover+hue_r)*base +
                         (.37+sediment)*stone + .85*frost + .70*coast)*relief
                     green = ((soil_g*(1-cover)+(.20+foliage*.40)*cover+hue_g)*base +
                         (.34+sediment)*stone + .91*frost + .61*coast)*relief
                     blue = ((soil_b*(1-cover)+(.12+foliage*.12)*cover+hue_b)*base +
                         (.33+sediment*.69)*stone + .99*frost + .40*coast)*relief
-                    local river_edge = .016 - math.abs(detail-.5 + (terrain-.5)*.036)
-                    if river_edge > 0 then
-                        local river = river_edge/.016*clamp((land-shoreline-.022)*5,0,1)
-                        river=river*.62*moisture*(1-uplift*.73)
-                        red = red*(1-river)+.05*river
-                        green = green*(1-river)+.59*river
-                        blue = blue*(1-river)+.77*river
+                    -- Evaluate only the four adjacent (wrapped) catchments.
+                    -- The geometry is tied to world coordinates, not screen noise.
+                    if inland>.05 then
+                        local river = math.max(stream(routes[nw],tx,ty),stream(routes[ne],tx-1,ty),
+                            stream(routes[sw],tx,ty-1),stream(routes[se],tx-1,ty-1))
+                        if river>0 then
+                            local amount=river*clamp(inland*3,0,1)*(.78-frost*.56)
+                            red,green,blue=red*(1-amount)+.047*amount,
+                                green*(1-amount)+.39*amount,blue*(1-amount)+.49*amount
+                        end
                     end
                     local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
                         * (.42+clamp(.24+fine*.56,0,.5))
