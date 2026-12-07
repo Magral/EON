@@ -470,12 +470,35 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local base = (1-stone_cover)*(1-frost)*(1-coast)
                     local stone = stone_cover*(1-frost)*(1-coast)
                     local sediment = striae*.10 + crest*.19 + face*.18
+                    local rock_r,rock_g,rock_b=.37+sediment,.34+sediment,.33+sediment*.69
+                    local snow_r,snow_g,snow_b=.85,.91,.99
+                    if detailed_relief then
+                        -- Continuous altitude and the directional fold field
+                        -- produce whole exposed faces rather than speckles.
+                        -- Warm dry ridges reveal ochre layers; wet/cold faces
+                        -- read as slate, with cool snow in their shadow.
+                        local oxidized=clamp((temperature-.37)*2.9,0,1)
+                            *clamp((.69-moisture)*2.9,0,1)
+                        local band=elevation*17+crest*.69-incision*.61+(striae-.5)*.24
+                        local lamina=1-math.abs(band-math.floor(band)-.51)*2
+                        local seam=clamp((lamina-.60)*2.5,0,1)
+                        local sheen=clamp((face-.35)*1.48,0,.94)
+                        rock_r=.222+sheen*.36+crest*.085+oxidized*(.14+seam*.17)
+                        rock_g=.238+sheen*.35+crest*.064+oxidized*(.063+seam*.065)
+                        rock_b=.258+sheen*.36+crest*.067-oxidized*(.043+seam*.068)
+                        rock_r,rock_g,rock_b=rock_r*(1-seam*.16),rock_g*(1-seam*.19),rock_b*(1-seam*.13)
+                        local summit=clamp((.46-temperature+uplift*.13+crest*.15-(1-face)*.052)*4.0,0,.94)
+                            *clamp((elevation-.52)*4.2,0,1)*clamp((crest-.44)*2.7,0,1)
+                        frost=math.max(frost,summit)
+                        base,stone=(1-stone_cover)*(1-frost)*(1-coast),stone_cover*(1-frost)*(1-coast)
+                        snow_r,snow_g,snow_b=.63+sheen*.32,.76+sheen*.22,.91+sheen*.075
+                    end
                     red = ((soil_r*(1-cover)+(.07+foliage*.17)*cover+hue_r)*base +
-                        (.37+sediment)*stone + .85*frost + .70*coast)*relief
+                        rock_r*stone + snow_r*frost + .70*coast)*relief
                     green = ((soil_g*(1-cover)+(.20+foliage*.40)*cover+hue_g)*base +
-                        (.34+sediment)*stone + .91*frost + .61*coast)*relief
+                        rock_g*stone + snow_g*frost + .61*coast)*relief
                     blue = ((soil_b*(1-cover)+(.12+foliage*.12)*cover+hue_b)*base +
-                        (.33+sediment*.69)*stone + .99*frost + .40*coast)*relief
+                        rock_b*stone + snow_b*frost + .40*coast)*relief
                     local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
                         * (.42+clamp(.24+fine*.56,0,.5))
                     if ledge > 0 then
