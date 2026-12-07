@@ -34,7 +34,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"wind-v2", seed, style, band}, ":")
+    local key = table.concat({"wind-v3", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -57,9 +57,11 @@ function M.rasterize(seed, style, density)
     end
     local channels={}
     for i=0,source*source-1 do
-        local r,g,b,a=rgba:byte(i*4+1,i*4+4)
-        channels[i]={r,g,b,a}
+        channels[i]=rgba:byte(i*4+4)
     end
+    local sunset=style=="sunset"
+    local cloud_r,cloud_g,cloud_b=sunset and 1 or .84,sunset and .82 or .93,sunset and .69 or 1
+    local threshold=.52-(density-.82)*.055-(style=="storm" and .05 or 0)
     local pixels={}
     local idx=0
     for y=0,size-1 do
@@ -87,21 +89,29 @@ function M.rasterize(seed, style, density)
                 local y0,y1=yi*source,min(source-1,yi+1)*source
                 local t0,t1,t2,t3=channels[y0+left],channels[y0+right],channels[y1+left],channels[y1+right]
                 local wa,wb,wc,wd=(1-fx)*(1-fy),fx*(1-fy),(1-fx)*fy,fx*fy
-                local a=t0[4]*wa+t1[4]*wb+t2[4]*wc+t3[4]*wd
+                local a=t0*wa+t1*wb+t2*wc+t3*wd
                 local gx=x*grid/size
                 local gx0=floor(gx)
                 local tx=gx-gx0
                 local gi=gy0*(grid+1)+gx0
                 local f=(filaments[gi]*(1-tx)+filaments[gi+1]*tx)*(1-ty)
                     +(filaments[gi+grid+1]*(1-tx)+filaments[gi+grid+2]*tx)*ty
-                local wisps=unit((f-.25)*2.1)*(.73+.27*sin(ny*24+nx*8+phase))
-                local body=unit((a-24)*.008)
-                local opacity=unit(edge*7)*(.26+wisps*.34+body*.09)
+                -- Open windows through the shared cloud field. Thin streaks
+                -- bridge nearby cores, never an opaque stripe across the disk.
+                local shear=sin(ny*23+nx*8+phase+f*3.1)
+                local corrugation=sin(ny*48-nx*26+phase+f*9.3)
+                local plume=unit((f+shear*.081+corrugation*.047-threshold)*4.5)
+                local body=unit((a-14)*.013)
+                local core=plume*body
+                local filament=unit((f-.65+corrugation*.06)*4.1)*(.44+.56*body)
+                local opacity=unit(edge*8)*(.40*core+.28*filament+.057*body)
+                local cool=unit(.77+core*.21+(f-.5)*.24)
+                local ar=255*opacity
                 pixels[idx]=string.char(
-                    floor((t0[1]*wa+t1[1]*wb+t2[1]*wc+t3[1]*wd)*opacity+.5),
-                    floor((t0[2]*wa+t1[2]*wb+t2[2]*wc+t3[2]*wd)*opacity+.5),
-                    floor((t0[3]*wa+t1[3]*wb+t2[3]*wc+t3[3]*wd)*opacity+.5),
-                    floor(a*opacity+.5))
+                    floor(ar*cool*cloud_r+.5),
+                    floor(ar*cool*cloud_g+.5),
+                    floor(ar*cool*cloud_b+.5),
+                    floor(ar+.5))
             end
         end
     end
