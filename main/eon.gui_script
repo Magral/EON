@@ -742,7 +742,8 @@ local function planet_raster_snapshot(regions)
     for i, region in ipairs(regions) do
         snapshot[i] = { biome=region.biome, elevation=region.elevation, temperature=region.temperature,
             moisture=region.moisture, biomass=region.biomass,
-            climate_mean_temperature=region.climate_mean_temperature }
+            climate_mean_temperature=region.climate_mean_temperature,
+            climate_mean_moisture=region.climate_mean_moisture }
     end
     return snapshot
 end
@@ -869,7 +870,7 @@ local function advance_orbital_detail(self)
     if self.cloud_job then return end
     local started=socket.gettime()
     job.deadline=started+.0025
-    local ok,pixels=coroutine.resume(job.worker)
+    local ok,pixels,channels=coroutine.resume(job.worker)
     job.slices,job.wall=job.slices+1,math.max(job.wall,socket.gettime()-started)
     if ok and coroutine.status(job.worker)~="dead" then return end
     self.orbital_job=nil
@@ -882,6 +883,7 @@ local function advance_orbital_detail(self)
         if self.android_probe then
             print(string.format("EON ANDROID ORBITAL DETAIL pixels=%dx%d slices=%d max_cpu_ms=%.2f",
                 ORBITAL_DETAIL_SIZE,ORBITAL_DETAIL_SIZE,job.slices,job.wall*1000))
+            print("EON ANDROID ORBITAL CHANNELS legs="..tostring(channels or 0))
         end
     else
         self.orbital_failed=job.key
@@ -1159,7 +1161,7 @@ local function draw_map(self, g)
         self.map_position_node = surface
         if self.paused and not self.creator_modal and self.view=="map" and
             self.layer=="biome" and self.planet_texture_key==texture_key then
-            local key=texture_key..":orbital-canopy-v2:"..tostring(self.world.meta.year)
+            local key=texture_key..":orbital-streams-v1:"..tostring(self.world.meta.year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (self.orbital_job and self.orbital_job.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
