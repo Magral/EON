@@ -1834,6 +1834,12 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
         w, h, sprite_size = 384, 160, SettlementCloseArt.SIZE
         name = "eon_settlement_close"
     end
+    if hero then
+        -- One detail slot shared by full-size scenes; small panels keep
+        -- their cheaper cache and do not inherit the larger texture.
+        w, h, sprite_size = 576, 240, SettlementCloseArt.HERO_SIZE
+        name = "eon_settlement_hero"
+    end
     name = texture_name or name
     self.settlement_scene_keys = self.settlement_scene_keys or {}
     if self.settlement_scene_keys[name] ~= key then
@@ -1843,10 +1849,10 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
             local aquatic = region.biome == "ocean" or region.biome == "wetland"
             local accent = aquatic and vmath.vector4(.55, .91, 1, 1) or vmath.vector4(.98, .78, .51, 1)
             local sprite
-            if close then sprite = SettlementCloseArt.rasterize(seed, region, era, density, light)
+            if close then sprite = SettlementCloseArt.rasterize(seed, region, era, density, light, hero)
             else sprite = SettlementArt.rasterize(seed, region, era, accent, density) end
             return SettlementArt.in_landscape(background, w, h, sprite, aquatic, haze / 4, sprite_size,
-                close and not aquatic and .24 or nil, hero and aspect or nil, close and aquatic)
+                close and not aquatic and .24 or nil, hero and aspect or nil, close and aquatic, hero)
         end)
         if upload_texture(self, name, w, h, pixels, key) then self.settlement_scene_keys[name] = key end
     end
