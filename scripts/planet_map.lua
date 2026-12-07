@@ -73,61 +73,6 @@ function M.surface_signature(regions, colors, ocean, biome_layer, geography_cont
     return table.concat(samples,";")
 end
 
--- Geographic drainage is illustration only. Each catchment links downhill
--- on the wrapped region grid. Accumulation follows a strictly decreasing height
--- field: no arbitrary noise contours, no closed rivers and no simulation edits.
-local function drainage(regions, land_mask, columns, rows, seed)
-    local height, flux, ordered, routes = {}, {}, {}, {}
-    for i, r in ipairs(regions) do
-        height[i] = land_mask[i] == 1 and (r.elevation or .55) or -1
-        if land_mask[i] == 1 then
-            ordered[#ordered + 1] = i
-            flux[i] = clamp(((r.moisture or .55) - .32) * 2.2, 0, 1)
-        end
-    end
-    table.sort(ordered, function(a,b)
-        return height[a] == height[b] and a < b or height[a] > height[b]
-    end)
-    for _, i in ipairs(ordered) do
-        local x,y=(i-1)%columns,math.floor((i-1)/columns)
-        local best, dx, dy, slope = nil, 0, 0, 0
-        -- Cardinal links so a river reaches the genuine shared cell edge.
-        for n=1,4 do
-            local ox = n==1 and -1 or n==2 and 1 or 0
-            local oy = n==3 and -1 or n==4 and 1 or 0
-            local row=y+oy
-            if row>=0 and row<rows then
-                local j=row*columns+(x+ox)%columns+1
-                local drop=height[i]-height[j]
-                if drop>slope then
-                    best,dx,dy,slope=j,ox,oy,drop
-                end
-            end
-        end
-        if best then
-            local amount=flux[i]
-            if land_mask[best]==1 then flux[best]=flux[best]+amount end
-            if amount>.68 then
-                routes[i]={dx=dx,dy=dy, strength=clamp((amount-.67)*.52,.07,.87),
-                    bend=(noise_sample(i, i%23, seed*127+1093)-.5)*.51}
-            end
-        end
-    end
-    return routes
-end
-
-local function stream(route, x, y)
-    local along=x*route.dx+y*route.dy
-    if along<-.035 or along>1.035 then return 0 end
-    local cross=x*route.dy-y*route.dx
-    -- The curve starts/ends at region centres, guaranteeing joins at confluences.
-    local u=clamp(along,0,1)
-    local bend=route.bend*4*u*(1-u)*(1-.55*u)
-    local distance=math.abs(cross-bend)
-    local width=.019+route.strength*.052
-    return clamp((width-distance)/(.018+width*.50),0,1)*route.strength
-end
-
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint)
     width, height = width or M.WIDTH, height or M.HEIGHT
@@ -180,7 +125,6 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         end
         if has_frost then cold_seas = freezing end
     end
-    local routes = biome_layer and drainage(regions, land_mask, columns, rows, seed)
     local starlight = biome_layer and tonumber(insolation_band)
     local stellar_gain, dusk_strength, rim_cool
     if starlight then
@@ -395,20 +339,6 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         (.34+sediment)*stone + .91*frost + .61*coast)*relief
                     blue = ((soil_b*(1-cover)+(.12+foliage*.12)*cover+hue_b)*base +
                         (.33+sediment*.69)*stone + .99*frost + .40*coast)*relief
-                    -- Evaluate only the four adjacent (wrapped) catchments.
-                    -- The geometry is tied to world coordinates, not screen noise.
-                    if inland>.05 then
-                        local a,b,c,d=routes[nw],routes[ne],routes[sw],routes[se]
-                        local river = a and stream(a,tx,ty) or 0
-                        if b then river = math.max(river,stream(b,tx-1,ty)) end
-                        if c then river = math.max(river,stream(c,tx,ty-1)) end
-                        if d then river = math.max(river,stream(d,tx-1,ty-1)) end
-                        if river>0 then
-                            local amount=river*clamp(inland*3,0,1)*(.78-frost*.56)
-                            red,green,blue=red*(1-amount)+.047*amount,
-                                green*(1-amount)+.39*amount,blue*(1-amount)+.49*amount
-                        end
-                    end
                     local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
                         * (.42+clamp(.24+fine*.56,0,.5))
                     if ledge > 0 then
