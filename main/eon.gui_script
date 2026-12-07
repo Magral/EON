@@ -6,7 +6,7 @@ local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
 local Navigation = require "scripts.ui_navigation"
 local PlanetMap = require "scripts.planet_map"
-local TemperateIllustration = require "scripts.temperate_illustration"
+local ValleyIllustration = require "scripts.temperate_illustration"
 local ProceduralIdentity = require "scripts.procedural_identity"
 local SpeciesPortrait = require "scripts.species_portrait"
 local SettlementArt = require "scripts.settlement_art"
@@ -1078,7 +1078,7 @@ end
 local FOREST_DETAIL_NAME = "eon_temperate_detail"
 local FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT = 768, 224
 
-local function show_forest_detail(self, node, key, generate)
+local function show_forest_detail(self, node, key, generate, tag)
     local state = self.dynamic_textures[FOREST_DETAIL_NAME]
     if state and state.revision == key and DynamicTexture.is_ready(state) then
         gui.set_texture(node, FOREST_DETAIL_NAME)
@@ -1093,7 +1093,7 @@ local function show_forest_detail(self, node, key, generate)
     self.forest_detail_target = {key=key,node=node,world=self.world}
     local job = self.forest_detail_job
     if not job or job.key ~= key or job.world ~= self.world then
-        job = {key=key,world=self.world,slices=0,max_cpu=0}
+        job = {key=key,world=self.world,slices=0,max_cpu=0,tag=tag}
         job.worker = coroutine.create(function()
             return generate(function()
                 if socket.gettime() >= job.deadline then coroutine.yield() end
@@ -1122,8 +1122,8 @@ local function advance_forest_detail(self)
         self.pixel_cache:put(FOREST_DETAIL_NAME .. ":" .. job.key, pixels, #pixels)
         gui.set_texture(target.node, FOREST_DETAIL_NAME)
         if self.android_probe then
-            print(string.format("EON ANDROID FOREST DETAIL region=%d pixels=%dx%d slices=%d max_cpu_ms=%.2f",
-                self.selected_region, FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT, job.slices, job.max_cpu * 1000))
+            print(string.format("EON ANDROID %s DETAIL region=%d pixels=%dx%d slices=%d max_cpu_ms=%.2f",
+                job.tag, self.selected_region, FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT, job.slices, job.max_cpu * 1000))
         end
     else
         self.forest_detail_failed = job.key
@@ -1154,12 +1154,17 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local ice = math.floor(PlanetMap.sea_ice_strength(region) * 8 + .5)
     if ice <= 4 then ice = 0 end
     local impact, band = PlanetMap.landscape_impact(region)
-    local forest = TemperateIllustration.supports(region.biome) and band == 0
-    local life_band = forest and math.floor(math.max(0,math.min(1,tonumber(region.biomass) or 0))*8+.5)
-    local cold_band = forest and region.biome=="boreal_forest"
+    local layered = ValleyIllustration.supports(region.biome) and band == 0
+    local arid = layered and region.biome == "desert"
+    if arid then
+        forest_moisture = math.floor(math.max(0,math.min(1,
+            tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
+    end
+    local life_band = layered and math.floor(math.max(0,math.min(1,tonumber(region.biomass) or 0))*8+.5)
+    local climate_band = layered and region.biome~="temperate_forest"
         and math.floor(math.max(0,math.min(1,tonumber(region.temperature) or .33))*12+.5)
-    local season = cold_band and cold_band/12 or nil
-    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect, light, elevation_band or "-", foreground and foreground.key or "-", forest_moisture or "-", ice, impact, band, life_band or "-", cold_band or "-" }, ":")
+    local season = climate_band and climate_band/12 or nil
+    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect, light, elevation_band or "-", foreground and foreground.key or "-", forest_moisture or "-", ice, impact, band, life_band or "-", climate_band or "-" }, ":")
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
     local factor = panorama and 2 or 1
@@ -1168,9 +1173,9 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local texture_height = panorama and PlanetMap.REGION_HEIGHT * factor or 96
     if self[field] ~= key then
         local pixels = cached_pixels(self, name, key, function()
-            if forest then
-                return TemperateIllustration.rasterize(seed, region.id, texture_width, texture_height,
-                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season)
+            if layered then
+                return ValleyIllustration.rasterize(seed, region.id, texture_width, texture_height,
+                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid)
             end
             local scene_region = elevation_band and
                 {id = region.id, biome = region.biome, elevation = elevation_band / 16} or region
@@ -1184,13 +1189,13 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     if self[field] == key then
         local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
-        if forest and panorama and self.view == "region" then
+        if layered and panorama and self.view == "region" then
             local id = region.id
-            local detail_key = table.concat({seed,id,region.biome,aspect,light,elevation_band,forest_moisture,life_band,cold_band or "-"}, ":")
+            local detail_key = table.concat({seed,id,region.biome,aspect,light,elevation_band,forest_moisture,life_band,climate_band or "-"}, ":")
             show_forest_detail(self,node,detail_key,function(checkpoint)
-                return TemperateIllustration.rasterize(seed,id,FOREST_DETAIL_WIDTH,FOREST_DETAIL_HEIGHT,
-                    aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season)
-            end)
+                return ValleyIllustration.rasterize(seed,id,FOREST_DETAIL_WIDTH,FOREST_DETAIL_HEIGHT,
+                    aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid)
+            end,arid and "DESERT" or "FOREST")
         end
     end
 end

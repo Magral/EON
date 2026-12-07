@@ -1,8 +1,8 @@
--- EON's forest valley compositor. The presentation bands are quantized by
+-- EON's shared valley compositor. The presentation bands are quantized by
 -- the caller; no simulation state, files, or unbounded caches are consumed.
 local Random = require "visual_core.random"
 local M = {}
-local trees,undergrowth,midland,conifers
+local trees,undergrowth,midland,conifers,arid_assets
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
 local function pixel(r,g,b)
@@ -36,15 +36,15 @@ end
 local function no_checkpoint() end
 
 function M.supports(biome)
-    return biome=="temperate_forest" or biome=="boreal_forest"
+    return biome=="temperate_forest" or biome=="boreal_forest" or biome=="desert"
 end
 
-function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season)
+function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid)
     local pause=checkpoint or no_checkpoint
-    local boreal=season~=nil
+    local boreal=season~=nil and not arid
     local frost=boreal and unit((.47-season)*3.1+elevation*.29) or 0
     local rng=Random.new((seed+region_id*371)%2147483647):fork(
-        boreal and "eon.forest.boreal.v1" or "eon.forest.valley.v1")
+        arid and "eon.valley.desert.v1" or (boreal and "eon.forest.boreal.v1" or "eon.forest.valley.v1"))
     local phase,weather=rng:float(0,6.283),rng:float(0,6.283)
     local side=rng:integer(0,1)==0 and -1 or 1
     local sun=.5+side*.26
@@ -56,18 +56,23 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     end
     local gain=.59+solar*.45
     local ridge_gain=.74+elevation*.39
-    local wet=moisture>=.50
+    local wet=not arid and moisture>=.50
+    local heat=arid and unit((season-.32)*1.6) or 0
+    local salt_dry=arid and unit((.30-moisture)*3.1) or 0
     local salt=seed%65521+region_id*371
     local cloth={}
     -- Place the source behind a bend at the foot of the distant hills;
     -- the channel should recede into the valley, not climb up the backdrop.
-    local channel_top=.432+elevation*.018+(boreal and -.016 or 0)
+    local channel_top=.432+elevation*.018+(boreal and -.016 or 0)-(arid and .071 or 0)
     local function course(y)
         local d=unit((channel_top-y)/channel_top)
         local curve=boreal and (.098*d-.073*d*d) or (.18*d-.08*d*d)
         local width=boreal and (.006+.093*d^1.42) or (.006+.129*d^1.57)
-        return .48+side*curve+sin(phase+y*18)*(.005+d*.081),
-            width*(wet and (.80+moisture*.37) or .36)
+        local x=.48+side*curve+sin(phase+y*18)*(.005+d*.081)
+        if arid then
+            return x+side*.048*d, (.006+.149*d*d)*(.72+salt_dry*.22)
+        end
+        return x,width*(wet and (.80+moisture*.37) or .36)
     end
     local skyline={}
     for i=0,width-1 do
@@ -78,6 +83,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local u=v+(plane-1)*.92
             local spine=.5+.36*sin(u*3.1+phase)+.12*sin(u*8.9+weather)
             local ledge=sin(u*19.1-weather)+sin(u*27.3+phase)*.36
+            if arid then
+                spine=unit(.33+spine*.82)
+                ledge=ledge*.38
+            end
             local crest=mottle(u*22,plane*17.3,salt+81)
             slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014+crest*.049)*ridge_gain
             local normal=.36*3.1*math.cos(u*3.1+phase)
@@ -110,6 +119,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local r,g,b=.14+.46*(1-y)+glow*.28+cloud+shaft*.068,
                 .32+.49*(1-y)+glow*.23+cloud+shaft*.054,
                 .52+.36*(1-y)+glow*.13+cloud+shaft*.032
+            if arid then
+                local dust=unit((1-y)*.60+mist*.13+heat*.25)*(.64+salt_dry*.36)
+                r,g,b=r+(.85-r)*dust,g+(.61-g)*dust,b+(.45-b)*dust
+            end
             for plane=1,3 do
                 local below=profile.slopes[plane]-y
                 local cover=unit(below*height)
@@ -126,7 +139,11 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local lr=.073+illumination*.63+rock*.22+grain+rim*.052
                     local lg=.185+illumination*.87+rock*.13+grain+rim*.048
                     local lb=.124+illumination*.53+rock*.098+grain+rim*.026
-                    if boreal then
+                    if arid then
+                        local shelf=(.18+rock*.54)*unit(.54+gully*.30+bedding*.22)
+                        lr,lg,lb=lr*.55+.35+heat*.052+shelf*.34,
+                            lg*.58+.16+shelf*.22,lb*.71+.10+shelf*.16
+                    elseif boreal then
                         local snow=unit((frost*.84+rock*.39+rim*.55-below*2.7-.41)*2.65)
                         local ice_light=.55+face*.26
                         lr,lg,lb=lr+(ice_light-lr)*snow,lg+(ice_light+.10-lg)*snow,lb+(ice_light+.20-lb)*snow
@@ -136,6 +153,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 end
             end
             local bank=.418+.060*sin(v*1.49+phase)+.017*sin(v*10.4)+strata*.0045
+            if arid then bank=bank-.057+sin(v*4+phase)*.036 end
             local land=unit((bank-y)*height)
             if land>0 then
                 local damp=unit(1-abs(x-open)/(w*2.7+.05))
@@ -150,7 +168,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local lr=(clay+(.22-clay)*moss)*lit+grit+shaft*.050-damp*.031
                 local lg=(.26+(.42-.26)*moss)*lit+grit+shaft*.048-damp*.027
                 local lb=(.18+(.11-.18)*moss)*lit+grit+shaft*.022+damp*.018
-                if boreal then
+                if arid then
+                    local ripple=sin((y*99+sin(v*13)*2.2+patch*1.6))*d
+                    local flank=unit(.46+shaft*.27+shear*.18+ripple*.09)
+                    local grit=strata*.089+seam*.026
+                    local mineral=unit(patch*.66+strata*.48+.48)
+                    lr=.26+flank*.46+mineral*.17+grit
+                    lg=.115+flank*.34+mineral*.12+grit
+                    lb=.063+flank*.24+mineral*.104+grit
+                elseif boreal then
                     -- Snow belongs on cold exposed patches, not all surfaces.
                     local cover=unit((frost*.73+patch*.47+strata*.57-damp*.11-.31)*4.3)
                     local ice_light=.48+lit*.31+grit*.77
@@ -160,7 +186,24 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 lr,lg,lb=lr+(r-lr)*veil,lg+(g-lg)*veil,lb+(b-lb)*veil
                 r,g,b=r+(lr-r)*land,g+(lg-g)*land,b+(lb-b)*land
             end
-            if y<channel_top then
+            if arid and y<channel_top then
+                -- A seasonal wash is braided mineral sediment, not a road
+                -- or a water surface dyed brown. Banks bleed into the sand.
+                local d=unit((channel_top-y)/channel_top)
+                local flood=w*(.94+.56*strata)
+                local u=(x-open+(strata-.1)*w*.19)/max(.002,flood)
+                local fan=unit(1.11-abs(u))*unit((channel_top-y)*16)
+                if fan>0 then
+                    local braid=sin(u*18+y*23+strata*2.7)*.5+.5
+                    local plume=unit(.53+strata*.51+braid*.21+seam*.12)
+                    local salt_skin=unit((salt_dry*.55+strata*.46+braid*.23-.38)*2.1)*d
+                    local lr=.48+plume*.27+salt_skin*.14
+                    local lg=.29+plume*.17+salt_skin*.22
+                    local lb=.16+plume*.13+salt_skin*.21
+                    local cover=unit(fan*1.17)*(.56+plume*.39)
+                    r,g,b=r+(lr-r)*cover,g+(lg-g)*cover,b+(lb-b)*cover
+                end
+            elseif y<channel_top then
                 local edge=abs(x-open)-w*(1+.11*strata)
                 local channel=unit(.5-edge*width*.85)*unit((channel_top-y)*38)
                 local d=unit((channel_top-y)/channel_top)
@@ -207,8 +250,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local br,bg,bb=cloth[idx]:byte(1,3)
         cloth[idx]=pixel(br/255+(r*gain-br/255)*a,bg/255+(g*gain-bg/255)*a,bb/255+(b*gain-bb/255)*a)
     end
-    if trees==nil then trees=load_elements("trees",{"ridgewood","fernwood"}) end
-    if undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
+    if not arid and trees==nil then trees=load_elements("trees",{"ridgewood","fernwood"}) end
+    if not arid and undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
     if boreal and conifers==nil then conifers=load_elements("boreal",{"firs","canopy"}) end
     local botanical=not boreal and trees
     local function composite_element(q,source,mirror,haze,tint,shadow)
@@ -271,8 +314,39 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
         return left,w
     end
-    if midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
-    if midland then
+    if arid then
+        if arid_assets==nil then arid_assets=load_elements("desert",{"arches","talus"}) end
+        if arid_assets then
+            local placement=rng:fork("valley.desert.formations.v1")
+            local source=course(channel_top)
+            local num=2+floor(elevation*3)
+            for i=1,num do
+                local bank=i%2==0 and 1 or -1
+                local x=source+bank*(.16+(i-1)*.056+placement:float(-.05,.05))
+                local y=.345-i*.028+placement:float(-.016,.016)
+                local h=(.23+elevation*.28)*(i==num and 1.15 or placement:float(.45,.97))
+                composite_element({x=x*width,y=y*height,h=h*height,v=placement:float(.86,1.56),soft_base=.12},
+                    arid_assets[1],side==1,.45-i*.056,placement:float(.68,.94),.25)
+            end
+            -- Vegetated detail enters only where the simulation reports life.
+            if life>.08 then
+                local parcels={}
+                for i=1,2+floor(life*13) do
+                    local y=placement:float(.014,.205)
+                    local x,w=course(y)
+                    local bank=i%2==0 and 1 or -1
+                    local near=unit(1-y*3)
+                    parcels[#parcels+1]={x=(x+bank*(w+placement:float(.04,.31)))*width,
+                        y=y*height,h=(.064+.11*near)*height*placement:float(.57,1.18),v=placement:float(.76,1.35)}
+                end
+                table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
+                for _,q in ipairs(parcels) do
+                    composite_element(q,arid_assets[2],side==1,.1,.79,.43)
+                end
+            end
+        end
+    elseif midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
+    if not arid and midland then
         local placement=rng:fork("valley.landmarks.v1")
         local source=course(channel_top)
         local bank=side
@@ -358,7 +432,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
     end
     local shore=rng:fork("shore.pebbles")
-    for k=1,36 do
+    for k=1,(arid and 0 or 36) do
         local t=1-(k-1)/35
         local yn=.025+t*t*.345
         local open,w=course(yn)
@@ -401,7 +475,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     end
     local density=floor(4+life*16)
     -- Far crowns mix with fog; the same valley opens between the closer banks.
-    for layer=3,1,-1 do
+    for layer=(arid and 0 or 3),1,-1 do
         local dist=(layer-1)*.34
         local trees={}
         for k=1,density+layer*5 do
@@ -448,7 +522,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     -- Frame the valley with nearby botanical shapes, leaving the central
     -- water passage open. Rocks are more frequent on exposed high slopes;
     -- plant clumps expand toward wet ground in biologically rich regions.
-    if undergrowth then
+    if undergrowth and not arid then
         local parcels={}
         local layout=rng:fork("undergrowth.parcels.v1")
         local function place(kind,x,y,h,squash)
@@ -483,7 +557,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     -- Fronds meet the open water in small groups rather than random dots.
     -- Their bending stems and paired leaflets give a readable near scale.
     local brush=rng:fork("bank.ferns")
-    for k=1,(boreal and 0 or 5+floor(life*15)) do
+    for k=1,((boreal or arid) and 0 or 5+floor(life*15)) do
         pause()
         local t=brush:float(0,1)
         local yn=.018+t*t*.24
