@@ -57,9 +57,10 @@ local function sample(values, grid, x, y)
         +(values[i+grid+1]+(values[i+grid+2]-values[i+grid+1])*fx)*fy
 end
 
-function M.rasterize(seed, style, density)
+function M.rasterize(seed, style, density, checkpoint)
     local size,source=M.SIZE,SOURCE_SIZE
     local rgba=AtmosphereTexture.generate(source,source,seed,style,density)
+    if checkpoint then checkpoint() end
     local rng=Random.new(seed):fork("eon.orbital.weather.volume.v4")
     local cx,cy=rng:float(-.29,.29),rng:float(-.42,.51)
     local phase=rng:float(0,6.283)
@@ -113,6 +114,7 @@ function M.rasterize(seed, style, density)
                 envelope[idx]=0
             end
         end
+        if checkpoint then checkpoint() end
     end
     local sunset=style=="sunset"
     local pixels={}
@@ -131,6 +133,7 @@ function M.rasterize(seed, style, density)
         else
             pixels[i]=CLEAR
         end
+        if checkpoint and i%size==0 then checkpoint() end
     end
     return table.concat(pixels)
 end
