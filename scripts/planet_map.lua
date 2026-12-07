@@ -94,6 +94,96 @@ function M.surface_signature(regions, colors, ocean, biome_layer, geography_cont
     return table.concat(samples,";")
 end
 
+-- Plant each massif on real high ground. A spine points towards the highest
+-- neighbouring land; the other, shorter arm descends away from the crown.
+-- Use a compact 16x8 spatial index so orbit pixels see only nearby faces.
+local function mountain_spines(elevations, land, columns, rows, salt)
+    local bins = {}
+    local function id(x,y) return (y-1)*columns+(x-1)%columns+1 end
+    for y=1,rows do
+        for x=1,columns do
+            local i=id(x,y)
+            local high=elevations[i]
+            if land[i]>0 and high>.52 then
+                local anchor,ex,ey=0,0,0
+                for yy=math.max(1,y-1),math.min(rows,y+1) do
+                    for xx=x-1,x+1 do
+                        if xx~=x or yy~=y then
+                            local j=id(xx,yy)
+                            local weight=elevations[j]*land[j]-
+                                ((xx~=x and yy~=y) and .029 or 0)
+                            if weight>anchor then anchor,ex,ey=weight,xx-x,yy-y end
+                        end
+                    end
+                end
+                if anchor>.39 then
+                    local h=noise_sample(x+137,y-31,salt)
+                    local k=noise_sample(x-27,y+81,salt+17391)
+                    local inv=1/math.sqrt(ex*ex+ey*ey)
+                    local ox,oy=x+(h-.5)*.24,y+(k-.5)*.22
+                    local twist=(k-.5)*.49
+                    local tx,ty=ex*inv-ey*inv*twist,ey*inv+ex*inv*twist
+                    local norm=1/math.sqrt(tx*tx+ty*ty)
+                    local dx,dy=tx*norm,ty*norm
+                    local a={x=ox,y=oy,dx=dx,dy=dy,
+                        length=.50+anchor*.53,width=.20+.18*k,
+                        gain=clamp((high-.50)*3.1,.07,1),
+                        turn=(h-.5)*.60,spur=(k<.5 and -1 or 1),light=clamp(.65*dy-.75*dx,-1,1)}
+                    for by=math.max(0,y-2),math.min(rows,y+1) do
+                        for bx=x-2,x+1 do
+                            local slot=by*columns+bx%columns
+                            if not bins[slot] then bins[slot]={} end
+                            local cell=bins[slot]
+                            cell[#cell+1]=a
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bins
+end
+
+local function mountain_face(spines,x,y,columns,terrain,detail,striae)
+    local top,shade,fold=0,0,0
+    if spines then
+        for i=1,#spines do
+            local a=spines[i]
+            local dx=x-a.x
+            if dx>columns*.5 then dx=dx-columns elseif dx< -columns*.5 then dx=dx+columns end
+            local dy=y-a.y
+            local along=(dx*a.dx+dy*a.dy)/a.length
+            if along>-.69 and along<1.10 then
+                local run=along<0 and -along/.69 or along*.91
+                local taper=1-run*run
+                local cross=dy*a.dx-dx*a.dy+a.turn*along*(along-.48)+(detail-.5)*.13
+                local width=a.width*(.24+.76*taper)*(.79+striae*.36)
+                local facet=clamp(1-math.abs(cross)/width,0,1)
+                -- One shorter spur leaves the same massif, lowering into
+                -- the valley. It is not a second parallel painted line.
+                if along>-.48 and along<.34 then
+                    local branch=cross-a.spur*(.34-along)*.41
+                    local branch_width=width*.69
+                    local branch_face=clamp(1-math.abs(branch)/branch_width,0,1)
+                        *clamp((along+.48)*2.1,0,.72)
+                    if branch_face>facet then facet,cross,width=branch_face,branch,branch_width end
+                end
+                local profile=(.53+terrain*.22+striae*.34)
+                local height=a.gain*taper*facet*profile
+                if height>top then
+                    top=height
+                    -- The light changes across the spine rather than
+                    -- following its outline as a thick uniform stripe.
+                    local fall=clamp(cross/(width*.25),-1,1)
+                    shade=fall*a.light*taper*math.sqrt(facet)*(.64+.36*striae)
+                    fold=taper*(1-facet)*(.26+striae*.64)
+                end
+            end
+        end
+    end
+    return top,shade,fold
+end
+
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief)
     width, height = width or M.WIDTH, height or M.HEIGHT
@@ -146,6 +236,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         end
         if has_frost then cold_seas = freezing end
     end
+    local spines=detailed_relief and biome_layer and
+        mountain_spines(coastal_elevation,land_mask,columns,rows,detail_salt)
     local starlight = biome_layer and tonumber(insolation_band)
     local stellar_gain, dusk_strength, rim_cool
     if starlight then
@@ -320,31 +412,15 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             detail_y*2.9-detail_x*1.42+(detail-.5)*5, detail_salt+17391, true)
                         striae = smooth_noise(detail_x*4.8+detail_y*2.2+(detail-.5)*8,
                             detail_y*8.6-detail_x*2.35, terrain_salt+4369)
-                        -- Main globe keeps the fast cached field. In the
-                        -- detailed globe the same light crosses multiple
-                        -- mountain belts whose strikes differ by province.
-                        local ridge,face,cut
-                        if detailed_relief then
-                            local x,y=detail_x,detail_y
-                            local province=smooth_noise(x*.23+61,y*.27-72,detail_salt+13081)
-                            local hinge=(province-.5)*2
-                            local west,west_grade=smooth_noise(x*.54+y*.90+(terrain-.5)*12,
-                                y*1.83-x*2.18+(detail-.5)*5,detail_salt+4381,true)
-                            local east,east_grade=smooth_noise(x*.94-y*.43+(terrain-.5)*9,
-                                y*2.38+x*1.53+(detail-.5)*7,terrain_salt+2609,true)
-                            local mix_belt=clamp(.5+hinge*1.29,0,1)
-                            local belt=west*(1-mix_belt)+east*mix_belt
-                            local grade=west_grade*(1-mix_belt)+east_grade*mix_belt
-                            -- Fracture the silhouettes rather than outlining
-                            -- a single level line through all high ground.
-                            local fracture=clamp(.38+striae*.49+detail*.36,0,1)
-                            ridge=clamp((belt-.32)*2.39,0,1)*fracture
-                            face=clamp(.5+grade*5.0+(fold-.5)*.26,0,1)
-                            cut=clamp((.59-belt)*1.63-grade*1.35,0,1)
-                        else
-                            ridge=clamp((fold-.42)*2.1+(striae-.5)*.26,0,1)
-                            face=clamp(.5+flank*3.4,0,1)
-                            cut=clamp((.55-fold)*1.42-flank*1.28,0,1)
+                        local ridge=clamp((fold-.42)*2.1+(striae-.5)*.26,0,1)
+                        local face=clamp(.5+flank*3.4,0,1)
+                        local cut=clamp((.55-fold)*1.42-flank*1.28,0,1)
+                        if spines then
+                            local top,shade,valley=mountain_face(
+                                spines[y0*columns+x0%columns],map_x,map_y,columns,terrain,detail,striae)
+                            ridge=clamp(ridge*.24+top*1.32,0,1)
+                            face=clamp(.5+shade*.64+(face-.5)*.31,0,1)
+                            cut=clamp(cut*.48+valley*.72,0,1)
                         end
                         local cv,fv,rv=byte(ridge),byte(face),byte(cut)
                         packed = ((byte(striae)*256+rv)*256+fv)*256+cv
@@ -386,7 +462,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local belt=clamp((terrain-.30)*1.85+incision*.47,0,1)
                         cover=clamp(cover*(.45+belt*1.09),0,.91)
                         relief=clamp(relief+(face-.50)*uplift*.31-incision*.075,.36,1.39)
-                        stone_cover=clamp(stone_cover*(.83+crest*.60),0,.91)
+                        stone_cover=clamp(stone_cover*(.69+crest*.88),0,.91)
                         soil_r=soil_r+dry*.10
                         soil_g=soil_g-dry*.023
                         soil_b=soil_b+incision*.033
