@@ -1206,6 +1206,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         and OceanIllustration.profile(self.world.planet.map,region.id)
     local layered = ValleyIllustration.supports(region.biome) and band == 0
     local arid = layered and region.biome == "desert"
+    local close_forest = layered and not panorama and self.view=="map" and region.biome=="temperate_forest"
     if arid then
         forest_moisture = math.floor(math.max(0,math.min(1,
             tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
@@ -1217,7 +1218,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect, light, elevation_band or "-", foreground and foreground.key or "-", forest_moisture or "-", ice, impact, band, life_band or "-", climate_band or "-", ocean and ocean.key or "-" }, ":")
     if layered then
         key = table.concat({seed,region.id,region.biome,aspect,light,elevation_band,
-            forest_moisture,life_band,climate_band or "-"}, ":")
+            forest_moisture,life_band,climate_band or "-",close_forest and "near-bank" or "wide"}, ":")
     end
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
@@ -1229,7 +1230,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         local pixels = cached_pixels(self, name, key, function()
             if layered then
                 return ValleyIllustration.rasterize(seed, region.id, texture_width, texture_height,
-                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid)
+                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid,close_forest)
             end
             if ocean then
                 return OceanIllustration.rasterize(seed,region.id,texture_width,texture_height,aspect,light,ocean)

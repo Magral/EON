@@ -279,6 +279,8 @@ PY
         tap_and_wait "$settlement_back_x" "$settlement_back_y" "EON ANDROID VIEW map" "$((navigation + 1))"
     fi
     tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56"
+    # The input marker precedes render/swap: capture the selected forest, not the preceding card.
+    sleep .5
     capture_landscape "$reports/$phase-region-pick.png"
     tap_and_wait "$region_open_x" "$region_open_y" "EON ANDROID PANORAMA region=56"
     wait_log "EON ANDROID FOREST DETAIL region=56 pixels=768x224" 1 50

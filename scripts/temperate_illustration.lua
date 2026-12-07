@@ -2,7 +2,7 @@
 -- the caller; no simulation state, files, or unbounded caches are consumed.
 local Random = require "visual_core.random"
 local M = {}
-local trees,undergrowth,midland,conifers,arid_assets
+local trees,undergrowth,midland,conifers,arid_assets,riverbank
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
 local function pixel(r,g,b)
@@ -45,7 +45,7 @@ function M.supports(biome)
     return biome=="temperate_forest" or biome=="boreal_forest" or biome=="desert"
 end
 
-function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid)
+function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid, close)
     local pause=checkpoint or no_checkpoint
     local boreal=season~=nil and not arid
     local frost=boreal and unit((.47-season)*3.1+elevation*.29) or 0
@@ -70,10 +70,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     -- Place the source behind a bend at the foot of the distant hills;
     -- the channel should recede into the valley, not climb up the backdrop.
     local channel_top=.432+elevation*.018+(boreal and -.016 or 0)-(arid and .071 or 0)
+        +(close and .037 or 0)
     local function course(y)
         local d=unit((channel_top-y)/channel_top)
         local curve=boreal and (.098*d-.073*d*d) or (.18*d-.08*d*d)
         local width=boreal and (.006+.093*d^1.42) or (.006+.129*d^1.57)
+        if close then width=width*(.72+.28*d) end
         local x=.48+side*curve+sin(phase+y*18)*(.005+d*.081)
         if arid then
             return x+side*.048*d, (.006+.149*d*d)*(.72+salt_dry*.22)
@@ -513,12 +515,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             end
         end
     end
+    -- For the small region card look from the near bank, not from a high
+    -- viewpoint rescaled from the panorama. The same seed, water and plant
+    -- conditions still decide what the scene can contain.
+    local framed=close and not boreal and not arid and life>.06
     local density=floor(4+life*16)
     -- Far crowns mix with fog; the same valley opens between the closer banks.
     for layer=(arid and 0 or 3),1,-1 do
         local dist=(layer-1)*.34
         local trees={}
-        for k=1,density+layer*5 do
+        for k=1,density+layer*5-(framed and layer==1 and 5 or 0) do
             local y=(layer==3 and .374 or layer==2 and .285 or .09)+rng:float(0,.075)
             local open,w=course(y)
             local x=rng:float(-.024,1.024)
@@ -592,6 +598,23 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local depth=unit(q.y/height*2)
             composite_element(q,undergrowth[q.kind],side==1,depth*.34,
                 (q.kind==1 and .94 or .80)+layout:float(0,.15),q.kind==1 and .67 or .51)
+        end
+    end
+    if framed then
+        local feature=rng:fork("riverbank.card.anchor.v1")
+        if riverbank==nil then riverbank=load_elements("riverbank",{"archwood","lacefern"}) end
+        local bark=riverbank and riverbank[1] or botanical and botanical[1]
+        local frond=riverbank and riverbank[2] or undergrowth and undergrowth[2]
+        local edge=side==1 and .10 or .90
+        local height_bias=.75+life*.25+moisture*.12
+        if bark then
+            composite_element({x=edge*width,y=-.066*height,h=height_bias*height,
+                v=.96+feature:float(0,.15)},bark,side~=1,.005,.88,.32)
+        end
+        if frond and moisture>.38 then
+            local x=side==1 and feature:float(.80,.88) or feature:float(.12,.20)
+            composite_element({x=x*width,y=-.028*height,h=(.26+life*.17+moisture*.13)*height,
+                v=.88+feature:float(0,.26)},frond,side==1,.01,.89,.16)
         end
     end
     -- Fronds meet the open water in small groups rather than random dots.
