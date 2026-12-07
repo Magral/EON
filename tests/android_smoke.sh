@@ -372,7 +372,11 @@ PY
     fi
     wait_log "EON ANDROID AUDIO EFFECT creator"
     if [[ "$loaded" != "true" ]]; then
-        tap_and_wait "$audio_x" "$audio_y" "EON ANDROID VIEW settings" 2
+        # A settings redraw can log the view more than once. Require a new entry
+        # rather than letting an old marker satisfy this navigation check.
+        local settings_seen
+        settings_seen=$(grep -Fc "EON ANDROID VIEW settings" "$reports/$phase.log" || true)
+        tap_and_wait "$audio_x" "$audio_y" "EON ANDROID VIEW settings" "$((settings_seen + 1))"
         tap_and_wait "$seed_center_x" "$audio_toggle_y" "EON ANDROID AUDIO SETTINGS enabled=false saved=true"
     fi
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
