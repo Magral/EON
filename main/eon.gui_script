@@ -1506,8 +1506,8 @@ local function draw_region_panel(self, g)
     add_box(self,center,(top+bottom)*.5,g.side_width-2,top-bottom-2,shell)
     add_box(self,center,top-76,scene_width+2,140,edge)
     draw_region_landscape(self,summary,center,top-76,scene_width,138,false)
-    text_at(left+3,top-156,biome and biome.name or "Неизвестный биом",.68,COLORS.text)
-    text_at(left+3,top-172,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
+    text_at(left+3,top-151,biome and biome.name or "Неизвестный биом",.68,COLORS.text)
+    text_at(left+3,top-164,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
     add_button(self,center,g.height-234,scene_width,24,"РАССМОТРЕТЬ БИОМ","view_region",false)
     -- Habitat model uses 0–1 indexes. Humidity is a percentage of the
     -- model scale; do not imply that the temperature is a Celsius reading.
@@ -1518,7 +1518,7 @@ local function draw_region_panel(self, g)
         { "Биомасса", summary.biomass, COLORS.accent },
     }
     for i, reading in ipairs(readings) do
-        local y = top-213-(i-1)*21
+        local y = top-212-(i-1)*20
         local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
         add_box(self,center,y-10,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
         habitat_mark(self,left+12,y,i,reading[3])
@@ -1532,7 +1532,7 @@ local function draw_region_panel(self, g)
     elseif summary.recovery_active then
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
-    local number_y=top-302
+    local number_y=top-295
     text_at(left+8,number_y,event or "Жизнь региона",.44,highlight or COLORS.muted)
     local value = integer(summary.total_population)
     if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"

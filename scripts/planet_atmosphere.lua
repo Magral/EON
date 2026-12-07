@@ -33,7 +33,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"weather-volume-v4", seed, style, band}, ":")
+    local key = table.concat({"weather-fronts-v5", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -61,13 +61,24 @@ function M.rasterize(seed, style, density, checkpoint)
     local size,source=M.SIZE,SOURCE_SIZE
     local rgba=AtmosphereTexture.generate(source,source,seed,style,density)
     if checkpoint then checkpoint() end
-    local rng=Random.new(seed):fork("eon.orbital.weather.volume.v4")
+    local rng=Random.new(seed):fork("eon.orbital.weather.fronts.v5")
     local cx,cy=rng:float(-.29,.29),rng:float(-.42,.51)
     local phase=rng:float(0,6.283)
     local storm,cold=style=="storm",style=="ice"
-    local spin=(storm and 3.2 or (cold and 1.55 or 1.12))*rng:float(.80,1.22)
+    local spin=(storm and 2.45 or (cold and 1.04 or .79))*rng:float(.83,1.22)
     if rng:integer(0,1)==0 then spin=-spin end
     local front=rng:float(-.20,.31)
+    -- Bounded weather systems leave open sky between fronts. The
+    -- Visual-Core texture modulates cloud mass, not the silhouette.
+    local fronts={}
+    local count=storm and 6 or min(5,2+floor(density*2))
+    for k=1,count do
+        local angle=phase+k*2.399963+rng:float(-.27,.27)
+        local radius=rng:float(.30,.75)
+        fronts[k]={u=cos(angle)*radius,v=sin(angle)*radius,
+            c=cos(angle*.72),s=sin(angle*.72),
+            a=rng:float(.24,.47),b=rng:float(.15,.26),gain=rng:float(.72,1.02)}
+    end
     local bands=field(rng:fork("banks"),18)
     local tufts=field(rng:fork("tufts"),48)
     local haze=field(rng:fork("haze"),9)
@@ -104,12 +115,24 @@ function M.rasterize(seed, style, density, checkpoint)
                 local wave=front+.23*sin(u*3.1+phase)-u*.20+(broad-.5)*.24
                 local latitude=abs(v-wave)
                 local belt=max(0,1-latitude*(cold and 2.8 or 4.0))*max(0,min(1,(broad-.21)*1.8))
-                local pressure=body*.22+broad*.30+billows*.31+teeth*.26+belt*.16+density_bias
-                local limit=storm and .56 or (cold and .60 or .61)
-                local cover=max(0,min(1,(pressure-limit)*4.3))
-                local veil=max(0,min(1,(pressure-limit+.07)*2.1))*.12
-                envelope[idx]=min(1,edge*8)*(cover*(.57+.20*teeth)+veil)
-                lights[idx]=.47+.30*billows+.20*teeth
+                local plume=0
+                for _,system in ipairs(fronts) do
+                    local xx,yy=u-system.u,v-system.v
+                    local across=(xx*system.c+yy*system.s)/system.a
+                    local along=(-xx*system.s+yy*system.c)/system.b
+                    local distance=across*across+along*along
+                    if distance<1.6 then
+                        local lobe=min(1,max(0,1-distance*.70))
+                        plume=max(plume,lobe*system.gain)
+                    end
+                end
+                local pressure=body*.09+broad*.14+billows*.39+teeth*.21+belt*.06
+                    +plume*.42+density_bias
+                local limit=storm and .53 or (cold and .57 or .58)
+                local core=min(1,max(0,(pressure-limit)*4.7))
+                local down=min(1,max(0,(pressure-limit+.057)*2.5))*.09
+                envelope[idx]=min(1,edge*8)*(core*(.65+.21*teeth)+down)
+                lights[idx]=.54+.28*billows+.18*teeth
             else
                 envelope[idx]=0
             end
