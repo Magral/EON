@@ -2,7 +2,7 @@
 -- the caller; no simulation state, files, or unbounded caches are consumed.
 local Random = require "visual_core.random"
 local M = {}
-local trees,undergrowth
+local trees,undergrowth,midland
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
 local function pixel(r,g,b)
@@ -66,7 +66,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local u=v+(plane-1)*.92
             local spine=.5+.36*sin(u*3.1+phase)+.12*sin(u*8.9+weather)
             local ledge=sin(u*19.1-weather)+sin(u*27.3+phase)*.36
-            slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014)*ridge_gain
+            local crest=mottle(u*22,plane*17.3,salt+81)
+            slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014+crest*.049)*ridge_gain
             local normal=.36*3.1*math.cos(u*3.1+phase)
                 +.12*8.9*math.cos(u*8.9+weather)+.22*math.cos(u*19.1-weather)
             faces[plane]=unit(.53-side*normal*.31)
@@ -86,8 +87,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local shaft=sunfield(x,y)*(.26+solar*.74)
             local mist=unit(1-abs(y-.54)*8)
             local profile=skyline[i]
-            local cloud=unit(sin(v*6.4+y*21+weather)+sin(v*2-y*32+phase)*.49-.74)
-                *unit(1-abs(y-.84)*7)*.14
+            local cloud=0
+            if y>.69 then
+                local vapor=mottle(v*10.4+y*3,y*50-v*2,salt+317)
+                local drift=mottle(v*4+y*2,y*18-v*.9,salt+113)
+                local edge=unit((drift+vapor*.36-.05)*4)
+                cloud=edge*unit(1-abs(y-.85)*6)*(.11+shaft*.12)
+            end
             local r,g,b=.14+.46*(1-y)+glow*.28+cloud+shaft*.068,
                 .32+.49*(1-y)+glow*.23+cloud+shaft*.054,
                 .52+.36*(1-y)+glow*.13+cloud+shaft*.032
@@ -173,23 +179,27 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local left=q.x-w*.49
         local rx,ry=w*.78,max(1,h*.11)
         local length=min(h*.97,w*1.45)
-        for y=max(0,floor(q.y-ry*1.9)),min(height-1,floor(q.y+ry)) do
-            local dy=(y-q.y)/ry
-            local open,river=course((y+.5)/height)
-            local cx=q.x-side*(.40-dy*.27)*length
-            for x=max(0,floor(cx-rx)),min(width-1,floor(cx+rx)) do
-                if abs((x+.5)/width-open)>river then
-                    local dx=(x-cx)/rx
-                    local shade=unit(1-dx*dx-(dy+.45)^2*.46)
-                    local stipple=.86+fleck(x,y,salt+871)*.24
-                    blend(x,y,.060,.094,.069,shade*(.31+solar*.33)*stipple*shadow)
+        if shadow>0 then
+            for y=max(0,floor(q.y-ry*1.9)),min(height-1,floor(q.y+ry)) do
+                local dy=(y-q.y)/ry
+                local open,river=course((y+.5)/height)
+                local cx=q.x-side*(.40-dy*.27)*length
+                for x=max(0,floor(cx-rx)),min(width-1,floor(cx+rx)) do
+                    if abs((x+.5)/width-open)>river then
+                        local dx=(x-cx)/rx
+                        local shade=unit(1-dx*dx-(dy+.45)^2*.46)
+                        local stipple=.86+fleck(x,y,salt+871)*.24
+                        blend(x,y,.060,.094,.069,shade*(.31+solar*.33)*stipple*shadow)
+                    end
                 end
             end
         end
         local cast=sunfield(q.x/width,q.y/height)*solar
         local src=source.buffer
         for y=max(0,floor(q.y)),min(height-1,floor(q.y+h)-1) do
-            local sy=unit((y+.5-q.y)/h)*(sh-1)
+            local v=unit((y+.5-q.y)/h)
+            local blend_base=q.soft_base and unit(v/q.soft_base) or 1
+            local sy=v*(sh-1)
             local iy=floor(sy);local dy=sy-iy
             local row,next_row=iy*sw,min(sh-1,iy+1)*sw
             for x=max(0,floor(left)),min(width-1,floor(left+w)-1) do
@@ -203,10 +213,11 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local r3,g3,b3,a3=src:byte(l,l+3)
                 local r4,g4,b4,a4=src:byte(l+step,l+step+3)
                 local p,s,t,u=(1-dx)*(1-dy),dx*(1-dy),(1-dx)*dy,dx*dy
-                local a=(a1*p+a2*s+a3*t+a4*u)/255
+                local a=(a1*p+a2*s+a3*t+a4*u)*blend_base/255
                 if a>.01 then
-                    local r,g,b=(r1*p+r2*s+r3*t+r4*u)/255,
-                        (g1*p+g2*s+g3*t+g4*u)/255,(b1*p+b2*s+b3*t+b4*u)/255
+                    local r,g,b=(r1*p+r2*s+r3*t+r4*u)*blend_base/255,
+                        (g1*p+g2*s+g3*t+g4*u)*blend_base/255,
+                        (b1*p+b2*s+b3*t+b4*u)*blend_base/255
                     local front=1-haze
                     local i=y*width+x+1
                     local br,bg,bb=cloth[i]:byte(1,3)
@@ -214,6 +225,69 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     cloth[i]=pixel(br/255*(1-a)+gain*(r*front*(tint+rim*.48)+a*haze*.26),
                         bg/255*(1-a)+gain*(g*front*(.89+moisture*.14+rim*.39)+a*haze*.41),
                         bb/255*(1-a)+gain*(b*front*(.95+rim*.22)+a*haze*.47))
+                end
+            end
+        end
+        return left,w
+    end
+    if midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
+    if midland then
+        local placement=rng:fork("valley.landmarks.v1")
+        local source=course(channel_top)
+        local bank=side
+        -- A distant flank, then the main escarpment. Bases are occluded by
+        -- the middle canopy; sprites are profiles, not premade landscapes.
+        if elevation>.28 then
+            local x=source-bank*placement:float(.26,.35)
+            composite_element({x=x*width,y=.40*height,h=(.15+elevation*.14)*height,v=1.27,soft_base=.18},
+                midland[1],side==1,.49,.79,0)
+        end
+        local cliff_y=.338
+        local cliff_h=.29+elevation*.19
+        local x=source+bank*placement:float(.093,.125)
+        -- Several offset faces make a connected shelf rather than a single
+        -- freestanding spike, with the ground transition behind vegetation.
+        if elevation>.20 then
+            local shoulder=x+bank*(.050+elevation*.045)
+            composite_element({x=shoulder*width,y=(cliff_y+.022)*height,h=cliff_h*height*.84,
+                v=1.51,soft_base=.19},midland[1],side~=1,.34,.75,0)
+        end
+        local l,w=composite_element({x=x*width,y=cliff_y*height,h=cliff_h*height,
+            v=1.31+elevation*.35,soft_base=.18},midland[1],side==1,.21,.85,0)
+        -- Seasonal spring veils only appear in wet, elevated regions.
+        -- The sheet disappears into the canopy over the base.
+        if wet and elevation>.25 then
+            local y0=(cliff_y+.18*cliff_h)*height
+            local y1=(cliff_y+.79*cliff_h)*height
+            local edge=l+w*(side==1 and .57 or .43)
+            for py=floor(y0),min(height-1,floor(y1)) do
+                local t=unit((py-y0)/max(1,y1-y0))
+                local px=edge+side*(1-t)*w*.085+sin(t*19+phase)*w*.009
+                local breadth=max(.65,w*(.036+.052*(1-t))*moisture)
+                local sheet=unit(t*5)*unit((1-t)*17)
+                for ix=floor(px-breadth-1),floor(px+breadth+1) do
+                    local d=abs(ix+.5-px)/breadth
+                    local filament=unit(1-d)*(.61+fleck(ix,py,salt+461)*.37)
+                    blend(ix,py,.67+filament*.24,.80+filament*.18,.82+filament*.17,
+                        unit(1.05-d)*sheet*(.52+.42*filament))
+                end
+            end
+        end
+        -- Distinct forest belts near the ravine; ambient color and vertical
+        -- scale increase as distance decreases, leaving a gap for the river.
+        for band=2,1,-1 do
+            local trees_per_bank=2+floor(life*2.7+moisture*.9)
+            local ybase=band==2 and .401 or .329
+            for bank_side=-1,1,2 do
+                for i=1,trees_per_bank do
+                    local y=ybase+placement:float(-.016,.019)
+                    local open,river=course(y)
+                    local dx=(i-.40)/trees_per_bank
+                    local px=open+bank_side*(river+.031+dx*.53+placement:float(-.025,.025))
+                    local silhouette=placement:float(.088,.153)*(1.26-band*.19)*(.84+life*.35)
+                    composite_element({x=px*width,y=y*height,h=silhouette*height,
+                            v=placement:float(1.15,1.73),soft_base=.14},
+                        midland[2],side==1,(band==2 and .43 or .234),placement:float(.80,1.01),0)
                 end
             end
         end
