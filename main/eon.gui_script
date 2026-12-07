@@ -946,31 +946,86 @@ local function overlay_icon(self,x,y,id,ink)
     end
 end
 
-local function draw_planet_modes(self,g,legend)
-    local center=g.map_left+g.grid_width*.5
-    add_box(self,center,g.layer_y,322,35,vmath.vector4(.055,.108,.150,1))
-    add_box(self,center,g.layer_y,320,33,vmath.vector4(.025,.051,.080,1))
-    for index,item in ipairs(SURFACE_MODES) do
-        add_button(self,center+(index-2)*104,g.layer_y,100,29,item.label,
-            "layer_"..item.id,self.layer==item.id)
+-- The atlas and glyphs are independent of the simulation. Keep their GUI
+-- nodes until the selected mode or display changes rather than rebuilding
+-- them on every calendar tick. Layers batch the shapes and the labels.
+local function clear_planet_controls(self)
+    local cached=self.planet_controls
+    if not cached then return end
+    for _,node in ipairs(cached.nodes) do
+        gui.set_enabled(node,false)
+        gui.delete_node(node)
     end
+    self.planet_controls=nil
+end
 
+local function create_planet_controls(self,g)
+    local center=g.map_left+g.grid_width*.5
     local rail_x=math.max(g.margin+30,center-g.planet_diameter*.5-41)
     local rail_y=g.map_bottom+g.grid_height*.5
+    local node_start,button_start=#self.nodes,#self.buttons
+    local function on_layer(node,layer)
+        gui.set_layer(node,layer)
+        return node
+    end
+    local function button(x,y,w,h,item,active)
+        return on_layer(add_button(self,x,y,w,h,nil,"layer_"..item.id,active),"planet_controls")
+    end
+    local function label(x,y,item,scale,ink)
+        on_layer(add_text(self,x,y,item.label,scale,ink),"planet_controls_text")
+    end
+    on_layer(add_box(self,center,g.layer_y,322,35,vmath.vector4(.055,.108,.150,1)),"planet_controls")
+    on_layer(add_box(self,center,g.layer_y,320,33,vmath.vector4(.025,.051,.080,1)),"planet_controls")
     local edge=vmath.vector4(.12,.25,.32,.88)
     local shell=vmath.vector4(.039,.074,.115,.96)
-    add_box(self,rail_x,rail_y,60,272,edge)
-    add_box(self,rail_x,rail_y,58,270,shell)
+    on_layer(add_box(self,rail_x,rail_y,60,272,edge),"planet_controls")
+    on_layer(add_box(self,rail_x,rail_y,58,270,shell),"planet_controls")
+    for index,item in ipairs(SURFACE_MODES) do
+        local x=center+(index-2)*104
+        local active=self.layer==item.id
+        button(x,g.layer_y,100,29,item,active)
+        label(x,g.layer_y,item,.49,active and COLORS.selected or COLORS.text)
+    end
+    local title
     for index,item in ipairs(MAP_OVERLAYS) do
         local y=rail_y+(3.5-index)*43
         local active=self.layer==item.id
         local ink=active and COLORS.selected or vmath.vector4(.68,.85,.87,1)
-        add_button(self,rail_x,y,51,40,nil,"layer_"..item.id,active)
+        button(rail_x,y,51,40,item,active)
+        local first=#self.nodes+1
         overlay_icon(self,rail_x,y+6,item.id,ink)
-        add_text(self,rail_x,y-10,item.label,.31,ink)
-        if active then legend="СЛОЙ: "..item.title.."   ·   ПОСЕЛЕНИЯ: ЗОЛОТО" end
+        for i=first,#self.nodes do on_layer(self.nodes[i],"planet_controls_icons") end
+        label(rail_x,y-10,item,.31,ink)
+        if active then title=item.title end
     end
-    add_text(self,center,g.legend_y,legend,.49,COLORS.muted)
+    local cached={nodes={},buttons={},layer=self.layer,width=g.width,height=g.height,title=title}
+    for i=button_start+1,#self.buttons do
+        cached.buttons[#cached.buttons+1]=self.buttons[i]
+    end
+    for i=node_start+1,#self.nodes do cached.nodes[#cached.nodes+1]=self.nodes[i] end
+    for i=#self.nodes,node_start+1,-1 do self.nodes[i]=nil end
+    self.planet_controls=cached
+    if self.android_probe then
+        print(string.format("EON ANDROID PLANET CONTROLS rebuilt layer=%s nodes=%d",self.layer,#cached.nodes))
+    end
+    return cached
+end
+
+local function draw_planet_modes(self,g,legend)
+    local modal=self.creator_modal and self.world.creator.pending
+    if not modal then
+        local cached=self.planet_controls
+        if not cached or cached.width~=g.width or cached.height~=g.height or cached.layer~=self.layer then
+            clear_planet_controls(self)
+            cached=create_planet_controls(self,g)
+        else
+            for _,button in ipairs(cached.buttons) do
+                self.buttons[#self.buttons+1]=button
+            end
+        end
+        if cached.title then legend="СЛОЙ: "..cached.title.."   ·   ПОСЕЛЕНИЯ: ЗОЛОТО" end
+    end
+    add_text(self,g.map_left+g.grid_width*.5,g.legend_y,legend,.49,COLORS.muted)
 end
 
 local function draw_map(self, g)
@@ -3710,6 +3765,9 @@ local function render(self)
     local profile = self.profile
     local started = profile and socket.gettime()
     clear_scene(self)
+    if self.view~="map" or self.creator_modal and self.world.creator.pending then
+        clear_planet_controls(self)
+    end
     release_hidden_illustrations(self)
     local g = get_geometry(self)
     if self.android_probe and (self.scene_width ~= g.width or self.scene_height ~= g.height) then

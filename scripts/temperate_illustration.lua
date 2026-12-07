@@ -2,7 +2,7 @@
 -- the caller; no simulation state, files, or unbounded caches are consumed.
 local Random = require "visual_core.random"
 local M = {}
-local trees,undergrowth,midland,conifers,arid_assets,riverbank
+local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
 local function pixel(r,g,b)
@@ -64,6 +64,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local ridge_gain=.74+elevation*.39
     local wet=not arid and moisture>=.50
     local cliff_waterfall=close and wet and elevation>.25 and life>.12
+    local valley_air=close and unit((moisture-.29)*1.47) or 0
     local heat=arid and unit((season-.32)*1.6) or 0
     local salt_dry=arid and unit((.30-moisture)*3.1) or 0
     local salt=seed%65521+region_id*371
@@ -163,12 +164,14 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local illumination=(face*.24+shaft*.29)*(1-air*.48)
                     local grain=(strata*.079+bedding*rock*.053)*(1-air)
                     local haze=air*(.77+mist*.20)
-                    if cliff_waterfall then
-                        -- Cool mist holds distant ridges behind the close
-                        -- canopy without blurring the actual skyline.
+                    if close then
+                        -- Aerial perspective stays in the distant valley.
+                        -- Local canopy and rock keep their edge contrast.
                         local distance=(3-plane)*.5
-                        local gap=unit(1-abs(x-open)*aspect*1.52)
-                        haze=unit(haze+distance*(.07+gap*mist*.12))
+                        local gap=unit(1-abs(x-open)*aspect*1.39)
+                        local ribbon=unit(1-abs(y-(.48+gully*.021))*9)
+                        haze=unit(haze+distance*valley_air*(.12+gap*ribbon*.30)
+                            +(cliff_waterfall and gap*ribbon*valley_air*.072 or 0))
                     end
                     local lr=.073+illumination*.63+rock*.22+grain+rim*.052
                     local lg=.185+illumination*.87+rock*.13+grain+rim*.048
@@ -191,7 +194,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         local ice_light=.55+face*.26
                         lr,lg,lb=lr+(ice_light-lr)*snow,lg+(ice_light+.10-lg)*snow,lb+(ice_light+.20-lb)*snow
                     end
-                    lr,lg,lb=lr+(r*.84-lr)*haze,lg+(g*.88-lg)*haze,lb+(b*.88-lb)*haze
+                    if close then
+                        lr,lg,lb=lr+(r*.95+shaft*.045-lr)*haze,
+                            lg+(g*.96+shaft*.031-lg)*haze,lb+(b*.99-lb)*haze
+                    else
+                        lr,lg,lb=lr+(r*.84-lr)*haze,lg+(g*.88-lg)*haze,lb+(b*.88-lb)*haze
+                    end
                     r,g,b=r+(lr-r)*cover,g+(lg-g)*cover,b+(lb-b)*cover
                 end
             end
@@ -621,16 +629,24 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     -- foreground trees. A dry/young forest retains its existing low canopy.
     local mature_crown = framed and life>.19 and moisture>=.625
     if mature_crown then
-        local group=rng:fork("riverbank.mature.crown.v1")
+        local group=rng:fork("riverbank.mature.crown.v2")
         if riverbank==nil then riverbank=load_elements("riverbank",{"archwood","lacefern","canopy"}) end
         local crown_asset=riverbank and riverbank[3]
+        -- An emergent broad canopy is a profile, not a prepainted scene.
+        -- Open, young forests keep smaller crowns. Place the roots on the
+        -- valley's actual near bank and offset the entire silhouette by seed.
+        local broad=life*0.68+moisture*.49>.46 and elevation<.76
+        if broad then
+            if emergent==nil then emergent=load_elements("riverbank",{"umbrella"}) end
+            crown_asset=emergent and emergent[1] or crown_asset
+        end
         if crown_asset then
-            local yn=group:float(.105,.142)
+            local yn=group:float(.086,.119)
             local river,breadth=course(yn)
-            local x=side*group:float(.218,.260)+river+side*breadth*.33
-            local crown_height=(.59+life*.13+moisture*.08)*height
-            composite_element({x=x*width,y=yn*height,h=crown_height,v=group:float(.86,.99)},
-                crown_asset,side==-1,.12,.92,.72)
+            local x=side*group:float(.214,.262)+river+side*breadth*.39
+            local crown_height=(.63+life*.15+moisture*.095)*height
+            composite_element({x=x*width,y=yn*height,h=crown_height,v=group:float(.94,1.065),soft_base=.028},
+                crown_asset,side==-1,.055,.96,.78)
         else
             mature_crown=false
         end
