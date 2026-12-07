@@ -216,7 +216,7 @@ map_left = margin + (map_area - map_width) / 2
 layer_y = 51
 globe_min_y, globe_max_y = layer_y + 17, 540 - 49
 planet_y = (globe_min_y + globe_max_y) / 2
-planet_diameter = min(map_area - 24, (globe_max_y - globe_min_y) / 1.035)
+planet_diameter = min(map_area - 24, (globe_max_y - globe_min_y - 32) * 8 / 7)
 # Center of row 4, column 8 (region 56), away from an edge or another control.
 region_x = map_left + map_width / 2 - planet_diameter / 32 * (1-(1/8)**2)**.5
 region_y = planet_y + planet_diameter / 16
