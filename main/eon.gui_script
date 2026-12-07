@@ -7,6 +7,7 @@ local WorldSlots = require "scripts.world_slots"
 local Navigation = require "scripts.ui_navigation"
 local PlanetMap = require "scripts.planet_map"
 local ValleyIllustration = require "scripts.temperate_illustration"
+local OceanIllustration = require "scripts.ocean_illustration"
 local ProceduralIdentity = require "scripts.procedural_identity"
 local SpeciesPortrait = require "scripts.species_portrait"
 local SettlementArt = require "scripts.settlement_art"
@@ -1165,6 +1166,8 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local ice = math.floor(PlanetMap.sea_ice_strength(region) * 8 + .5)
     if ice <= 4 then ice = 0 end
     local impact, band = PlanetMap.landscape_impact(region)
+    local ocean = region.biome == "ocean" and ice == 0 and band == 0
+        and OceanIllustration.profile(self.world.planet.map,region.id)
     local layered = ValleyIllustration.supports(region.biome) and band == 0
     local arid = layered and region.biome == "desert"
     if arid then
@@ -1175,7 +1178,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local climate_band = layered and region.biome~="temperate_forest"
         and math.floor(math.max(0,math.min(1,tonumber(region.temperature) or .33))*12+.5)
     local season = climate_band and climate_band/12 or nil
-    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect, light, elevation_band or "-", foreground and foreground.key or "-", forest_moisture or "-", ice, impact, band, life_band or "-", climate_band or "-" }, ":")
+    local key = table.concat({ seed, region.id, region.biome, r, g, b, aspect, light, elevation_band or "-", foreground and foreground.key or "-", forest_moisture or "-", ice, impact, band, life_band or "-", climate_band or "-", ocean and ocean.key or "-" }, ":")
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
     local factor = panorama and 2 or 1
@@ -1187,6 +1190,9 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
             if layered then
                 return ValleyIllustration.rasterize(seed, region.id, texture_width, texture_height,
                     aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid)
+            end
+            if ocean then
+                return OceanIllustration.rasterize(seed,region.id,texture_width,texture_height,aspect,light,ocean)
             end
             local scene_region = elevation_band and
                 {id = region.id, biome = region.biome, elevation = elevation_band / 16} or region
@@ -1207,6 +1213,13 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
                 return ValleyIllustration.rasterize(seed,id,FOREST_DETAIL_WIDTH,FOREST_DETAIL_HEIGHT,
                     aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid)
             end,arid and "DESERT" or "FOREST")
+        elseif ocean and panorama and self.view == "region" then
+            local id=region.id
+            local detail_key=table.concat({seed,id,"ocean",aspect,light,ocean.key},":")
+            show_forest_detail(self,node,detail_key,function(checkpoint)
+                return OceanIllustration.rasterize(seed,id,FOREST_DETAIL_WIDTH,FOREST_DETAIL_HEIGHT,
+                    aspect,light,ocean,checkpoint)
+            end,"OCEAN")
         end
     end
 end
@@ -1426,10 +1439,16 @@ local function draw_ocean_glints(self, region, center, scene_y, width, height, w
     local sun = .24 + salt % 511 / 970
     self.water_glints = {}
     local bottom = scene_y - height * .5
+    local lo, hi = .09, .91
+    local _,impact_band=PlanetMap.landscape_impact(region)
+    if not waterfront and impact_band==0 then
+        local ocean=OceanIllustration.profile(self.world.planet.map,region.id)
+        lo,hi=OceanIllustration.glint_lane(seed,region.id,ocean)
+    end
     for i = 1, 14 do
         local depth = (i - 1) / 13
         local jitter = ((salt % 1021 + i * 61) % 103) / 102 - .5
-        local u = math.max(.09, math.min(.91, sun + jitter * (.12 + depth * .24)))
+        local u = math.max(lo, math.min(hi, sun + jitter * (.12 + depth * .24)))
         local band = .08 + depth * .31
         if waterfront then
             -- The composited pier occupies the middle band. Put moving glints
