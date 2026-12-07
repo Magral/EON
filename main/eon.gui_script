@@ -522,7 +522,16 @@ local function draw_header(self, g)
         local x = start_x + (index - 0.5) * tab_width
         local active = self.view == item.id or (self.view == "science" and item.id == "technology")
             or ((self.view == "settlement" or self.view == "diplomacy") and item.id == "civilization")
-        add_button(self, x, g.height - 28, tab_width - 5, 30, item.label, item.action, active)
+        if self.view == "map" and not active and item.id ~= "creator" then
+            -- A clean title strip rather than a second row of outlined tiles.
+            -- The hit rectangle is unchanged, including on narrow Android.
+            local hit = add_box(self,x,g.height-28,tab_width-5,30,vmath.vector4(0,0,0,0))
+            self.buttons[#self.buttons+1] = {node=hit,action=item.action}
+            add_text(self,x,g.height-28,item.label,.55,COLORS.muted)
+        else
+            add_button(self,x,g.height-28,tab_width-5,30,
+                self.view=="map" and item.id=="map" and "ПЛАНЕТА" or item.label,item.action,active)
+        end
     end
     add_button(self, controls_right - 30, g.height - 28, 54, 30,
         self.paused and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused)
@@ -856,10 +865,13 @@ local function draw_map(self, g)
     local texture_ready, colors = self.planet_texture_ready, nil
     if not self.paused and self.paused_map_cache.count > 0 then self.paused_map_cache:clear() end
     local slice = self.view == "map" and self.layer == "biome" and not self.paused and
-        self.season_duration >= .2 and texture_ready and self.planet_surface_scope == scope and
+        texture_ready and self.planet_surface_scope == scope and
         not self.planet_surface_async_failed
     local pending = self.planet_surface_job
-    if pending and (not slice or pending.key ~= texture_key) then
+    -- Finish one same-scope raster rather than restarting on each simulated
+    -- year; rapid observation can outrun the worker. Pause still uses the
+    -- current region snapshot, never the older live preview.
+    if pending and (not slice or pending.scope ~= scope) then
         self.planet_surface_job, pending = nil, nil
     end
     if (not texture_ready or self.planet_texture_key ~= texture_key) and not pending then
@@ -945,9 +957,10 @@ local function draw_map(self, g)
     if texture_ready then
         if self.view == "map" then
             local frame_w, frame_h = g.grid_width + 16, g.planet_diameter * 1.035 + 4
-            add_box(self, center_x, center_y, frame_w + 2, frame_h + 2, COLORS.border)
-            add_box(self, center_x, center_y, frame_w, frame_h, COLORS.background)
-            draw_space(self, g, center_x, center_y, frame_w, frame_h)
+            -- No bright outline around the sky: the atmosphere, not
+            -- another rectangle, is the edge of the planet illustration.
+            draw_space(self, g, center_x, center_y, frame_w, frame_h,
+                vmath.vector4(.79,.86,.96,1))
         else
             draw_space(self, g, center_x, center_y)
         end
@@ -1116,8 +1129,12 @@ local function draw_map(self, g)
     if self.view == "map" and self.layer == "migration" then
         if self.particle_year then clear_particles(self) end
         migration_routes_visible = draw_migration_routes(self, g, map.regions)
-    else
+    elseif not self.paused and self.view == "map" and self.layer ~= "biome" then
         sync_migration_particles(self, g)
+    elseif self.particle_year then
+        -- The primary illustration stays readable. The migration layer
+        -- still presents the complete directional route overlay.
+        clear_particles(self)
     end
 
     local selected_focus_region
@@ -1182,9 +1199,8 @@ local function draw_map(self, g)
             ("РЕГИОН " .. tostring(self.selected_region) .. (migration_routes_visible
                 and "   ·   ВСЕ ВИДЫ   ·   ГОЛУБЫЕ: ПРИТОК   ·   ЯНТАРНЫЕ: ОТТОК" or "   ·   НЕТ ПЕРЕМЕЩЕНИЙ В ЭТОМ СЕЗОНЕ"))
             or "ВСЯ ПЛАНЕТА   ·   НАПРАВЛЕНИЕ И ОБЪЁМ ПОТОКОВ")
-        or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
-            (highlights and "   ·   ЗНАЧКИ: СКОПЛЕНИЯ ЖИЗНИ" or species_layer and "   ·   ТОЧКИ: ВЫБРАННЫЙ ВИД" or "") ..
-            (highlights and "   ·   ПОСЕЛЕНИЯ: СИЛУЭТЫ И ТОЧКИ" or "   ·   ПОСЕЛЕНИЯ: ЗОЛОТО")
+        or (highlights and "Жизнь региона  ·  Поселения" or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
+            (species_layer and "   ·   ТОЧКИ: ВЫБРАННЫЙ ВИД" or "") .. "   ·   ПОСЕЛЕНИЯ: ЗОЛОТО")
     add_text(self, center_x, g.legend_y, legend, 0.54, COLORS.muted)
     local button_width = (g.grid_width - 10) / #LAYERS
     for index = 1, #LAYERS do
@@ -1411,8 +1427,8 @@ local function draw_region_panel(self, g)
     if not summary then return end
 
     local center = g.side_left + g.side_width * 0.5
-    local top, bottom = g.height-50, 59
-    local scene_width = g.side_width-16
+    local top, bottom = g.height-54, 59
+    local scene_width = g.side_width-12
     local left, right = center-scene_width*.5, center+scene_width*.5
     local biome = EON.Biomes[summary.biome]
     local mood = self.biome_colors[summary.biome] or COLORS.accent
@@ -1428,12 +1444,11 @@ local function draw_region_panel(self, g)
     -- centers so the observer's touch flow does not change.
     add_box(self,center,(top+bottom)*.5,g.side_width,top-bottom,edge)
     add_box(self,center,(top+bottom)*.5,g.side_width-2,top-bottom-2,shell)
-    add_box(self,center,top-6,scene_width,1,edge)
-    add_box(self,center,top-73,scene_width+2,130,edge)
-    draw_region_landscape(self,summary,center,top-73,scene_width,128,false)
-    text_at(left+3,top-151,biome and biome.name or "Неизвестный биом",.69,COLORS.text)
-    text_at(left+3,top-169,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
-    add_button(self,center,top-184,scene_width,24,"РАССМОТРЕТЬ БИОМ","view_region",false)
+    add_box(self,center,top-76,scene_width+2,140,edge)
+    draw_region_landscape(self,summary,center,top-76,scene_width,138,false)
+    text_at(left+3,top-156,biome and biome.name or "Неизвестный биом",.68,COLORS.text)
+    text_at(left+3,top-172,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
+    add_button(self,center,g.height-234,scene_width,24,"РАССМОТРЕТЬ БИОМ","view_region",false)
     -- Habitat model uses 0–1 indexes. Humidity is a percentage of the
     -- model scale; do not imply that the temperature is a Celsius reading.
     local readings = {
@@ -1445,7 +1460,7 @@ local function draw_region_panel(self, g)
     for i, reading in ipairs(readings) do
         local y = top-213-(i-1)*21
         local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
-        add_box(self,center,y,scene_width,20,well)
+        add_box(self,center,y-10,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
         habitat_mark(self,left+12,y,i,reading[3])
         text_at(left+23,y,reading[1],.46,COLORS.muted)
         text_at(right-8,y,percent,.51,COLORS.text,gui.PIVOT_E)
@@ -4315,9 +4330,10 @@ function update(self, dt)
         render(self)
     elseif self.view == "outcome" then
         advance_archive_portrait(self)
-    else
-        advance_biome_refresh(self)
     end
+    -- Dirty scenes and the surface worker may both progress in one frame,
+    -- so rapid seasons cannot starve the bounded visual work.
+    advance_biome_refresh(self)
     if self.view == "region" then advance_forest_detail(self) end
     advance_clouds(self)
     advance_orbital_detail(self)
