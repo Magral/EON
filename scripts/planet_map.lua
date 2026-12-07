@@ -163,13 +163,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 local tx = map_x - x0
                 local west, east = (x0 - 1) % columns + 1, x0 % columns + 1
                 local nw, ne, sw, se = north + west, north + east, south + west, south + east
-                local c00, c10, c01, c11 = colors[nw], colors[ne], colors[sw], colors[se]
                 local west_weight, north_weight = 1 - tx, 1 - ty
-                -- Share interpolation weights across channels, keeping the
-                -- same operation order before conversion to RGBA bytes.
-                local red = (c00.r * west_weight + c10.r * tx) * north_weight + (c01.r * west_weight + c11.r * tx) * ty
-                local green = (c00.g * west_weight + c10.g * tx) * north_weight + (c01.g * west_weight + c11.g * tx) * ty
-                local blue = (c00.b * west_weight + c10.b * tx) * north_weight + (c01.b * west_weight + c11.b * tx) * ty
 
                 local land
                 if land_mask then
@@ -203,6 +197,16 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     end
                 end
                 local shoreline = 0.5 + broad_coast + fine * 0.16
+                local is_water = biome_layer and land < shoreline
+                local red, green, blue
+                if not is_water then
+                    local c00, c10, c01, c11 = colors[nw], colors[ne], colors[sw], colors[se]
+                    -- Share interpolation weights across channels, keeping the
+                    -- same operation order before conversion to RGBA bytes.
+                    red = (c00.r * west_weight + c10.r * tx) * north_weight + (c01.r * west_weight + c11.r * tx) * ty
+                    green = (c00.g * west_weight + c10.g * tx) * north_weight + (c01.g * west_weight + c11.g * tx) * ty
+                    blue = (c00.b * west_weight + c10.b * tx) * north_weight + (c01.b * west_weight + c11.b * tx) * ty
+                end
                 local cliff, facing = 0, .5
                 if biome_layer and math.abs(land - shoreline) < .26 and land > 0 then
                     -- Exclude the ocean's elevation when estimating the rock
@@ -218,7 +222,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 end
 
                 -- Climate and other data layers color the entire globe, including ocean cells.
-                if biome_layer and land < shoreline then
+                if is_water then
                     local distance = shoreline - land
                     local depth = clamp(distance / math.max(0.18, shoreline), 0, 1)
                     local shelf = clamp(1 - distance / (.114 + detail*.093 - cliff*.057), 0, 1)
@@ -235,14 +239,18 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     -- open-ocean palette or coastline shape.
                     -- Broken banks are distinct from the shoreline. A narrow
                     -- sandbar may light up seaward of a darker tidal channel.
-                    local banks = clamp((detail + terrain*.35 + fine*.54 - .72)*3.1,0,.80)
-                    local channel = clamp(1-math.abs(shelf-.55)*4.5,0,1)
-                    local shoal = shelf*(1-shore*.80)*banks*(.22+channel*.78)*(1-cliff*.64)
-                    red, green, blue = red+shoal*.08,green+shoal*.34,blue+shoal*.24
+                    if shelf > 0 then
+                        local banks = clamp((detail + terrain*.35 + fine*.54 - .72)*3.1,0,.80)
+                        local channel = clamp(1-math.abs(shelf-.55)*4.5,0,1)
+                        local shoal = shelf*(1-shore*.80)*banks*(.22+channel*.78)*(1-cliff*.64)
+                        red, green, blue = red+shoal*.08,green+shoal*.34,blue+shoal*.24
+                    end
                     -- Steep opposing banks cast a cool fringe; at low
                     -- coasts bright, broader shallows remain visible.
-                    local cast = cliff * (1-facing) * clamp(1-distance/.072,0,1)
-                    red, green, blue = red*(1-cast*.39),green*(1-cast*.34),blue*(1-cast*.11)
+                    if cliff > 0 and distance < .072 then
+                        local cast = cliff * (1-facing) * clamp(1-distance/.072,0,1)
+                        red, green, blue = red*(1-cast*.39),green*(1-cast*.34),blue*(1-cast*.11)
+                    end
                     if cold_seas then
                         local freezing = ((cold_seas[nw] * west_weight + cold_seas[ne] * tx) * north_weight +
                             (cold_seas[sw] * west_weight + cold_seas[se] * tx) * ty)
@@ -380,14 +388,16 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         green * shade * (1 - twilight*.34), blue * shade + twilight*.038
                 end
                 if biome_layer then
-                    local is_water = land < shoreline
-                    local cloud_limit = is_water and 0.085 or 0.43
                     local cloud_alpha = not external_clouds and
-                        clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, cloud_limit) or 0
-                    local sun_glint = is_water and clamp(detail - 0.90, 0, 0.08) or 0
-                    red = red * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.12
-                    green = green * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.28
-                    blue = blue * (1 - cloud_alpha) + cloud_alpha + sun_glint * 0.38
+                        clamp((cloud + detail * 0.25 - 0.78) * 1.32, 0, is_water and 0.085 or 0.43) or 0
+                    if cloud_alpha > 0 then
+                        red,green,blue = red * (1-cloud_alpha) + cloud_alpha,
+                            green * (1-cloud_alpha) + cloud_alpha,blue * (1-cloud_alpha) + cloud_alpha
+                    end
+                    if is_water and detail > .90 then
+                        local glint = clamp(detail-.90,0,.08)
+                        red,green,blue = red+glint*.12,green+glint*.28,blue+glint*.38
+                    end
                 end
                 red = red * (1 - atmosphere) + (0.29 - (rim_cool or 0)) * atmosphere
                 green = green * (1 - atmosphere) + (0.72 - (rim_cool or 0)*.37) * atmosphere
