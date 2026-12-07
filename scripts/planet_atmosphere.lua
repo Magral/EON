@@ -1,10 +1,9 @@
 -- EON presentation adapter: climate drives the common Visual Core cloud generator.
 -- No simulation RNG calls and no changes to the save schema.
 local AtmosphereTexture = require "visual_core.atmosphere_texture"
-local Noise = require "visual_core.noise"
 local Random = require "visual_core.random"
-local M = { SIZE = 128 }
-local floor,sin,cos,min,max=math.floor,math.sin,math.cos,math.min,math.max
+local M = { SIZE = 192 }
+local floor,sin,cos,min,max,abs=math.floor,math.sin,math.cos,math.min,math.max,math.abs
 local SOURCE_SIZE=64
 local CLEAR=string.char(0,0,0,0)
 
@@ -34,85 +33,131 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"wind-v3", seed, style, band}, ":")
+    local key = table.concat({"weather-volume-v4", seed, style, band}, ":")
     return seed, style, density, key
 end
 
--- Curl and tear the shared soft cloud field in a spherical presentation layer.
--- Resolution changes only here: the expensive source generator stays at 64px.
+-- The shared Visual Core texture supplies cloud mass. EON adds
+-- independent cloud banks, broken small-scale edges and side lighting.
+local function field(rng, grid)
+    local values={}
+    -- Independent draws avoid aligned streaks from neighbouring lattice hashes.
+    for i=0,(grid+1)^2-1 do values[i]=rng:float() end
+    return values
+end
+
+local function sample(values, grid, x, y)
+    local ix,iy=floor(x),floor(y)
+    local fx,fy=x-ix,y-iy
+    if ix<0 or ix>=grid then ix,fx=ix%grid,0 end
+    if iy<0 or iy>=grid then iy,fy=iy%grid,0 end
+    fx,fy=fx*fx*(3-2*fx),fy*fy*(3-2*fy)
+    local i=iy*(grid+1)+ix
+    return (values[i]+(values[i+1]-values[i])*fx)*(1-fy)
+        +(values[i+grid+1]+(values[i+grid+2]-values[i+grid+1])*fx)*fy
+end
+
 function M.rasterize(seed, style, density)
     local size,source=M.SIZE,SOURCE_SIZE
     local rgba=AtmosphereTexture.generate(source,source,seed,style,density)
-    local rng=Random.new(seed):fork("eon.orbital.weather.v2")
-    local cx,cy=rng:float(-.31,.31),rng:float(-.44,.44)
+    local rng=Random.new(seed):fork("eon.orbital.weather.volume.v4")
+    local cx,cy=rng:float(-.29,.29),rng:float(-.42,.51)
     local phase=rng:float(0,6.283)
-    local spin=(style=="storm" and 2.8 or 1.8)*rng:float(.8,1.2)
+    local storm,cold=style=="storm",style=="ice"
+    local spin=(storm and 3.2 or (cold and 1.55 or 1.12))*rng:float(.80,1.22)
     if rng:integer(0,1)==0 then spin=-spin end
-    local filaments={}
-    local grid=24
-    for gy=0,grid do
-        for gx=0,grid do
-            filaments[gy*(grid+1)+gx]=Noise.value(gx*.62+13,gy*.88-31,seed)
-        end
-    end
+    local front=rng:float(-.20,.31)
+    local bands=field(rng:fork("banks"),18)
+    local tufts=field(rng:fork("tufts"),48)
+    local haze=field(rng:fork("haze"),9)
     local channels={}
-    for i=0,source*source-1 do
-        channels[i]=rgba:byte(i*4+4)
-    end
-    local sunset=style=="sunset"
-    local cloud_r,cloud_g,cloud_b=sunset and 1 or .84,sunset and .82 or .93,sunset and .69 or 1
-    local threshold=.52-(density-.82)*.055-(style=="storm" and .05 or 0)
-    local pixels={}
+    for i=0,source*source-1 do channels[i]=rgba:byte(i*4+4) end
+    local envelope,lights={},{}
+    local density_bias=(density-.94)*.14
     local idx=0
     for y=0,size-1 do
         local ny=(y+.5)*2/size-1
-        local gy=y*grid/size
-        local gy0=floor(gy)
-        local ty=gy-gy0
-        local wind=.17*sin(ny*6.2+phase)+.055*sin(ny*15-phase)
+        local wind=.092*sin(ny*4.4+phase)+.028*sin(ny*12-phase)
         for x=0,size-1 do
             idx=idx+1
             local nx=(x+.5)*2/size-1
             local edge=1-nx*nx-ny*ny
-            if edge<=0 then
-                pixels[idx]=CLEAR
-            else
+            if edge>0 then
                 local dx,dy=nx-cx,ny-cy
                 local radius=dx*dx+dy*dy
-                local curl=spin*max(0,1-radius*1.72)^2
+                local curl=spin*max(0,1-radius*1.52)^2
                 local c,s=cos(curl),sin(curl)
-                local sx=((cx+dx*c-dy*s+wind)*.5+.5)*source-.5
-                local sy=unit((cy+dx*s+dy*c+ny*.05)*.5+.5)*(source-1)
+                local u,v=cx+dx*c-dy*s+wind,cy+dx*s+dy*c
+                local gx,gy=u*.5+.5, v*.5+.5
+                local sx,sy=gx*source-.5,max(0,min(1,gy))*(source-1)
                 local xi,yi=floor(sx),floor(sy)
                 local fx,fy=sx-xi,sy-yi
                 local left,right=xi%source,(xi+1)%source
                 local y0,y1=yi*source,min(source-1,yi+1)*source
-                local t0,t1,t2,t3=channels[y0+left],channels[y0+right],channels[y1+left],channels[y1+right]
-                local wa,wb,wc,wd=(1-fx)*(1-fy),fx*(1-fy),(1-fx)*fy,fx*fy
-                local a=t0*wa+t1*wb+t2*wc+t3*wd
-                local gx=x*grid/size
-                local gx0=floor(gx)
-                local tx=gx-gx0
-                local gi=gy0*(grid+1)+gx0
-                local f=(filaments[gi]*(1-tx)+filaments[gi+1]*tx)*(1-ty)
-                    +(filaments[gi+grid+1]*(1-tx)+filaments[gi+grid+2]*tx)*ty
-                -- Open windows through the shared cloud field. Thin streaks
-                -- bridge nearby cores, never an opaque stripe across the disk.
-                local shear=sin(ny*23+nx*8+phase+f*3.1)
-                local corrugation=sin(ny*48-nx*26+phase+f*9.3)
-                local plume=unit((f+shear*.081+corrugation*.047-threshold)*4.5)
-                local body=unit((a-14)*.013)
-                local core=plume*body
-                local filament=unit((f-.65+corrugation*.06)*4.1)*(.44+.56*body)
-                local opacity=unit(edge*8)*(.40*core+.28*filament+.057*body)
-                local cool=unit(.77+core*.21+(f-.5)*.24)
-                local ar=255*opacity
-                pixels[idx]=string.char(
-                    floor(ar*cool*cloud_r+.5),
-                    floor(ar*cool*cloud_g+.5),
-                    floor(ar*cool*cloud_b+.5),
-                    floor(ar+.5))
+                local a=(channels[y0+left]*(1-fx)+channels[y0+right]*fx)*(1-fy)
+                    +(channels[y1+left]*(1-fx)+channels[y1+right]*fx)*fy
+                local body=min(1,max(0,(a-8)*.0053))
+                local broad=sample(haze,9,gx*8.9,gy*8.9)
+                local billows=sample(bands,18,gx*17.9,gy*17.9)
+                local teeth=sample(tufts,48,gx*47.9,gy*47.9)
+                local wave=front+.23*sin(u*3.1+phase)-u*.20+(broad-.5)*.24
+                local latitude=abs(v-wave)
+                local belt=max(0,1-latitude*(cold and 2.8 or 4.0))*max(0,min(1,(broad-.21)*1.8))
+                local pressure=body*.22+broad*.30+billows*.31+teeth*.26+belt*.16+density_bias
+                local limit=storm and .56 or (cold and .60 or .61)
+                local cover=max(0,min(1,(pressure-limit)*4.3))
+                local veil=max(0,min(1,(pressure-limit+.07)*2.1))*.12
+                envelope[idx]=min(1,edge*8)*(cover*(.57+.20*teeth)+veil)
+                lights[idx]=.47+.30*billows+.20*teeth
+            else
+                envelope[idx]=0
             end
+        end
+    end
+    local sunset=style=="sunset"
+    local pixels={}
+    for i=1,size*size do
+        local cover=envelope[i]
+        if cover > .002 then
+            local neighbor=envelope[i+size-1] or 0
+            local emboss=max(-.17,min(.28,(cover-neighbor)*1.75))
+            local lit=max(.49,min(1,lights[i]+emboss+cover*.18))
+            local ar=255*cover
+            pixels[i]=string.char(
+                floor(ar*lit*(sunset and 1 or .91)+.5),
+                floor(ar*lit*(sunset and .86 or .95)+.5),
+                floor(ar*lit*(sunset and .74 or 1)+.5),
+                floor(ar+.5))
+        else
+            pixels[i]=CLEAR
+        end
+    end
+    return table.concat(pixels)
+end
+
+-- An optical falloff behind the globe, lit from the same upper-left
+-- direction as the surface. The atmospheric edge has no hit geometry.
+M.RIM_SIZE, M.RIM_SCALE = 192, 1.065
+function M.rim()
+    local size,scale=M.RIM_SIZE,M.RIM_SCALE
+    local pixels={}
+    local sqrt=math.sqrt
+    for y=0,size-1 do
+        local ny=((y+.5)*2/size-1)*scale
+        for x=0,size-1 do
+            local nx=((x+.5)*2/size-1)*scale
+            local distance=sqrt(nx*nx+ny*ny)-1
+            local pixel=CLEAR
+            if distance>-.024 and distance<.054 then
+                local daylight=max(0,min(1,.52-nx*.35+ny*.39))
+                local r=abs(distance)
+                local air=max(0,1-r/.055)^3
+                local rim=max(0,1-abs(distance-.001)/.015)^2
+                local a=255*(air*(.08+daylight*.23)+rim*(.17+daylight*.31))
+                pixel=string.char(floor(a*(.10+daylight*.19)+.5),
+                    floor(a*(.42+daylight*.41)+.5),floor(a+.5),floor(a+.5))
+            end
+            pixels[#pixels+1]=pixel
         end
     end
     return table.concat(pixels)

@@ -602,6 +602,18 @@ local function draw_city(self, aggregate, index, x, y, extent, society, color, c
     end
 end
 
+local function draw_atmospheric_rim(self, center_x, center_y, diameter)
+    local name, size = "eon_atmospheric_rim", PlanetAtmosphere.RIM_SIZE
+    local state = self.dynamic_textures[name]
+    if not state or state.revision ~= 1 then
+        local pixels = cached_pixels(self, "chrome", "atmospheric-rim-v1", PlanetAtmosphere.rim)
+        if not upload_texture(self,name,size,size,pixels,1) then return end
+    end
+    local extent=diameter*PlanetAtmosphere.RIM_SCALE
+    local node=add_box(self,center_x,center_y,extent,extent,vmath.vector4(1,1,1,1))
+    gui.set_texture(node,name)
+end
+
 local function draw_clouds(self, g, center_x, center_y)
     if self.layer ~= "biome" then return end
     local seed, style, density, key = PlanetAtmosphere.parameters(self.world)
@@ -839,9 +851,8 @@ local function draw_map(self, g)
         else
             draw_space(self, g, center_x, center_y)
         end
-        -- The atmospheric halo belongs behind the opaque terrain, not over it.
-        add_pie(self, center_x, center_y, g.planet_diameter * 1.035, g.planet_diameter * 1.035,
-            vmath.vector4(0.12, 0.46, 0.65, 0.42))
+        -- Behind the opaque terrain, so light scatters outside the limb.
+        draw_atmospheric_rim(self,center_x,center_y,g.planet_diameter)
         local surface = gui.new_box_node(vmath.vector3(center_x, center_y, 0.05),
             vmath.vector3(g.planet_diameter, g.planet_diameter, 0))
         gui.set_texture(surface, "eon_planet_surface")
