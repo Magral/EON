@@ -29,10 +29,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local wet=moisture>=.50
     local salt=seed%65521+region_id*371
     local cloth={}
+    -- Place the source behind a bend at the foot of the distant hills;
+    -- the channel should recede into the valley, not climb up the backdrop.
+    local channel_top=.432+elevation*.018
     local function course(y)
-        local d=unit((.48-y)/.48)
-        return .49+side*.20*d+sin(phase+y*18)*(.007+d*.068),
-            (.010+.142*d^1.55)*(wet and (.82+moisture*.35) or .37)
+        local d=unit((channel_top-y)/channel_top)
+        return .48+side*(.18*d-.08*d*d)+sin(phase+y*18)*(.005+d*.081),
+            (.006+.129*d^1.57)*(wet and (.80+moisture*.37) or .36)
     end
     local skyline={}
     for i=0,width-1 do
@@ -87,20 +90,22 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local lb=(.16+patch*.08+damp*.032)*shade
                 r,g,b=r+(lr-r)*land,g+(lg-g)*land,b+(lb-b)*land
             end
-            if y<.49 then
+            if y<channel_top then
                 local edge=abs(x-open)-w*(1+.11*strata)
-                local channel=unit(.5-edge*width*.85)*unit((.49-y)*40)
-                local gravel=unit(1-abs(edge)*width*.36)*unit((.49-y)*35)
+                local channel=unit(.5-edge*width*.85)*unit((channel_top-y)*38)
+                local gravel=unit(1-abs(edge)*width*.32)*unit((channel_top-y)*35)
                 local sand=.37+.13*seam+glow*.10
                 r,g,b=r+(sand-r)*gravel*.74,g+(sand*.91-g)*gravel*.74,b+(sand*.62-b)*gravel*.74
                 if channel>0 then
-                    local ripple=unit(sin(y*193+sin(v*39+y*22)*.9+weather)*.65-.36)
-                    local reflection=unit(1-abs(x-open)/(w+.015))*.35
+                    local ripple=unit(sin(y*207+sin(v*39+y*22)*1.1+weather)*.58-.36)
+                        *unit(.66+strata*1.1)
+                    local depth=unit(-edge/(w*.67+.006))
+                    local reflection=unit(.58-abs(x-sun)*aspect*.38)*unit(.33+strata*.95)
                     local lr,lg,lb=.46+strata*.064,.39+strata*.072,.25+strata*.050
                     if wet then
-                        lr=.052+ripple*.16+reflection*.12
-                        lg=.301+ripple*.21+reflection*.22
-                        lb=.33+ripple*.18+reflection*.21
+                        lr=.16-depth*.10+ripple*.18+reflection*.13
+                        lg=.36-depth*.125+ripple*.23+reflection*.24
+                        lb=.34+depth*.013+ripple*.20+reflection*.24
                     end
                     r,g,b=r+(lr-r)*channel,g+(lg-g)*channel,b+(lb-b)*channel
                 end
@@ -113,6 +118,35 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local idx=y*width+x+1
         local br,bg,bb=cloth[idx]:byte(1,3)
         cloth[idx]=pixel(br/255+(r*gain-br/255)*a,bg/255+(g*gain-bg/255)*a,bb/255+(b*gain-bb/255)*a)
+    end
+    local function stone(cx,cy,radius,distance,shape)
+        local rx=max(1,radius*width/height/aspect)
+        local ry=max(.8,radius*.48)
+        for y=max(0,floor(cy-ry-1)),min(height-1,floor(cy+ry+1)) do
+            for x=max(0,floor(cx-rx-1)),min(width-1,floor(cx+rx+1)) do
+                local u,v=(x-cx)/rx,(y-cy)/ry
+                local facet=abs(u+.17*v)+abs(v*.76-u*.19)
+                local rough=fleck(x,y,salt+shape)
+                local a=unit((1-facet+rough*.13)*min(rx,ry)*1.35)
+                if a>0 then
+                    local bedding=(v+u*.36+shape)%1
+                    local lit=unit(.47+v*.35+(sun-.5)*u+rough*.27)
+                    local grit=(bedding<.16 and -.08 or 0)+lit*.22
+                    local moss=moisture*unit(v*.55+.33+rough*.56)
+                    blend(x,y,.23+grit+distance*.21,.245+grit+moss*.14+distance*.26,
+                        .20+grit*.89-moss*.05+distance*.25,a*.95)
+                end
+            end
+        end
+    end
+    local shore=rng:fork("shore.pebbles")
+    for k=1,36 do
+        local t=1-(k-1)/35
+        local yn=.025+t*t*.345
+        local open,w=course(yn)
+        local bank=k%2==0 and 1 or -1
+        local xn=open+bank*(w+shore:float(-.011,.033))
+        stone(xn*width,yn*height,height*(.012+(1-t)*.045)*shore:float(.42,1.15),t*.32,k)
     end
     local function limb(x,y,tx,ty,thickness,distance)
         local count=max(1,floor(max(abs(tx-x),abs(ty-y))))
@@ -179,6 +213,37 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 end
             end
             crown(tx,ty,h*sx*.26,h*.16,dist,rng:float(.1,1.1),.16)
+        end
+    end
+    -- Fronds meet the open water in small groups rather than random dots.
+    -- Their bending stems and paired leaflets give a readable near scale.
+    local brush=rng:fork("bank.ferns")
+    for k=1,5+floor(life*15) do
+        local t=brush:float(0,1)
+        local yn=.018+t*t*.24
+        local open,w=course(yn)
+        local bank=k%2==0 and 1 or -1
+        local xn=open+bank*(w+brush:float(.018,.21))
+        local x,y=floor(xn*width),floor(yn*height)
+        local h=height*(.085-.053*t)*brush:float(.70,1.18)
+        local ratio=width/height/aspect
+        local shade=.83+.17*t
+        for blade=-2,2 do
+            local bend=blade*ratio*h*.25+brush:float(-.093,.093)*h
+            local rise=max(2,floor(h*brush:float(.66,1.07)*(1-abs(blade)*.13)))
+            for j=0,rise do
+                local u=j/rise
+                local px=floor(x+bend*u*u+.5)
+                blend(px,y+j,.27*shade,.44*shade,.142*shade,.84)
+                if j%2==0 and u>.22 then
+                    local spread=max(1,floor(h*ratio*.13*(1-u)*2))
+                    for d=1,spread do
+                        local light=d/spread
+                        blend(px-d,y+j+floor(d*.38),.19+.085*light,.34+.21*light,.105+.032*light,.75)
+                        blend(px+d,y+j+floor(d*.44),.15+.09*light,.29+.23*light,.088+.04*light,.81)
+                    end
+                end
+            end
         end
     end
     return table.concat(cloth)
