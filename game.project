@@ -2,7 +2,7 @@
 dependencies#0 = https://github.com/Magral/Defold-Visual-Core/archive/f5308bf901c9026c2ea3d50003b4878612c5d880.zip
 title = EON
 version = 0.2.1
-custom_resources = assets/fonts/LICENSE-DejaVu.txt,assets/landscape/trees/ridgewood.png,assets/landscape/trees/fernwood.png,assets/landscape/undergrowth/shale.png,assets/landscape/undergrowth/silverfrond.png,assets/landscape/middle-ground/terrace.png,assets/landscape/middle-ground/grove.png,assets/landscape/boreal/firs.png,assets/landscape/boreal/canopy.png,assets/landscape/desert/arches.png,assets/landscape/desert/talus.png,assets/landscape/riverbank/archwood.png,assets/landscape/riverbank/lacefern.png,assets/landscape/riverbank/canopy.png,assets/landscape/orbital/canopy.r8
+custom_resources = assets/fonts/LICENSE-DejaVu.txt,assets/landscape/trees/ridgewood.png,assets/landscape/trees/fernwood.png,assets/landscape/undergrowth/shale.png,assets/landscape/undergrowth/silverfrond.png,assets/landscape/middle-ground/terrace.png,assets/landscape/middle-ground/grove.png,assets/landscape/boreal/firs.png,assets/landscape/boreal/canopy.png,assets/landscape/desert/arches.png,assets/landscape/desert/talus.png,assets/landscape/riverbank/archwood.png,assets/landscape/riverbank/lacefern.png,assets/landscape/riverbank/canopy.png,assets/landscape/riverbank/umbrella.png,assets/landscape/orbital/canopy.r8
 
 [bootstrap]
 main_collection = /main/main.collectionc
