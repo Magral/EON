@@ -2,7 +2,7 @@
 -- the caller; no simulation state, files, or unbounded caches are consumed.
 local Random = require "visual_core.random"
 local M = {}
-local trees
+local trees,undergrowth
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
 local function pixel(r,g,b)
@@ -19,22 +19,18 @@ local function mottle(x,y,salt)
     local a,b,c,d=fleck(ix,iy,salt),fleck(ix+1,iy,salt),fleck(ix,iy+1,salt),fleck(ix+1,iy+1,salt)
     return (a+(b-a)*dx)*(1-dy)+(c+(d-c)*dx)*dy
 end
-local function tree_elements()
-    if trees ~= nil then return trees end
+-- Bounds apply to decoded art as well as the final raster cache.
+local function load_elements(family, names)
     if not sys or not image then return nil end
     local result={}
-    for i,name in ipairs({"ridgewood","fernwood"}) do
-        local png=sys.load_resource("/assets/landscape/trees/"..name..".png")
+    for i,name in ipairs(names) do
+        local png=sys.load_resource("/assets/landscape/"..family.."/"..name..".png")
         local art=png and image.load(png,{premultiply_alpha=true,flip_vertically=true})
         if not art or art.type~=image.TYPE_RGBA or art.width>256 or art.height>256
-            or #art.buffer~=art.width*art.height*4 then
-            trees=false
-            return nil
-        end
+            or #art.buffer~=art.width*art.height*4 then return false end
         result[i]=art
     end
-    trees=result
-    return trees
+    return result
 end
 
 function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life)
@@ -167,11 +163,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local br,bg,bb=cloth[idx]:byte(1,3)
         cloth[idx]=pixel(br/255+(r*gain-br/255)*a,bg/255+(g*gain-bg/255)*a,bb/255+(b*gain-bb/255)*a)
     end
-    local botanical=tree_elements()
-    local function planted_tree(q,index,mirror,haze,tint)
-        local source=botanical[index]
+    if trees==nil then trees=load_elements("trees",{"ridgewood","fernwood"}) end
+    if undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
+    local botanical=trees
+    local function composite_element(q,source,mirror,haze,tint,shadow)
         local sh,sw=source.height,source.width
-        local h=q.h*1.52
+        local h=q.h
         local w=h*(sw/sh)*width/height/aspect*q.v
         local left=q.x-w*.49
         local rx,ry=w*.78,max(1,h*.11)
@@ -185,7 +182,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local dx=(x-cx)/rx
                     local shade=unit(1-dx*dx-(dy+.45)^2*.46)
                     local stipple=.86+fleck(x,y,salt+871)*.24
-                    blend(x,y,.060,.094,.069,shade*(.31+solar*.33)*stipple)
+                    blend(x,y,.060,.094,.069,shade*(.31+solar*.33)*stipple*shadow)
                 end
             end
         end
@@ -301,7 +298,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         for _,q in ipairs(trees) do
             if botanical and (layer==1 or (layer==2 and placement:float(0,1)<.47)) then
                 local index=placement:float(0,1)<(.19+.62*moisture) and 2 or 1
-                planted_tree(q,index,side==1,dist*.74,placement:float(.73,1.02))
+                composite_element({x=q.x,y=q.y,h=q.h*1.52,v=q.v},botanical[index],
+                    side==1,dist*.74,placement:float(.73,1.02),1)
             else
                 local x,y,h=q.x,q.y,q.h
                 local sx=q.v*width/height/aspect
@@ -321,6 +319,41 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 end
                 crown(tx,ty,h*sx*.26,h*.16,dist,rng:float(.1,1.1),.16)
             end
+        end
+    end
+    -- Frame the valley with nearby botanical shapes, leaving the central
+    -- water passage open. Rocks are more frequent on exposed high slopes;
+    -- plant clumps expand toward wet ground in biologically rich regions.
+    if undergrowth then
+        local parcels={}
+        local layout=rng:fork("undergrowth.parcels.v1")
+        local function place(kind,x,y,h,squash)
+            parcels[#parcels+1]={kind=kind,x=x*width,y=y*height,h=h*height,v=squash}
+        end
+        for bank=-1,1,2 do
+            for i=1,2+floor(elevation*3) do
+                local y=layout:float(.014,.22)
+                local x,w=course(y)
+                place(1,x+bank*(w+layout:float(.022,.18)),y,
+                    (.098-y*.25)*layout:float(.65,1.40),layout:float(.77,1.27))
+            end
+        end
+        if life>.06 then
+            local vitality=unit(.29+life*.59+moisture*.38)
+            place(2,side==1 and .041 or .945,.015,.19+vitality*.30,layout:float(.85,1.09))
+            for k=1,1+floor(vitality*6) do
+                local y=layout:float(.009,.17)
+                local x,w=course(y)
+                local bank=k%2==0 and 1 or -1
+                place(2,x+bank*(w+layout:float(.045,.23)),y,
+                    (.21-y*.56)*vitality*layout:float(.52,1.09),layout:float(.76,1.16))
+            end
+        end
+        table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
+        for _,q in ipairs(parcels) do
+            local depth=unit(q.y/height*2)
+            composite_element(q,undergrowth[q.kind],side==1,depth*.34,
+                (q.kind==1 and .94 or .80)+layout:float(0,.15),q.kind==1 and .67 or .51)
         end
     end
     -- Fronds meet the open water in small groups rather than random dots.
