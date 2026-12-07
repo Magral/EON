@@ -75,6 +75,7 @@ function M.in_landscape(background, width, height, sprite, water, pollution, spr
     local rows = {}
     for y = 0, height - 1 do
         local row = {}
+        local ripples = water_foreground and math.sin(y * .74) * .63 + math.sin(y * 1.91) * .24
         for x = 0, width - 1 do
             local offset = (y * width + x) * 4 + 1
             local sx = math.floor((x - left) * sprite_size / size_x)
@@ -87,7 +88,14 @@ function M.in_landscape(background, width, height, sprite, water, pollution, spr
             end
             if reflection then
                 sy = waterline * 2 - sy
-                sx = sx + math.floor(math.sin(y * 1.8 * 64 / height) * 2 * sprite_size / M.SIZE)
+                if ripples then
+                    -- Crisp at the platform, broken into wider horizontal
+                    -- reflections as waves travel into the foreground.
+                    local depth = math.min(1, (sy - waterline) / (sprite_size * .36))
+                    sx = sx + math.floor(ripples * (1 + depth * 6) + math.sin(x * .071 + y * .21) * depth + .5)
+                else
+                    sx = sx + math.floor(math.sin(y * 1.8 * 64 / height) * 2 * sprite_size / M.SIZE)
+                end
             end
             local dx = (x - width * .54) / math.max(1, size_x * .70)
             local dy = (y - height * .60) / math.max(1, height * .34)
@@ -103,8 +111,15 @@ function M.in_landscape(background, width, height, sprite, water, pollution, spr
                 local br, bg, bb = background:byte(offset, offset + 2)
                 br, bg, bb = br + (120 - br) * opacity, bg + (91 - bg) * opacity, bb + (69 - bb) * opacity
                 if reflection then
-                    local fade = 0.27 * math.max(0, 1 - (sy - waterline) / (21 * sprite_size / M.SIZE))
-                    r, g, b, a = r * fade * 0.66, g * fade, b * fade, a * fade
+                    if ripples then
+                        local depth = math.max(0, 1 - (sy - waterline) / (sprite_size * .46))
+                        local bands = .69 + .31 * math.sin(y * 1.22 + x * .014)^2
+                        local fade = .46 * depth * bands
+                        r, g, b, a = r * fade * .56, g * fade * .82, b * fade, a * fade
+                    else
+                        local fade = 0.27 * math.max(0, 1 - (sy - waterline) / (21 * sprite_size / M.SIZE))
+                        r, g, b, a = r * fade * 0.66, g * fade, b * fade, a * fade
+                    end
                 end
                 local transmission = 1 - a / 255
                 row[#row + 1] = string.char(

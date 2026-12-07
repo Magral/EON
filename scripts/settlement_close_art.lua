@@ -108,6 +108,30 @@ function M.rasterize(seed, region, era, density, light)
                     low[3]*floor_light+high[3]*moss*.12
                 a=unit((1-q)*4)*.85
             end
+            local path_y=24+sin(x*.07+region.id)*1.4
+            if kind=="shell" then
+                -- A low, curved quay supports the front row rather than
+                -- floating the settlement on a single thin horizontal line.
+                local span=(x-48)/42
+                local crest=path_y+3.1-abs(span)^2*2.9
+                local foot=17.6+1.5*span*span
+                local panel=(x+region.id*.31)%5.1
+                if abs(span)<1 and y>=foot and y<=crest then
+                    local facet=.95+.17*sin(x*.13)+.05*sin(x*.94+y*.31)
+                    if panel<.55 then facet=facet*.70 end
+                    if y>crest-.85 then
+                        r,g,b,a=(marsh and .53 or .42)*facet,.65*facet,.61*facet,.96
+                    elseif y<foot+1.2 then
+                        r,g,b,a=.09,.18,.21,.97
+                    else
+                        local side=(y-foot)/(crest-foot)
+                        r,g,b,a=(.13+side*.11)*facet,(.24+side*.15)*facet,
+                            (.24+side*.19)*facet,.97
+                    end
+                elseif abs(span)<.97 and y>=foot-3.85 and y<foot and panel<1.38 then
+                    r,g,b,a=.09,.19,.22,.93
+                end
+            end
             -- Tapered connections read as depth. Pontoons have beams and
             -- cross-planks; dry and cold sites share a lower route grade only.
             if y>=5 and y<27 then
@@ -142,7 +166,6 @@ function M.rasterize(seed, region, era, density, light)
                 end
             end
             -- Parallel docks in wetlands/ocean, terraces or roads on land.
-            local path_y=24+sin(x*.07+region.id)*1.4
             if abs(x-48)<39 and abs(y-path_y)<1.9 then
                 local seam=(x+region.id)%4<.65 and .70 or 1
                 local t=y-path_y>.4 and .55 or .34
