@@ -61,7 +61,19 @@ function M.rasterize(seed, region, era, color, district_count, size)
 end
 
 -- Composite a premultiplied settlement onto an opaque landscape with bottom-up rows.
-function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height, hero_aspect, water_foreground)
+local function lerp_rgba(sprite, size, sx, sy, u, v)
+    local nx, ny = math.min(sx+1, size-1), math.min(sy+1, size-1)
+    local row, next_row = sy * size, ny * size
+    local r,g,b,a = sprite:byte((row+sx)*4+1, (row+sx)*4+4)
+    local r1,g1,b1,a1 = sprite:byte((row+nx)*4+1, (row+nx)*4+4)
+    local r2,g2,b2,a2 = sprite:byte((next_row+sx)*4+1, (next_row+sx)*4+4)
+    local r3,g3,b3,a3 = sprite:byte((next_row+nx)*4+1, (next_row+nx)*4+4)
+    local p,q,s,t=(1-u)*(1-v),u*(1-v),(1-u)*v,u*v
+    return r*p+r1*q+r2*s+r3*t, g*p+g1*q+g2*s+g3*t,
+        b*p+b1*q+b2*s+b3*t, a*p+a1*q+a2*s+a3*t
+end
+
+function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height, hero_aspect, water_foreground, smooth)
     sprite_size = sprite_size or M.SIZE
     local waterline = sprite_size / 4
     -- Close observation fills the frame without stretching the city on 20:9.
@@ -75,11 +87,13 @@ function M.in_landscape(background, width, height, sprite, water, pollution, spr
     local rows = {}
     for y = 0, height - 1 do
         local row = {}
-        local ripples = water_foreground and math.sin(y * .74) * .63 + math.sin(y * 1.91) * .24
+        local wave_y = smooth and y * (160 / height) or y
+        local ripples = water_foreground and math.sin(wave_y * .74) * .63 + math.sin(wave_y * 1.91) * .24
         for x = 0, width - 1 do
             local offset = (y * width + x) * 4 + 1
-            local sx = math.floor((x - left) * sprite_size / size_x)
-            local sy = math.floor((y - bottom) * sprite_size / size_y)
+            local sample_x, sample_y = (x - left) * sprite_size / size_x, (y - bottom) * sprite_size / size_y
+            local sx, sy = math.floor(sample_x), math.floor(sample_y)
+            local wave_x = smooth and x * (384 / width) or x
             local reflection = water and sy < waterline
             -- Close scenes can put real dock pixels in front of the waterline.
             -- Leave water reflection in the transparent gaps between decks.
@@ -88,11 +102,18 @@ function M.in_landscape(background, width, height, sprite, water, pollution, spr
             end
             if reflection then
                 sy = waterline * 2 - sy
+                sample_y = waterline * 2 - sample_y
                 if ripples then
                     -- Crisp at the platform, broken into wider horizontal
                     -- reflections as waves travel into the foreground.
                     local depth = math.min(1, (sy - waterline) / (sprite_size * .36))
-                    sx = sx + math.floor(ripples * (1 + depth * 6) + math.sin(x * .071 + y * .21) * depth + .5)
+                    local shift = ripples * (1 + depth * 6) + math.sin(wave_x * .071 + wave_y * .21) * depth
+                    if smooth then
+                        sample_x = sample_x + shift * sprite_size / 144
+                        sx, sy = math.floor(sample_x), math.floor(sample_y)
+                    else
+                        sx = sx + math.floor(shift + .5)
+                    end
                 else
                     sx = sx + math.floor(math.sin(y * 1.8 * 64 / height) * 2 * sprite_size / M.SIZE)
                 end
@@ -106,14 +127,20 @@ function M.in_landscape(background, width, height, sprite, water, pollution, spr
                 local sprite_offset = (sy * sprite_size + sx) * 4 + 1
                 local r, g, b, a = 0, 0, 0, 0
                 if sx >= 0 and sx < sprite_size and sy >= 0 and sy < sprite_size then
-                    r, g, b, a = sprite:byte(sprite_offset, sprite_offset + 3)
+                    if smooth then
+                        -- Interpolate premultiplied samples, avoiding dark
+                        -- outlines or repeated blocks at the building edges.
+                        r,g,b,a = lerp_rgba(sprite, sprite_size, sx, sy, sample_x-sx, sample_y-sy)
+                    else
+                        r, g, b, a = sprite:byte(sprite_offset, sprite_offset + 3)
+                    end
                 end
                 local br, bg, bb = background:byte(offset, offset + 2)
                 br, bg, bb = br + (120 - br) * opacity, bg + (91 - bg) * opacity, bb + (69 - bb) * opacity
                 if reflection then
                     if ripples then
                         local depth = math.max(0, 1 - (sy - waterline) / (sprite_size * .46))
-                        local bands = .69 + .31 * math.sin(y * 1.22 + x * .014)^2
+                        local bands = .69 + .31 * math.sin(wave_y * 1.22 + wave_x * .014)^2
                         local fade = .46 * depth * bands
                         r, g, b, a = r * fade * .56, g * fade * .82, b * fade, a * fade
                     else

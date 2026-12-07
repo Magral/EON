@@ -1,6 +1,6 @@
 -- Close-observation skyline. Site, era, density and incident light drive a
 -- repeatable illustration without consuming the simulation random stream.
-local M={SIZE=144}
+local M={SIZE=144, HERO_SIZE=288}
 local min,max,sqrt,sin,abs,floor=math.min,math.max,math.sqrt,math.sin,math.abs,math.floor
 local function unit(x) return max(0,min(1,x)) end
 local function byte(x) return floor(unit(x)*255+.5) end
@@ -29,7 +29,8 @@ local function mount(u,kind)
     return max(0,1-abs(u+.12)*1.02)
 end
 
-function M.rasterize(seed, region, era, density, light)
+function M.rasterize(seed, region, era, density, light, hero)
+    local size=hero and M.HERO_SIZE or M.SIZE
     era=max(0,min(4,floor(era)))
     density=max(3,min(7,floor(density)))
     local brightness=.72+.35*unit(((light or 10)-3)/10)
@@ -76,8 +77,8 @@ function M.rasterize(seed, region, era, density, light)
             base=7+(c.id%3)*1.3, width=2.1+era*.17}
     end
     local columns,pixels={},{}
-    for px=0,M.SIZE-1 do
-        local x=(px+.5)*96/M.SIZE
+    for px=0,size-1 do
+        local x=(px+.5)*96/size
         local column,foundations={},{}
         for _,c in ipairs(town) do
             local v=(x-c.x)/c.w
@@ -92,12 +93,12 @@ function M.rasterize(seed, region, era, density, light)
             end
             if kind~="shell" and abs(v)<=1.58 then foundations[#foundations+1]={house=c,v=v} end
         end
-        columns[px],columns[px+M.SIZE]=column,foundations
+        columns[px],columns[px+size]=column,foundations
     end
-    for py=0,M.SIZE-1 do
-        local y=(py+.5)*96/M.SIZE
-        for px=0,M.SIZE-1 do
-            local x=(px+.5)*96/M.SIZE
+    for py=0,size-1 do
+        local y=(py+.5)*96/size
+        for px=0,size-1 do
+            local x=(px+.5)*96/size
             local r,g,b,a=0,0,0,0
             local u=(x-48)/44
             local q=u*u+((y-24)/10.5)^2
@@ -181,7 +182,7 @@ function M.rasterize(seed, region, era, density, light)
             -- their thresholds with battered terraces before painting roofs.
             -- Front foundations bridge the smaller gap to the same lane.
             if kind~="shell" and y>=path_y-2 then
-                for _,slice in ipairs(columns[px+M.SIZE]) do
+                for _,slice in ipairs(columns[px+size]) do
                     local c,v=slice.house,slice.v
                     local t=unit((y-path_y+2)/(c.base-path_y+3))
                     local width=1.56-.50*t
