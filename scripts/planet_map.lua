@@ -479,23 +479,26 @@ local function forest_floor(r, g, b, x, y, px, py, foreground, vapor, salt, wet,
     return r+(rr-r)*deep,g+(gg-g)*deep,b+(bb-b)*deep
 end
 
+function M.landscape_light(seed, region_id, band)
+    local salt = ((seed + region_id * 137) % 65521) * 144269
+    local dim = band and clamp((.69 - band / 12) * 1.8, 0, .66) or 0
+    return .24 + salt % 511 / 970, .76 - dim * .17, dim, salt
+end
+
 function M.landscape(region, color, seed, width, height, display_aspect, panorama_light, ice_strength, impact, impact_band, forest_moisture)
     width, height = width or M.REGION_WIDTH, height or M.REGION_HEIGHT
-    local salt = ((seed + region.id * 137) % 65521) * 144269
+    local sun_x, sun_y, dim, salt = M.landscape_light(seed, region.id, panorama_light)
     local water = region.biome == "ocean" or region.biome == "wetland"
     local dry = region.biome == "desert" or region.biome == "savanna"
     local forest = region.biome == "boreal_forest" or region.biome == "temperate_forest" or
         region.biome == "rainforest"
     local high = region.biome == "alpine" or region.biome == "tundra"
     local panorama = panorama_light ~= nil
-    local dim = panorama and clamp((.69 - panorama_light / 12) * 1.8, 0, .66) or 0
     local wetland = region.biome == "wetland"
     local savanna = region.biome == "savanna"
     local rainforest = region.biome == "rainforest"
     local temperate = panorama and region.biome == "temperate_forest"
-    local sun_y = .76 - dim * .17
     local pixels = {}
-    local sun_x = 0.24 + salt % 511 / 970
     local aspect = display_aspect or 2.8
     local damage = (impact_band or 0) / 8
 

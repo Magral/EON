@@ -150,19 +150,29 @@ local function species_art_role(role)
     return "herbivore"
 end
 
-local function add_species_portrait(self, species, x, y, diameter, cutout)
+local function add_species_portrait(self, species, x, y, diameter, cutout, habitat_region)
     local seed = self.world.meta.seed
+    local lighting, light_key
+    if habitat_region then
+        local climate=self.world.planet.climate
+        local band=math.floor(((climate and climate.insolation) or .80)*12+.5)
+        local pos, _, dim=PlanetMap.landscape_light(seed,habitat_region.id,band)
+        local palette=ProceduralIdentity.planet(self.world).biome_colors
+        local ambient=palette[habitat_region.biome] or palette.ocean
+        lighting={x=pos,dim=dim,r=ambient.r,g=ambient.g,b=ambient.b}
+        light_key=habitat_region.id..":"..habitat_region.biome..":"..band
+    end
     local traits = species.traits or {}
     local key = table.concat({ tostring(seed), tostring(species.id), tostring(species.role),
         tostring(species.lineage_id or species.parent_lineage_id or ""), tostring(species.mutation_count or 0),
         tostring(traits.thermal_optimum), tostring(traits.defense),
         tostring(traits.attack), tostring(traits.senses), tostring(traits.mobility), tostring(traits.resilience),
-        tostring((species.habitats or {}).ocean), tostring(not not cutout) }, ":")
+        tostring((species.habitats or {}).ocean), tostring(not not cutout), light_key or "-" }, ":")
     local name = "eon_selected_organism"
     local size = SpeciesPortrait.SIZE
     if self.species_portrait_key ~= key then
         local pixels = cached_pixels(self, "species", key, function()
-            return SpeciesPortrait.rasterize(species, seed, cutout)
+            return SpeciesPortrait.rasterize(species, seed, cutout, false, lighting)
         end)
         local ready = upload_texture(self, name, size, size, pixels, key)
         if ready then self.species_portrait_key = key end
@@ -1728,7 +1738,7 @@ local function draw_species_panel(self, g)
         local role_color = species.role == "producer" and COLORS.producer or
             (species.role == "predator" and COLORS.disaster or COLORS.consumer)
         local portrait_size = math.min(202,w*.90)
-        add_species_portrait(self,species,center,scene_y+6,portrait_size,true)
+        add_species_portrait(self,species,center,scene_y+6,portrait_size,true,region)
         local caption_y=scene_y-scene_h*.5+14
         add_box(self,center,caption_y,w-2,27,vmath.vector4(.019,.046,.066,.89))
         local habitat = biome and biome.name or (species.extinct and "Вымерший вид" or "Среда пока не освоена")
