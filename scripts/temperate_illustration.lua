@@ -63,6 +63,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local gain=.59+solar*.45
     local ridge_gain=.74+elevation*.39
     local wet=not arid and moisture>=.50
+    local cliff_waterfall=close and wet and elevation>.25 and life>.12
     local heat=arid and unit((season-.32)*1.6) or 0
     local salt_dry=arid and unit((.30-moisture)*3.1) or 0
     local salt=seed%65521+region_id*371
@@ -162,6 +163,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local illumination=(face*.24+shaft*.29)*(1-air*.48)
                     local grain=(strata*.079+bedding*rock*.053)*(1-air)
                     local haze=air*(.77+mist*.20)
+                    if cliff_waterfall then
+                        -- Cool mist holds distant ridges behind the close
+                        -- canopy without blurring the actual skyline.
+                        local distance=(3-plane)*.5
+                        local gap=unit(1-abs(x-open)*aspect*1.52)
+                        haze=unit(haze+distance*(.07+gap*mist*.12))
+                    end
                     local lr=.073+illumination*.63+rock*.22+grain+rim*.052
                     local lg=.185+illumination*.87+rock*.13+grain+rim*.048
                     local lb=.124+illumination*.53+rock*.098+grain+rim*.026
@@ -391,7 +399,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     if not arid and midland then
         local placement=rng:fork("valley.landmarks.v1")
         local source=course(channel_top)
-        local bank=side
+        -- Across from the close canopy, the escarpment and water stay visible.
+        local bank=cliff_waterfall and -side or side
         -- A distant flank, then the main escarpment. Bases are occluded by
         -- the middle canopy; sprites are profiles, not premade landscapes.
         if elevation>.28 then
@@ -400,7 +409,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 midland[1],side==1,.49,.79,0)
         end
         local cliff_y=.338
-        local cliff_h=.29+elevation*.19
+        local cliff_h=.29+elevation*.19+(cliff_waterfall and .06 or 0)
         local x=source+bank*placement:float(.093,.125)
         -- Several offset faces make a connected shelf rather than a single
         -- freestanding spike, with the ground transition behind vegetation.
@@ -413,7 +422,33 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             v=1.31+elevation*.35,soft_base=.18},midland[1],side==1,.21,.85,0)
         -- Seasonal spring veils only appear in wet, elevated regions.
         -- The sheet disappears into the canopy over the base.
-        if wet and elevation>.25 and frost<.69 then
+        if cliff_waterfall then
+            local toe=(cliff_y+.10*cliff_h)*height
+            local crest=(cliff_y+.82*cliff_h)*height
+            local fall_x=l+w*(side==1 and .57 or .43)
+            local length=crest-toe
+            for py=max(0,floor(toe-3)),min(height-1,floor(crest)+1) do
+                pause()
+                local t=unit((py-toe)/max(1,length))
+                local tail=1-t
+                local x=fall_x+side*tail*tail*w*.103
+                local stream=max(.65,w*(.034+.045*tail)*(.80+moisture*.24))
+                local spread=stream+tail*w*.081
+                local starts=unit(t*7+.18)*unit((1-t)*21+.18)
+                for ix=max(0,floor(x-spread-1)),min(width-1,math.ceil(x+spread+1)) do
+                    local q=(ix+.5-x)/stream
+                    local veil=unit(1-abs(q+.53-t*.24)*1.13)
+                    local thread=unit(1-abs(q-.45-tail*.37)*1.49)
+                    local shadow=unit(1-abs(q+.12)*.65)
+                    local shimmer=.78+.22*mottle(ix*2.7+t*.54,py*.53,salt+1631)
+                    blend(ix,py,.101,.248,.291,shadow*starts*.30)
+                    blend(ix,py,.34+veil*.32,.66+veil*.27,.79+veil*.19,
+                        unit(veil*.84+thread*.63)*starts*shimmer)
+                    local spray=unit(1-abs(q)*.34)*unit(1-t*7)*(.34+shimmer*.66)
+                    if spray>0 then blend(ix,py,.65,.87,.90,spray*.47) end
+                end
+            end
+        elseif wet and elevation>.25 and frost<.69 then
             local y0=(cliff_y+.18*cliff_h)*height
             local y1=(cliff_y+.79*cliff_h)*height
             local edge=l+w*(side==1 and .57 or .43)
@@ -565,6 +600,24 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             end
         end
     end
+    -- Make a mature overstory a readable landmark, not a row of identical
+    -- foreground trees. A dry/young forest retains its existing low canopy.
+    local mature_crown = framed and life>.19 and moisture>=.625
+    if mature_crown then
+        local group=rng:fork("riverbank.mature.crown.v1")
+        if riverbank==nil then riverbank=load_elements("riverbank",{"archwood","lacefern","canopy"}) end
+        local crown_asset=riverbank and riverbank[3]
+        if crown_asset then
+            local yn=group:float(.105,.142)
+            local river,breadth=course(yn)
+            local x=side*group:float(.218,.260)+river+side*breadth*.33
+            local crown_height=(.59+life*.13+moisture*.08)*height
+            composite_element({x=x*width,y=yn*height,h=crown_height,v=group:float(.86,.99)},
+                crown_asset,side==-1,.12,.92,.72)
+        else
+            mature_crown=false
+        end
+    end
     -- Frame the valley with nearby botanical shapes, leaving the central
     -- water passage open. Rocks are more frequent on exposed high slopes;
     -- plant clumps expand toward wet ground in biologically rich regions.
@@ -602,12 +655,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     end
     if framed then
         local feature=rng:fork("riverbank.card.anchor.v1")
-        if riverbank==nil then riverbank=load_elements("riverbank",{"archwood","lacefern"}) end
+        if riverbank==nil then riverbank=load_elements("riverbank",{"archwood","lacefern","canopy"}) end
         local bark=riverbank and riverbank[1] or botanical and botanical[1]
         local frond=riverbank and riverbank[2] or undergrowth and undergrowth[2]
         local edge=side==1 and .10 or .90
         local height_bias=.75+life*.25+moisture*.12
-        if bark then
+        if bark and not mature_crown then
             composite_element({x=edge*width,y=-.066*height,h=height_bias*height,
                 v=.96+feature:float(0,.15)},bark,side~=1,.005,.88,.32)
         end
