@@ -73,7 +73,6 @@ function M.surface_signature(regions, colors, ocean, biome_layer, geography_cont
     return table.concat(samples,";")
 end
 
--- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
 -- Geographic drainage is illustration only. Each catchment links downhill
 -- on the wrapped region grid. Accumulation follows a strictly decreasing height
 -- field: no arbitrary noise contours, no closed rivers and no simulation edits.
@@ -118,7 +117,6 @@ local function drainage(regions, land_mask, columns, rows, seed)
 end
 
 local function stream(route, x, y)
-    if not route then return 0 end
     local along=x*route.dx+y*route.dy
     if along<-.035 or along>1.035 then return 0 end
     local cross=x*route.dy-y*route.dx
@@ -130,6 +128,7 @@ local function stream(route, x, y)
     return clamp((width-distance)/(.018+width*.50),0,1)*route.strength
 end
 
+-- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
@@ -369,7 +368,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local stone_cover = uplift*(.13+crest*.72)*(1-incision*.48)
                     local snow_line = .34-temperature+uplift*.048+crest*uplift*.25+(striae-.5)*.070
                     local frost = clamp(snow_line*5.1,0,.94)
-                    local relief = clamp(.96+hillshade+(face-.50)*uplift*.85-incision*.34+
+                    local relief = clamp(1.02+hillshade+(face-.50)*uplift*.76-incision*.29+
                         slope*.42+(striae-.5)*(.13+uplift*.29),.38,1.34)
                     local cover = ((canopy[nw]*west_weight + canopy[ne]*tx)*north_weight
                         + (canopy[sw]*west_weight + canopy[se]*tx)*ty) / land
@@ -379,7 +378,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local dry = clamp((.56-moisture)*2.5,0,.91)*clamp((temperature-.35)*3.15,0,1)
                     local dune = dry*clamp(.10+detail*.50+striae*.43,0,1)
                     local patch = clamp(.15+terrain*.62+fine*.52,0,1)
-                    local soil_r,soil_g,soil_b = .245+patch*.094+dune*.46,.34+patch*.092+dune*.13,
+                    -- Diffuse sky fill keeps wet grassland distinct from even bright shallows.
+                    local soil_r,soil_g,soil_b = .245+patch*.094+dune*.46,.378+patch*.092+dune*.096,
                         .195+patch*.09+dune*.017
                     local hue_r = 0.13*clamp(red-.28,-.20,.32)
                     local hue_g = 0.18*clamp(green-.34,-.16,.33)
@@ -398,8 +398,11 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     -- Evaluate only the four adjacent (wrapped) catchments.
                     -- The geometry is tied to world coordinates, not screen noise.
                     if inland>.05 then
-                        local river = math.max(stream(routes[nw],tx,ty),stream(routes[ne],tx-1,ty),
-                            stream(routes[sw],tx,ty-1),stream(routes[se],tx-1,ty-1))
+                        local a,b,c,d=routes[nw],routes[ne],routes[sw],routes[se]
+                        local river = a and stream(a,tx,ty) or 0
+                        if b then river = math.max(river,stream(b,tx-1,ty)) end
+                        if c then river = math.max(river,stream(c,tx,ty-1)) end
+                        if d then river = math.max(river,stream(d,tx-1,ty-1)) end
                         if river>0 then
                             local amount=river*clamp(inland*3,0,1)*(.78-frost*.56)
                             red,green,blue=red*(1-amount)+.047*amount,
