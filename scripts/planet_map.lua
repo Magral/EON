@@ -563,6 +563,101 @@ local function canopy_tone(tile,sx,sy,warp,seed)
     return ((nw+(ne-nw)*fx)*(1-fy)+(sw+(se-sw)*fx)*fy)/255
 end
 
+-- Rivers are a decorative inference from the world, not a second water
+-- simulation. Each land cell sheds toward a strictly lower neighbour.
+-- Only linked catchments that reach a sea are drawn, and never on the live raster.
+local function channel_rows(regions, land, heights, columns, rows, size, seed, checkpoint)
+    local down, coastal, order, flow = {}, {}, {}, {}
+    local function id(x, y)
+        if y >= 1 and y <= rows then return (y-1)*columns+(x-1)%columns+1 end
+    end
+    for i,region in ipairs(regions) do
+        if land[i]>0 then
+            local x,y=(i-1)%columns+1,math.floor((i-1)/columns)+1
+            local best,chosen=heights[i]-.012,nil
+            for _,j in pairs({id(x,y-1),id(x,y+1),id(x-1,y),id(x+1,y)}) do
+                local level=heights[j]
+                if level<best or (level==best and chosen and j<chosen) then best,chosen=level,j end
+            end
+            local temp=region.climate_mean_temperature or region.temperature or .55
+            local moisture=region.climate_mean_moisture or region.moisture or .55
+            flow[i]=clamp((moisture-.44)*2.1,0,.98)*clamp((temp-.29)*3.2,0,1)
+            down[i]=chosen
+            order[#order+1]=i
+        end
+    end
+    table.sort(order,function(a,b)
+        return heights[a]==heights[b] and a<b or heights[a]<heights[b]
+    end)
+    for _,i in ipairs(order) do
+        local j=down[i]
+        coastal[i]=j and (land[j]==0 or coastal[j]) or false
+    end
+    local routes={}
+    for k=#order,1,-1 do
+        local i=order[k]
+        local j=down[i]
+        if coastal[i] then
+            if land[j]>0 then flow[j]=flow[j]+flow[i] end
+            local x=(i-1)%columns+1
+            local ex=(j-1)%columns+1
+            -- A seam is on the other side of the projected globe. Never
+            -- connect it across the visible hemisphere with a straight line.
+            if flow[i]>.57 and math.abs(x-ex)<=1 then
+                routes[#routes+1]={i=i,j=j,flow=flow[i]}
+            end
+        end
+    end
+    table.sort(routes,function(a,b)
+        return a.flow==b.flow and a.i<b.i or a.flow>b.flow
+    end)
+    local out,tributary={},{}
+    local visible_count=math.min(18,#routes)
+    for idx=1,visible_count do tributary[routes[idx].j]=true end
+    local floor,ceil,sqrt=math.floor,math.ceil,math.sqrt
+    for idx=1,visible_count do
+        local path=routes[idx]
+        local ax,ay=(path.i-1)%columns+1,floor((path.i-1)/columns)+1
+        local bx,by=(path.j-1)%columns+1,floor((path.j-1)/columns)+1
+        local dx,dy=bx-ax,by-ay
+        local bend=(noise_sample(ax+73,ay-29,seed*257+17391)-.5)*.49
+        local radius=clamp(.58+sqrt(path.flow)*.65,.96,2.38)*size/448
+        local joined=tributary[path.i]
+        local count=math.max(1,ceil(size*(math.abs(dx)/columns+math.abs(dy)/rows)*1.8))
+        for step=0,count do
+            local t=step/count
+            local pulse=math.sin(t*12.566+.37)
+            local curve=(bend*(.66+.34*math.sin(t*6.283))+pulse*.037)*4*t*(1-t)
+            local x,y=ax+t*dx-curve*dy,ay+t*dy+curve*dx
+            local v=1-(y-.5)/rows
+            local ny=v*2-1
+            local u=.5+(x-(columns+1)*.5)*sqrt(math.max(0,1-ny*ny))/columns
+            local px,py=u*size-.5,v*size-.5
+            local taper=joined and 1 or clamp(t*5.9,0,1)
+            local span=radius*(.54+.46*taper)*(.97+pulse*.11)
+            local bed=span+1.34
+            for row=math.max(0,floor(py-bed)),math.min(size-1,ceil(py+bed)) do
+                local py2=(row-py)^2
+                for col=math.max(0,floor(px-bed)),math.min(size-1,ceil(px+bed)) do
+                    local d2=(col-px)^2+py2
+                    if d2<bed*bed then
+                        local field=out[row]
+                        if not field then field={};out[row]=field end
+                        local natural=field[col] or 0
+                        local old_water=floor(natural/256)
+                        local distance=sqrt(d2)
+                        local bank=math.max(natural-old_water*256,byte(clamp((bed-distance)*.58,0,1)*taper))
+                        local water=math.max(old_water,byte(clamp((span-distance)*.88,0,1)*taper))
+                        field[col]=water*256+bank
+                    end
+                end
+            end
+        end
+        if checkpoint then checkpoint(0,size) end
+    end
+    return out,visible_count
+end
+
 -- This coast pass is attached to scanlines only for the paused detail globe.
 -- The live/touch-path raster never evaluates the extra shoreline materials.
 function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile)
@@ -582,8 +677,10 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local coast_salt=(raster_seed+419)*144269
     local shore_salt=(raster_seed+887)*144269
     local detail_salt=(raster_seed+4099)*144269
+    local river_rows,channels=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
     local finished={}
     local function coat_row(py,pixels)
+        local rivers=river_rows[py]
         local v=(py+.5)/size
         local ny=v*2-1
         local scale=math.sqrt(1-ny*ny)
@@ -603,11 +700,14 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                 local nw,ne,sw,se=n+w,n+e,s+w,s+e
                 local a,b,c,d=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
                 local cover=land[nw]*a+land[ne]*b+land[sw]*c+land[se]*d
+                local stream=rivers and rivers[px]
+                local stream_land=stream and cover>=.85
                 if cover>.15 and cover<.85 then
                     local x,y=u*224,v*112
                     local broad=(smooth_noise(x*.52,y*.52,coast_salt)-.5)*.30
                     local fine=smooth_noise(x*2.61,y*2.61,shore_salt)-.5
                     local margin=cover-(.50+broad+fine*.16)
+                    if stream then stream_land=margin>=0 end
                     if math.abs(margin)<.24 then
                         local high=(height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d)/cover
                         local sand=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
@@ -679,12 +779,28 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         end
                     end
                 end
+                if stream_land then
+                    local water=math.floor(stream/256)
+                    local bank=(stream-water*256)/255
+                    water=water/255
+                    local r,g,b,alpha=string.byte(pixels[px+1],1,4)
+                    local bed=bank*(.27-water*.11)
+                    -- Embedded valley, then illuminated water. Light also
+                    -- falls away at the limb and on colder/dimmer planets.
+                    local light=clamp(.65+scale*.30-nx*.23+ny*.17,.40,1.10)
+                        *clamp(.50+.042*(tonumber(insolation) or 9),.61,1)
+                    local k=1-water*.73
+                    pixels[px+1]=string.char(
+                        math.min(alpha,math.floor(r*(1-bed)*k+alpha*water*.072*light+.5)),
+                        math.min(alpha,math.floor(g*(1-bed)*k+alpha*water*.48*light+.5)),
+                        math.min(alpha,math.floor(b*(1-bed*.57)*k+alpha*water*.54*light+.5)),alpha)
+                end
             end
         end
         finished[py+1]=table.concat(pixels)
     end
     M.rasterize(regions,colors,seed,size,size,ocean,true,nil,true,false,insolation,checkpoint,coat_row,true)
-    return table.concat(finished)
+    return table.concat(finished),channels
 end
 
 M.SPACE_WIDTH = 192
