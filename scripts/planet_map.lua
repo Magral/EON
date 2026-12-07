@@ -74,7 +74,7 @@ function M.surface_signature(regions, colors, ocean, biome_layer, geography_cont
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
-function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint)
+function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, detailed_coast)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
     if grid then
@@ -87,7 +87,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
     local coast_salt = (seed + 419) * 144269
     local shore_salt = (seed + 887) * 144269
     local fields
-    if width == M.WIDTH and height == M.HEIGHT and not grid then
+    if width == M.WIDTH and height == M.HEIGHT and not grid and not detailed_coast then
         if not globe_noise or globe_noise.seed ~= seed then
             globe_noise = { seed = seed, terrain = {}, detail = {}, slope = {}, rock = {},
                 coast = {}, fine = {}, cloud = {}, light = {}, atmosphere = {}, alpha = {} }
@@ -103,6 +103,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         end
     end
     local canopy, grades, cold_seas, coastal_elevation, temperatures, moistures
+    local shore_sediment=detailed_coast and biome_layer and {}
     if biome_layer then
         canopy, grades, coastal_elevation = {}, {}, {}
         temperatures, moistures = {}, {}
@@ -118,6 +119,10 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 * clamp(((r.moisture or .55)-.28)*2.5,0,1)
             temperatures[i],moistures[i]=r.temperature or .55,r.moisture or .55
             coastal_elevation[i] = land_mask[i] * (r.elevation or .55)
+            if shore_sediment then
+                shore_sediment[i]=land_mask[i]*clamp((temperatures[i]-.33)*2.1,0,1)
+                    *clamp((.88-moistures[i])*2.4,0,1)
+            end
             local x, y = (i - 1) % columns, math.floor((i - 1) / columns)
             local east_rise = elevation(x + 1, y) - elevation(x - 1, y)
             local north_rise = elevation(x, y - 1) - elevation(x, y + 1)
@@ -134,6 +139,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         rim_cool = -.12 * warmth
     end
     local pixels = {}
+    local packed_rows=detailed_coast and {}
     local output = 0
     local transparent = string.char(0, 0, 0, 0)
 
@@ -207,13 +213,17 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     green = (c00.g * west_weight + c10.g * tx) * north_weight + (c01.g * west_weight + c11.g * tx) * ty
                     blue = (c00.b * west_weight + c10.b * tx) * north_weight + (c01.b * west_weight + c11.b * tx) * ty
                 end
-                local cliff, facing = 0, .5
+                local cliff, facing, sand = 0, .5, 0
                 if biome_layer and math.abs(land - shoreline) < .26 and land > 0 then
                     -- Exclude the ocean's elevation when estimating the rock
                     -- behind the coastline; the land/water classification is unchanged.
                     local high = ((coastal_elevation[nw]*west_weight + coastal_elevation[ne]*tx)*north_weight +
                         (coastal_elevation[sw]*west_weight + coastal_elevation[se]*tx)*ty) / land
                     cliff = clamp((high - .47 + fine*.08) * 3.9, 0, 1)
+                    if shore_sediment then
+                        sand=((shore_sediment[nw]*west_weight+shore_sediment[ne]*tx)*north_weight
+                            +(shore_sediment[sw]*west_weight+shore_sediment[se]*tx)*ty)/land
+                    end
                     local east_rise = (land_mask[ne]-land_mask[nw])*north_weight +
                         (land_mask[se]-land_mask[sw])*ty
                     local south_rise = (land_mask[sw]-land_mask[nw])*west_weight +
@@ -237,6 +247,18 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         0.77 * turquoise + foam
                     -- Chain shallow-water bands to the shelf, not to the
                     -- open-ocean palette or coastline shape.
+                    if shore_sediment then
+                        -- Visible seabed at low sand cliffs is wide and broken;
+                        -- cold or steep coasts keep darker rock and deeper water.
+                        shelf=clamp(1-distance/(.073+detail*.10+sand*.11-cliff*.053),0,1)
+                        local fingers=clamp((detail+(terrain-.5)*.51+fine*.21-.40)*2.8,0,1)
+                        local bottom=shelf*(.23+sand*.72)*(.50+fingers*.58)*(1-cliff*.55)
+                        local foam_bands=shore*clamp((fine+detail*.23-.13)*5.0,0,1)*(.082+facing*.16)
+                        red=ocean_color.r*deep_tint*(1-bottom)+(.060+sand*.15)*bottom+foam_bands
+                        green=ocean_color.g*deep_tint*(1-bottom)+(.49+sand*.32)*bottom+foam_bands
+                        blue=(ocean_color.b*deep_tint+.075+current*.09)*(1-bottom)
+                            +(.63+sand*.18)*bottom+foam_bands
+                    end
                     -- Broken banks are distinct from the shoreline. A narrow
                     -- sandbar may light up seaward of a darker tidal channel.
                     if shelf > 0 then
@@ -339,6 +361,14 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         (.34+sediment)*stone + .91*frost + .61*coast)*relief
                     blue = ((soil_b*(1-cover)+(.12+foliage*.12)*cover+hue_b)*base +
                         (.33+sediment*.69)*stone + .99*frost + .40*coast)*relief
+                    if shore_sediment then
+                        local wet_edge=clamp(1-(land-shoreline)/(.021+sand*.054),0,1)
+                            *(.46+sand*.44)*(1-cliff*.67)
+                        local mineral=.052+fine*.15+facing*.17
+                        red=red*(1-wet_edge)+(.24+sand*.43+mineral)*wet_edge
+                        green=green*(1-wet_edge)+(.26+sand*.31+mineral)*wet_edge
+                        blue=blue*(1-wet_edge)+(.23+sand*.13+mineral)*wet_edge
+                    end
                     local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
                         * (.42+clamp(.24+fine*.56,0,.5))
                     if ledge > 0 then
@@ -400,10 +430,16 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 pixels[output] = string.char(byte(red * alpha), byte(green * alpha), byte(blue * alpha), byte(alpha))
             end
         end
+        -- In the larger raster do not retain hundreds of thousands of
+        -- per-pixel strings and table entries until the last rendered row.
+        if packed_rows then
+            packed_rows[py+1]=table.concat(pixels)
+            output=0
+        end
         if row_checkpoint then row_checkpoint(py + 1, height) end
     end
 
-    return table.concat(pixels)
+    return table.concat(packed_rows or pixels)
 end
 
 M.SPACE_WIDTH = 192

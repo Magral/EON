@@ -413,10 +413,23 @@ PY
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" "$((world_views + 1))"
     tap_and_wait "$slot1_x" "$slot_y" "EON ANDROID WORLD slot=1 seed=1466206 "
     wait_log "EON ANDROID SAVED year=$save_year slot=1"
+    if [[ "$loaded" == "true" ]]; then
+        # The existing reload route ends on the live biome map. Verify one
+        # bounded detail worker on Android without repeating the route in 16:9.
+        local pauses forest_picks orbital_uploads
+        pauses=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
+        forest_picks=$(grep -Fc "EON ANDROID REGION index=56" "$reports/$phase.log" || true)
+        orbital_uploads=$(grep -Fc "EON ANDROID ORBITAL DETAIL pixels=448x448" "$reports/$phase.log" || true)
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((pauses + 1))"
+        tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56" "$((forest_picks + 1))"
+        wait_log "EON ANDROID ORBITAL DETAIL pixels=448x448" "$((orbital_uploads + 1))" 60
+        sleep .5
+        capture_landscape "$reports/$phase-orbital-detail.png"
+    fi
     adb shell am force-stop "$package"
     sleep 1
     stop_capture
-    if grep -Eq 'ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)|EON (.*SAVE ERROR|SAVE BLOCKED)|ANR in com[.]magral[.]eon[.]smoke' "$reports/$phase.log"; then
+    if grep -Eq 'ERROR:(SCRIPT|GUI|RESOURCE|GAMESYS|CRASH)|EON (.*SAVE ERROR|SAVE BLOCKED)|EON ORBITAL DETAIL ERROR|ANR in com[.]magral[.]eon[.]smoke' "$reports/$phase.log"; then
         tail -n 150 "$reports/$phase.log"
         return 1
     fi

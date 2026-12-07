@@ -261,6 +261,7 @@ local function clear_scene(self)
     self.archive_portrait_targets = nil
     self.forest_detail_target = nil
     self.cloud_node = nil
+    self.orbital_target = nil
     self.water_glints = nil
     for index = #self.nodes, 1, -1 do
         gui.delete_node(self.nodes[index])
@@ -706,15 +707,20 @@ local function organism_thumbnail(self, species, slot, x, y, size, live_traits)
     return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
 end
 
--- Only routine biome revisions can leave the preceding texture visible.
--- Take scalar inputs now; the simulation may advance while rows are rendering.
-local function queue_biome_refresh(self, key, scope, regions, colors, seed, ocean, insolation)
+local function planet_raster_snapshot(regions)
     local snapshot = {}
     for i, region in ipairs(regions) do
         snapshot[i] = { biome=region.biome, elevation=region.elevation, temperature=region.temperature,
             moisture=region.moisture, biomass=region.biomass,
             climate_mean_temperature=region.climate_mean_temperature }
     end
+    return snapshot
+end
+
+-- Only routine biome revisions can leave the preceding texture visible.
+-- Take scalar inputs now; the simulation may advance while rows are rendering.
+local function queue_biome_refresh(self, key, scope, regions, colors, seed, ocean, insolation)
+    local snapshot = planet_raster_snapshot(regions)
     local job = {key=key, scope=scope, chunks=0, max_slice=0}
     job.worker = coroutine.create(function()
         local start_row, started = 0, socket.gettime()
@@ -758,6 +764,76 @@ local function advance_biome_refresh(self)
     end
 end
 
+local function planet_layer_colors(self, regions, biome_colors, species_filter)
+    local values = Observatory.layer_values(self.world, self.layer, species_filter)
+    local colors = {}
+    for index, region in ipairs(regions) do
+        local color = layer_color(self.layer, values[index], biome_colors)
+        if self.layer == "biome" and region.biome_transition then
+            local transition = region.biome_transition
+            color = blend_color(biome_colors[transition.from] or color,
+                biome_colors[transition.to] or color, transition.progress or 0)
+        end
+        if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
+            color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
+        end
+        colors[index] = { r = color.x, g = color.y, b = color.z }
+    end
+    return colors
+end
+
+-- Keep the fast globe immediately available. Only a stationary biome view
+-- schedules one high-detail texture. World/epoch/scene changes discard stale
+-- workers, without caching high-resolution rasters for other planets.
+local ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE="eon_orbital_detail",448
+local function show_orbital_detail(self,node,key,regions,colors,ocean,insolation)
+    self.orbital_target={node=node,key=key}
+    if self.orbital_ready==key then
+        gui.set_texture(node,ORBITAL_DETAIL_NAME)
+        return
+    end
+    if self.orbital_failed==key or self.orbital_job and self.orbital_job.key==key then return end
+    local snapshot=planet_raster_snapshot(regions)
+    local job={key=key,world=self.world,slices=0,wall=0}
+    local size,seed=ORBITAL_DETAIL_SIZE,self.world.meta.seed
+    job.worker=coroutine.create(function()
+        return PlanetMap.rasterize(snapshot,colors,seed,size,size,ocean,true,nil,true,false,insolation,
+            function(row,height)
+                if row<height and socket.gettime()>=job.deadline then coroutine.yield() end
+            end,true)
+    end)
+    self.orbital_job=job
+    if self.android_probe then print("EON ANDROID ORBITAL QUEUED key="..key) end
+end
+
+local function advance_orbital_detail(self)
+    local job,target=self.orbital_job,self.orbital_target
+    if not job then return end
+    if not target or target.key~=job.key or not self.paused or self.view~="map" or
+        self.layer~="biome" or self.world~=job.world then
+        self.orbital_job=nil
+        return
+    end
+    if self.cloud_job then return end
+    local started=socket.gettime()
+    job.deadline=started+.0025
+    local ok,pixels=coroutine.resume(job.worker)
+    job.slices,job.wall=job.slices+1,math.max(job.wall,socket.gettime()-started)
+    if ok and coroutine.status(job.worker)~="dead" then return end
+    self.orbital_job=nil
+    if ok and upload_texture(self,ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE,ORBITAL_DETAIL_SIZE,pixels,job.key) then
+        self.orbital_ready=job.key
+        gui.set_texture(target.node,ORBITAL_DETAIL_NAME)
+        if self.android_probe then
+            print(string.format("EON ANDROID ORBITAL DETAIL pixels=%dx%d slices=%d max_cpu_ms=%.2f",
+                ORBITAL_DETAIL_SIZE,ORBITAL_DETAIL_SIZE,job.slices,job.wall*1000))
+        end
+    else
+        self.orbital_failed=job.key
+        print("EON ORBITAL DETAIL ERROR: "..(ok and "upload" or tostring(pixels)))
+    end
+end
+
 local function draw_map(self, g)
     local species = selected_species(self)
     local map = self.world.planet.map
@@ -787,20 +863,7 @@ local function draw_map(self, g)
         self.planet_surface_job, pending = nil, nil
     end
     if (not texture_ready or self.planet_texture_key ~= texture_key) and not pending then
-        local values = Observatory.layer_values(self.world, self.layer, species_filter)
-        colors = {}
-        for index, region in ipairs(map.regions) do
-            local color = layer_color(self.layer, values[index], biome_colors)
-            if self.layer == "biome" and region.biome_transition then
-                local transition = region.biome_transition
-                color = blend_color(biome_colors[transition.from] or color,
-                    biome_colors[transition.to] or color, transition.progress or 0)
-            end
-            if self.layer ~= "disaster" and (region.disturbance or 0) > 0 then
-                color = blend_color(color, COLORS.disaster, math.min(0.58, region.disturbance * 0.58))
-            end
-            colors[index] = { r = color.x, g = color.y, b = color.z }
-        end
+        colors = planet_layer_colors(self,map.regions,biome_colors,species_filter)
         local ocean = biome_colors.ocean
         local deep_water = {r=ocean.x,g=ocean.y,b=ocean.z}
         local biome_layer, geography_context = self.layer=="biome",species_layer or self.layer=="migration"
@@ -896,6 +959,14 @@ local function draw_map(self, g)
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
         self.map_position_node = surface
+        if self.paused and self.view=="map" and self.layer=="biome" and self.planet_texture_key==texture_key then
+            local key=texture_key..":orbital-coast-v1:"..tostring(self.world.meta.year)
+            local ocean=biome_colors.ocean
+            if self.orbital_ready~=key and not (self.orbital_job and self.orbital_job.key==key) then
+                colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
+            end
+            show_orbital_detail(self,surface,key,map.regions,colors,{r=ocean.x,g=ocean.y,b=ocean.z},insolation_band)
+        end
         draw_clouds(self, g, center_x, center_y)
         -- The natural atmosphere is the edge on the biome view; guide lines
         -- remain on thematic layers where they help read location.
@@ -3607,6 +3678,9 @@ local function set_world(self, world, index, save_blocked)
     clear_particles(self)
     self.planet_texture_key, self.planet_surface_scope, self.planet_surface_job = nil, nil, nil
     self.planet_surface_async_failed = false
+    self.orbital_job,self.orbital_target,self.orbital_ready,self.orbital_failed=nil,nil,nil,nil
+    local orbital=self.dynamic_textures[ORBITAL_DETAIL_NAME]
+    if orbital then DynamicTexture.invalidate(orbital) end
     self.forest_detail_job, self.forest_detail_target, self.forest_detail_failed = nil, nil, nil
     self.paused_map_cache:clear()
     local surface = self.dynamic_textures["eon_planet_surface"]
@@ -4094,6 +4168,7 @@ function update(self, dt)
     end
     if self.view ~= "region" then self.forest_detail_job = nil end
     if not self.cloud_node then self.cloud_job=nil end
+    if not self.orbital_target then self.orbital_job=nil end
     if self.view == "worlds" then
         self.planet_surface_job = nil
         if self.scene_dirty or self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then
@@ -4245,6 +4320,7 @@ function update(self, dt)
     end
     if self.view == "region" then advance_forest_detail(self) end
     advance_clouds(self)
+    advance_orbital_detail(self)
 end
 
 function on_input(self, action_id, action)
