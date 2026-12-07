@@ -278,6 +278,18 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         lr=.112-depth*.070+flow*.092+reflection*.24+spray*.19+bottom*.117
                         lg=.302-depth*.099+flow*.155+reflection*.25+spray*.24+bottom*.078
                         lb=.284+depth*.070+flow*.15+reflection*.27+spray*.19-bottom*.069
+                        if close then
+                            -- Reflected canopy darkens the outside of the bend;
+                            -- light falls through to the gravel on the inner shelf.
+                            local mirror=unit(.64+(x-open)*side/(w+.004)*.54)
+                            local bright=unit(.31+solar*.72+shaft*.24)
+                            local caustic=unit(.47+strata*.53+seam*.40+ripple*.72)
+                            local shallow=unit(1-depth*1.72)*bright
+                            local leaf=mirror*unit(.47+seam*.39+strata*.18)
+                            lr=lr*(1-leaf*.33)+shallow*caustic*.095
+                            lg=lg*(1-leaf*.24)+shallow*(.12+caustic*.14)
+                            lb=lb*(1-leaf*.37)+shallow*(.052+caustic*.14)
+                        end
                         if boreal then
                             local sheet=unit((frost*.91+bottom*.33+strata*.51-depth*.18-.42)*3.1)
                             local trapped=unit(.42+strata*.83+seam*.51)
@@ -440,12 +452,17 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local veil=unit(1-abs(q+.53-t*.24)*1.13)
                     local thread=unit(1-abs(q-.45-tail*.37)*1.49)
                     local shadow=unit(1-abs(q+.12)*.65)
-                    local shimmer=.78+.22*mottle(ix*2.7+t*.54,py*.53,salt+1631)
-                    blend(ix,py,.101,.248,.291,shadow*starts*.30)
-                    blend(ix,py,.34+veil*.32,.66+veil*.27,.79+veil*.19,
-                        unit(veil*.84+thread*.63)*starts*shimmer)
-                    local spray=unit(1-abs(q)*.34)*unit(1-t*7)*(.34+shimmer*.66)
-                    if spray>0 then blend(ix,py,.65,.87,.90,spray*.47) end
+                    local texture=mottle((ix+.5)/width*431+t*.54,(py+.5)/height*103,salt+1631)
+                    local shimmer=.63+.37*texture
+                    local jet=unit(veil*.84+thread*.63)*starts
+                    local scatter=unit(.39+solar*.43+texture*.19)
+                    blend(ix,py,.080,.169,.193,shadow*starts*.43)
+                    blend(ix,py,.34+veil*.47,.55+veil*.37,.63+veil*.34,jet*shimmer*scatter)
+                    -- Droplets catch the light beyond the sheet and feather
+                    -- into vegetation rather than ending at a white ledge.
+                    local mist=unit(1-abs(q)*.32)^2*unit(1-t*6)^2
+                    local spray=mist*(.18+shimmer*.58)*(.73+solar*.27)
+                    if spray>0 then blend(ix,py,.73,.84,.83,spray*.56) end
                 end
             end
         elseif wet and elevation>.25 and frost<.69 then
