@@ -33,7 +33,10 @@ local function load_elements(family, names)
     return result
 end
 
-function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life)
+local function no_checkpoint() end
+
+function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint)
+    local pause=checkpoint or no_checkpoint
     local rng=Random.new((seed+region_id*371)%2147483647):fork("eon.forest.valley.v1")
     local phase,weather=rng:float(0,6.283),rng:float(0,6.283)
     local side=rng:integer(0,1)==0 and -1 or 1
@@ -73,6 +76,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             faces[plane]=unit(.53-side*normal*.31)
         end
         skyline[i]={slopes=slopes,faces=faces}
+        if i%64==0 then pause() end
     end
     for j=0,height-1 do
         local y=(j+.5)/height
@@ -143,8 +147,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local shelf=.0025+w*.17
                 local gravel=unit(1-abs(edge-shelf*.57)/(shelf+.003))*unit((channel_top-y)*35)
                 local face=unit(.56+side*(x<open and .30 or -.30)+strata*.58)
-                local sand=.23+.17*face+.22*strata+shaft*.14
-                r,g,b=r+(sand-r)*gravel*.90,g+(sand*.83-g)*gravel*.90,b+(sand*.58-b)*gravel*.90
+                local bank_grit=unit(.5+strata*1.14+seam*.54)
+                local wet_edge=unit(1-max(0,edge)/max(.002,shelf*.70))
+                local sand=.24+.17*face+.14*strata+shaft*.135
+                local wetland=moisture*bank_grit*(1-wet_edge*.72)
+                local sr,sg,sb=sand*(1-wet_edge*.32),
+                    sand*(.79-wet_edge*.21)+wetland*.061,sand*(.57-wet_edge*.06)
+                r,g,b=r+(sr-r)*gravel*.90,g+(sg-g)*gravel*.90,b+(sb-b)*gravel*.90
                 if channel>0 then
                     local ripple=unit(sin(y*207+sin(v*39+y*22)*1.1+weather)*.58-.36)
                         *unit(.66+strata*1.1)
@@ -153,15 +162,18 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local spray=unit(1-abs(edge)*width*.75)*ripple*(.25+d*.75)
                     local lr,lg,lb=.46+strata*.064,.39+strata*.072,.25+strata*.050
                     if wet then
-                        lr=.17-depth*.12+ripple*.12+reflection*.24+spray*.19
-                        lg=.38-depth*.13+ripple*.18+reflection*.25+spray*.24
-                        lb=.34+depth*.061+ripple*.17+reflection*.27+spray*.19
+                        local bottom=unit(1-depth*2.7)*bank_grit
+                        local flow=unit((ripple+.21)*(1+strata*.40))
+                        lr=.112-depth*.070+flow*.092+reflection*.24+spray*.19+bottom*.117
+                        lg=.302-depth*.099+flow*.155+reflection*.25+spray*.24+bottom*.078
+                        lb=.284+depth*.070+flow*.15+reflection*.27+spray*.19-bottom*.069
                     end
                     r,g,b=r+(lr-r)*channel,g+(lg-g)*channel,b+(lb-b)*channel
                 end
             end
             cloth[j*width+i+1]=pixel(r*gain,g*gain,b*gain)
         end
+        pause()
     end
     local function blend(x,y,r,g,b,a)
         if x<0 or y<0 or x>=width or y>=height or a<=0 then return end
@@ -181,6 +193,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local length=min(h*.97,w*1.45)
         if shadow>0 then
             for y=max(0,floor(q.y-ry*1.9)),min(height-1,floor(q.y+ry)) do
+                pause()
                 local dy=(y-q.y)/ry
                 local open,river=course((y+.5)/height)
                 local cx=q.x-side*(.40-dy*.27)*length
@@ -197,6 +210,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local cast=sunfield(q.x/width,q.y/height)*solar
         local src=source.buffer
         for y=max(0,floor(q.y)),min(height-1,floor(q.y+h)-1) do
+            pause()
             local v=unit((y+.5-q.y)/h)
             local blend_base=q.soft_base and unit(v/q.soft_base) or 1
             local sy=v*(sh-1)
@@ -261,6 +275,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local y1=(cliff_y+.79*cliff_h)*height
             local edge=l+w*(side==1 and .57 or .43)
             for py=floor(y0),min(height-1,floor(y1)) do
+                pause()
                 local t=unit((py-y0)/max(1,y1-y0))
                 local px=edge+side*(1-t)*w*.085+sin(t*19+phase)*w*.009
                 local breadth=max(.65,w*(.036+.052*(1-t))*moisture)
@@ -296,6 +311,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local rx=max(1,radius*width/height/aspect)
         local ry=max(.8,radius*.48)
         for y=max(0,floor(cy-ry-1)),min(height-1,floor(cy+ry+1)) do
+            pause()
             for x=max(0,floor(cx-rx-1)),min(width-1,floor(cx+rx+1)) do
                 local u,v=(x-cx)/rx,(y-cy)/ry
                 local facet=abs(u+.17*v)+abs(v*.76-u*.19)
@@ -338,6 +354,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local function crown(cx,cy,rx,ry,dist,tint,shade)
         rx,ry=max(1,rx),max(1,ry)
         for y=max(0,floor(cy-ry-1)),min(height-1,floor(cy+ry+1)) do
+            pause()
             for x=max(0,floor(cx-rx-1)),min(width-1,floor(cx+rx+1)) do
                 local u,v=(x-cx)/rx,(y-cy)/ry
                 local flecks=fleck(x,y,salt+floor(tint*974))*1.65
@@ -434,6 +451,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     -- Their bending stems and paired leaflets give a readable near scale.
     local brush=rng:fork("bank.ferns")
     for k=1,5+floor(life*15) do
+        pause()
         local t=brush:float(0,1)
         local yn=.018+t*t*.24
         local open,w=course(yn)
@@ -461,6 +479,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             end
         end
     end
+    pause()
     return table.concat(cloth)
 end
 

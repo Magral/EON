@@ -276,6 +276,7 @@ PY
     tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56"
     capture_landscape "$reports/$phase-region-pick.png"
     tap_and_wait "$region_open_x" "$region_open_y" "EON ANDROID PANORAMA region=56"
+    wait_log "EON ANDROID FOREST DETAIL region=56 pixels=768x224" 1 50
     capture_landscape "$reports/$phase-region-panorama.png"
     navigation=$(grep -Fc "EON ANDROID VIEW map" "$reports/$phase.log" || true)
     tap_and_wait "$seed_center_x" "$region_back_y" "EON ANDROID VIEW map" "$((navigation + 1))"
