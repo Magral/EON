@@ -74,6 +74,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
         return x,width*(wet and (.80+moisture*.37) or .36)
     end
+    -- Dry valleys are eroded plateaus, not the forest profile with a warm
+    -- palette. Each plane gets an independent, broad broken rim.
+    local mesa={}
+    if arid then
+        local relief=rng:fork("valley.desert.plateaus.v1")
+        for plane=1,3 do
+            mesa[plane]={center=relief:float(-.72,.72),width=relief:float(.26,.64),
+                lean=relief:float(-.18,.18),height=relief:float(.78,1.12)}
+        end
+    end
     local skyline={}
     for i=0,width-1 do
         local x=(i+.5)/width
@@ -83,15 +93,23 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local u=v+(plane-1)*.92
             local spine=.5+.36*sin(u*3.1+phase)+.12*sin(u*8.9+weather)
             local ledge=sin(u*19.1-weather)+sin(u*27.3+phase)*.36
-            if arid then
-                spine=unit(.33+spine*.82)
-                ledge=ledge*.38
-            end
             local crest=mottle(u*22,plane*17.3,salt+81)
             slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014+crest*.049)*ridge_gain
             local normal=.36*3.1*math.cos(u*3.1+phase)
                 +.12*8.9*math.cos(u*8.9+weather)+.22*math.cos(u*19.1-weather)
             faces[plane]=unit(.53-side*normal*.31)
+            if arid then
+                local m=mesa[plane]
+                local function height_at(t)
+                    local draw=(t-m.center)/m.width
+                    local wear=mottle(t*19,plane*5.7,salt+700)
+                    local head=unit((1.36-abs(draw+wear*.20))*1.68)
+                    return (.716-plane*.103)+(head*(.098+m.height*.089)*ridge_gain
+                        +wear*.031+m.lean*unit(draw+.5))*1.02
+                end
+                slopes[plane]=height_at(v)
+                faces[plane]=unit(.55-side*(height_at(v+.012)-height_at(v-.012))*16)
+            end
         end
         skyline[i]={slopes=slopes,faces=faces}
         if i%64==0 then pause() end
@@ -140,9 +158,18 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local lg=.185+illumination*.87+rock*.13+grain+rim*.048
                     local lb=.124+illumination*.53+rock*.098+grain+rim*.026
                     if arid then
-                        local shelf=(.18+rock*.54)*unit(.54+gully*.30+bedding*.22)
-                        lr,lg,lb=lr*.55+.35+heat*.052+shelf*.34,
-                            lg*.58+.16+shelf*.22,lb*.71+.10+shelf*.16
+                        -- Broad bevels and broken strata, with better
+                        -- separation between the lit rim and shaded face.
+                        local depth=unit(below*4.4)
+                        local joint=mottle(v*(19+depth*8)+depth*.36,y*9,salt+plane*149)
+                        local crumb=mottle(v*31+joint*.44,below*47+joint*.72,salt+509)
+                        local bands=unit((crumb+.24*strata-.09)*4.8)
+                        local cut=unit((.14-abs(joint))*3.9)*depth
+                        local light=unit(face*.63+rim*.27+shaft*.18-cut*.23+crumb*.19)
+                        local shelf=bands*(.19+light*.23)
+                        lr=.28+light*.47+heat*.044+shelf*.25+strata*.053
+                        lg=.146+light*.33+shelf*.20+strata*.045
+                        lb=.113+light*.22+shelf*.17+strata*.050
                     elseif boreal then
                         local snow=unit((frost*.84+rock*.39+rim*.55-below*2.7-.41)*2.65)
                         local ice_light=.55+face*.26
@@ -169,13 +196,18 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local lg=(.26+(.42-.26)*moss)*lit+grit+shaft*.048-damp*.027
                 local lb=(.18+(.11-.18)*moss)*lit+grit+shaft*.022+damp*.018
                 if arid then
-                    local ripple=sin((y*99+sin(v*13)*2.2+patch*1.6))*d
-                    local flank=unit(.46+shaft*.27+shear*.18+ripple*.09)
-                    local grit=strata*.089+seam*.026
-                    local mineral=unit(patch*.66+strata*.48+.48)
-                    lr=.26+flank*.46+mineral*.17+grit
-                    lg=.115+flank*.34+mineral*.12+grit
-                    lb=.063+flank*.24+mineral*.104+grit
+                    -- Wind aligns the sand: broad dune faces, a short
+                    -- lee slope and fine ripples fading into the distance.
+                    local wind=(1-y)^2*7.9+side*v*(1.9+d*.52)+patch*.13
+                    local roll=sin(wind+phase*.57+sin(v*4.1+weather)*.76)
+                    local lee=unit((roll-.56)*2.6)*unit((d+.12)*1.24)
+                    local slope=unit(.54+sin(wind+phase*.57+1.23)*.27+shaft*.35-lee*.47)
+                    local ripples=sin(wind*16+weather+patch*.82)*d*.018
+                    local grit=strata*.031+seam*.021+ripples
+                    local mineral=unit(patch*.54+moisture*.30+.32)
+                    lr=.27+slope*.47+mineral*.11+grit
+                    lg=.138+slope*.37+mineral*.095+grit
+                    lb=.085+slope*.28+mineral*.075+grit
                 elseif boreal then
                     -- Snow belongs on cold exposed patches, not all surfaces.
                     local cover=unit((frost*.73+patch*.47+strata*.57-damp*.11-.31)*4.3)
@@ -272,7 +304,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         local dx=(x-cx)/rx
                         local shade=unit(1-dx*dx-(dy+.45)^2*.46)
                         local stipple=.86+fleck(x,y,salt+871)*.24
-                        blend(x,y,.060,.094,.069,shade*(.31+solar*.33)*stipple*shadow)
+                        blend(x,y,arid and .139 or .060,arid and .073 or .094,arid and .057 or .069,
+                            shade*(.31+solar*.33)*stipple*shadow)
                     end
                 end
             end
@@ -319,14 +352,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         if arid_assets then
             local placement=rng:fork("valley.desert.formations.v1")
             local source=course(channel_top)
-            local num=2+floor(elevation*3)
-            for i=1,num do
-                local bank=i%2==0 and 1 or -1
-                local x=source+bank*(.16+(i-1)*.056+placement:float(-.05,.05))
-                local y=.345-i*.028+placement:float(-.016,.016)
-                local h=(.23+elevation*.28)*(i==num and 1.15 or placement:float(.45,.97))
-                composite_element({x=x*width,y=y*height,h=h*height,v=placement:float(.86,1.56),soft_base=.12},
-                    arid_assets[1],side==1,.45-i*.056,placement:float(.68,.94),.25)
+            -- Keep one legible landmark instead of repeating its
+            -- silhouette along both banks. Lower plains stay open.
+            local x=source+side*(.21+placement:float(-.033,.046))
+            local y=.306+placement:float(-.022,.028)
+            local h=.27+elevation*.31
+            if elevation>.16 then
+                composite_element({x=x*width,y=y*height,h=h*height,
+                    v=placement:float(.98,1.24),soft_base=.07},arid_assets[1],
+                    side==1,.16+(.12*(1-elevation)),.89,.56)
             end
             -- Vegetated detail enters only where the simulation reports life.
             if life>.08 then
