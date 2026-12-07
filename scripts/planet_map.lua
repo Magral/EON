@@ -44,6 +44,27 @@ local function smooth_noise(x, y, salt, with_slope)
     return value, dx - dy
 end
 
+-- Angular pack-ice plates in the detailed orbital scene. Distances to
+-- the two closest locally seeded floes create branching leads, not rings.
+local function ice_plate(x,y,salt)
+    local gx,gy=math.floor(x),math.floor(y)
+    local first,second,grain=10,10,.5
+    for j=gy-1,gy+1 do
+        for i=gx-1,gx+1 do
+            local mark=noise_sample(i,j,salt)
+            local dx=x-i-.5-(mark-.5)*.49
+            local dy=y-j-.5-(noise_sample(i,j,salt+1801)-.5)*.49
+            local d=dx*dx+dy*dy
+            if d<first then
+                first,second,grain=d,first,mark
+            elseif d<second then
+                second=d
+            end
+        end
+    end
+    return clamp(1-(second-first)*8.8,0,1),grain
+end
+
 local function byte(value)
     if value <= 0 then return 0 end
     if value >= 1 then return 255 end
@@ -74,7 +95,7 @@ function M.surface_signature(regions, colors, ocean, biome_layer, geography_cont
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
-function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink)
+function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
     if grid then
@@ -262,6 +283,13 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                                 local lead = clamp(1 - math.abs(detail - .51) * 37, 0, 1)
                                 local ridges = clamp((fine + .21) * .85 + detail * .20, 0, .55)
                                 local tint = .68 + ridges * .20 - lead * .10
+                                if detailed_relief then
+                                    local plate
+                                    lead,plate=ice_plate(detail_x*.34+detail_y*.11,
+                                        detail_y*.24-detail_x*.07,shore_salt+18181)
+                                    lead=lead*lead*.74
+                                    tint=.64+ridges*.17+plate*.15-lead*.125
+                                end
                                 local cover = pack * (1 - lead * .43)
                                 red = red * (1 - cover) + (tint - .13) * cover
                                 green = green * (1 - cover) + tint * cover
@@ -292,11 +320,33 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             detail_y*2.9-detail_x*1.42+(detail-.5)*5, detail_salt+17391, true)
                         striae = smooth_noise(detail_x*4.8+detail_y*2.2+(detail-.5)*8,
                             detail_y*8.6-detail_x*2.35, terrain_salt+4369)
-                        -- Tint true high ground and the lit/shadowed slopes,
-                        -- rather than tracing bright closed isolines through noise.
-                        local cv = byte(clamp((fold-.42)*2.1+(striae-.5)*.26,0,1))
-                        local fv = byte(clamp(.5+flank*3.4,0,1))
-                        local rv = byte(clamp((.55-fold)*1.42-flank*1.28,0,1))
+                        -- Main globe keeps the fast cached field. In the
+                        -- detailed globe the same light crosses multiple
+                        -- mountain belts whose strikes differ by province.
+                        local ridge,face,cut
+                        if detailed_relief then
+                            local x,y=detail_x,detail_y
+                            local province=smooth_noise(x*.23+61,y*.27-72,detail_salt+13081)
+                            local hinge=(province-.5)*2
+                            local west,west_grade=smooth_noise(x*.54+y*.90+(terrain-.5)*12,
+                                y*1.83-x*2.18+(detail-.5)*5,detail_salt+4381,true)
+                            local east,east_grade=smooth_noise(x*.94-y*.43+(terrain-.5)*9,
+                                y*2.38+x*1.53+(detail-.5)*7,terrain_salt+2609,true)
+                            local mix_belt=clamp(.5+hinge*1.29,0,1)
+                            local belt=west*(1-mix_belt)+east*mix_belt
+                            local grade=west_grade*(1-mix_belt)+east_grade*mix_belt
+                            -- Fracture the silhouettes rather than outlining
+                            -- a single level line through all high ground.
+                            local fracture=clamp(.38+striae*.49+detail*.36,0,1)
+                            ridge=clamp((belt-.32)*2.39,0,1)*fracture
+                            face=clamp(.5+grade*5.0+(fold-.5)*.26,0,1)
+                            cut=clamp((.59-belt)*1.63-grade*1.35,0,1)
+                        else
+                            ridge=clamp((fold-.42)*2.1+(striae-.5)*.26,0,1)
+                            face=clamp(.5+flank*3.4,0,1)
+                            cut=clamp((.55-fold)*1.42-flank*1.28,0,1)
+                        end
+                        local cv,fv,rv=byte(ridge),byte(face),byte(cut)
                         packed = ((byte(striae)*256+rv)*256+fv)*256+cv
                         if fields then fields.rock[output] = packed end
                     end
@@ -330,6 +380,17 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local hue_b = 0.14*clamp(blue-.22,-.13,.30)
                     local foliage = .10 + grove*.72
                     local coast = clamp(1-(land-shoreline)/.064,0,1)*(.72-cliff*.49)
+                    if detailed_relief then
+                        -- Separate shaded spruce belts, ochre scree and pale
+                        -- exposed stone at the scale of the whole globe.
+                        local belt=clamp((terrain-.30)*1.85+incision*.47,0,1)
+                        cover=clamp(cover*(.45+belt*1.09),0,.91)
+                        relief=clamp(relief+(face-.50)*uplift*.31-incision*.075,.36,1.39)
+                        stone_cover=clamp(stone_cover*(.83+crest*.60),0,.91)
+                        soil_r=soil_r+dry*.10
+                        soil_g=soil_g-dry*.023
+                        soil_b=soil_b+incision*.033
+                    end
                     local base = (1-stone_cover)*(1-frost)*(1-coast)
                     local stone = stone_cover*(1-frost)*(1-coast)
                     local sediment = striae*.10 + crest*.19 + face*.18
@@ -515,7 +576,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint)
         end
         finished[py+1]=table.concat(pixels)
     end
-    M.rasterize(regions,colors,seed,size,size,ocean,true,nil,true,false,insolation,checkpoint,coat_row)
+    M.rasterize(regions,colors,seed,size,size,ocean,true,nil,true,false,insolation,checkpoint,coat_row,true)
     return table.concat(finished)
 end
 

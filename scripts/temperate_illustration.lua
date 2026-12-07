@@ -565,6 +565,24 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             end
         end
     end
+    -- Make a mature overstory a readable landmark, not a row of identical
+    -- foreground trees. A dry/young forest retains its existing low canopy.
+    local mature_crown = framed and life>.19 and moisture>=.625
+    if mature_crown then
+        local group=rng:fork("riverbank.mature.crown.v1")
+        if riverbank==nil then riverbank=load_elements("riverbank",{"archwood","lacefern","canopy"}) end
+        local crown_asset=riverbank and riverbank[3]
+        if crown_asset then
+            local yn=group:float(.105,.142)
+            local river,breadth=course(yn)
+            local x=side*group:float(.218,.260)+river+side*breadth*.33
+            local crown_height=(.59+life*.13+moisture*.08)*height
+            composite_element({x=x*width,y=yn*height,h=crown_height,v=group:float(.86,.99)},
+                crown_asset,side==-1,.12,.92,.72)
+        else
+            mature_crown=false
+        end
+    end
     -- Frame the valley with nearby botanical shapes, leaving the central
     -- water passage open. Rocks are more frequent on exposed high slopes;
     -- plant clumps expand toward wet ground in biologically rich regions.
@@ -602,12 +620,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     end
     if framed then
         local feature=rng:fork("riverbank.card.anchor.v1")
-        if riverbank==nil then riverbank=load_elements("riverbank",{"archwood","lacefern"}) end
+        if riverbank==nil then riverbank=load_elements("riverbank",{"archwood","lacefern","canopy"}) end
         local bark=riverbank and riverbank[1] or botanical and botanical[1]
         local frond=riverbank and riverbank[2] or undergrowth and undergrowth[2]
         local edge=side==1 and .10 or .90
         local height_bias=.75+life*.25+moisture*.12
-        if bark then
+        if bark and not mature_crown then
             composite_element({x=edge*width,y=-.066*height,h=height_bias*height,
                 v=.96+feature:float(0,.15)},bark,side~=1,.005,.88,.32)
         end

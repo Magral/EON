@@ -5,6 +5,10 @@ fonts {
   name: "default"
   font: "/assets/fonts/eon_ui.font"
 }
+fonts {
+  name: "planet"
+  font: "/assets/fonts/eon_planet_ui.font"
+}
 textures {
   name: "eon_art"
   texture: "/assets/creator_events.atlas"
