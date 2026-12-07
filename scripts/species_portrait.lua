@@ -175,7 +175,7 @@ local function anatomy_light(x,y,form,r,g,b)
     return r,g,b
 end
 
-function M.rasterize(species, seed, cutout, thumbnail)
+function M.rasterize(species, seed, cutout, thumbnail, habitat_light)
     local size = thumbnail and M.THUMBNAIL_SIZE or M.SIZE
     local form = morphology(species, seed)
     local pixels = {}
@@ -207,6 +207,17 @@ function M.rasterize(species, seed, cutout, thumbnail)
                         local ex = form.aquatic and form.eye_offset or form.head_x+.017
                         local ey = form.aquatic and .08+form.slope*(ex-.04) or form.head_y+.038
                         if ellipse(x, y, ex, ey, form.eye, form.eye, 0) > 0 then r,g,b=1,.88,.49 end
+                    end
+                    if habitat_light and not thumbnail then
+                        -- Continue the panorama's direction and colour of light
+                        -- through the cutout, without editing its morphology.
+                        local facing=unit(.53 + (habitat_light.x-.5)*x*1.72 + y*.45)
+                        local luma=1-habitat_light.dim*.43+(facing-.52)*.36
+                        local bounce=unit(.30-y*.65)*.20
+                        local rim=unit(1-shape*6)*facing*.16
+                        r=r*luma+habitat_light.r*bounce+rim*(1-habitat_light.dim*.7)
+                        g=g*luma+habitat_light.g*bounce+rim*.78
+                        b=b*luma+habitat_light.b*bounce+rim*(.50+habitat_light.dim*.55)
                     end
                 end
             end
