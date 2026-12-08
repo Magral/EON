@@ -40,6 +40,34 @@ local function material(source,x,y,q)
     if a and a>210 then return r/a,g/a,b/a end
 end
 
+-- Sample only the opaque interior of the existing basalt art. Anchor
+-- the two terrain-space projections to world positions; the skyline and
+-- rock colors are still built from the seed, slopes and climate.
+local function folded(x) return 1-abs(x%2-1) end
+local function stonegrain(source,u,v,x0,y0,w,h)
+    local x=x0+floor(folded(u)*(w-1))
+    local y=y0+floor(folded(v)*(h-1))
+    local q=(y*source.width+x)*4+1
+    local r,g,b,a=source.buffer:byte(q,q+3)
+    if a and a>210 then
+        return (r*.29+g*.58+b*.13)/a
+    end
+    return .248
+end
+
+function M.relief_material(source,x,z,h,face,joint,salt)
+    if not source or source.width<134 or source.height<59 then return 0 end
+    local phase=(salt%151)/151
+    local warp=joint*.47
+    local tilt=z*.73+h*.41
+    local flat=stonegrain(source,x*1.94+tilt+phase,z*4.3+x*.33+warp,12,15,37,44)
+    local steep=stonegrain(source,(x-z*.49)*1.57+phase*1.3+warp,h*3.86+z*.71,40,15,45,38)
+    local cut=stonegrain(source,x*4.33+z*.47+phase*1.68,h*6.4+warp,91,12,42,26)
+    local mix=unit(face*1.55)
+    local a=lerp(flat-.277,steep-.245,mix)
+    return max(-.23,min(.24,a*.82+(cut-.227)*(.18+mix*.22)))
+end
+
 -- Alluvial geometry is shared by the wash and the adjacent banks:
 -- eroded pads give way to a darker core, then split into shallow branches.
 function M.wash(x,y,center,span,top,side,sediment,moisture,phase)

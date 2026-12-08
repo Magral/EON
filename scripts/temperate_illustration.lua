@@ -134,6 +134,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local composition=(openland or not arid and not boreal) and Composition.new(
         rng,gorge,side,aspect,elevation,openland)
     local projected=project_relief and composition and Projection.new(rng,gorge,side,aspect,elevation,openland)
+    if projected and basalt_asset==nil then
+        local elements=load_elements("middle-ground",{"basalt-slope"})
+        basalt_asset=elements and elements[1] or false
+    end
     local skyline={}
     local skyline_batch=projected and 16 or 64
     for i=0,width-1 do
@@ -223,11 +227,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local ledges=unit((face*.83+fracture*.49+bedding*.19-.25)*2.1)
                     local exposed=ledges*(1-life*.41)*(.39+.61*elevation)
                     local glare=unit(normal+shaft*.18-wear*.13)
-                    local gray=.157+glare*.33+fracture*.18+dust*.10
-                        +exposed*(bedding*.083-wear*.10)+seam*.020
+                    local grain=Geology.relief_material(basalt_asset,wx,z,height_at,face,rill,salt)
+                    local accretion=unit((face*.68+fracture*.79+bedding*.19-.26)*2)
+                    local rockgrain=grain*(.32+accretion*.36)*(.52+z*.48)
+                    local gray=.157+glare*.32+fracture*.17+dust*.068
+                        +exposed*(bedding*.083-wear*.083)+seam*.018+rockgrain
                     local soil_r=.077+glare*.199+oxide*(openland and .19 or .042)+dust*.030
                     local soil_g=.136+glare*.263+moisture*.052+dust*.034
                     local soil_b=.112+glare*.16+recipe.geology.cool*.083+dust*.026
+                    local scrub=unit((1-face)*.72+.18+fracture*.53)*grain*(.15+life*.19)
+                    soil_r,soil_g,soil_b=soil_r+scrub*.92,soil_g+scrub*1.09,soil_b+scrub*.96
                     if openland then
                         soil_g=soil_g-.058+oxide*.049
                         soil_b=soil_b-.032+oxide*.032
