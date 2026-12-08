@@ -251,8 +251,14 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local grain=Geology.relief_material(basalt_asset,wx,z,height_at,face,rill,salt)
                     local accretion=unit((face*.68+fracture*.79+bedding*.19-.26)*2)
                     local rockgrain=grain*(.32+accretion*.36)*(.52+z*.48)
-                    local gray=.157+glare*.32+fracture*.17+dust*.068
-                        +exposed*(bedding*.083-wear*.083)+seam*.018+rockgrain
+                    -- Broad rock ribs share the projected world position
+                    -- with scree; fine joint detail never defines the mass.
+                    local fold=mottle(wx*6.4+z*.91,height_at*8.6+z*2.1,salt+319)
+                    local dry_face=unit((face*.91+fold*.74+rill*.42-.42)*2.1)
+                    local exposure=unit(exposed+dry_face*(.19+elevation*.19))
+                    local beam=unit((normal-.27)*1.62+shaft*.24)
+                    local gray=.107+beam*.47+fracture*.11+dust*.054
+                        +exposure*(bedding*.069-wear*.102)+seam*.013+rockgrain
                     local soil_r=.077+glare*.199+oxide*(openland and .19 or .042)+dust*.030
                     local soil_g=.136+glare*.263+moisture*.052+dust*.034
                     local soil_b=.112+glare*.16+recipe.geology.cool*.083+dust*.026
@@ -262,13 +268,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         soil_g=soil_g-.058+oxide*.049
                         soil_b=soil_b-.032+oxide*.032
                     end
-                    local iron=oxide*(.58+fracture*.65+bedding*.36)
-                    local rr=soil_r+(gray+iron*.149-soil_r)*exposed
-                    local gg=soil_g+(gray*.98+iron*.055-soil_g)*exposed
-                    local bb=soil_b+(gray*1.09-iron*.061-soil_b)*exposed
+                    local iron=oxide*(.58+fold*.65+bedding*.36)
+                    local rr=soil_r+(gray+iron*.149-soil_r)*exposure
+                    local gg=soil_g+(gray*.97+iron*.055-soil_g)*exposure
+                    local bb=soil_b+(gray*1.10-iron*.061-soil_b)*exposure
                     local low=unit(1-abs(y-.51)*5.7)
-                    local mist_light=(1-z)^2*(.13+moisture*.22+low*.13)
-                    local air=unit((1-z)*(.27+valley_air*.21)+mist*.045+mist_light)
+                    -- The luminous valley air stays low. Crests keep a
+                    -- clear lit/shaded break without changing the route.
+                    local mist_light=(1-z)^2*(.065+moisture*.115+low^2*(.14+moisture*.21))
+                    local air=unit((1-z)*(.23+valley_air*.19)+mist*.035+mist_light)
                     local cover=unit(profile.edge-j)
                     local cool=air*(.40+moisture*.24)
                     local sunlit=glare*unit(shaft*.44+normal*.38)*(1-air*.69)
@@ -574,6 +582,34 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     if not arid and not openland and undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
     if boreal and conifers==nil then conifers=load_elements("boreal",{"firs","canopy"}) end
     local botanical=not boreal and not openland and trees
+    -- Contact is a property of the seeded bank under the specimen, not
+    -- an opaque oval asset on top of it. Follow the reach across rows,
+    -- preserve its shoreline, and modulate the current ground material.
+    local function root_contact(q,w,activity)
+        local range=max(2,min(w*.29,q.h*.44))
+        local depth=max(1,q.h*.081)
+        for y=max(0,floor(q.y-depth*1.6)),min(height-1,floor(q.y+depth*.84)) do
+            pause()
+            local v=(y+.5-q.y)/depth
+            local river,breadth=course((y+.5)/height)
+            local cx=q.x-side*v*range*.14
+            for x=max(0,floor(cx-range)),min(width-1,floor(cx+range)) do
+                local u=(x+.5-cx)/range
+                local edge=abs((x+.5)/width-river)-breadth
+                if edge>0 then
+                    local core=unit(1-u*u-(v+.23)^2*.62)
+                    local grain=mottle(x/width*48,y/height*92,salt+1799)
+                    local taper=unit(edge*width*.66)
+                    local dark=core^2*(.48+grain*.14)*activity*taper
+                    local moss=core*(1-core)*grain*moisture*life*activity*taper
+                    local i=y*width+x+1
+                    local r,g,b=cloth[i]:byte(1,3)
+                    cloth[i]=pixel(r/255*(1-dark)+moss*.21,
+                        g/255*(1-dark*.89)+moss*.36,b/255*(1-dark*.81)+moss*.08)
+                end
+            end
+        end
+    end
     local function composite_element(q,source,mirror,haze,tint,shadow)
         local sh,sw=source.height,source.width
         local h=q.h
@@ -598,6 +634,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 end
             end
         end
+        if projected and q.root then root_contact(q,w,q.root) end
         local cast=sunfield(q.x/width,q.y/height)*solar
         local src=source.buffer
         for y=max(0,floor(q.y)),min(height-1,floor(q.y+h)-1) do
@@ -1012,7 +1049,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 dryland(q,dist,placement:fork(name))
             elseif botanical and (layer==1 or (layer==2 and placement:float(0,1)<.47)) then
                 local index=placement:float(0,1)<(.19+.62*moisture) and 2 or 1
-                composite_element({x=q.x,y=q.y,h=q.h*1.52,v=q.v},botanical[index],
+                composite_element({x=q.x,y=q.y,h=q.h*1.52,v=q.v,root=layer==1 and .95 or .46},botanical[index],
                     side==1,dist*.74,placement:float(.73,1.02),1)
             else
                 local x,y,h=q.x,q.y,q.h
@@ -1065,14 +1102,14 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             -- Root placement is independent of the silhouette's off-center
             -- trunk. Reflect the canopy toward the open water, not away.
             composite_element({x=hero.x*width,y=hero.y*height,h=hero.h*height,
-                v=hero.v,anchor=side<0 and .36 or .64,soft_base=.064},
+                v=hero.v,anchor=side<0 and .36 or .64,soft_base=.038,root=1},
                 glassfern[1],side>0,.045,.93,.87)
         elseif crown_asset then
             local yn=group:float(.086,.119)
             local river,breadth=course(yn)
             local x=side*group:float(.214,.262)+river+side*breadth*.39
             local crown_height=(.63+life*.15+moisture*.095)*height
-            composite_element({x=x*width,y=yn*height,h=crown_height,v=group:float(.94,1.065),soft_base=.028},
+            composite_element({x=x*width,y=yn*height,h=crown_height,v=group:float(.94,1.065),soft_base=.028,root=.90},
                 crown_asset,side==-1,.055,.96,.78)
         else
             mature_crown=false

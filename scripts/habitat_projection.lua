@@ -44,7 +44,14 @@ local function surface(s,x,z)
     for i,m in ipairs(s.masses) do
         local dz=(z-m[2])/m[4]
         local dx=(u-m[1]+m[6]*dz*m[3])/m[3]
-        local cone=ease(1-(dx*dx+dz*dz)*.81)*m[5]
+        -- An oblique ridge with two unequal sides. A smooth foot
+        -- joins the valley, but the main face is not a round dome.
+        local shoulder=dx+.14*(dz*dz-.35)
+        local span=abs(shoulder)*(shoulder*m[6]>0 and 1.21 or .91)
+        local flank=span*.81+dz*dz*.43
+        local foot=ease(1-(dx*dx+dz*dz)*.80)
+        local ridge=unit(1-flank)
+        local cone=(foot*.38+ridge*.62)*m[5]
         sum=sum+cone
         peak=max(peak,cone)
     end
