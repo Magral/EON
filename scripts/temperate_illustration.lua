@@ -97,6 +97,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 lean=relief:float(-.18,.18),height=relief:float(.78,1.12)}
         end
     end
+    local gorge=course(channel_top)
+    local ravine_style=close and not boreal and not arid
     local skyline={}
     for i=0,width-1 do
         local x=(i+.5)/width
@@ -108,6 +110,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local ledge=sin(u*19.1-weather)+sin(u*27.3+phase)*.36
             local crest=mottle(u*22,plane*17.3,salt+81)
             slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014+crest*.049)*ridge_gain
+            if ravine_style then
+                -- The banks rise at different distances from the same
+                -- river. The lowered opening, not a row of same-height
+                -- ridges, draws the eye to its distant bend.
+                local center=gorge+side*(plane-2)*.061
+                local spread=.105+plane*.024
+                local cut=unit(1-abs(x-center)/spread)
+                local shoulder=unit(abs(x-center)*1.58)*(.026+elevation*.073)
+                slopes[plane]=slopes[plane]-cut*cut*(.027+plane*.024)+shoulder
+            end
             local normal=.36*3.1*math.cos(u*3.1+phase)
                 +.12*8.9*math.cos(u*8.9+weather)+.22*math.cos(u*19.1-weather)
             faces[plane]=unit(.53-side*normal*.31)
@@ -197,7 +209,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         local ice_light=.55+face*.26
                         lr,lg,lb=lr+(ice_light-lr)*snow,lg+(ice_light+.10-lg)*snow,lb+(ice_light+.20-lb)*snow
                     end
-                    if close then
+                    if ravine_style then
+                        local distance=(3-plane)*.5
+                        local belt=unit(1-abs(x-open)*aspect*1.52)
+                        local veil=unit(1-abs(y-(.478+seam*.037))*9)
+                        haze=unit(haze+veil*(.12+distance*.21)*(.36+valley_air*.64)*belt)
+                        local cold=distance*(.33+valley_air*.33)
+                        lr=lr+(r*.80+shaft*.073-lr)*haze
+                        lg=lg+(g*.94+shaft*.065-lg)*haze
+                        lb=lb+(b*(.99+cold*.19)+.047*cold-lb)*haze
+                    elseif close then
                         lr,lg,lb=lr+(r*.95+shaft*.045-lr)*haze,
                             lg+(g*.96+shaft*.031-lg)*haze,lb+(b*.99-lb)*haze
                     else
@@ -240,6 +261,17 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local cover=unit((frost*.73+patch*.47+strata*.57-damp*.11-.31)*4.3)
                     local ice_light=.48+lit*.31+grit*.77
                     lr,lg,lb=lr+(ice_light-lr)*cover,lg+(ice_light+.085-lg)*cover,lb+(ice_light+.17-lb)*cover
+                end
+                if ravine_style then
+                    -- Near-bank soil stays shaded under mature crowns;
+                    -- a few warm rock shelves catch light, the whole bank
+                    -- no longer reads as a single orange sheet.
+                    local canopy=unit((moss*.84+.30*patch-.28)*2.1)*life
+                    local gravel_cut=unit((seam*.68+patch*.65-.36)*2.6)*(1-canopy)*elevation
+                    local bounce=unit(.14+shear*.18+shaft*.78)
+                    lr=lr*(1-canopy*.67)+gravel_cut*(.079+bounce*.24)
+                    lg=lg*(1-canopy*.30)+gravel_cut*(.051+bounce*.12)
+                    lb=lb+canopy*.075+gravel_cut*.088
                 end
                 local veil=unit(1-d)*mist*.36
                 lr,lg,lb=lr+(r-lr)*veil,lg+(g-lg)*veil,lb+(b-lb)*veil
@@ -300,6 +332,14 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             lr=lr*(1-leaf*.33)+shallow*caustic*.095
                             lg=lg*(1-leaf*.24)+shallow*(.12+caustic*.14)
                             lb=lb*(1-leaf*.37)+shallow*(.052+caustic*.14)
+                            if ravine_style then
+                                local light_gap=unit(1-abs(x-open)/(.013+w*.94))
+                                local bend=unit((strata+.23*seam-.25)*1.77)
+                                local glade=light_gap*bend*(.30+solar*.70)
+                                lr=lr+glade*.051
+                                lg=lg+glade*.19
+                                lb=lb+glade*.096
+                            end
                         end
                         if boreal then
                             local sheet=unit((frost*.91+bottom*.33+strata*.51-depth*.18-.42)*3.1)
@@ -508,6 +548,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local trees_per_bank=2+floor(life*2.7+moisture*.9)
             if boreal and not conifers then break end
             local ybase=band==2 and .401 or .329
+            if ravine_style then ybase=band==2 and .426 or .315 end
             for bank_side=-1,1,2 do
                 for i=1,trees_per_bank do
                     local y=ybase+placement:float(-.016,.019)
@@ -515,10 +556,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local dx=(i-.40)/trees_per_bank
                     local px=open+bank_side*(river+.031+dx*.53+placement:float(-.025,.025))
                     local silhouette=placement:float(.088,.153)*(1.26-band*.19)*(.84+life*.35)
+                    if ravine_style then
+                        local recede=band==2 and .71 or 1.06
+                        silhouette=silhouette*recede*(.79+dx*.33)
+                        px=open+bank_side*(river+.061+dx*.51+placement:float(-.039,.039))
+                    end
                     composite_element({x=px*width,y=y*height,h=silhouette*height,
                             v=placement:float(1.15,1.73),soft_base=.14},
                         (boreal and conifers and conifers[2]) or midland[2],side==1,
-                        (band==2 and .43 or .234),placement:float(.80,1.01),0)
+                        (band==2 and (ravine_style and .62 or .43) or .234),
+                        placement:float(.80,1.01),0)
                 end
             end
         end
@@ -595,10 +642,20 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     for layer=(arid and 0 or 3),1,-1 do
         local dist=(layer-1)*.34
         local trees={}
-        for k=1,density+layer*5-(framed and layer==1 and 5 or 0) do
+        local count=density+layer*5-(framed and layer==1 and 5 or 0)
+        if ravine_style then
+            -- A close plant, a bank, and the distant forest should read
+            -- as distinct sizes. Leave space around the focal cliff.
+            count=layer==1 and max(3,floor(count*.48)) or floor(count*.72)
+        end
+        for k=1,count do
             local y=(layer==3 and .374 or layer==2 and .285 or .09)+rng:float(0,.075)
             local open,w=course(y)
             local x=rng:float(-.024,1.024)
+            if ravine_style and layer==1 then
+                local edge=rng:float(.018,.262)
+                x=k%2==0 and edge or 1-edge
+            end
             local yr=(layer==3 and .055 or layer==2 and .135 or .31)*rng:float(.54,1.42)
             if abs(x-open)>w+.045+yr/aspect*.25 then
                 trees[#trees+1]={x=x*width,y=y*height,h=yr*height,v=rng:float(.7,1.38)}
