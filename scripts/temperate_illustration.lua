@@ -200,7 +200,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local mist=unit(1-abs(y-.54)*8)
             local profile=skyline[i]
             local cloud=0
-            if y>.69 then
+            if not projected and y>.69 then
                 local vapor=mottle(v*10.4+y*3,y*50-v*2,salt+317)
                 local drift=mottle(v*4+y*2,y*18-v*.9,salt+113)
                 local edge=unit((drift+vapor*.36-.05)*4)
@@ -226,13 +226,18 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local face_light=shaft*.31+glow*.23
                 local dust=recipe.dryness*air_bank
                 local cel=.12+.16*solar
-                local front=mottle(v*2.7+y*.48,y*7.9-v*.19,salt+682)
-                local cloud_pocket=mottle(v*6.3-.43*y,(y-.62)*19+phase,salt+841)
-                local cloud_core=unit((cloud_pocket*.69+front*1.52+.11-moisture*.16)*3.2)
-                    *unit((y-.61)*5.1)*unit((1-y)*9)
-                local rim=mottle(v*14+y*3.2,y*46-v*.8,salt+283)
-                local vapor=cloud_core*unit(.42+rim*.81+face_light*.43)
-                    *(.12+moisture*.39)
+                local vapor=0
+                if y>.61 then
+                    local front=mottle(v*2.7+y*.48,y*7.9-v*.19,salt+682)
+                    local cloud_pocket=mottle(v*6.3-.43*y,(y-.62)*19+phase,salt+841)
+                    local cloud_core=unit((cloud_pocket*.69+front*1.52+.11-moisture*.16)*3.2)
+                        *unit((y-.61)*5.1)*unit((1-y)*9)
+                    if cloud_core>0 then
+                        local rim=mottle(v*14+y*3.2,y*46-v*.8,salt+283)
+                        vapor=cloud_core*unit(.42+rim*.81+face_light*.43)
+                            *(.12+moisture*.39)
+                    end
+                end
                 r=cel+horizon*(.25+solar*.07)+face_light*.52+vapor*.94+dust*.102
                 g=cel+.15+horizon*(.36+solar*.07)+face_light*.45+vapor*.91+dust*.040
                 b=cel+.33+horizon*.30+face_light*.27+vapor*.77-dust*.040

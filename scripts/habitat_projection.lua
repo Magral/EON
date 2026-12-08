@@ -54,24 +54,25 @@ local function surface(s,x,z)
             local dx=(u-m[1]+m[6]*dz*m[3])/m[3]
             -- Expose short, inclined scarps and a gentler talus foot.
             -- Individual fault cells shape the break in the skyline.
-            local shoulder=dx+.14*(dz*dz-.35)+(warp-.49)*.16
+            local shoulder=dx+.14*(dz*dz-.35)+(warp-.49)*.27
             local span=abs(shoulder)*(shoulder*m[6]>0 and 1.33 or .86)
-            local flank=span*.87+abs(dz)*.19+dz*dz*.26
+            local flank=span*.99+abs(dz)*.32+dz*dz*.17
             local foot=ease(1-(dx*dx+dz*dz)*.80)
             local ridge=unit(1-flank)
             local scarp=ease((ridge-.53-cut*.065+wear*.060)*12)
                 *ease((1.06-ridge)*3.7)
-            local cone=(foot*.32+ridge*.68+scarp*.076-cut*ridge*.14)*m[5]
+            local cone=(foot*.19+ridge*.81+scarp*.058-cut*ridge*.22)*m[5]
             sum=sum+cone
             peak=max(peak,cone)
         end
     end
-    local ledge=(warp-.46)*.108+(wear-.49)*.043-cut*.041
+    local ledge=(warp-.46)*.124+(wear-.49)*.052-cut*.055
     -- Behind the pass the river's local cut expires into a broad
     -- weathered plateau; it should not open a window to empty sky.
     local distant=ease((.11-z)*5.2)
-    local plateau=.39+sin(u*2.83+s.phase)*.076
-        +sin(u*6.92-z*8.4+s.phase*.61)*.033+sin(u*13+z*20)*.012
+    local spine=1-abs(sin(u*2.83+s.phase+z*.91))
+    local plateau=.32+spine*.146+(warp-.46)*.074-cut*.044
+        +sin(u*6.92-z*8.4+s.phase*.61)*.021
     local h=.031+away*(.13+peak+(sum-peak)*.20+ledge*s.relief)
     return h+(plateau*s.relief-h)*distant,cut
 end
