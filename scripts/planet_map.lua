@@ -1,4 +1,13 @@
 local M = {}
+local Orbit = require "scripts.orbital_camera_probe"
+local function ray(camera,x,y,columns,rows)
+    local u,v=Orbit.unproject(x,y,camera)
+    return u*columns+.5,rows+.5-v*rows
+end
+local function projected(camera,x,y,columns,rows)
+    local u,v=Orbit.project((x-.5)/columns,1-(y-.5)/rows,camera)
+    if u then return .5+u*.5,.5+v*.5 end
+end
 
 M.WIDTH = 320
 M.HEIGHT = 176
@@ -307,7 +316,7 @@ local function sculpt_sample(field,x,y)
         g[a]*wa+g[b]*wb+g[c]*wc+g[d]*wd
 end
 
-function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief, sculpt)
+function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief, sculpt, camera)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
     if grid then
@@ -320,7 +329,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
     local coast_salt = (seed + 419) * 144269
     local shore_salt = (seed + 887) * 144269
     local fields
-    if width == M.WIDTH and height == M.HEIGHT and not grid then
+    if width == M.WIDTH and height == M.HEIGHT and not grid and not camera then
         if not globe_noise or globe_noise.seed ~= seed then
             globe_noise = { seed = seed, terrain = {}, detail = {}, slope = {}, rock = {},
                 coast = {}, fine = {}, cloud = {}, light = {}, atmosphere = {}, alpha = {} }
@@ -394,6 +403,14 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
             else
                 -- Match the row-dependent longitude of the interactive map markers.
                 local map_x = (columns + 1) * 0.5 + nx * columns * 0.5 / row_scale
+                local map_y,ty,north,south,y0=map_y,ty,north,south,y0
+                if camera then
+                    map_x,map_y=ray(camera,nx,ny,columns,rows)
+                    y0=math.floor(map_y)
+                    ty=map_y-y0
+                    north=(clamp(y0,1,rows)-1)*columns
+                    south=(clamp(y0+1,1,rows)-1)*columns
+                end
                 local x0 = math.floor(map_x)
                 local tx = map_x - x0
                 local west, east = (x0 - 1) % columns + 1, x0 % columns + 1
@@ -830,7 +847,7 @@ end
 -- Rivers are a decorative inference from the world, not a second water
 -- simulation. Each land cell sheds toward a strictly lower neighbour.
 -- Only linked catchments that reach a sea are drawn, and never on the live raster.
-local function channel_rows(regions, land, heights, columns, rows, size, seed, checkpoint)
+local function channel_rows(regions,land,heights,columns,rows,size,seed,checkpoint,camera)
     local down, coastal, order, flow = {}, {}, {}, {}
     local function id(x, y)
         if y >= 1 and y <= rows then return (y-1)*columns+(x-1)%columns+1 end
@@ -877,6 +894,7 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
     end)
     local out,tributary,mouths={},{},{}
     local visible_count=math.min(18,#routes)
+    local drawn=0
     for idx=1,visible_count do tributary[routes[idx].j]=true end
     local floor,ceil,sqrt=math.floor,math.ceil,math.sqrt
     for idx=1,visible_count do
@@ -895,12 +913,18 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
             local v=1-(my-.5)/rows
             local ny=v*2-1
             local scale=sqrt(math.max(0,1-ny*ny))
-            local px,py=(.5+(mx-(columns+1)*.5)*scale/columns)*size-.5,v*size-.5
+            local u=.5+(mx-(columns+1)*.5)*scale/columns
+            local ex,ey=dx*scale/columns,-dy/rows
+            if camera then
+                u,v=projected(camera,mx,my,columns,rows)
+                local nx,ny=projected(camera,mx+dx*.06,my+dy*.06,columns,rows)
+                if nx and u then ex,ey=nx-u,ny-v else ex,ey=0,0 end
+            end
+            local px,py=(u or -1)*size-.5,(v or -1)*size-.5
             local distance=sqrt(dx*dx+dy*dy)
             local f=clamp(path.flow*.25,.26,.88)
             local long=size*(.014+f*.023)
             local wide=size*(.006+f*.016)
-            local ex,ey=dx*scale/columns,-dy/rows
             local norm=sqrt(ex*ex+ey*ey)
             if distance>0 and norm>0 then
                 ex,ey=ex/norm,ey/norm
@@ -922,6 +946,7 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
         end
         local joined=tributary[path.i]
         local count=math.max(1,ceil(size*(math.abs(dx)/columns+math.abs(dy)/rows)*1.8))
+        local visible=false
         for step=0,count do
             local t=step/count
             local pulse=math.sin(t*12.566+.37)
@@ -930,7 +955,9 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
             local v=1-(y-.5)/rows
             local ny=v*2-1
             local u=.5+(x-(columns+1)*.5)*sqrt(math.max(0,1-ny*ny))/columns
-            local px,py=u*size-.5,v*size-.5
+            if camera then u,v=projected(camera,x,y,columns,rows) end
+            visible=visible or u~=nil
+            local px,py=(u or -1)*size-.5,(v or -1)*size-.5
             local taper=joined and 1 or clamp(t*5.9,0,1)
             local span=radius*(.54+.46*taper)*(.97+pulse*.11)
             local bed=span+1.34
@@ -951,9 +978,10 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
                 end
             end
         end
+        if visible then drawn=drawn+1 end
         if checkpoint then checkpoint(0,size) end
     end
-    return out,visible_count,mouths
+    return out,camera and drawn or visible_count,mouths
 end
 
 -- This coast pass is attached to scanlines only for the paused detail globe.
@@ -961,7 +989,7 @@ end
 -- Aerial stands give the biome view the illustrated scale of an atlas.
 -- Reuse the habitat art, but anchor each stand to seeded land in the actual
 -- biome. The bounded row spans are composited into the existing detail map.
-local function stand_rows(regions,size,seed,art,insolation,checkpoint)
+local function stand_rows(regions,size,seed,art,insolation,checkpoint,camera)
     if not art then return {},0 end
     local result,count={},0
     local light=clamp(.65+.04*(tonumber(insolation) or 9),.67,1)
@@ -987,8 +1015,10 @@ local function stand_rows(regions,size,seed,art,insolation,checkpoint)
                             *(patch==1 and 1 or .63)
                         local w=math.max(7,math.floor(size*spread*projection))
                         local h=math.max(6,math.floor(size*spread*(r.biome=="boreal_forest" and .76 or .66)))
-                        local x=math.floor(size*(.5+lon/16*projection)-w*.5)
-                        local y=math.floor(size*(.5+lat*.5)-h*.23)
+                        local u,v=.5+lon/16*projection,.5+lat*.5
+                        if camera then u,v=projected(camera,lon+8.5,4.5-lat*4,16,8) end
+                        local x=math.floor(size*(u or -1)-w*.5)
+                        local y=math.floor(size*(v or -1)-h*.23)
                         local item={x=x,w=w,y=y,h=h,art=crown,
                             light=light*(.74+.23*projection+.10*(1-lon/8)),
                             cool=clamp((.55-temp)*1.8,0,.4),flip=roll<odds*.41}
@@ -997,7 +1027,7 @@ local function stand_rows(regions,size,seed,art,insolation,checkpoint)
                             if not line then line={}; result[py]=line end
                             line[#line+1]=item
                         end
-                        count=count+1
+                        if u then count=count+1 end
                     end
                 end
             end
@@ -1041,7 +1071,7 @@ local function stand_pixel(pixel,px,py,span)
         math.min(alpha,math.floor(b*mix+(cb+ca*span.cool*.26)*l+.5)),alpha)
 end
 
-function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art)
+function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art,camera)
     local columns,rows=16,8
     local land,sediment,height,forest,sea_ice={},{},{},{},{}
     for i,r in ipairs(regions) do
@@ -1058,8 +1088,8 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local coast_salt=(raster_seed+419)*144269
     local shore_salt=(raster_seed+887)*144269
     local detail_salt=(raster_seed+4099)*144269
-    local river_rows,channels,mouth_rows=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
-    local stands,stand_count=stand_rows(regions,size,raster_seed,stand_art,insolation,checkpoint)
+    local river_rows,channels,mouth_rows=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint,camera)
+    local stands,stand_count=stand_rows(regions,size,raster_seed,stand_art,insolation,checkpoint,camera)
     local sculpt=sculpt_orbital(regions,land,height,raster_seed,checkpoint)
     local finished={}
     local function coat_row(py,pixels)
@@ -1077,6 +1107,14 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
             local nx=u*2-1
             if math.abs(nx)<scale then
                 local sx=(columns+1)*.5+nx*columns*.5/scale
+                local sy,ty,n,s=sy,ty,n,s
+                if camera then
+                    sx,sy=ray(camera,nx,ny,columns,rows)
+                    local y0=math.floor(sy)
+                    ty=sy-y0
+                    n=(clamp(y0,1,rows)-1)*columns
+                    s=(clamp(y0+1,1,rows)-1)*columns
+                end
                 local x0=math.floor(sx)
                 local tx=sx-x0
                 local w,e=(x0-1)%columns+1,x0%columns+1
@@ -1235,6 +1273,15 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local nx=(px+.5)*2/size-1
                     if math.abs(nx)<scale and not (rivers and rivers[px]) then
                         local sx=(columns+1)*.5+nx*columns*.5/scale
+                        local ty,n,s=ty,n,s
+                        if camera then
+                            local lat
+                            sx,lat=ray(camera,nx,ny,columns,rows)
+                            local y0=math.floor(lat)
+                            ty=lat-y0
+                            n=(clamp(y0,1,rows)-1)*columns
+                            s=(clamp(y0+1,1,rows)-1)*columns
+                        end
                         local x0=math.floor(sx)
                         local tx=sx-x0
                         local w,e=(x0-1)%columns+1,x0%columns+1
@@ -1270,7 +1317,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
         end
         finished[py+1]=table.concat(pixels)
     end
-    M.rasterize(regions,colors,seed,size,size,ocean,true,nil,true,false,insolation,checkpoint,coat_row,true,sculpt)
+    M.rasterize(regions,colors,seed,size,size,ocean,true,nil,true,false,insolation,checkpoint,coat_row,true,sculpt,camera)
     return table.concat(finished),channels,stand_count
 end
 

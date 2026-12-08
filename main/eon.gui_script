@@ -16,6 +16,7 @@ local DynamicTexture = require "visual_core.dynamic_texture"
 local TextureCache = require "visual_core.texture_cache"
 local ScreenLayout = require "visual_core.screen_layout"
 local PlanetAtmosphere = require "scripts.planet_atmosphere"
+local CameraProbe = require "scripts.orbital_camera_probe"
 local UiChrome = require "scripts.ui_chrome"
 local WaterMotion = require "visual_core.water_motion"
 local PanoramaForeground = require "scripts.panorama_foreground"
@@ -358,6 +359,9 @@ local function get_geometry(self)
         cell_x = cell_x,
         planet_diameter = planet_diameter,
         close_frame = close_frame,
+        camera_probe = close_frame and self.paused and
+            sys.get_config_int("eon.orbital_probe",0)==1 and
+            CameraProbe.camera(sys.get_config_int("eon.orbital_lon",-22),sys.get_config_int("eon.orbital_lat",20)) or nil,
         map_near_top = globe_max_y,
         map_near_bottom = 65,
         map_end = margin+map_area,
@@ -382,6 +386,12 @@ local function region_row_scale(g, region)
 end
 
 local function region_position(g, region)
+    if g.camera_probe then
+        local x,y=CameraProbe.project((region.x-.5)/g.map_columns,1-(region.y-.5)/g.map_rows,g.camera_probe)
+        if not x then return g.width+500,g.height+500 end
+        return g.map_left+g.grid_width*.5+x*g.planet_diameter*.5,
+            g.planet_bottom+(y+1)*g.planet_diameter*.5
+    end
     local scale = region_row_scale(g, region)
     return g.map_left + g.grid_width * 0.5 +
         (region.x - (g.map_columns + 1) * 0.5) * g.cell_x * scale,
@@ -393,6 +403,14 @@ end
 local function pick_region(g, regions, x, y)
     if not g or not x or not y then return end
     if g.close_frame and (y<g.map_near_bottom or y>g.map_near_top) then return end
+    if g.camera_probe then
+        local u,v=CameraProbe.unproject((x-g.map_left-g.grid_width*.5)*2/g.planet_diameter,
+            (y-g.planet_bottom)*2/g.planet_diameter-1,g.camera_probe)
+        if not u then return end
+        local i=math.min(g.map_columns,math.floor(u*g.map_columns)+1)
+        local j=math.min(g.map_rows,math.floor((1-v)*g.map_rows)+1)
+        return (j-1)*g.map_columns+i
+    end
     for index, region in ipairs(regions) do
         local cx, cy = region_position(g, region)
         if math.abs(y - cy) <= (g.cell + 1) * .5 and
@@ -858,7 +876,7 @@ local function load_orbital_canopy(self)
     if self.android_probe then print("EON ANDROID ORBITAL CANOPY texels="..size*size) end
     return self.orbital_canopy_tile
 end
-local function show_orbital_detail(self,node,key,regions,colors,ocean,insolation)
+local function show_orbital_detail(self,node,key,regions,colors,ocean,insolation,camera)
     self.orbital_target={node=node,key=key}
     if self.orbital_ready==key then
         gui.set_texture(node,ORBITAL_DETAIL_NAME)
@@ -877,10 +895,12 @@ local function show_orbital_detail(self,node,key,regions,colors,ocean,insolation
     local job={key=key,world=self.world,slices=0,wall=0}
     local size,seed=ORBITAL_DETAIL_SIZE,self.world.meta.seed
     job.worker=coroutine.create(function()
-        return PlanetMap.detail_surface(snapshot,colors,seed,size,ocean,insolation,
-            function(row,height)
-                if row<height and socket.gettime()>=job.deadline then coroutine.yield() end
-            end,load_orbital_canopy(self),ValleyIllustration.orbital_stands())
+        local function checkpoint(row,height)
+            if row<height and socket.gettime()>=job.deadline then coroutine.yield() end
+        end
+        local buffer,channels,stands=PlanetMap.detail_surface(snapshot,colors,seed,size,ocean,insolation,
+            checkpoint,load_orbital_canopy(self),ValleyIllustration.orbital_stands(),camera)
+        return buffer,channels,stands
     end)
     self.orbital_job=job
     if self.android_probe then print("EON ANDROID ORBITAL QUEUED key="..key) end
@@ -1196,12 +1216,13 @@ local function draw_map(self, g)
         self.map_position_node = surface
         if self.paused and not self.creator_modal and self.view=="map" and
             self.layer=="biome" and self.planet_texture_key==texture_key then
-            local key=texture_key..":orbital-coherent-light-544-v1:"..tostring(self.world.meta.year)
+            local key=texture_key..":orbital-coherent-light-544-v1:"..tostring(self.world.meta.year)..
+                (g.camera_probe and ":camera-probe" or "")
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (self.orbital_job and self.orbital_job.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
             end
-            show_orbital_detail(self,surface,key,map.regions,colors,{r=ocean.x,g=ocean.y,b=ocean.z},insolation_band)
+            show_orbital_detail(self,surface,key,map.regions,colors,{r=ocean.x,g=ocean.y,b=ocean.z},insolation_band,g.camera_probe)
         end
         draw_clouds(self, g, center_x, center_y)
         -- The natural atmosphere is the edge on the biome view; guide lines
