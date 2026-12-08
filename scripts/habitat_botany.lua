@@ -13,7 +13,7 @@ function M.dryland(random,moisture,life,temperature)
     local function bud(x,y,h,spread,flip)
         leaves[#leaves+1]={x=x,y=y,h=h,w=spread,mirror=flip,tint=random:float(.81,1.14)}
     end
-    local trunk=.040+life*.025
+    local trunk=.049+life*.028
     local top=random:float(.57,.76)
     local growth=.72+wet*.38
     limb(0,0,bend,top,trunk,-bend*.28,.85)
@@ -29,7 +29,7 @@ function M.dryland(random,moisture,life,temperature)
         local flare=spread*.37+sign*.057
         limb(x,y,x+spread,t,trunk*random:float(.37,.58),flare*.80,.86)
         limb(x+spread*.65,t-.08,x+spread+flare*.85,t+.025,trunk*.22,flare*.26,.91)
-        local h=random:float(.114,.205)*growth
+        local h=random:float(.183,.264)*growth
         local width=random:float(.97,1.55)*(.96+.16*temperature)
         bud(x+spread+flare*.69,t-.013,h,width,sign<0)
         if i==1 or wet>.42 then
@@ -38,7 +38,7 @@ function M.dryland(random,moisture,life,temperature)
     end
     -- Taller interior leaves bridge the forks, leaving lower windows
     -- where a legible trunk silhouette remains visible.
-    bud(bend,top+.035,random:float(.145,.213)*growth,random:float(1.05,1.39),sides==1)
+    bud(bend,top+.035,random:float(.184,.251)*growth,random:float(1.05,1.39),sides==1)
     table.sort(leaves,function(a,b) return a.y<b.y or a.y==b.y and a.x<b.x end)
     return wood,leaves
 end

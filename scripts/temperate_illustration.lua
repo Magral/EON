@@ -912,7 +912,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         drought_bough=elements and elements[1] or false
     end
     local function dryland(q,dist,specimen)
-        local x,y,h=q.x,q.y,q.h
+        local x,y,h=q.x,q.y,q.h*1.14
         local sx=q.v*width/height/aspect
         local wood,buds=Botany.dryland(specimen,moisture,life,season or .55)
         local rx=max(1,h*sx*.39)
@@ -974,20 +974,30 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             -- as distinct sizes. Leave space around the focal cliff.
             count=layer==1 and max(3,floor(count*.48)) or floor(count*.72)
         end
+        local ground=(openland and drought_bough) and rng:fork("dryland.layout."..layer) or rng
+        if openland and drought_bough and layer==1 and count>0 and life>.12 then
+            local yn=ground:float(.081,.109)
+            local river,breadth=course(yn)
+            -- Keep the landmark crown on the bank opposite the large
+            -- outcrop. The position and size remain world-derived.
+            local xn=unit(river+side*(breadth+ground:float(.22,.31)))
+            trees[1]={x=xn*width,y=yn*height,h=(.29+life*.34)*height,v=ground:float(.85,1.20)}
+            count=count-1
+        end
         for k=1,count do
-            local y=(layer==3 and .374 or layer==2 and .285 or .09)+rng:float(0,.075)
+            local y=(layer==3 and .374 or layer==2 and .285 or .09)+ground:float(0,.075)
             local open,w=course(y)
-            local x=rng:float(-.024,1.024)
+            local x=ground:float(-.024,1.024)
             if ravine_style and layer==1 then
-                local edge=rng:float(.018,.262)
+                local edge=ground:float(.018,.262)
                 x=k%2==0 and edge or 1-edge
             end
-            local yr=(layer==3 and .055 or layer==2 and .135 or .31)*rng:float(.54,1.42)
+            local yr=(layer==3 and .055 or layer==2 and .135 or .31)*ground:float(.54,1.42)
             local clearing=hero and layer==1 and abs(x-hero.x)<.115 and abs(y-hero.y)<.105
             clearing=clearing or (falls_head and y+yr*1.52>.34 and
                 abs(x-(falls_foot+falls_head)*.5)<falls_window+yr*.11)
             if not clearing and abs(x-open)>w+.045+yr/aspect*.25 then
-                trees[#trees+1]={x=x*width,y=y*height,h=yr*height,v=rng:float(.7,1.38)}
+                trees[#trees+1]={x=x*width,y=y*height,h=yr*height,v=ground:float(.7,1.38)}
             end
         end
         table.sort(trees,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
