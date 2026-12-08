@@ -617,7 +617,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local sh,sw=source.height,source.width
         local h=q.h
         local w=h*(sw/sh)*width/height/aspect*q.v
-        local left=q.x-w*(q.anchor or .49)
+        local anchor=q.anchor or .49
+        local left=q.x-w*anchor
+        local form=q.form
         local rx,ry=w*.78,max(1,h*.11)
         local length=min(h*.97,w*1.45)
         if shadow>0 then
@@ -626,6 +628,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local dy=(y-q.y)/ry
                 local open,river=course((y+.5)/height)
                 local cx=q.x-side*(.40-dy*.27)*length
+                if form then cx=cx+form.bend*w*.54 end
                 for x=max(0,floor(cx-rx)),min(width-1,floor(cx+rx)) do
                     if abs((x+.5)/width-open)>river then
                         local dx=(x-cx)/rx
@@ -647,8 +650,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local sy=v*(sh-1)
             local iy=floor(sy);local dy=sy-iy
             local row,next_row=iy*sw,min(sh-1,iy+1)*sw
-            for x=max(0,floor(left)),min(width-1,floor(left+w)-1) do
-                local u=unit((x+.5-left)/w)
+            local row_width,row_left=w,left
+            if form then
+                local crown=unit((v-.24)*2)
+                local flare=crown*(1-.67*v)
+                row_width=w*(1+form.shoulder*flare-form.pull*v*v)
+                row_left=q.x+w*form.bend*v*v-row_width*anchor
+            end
+            for x=max(0,floor(row_left)),min(width-1,floor(row_left+row_width)-1) do
+                local u=unit((x+.5-row_left)/row_width)
                 local sx=(mirror and 1-u or u)*(sw-1)
                 local ix=floor(sx);local dx=sx-ix
                 local k,l=(row+ix)*4+1,(next_row+ix)*4+1
@@ -666,10 +676,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local front=1-haze
                     local i=y*width+x+1
                     local br,bg,bb=cloth[i]:byte(1,3)
-                    local rim=unit(.52+side*((x+.5-left)/w-.5)*.51+sy/sh*.50)*cast
-                    cloth[i]=pixel(br/255*(1-a)+gain*(r*front*(tint+rim*.48)+a*haze*.26),
-                        bg/255*(1-a)+gain*(g*front*(.89+moisture*.14+rim*.39)+a*haze*.41),
-                        bb/255*(1-a)+gain*(b*front*(.95+rim*.22)+a*haze*.47))
+                    local rim=unit(.52+side*((x+.5-row_left)/row_width-.5)*.51+sy/sh*.50)*cast
+                    local canopy=1
+                    if form then
+                        -- Ambient occlusion on the base, local side light
+                        -- on the irregular crown, not a second sun baked in.
+                        canopy=(.74+unit(v*3.1)*.26)*form.shade
+                    end
+                    cloth[i]=pixel(br/255*(1-a)+gain*(r*front*(tint+rim*.48)*canopy+a*haze*.26),
+                        bg/255*(1-a)+gain*(g*front*(.89+moisture*.14+rim*.39)*canopy+a*haze*.41),
+                        bb/255*(1-a)+gain*(b*front*(.95+rim*.22)*canopy+a*haze*.47))
                 end
             end
         end
@@ -1052,8 +1068,20 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 dryland(q,dist,placement:fork(name))
             elseif botanical and (layer==1 or (layer==2 and placement:float(0,1)<.47)) then
                 local index=placement:float(0,1)<(.19+.62*moisture) and 2 or 1
-                composite_element({x=q.x,y=q.y,h=q.h*1.52,v=q.v,root=layer==1 and .95 or .46},botanical[index],
-                    side==1,dist*.74,placement:float(.73,1.02),1)
+                local tint=placement:float(.73,1.02)
+                local form,mirror=nil,side==1
+                local size=1.52
+                if projected then
+                    local x,y=q.x/width,q.y/height
+                    local river=course(y)
+                    local bank=x<river and -1 or 1
+                    local name=string.format("woodland.crown.%d.%d",floor(x*8192+.5),floor(y*8192+.5))
+                    form=Botany.woodland(placement:fork(name),moisture,life,bank,solar)
+                    size=size*form.stretch
+                    mirror=form.mirror
+                end
+                composite_element({x=q.x,y=q.y,h=q.h*size,v=q.v,root=layer==1 and .95 or .46,form=form},
+                    botanical[index],mirror,dist*.74,tint,1)
             else
                 local x,y,h=q.x,q.y,q.h
                 local sx=q.v*width/height/aspect

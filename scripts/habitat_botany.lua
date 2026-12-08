@@ -2,6 +2,22 @@
 -- buds on the endpoints; no whole specimen or landscape is precomposed.
 local M={}
 local function unit(x) return math.max(0,math.min(1,x)) end
+-- Forest specimens share a small library of trunks and crowns.
+-- Vary the profile in world space while holding the root fixed.
+function M.woodland(random,moisture,life,bank,wind)
+    local wet=unit(moisture*.77+life*.35)
+    local exposed=unit(.33+(1-wet)*.45+wind*.24)
+    local bend=random:float(-.28,.28)+bank*exposed*.21
+    return {
+        bend=bend,
+        shoulder=random:float(-.28,.42)+wet*.17,
+        pull=random:float(.14,.43)*exposed,
+        stretch=random:float(.79,1.19)+wet*.08,
+        mirror=random:integer(0,1)==1,
+        shade=random:float(.84,1.06),
+    }
+end
+
 function M.dryland(random,moisture,life,temperature)
     local wet=unit(moisture*.84+life*.35)
     local sides=random:integer(0,1)==0 and -1 or 1
