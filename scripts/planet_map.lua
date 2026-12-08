@@ -185,6 +185,22 @@ local function mountain_face(spines,x,y,columns,terrain,detail,striae)
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
+-- A serrated but continuous coastal edge in the detailed orbital view.
+-- Direction comes from the actual land gradient. A narrow, domain-warped
+-- stone/bay field bends the shore within the coastal cell only.
+local function orbital_shoreline(x,y,cover,broad,fine,east,south,salt)
+    local threshold=.5+broad+fine*.16
+    local distance=math.abs(cover-threshold)
+    if distance>=.17 then return threshold end
+    local strength=clamp(math.abs(east)+math.abs(south),0,1)*clamp((.17-distance)*16,0,1)
+    local direction=math.abs(east)/math.max(.001,math.abs(east)+math.abs(south))
+    local tall=smooth_noise(x*1.35+y*.28+broad*16,y*3.35+fine*2.7,salt+18091)
+    local wide=smooth_noise(x*2.55-y*.22+fine*2.7,y*1.06-broad*16,salt+18091)
+    local fracture=smooth_noise(x*4.3+y*.23,y*4.8+x*.19,salt+41993)
+    local inlet=clamp((tall*direction+wide*(1-direction)-.50)*2.65,-.67,.67)
+    return threshold+(inlet*.119+(fracture-.5)*.032)*strength
+end
+
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
@@ -310,6 +326,13 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     end
                 end
                 local shoreline = 0.5 + broad_coast + fine * 0.16
+                if detailed_relief and biome_layer and land>.15 and land<.85 then
+                    local east=(land_mask[ne]-land_mask[nw])*north_weight+
+                        (land_mask[se]-land_mask[sw])*ty
+                    local south=(land_mask[sw]-land_mask[nw])*west_weight+
+                        (land_mask[se]-land_mask[ne])*tx
+                    shoreline=orbital_shoreline(detail_x,detail_y,land,broad_coast,fine,east,south,shore_salt)
+                end
                 local is_water = biome_layer and land < shoreline
                 local red, green, blue
                 if not is_water then
@@ -729,7 +752,10 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local x,y=u*224,v*112
                     local broad=(smooth_noise(x*.52,y*.52,coast_salt)-.5)*.30
                     local fine=smooth_noise(x*2.61,y*2.61,shore_salt)-.5
-                    local margin=cover-(.50+broad+fine*.16)
+                    local east_rise=(land[ne]-land[nw])*(1-ty)+(land[se]-land[sw])*ty
+                    local south_rise=(land[sw]-land[nw])*(1-tx)+(land[se]-land[ne])*tx
+                    local threshold=orbital_shoreline(x,y,cover,broad,fine,east_rise,south_rise,shore_salt)
+                    local margin=cover-threshold
                     if stream then stream_land=margin>=0 end
                     if math.abs(margin)<.24 then
                         local high=(height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d)/cover
@@ -741,13 +767,16 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         if margin<0 then
                             local ice=(sea_ice[nw]*a+sea_ice[ne]*b+sea_ice[sw]*c+sea_ice[se]*d)
                                 /math.max(.15,1-cover)
-                            local shelf=clamp(1+margin/(.077+sand*.155-cliff*.043),0,1)
+                            local shelf=clamp(1+margin/(.108+sand*.188-cliff*.059),0,1)
                             local channel=clamp(.13+grain*.99+fine*.29,0,1)
                             local foam=clamp(1+margin/.014,0,1)*clamp((grain+fine*.7-.49)*2.8,0,.62)
                             -- Shallow warm shelves hold a visible lagoon.
                             -- Broken channels preserve depth; an ice-covered
                             -- coast must not acquire tropical turquoise.
-                            local lagoon=shelf*(.59+channel*.41)
+                            local lagoon=shelf*(.47+channel*.53)
+                            local seam=clamp(1-math.abs(shelf-.43+grain*.21)*5.5,0,1)
+                            local bank=seam*clamp((grain-.46)*4.0,0,.68)*sand*(1-cliff*.72)
+                            lagoon=clamp(lagoon+bank*.35,0,1)
                             strength=(lagoon*(.26+sand*.52)*(1-cliff*.65)+foam*.18)*(1-ice*.91)
                             rr,gg,bb=.034+sand*.10+foam*.36,.39+channel*.35+sand*.14+foam*.24,
                                 .50+channel*.26+sand*.10+foam*.17
