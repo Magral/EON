@@ -140,43 +140,46 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         basalt_asset=elements and elements[1] or false
     end
     local skyline={}
-    local skyline_batch=projected and 16 or 64
-    for i=0,width-1 do
-        local x=(i+.5)/width
-        if projected then
-            local rows,edge=Projection.column(projected,x,height)
-            skyline[i]={rows=rows,edge=edge}
-        else
-            local v=(x-.5)*aspect
-            local slopes,faces,runnels={},{},{}
-            for plane=1,3 do
-                local u=v+(plane-1)*.92
-                local spine=.5+.36*sin(u*3.1+phase)+.12*sin(u*8.9+weather)
-                local ledge=sin(u*19.1-weather)+sin(u*27.3+phase)*.36
-                local crest=mottle(u*22,plane*17.3,salt+81)
-                slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014+crest*.049)*ridge_gain
-                local normal=.36*3.1*math.cos(u*3.1+phase)
-                    +.12*8.9*math.cos(u*8.9+weather)+.22*math.cos(u*19.1-weather)
-                faces[plane]=unit(.53-side*normal*.31)
-                if composition then
-                    slopes[plane],faces[plane],runnels[plane]=Composition.column(composition,x,plane)
-                end
-                if arid then
-                    local m=mesa[plane]
-                    local function height_at(t)
-                        local draw=(t-m.center)/m.width
-                        local wear=mottle(t*19,plane*5.7,salt+700)
-                        local head=unit((1.36-abs(draw+wear*.20))*1.68)
-                        return (.716-plane*.103)+(head*(.098+m.height*.089)*ridge_gain
-                            +wear*.031+m.lean*unit(draw+.5))*1.02
+    do
+        local grid=projected and Projection.prepare(projected,pause)
+        local skyline_batch=projected and 8 or 64
+        for i=0,width-1 do
+            local x=(i+.5)/width
+            if projected then
+                local rows,edge=Projection.column(projected,grid,x,height)
+                skyline[i]={rows=rows,edge=edge}
+            else
+                local v=(x-.5)*aspect
+                local slopes,faces,runnels={},{},{}
+                for plane=1,3 do
+                    local u=v+(plane-1)*.92
+                    local spine=.5+.36*sin(u*3.1+phase)+.12*sin(u*8.9+weather)
+                    local ledge=sin(u*19.1-weather)+sin(u*27.3+phase)*.36
+                    local crest=mottle(u*22,plane*17.3,salt+81)
+                    slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014+crest*.049)*ridge_gain
+                    local normal=.36*3.1*math.cos(u*3.1+phase)
+                        +.12*8.9*math.cos(u*8.9+weather)+.22*math.cos(u*19.1-weather)
+                    faces[plane]=unit(.53-side*normal*.31)
+                    if composition then
+                        slopes[plane],faces[plane],runnels[plane]=Composition.column(composition,x,plane)
                     end
-                    slopes[plane]=height_at(v)
-                    faces[plane]=unit(.55-side*(height_at(v+.012)-height_at(v-.012))*16)
+                    if arid then
+                        local m=mesa[plane]
+                        local function height_at(t)
+                            local draw=(t-m.center)/m.width
+                            local wear=mottle(t*19,plane*5.7,salt+700)
+                            local head=unit((1.36-abs(draw+wear*.20))*1.68)
+                            return (.716-plane*.103)+(head*(.098+m.height*.089)*ridge_gain
+                                +wear*.031+m.lean*unit(draw+.5))*1.02
+                        end
+                        slopes[plane]=height_at(v)
+                        faces[plane]=unit(.55-side*(height_at(v+.012)-height_at(v-.012))*16)
+                    end
                 end
+                skyline[i]={slopes=slopes,faces=faces,runnels=runnels}
             end
-            skyline[i]={slopes=slopes,faces=faces,runnels=runnels}
+            if i%skyline_batch==0 then pause() end
         end
-        if i%skyline_batch==0 then pause() end
     end
     for j=0,height-1 do
         local y=(j+.5)/height

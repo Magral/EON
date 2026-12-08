@@ -40,29 +40,32 @@ local function surface(s,x,z)
     local valley=-s.side*(z*.16-z*z*.11)+sin(z*6.2+s.phase)*z*.07
     local u=x-valley
     local away=ease((abs(u)-.073)/(s.open and .38 or .34))
-    local sum,peak=0,0
-    for i,m in ipairs(s.masses) do
-        local dz=(z-m[2])/m[4]
-        local dx=(u-m[1]+m[6]*dz*m[3])/m[3]
-        -- An oblique ridge with two unequal sides. A smooth foot
-        -- joins the valley, but the main face is not a round dome.
-        local shoulder=dx+.14*(dz*dz-.35)
-        local span=abs(shoulder)*(shoulder*m[6]>0 and 1.21 or .91)
-        local flank=span*.81+dz*dz*.43
-        local foot=ease(1-(dx*dx+dz*dz)*.80)
-        local ridge=unit(1-flank)
-        local cone=(foot*.38+ridge*.62)*m[5]
-        sum=sum+cone
-        peak=max(peak,cone)
-    end
-    -- Imperfect joints cut into the same field that supplies normals.
-    -- They drift downhill and break into lobes; no sinusoid ribbons
-    -- are drawn across every vertical face.
+    -- Faults and wearing depend on the same relief coordinates as the
+    -- massif. They cut the profile instead of being painted on top.
     local warp=field(u*4.8,z*5.7,s.salt)
     local drift=u*.93+z*.44+warp*.18
     local wear=field(drift*12,z*11.4,s.salt+31)
     local joint=(1-abs(wear-.27)*3.3)*field(drift*5.9,z*6.4,s.salt+19)
     local cut=max(0,joint)^2
+    local sum,peak=0,0
+    for i,m in ipairs(s.masses) do
+        local dz=(z-m[2])/m[4]
+        if abs(dz)<1.53 then
+            local dx=(u-m[1]+m[6]*dz*m[3])/m[3]
+            -- Expose short, inclined scarps and a gentler talus foot.
+            -- Individual fault cells shape the break in the skyline.
+            local shoulder=dx+.14*(dz*dz-.35)+(warp-.49)*.16
+            local span=abs(shoulder)*(shoulder*m[6]>0 and 1.33 or .86)
+            local flank=span*.87+abs(dz)*.19+dz*dz*.26
+            local foot=ease(1-(dx*dx+dz*dz)*.80)
+            local ridge=unit(1-flank)
+            local scarp=ease((ridge-.53-cut*.065+wear*.060)*12)
+                *ease((1.06-ridge)*3.7)
+            local cone=(foot*.32+ridge*.68+scarp*.076-cut*ridge*.14)*m[5]
+            sum=sum+cone
+            peak=max(peak,cone)
+        end
+    end
     local ledge=(warp-.46)*.108+(wear-.49)*.043-cut*.041
     -- Behind the pass the river's local cut expires into a broad
     -- weathered plateau; it should not open a window to empty sky.
@@ -73,37 +76,73 @@ local function surface(s,x,z)
     return h+(plateau*s.relief-h)*distant,cut
 end
 
-local function section(s,u,z)
-    local scale=.36+z*.87
-    local x=(u+(0.5-s.gorge)*s.aspect*(1-z))/scale
-    local h,cut=surface(s,x,z)
-    return x,h,cut,(.52+(h-.257)*scale)
+-- Sample one fixed screen-space relief grid per raster, independent of
+-- the target size. Columns, normals and shadows read the same grid.
+-- All extra storage is transient: the scene cache still holds pixels only.
+local GRID=272
+local function projection(s,k)
+    local z=k/80
+    return .36+z*.87,(.5-s.gorge)*(1-z)
 end
 
-local function normal(s,x,z)
-    local dx=(surface(s,x+.019,z)-surface(s,x-.019,z))*19
-    local dz=(surface(s,x,z+.015)-surface(s,x,z-.015))*16
+function M.prepare(s,checkpoint)
+    local grid={}
+    for k=-19,81 do
+        local scale,shift=projection(s,k)
+        local row={scale=scale,shift=shift}
+        for i=-4,GRID+4 do
+            local x=(i/GRID-.5+shift)*s.aspect/scale
+            local h,cut=surface(s,x,k/80)
+            row[i*2],row[i*2+1]=h,cut
+            if i%48==0 then checkpoint() end
+        end
+        grid[k]=row
+        checkpoint()
+    end
+    return grid
+end
+
+local function lookup(row,x)
+    local i=floor(x)
+    if i < -4 then return row[-8],row[-7] end
+    if i >= GRID+4 then return row[(GRID+4)*2],row[(GRID+4)*2+1] end
+    local d=x-i
+    i=i*2
+    local h,cut=row[i],row[i+1]
+    return h+(row[i+2]-h)*d,cut+(row[i+3]-cut)*d
+end
+
+local function normal(s,grid,k,lx,wx)
+    local row=grid[k]
+    local spread=.019*GRID*row.scale/s.aspect
+    local right,left=lookup(row,lx+spread),lookup(row,lx-spread)
+    local up,dn=grid[k+1],grid[k-1]
+    local high=lookup(up,(wx*up.scale/s.aspect-up.shift+.5)*GRID)
+    local low=lookup(dn,(wx*dn.scale/s.aspect-dn.shift+.5)*GRID)
+    local dx,dz=(right-left)*19,(high-low)*19.2
     return unit(.53-s.side*dx*.43+dz*.23),unit(abs(dx)*.93+abs(dz)*.59)
 end
 
 -- Nearest visible span wins. Interpolate the depth and normal across
 -- each exposed segment, not across a jump between occluding surfaces.
 -- Store a small record per span and reuse it while painting its pixels.
-function M.column(spec,x,height)
+function M.column(spec,grid,x,height)
     local last,rows,edge=0,{},0
-    local u=(x-.5)*spec.aspect
+    local lx=x*GRID
     local prev_x,prev_h,prev_cut,prev_y
     for k=80,-18,-1 do
         local z=k/80
-        local wx,h,cut,y=section(spec,u,z)
-        y=y*height
+        local row=grid[k]
+        local h,cut=lookup(row,lx)
+        local wx=(x-.5+row.shift)*spec.aspect/row.scale
+        local y=(.52+(h-.257)*row.scale)*height
         if y>edge then
             local finish=min(height-1,floor(y))
-            local shade,face=normal(spec,wx,z)
+            local shade,face=normal(spec,grid,k,lx,wx)
             local z0=unit(z)
             local q={z0,shade,face,cut,h,wx}
             if prev_y and y-prev_y>.48 and finish>=last then
-                local shade0,face0=normal(spec,prev_x,z+1/80)
+                local shade0,face0=normal(spec,grid,k+1,lx,prev_x)
                 q[7]=prev_y
                 q[8]=1/(y-prev_y)
                 q[9]=z0-unit(z+1/80)
