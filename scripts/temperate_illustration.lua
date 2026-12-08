@@ -142,6 +142,11 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local spread=.105+plane*.024
                 local cut=unit(1-abs(x-center)/spread)
                 local shoulder=unit(abs(x-center)*1.58)*(.026+elevation*.073)
+                -- Long distant ridge also rises behind the far bank;
+                -- the near skyline is not another copy at a lower Y.
+                local flank=unit(.53+(x-center)*(-side)*(2.1-.31*plane))
+                local spine_step=sin(u*7.7+phase*.89+plane*.77)*.014
+                shoulder=shoulder+flank*(.051-plane*.008)+spine_step
                 slopes[plane]=slopes[plane]-cut*cut*(.027+plane*.024)+shoulder
             end
             local normal=.36*3.1*math.cos(u*3.1+phase)
@@ -236,12 +241,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     if ravine_style then
                         local distance=(3-plane)*.5
                         local belt=unit(1-abs(x-open)*aspect*1.52)
-                        local veil=unit(1-abs(y-(.478+seam*.037))*9)
+                        local veil=unit(1-abs(y-(.491+gully*.021+seam*.012))*8)
                         haze=unit(haze+veil*(.12+distance*.21)*(.36+valley_air*.64)*belt)
-                        local cold=distance*(.33+valley_air*.33)
-                        lr=lr+(r*.80+shaft*.073-lr)*haze
-                        lg=lg+(g*.94+shaft*.065-lg)*haze
-                        lb=lb+(b*(.99+cold*.19)+.047*cold-lb)*haze
+                        local cold=distance*(.34+valley_air*.36)
+                        local backlight=shaft*veil*(.19+distance*.78)
+                        lr=lr+(r*(.78+cold*.21)+backlight*.133-lr)*haze
+                        lg=lg+(g*(.90+cold*.13)+backlight*.139-lg)*haze
+                        lb=lb+(b*(.97+cold*.23)+backlight*.120-lb)*haze
                     elseif close then
                         lr,lg,lb=lr+(r*.95+shaft*.045-lr)*haze,
                             lg+(g*.96+shaft*.031-lg)*haze,lb+(b*.99-lb)*haze
@@ -491,6 +497,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             end
         end
     elseif midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
+    local falls_head,falls_foot,falls_window
     if not arid and midland then
         local placement=rng:fork("valley.landmarks.v1")
         local source=course(channel_top)
@@ -510,9 +517,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             composite_element({x=x*width,y=.40*height,h=(.15+elevation*.14)*height,v=1.27,soft_base=.18},
                 basalt or midland[1],side==1,.56,.77,0)
         end
+        local focal_falls=ravine_style and cliff_waterfall
         local cliff_y=slope_face and (.298+elevation*.048) or .338
         local cliff_h=.29+elevation*.19+(cliff_waterfall and .06 or 0)
         local x=source+bank*placement:float(.093,.125)
+        if focal_falls then
+            -- Ground the raised cliff at the far bank of the pool.
+            cliff_y=.328
+            cliff_h=cliff_h+.041+elevation*.025
+            x=x-bank*.025
+        end
         -- Several offset faces make a connected shelf rather than a single
         -- freestanding spike, with the ground transition behind vegetation.
         if elevation>.20 and not slope_face then
@@ -526,16 +540,26 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         -- Seasonal spring veils only appear in wet, elevated regions.
         -- The sheet disappears into the canopy over the base.
         if cliff_waterfall then
-            local toe=(cliff_y+.10*cliff_h)*height
-            local crest=(cliff_y+.82*cliff_h)*height
+            local toe=(cliff_y+(focal_falls and .042 or .10)*cliff_h)*height
+            local crest=(cliff_y+(focal_falls and .858 or .82)*cliff_h)*height
             local fall_x=l+w*(side==1 and .57 or .43)
+            if focal_falls then
+                local pool,edge=course(toe/height)
+                local toward=(pool+bank*edge*.68)*width-fall_x
+                local drift=max(-w*.26,min(w*.26,toward))
+                falls_head,falls_foot=fall_x/width,(fall_x+drift)/width
+                falls_window=.018+moisture*.017
+            end
             local length=crest-toe
             for py=max(0,floor(toe-3)),min(height-1,floor(crest)+1) do
                 pause()
                 local t=unit((py-toe)/max(1,length))
                 local tail=1-t
                 local x=fall_x+side*tail*tail*w*.103
-                local stream=max(.65,w*(.034+.045*tail)*(.80+moisture*.24))
+                if focal_falls then
+                    x=fall_x+(falls_foot*width-fall_x)*tail*tail+sin(t*19+phase)*tail*w*.012
+                end
+                local stream=max(.65,w*(.034+(focal_falls and .061 or .045)*tail)*(.80+moisture*.24))
                 local spread=stream+tail*w*.081
                 local starts=unit(t*7+.18)*unit((1-t)*21+.18)
                 for ix=max(0,floor(x-spread-1)),min(width-1,math.ceil(x+spread+1)) do
@@ -549,11 +573,35 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local scatter=unit(.39+solar*.43+texture*.19)
                     blend(ix,py,.080,.169,.193,shadow*starts*.43)
                     blend(ix,py,.34+veil*.47,.55+veil*.37,.63+veil*.34,jet*shimmer*scatter)
+                    if focal_falls then
+                        local ribbon=unit(1-abs(q+.30+sin(t*25+phase)*.12)*2.1)*starts
+                        local edge_light=unit(.54+solar*.28+texture*.31)
+                        blend(ix,py,.71+ribbon*.21,.86+ribbon*.12,.91+ribbon*.081,
+                            ribbon*(.47+edge_light*.42))
+                    end
                     -- Droplets catch the light beyond the sheet and feather
                     -- into vegetation rather than ending at a white ledge.
                     local mist=unit(1-abs(q)*.32)^2*unit(1-t*6)^2
                     local spray=mist*(.18+shimmer*.58)*(.73+solar*.27)
                     if spray>0 then blend(ix,py,.73,.84,.83,spray*.56) end
+                end
+            end
+            if focal_falls then
+                -- Spray merges into an elliptical pool at the foot and
+                -- tapers into the same valley; it is not a floating stripe.
+                local edge=falls_foot*width
+                for py=max(0,floor(toe-height*.055)),min(height-1,math.ceil(toe+height*.069)) do
+                    pause()
+                    local t=(py+.5-toe)/(height*.069)
+                    local center=edge+side*(.32-t*.25)*w*.19
+                    local radius=w*(.16+.15*unit(1-t))*moisture
+                    for ix=max(0,floor(center-radius)),min(width-1,math.ceil(center+radius)) do
+                        local u=(ix+.5-center)/max(1,radius)
+                        local plume=unit(1-u*u-t*t)
+                        local light=unit(.62+fleck(ix,py,salt+2281)*.39)
+                        local foam=plume*plume*light*(.29+solar*.36)
+                        blend(ix,py,.57,.79,.80,foam)
+                    end
                 end
             end
         elseif seep then
@@ -593,11 +641,14 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         silhouette=silhouette*recede*(.79+dx*.33)
                         px=open+bank_side*(river+.061+dx*.51+placement:float(-.039,.039))
                     end
-                    composite_element({x=px*width,y=y*height,h=silhouette*height,
-                            v=placement:float(1.15,1.73),soft_base=.14},
-                        (boreal and conifers and conifers[2]) or midland[2],side==1,
-                        (band==2 and (ravine_style and .62 or .43) or .234),
-                        placement:float(.80,1.01),0)
+                    local v,tint=placement:float(1.15,1.73),placement:float(.80,1.01)
+                    local veils_falls=falls_foot and
+                        abs(px-falls_foot)<falls_window+silhouette*v*.19
+                    if not veils_falls then
+                        composite_element({x=px*width,y=y*height,h=silhouette*height,
+                                v=v,soft_base=.14},(boreal and conifers and conifers[2]) or midland[2],side==1,
+                            (band==2 and (ravine_style and .62 or .43) or .234),tint,0)
+                    end
                 end
             end
         end
@@ -690,6 +741,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             end
             local yr=(layer==3 and .055 or layer==2 and .135 or .31)*rng:float(.54,1.42)
             local clearing=hero and layer==1 and abs(x-hero.x)<.115 and abs(y-hero.y)<.105
+            clearing=clearing or (falls_head and y+yr*1.52>.34 and
+                abs(x-(falls_foot+falls_head)*.5)<falls_window+yr*.11)
             if not clearing and abs(x-open)>w+.045+yr/aspect*.25 then
                 trees[#trees+1]={x=x*width,y=y*height,h=yr*height,v=rng:float(.7,1.38)}
             end
