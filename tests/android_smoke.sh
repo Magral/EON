@@ -292,10 +292,18 @@ PY
     sleep .5
     capture_landscape "$reports/$phase-region-pick.png"
     tap_and_wait "$region_open_x" "$region_open_y" "EON ANDROID PANORAMA region=56"
-    wait_log "EON ANDROID FOREST DETAIL region=56 pixels=768x224" 1 50
+    # Check live navigation above, then freeze this actual save while the
+    # art worker builds a single version. A generic fallback is not a pass.
+    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
+    if ! wait_log "EON ANDROID FOREST DETAIL region=56 pixels=768x224" 1 50; then
+        grep -E 'PANORAMA DETAIL (SCENE|QUEUED|PROGRESS)|FOREST DETAIL ERROR' "$reports/$phase.log" | tail -n 25 || true
+        capture_landscape "$reports/$phase-region-detail-missing.png" || true
+        return 1
+    fi
     capture_landscape "$reports/$phase-region-panorama.png"
     navigation=$(grep -Fc "EON ANDROID VIEW map" "$reports/$phase.log" || true)
     tap_and_wait "$seed_center_x" "$region_back_y" "EON ANDROID VIEW map" "$((navigation + 1))"
+    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-species-layer.png"
@@ -371,11 +379,16 @@ PY
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-outcome-details.png"
     tap_and_wait "$outcome_detail_x" "$outcome_detail_y" "EON ANDROID OUTCOME DETAILS false"
-    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
-    wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
-    wait_log "EON ANDROID FRAME mode=paused samples=60"
+    local pause_count resume_count idle_count frame_count
+    pause_count=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
+    resume_count=$(grep -Fc "EON ANDROID PAUSED false" "$reports/$phase.log" || true)
+    idle_count=$(grep -Fc "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00" "$reports/$phase.log" || true)
+    frame_count=$(grep -Fc "EON ANDROID FRAME mode=paused samples=60" "$reports/$phase.log" || true)
+    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((pause_count + 1))"
+    wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00" "$((idle_count + 1))"
+    wait_log "EON ANDROID FRAME mode=paused samples=60" "$((frame_count + 1))"
     if [[ "$loaded" == "true" ]]; then
-        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false" "$((resume_count + 1))"
     fi
     tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
     wait_log "EON ANDROID CREATOR SCENE region=1 biome="
@@ -385,7 +398,7 @@ PY
         tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
     else
         tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR CLOSED PAUSED"
-        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false" "$((resume_count + 1))"
     fi
     wait_log "EON ANDROID AUDIO EFFECT creator"
     if [[ "$loaded" != "true" ]]; then

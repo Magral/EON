@@ -1488,6 +1488,10 @@ local function show_forest_detail(self, node, key, generate, tag, card)
     self.forest_detail_target = {key=key,node=node,world=self.world}
     local job = self.forest_detail_job
     if not job or job.key ~= key or job.world ~= self.world then
+        if not card and self.android_probe then
+            print(string.format("EON ANDROID PANORAMA DETAIL QUEUED region=%d year=%d key=%s previous_slices=%d",
+                self.selected_region,self.world.meta.year,key,job and job.slices or 0))
+        end
         job = {key=key,world=self.world,slices=0,max_cpu=0,tag=tag,card=card,name=name,width=width,height=height}
         job.worker = coroutine.create(function()
             return generate(function()
@@ -1515,7 +1519,13 @@ local function advance_forest_detail(self)
     local ok, pixels = coroutine.resume(job.worker)
     job.slices = job.slices + 1
     job.max_cpu = math.max(job.max_cpu, socket.gettime() - started)
-    if ok and coroutine.status(job.worker) ~= "dead" then return end
+    if ok and coroutine.status(job.worker) ~= "dead" then
+        if self.android_probe and not job.card and job.slices%120 == 0 then
+            print(string.format("EON ANDROID PANORAMA DETAIL PROGRESS region=%d year=%d slices=%d max_cpu_ms=%.2f",
+                self.selected_region,self.world.meta.year,job.slices,job.max_cpu*1000))
+        end
+        return
+    end
     self.forest_detail_job = nil
     if ok and upload_texture(self, job.name, job.width, job.height, pixels, job.key) then
         self.pixel_cache:put(job.name .. ":" .. job.key, pixels, #pixels)
@@ -1556,6 +1566,14 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local ocean = region.biome == "ocean" and ice == 0 and band == 0
         and OceanIllustration.profile(self.world.planet.map,region.id)
     local layered = ValleyIllustration.supports(region.biome) and band == 0
+    if self.android_probe and panorama and self.view=="region" then
+        local state=table.concat({seed,region.id,region.biome,impact,band},":")
+        if state~=self.panorama_detail_probe_state then
+            self.panorama_detail_probe_state=state
+            print(string.format("EON ANDROID PANORAMA DETAIL SCENE region=%d year=%d biome=%s band=%d layered=%s",
+                region.id,self.world.meta.year,region.biome,band,tostring(layered)))
+        end
+    end
     local arid = layered and region.biome == "desert"
     local close_forest = layered and not panorama and self.view=="map" and region.biome=="temperate_forest"
     if arid or layered and region.biome=="savanna" then
