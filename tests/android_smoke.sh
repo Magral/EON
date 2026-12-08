@@ -287,12 +287,6 @@ PY
         navigation=$(grep -Fc "EON ANDROID VIEW map" "$reports/$phase.log" || true)
         tap_and_wait "$settlement_back_x" "$settlement_back_y" "EON ANDROID VIEW map" "$((navigation + 1))"
     fi
-    # The orbit is cropped by default. Verify a distant polar cell remains
-    # selectable in the full overview, then return to the same biome map.
-    tap_and_wait "$overview_x" "$overview_y" "EON ANDROID PLANET OVERVIEW true"
-    tap_and_wait "$polar_x" "$polar_y" "EON ANDROID REGION index=1"
-    capture_landscape "$reports/$phase-orbital-overview.png"
-    tap_and_wait "$overview_x" "$overview_y" "EON ANDROID PLANET OVERVIEW false"
     tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56"
     # The input marker precedes render/swap: capture the selected forest, not the preceding card.
     sleep .5
@@ -447,6 +441,12 @@ PY
         fi
         sleep .5
         capture_landscape "$reports/$phase-orbital-detail.png"
+        # Check the alternative framing after capturing the forest in its
+        # undisturbed state; these extra inputs must not advance that fixture.
+        tap_and_wait "$overview_x" "$overview_y" "EON ANDROID PLANET OVERVIEW true"
+        tap_and_wait "$polar_x" "$polar_y" "EON ANDROID REGION index=1"
+        capture_landscape "$reports/$phase-orbital-overview.png"
+        tap_and_wait "$overview_x" "$overview_y" "EON ANDROID PLANET OVERVIEW false"
     fi
     adb shell am force-stop "$package"
     sleep 1
