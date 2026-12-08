@@ -38,34 +38,71 @@ local function surface(s,x,z)
     end
     local cut=sin(u*21+z*13+s.phase+sin(z*17-u*12)*.54)
     local ledge=sin(u*11-z*21+s.phase*.62)*.041+cut*.021+sin(z*39+u*28)*.009
-    local height=.031+away*(.13+peak+(sum-peak)*.20+ledge*s.relief)
-    return height,cut
+    -- Behind the pass the river's local cut expires into a broad
+    -- weathered plateau; it should not open a window to empty sky.
+    local distant=ease((.11-z)*5.2)
+    local plateau=.39+sin(u*2.83+s.phase)*.076
+        +sin(u*6.92-z*8.4+s.phase*.61)*.033+sin(u*13+z*20)*.012
+    local h=.031+away*(.13+peak+(sum-peak)*.20+ledge*s.relief)
+    return h+(plateau*s.relief-h)*distant,cut
 end
 
--- Nearest visible span wins. Only projected columns that rise above the
--- previous sample need a normal. One fractional outer edge is retained.
+local function section(s,u,z)
+    local scale=.36+z*.87
+    local x=(u+(0.5-s.gorge)*s.aspect*(1-z))/scale
+    local h,cut=surface(s,x,z)
+    return x,h,cut,(.52+(h-.257)*scale)
+end
+
+local function normal(s,x,z)
+    local dx=(surface(s,x+.019,z)-surface(s,x-.019,z))*19
+    local dz=(surface(s,x,z+.015)-surface(s,x,z-.015))*16
+    return unit(.53-s.side*dx*.43+dz*.23),unit(abs(dx)*.93+abs(dz)*.59)
+end
+
+-- Nearest visible span wins. Interpolate the depth and normal across
+-- each exposed segment, not across a jump between occluding surfaces.
+-- Store a small record per span and reuse it while painting its pixels.
 function M.column(spec,x,height)
     local last,rows,edge=0,{},0
     local u=(x-.5)*spec.aspect
-    for k=76,0,-1 do
-        local z=k/76
-        local scale=.36+z*.87
-        local wx=(u+(0.5-spec.gorge)*spec.aspect*(1-z))/scale
-        local h,cut=surface(spec,wx,z)
-        local y=(.52+(h-.257)*scale)*height
+    local prev_x,prev_h,prev_cut,prev_y
+    for k=80,-18,-1 do
+        local z=k/80
+        local wx,h,cut,y=section(spec,u,z)
+        y=y*height
         if y>edge then
             local finish=min(height-1,floor(y))
-            local dx=(surface(spec,wx+.019,z)-surface(spec,wx-.019,z))*19
-            local dz=(surface(spec,wx,z+.015)-surface(spec,wx,z-.015))*16
-            local shade=unit(.53-spec.side*dx*.43+dz*.23)
-            local escarpment=unit(abs(dx)*.93+abs(dz)*.59)
-            local sample={z,shade,escarpment,cut,h,wx}
-            for j=last,finish do rows[j]=sample end
+            local shade,face=normal(spec,wx,z)
+            local z0=unit(z)
+            local q={z0,shade,face,cut,h,wx}
+            if prev_y and y-prev_y>.48 and finish>=last then
+                local shade0,face0=normal(spec,prev_x,z+1/80)
+                q[7]=prev_y
+                q[8]=1/(y-prev_y)
+                q[9]=z0-unit(z+1/80)
+                q[10]=shade-shade0
+                q[11]=face-face0
+                q[12]=cut-prev_cut
+                q[13]=h-prev_h
+                q[14]=wx-prev_x
+            end
+            for j=last,finish do rows[j]=q end
             last=finish+1
             edge=y
             if last>=height then break end
         end
+        prev_x,prev_h,prev_cut,prev_y=wx,h,cut,y
     end
     return rows,edge
+end
+
+function M.sample(q,y)
+    local d=q[7] and 1-unit((y-q[7])*q[8]) or 0
+    if d>0 then
+        return q[1]-q[9]*d,q[2]-q[10]*d,q[3]-q[11]*d,
+            q[4]-q[12]*d,q[5]-q[13]*d,q[6]-q[14]*d
+    end
+    return q[1],q[2],q[3],q[4],q[5],q[6]
 end
 return M

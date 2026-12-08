@@ -211,7 +211,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             if projected then
                 local q=profile.rows[j]
                 if q then
-                    local z,normal,face,rill,height_at,wx=q[1],q[2],q[3],q[4],q[5],q[6]
+                    local z,normal,face,rill,height_at,wx=Projection.sample(q,j+.5)
                     local stratum=mottle(wx*17+z*12,height_at*40+y*14+rill*.84,salt+139)
                     local fracture=unit((face*.55+rill*.20+stratum*.39-.16)*2.1)
                     local exposed=fracture*(1-life*.41)*(.39+.61*elevation)
