@@ -315,9 +315,14 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 if openland then
                     local thatch=unit(.47+patch*.82+strata*.23)*recipe.growth
                     local warm=recipe.dryness
-                    lr=.27+lit*(.32+warm*.14)+grit*.75-thatch*.19-damp*.05
-                    lg=.18+lit*(.24+warm*.09)+grit*.46+thatch*.059
-                    lb=.13+lit*.17+grit*.33-thatch*.074
+                    local rib=sin(v*12.7+y*26+patch*1.3+phase)
+                    local crust=unit((patch*.69+rib*.23+seam*.37-.32)*3.1)
+                    local apron=unit(1-abs(x-open)/(w*2.7+.033))*unit((bank-y)*2.8)
+                    local slate=(crust*.17+strata*.039)*(1-apron*.66)
+                    local face=unit(lit*.87+rib*.13+shaft*.21)
+                    lr=.28+face*(.26+warm*.14)+grit*.63-thatch*.17-damp*.059-slate*.46
+                    lg=.18+face*(.22+warm*.10)+grit*.53+thatch*.066+slate*.30
+                    lb=.13+face*.16+grit*.42-thatch*.068+slate*.57+apron*.075
                 end
                 if ravine_style then
                     -- Near-bank soil stays shaded under mature crowns;
@@ -334,7 +339,20 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 lr,lg,lb=lr+(r-lr)*veil,lg+(g-lg)*veil,lb+(b-lb)*veil
                 r,g,b=r+(lr-r)*land,g+(lg-g)*land,b+(lb-b)*land
             end
-            if arid and y<channel_top then
+            if openland and not wet and y<channel_top then
+                -- A dry wash is a bed with eroded edges, never an even
+                -- path painted to the far bend. Feed occasional dark
+                -- forked deposits from the same material as the bank.
+                local cover,mud=Geology.wash(x,y,open,w,channel_top,side,
+                    unit(.38+strata*.67+seam*.58),moisture,phase)
+                if cover>0 then
+                    local silt=unit(.39+strata*.64+seam*.41)
+                    local lr=.48+silt*.12-mud*.14
+                    local lg=.33+silt*.092-mud*.107
+                    local lb=.20+silt*.12+mud*.022
+                    r,g,b=r+(lr-r)*cover,g+(lg-g)*cover,b+(lb-b)*cover
+                end
+            elseif arid and y<channel_top then
                 -- A seasonal wash is braided mineral sediment, not a road
                 -- or a water surface dyed brown. Banks bleed into the sand.
                 local d=unit((channel_top-y)/channel_top)
@@ -875,7 +893,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
         table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
         for _,q in ipairs(parcels) do
-            Geology.paint(q,blend,width,height,side,recipe.geology,pause,basalt_asset)
+            Geology.paint(q,blend,width,height,side,recipe.geology,pause,basalt_asset,course)
         end
     end
     -- Frame the valley with nearby botanical shapes, leaving the central
