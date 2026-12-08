@@ -1,0 +1,106 @@
+-- Eroded layered outcrops. No image, and no new scene node or texture.
+local M={}
+local floor,min,max,abs,sin=math.floor,math.min,math.max,math.abs,math.sin
+local function unit(x) return max(0,min(1,x)) end
+local function grain(x,y,salt)
+    local n=((x*713+y*10763+salt*13)%32749)
+    return ((n*n*17+n*213)%32749)/32749
+end
+local function lerp(a,b,t) return a+(b-a)*t end
+
+function M.shape(rng,x,y,w,h,depth)
+    -- Separate ridges yield non-interchangeable silhouettes, even at the
+    -- same scale. The broad skyline is generated once per object.
+    local head=rng:float(1.7,7.3)
+    local top={.05}
+    for i=2,8 do
+        top[i]=unit(.30+.67*math.exp(-abs(i-head)*.27)+rng:float(-.18,.15))
+    end
+    top[9]=.05
+    if head>4.5 then top[8]=min(.88,top[8]+.16) else top[2]=min(.93,top[2]+.18) end
+    return {
+        x=x,y=y,w=w,h=h,depth=depth,top=top,
+        bed=rng:float(7.5,14), lean=rng:float(-.31,.31),
+        split=rng:float(.16,.78),yaw=rng:float(-.24,.24),
+        salt=rng:integer(1,32748), phase=rng:float(0,6.283),
+        rust=rng:float(.17,.95), warp=rng:float(.045,.15),
+    }
+end
+
+local function material(source,x,y,q)
+    if not source then return end
+    -- Use the opaque rock interior as surface material. Do not copy the
+    -- asset border or its original rock silhouette onto the illustration.
+    local u=(x*2.7+y*.69+q.salt*.071)%1
+    local v=(y*1.7-x*.41+q.salt*.113)%1
+    local ix=floor((.15+u*.285)*source.width)
+    local iy=floor((.06+v*.205)*source.height)
+    local at=(iy*source.width+ix)*4+1
+    local r,g,b,a=source.buffer:byte(at,at+3)
+    if a and a>210 then return r/a,g/a,b/a end
+end
+
+function M.paint(q,pixel,w,h,side,geology,checkpoint,source)
+    if q.w<1 or q.h<1 then return end
+    local left=q.x-q.w*.5
+    local shade_w,shade_h=q.w*.59,q.h*.135
+    local bx=q.x+side*q.w*.12
+    -- Contact shadow shares the scene light, and reaches beyond the
+    -- silhouette so the rock looks embedded rather than pasted on top.
+    for y=max(0,floor(q.y-shade_h)),min(h-1,floor(q.y+shade_h*.55)) do
+        local v=(y-q.y)/shade_h
+        for x=max(0,floor(bx-shade_w)),min(w-1,floor(bx+shade_w)) do
+            local u=(x-bx)/shade_w
+            local shadow=unit(1-u*u-v*v)
+            if shadow>0 then pixel(x,y,.10,.079,.077,shadow*shadow*(.46-q.depth*.28)) end
+        end
+        checkpoint()
+    end
+    for y=max(0,floor(q.y-q.h*.04)),min(h-1,floor(q.y+q.h*1.08)) do
+        local v=(y+.5-q.y)/q.h
+        for x=max(0,floor(left)),min(w-1,floor(left+q.w)) do
+            local u=(x+.5-left)/q.w
+            local p=unit(u)*7.99995
+            local i=floor(p)
+            local warp=sin(u*16.8+q.phase)*q.warp
+                +sin(u*59.7-q.phase)*q.warp*.19
+            local upper=lerp(q.top[i+1],q.top[i+2],p-i)+warp*.45
+            local base=abs(u-.5)^2*.17+warp*.06
+            local d=min(upper-v,v-base)
+            if d>-.009 and u>0 and u<1 then
+                local fleck=grain(x,y,q.salt)-.5
+                local bedding=(v+u*q.lean+warp*.21)*q.bed+sin(u*8.9+q.phase)*.14
+                local seam=bedding-floor(bedding)
+                local crack=unit(1-abs(seam-.16)*9.4)
+                local edge=unit(1-abs(seam-.30)*5.8)
+                local joint=abs(u-q.split+sin(v*11+q.phase)*.061+seam*q.yaw*.19)
+                local fissure=unit(1-joint*(24+q.bed*.6))*(.36+crack*.62)
+                local upper_face=unit(1-(upper-v)*11.7)
+                local plane=u<q.split and 1 or -1
+                local light=unit(.48-side*plane*.14+upper_face*.31+edge*.15-crack*.23-fissure*.43
+                    +sin(u*41+v*39+q.phase)*.072+fleck*.12)
+                local rock=.25+light*.43
+                local iron=geology.oxide*q.rust*(.58+.42*seam)
+                local lichen=geology.patina*unit((sin(u*14+v*12+q.phase)+fleck*.85-.42)*1.3)
+                    *unit((v+.18)*1.4)
+                local r=rock+iron*.157-lichen*.096
+                local g=rock*(.88-iron*.10)+lichen*.075
+                local b=rock*(.80-iron*.17)+geology.cool*.104+lichen*.024
+                local mr,mg,mb=material(source,u,v,q)
+                if mr then
+                    local mix=.62-fissure*.24
+                    local beam=.83+light*.58+upper_face*.09
+                    r,g,b=lerp(r,mr*beam+iron*.072,mix),lerp(g,mg*beam,mix),
+                        lerp(b,mb*beam+geology.cool*.04,mix)
+                end
+                local fog=q.depth*.56
+                r,g,b=lerp(r,.42,fog),lerp(g,.44,fog),lerp(b,.50,fog)
+                local contact=unit((v-base)*4.7)
+                local coverage=unit((d+.006)*q.h)*unit(min(u,1-u)*q.w)
+                pixel(x,y,r*(.83+contact*.17),g*(.85+contact*.15),b,coverage)
+            end
+        end
+        checkpoint()
+    end
+end
+return M

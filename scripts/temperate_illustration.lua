@@ -2,6 +2,8 @@
 -- the caller; no simulation state, files, or unbounded caches are consumed.
 local Random = require "visual_core.random"
 local M = {}
+local HabitatRecipe=require "scripts.habitat_recipe"
+local Geology=require "scripts.habitat_geology"
 local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent,basalt_asset,glassfern
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
@@ -50,15 +52,18 @@ end
 local function no_checkpoint() end
 
 function M.supports(biome)
-    return biome=="temperate_forest" or biome=="boreal_forest" or biome=="desert"
+    return HabitatRecipe.supports(biome)
 end
 
-function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid, close)
+function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid, close, biome)
     local pause=checkpoint or no_checkpoint
-    local boreal=season~=nil and not arid
-    local frost=boreal and unit((.47-season)*3.1+elevation*.29) or 0
+    local recipe=HabitatRecipe.land(biome or (arid and "desert" or season~=nil and "boreal_forest" or "temperate_forest"),
+        season,moisture,elevation,life)
+    local boreal,openland=recipe.boreal,recipe.open
+    arid=recipe.arid
+    local frost=recipe.frost
     local rng=Random.new((seed+region_id*371)%2147483647):fork(
-        arid and "eon.valley.desert.v1" or (boreal and "eon.forest.boreal.v1" or "eon.forest.valley.v1"))
+        openland and "eon.valley.open.v1" or arid and "eon.valley.desert.v1" or (boreal and "eon.forest.boreal.v1" or "eon.forest.valley.v1"))
     local phase,weather=rng:float(0,6.283),rng:float(0,6.283)
     local side=rng:integer(0,1)==0 and -1 or 1
     local sun=.5+side*.26
@@ -70,14 +75,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     end
     local gain=.59+solar*.45
     local ridge_gain=.74+elevation*.39
-    local wet=not arid and moisture>=.50
+    local wet=recipe.runoff
     -- A wet region has runoff, but an exposed, steep face is needed
     -- for a visible falling sheet; shallow faces keep the river only.
     local steep_drop=boreal or (elevation*.42+abs(sin(phase))*.44)>.43
     local cliff_waterfall=close and wet and elevation>.25 and life>.12 and steep_drop
     local valley_air=close and unit((moisture-.29)*1.47) or 0
-    local heat=arid and unit((season-.32)*1.6) or 0
-    local salt_dry=arid and unit((.30-moisture)*3.1) or 0
+    local heat,salt_dry=recipe.heat,recipe.salt
     local salt=seed%65521+region_id*371
     local cloth={}
     -- Place the source behind a bend at the foot of the distant hills;
@@ -106,7 +110,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
     end
     local gorge=course(channel_top)
-    local ravine_style=close and not boreal and not arid
+    local ravine_style=close and not boreal and not arid and not openland
     -- A flooded, mature valley can support a rooted emergent. The
     -- seed places it on one real bank; the opposite bank and the gap
     -- to the falls remain open. No extra scene or draw node is needed.
@@ -152,6 +156,11 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local normal=.36*3.1*math.cos(u*3.1+phase)
                 +.12*8.9*math.cos(u*8.9+weather)+.22*math.cos(u*19.1-weather)
             faces[plane]=unit(.53-side*normal*.31)
+            if openland then
+                -- Wide open escarpment, foothill shelves and a low near bank.
+                local tableland=unit((spine-.25)*2.05)
+                slopes[plane]=.67-plane*.091+tableland*(.019+elevation*.14)+crest*.014+ledge*.008
+            end
             if arid then
                 local m=mesa[plane]
                 local function height_at(t)
@@ -191,6 +200,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local r,g,b=.14+.46*(1-y)+glow*.28+cloud+shaft*.068,
                 .32+.49*(1-y)+glow*.23+cloud+shaft*.054,
                 .52+.36*(1-y)+glow*.13+cloud+shaft*.032
+            if openland then
+                local amber=unit(1-abs(y-.62)*2.8)*(.24+heat*.26)
+                r,g,b=r+(.86-r)*amber,g+(.64-g)*amber,b+(.49-b)*amber
+            end
             if arid then
                 local dust=unit((1-y)*.60+mist*.13+heat*.25)*(.64+salt_dry*.36)
                 r,g,b=r+(.85-r)*dust,g+(.61-g)*dust,b+(.45-b)*dust
@@ -220,6 +233,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local lr=.073+illumination*.63+rock*.22+grain+rim*.052
                     local lg=.185+illumination*.87+rock*.13+grain+rim*.048
                     local lb=.124+illumination*.53+rock*.098+grain+rim*.026
+                    if openland then
+                        local oxide=recipe.dryness*(.53+.47*rock)
+                        local fade=plane*.29
+                        local split=unit(.52+gully*.40+face*.28)*fade*rock
+                        lr,lg,lb=lr+.14+oxide*.19+grain*.57+split*.17,
+                            lg+.082+oxide*.051+split*.10,lb+.094+oxide*.044-split*.06
+                    end
                     if arid then
                         -- Broad bevels and broken strata, with better
                         -- separation between the lit rim and shaded face.
@@ -291,6 +311,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local cover=unit((frost*.73+patch*.47+strata*.57-damp*.11-.31)*4.3)
                     local ice_light=.48+lit*.31+grit*.77
                     lr,lg,lb=lr+(ice_light-lr)*cover,lg+(ice_light+.085-lg)*cover,lb+(ice_light+.17-lb)*cover
+                end
+                if openland then
+                    local thatch=unit(.47+patch*.82+strata*.23)*recipe.growth
+                    local warm=recipe.dryness
+                    lr=.27+lit*(.32+warm*.14)+grit*.75-thatch*.19-damp*.05
+                    lg=.18+lit*(.24+warm*.09)+grit*.46+thatch*.059
+                    lb=.13+lit*.17+grit*.33-thatch*.074
                 end
                 if ravine_style then
                     -- Near-bank soil stays shaded under mature crowns;
@@ -399,10 +426,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local br,bg,bb=cloth[idx]:byte(1,3)
         cloth[idx]=pixel(br/255+(r*gain-br/255)*a,bg/255+(g*gain-bg/255)*a,bb/255+(b*gain-bb/255)*a)
     end
-    if not arid and trees==nil then trees=load_elements("trees",{"ridgewood","fernwood"}) end
-    if not arid and undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
+    if not arid and not openland and trees==nil then trees=load_elements("trees",{"ridgewood","fernwood"}) end
+    if not arid and not openland and undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
     if boreal and conifers==nil then conifers=load_elements("boreal",{"firs","canopy"}) end
-    local botanical=not boreal and trees
+    local botanical=not boreal and not openland and trees
     local function composite_element(q,source,mirror,haze,tint,shadow)
         local sh,sw=source.height,source.width
         local h=q.h
@@ -498,7 +525,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
     elseif midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
     local falls_head,falls_foot,falls_window
-    if not arid and midland then
+    if not arid and not openland and midland then
         local placement=rng:fork("valley.landmarks.v1")
         local source=course(channel_top)
         if not boreal and basalt_asset==nil then
@@ -726,6 +753,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local dist=(layer-1)*.34
         local trees={}
         local count=density+layer*5-(framed and layer==1 and 5 or 0)
+        if openland then count=floor(recipe.growth*(1-recipe.openness)*(15+layer*24)+.5) end
         if ravine_style then
             -- A close plant, a bank, and the distant forest should read
             -- as distinct sizes. Leave space around the focal cliff.
@@ -763,6 +791,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local sx=q.v*width/height/aspect
                 local lean=rng:float(-.23,.23)*h*sx
                 local tx,ty=x+lean,y+h*.91
+                if openland then
+                    limb(x,y,tx,y+h*.68,h*.038,dist)
+                    for k=-2,2 do
+                        local bx=tx+k*h*sx*.26+rng:float(-.08,.08)*h
+                        local by=y+h*(.81+.14*(1-abs(k)*.35)+rng:float(-.08,.07))
+                        limb(tx,y+h*.53,bx,by,h*.018,dist)
+                        crown(bx,by,h*sx*rng:float(.21,.36),h*rng:float(.06,.12),dist,
+                            rng:float(.09,1.08),.09)
+                    end
+                else
                 limb(x,y,tx,ty,h*.045,dist)
                 for k=1,4 do
                     local f=h*(.46+k*.09)
@@ -776,6 +814,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     end
                 end
                 crown(tx,ty,h*sx*.26,h*.16,dist,rng:float(.1,1.1),.16)
+                end
             end
         end
     end
@@ -811,10 +850,38 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             mature_crown=false
         end
     end
+    if openland then
+        if basalt_asset==nil then
+            local elements=load_elements("middle-ground",{"basalt-slope"})
+            basalt_asset=elements and elements[1] or false
+        end
+        local shapes=rng:fork("open.foreground.geology.v2")
+        local parcels={}
+        local function place(x,y,h,depth,stretch)
+            local ww=h*stretch*width/aspect
+            parcels[#parcels+1]=Geology.shape(shapes,x*width,y*height,ww,h*height,depth)
+        end
+        -- One near escarpment and a broken group on the opposite bank;
+        -- their terrain lines are built independently, not cloned sprites.
+        local face=side==1 and .18 or .82
+        place(face,.035,.32+elevation*.26,.03,shapes:float(1.76,2.4))
+        place(face+(side==1 and .07 or -.07),.022,.23+elevation*.13,.05,shapes:float(1.61,2.21))
+        for k=1,7+floor(elevation*8) do
+            local y=shapes:float(.016,.32)
+            local x,w=course(y)
+            local bank=k%2==0 and -1 or 1
+            place(x+bank*(w+shapes:float(.036,.39)),y,
+                (.137-y*.29)*shapes:float(.51,1.38),unit(y*1.7),shapes:float(1.12,2.6))
+        end
+        table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
+        for _,q in ipairs(parcels) do
+            Geology.paint(q,blend,width,height,side,recipe.geology,pause,basalt_asset)
+        end
+    end
     -- Frame the valley with nearby botanical shapes, leaving the central
     -- water passage open. Rocks are more frequent on exposed high slopes;
     -- plant clumps expand toward wet ground in biologically rich regions.
-    if undergrowth and not arid then
+    if undergrowth and not arid and not openland then
         local parcels={}
         local layout=rng:fork("undergrowth.parcels.v1")
         local function place(kind,x,y,h,squash)
@@ -866,7 +933,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     -- Fronds meet the open water in small groups rather than random dots.
     -- Their bending stems and paired leaflets give a readable near scale.
     local brush=rng:fork("bank.ferns")
-    for k=1,((boreal or arid) and 0 or 5+floor(life*15)) do
+    for k=1,((boreal or arid or openland) and 0 or 5+floor(life*15)) do
         pause()
         local t=brush:float(0,1)
         local yn=.018+t*t*.24
