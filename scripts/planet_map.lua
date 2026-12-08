@@ -381,6 +381,22 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local shoal = shelf*(1-shore*.80)*banks*(.22+channel*.78)*(1-cliff*.64)
                         red, green, blue = red+shoal*.08,green+shoal*.34,blue+shoal*.24
                     end
+                    if detailed_relief then
+                        -- Offshore shelves follow the land boundary. Broad
+                        -- banks reflect the teal sky, while rocky banks drop
+                        -- quickly into deep water. A local diagonal streak
+                        -- field reveals submerged sand rather than a neon rim.
+                        local platform = clamp(1-distance/(.29-cliff*.12+terrain*.10),0,1)
+                        local basin = clamp(1-platform*1.35,0,1)
+                        local stream = clamp((detail+.32*terrain+fine*.12-.44)*1.24,0,.94)
+                        local sediment = platform*platform*(1-cliff*.58)
+                            *(.36+stream*.64)*(1-foam*.87)
+                        local swell = basin*clamp((terrain-.26)*.88+fine*.12,0,.60)
+                        local water_r,water_g,water_b = .061+stream*.065,.43+stream*.24,.60+stream*.19
+                        red=red*(1-sediment*.58)+water_r*sediment*.58+swell*.016
+                        green=green*(1-sediment*.70)+water_g*sediment*.70+swell*.055
+                        blue=blue*(1-sediment*.63)+water_b*sediment*.63+swell*.106
+                    end
                     -- Steep opposing banks cast a cool fringe; at low
                     -- coasts bright, broader shallows remain visible.
                     if cliff > 0 and distance < .072 then
