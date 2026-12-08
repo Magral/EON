@@ -145,7 +145,7 @@ local function mountain_spines(elevations, land, columns, rows, salt)
 end
 
 local function mountain_face(spines,x,y,columns,terrain,detail,striae)
-    local top,shade,fold=0,0,0
+    local top,shade,fold,cast=0,0,0,0
     if spines then
         for i=1,#spines do
             local a=spines[i]
@@ -159,6 +159,13 @@ local function mountain_face(spines,x,y,columns,terrain,detail,striae)
                 local cross=dy*a.dx-dx*a.dy+a.turn*along*(along-.48)+(detail-.5)*.13
                 local width=a.width*(.24+.76*taper)*(.79+striae*.36)
                 local facet=clamp(1-math.abs(cross)/width,0,1)
+                -- Shadows fall to one side of the massif and widen down
+                -- the flanks. Fade to the floor before the next valley.
+                local shadow_cross=cross*a.light
+                if shadow_cross<0 and shadow_cross>-width*.94 then
+                    local projection=clamp(1+shadow_cross/(width*.94),0,1)
+                    cast=math.max(cast,projection*taper*a.gain*math.abs(a.light))
+                end
                 -- One shorter spur leaves the same massif, lowering into
                 -- the valley. It is not a second parallel painted line.
                 if along>-.48 and along<.34 then
@@ -181,7 +188,7 @@ local function mountain_face(spines,x,y,columns,terrain,detail,striae)
             end
         end
     end
-    return top,shade,fold
+    return top,shade,math.max(fold,cast*.90)
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
@@ -524,7 +531,17 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         hue_r,hue_g,hue_b=hue_r*.46,hue_g*.46,hue_b*.46
                         local belt=clamp((terrain-.30)*1.85+incision*.47,0,1)
                         cover=clamp(cover*(.45+belt*1.09),0,.91)
-                        relief=clamp(relief+(face-.50)*uplift*.31-incision*.075,.36,1.39)
+                        -- Use cool fill in valleys and warmer faces on
+                        -- the same range, so relief reads at phone scale.
+                        local shadow=clamp((.56-face)*2.1+incision*.77,0,.60)*uplift
+                        local beam=clamp((face-.52)*2.5,0,.62)*uplift
+                        soil_r=soil_r*(1-shadow*.38)+beam*.17
+                        soil_g=soil_g*(1-shadow*.24)+beam*.095
+                        soil_b=soil_b+shadow*.095
+                        leaf_r=leaf_r*(1-shadow*.47)+beam*.17
+                        leaf_g=leaf_g*(1-shadow*.21)+beam*.099
+                        leaf_b=leaf_b+shadow*.093
+                        relief=clamp(relief+(face-.50)*uplift*.39-incision*.19,.35,1.42)
                         stone_cover=clamp(stone_cover*(.69+crest*.88),0,.91)
                     end
                     local base = (1-stone_cover)*(1-frost)*(1-coast)
