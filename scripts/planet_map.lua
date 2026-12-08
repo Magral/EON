@@ -533,30 +533,41 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local pigment_r=(n.r*a+m.r*b+o.r*c+p.r*d)/total
                         local pigment_g=(n.g*a+m.g*b+o.g*c+p.g*d)/total
                         local pigment_b=(n.b*a+m.b*b+o.b*c+p.b*d)/total
-                        local sun=clamp(.65+patch*.47+(face-.50)*.29, .57,1.14)
-                        local provincial=(.56+patch*.24)*(1-stone_cover*.28)
-                        soil_r=soil_r*(1-provincial)+(.072+pigment_r*sun+dune*.16)*provincial
-                        soil_g=soil_g*(1-provincial)+(.064+pigment_g*sun+dune*.045)*provincial
-                        soil_b=soil_b*(1-provincial)+(.043+pigment_b*sun+incision*.04)*provincial
-                        local bloom=.62+foliage*.57
-                        leaf_r=.032+pigment_r*bloom*.86
-                        leaf_g=.056+pigment_g*bloom
-                        leaf_b=.044+pigment_b*(.61+foliage*.63)
-                        -- Diffuse lookup below was useful on the compact
-                        -- raster, but on top of full pigment it double-counts.
-                        hue_r,hue_g,hue_b=hue_r*.46,hue_g*.46,hue_b*.46
-                        local belt=clamp((terrain-.30)*1.85+incision*.47,0,1)
-                        cover=clamp(cover*(.45+belt*1.09),0,.91)
+                        -- Build continuous material areas before lighting.
+                        -- Dark hollows, broken tree belts and warm benches meet
+                        -- at the same landform, rather than grading everything
+                        -- through the green soil used by the quick preview.
+                        local drainage=clamp(incision*.79+(1-elevation)*.44+(spline-.5)*.49,0,1)
+                        local fertile=clamp((moisture-.38)*2.4,.05,1)
+                        local bare=clamp((.59-moisture)*2.8,0,1)*clamp((temperature-.29)*2.95,0,1)
+                        local cold=clamp((.47-temperature)*2.65,0,1)
+                        local field=clamp((spline*.48+detail*.29+striae*.23-.27)*2.28,0,1)
+                        local floodplain=drainage*fertile*(1-uplift*.65)
+                        local bench=clamp(.22+field*.71-drainage*.31,0,1)
+                        local earth=.65+bench*.48
+                        soil_r=.051+pigment_r*earth+bench*bare*.18-floodplain*.017
+                        soil_g=.064+pigment_g*earth+floodplain*.021-bare*.024
+                        soil_b=.061+pigment_b*(.69+bench*.37)+floodplain*.077+cold*.067
+                        -- The contiguous canopy has texture within its own
+                        -- boundary. It retains the regional pigment, while the
+                        -- rock and scree keep their warmer, coarse facets.
+                        local woods=clamp((field*.57+grove*.43+.12*drainage-.37)*3.15,0,1)
+                        local light=.62+foliage*.51+scarp*.14
+                        leaf_r=.022+pigment_r*light*(.63+woods*.23)
+                        leaf_g=.040+pigment_g*light*(.77+woods*.41)
+                        leaf_b=.052+pigment_b*light*(.73+woods*.12)+cold*.046
+                        cover=clamp(cover*(.45+woods*1.10)*(1-bare*.66),0,.93)
+                        hue_r,hue_g,hue_b=hue_r*.19,hue_g*.19,hue_b*.19
                         -- Use cool fill in valleys and warmer faces on
                         -- the same range, so relief reads at phone scale.
-                        local shadow=clamp((.56-face)*2.1+incision*.77,0,.60)*uplift+lee*.32
-                        local beam=clamp((face-.52)*2.5,0,.62)*uplift
-                        soil_r=soil_r*(1-shadow*.38)+beam*.17
-                        soil_g=soil_g*(1-shadow*.24)+beam*.095
-                        soil_b=soil_b+shadow*.095
-                        leaf_r=leaf_r*(1-shadow*.47)+beam*.17
-                        leaf_g=leaf_g*(1-shadow*.21)+beam*.099
-                        leaf_b=leaf_b+shadow*.093
+                        local shadow=clamp((.57-face)*2.3+incision*.82,0,.64)*uplift+lee*.38
+                        local beam=clamp((face-.51)*2.35,0,.63)*uplift
+                        soil_r=soil_r*(1-shadow*.37)+beam*.21
+                        soil_g=soil_g*(1-shadow*.30)+beam*.15
+                        soil_b=soil_b*(1-shadow*.11)+shadow*.064+beam*.084
+                        leaf_r=leaf_r*(1-shadow*.39)+beam*.14
+                        leaf_g=leaf_g*(1-shadow*.32)+beam*.09
+                        leaf_b=leaf_b+shadow*.074+beam*.039
                         -- Warm rims and cool ravines are paired on every
                         -- exposed step; a closed canopy softens their relief.
                         local open=scarp*(1-cover*.87)
@@ -567,7 +578,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         leaf_g=leaf_g+scarp*.051
                         leaf_b=leaf_b+scarp*.042
                         relief=clamp(relief+(face-.50)*uplift*.30-incision*.16-lee*.15,.35,1.31)
-                        stone_cover=clamp(stone_cover*(.69+crest*.88)+open*.43,0,.93)
+                        stone_cover=clamp(stone_cover*(.72+crest*.99)+open*.47*(1+bare*.37),0,.93)
                     end
                     local base = (1-stone_cover)*(1-frost)*(1-coast)
                     local stone = stone_cover*(1-frost)*(1-coast)
