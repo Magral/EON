@@ -846,7 +846,7 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
     table.sort(routes,function(a,b)
         return a.flow==b.flow and a.i<b.i or a.flow>b.flow
     end)
-    local out,tributary={},{}
+    local out,tributary,mouths={},{},{}
     local visible_count=math.min(18,#routes)
     for idx=1,visible_count do tributary[routes[idx].j]=true end
     local floor,ceil,sqrt=math.floor,math.ceil,math.sqrt
@@ -857,6 +857,40 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
         local dx,dy=bx-ax,by-ay
         local bend=(noise_sample(ax+73,ay-29,seed*257+17391)-.5)*.49
         local radius=clamp(.58+sqrt(path.flow)*.65,.96,2.38)*size/448
+        -- Carry suspended material seaward only from an actual terminal
+        -- leg. The atlas later clips these fans to the real wet shelf.
+        if land[path.j]==0 then
+            local t=.605
+            local curve=bend*(.66+.34*math.sin(t*6.283))*4*t*(1-t)
+            local mx,my=ax+t*dx-curve*dy,ay+t*dy+curve*dx
+            local v=1-(my-.5)/rows
+            local ny=v*2-1
+            local scale=sqrt(math.max(0,1-ny*ny))
+            local px,py=(.5+(mx-(columns+1)*.5)*scale/columns)*size-.5,v*size-.5
+            local distance=sqrt(dx*dx+dy*dy)
+            local f=clamp(path.flow*.25,.26,.88)
+            local long=size*(.014+f*.023)
+            local wide=size*(.006+f*.016)
+            local ex,ey=dx*scale/columns,-dy/rows
+            local norm=sqrt(ex*ex+ey*ey)
+            if distance>0 and norm>0 then
+                ex,ey=ex/norm,ey/norm
+                for yy=math.max(0,floor(py-long)),math.min(size-1,ceil(py+long)) do
+                    local field=mouths[yy]
+                    for xx=math.max(0,floor(px-long)),math.min(size-1,ceil(px+long)) do
+                        local ox,oy=xx-px,yy-py
+                        local along=(ox*ex+oy*ey)/long
+                        local across=(-ox*ey+oy*ex)/wide
+                        local fan=clamp(1-along*along-(across/(.81+clamp(along+.37,0,1)*.32))^2,0,1)
+                        if fan>0 then
+                            if not field then field={};mouths[yy]=field end
+                            field[xx]=math.max(field[xx] or 0,fan*fan*f)
+                        end
+                    end
+                    if checkpoint then checkpoint(0,size) end
+                end
+            end
+        end
         local joined=tributary[path.i]
         local count=math.max(1,ceil(size*(math.abs(dx)/columns+math.abs(dy)/rows)*1.8))
         for step=0,count do
@@ -890,7 +924,7 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
         end
         if checkpoint then checkpoint(0,size) end
     end
-    return out,visible_count
+    return out,visible_count,mouths
 end
 
 -- This coast pass is attached to scanlines only for the paused detail globe.
@@ -995,12 +1029,12 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local coast_salt=(raster_seed+419)*144269
     local shore_salt=(raster_seed+887)*144269
     local detail_salt=(raster_seed+4099)*144269
-    local river_rows,channels=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
+    local river_rows,channels,mouth_rows=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
     local stands,stand_count=stand_rows(regions,size,raster_seed,stand_art,insolation,checkpoint)
     local sculpt=sculpt_orbital(regions,land,height,raster_seed,checkpoint)
     local finished={}
     local function coat_row(py,pixels)
-        local rivers=river_rows[py]
+        local rivers,mouths=river_rows[py],mouth_rows[py]
         local v=(py+.5)/size
         local ny=v*2-1
         local scale=math.sqrt(1-ny*ny)
@@ -1031,34 +1065,51 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local threshold=orbital_shoreline(x,y,cover,broad,fine,east_rise,south_rise,shore_salt)
                     local margin=cover-threshold
                     if stream then stream_land=margin>=0 end
-                    if math.abs(margin)<.24 then
+                    if margin>-.31 and margin<.24 then
                         local high=(height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d)/cover
                         local sand=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
-                        local cliff=clamp((high-.47+fine*.08)*3.9,0,1)
-                        local grain=smooth_noise(x*1.76+y*.44,y*3.6-x*.17,detail_salt+317)
+                        -- Texture on land and under water follows the same
+                        -- cross-shore terrain. Erosion opens coves; steep,
+                        -- shadowed headlands keep a narrow, darker platform.
+                        local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
+                        local cliff=clamp((high-.46+fine*.08)*3.7+strike*.22,0,1)
+                        local nx=east_rise*.91
+                        local ny=-south_rise*.91
+                        local u2=x*(.49+nx*.17)+y*(.95+ny*.19)
+                        local v2=y*(1.17-nx*.28)-x*(.58+ny*.22)
+                        local grain=smooth_noise(u2*2.15,v2*2.68,detail_salt+317)
+                        local stratum=smooth_noise(u2*3.39-grain*5.2,v2*5.3+fine*4.8,shore_salt+14827)
                         local r,g,blue,alpha=string.byte(pixels[px+1],1,4)
                         local strength,rr,gg,bb
                         if margin<0 then
                             local ice=(sea_ice[nw]*a+sea_ice[ne]*b+sea_ice[sw]*c+sea_ice[se]*d)
                                 /math.max(.15,1-cover)
-                            local shelf=clamp(1+margin/(.108+sand*.188-cliff*.059),0,1)
-                            local channel=clamp(.13+grain*.99+fine*.29,0,1)
-                            local foam=clamp(1+margin/.014,0,1)*clamp((grain+fine*.7-.49)*2.8,0,.62)
-                            -- Shallow warm shelves hold a visible lagoon.
-                            -- Broken channels preserve depth; an ice-covered
-                            -- coast must not acquire tropical turquoise.
-                            local lagoon=shelf*(.47+channel*.53)
-                            local seam=clamp(1-math.abs(shelf-.43+grain*.21)*5.5,0,1)
-                            local bank=seam*clamp((grain-.46)*4.0,0,.68)*sand*(1-cliff*.72)
-                            lagoon=clamp(lagoon+bank*.35,0,1)
-                            strength=(lagoon*(.26+sand*.52)*(1-cliff*.65)+foam*.18)*(1-ice*.91)
-                            rr,gg,bb=.034+sand*.10+foam*.36,.39+channel*.35+sand*.14+foam*.24,
-                                .50+channel*.26+sand*.10+foam*.17
+                            local river=mouths and mouths[px] or 0
+                            local lat_cut=clamp(cut*.66+grain*.24+river*.41,0,1)
+                            local bench=.174+sand*.146-cliff*.131+lat_cut*.086
+                            local shelf=clamp(1+margin/bench,0,1)
+                            local chute=clamp((grain*.48+stratum*.52-.31)*1.95,0,1)
+                            local shallows=shelf*(.39+chute*.61)
+                            local ring=clamp(1-math.abs(shelf-.43+(stratum-.5)*.24)*5.5,0,1)
+                            local sandbars=ring*clamp((grain-.38)*2.65,0,.68)*sand*(1-cliff*.76)
+                            local broke=clamp((grain+fine*.55-.38)*2.73,0,.71)
+                            local foam=clamp(1+margin/.014,0,1)*broke*(.28+cliff*.54)
+                            local current=river*(.41+stratum*.59)*(1-ice*.96)*(1-cliff*.62)
+                            local dark=clamp((.55-sunface)*1.95,0,.77)*cliff
+                            strength=clamp((shallows*(.37+sand*.39)+sandbars*.47+foam*.27)
+                                *(1-ice*.93)+current*.46,0,.81)
+                            rr=.033+sandbars*.23+current*.099+foam*.37
+                            gg=.36+chute*.36+sandbars*.22+current*.19+foam*.19-dark*.143
+                            bb=.50+chute*.22+sandbars*.074+current*.11+foam*.16-dark*.07
                         else
-                            local bank=clamp(1-margin/(.021+sand*.058),0,1)
-                            strength=bank*(.31+sand*.43+cliff*.11)
-                            local ridge=.62+grain*.44
-                            rr,gg,bb=(.30+sand*.44)*ridge,(.32+sand*.34)*ridge,(.27+sand*.19)*ridge
+                            local bank=clamp(1-margin/(.021+sand*.051+cliff*.030),0,1)
+                            local rim=clamp(1-margin/.019,0,1)*cliff
+                            local weather=clamp(grain*.48+stratum*.35+sunface*.45,0,1)
+                            local hollow=clamp(.65-sunface+cut*.24,0,.60)
+                            strength=bank*(.31+sand*.40+cliff*.19)
+                            rr=(.26+sand*.42)*(.74+weather*.48)+rim*.14-hollow*.17
+                            gg=(.30+sand*.29)*(.77+weather*.39)+rim*.11-hollow*.08
+                            bb=(.31+sand*.12)*(.80+weather*.37)+rim*.10+hollow*.057
                         end
                         if strength>0 then
                             local k=1-strength
