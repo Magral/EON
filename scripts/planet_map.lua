@@ -192,20 +192,31 @@ local function mountain_face(spines,x,y,columns,terrain,detail,striae)
 end
 
 -- Colors use normalized r/g/b fields. Rows in the source map are indexed from north to south.
--- A serrated but continuous coastal edge in the detailed orbital view.
--- Direction comes from the actual land gradient. A narrow, domain-warped
--- stone/bay field bends the shore within the coastal cell only.
-local function orbital_shoreline(x,y,cover,broad,fine,east,south,salt)
+-- Paint between actual land and sea cells; never replace the world mask.
+-- The low-frequency indentation sets visible bays and capes. High rock
+-- and incised land get narrow side arms, not the broad coves of low flats.
+-- Coast color, height and water strokes use the same zero crossing.
+local function orbital_shoreline(x,y,cover,broad,fine,east,south,salt,height,incision)
     local threshold=.5+broad+fine*.16
     local distance=math.abs(cover-threshold)
-    if distance>=.17 then return threshold end
-    local strength=clamp(math.abs(east)+math.abs(south),0,1)*clamp((.17-distance)*16,0,1)
-    local direction=math.abs(east)/math.max(.001,math.abs(east)+math.abs(south))
-    local tall=smooth_noise(x*1.35+y*.28+broad*16,y*3.35+fine*2.7,salt+18091)
-    local wide=smooth_noise(x*2.55-y*.22+fine*2.7,y*1.06-broad*16,salt+18091)
-    local fracture=smooth_noise(x*4.3+y*.23,y*4.8+x*.19,salt+41993)
-    local inlet=clamp((tall*direction+wide*(1-direction)-.50)*2.65,-.67,.67)
-    return threshold+(inlet*.119+(fracture-.5)*.032)*strength
+    if distance>=.253 then return threshold end
+    local magnitude=math.abs(east)+math.abs(south)
+    local strength=clamp(magnitude,0,1)*clamp((.253-distance)*8.8,0,1)
+    local direction=math.abs(east)/math.max(.001,magnitude)
+    local escarpment=clamp(((height or .50)-.43)*3.3,0,1)
+    local ravines=incision or 0
+    local warp=smooth_noise(x*.57+y*.22,y*.63-x*.14,salt+11279)-.5
+    local tall=smooth_noise(x*.94+y*.28+broad*13+warp*8,y*2.83+fine*2.0,salt+18091)
+    local wide=smooth_noise(x*2.65-y*.22+fine*2.0,y*.84-broad*13-warp*8,salt+18091)
+    local fracture=smooth_noise(x*4.3+y*.23+warp*9.1,y*4.8+x*.19,salt+41993)
+    local shape=tall*direction+wide*(1-direction)
+    local bend=clamp((shape-.49)*2.12,-.86,.86)
+    local notch=clamp(1-math.abs(shape-.52+warp*.13)*5.8,0,1)
+        *clamp((fracture-.41)*2.25,0,.81)
+    local incision_gain=escarpment*(.28+ravines*.98)
+    local relief=bend*(.216-escarpment*.06)+notch*incision_gain*.127
+        +(fracture-.5)*(.022+escarpment*.062)
+    return threshold+relief*strength
 end
 
 -- Small periodic heightfield for the painted orbital view. Start from the
@@ -426,7 +437,15 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         (land_mask[se]-land_mask[sw])*ty
                     local south=(land_mask[sw]-land_mask[nw])*west_weight+
                         (land_mask[se]-land_mask[ne])*tx
-                    shoreline=orbital_shoreline(detail_x,detail_y,land,broad_coast,fine,east,south,shore_salt)
+                    local land_height=((coastal_elevation[nw]*west_weight+
+                        coastal_elevation[ne]*tx)*north_weight+
+                        (coastal_elevation[sw]*west_weight+coastal_elevation[se]*tx)*ty)/land
+                    local ravines
+                    if sculpt then
+                        local _,_,cut=sculpt_sample(sculpt,map_x,map_y)
+                        ravines=cut
+                    end
+                    shoreline=orbital_shoreline(detail_x,detail_y,land,broad_coast,fine,east,south,shore_salt,land_height,ravines)
                 end
                 local is_water = biome_layer and land < shoreline
                 local red, green, blue
@@ -1062,16 +1081,16 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local fine=smooth_noise(x*2.61,y*2.61,shore_salt)-.5
                     local east_rise=(land[ne]-land[nw])*(1-ty)+(land[se]-land[sw])*ty
                     local south_rise=(land[sw]-land[nw])*(1-tx)+(land[se]-land[ne])*tx
-                    local threshold=orbital_shoreline(x,y,cover,broad,fine,east_rise,south_rise,shore_salt)
+                    local high=(height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d)/cover
+                    local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
+                    local threshold=orbital_shoreline(x,y,cover,broad,fine,east_rise,south_rise,shore_salt,high,cut)
                     local margin=cover-threshold
                     if stream then stream_land=margin>=0 end
                     if margin>-.31 and margin<.24 then
-                        local high=(height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d)/cover
                         local sand=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
                         -- Texture on land and under water follows the same
                         -- cross-shore terrain. Erosion opens coves; steep,
                         -- shadowed headlands keep a narrow, darker platform.
-                        local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
                         local cliff=clamp((high-.46+fine*.08)*3.7+strike*.22,0,1)
                         local nx=east_rise*.91
                         local ny=-south_rise*.91
