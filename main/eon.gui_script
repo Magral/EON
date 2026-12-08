@@ -508,9 +508,17 @@ end
 local function draw_header(self, g)
     add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
     add_box(self, g.width * 0.5, g.height - 48, g.width, 1, COLORS.border)
-    local title = add_text(self, g.margin + 6, g.height - 16, "EON", .94, COLORS.text)
+    local planet_header = self.view == "map"
+    local title_x = g.margin + (planet_header and 23 or 6)
+    if planet_header then
+        local halo=add_pie(self,g.margin+9,g.height-16,15,15,COLORS.migration)
+        gui.set_inner_radius(halo,6.1)
+        add_pie(self,g.margin+9,g.height-16,8,8,vmath.vector4(.14,.46,.54,1))
+    end
+    local title = add_text(self, title_x, g.height - 16, "EON", .94, COLORS.text)
     gui.set_pivot(title, gui.PIVOT_W)
-    local descriptor = add_text(self, g.margin + 68, g.height - 16, "ЖИВАЯ ПЛАНЕТА", .54, COLORS.accent)
+    local descriptor = add_text(self, g.margin + (planet_header and 84 or 68), g.height - 16,
+        "ЖИВАЯ ПЛАНЕТА", planet_header and .45 or .54, COLORS.accent)
     gui.set_pivot(descriptor, gui.PIVOT_W)
     add_button(self, g.margin + 258, g.height - 17, 82, 28,
         "НАСТР.", "view_settings", self.view == "settings")
@@ -543,12 +551,18 @@ local function draw_header(self, g)
         local x = start_x + (index - 0.5) * tab_width
         local active = self.view == item.id or (self.view == "science" and item.id == "technology")
             or ((self.view == "settlement" or self.view == "diplomacy") and item.id == "civilization")
-        if self.view == "map" and not active and item.id ~= "creator" then
-            -- A clean title strip rather than a second row of outlined tiles.
-            -- The hit rectangle is unchanged, including on narrow Android.
-            local hit = add_box(self,x,g.height-28,tab_width-5,30,vmath.vector4(0,0,0,0))
-            self.buttons[#self.buttons+1] = {node=hit,action=item.action}
-            add_text(self,x,g.height-28,item.label,.55,COLORS.muted)
+        if planet_header then
+            local marked=item.id=="creator" and self.world.creator.pending
+            local emphasis=active or marked
+            local hit=add_box(self,x,g.height-28,tab_width-5,30,
+                emphasis and vmath.vector4(.27,.20,.11,.95) or vmath.vector4(0,0,0,0))
+            self.buttons[#self.buttons+1]={node=hit,action=item.action}
+            if emphasis then
+                add_box(self,x,g.height-43,tab_width-7,1.3,COLORS.selected)
+            end
+            local label=item.id=="map" and "ПЛАНЕТА" or
+                (item.id=="technology" and "ЭПОХИ" or (item.id=="history" and "ХРОНИКА" or item.label))
+            add_text(self,x,g.height-28,label,.49,emphasis and COLORS.selected or COLORS.muted)
         else
             add_button(self,x,g.height-28,tab_width-5,30,
                 self.view=="map" and item.id=="map" and "ПЛАНЕТА" or item.label,item.action,active)
@@ -1668,15 +1682,23 @@ local function draw_region_panel(self, g)
         gui.set_pivot(node,pivot or gui.PIVOT_W)
         return node
     end
-    -- First the world, then its name and facts. Keep the existing action
-    -- centers so the observer's touch flow does not change.
+    -- One coherent habitat card: no gap between the illustration and its
+    -- touchable caption. Keep the centre of the historical panorama action.
     add_box(self,center,(top+bottom)*.5,g.side_width,top-bottom,edge)
     add_box(self,center,(top+bottom)*.5,g.side_width-2,top-bottom-2,shell)
-    add_box(self,center,top-76,scene_width+2,140,edge)
-    draw_region_landscape(self,summary,center,top-76,scene_width,138,false)
-    text_at(left+3,top-151,biome and biome.name or "Неизвестный биом",.68,COLORS.text)
-    text_at(left+3,top-164,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
-    add_button(self,center,g.height-234,scene_width,24,"РАССМОТРЕТЬ БИОМ","view_region",false)
+    local action_y=g.height-234
+    local caption_top=action_y+21
+    local picture_top=top-6
+    local picture_height=picture_top-caption_top
+    local picture_y=(picture_top+caption_top)*.5
+    add_box(self,center,picture_y,scene_width+2,picture_height+2,edge)
+    draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false)
+    local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.051,.117,.148,1))
+    self.buttons[#self.buttons+1]={node=title_band,action="view_region"}
+    add_box(self,center,action_y-20.5,scene_width,1,edge)
+    text_at(left+10,action_y+9,biome and biome.name or "Неизвестный биом",.60,COLORS.text)
+    text_at(left+10,action_y-8,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
+    text_at(right-9,action_y-8,"ОТКРЫТЬ ›",.39,COLORS.migration,gui.PIVOT_E)
     -- Habitat model uses 0–1 indexes. Humidity is a percentage of the
     -- model scale; do not imply that the temperature is a Celsius reading.
     local readings = {
