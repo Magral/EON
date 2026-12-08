@@ -478,17 +478,38 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local hue_g = 0.18*clamp(green-.34,-.16,.33)
                     local hue_b = 0.14*clamp(blue-.22,-.13,.30)
                     local foliage = .10 + grove*.72
+                    local leaf_r,leaf_g,leaf_b=.07+foliage*.17,.20+foliage*.40,.12+foliage*.12
                     local coast = clamp(1-(land-shoreline)/.064,0,1)*(.72-cliff*.49)
                     if detailed_relief then
-                        -- Separate shaded spruce belts, ochre scree and pale
-                        -- exposed stone at the scale of the whole globe.
+                        -- In the orbital illustration, let the actual local
+                        -- biome palette lead instead of a uniform green base.
+                        -- Weight the interior of each zone a little more than
+                        -- the margins. Sediment and canopy share a transition,
+                        -- but have different material responses to light.
+                        local a,b,c,d=land_mask[nw]*west_weight*north_weight,land_mask[ne]*tx*north_weight,
+                            land_mask[sw]*west_weight*ty,land_mask[se]*tx*ty
+                        a,b,c,d=a*(.38+a),b*(.38+b),c*(.38+c),d*(.38+d)
+                        local total=a+b+c+d
+                        local n,m,o,p=colors[nw],colors[ne],colors[sw],colors[se]
+                        local pigment_r=(n.r*a+m.r*b+o.r*c+p.r*d)/total
+                        local pigment_g=(n.g*a+m.g*b+o.g*c+p.g*d)/total
+                        local pigment_b=(n.b*a+m.b*b+o.b*c+p.b*d)/total
+                        local sun=clamp(.65+patch*.47+(face-.50)*.29, .57,1.14)
+                        local provincial=(.56+patch*.24)*(1-stone_cover*.28)
+                        soil_r=soil_r*(1-provincial)+(.072+pigment_r*sun+dune*.16)*provincial
+                        soil_g=soil_g*(1-provincial)+(.064+pigment_g*sun+dune*.045)*provincial
+                        soil_b=soil_b*(1-provincial)+(.043+pigment_b*sun+incision*.04)*provincial
+                        local bloom=.62+foliage*.57
+                        leaf_r=.032+pigment_r*bloom*.86
+                        leaf_g=.056+pigment_g*bloom
+                        leaf_b=.044+pigment_b*(.61+foliage*.63)
+                        -- Diffuse lookup below was useful on the compact
+                        -- raster, but on top of full pigment it double-counts.
+                        hue_r,hue_g,hue_b=hue_r*.46,hue_g*.46,hue_b*.46
                         local belt=clamp((terrain-.30)*1.85+incision*.47,0,1)
                         cover=clamp(cover*(.45+belt*1.09),0,.91)
                         relief=clamp(relief+(face-.50)*uplift*.31-incision*.075,.36,1.39)
                         stone_cover=clamp(stone_cover*(.69+crest*.88),0,.91)
-                        soil_r=soil_r+dry*.10
-                        soil_g=soil_g-dry*.023
-                        soil_b=soil_b+incision*.033
                     end
                     local base = (1-stone_cover)*(1-frost)*(1-coast)
                     local stone = stone_cover*(1-frost)*(1-coast)
@@ -516,11 +537,11 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         base,stone=(1-stone_cover)*(1-frost)*(1-coast),stone_cover*(1-frost)*(1-coast)
                         snow_r,snow_g,snow_b=.63+sheen*.32,.76+sheen*.22,.91+sheen*.075
                     end
-                    red = ((soil_r*(1-cover)+(.07+foliage*.17)*cover+hue_r)*base +
+                    red = ((soil_r*(1-cover)+leaf_r*cover+hue_r)*base +
                         rock_r*stone + snow_r*frost + .70*coast)*relief
-                    green = ((soil_g*(1-cover)+(.20+foliage*.40)*cover+hue_g)*base +
+                    green = ((soil_g*(1-cover)+leaf_g*cover+hue_g)*base +
                         rock_g*stone + snow_g*frost + .61*coast)*relief
-                    blue = ((soil_b*(1-cover)+(.12+foliage*.12)*cover+hue_b)*base +
+                    blue = ((soil_b*(1-cover)+leaf_b*cover+hue_b)*base +
                         rock_b*stone + snow_b*frost + .40*coast)*relief
                     local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
                         * (.42+clamp(.24+fine*.56,0,.5))
@@ -808,7 +829,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         local rocks=clamp((high-.58)*3.2,0,1)*clamp((grain-.43)*2.8,0,1)*(1-treeline)
                         local strength=(treeline*.26+rocks*.24)
                         if strength>0 then
-                            local r,g,b,alpha=string.byte(pixels[px+1],1,4)
+                            local r,g,blue,alpha=string.byte(pixels[px+1],1,4)
                             local dr,dg,db
                             if treeline>rocks then
                                 dr,dg,db=.068+grain*.13,.18+grain*.34,.115+grain*.19
@@ -817,7 +838,12 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                     local lit=clamp((crown-.33)*1.62,0,1)
                                     -- Dark canopy gaps do not obscure the
                                     -- large terrain shadow from the globe.
-                                    dr,dg,db=.052+lit*.23,.16+lit*.43,.097+lit*.15
+                                    local ca,cb,cc,cd=forest[nw]*a,forest[ne]*b,forest[sw]*c,forest[se]*d
+                                    local n,m,o,p=colors[nw],colors[ne],colors[sw],colors[se]
+                                    local light=(.49+lit*.66)/canopy
+                                    dr=.029+(n.r*ca+m.r*cb+o.r*cc+p.r*cd)*light
+                                    dg=.037+(n.g*ca+m.g*cb+o.g*cc+p.g*cd)*light
+                                    db=.038+(n.b*ca+m.b*cb+o.b*cc+p.b*cd)*light
                                     strength=clamp(strength+treeline*.31*scale,0,.62)
                                 end
                             else
@@ -827,7 +853,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             pixels[px+1]=string.char(
                                 math.min(alpha,math.floor(r*k+dr*alpha*strength+.5)),
                                 math.min(alpha,math.floor(g*k+dg*alpha*strength+.5)),
-                                math.min(alpha,math.floor(b*k+db*alpha*strength+.5)),alpha)
+                                math.min(alpha,math.floor(blue*k+db*alpha*strength+.5)),alpha)
                         end
                     end
                 end
