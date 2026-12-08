@@ -3,6 +3,7 @@
 local Random = require "visual_core.random"
 local M = {}
 local HabitatRecipe=require "scripts.habitat_recipe"
+local Geology=require "scripts.habitat_geology"
 local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent,basalt_asset,glassfern
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
@@ -234,7 +235,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local lb=.124+illumination*.53+rock*.098+grain+rim*.026
                     if openland then
                         local oxide=recipe.dryness*(.53+.47*rock)
-                        lr,lg,lb=lr+.16+oxide*.16+grain*.42,lg+.091+oxide*.049,lb+.078+oxide*.046
+                        local fade=plane*.29
+                        local split=unit(.52+gully*.40+face*.28)*fade*rock
+                        lr,lg,lb=lr+.14+oxide*.19+grain*.57+split*.17,
+                            lg+.082+oxide*.051+split*.10,lb+.094+oxide*.044-split*.06
                     end
                     if arid then
                         -- Broad bevels and broken strata, with better
@@ -847,29 +851,31 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
     end
     if openland then
-        if undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
-        if undergrowth then
-            local shapes=rng:fork("open.foreground.scree.v1")
-            local parcels={}
-            local function place(x,y,h)
-                parcels[#parcels+1]={x=x*width,y=y*height,h=h*height,v=shapes:float(.82,1.31)}
-            end
-            -- Keep the wash in the clear; larger boulders expose the
-            -- underlying material where the dry region has steep terrain.
-            local shore=side==1 and .18 or .82
-            place(shore,.033,.24+elevation*.49)
-            for k=1,7+floor(elevation*8) do
-                local y=shapes:float(.012,.29)
-                local x,w=course(y)
-                local bank=k%2==0 and -1 or 1
-                place(x+bank*(w+shapes:float(.026,.38)),y,
-                    (.15-y*.37)*shapes:float(.55,1.26))
-            end
-            table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
-            for i,q in ipairs(parcels) do
-                composite_element(q,undergrowth[1],i%2==0,.11+q.y/height*.50,
-                    .72+heat*.10+(i%3)*.035,.74)
-            end
+        if basalt_asset==nil then
+            local elements=load_elements("middle-ground",{"basalt-slope"})
+            basalt_asset=elements and elements[1] or false
+        end
+        local shapes=rng:fork("open.foreground.geology.v2")
+        local parcels={}
+        local function place(x,y,h,depth,stretch)
+            local ww=h*stretch*width/aspect
+            parcels[#parcels+1]=Geology.shape(shapes,x*width,y*height,ww,h*height,depth)
+        end
+        -- One near escarpment and a broken group on the opposite bank;
+        -- their terrain lines are built independently, not cloned sprites.
+        local face=side==1 and .18 or .82
+        place(face,.035,.32+elevation*.26,.03,shapes:float(1.76,2.4))
+        place(face+(side==1 and .07 or -.07),.022,.23+elevation*.13,.05,shapes:float(1.61,2.21))
+        for k=1,7+floor(elevation*8) do
+            local y=shapes:float(.016,.32)
+            local x,w=course(y)
+            local bank=k%2==0 and -1 or 1
+            place(x+bank*(w+shapes:float(.036,.39)),y,
+                (.137-y*.29)*shapes:float(.51,1.38),unit(y*1.7),shapes:float(1.12,2.6))
+        end
+        table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
+        for _,q in ipairs(parcels) do
+            Geology.paint(q,blend,width,height,side,recipe.geology,pause,basalt_asset)
         end
     end
     -- Frame the valley with nearby botanical shapes, leaving the central

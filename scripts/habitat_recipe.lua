@@ -19,6 +19,11 @@ function M.land(biome,temperature,moisture,elevation,biomass)
         dryness=unit((.46-moisture)*2.1),
         salt=arid and unit((.30-moisture)*3.1) or 0,
         growth=unit(biomass*(.32+.92*moisture)),
+        geology={
+            oxide=unit((temperature-.35)*1.55+(1-moisture)*.38),
+            patina=unit(biomass*moisture*1.6),
+            cool=unit((.59-temperature)*1.19+elevation*.15),
+        },
         openness=open and (.53+unit((.48-moisture)*1.2)*.38) or 0,
     }
 end
