@@ -208,7 +208,95 @@ local function orbital_shoreline(x,y,cover,broad,fine,east,south,salt)
     return threshold+(inlet*.119+(fracture-.5)*.032)*strength
 end
 
-function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief)
+-- Small periodic heightfield for the painted orbital view. Start from the
+-- exact geographical cells. Build connected ridges/gullies before shading
+-- so changing the pigment does not change the terrain or its shadows.
+local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
+    local w,h=192,96
+    local heights,forms,shade,cuts={},{},{},{}
+    local salt=(seed+6421)*144269
+    local function noise(x,y,period,k)
+        local ix,iy=math.floor(x),math.floor(y)
+        local u,v=x-ix,y-iy
+        u,v=u*u*(3-2*u),v*v*(3-2*v)
+        local a,b=ix%period,(ix+1)%period
+        local nw,ne=noise_sample(a,iy,k),noise_sample(b,iy,k)
+        local sw,se=noise_sample(a,iy+1,k),noise_sample(b,iy+1,k)
+        return (nw+(ne-nw)*u)*(1-v)+(sw+(se-sw)*u)*v
+    end
+    for py=0,h-1 do
+        local v=(py+.5)/h
+        local gy=.5+v*8
+        local row=math.floor(gy)
+        local ty=gy-row
+        local n=(clamp(row,1,8)-1)*16
+        local s=(clamp(row+1,1,8)-1)*16
+        for px=0,w-1 do
+            local u=(px+.5)/w
+            local gx=.5+u*16
+            local col=math.floor(gx)
+            local tx=gx-col
+            local a,b,c,d=n+(col-1)%16+1,n+col%16+1,s+(col-1)%16+1,s+col%16+1
+            local fa,fb,fc,fd=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
+            local cover=land[a]*fa+land[b]*fb+land[c]*fc+land[d]*fd
+            local i=py*w+px+1
+            if cover>.18 then
+                local base=(elevations[a]*fa+elevations[b]*fb+elevations[c]*fc+elevations[d]*fd)/cover
+                local wet=(regions[a].moisture or .55)*fa+(regions[b].moisture or .55)*fb
+                    +(regions[c].moisture or .55)*fc+(regions[d].moisture or .55)*fd
+                local rise=clamp((base-.33)*2.65,.05,1)*clamp((cover-.27)*2.45,0,1)
+                local direction=math.sin(u*6.283185307+seed%71*.24)
+                local sculpt=noise(u*19+v*4.8,v*11,19,salt)
+                local warp=(sculpt-.5)*3.58+direction*2.35
+                local fold=noise(u*31+v*(5.2+direction*6.8)+warp,v*19+warp*.84,31,salt+6299)
+                local spur=noise(u*65-v*12+warp*1.73,v*43+warp*.72,65,salt+12421)
+                local crest=clamp(1-math.abs(fold-.51)*2.06,0,1)
+                local spur_peak=clamp(1-math.abs(spur-.47)*2.23,0,1)
+                local ridge=crest*crest*(.64+.36*spur_peak)
+                local gully=clamp((.58-crest)*1.94+(1-spur_peak)*.33,0,1)
+                local incision=gully*rise*(.42+.58*wet)
+                heights[i]=base+rise*(.219*ridge+.076*spur_peak+warp*.021)-.147*incision
+                forms[i]=ridge*rise
+                cuts[i]=incision
+            else
+                heights[i],forms[i],cuts[i]=.02,0,0
+            end
+        end
+        if checkpoint then checkpoint(py+1,h+1) end
+    end
+    local function height(x,y) return heights[clamp(y,0,h-1)*w+x%w+1] end
+    for py=0,h-1 do
+        for px=0,w-1 do
+            local i=py*w+px+1
+            local z=heights[i]
+            local dx=(height(px-1,py)-height(px+1,py))*.64
+            local dy=(height(px,py-1)-height(px,py+1))*.49
+            local horizon=height(px-3,py-2)-z
+            local cast=clamp((horizon-.048)*2.9,0,.33)
+            shade[i]=clamp(.50-(dx+dy)*3.76-cast,.06,.94)
+        end
+        if checkpoint then checkpoint(py+1,h+1) end
+    end
+    return {w=w,h=h,forms=forms,shade=shade,cuts=cuts}
+end
+
+local function sculpt_sample(field,x,y)
+    local w,h=field.w,field.h
+    x=(x-.5)*w/16-.5
+    y=clamp((y-.5)*h/8-.5,0,h-1)
+    local ix,iy=math.floor(x),math.floor(y)
+    local tx,ty=x-ix,y-iy
+    local ax,bx=ix%w+1,(ix+1)%w+1
+    local row,next_row=iy*w,math.min(iy+1,h-1)*w
+    local a,b,c,d=row+ax,row+bx,next_row+ax,next_row+bx
+    local wa,wb,wc,wd=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
+    local f,s,g=field.forms,field.shade,field.cuts
+    return f[a]*wa+f[b]*wb+f[c]*wc+f[d]*wd,
+        s[a]*wa+s[b]*wb+s[c]*wc+s[d]*wd,
+        g[a]*wa+g[b]*wb+g[c]*wc+g[d]*wd
+end
+
+function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief, sculpt)
     width, height = width or M.WIDTH, height or M.HEIGHT
     local columns, rows = 16, 8
     if grid then
@@ -259,7 +347,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         end
         if has_frost then cold_seas = freezing end
     end
-    local spines=detailed_relief and biome_layer and
+    local spines=detailed_relief and not sculpt and biome_layer and
         mountain_spines(coastal_elevation,land_mask,columns,rows,detail_salt)
     local starlight = biome_layer and tonumber(insolation_band)
     local stellar_gain, dusk_strength, rim_cool
@@ -461,7 +549,12 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local ridge=clamp((fold-.42)*2.1+(striae-.5)*.26,0,1)
                         local face=clamp(.5+flank*3.4,0,1)
                         local cut=clamp((.55-fold)*1.42-flank*1.28,0,1)
-                        if spines then
+                        if sculpt then
+                            local e,s,f=sculpt_sample(sculpt,map_x,map_y)
+                            ridge=clamp(e*1.11+ridge*.21,0,1)
+                            face=clamp(.50+(s-.50)*.86+(face-.50)*.19,0,1)
+                            cut=clamp(f*.86+cut*.24,0,1)
+                        elseif spines then
                             local top,shade,valley=mountain_face(
                                 spines[y0*columns+x0%columns],map_x,map_y,columns,terrain,detail,striae)
                             ridge=clamp(ridge*.24+top*1.32,0,1)
@@ -670,6 +763,12 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 green = green * (1 - atmosphere) + (0.72 - (rim_cool or 0)*.37) * atmosphere
                 blue = blue * (1 - atmosphere) + atmosphere
                 -- GUI alpha blending expects premultiplied RGB in dynamic textures.
+                -- Bright scarp faces can exceed white before applying
+                -- the planet mask. Clamp first to preserve premultiplied
+                -- channels at the limb; the ordinary map is unchanged.
+                if sculpt then
+                    red,green,blue=math.min(1,red),math.min(1,green),math.min(1,blue)
+                end
                 pixels[output] = string.char(byte(red * alpha), byte(green * alpha), byte(blue * alpha), byte(alpha))
             end
         end
@@ -898,6 +997,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local detail_salt=(raster_seed+4099)*144269
     local river_rows,channels=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
     local stands,stand_count=stand_rows(regions,size,raster_seed,stand_art,insolation,checkpoint)
+    local sculpt=sculpt_orbital(regions,land,height,raster_seed,checkpoint)
     local finished={}
     local function coat_row(py,pixels)
         local rivers=river_rows[py]
@@ -1067,7 +1167,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
         end
         finished[py+1]=table.concat(pixels)
     end
-    M.rasterize(regions,colors,seed,size,size,ocean,true,nil,true,false,insolation,checkpoint,coat_row,true)
+    M.rasterize(regions,colors,seed,size,size,ocean,true,nil,true,false,insolation,checkpoint,coat_row,true,sculpt)
     return table.concat(finished),channels,stand_count
 end
 
