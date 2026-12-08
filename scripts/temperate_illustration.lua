@@ -6,8 +6,9 @@ local HabitatRecipe=require "scripts.habitat_recipe"
 local Geology=require "scripts.habitat_geology"
 local Composition=require "scripts.habitat_composition"
 local Projection=require "scripts.habitat_projection"
+local Botany=require "scripts.habitat_botany"
 local project_relief=sys and sys.get_config_int and sys.get_config_int("eon.habitat_relief_probe",0)==1
-local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent,basalt_asset,glassfern
+local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent,basalt_asset,glassfern,drought_bough
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
 local function pixel(r,g,b)
@@ -906,6 +907,57 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             end
         end
     end
+    if project_relief and openland and life>0 and drought_bough==nil then
+        local elements=load_elements("savanna",{"drought-bough"})
+        drought_bough=elements and elements[1] or false
+    end
+    local function dryland(q,dist,specimen)
+        local x,y,h=q.x,q.y,q.h
+        local sx=q.v*width/height/aspect
+        local wood,buds=Botany.dryland(specimen,moisture,life,season or .55)
+        local rx=max(1,h*sx*.39)
+        local ry=max(1,h*.14)
+        local shadow_x=x+side*h*sx*.24
+        for py=max(0,floor(y-ry)),min(height-1,floor(y+ry*.37)) do
+            pause()
+            local vy=(py+.5-y+ry*.29)/ry
+            local water,w=course((py+.5)/height)
+            for px=max(0,floor(shadow_x-rx)),min(width-1,floor(shadow_x+rx)) do
+                local vx=(px+.5-shadow_x)/rx
+                local shade=unit(1-vx*vx-vy*vy*2.35)
+                if shade>0 and abs((px+.5)/width-water)>w then
+                    blend(px,py,.133,.119,.097,shade^1.4*(.44-dist*.22))
+                end
+            end
+        end
+        local bark=unit(.48+moisture*.28)
+        for _,w in ipairs(wood) do
+            local dx,dy=(w[3]-w[1])*h*sx,(w[4]-w[2])*h
+            local n=max(1,floor(max(abs(dx),abs(dy))*1.13))
+            for i=0,n do
+                local t=i/n
+                local arc=4*t*(1-t)*w[6]*h*sx
+                local px=x+w[1]*h*sx+dx*t+arc
+                local py=floor(y+w[2]*h+dy*t+.5)
+                local radius=max(.46,w[5]*h*(1-w[7]*t))
+                for ix=floor(px-radius),floor(px+radius+1) do
+                    local d=(ix+.5-px)/radius
+                    local a=unit((1-abs(d))*radius+.40)
+                    if a>0 then
+                        local shade=unit(.40+d*side*.31+(1-abs(d))*.24+fleck(ix,py,salt+129)*.27)
+                        local grain=.15+shade*.23
+                        blend(ix,py,grain+dist*.12,grain*(.77+bark*.18)+dist*.17,
+                            grain*.56+dist*.17,a*.90)
+                    end
+                end
+            end
+            pause()
+        end
+        for _,v in ipairs(buds) do
+            composite_element({x=x+v.x*h*sx,y=y+v.y*h,h=v.h*h,v=v.w*q.v,soft_base=.09},
+                drought_bough,v.mirror,dist*.62,v.tint,0)
+        end
+    end
     -- For the small region card look from the near bank, not from a high
     -- viewpoint rescaled from the panorama. The same seed, water and plant
     -- conditions still decide what the scene can contain.
@@ -945,6 +997,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 composite_element({x=q.x,y=q.y,h=q.h*(layer==1 and 1.57 or 1.18),v=q.v},
                     conifers[layer==1 and 1 or 2],side==1,dist*.72,
                     placement:float(.72,1.00),layer==1 and .78 or .26)
+            elseif openland and drought_bough then
+                local name=string.format("dryland.bud.%d.%d",floor(q.x/width*8192+.5),floor(q.y/height*8192+.5))
+                dryland(q,dist,placement:fork(name))
             elseif botanical and (layer==1 or (layer==2 and placement:float(0,1)<.47)) then
                 local index=placement:float(0,1)<(.19+.62*moisture) and 2 or 1
                 composite_element({x=q.x,y=q.y,h=q.h*1.52,v=q.v},botanical[index],
