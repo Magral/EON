@@ -39,6 +39,14 @@ function M.terrace()
     return midland and midland[1]
 end
 
+function M.orbital_stands()
+    if midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
+    if conifers==nil then conifers=load_elements("boreal",{"firs","canopy"}) end
+    if emergent==nil then emergent=load_elements("riverbank",{"umbrella"}) end
+    return {temperate_forest=midland and midland[2],
+        boreal_forest=conifers and conifers[1],rainforest=emergent and emergent[1]}
+end
+
 local function no_checkpoint() end
 
 function M.supports(biome)
