@@ -33,7 +33,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"weather-banks-v6", seed, style, band}, ":")
+    local key = table.concat({"weather-layered-v7", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -80,11 +80,12 @@ function M.rasterize(seed, style, density, checkpoint)
             a=rng:float(.20,.39),b=rng:float(.15,.25),gain=rng:float(.77,1.03)}
     end
     local bands=field(rng:fork("banks"),24)
+    local filament=field(rng:fork("sheared cirrus"),46)
     local tufts=field(rng:fork("tufts"),57)
     local haze=field(rng:fork("haze"),9)
     local channels={}
     for i=0,source*source-1 do channels[i]=rgba:byte(i*4+4) end
-    local envelope,lights={},{}
+    local envelope,lights,veil={},{},{}
     local density_bias=(density-.94)*.14
     local idx=0
     for y=0,size-1 do
@@ -110,8 +111,15 @@ function M.rasterize(seed, style, density, checkpoint)
                     +(channels[y1+left]*(1-fx)+channels[y1+right]*fx)*fy
                 local body=min(1,max(0,(a-8)*.0053))
                 local broad=sample(haze,9,gx*8.9,gy*8.9)
-                local billows=sample(bands,18,gx*23.9,gy*23.9)
-                local teeth=sample(tufts,48,gx*56.9,gy*56.9)
+                local billows=sample(bands,24,gx*23.9,gy*23.9)
+                local teeth=sample(tufts,57,gx*56.9,gy*56.9)
+                local shear=sin(u*3.0+phase+v*1.1)*.075+(broad-.5)*.056
+                local filament_x=unit(.5+u*.36+(billows-.5)*.09)*45.98
+                local filament_y=unit(.5+(v+shear)*.47)*45.98
+                -- Thin clouds stretch in the wind; the packed layer is
+                -- separate in opacity from the lower, tall weather banks.
+                local grain=sample(filament,46,filament_x*.39+12.1,filament_y)
+                local fibre=max(0,1-abs(grain-.54)*9.1)^2
                 local wave=front+.23*sin(u*3.1+phase)-u*.20+(broad-.5)*.24
                 local latitude=abs(v-wave)
                 local belt=max(0,1-latitude*(cold and 2.8 or 4.0))*max(0,min(1,(broad-.21)*1.8))
@@ -129,16 +137,22 @@ function M.rasterize(seed, style, density, checkpoint)
                 -- The edge belongs to each bank, not to an opaque
                 -- equatorial streak. Leave windows between billows and
                 -- let thin cirrus keep a quieter outline on clear worlds.
-                local pressure=body*.09+broad*.085+billows*.39+teeth*.19
+                local pressure=body*.09+broad*.075+billows*.35+teeth*.23
                     +belt*(storm and .09 or .025)+plume*.49+density_bias
                 local limit=storm and .52 or (cold and .556 or .568)
-                local core=min(1,max(0,(pressure-limit)*6.5))
-                local windows=.44+.56*min(1,max(0,(billows+teeth*.24-.36)*2.65))
-                local skirts=min(1,max(0,(pressure-limit+.07)*3.2))
-                    *(storm and .18 or .093)*(.34+body*.66)
+                local core=min(1,max(0,(pressure-limit)*8.0))
+                local windows=.32+.68*min(1,max(0,(billows+teeth*.26-.37)*2.65))
                 local bank=max(0,min(1,(plume+.08)*2.05))
-                envelope[idx]=min(1,edge*8)*min(1,core*windows*bank*(storm and .90 or .72)+skirts)
-                lights[idx]=.47+.35*billows+.18*teeth
+                local fray=unit(1-abs(pressure-limit+.064)*13.0)*unit((broad-.30)*3.1)
+                local loft=unit(plume*.95+belt*.29)*fray*(.24+body*.76)
+                local film=(fibre*.26+min(1,max(0,(grain-.46)*2.6))*.052)*loft
+                local limb=min(1,edge*8)
+                local breakwater=unit(.64+(teeth-.50)*.42+(grain-.50)*.52+fibre*.26)
+                local tower=core*windows*bank*(.61+breakwater*.39)
+                    *(storm and .86 or (cold and .72 or .64))
+                envelope[idx]=limb*tower
+                veil[idx]=limb*film
+                lights[idx]=.28+.28*billows+.38*teeth+.06*fibre
             else
                 envelope[idx]=0
             end
@@ -148,17 +162,25 @@ function M.rasterize(seed, style, density, checkpoint)
     local sunset=style=="sunset"
     local pixels={}
     for i=1,size*size do
-        local cover=envelope[i]
+        local mass=envelope[i]
+        local cirrus=veil[i] or 0
+        local cover=mass+(1-mass)*cirrus
         if cover > .002 then
             local neighbor=envelope[i+size-1] or 0
-            local emboss=max(-.17,min(.28,(cover-neighbor)*2.04))
-            local lit=max(.49,min(1,lights[i]+emboss+cover*.18))
-            local ar=255*cover
+            local emboss=max(-.23,min(.32,(mass-neighbor)*2.25))
+            local lit=max(.43,min(1,lights[i]+emboss+mass*.22))
+            -- Silver crests, blue shadow within the cloud banks, and a
+            -- second faint cirrus sheet. Premultiplied in one texture.
+            local warm=sunset and .11 or 0
+            local rr=.48+lit*.50+warm*(1-lit)
+            local gg=.61+lit*.38-warm*.21
+            local bb=.79+lit*.20-warm
+            local film=(1-mass)*cirrus
             pixels[i]=string.char(
-                floor(ar*lit*(sunset and 1 or .91)+.5),
-                floor(ar*lit*(sunset and .86 or .95)+.5),
-                floor(ar*lit*(sunset and .74 or 1)+.5),
-                floor(ar+.5))
+                floor(255*(mass*rr+film*.70)+.5),
+                floor(255*(mass*gg+film*.84)+.5),
+                floor(255*(mass*bb+film*.97)+.5),
+                floor(255*cover+.5))
         else
             pixels[i]=CLEAR
         end
