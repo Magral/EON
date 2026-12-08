@@ -5,6 +5,8 @@ local M = {}
 local HabitatRecipe=require "scripts.habitat_recipe"
 local Geology=require "scripts.habitat_geology"
 local Composition=require "scripts.habitat_composition"
+local Projection=require "scripts.habitat_projection"
+local project_relief=sys and sys.get_config_int and sys.get_config_int("eon.habitat_relief_probe",0)==1
 local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent,basalt_asset,glassfern
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
@@ -130,38 +132,45 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
 
     local composition=(openland or not arid and not boreal) and Composition.new(
         rng,gorge,side,aspect,elevation,openland)
+    local projected=project_relief and composition and Projection.new(rng,gorge,side,aspect,elevation,openland)
     local skyline={}
+    local skyline_batch=projected and 16 or 64
     for i=0,width-1 do
         local x=(i+.5)/width
-        local v=(x-.5)*aspect
-        local slopes,faces,runnels={},{},{}
-        for plane=1,3 do
-            local u=v+(plane-1)*.92
-            local spine=.5+.36*sin(u*3.1+phase)+.12*sin(u*8.9+weather)
-            local ledge=sin(u*19.1-weather)+sin(u*27.3+phase)*.36
-            local crest=mottle(u*22,plane*17.3,salt+81)
-            slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014+crest*.049)*ridge_gain
-            local normal=.36*3.1*math.cos(u*3.1+phase)
-                +.12*8.9*math.cos(u*8.9+weather)+.22*math.cos(u*19.1-weather)
-            faces[plane]=unit(.53-side*normal*.31)
-            if composition then
-                slopes[plane],faces[plane],runnels[plane]=Composition.column(composition,x,plane)
-            end
-            if arid then
-                local m=mesa[plane]
-                local function height_at(t)
-                    local draw=(t-m.center)/m.width
-                    local wear=mottle(t*19,plane*5.7,salt+700)
-                    local head=unit((1.36-abs(draw+wear*.20))*1.68)
-                    return (.716-plane*.103)+(head*(.098+m.height*.089)*ridge_gain
-                        +wear*.031+m.lean*unit(draw+.5))*1.02
+        if projected then
+            local rows,edge=Projection.column(projected,x,height)
+            skyline[i]={rows=rows,edge=edge}
+        else
+            local v=(x-.5)*aspect
+            local slopes,faces,runnels={},{},{}
+            for plane=1,3 do
+                local u=v+(plane-1)*.92
+                local spine=.5+.36*sin(u*3.1+phase)+.12*sin(u*8.9+weather)
+                local ledge=sin(u*19.1-weather)+sin(u*27.3+phase)*.36
+                local crest=mottle(u*22,plane*17.3,salt+81)
+                slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014+crest*.049)*ridge_gain
+                local normal=.36*3.1*math.cos(u*3.1+phase)
+                    +.12*8.9*math.cos(u*8.9+weather)+.22*math.cos(u*19.1-weather)
+                faces[plane]=unit(.53-side*normal*.31)
+                if composition then
+                    slopes[plane],faces[plane],runnels[plane]=Composition.column(composition,x,plane)
                 end
-                slopes[plane]=height_at(v)
-                faces[plane]=unit(.55-side*(height_at(v+.012)-height_at(v-.012))*16)
+                if arid then
+                    local m=mesa[plane]
+                    local function height_at(t)
+                        local draw=(t-m.center)/m.width
+                        local wear=mottle(t*19,plane*5.7,salt+700)
+                        local head=unit((1.36-abs(draw+wear*.20))*1.68)
+                        return (.716-plane*.103)+(head*(.098+m.height*.089)*ridge_gain
+                            +wear*.031+m.lean*unit(draw+.5))*1.02
+                    end
+                    slopes[plane]=height_at(v)
+                    faces[plane]=unit(.55-side*(height_at(v+.012)-height_at(v-.012))*16)
+                end
             end
+            skyline[i]={slopes=slopes,faces=faces,runnels=runnels}
         end
-        skyline[i]={slopes=slopes,faces=faces,runnels=runnels}
-        if i%64==0 then pause() end
+        if i%skyline_batch==0 then pause() end
     end
     for j=0,height-1 do
         local y=(j+.5)/height
@@ -199,90 +208,116 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local dust=unit((1-y)*.60+mist*.13+heat*.25)*(.64+salt_dry*.36)
                 r,g,b=r+(.85-r)*dust,g+(.61-g)*dust,b+(.45-b)*dust
             end
-            for plane=1,3 do
-                local below=profile.slopes[plane]-y
-                local cover=unit(below*height)
-                if cover>0 then
-                    local air=.18+(3-plane)*.23
-                    local face=profile.faces[plane]
-                    local gully=sin(v*64+(y+v*.49)*31+phase)
-                    local bedding=sin((below+gully*.021)*180+v*13+weather)
-                    local rock=unit((face+.24*gully+strata*.22-.49)*2.1)*(.34+elevation*.66)
-                    local rim=unit(1-below*48)*face
-                    local illumination=(face*.24+shaft*.29)*(1-air*.48)
-                    local grain=(strata*.079+bedding*rock*.053)*(1-air)
-                    local haze=air*(.77+mist*.20)
-                    if close then
-                        -- Aerial perspective stays in the distant valley.
-                        -- Local canopy and rock keep their edge contrast.
-                        local distance=(3-plane)*.5
-                        local gap=unit(1-abs(x-open)*aspect*1.39)
-                        local ribbon=unit(1-abs(y-(.48+gully*.021))*9)
-                        haze=unit(haze+distance*valley_air*(.12+gap*ribbon*.30)
-                            +(cliff_waterfall and gap*ribbon*valley_air*.072 or 0))
+            if projected then
+                local q=profile.rows[j]
+                if q then
+                    local z,normal,face,rill,height_at,wx=q[1],q[2],q[3],q[4],q[5],q[6]
+                    local stratum=mottle(wx*17+z*12,height_at*40+y*14+rill*.84,salt+139)
+                    local fracture=unit((face*.55+rill*.20+stratum*.39-.16)*2.1)
+                    local exposed=fracture*(1-life*.41)*(.39+.61*elevation)
+                    local glare=unit(normal+shaft*.19)
+                    local gray=.19+glare*.33+stratum*.16+strata*.053
+                    local oxide=recipe.geology.oxide
+                    local soil_r=.085+glare*.218+oxide*(openland and .19 or .046)
+                    local soil_g=.142+glare*.276+moisture*.052
+                    local soil_b=.112+glare*.17+recipe.geology.cool*.083
+                    if openland then
+                        soil_g=soil_g-.058+oxide*.049
+                        soil_b=soil_b-.032+oxide*.032
                     end
-                    local lr=.073+illumination*.63+rock*.22+grain+rim*.052
-                    local lg=.185+illumination*.87+rock*.13+grain+rim*.048
-                    local lb=.124+illumination*.53+rock*.098+grain+rim*.026
-                    if composition then
-                        local near=(plane-1)*.5
-                        local ravine=profile.runnels[plane]
-                        local stroke=sin((below+ravine*.017)*94+v*15+weather)
-                        local joint=unit((.20-abs(ravine+.26*stroke+strata*.23))*2.8)
-                        local exposure=unit((face*.61+stroke*.16+ravine*.12+strata*.34-.34)*2.5)
-                        exposure=exposure*unit((.28+elevation*.79)*(1-.57*life))
-                        local sun=unit(.27+face*.58+shaft*.32-joint*.37)
-                        local frost=unit((.41-(season or .62))*.94+(.26-below)*.31)
-                        local oxide=recipe.geology.oxide
-                        local stone_r=.17+oxide*.31+sun*(.24+oxide*.15)
-                        local stone_g=.20+oxide*.13+sun*.26
-                        local stone_b=.27+frost*.16+sun*.19-oxide*.055
-                        local leaf_r=.075+sun*.21+.21*oxide*(openland and 1 or .24)
-                        local leaf_g=.14+sun*.25+.050*moisture
-                        local leaf_b=.17+sun*.055+frost*.07-.055*near
-                        local rough=(strata*.052+stroke*.021*exposure)*(near*.61+.39)
-                        lr=leaf_r+(stone_r-leaf_r)*exposure+rough
-                        lg=leaf_g+(stone_g-leaf_g)*exposure+rough
-                        lb=leaf_b+(stone_b-leaf_b)*exposure+rough
-                        -- Cool distance without whitening near surfaces or
-                        -- hiding the crest and shadow boundary in a blur.
-                        haze=unit(haze+.22*(1-near)-.10*near)
+                    local rr=soil_r+(gray+oxide*.16-soil_r)*exposed
+                    local gg=soil_g+(gray*.98+oxide*.055-soil_g)*exposed
+                    local bb=soil_b+(gray*1.07-oxide*.042-soil_b)*exposed
+                    local air=unit((1-z)*(.38+valley_air*.25)+mist*.093)
+                    local cover=unit(profile.edge-j)
+                    r,g,b=r+(rr-r)*(1-air)*cover,g+(gg-g)*(1-air)*cover,b+(bb-b)*(1-air*.73)*cover
+                end
+            else
+                for plane=1,3 do
+                    local below=profile.slopes[plane]-y
+                    local cover=unit(below*height)
+                    if cover>0 then
+                        local air=.18+(3-plane)*.23
+                        local face=profile.faces[plane]
+                        local gully=sin(v*64+(y+v*.49)*31+phase)
+                        local bedding=sin((below+gully*.021)*180+v*13+weather)
+                        local rock=unit((face+.24*gully+strata*.22-.49)*2.1)*(.34+elevation*.66)
+                        local rim=unit(1-below*48)*face
+                        local illumination=(face*.24+shaft*.29)*(1-air*.48)
+                        local grain=(strata*.079+bedding*rock*.053)*(1-air)
+                        local haze=air*(.77+mist*.20)
+                        if close then
+                            -- Aerial perspective stays in the distant valley.
+                            -- Local canopy and rock keep their edge contrast.
+                            local distance=(3-plane)*.5
+                            local gap=unit(1-abs(x-open)*aspect*1.39)
+                            local ribbon=unit(1-abs(y-(.48+gully*.021))*9)
+                            haze=unit(haze+distance*valley_air*(.12+gap*ribbon*.30)
+                                +(cliff_waterfall and gap*ribbon*valley_air*.072 or 0))
+                        end
+                        local lr=.073+illumination*.63+rock*.22+grain+rim*.052
+                        local lg=.185+illumination*.87+rock*.13+grain+rim*.048
+                        local lb=.124+illumination*.53+rock*.098+grain+rim*.026
+                        if composition then
+                            local near=(plane-1)*.5
+                            local ravine=profile.runnels[plane]
+                            local stroke=sin((below+ravine*.017)*94+v*15+weather)
+                            local joint=unit((.20-abs(ravine+.26*stroke+strata*.23))*2.8)
+                            local exposure=unit((face*.61+stroke*.16+ravine*.12+strata*.34-.34)*2.5)
+                            exposure=exposure*unit((.28+elevation*.79)*(1-.57*life))
+                            local sun=unit(.27+face*.58+shaft*.32-joint*.37)
+                            local frost=unit((.41-(season or .62))*.94+(.26-below)*.31)
+                            local oxide=recipe.geology.oxide
+                            local stone_r=.17+oxide*.31+sun*(.24+oxide*.15)
+                            local stone_g=.20+oxide*.13+sun*.26
+                            local stone_b=.27+frost*.16+sun*.19-oxide*.055
+                            local leaf_r=.075+sun*.21+.21*oxide*(openland and 1 or .24)
+                            local leaf_g=.14+sun*.25+.050*moisture
+                            local leaf_b=.17+sun*.055+frost*.07-.055*near
+                            local rough=(strata*.052+stroke*.021*exposure)*(near*.61+.39)
+                            lr=leaf_r+(stone_r-leaf_r)*exposure+rough
+                            lg=leaf_g+(stone_g-leaf_g)*exposure+rough
+                            lb=leaf_b+(stone_b-leaf_b)*exposure+rough
+                            -- Cool distance without whitening near surfaces or
+                            -- hiding the crest and shadow boundary in a blur.
+                            haze=unit(haze+.22*(1-near)-.10*near)
+                        end
+                        if arid then
+                            -- Broad bevels and broken strata, with better
+                            -- separation between the lit rim and shaded face.
+                            local depth=unit(below*4.4)
+                            local joint=mottle(v*(19+depth*8)+depth*.36,y*9,salt+plane*149)
+                            local crumb=mottle(v*31+joint*.44,below*47+joint*.72,salt+509)
+                            local bands=unit((crumb+.24*strata-.09)*4.8)
+                            local cut=unit((.14-abs(joint))*3.9)*depth
+                            local light=unit(face*.63+rim*.27+shaft*.18-cut*.23+crumb*.19)
+                            local shelf=bands*(.19+light*.23)
+                            lr=.28+light*.47+heat*.044+shelf*.25+strata*.053
+                            lg=.146+light*.33+shelf*.20+strata*.045
+                            lb=.113+light*.22+shelf*.17+strata*.050
+                        elseif boreal then
+                            local snow=unit((frost*.84+rock*.39+rim*.55-below*2.7-.41)*2.65)
+                            local ice_light=.55+face*.26
+                            lr,lg,lb=lr+(ice_light-lr)*snow,lg+(ice_light+.10-lg)*snow,lb+(ice_light+.20-lb)*snow
+                        end
+                        if ravine_style then
+                            local distance=(3-plane)*.5
+                            local belt=unit(1-abs(x-open)*aspect*1.52)
+                            local veil=unit(1-abs(y-(.491+gully*.021+seam*.012))*8)
+                            haze=unit(haze+veil*(.12+distance*.21)*(.36+valley_air*.64)*belt)
+                            local cold=distance*(.34+valley_air*.36)
+                            local backlight=shaft*veil*(.19+distance*.78)
+                            lr=lr+(r*(.78+cold*.21)+backlight*.133-lr)*haze
+                            lg=lg+(g*(.90+cold*.13)+backlight*.139-lg)*haze
+                            lb=lb+(b*(.97+cold*.23)+backlight*.120-lb)*haze
+                        elseif close then
+                            lr,lg,lb=lr+(r*.95+shaft*.045-lr)*haze,
+                                lg+(g*.96+shaft*.031-lg)*haze,lb+(b*.99-lb)*haze
+                        else
+                            lr,lg,lb=lr+(r*.84-lr)*haze,lg+(g*.88-lg)*haze,lb+(b*.88-lb)*haze
+                        end
+                        r,g,b=r+(lr-r)*cover,g+(lg-g)*cover,b+(lb-b)*cover
                     end
-                    if arid then
-                        -- Broad bevels and broken strata, with better
-                        -- separation between the lit rim and shaded face.
-                        local depth=unit(below*4.4)
-                        local joint=mottle(v*(19+depth*8)+depth*.36,y*9,salt+plane*149)
-                        local crumb=mottle(v*31+joint*.44,below*47+joint*.72,salt+509)
-                        local bands=unit((crumb+.24*strata-.09)*4.8)
-                        local cut=unit((.14-abs(joint))*3.9)*depth
-                        local light=unit(face*.63+rim*.27+shaft*.18-cut*.23+crumb*.19)
-                        local shelf=bands*(.19+light*.23)
-                        lr=.28+light*.47+heat*.044+shelf*.25+strata*.053
-                        lg=.146+light*.33+shelf*.20+strata*.045
-                        lb=.113+light*.22+shelf*.17+strata*.050
-                    elseif boreal then
-                        local snow=unit((frost*.84+rock*.39+rim*.55-below*2.7-.41)*2.65)
-                        local ice_light=.55+face*.26
-                        lr,lg,lb=lr+(ice_light-lr)*snow,lg+(ice_light+.10-lg)*snow,lb+(ice_light+.20-lb)*snow
-                    end
-                    if ravine_style then
-                        local distance=(3-plane)*.5
-                        local belt=unit(1-abs(x-open)*aspect*1.52)
-                        local veil=unit(1-abs(y-(.491+gully*.021+seam*.012))*8)
-                        haze=unit(haze+veil*(.12+distance*.21)*(.36+valley_air*.64)*belt)
-                        local cold=distance*(.34+valley_air*.36)
-                        local backlight=shaft*veil*(.19+distance*.78)
-                        lr=lr+(r*(.78+cold*.21)+backlight*.133-lr)*haze
-                        lg=lg+(g*(.90+cold*.13)+backlight*.139-lg)*haze
-                        lb=lb+(b*(.97+cold*.23)+backlight*.120-lb)*haze
-                    elseif close then
-                        lr,lg,lb=lr+(r*.95+shaft*.045-lr)*haze,
-                            lg+(g*.96+shaft*.031-lg)*haze,lb+(b*.99-lb)*haze
-                    else
-                        lr,lg,lb=lr+(r*.84-lr)*haze,lg+(g*.88-lg)*haze,lb+(b*.88-lb)*haze
-                    end
-                    r,g,b=r+(lr-r)*cover,g+(lg-g)*cover,b+(lb-b)*cover
                 end
             end
             local bank=.418+.060*sin(v*1.49+phase)+.017*sin(v*10.4)+strata*.0045
