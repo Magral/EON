@@ -760,7 +760,90 @@ end
 
 -- This coast pass is attached to scanlines only for the paused detail globe.
 -- The live/touch-path raster never evaluates the extra shoreline materials.
-function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile)
+-- Aerial stands give the biome view the illustrated scale of an atlas.
+-- Reuse the habitat art, but anchor each stand to seeded land in the actual
+-- biome. The bounded row spans are composited into the existing detail map.
+local function stand_rows(regions,size,seed,art,insolation,checkpoint)
+    if not art then return {},0 end
+    local result,count={},0
+    local light=clamp(.65+.04*(tonumber(insolation) or 9),.67,1)
+    local salt=(seed+8783)*144269
+    for row=1,8 do
+        for col=1,16 do
+            local r=regions[(row-1)*16+col]
+            local crown=art[r.biome]
+            local life=r.biomass or 0
+            if crown and life>.23 then
+                local wet=r.climate_mean_moisture or r.moisture or .55
+                local high=r.elevation or .55
+                local temp=r.climate_mean_temperature or r.temperature or .55
+                local odds=clamp(.46+life*.49+(wet-.55)*.32-high*.24,.18,.81)
+                for patch=1,2 do
+                    local roll=noise_sample(col*4+patch,row,salt)
+                    if roll<odds*(patch==1 and 1 or .59) then
+                        local lon=col-8.5+(noise_sample(col,row*5+patch,salt+1843)-.5)*.51
+                        local lat=1-(row-.5+(noise_sample(col,row*3+patch,salt+3689)-.5)*.48)/4
+                        local projection=math.sqrt(1-lat*lat)
+                        local spread=(.026+.037*clamp(life,0,1)+.012*wet)
+                            *(.83+.29*noise_sample(col*3+patch,row,salt+7261))
+                            *(patch==1 and 1 or .63)
+                        local w=math.max(7,math.floor(size*spread*projection))
+                        local h=math.max(6,math.floor(size*spread*(r.biome=="boreal_forest" and .76 or .66)))
+                        local x=math.floor(size*(.5+lon/16*projection)-w*.5)
+                        local y=math.floor(size*(.5+lat*.5)-h*.23)
+                        local item={x=x,w=w,y=y,h=h,art=crown,
+                            light=light*(.74+.23*projection+.10*(1-lon/8)),
+                            cool=clamp((.55-temp)*1.8,0,.4),flip=roll<odds*.41}
+                        for py=math.max(0,y-3),math.min(y+h-1,size-1) do
+                            local line=result[py]
+                            if not line then line={}; result[py]=line end
+                            line[#line+1]=item
+                        end
+                        count=count+1
+                    end
+                end
+            end
+        end
+        if checkpoint then checkpoint(row,9) end
+    end
+    return result,count
+end
+
+local function stand_pixel(pixel,px,py,span)
+    local x,y=px-span.x,py-span.y
+    local r,g,b,alpha=string.byte(pixel,1,4)
+    local base_x=(x+.5)/span.w
+    local shade=clamp(1-((base_x-.57)*2.1)^2-((y+.6)/4.3)^2,0,1)*.43
+    local cr,cg,cb,ca=0,0,0,0
+    if y>=0 then
+        local art=span.art
+        local u=clamp((span.flip and 1-base_x or base_x)*art.width-.5,0,art.width-1)
+        local v=clamp((y+.5)/span.h*art.height-.5,0,art.height-1)
+        local ax,ay=math.floor(u),math.floor(v)
+        local bx,by=math.min(ax+1,art.width-1),math.min(ay+1,art.height-1)
+        local tx,ty=u-ax,v-ay
+        local ar,ag,ab,aa=string.byte(art.buffer,(ay*art.width+ax)*4+1,(ay*art.width+ax)*4+4)
+        local br,bg,bb,ba=string.byte(art.buffer,(ay*art.width+bx)*4+1,(ay*art.width+bx)*4+4)
+        local dr,dg,db,da=string.byte(art.buffer,(by*art.width+ax)*4+1,(by*art.width+ax)*4+4)
+        local er,eg,eb,ea=string.byte(art.buffer,(by*art.width+bx)*4+1,(by*art.width+bx)*4+4)
+        local f,g,h,k=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
+        cr=ar*f+br*g+dr*h+er*k
+        cg=ag*f+bg*g+dg*h+eg*k
+        cb=ab*f+bb*g+db*h+eb*k
+        ca=aa*f+ba*g+da*h+ea*k
+    end
+    -- Let the underlying biome tint the distant crowns. Their bases
+    -- disappear into the slope rather than looking like pinned decals.
+    local root=clamp((y+.4)/math.max(1,span.h*.29),0,1)
+    local density=.82*root
+    local mix=(1-shade*.45)*(1-ca*density/255)
+    local l=span.light*density*alpha/255
+    return string.char(math.min(alpha,math.floor(r*mix+(cr*.85+cg*.11)*l*(1-span.cool*.49)+.5)),
+        math.min(alpha,math.floor(g*mix+(cg*1.12+ca*.055)*l+.5)),
+        math.min(alpha,math.floor(b*mix+(cb+ca*span.cool*.26)*l+.5)),alpha)
+end
+
+function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art)
     local columns,rows=16,8
     local land,sediment,height,forest,sea_ice={},{},{},{},{}
     for i,r in ipairs(regions) do
@@ -778,6 +861,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local shore_salt=(raster_seed+887)*144269
     local detail_salt=(raster_seed+4099)*144269
     local river_rows,channels=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
+    local stands,stand_count=stand_rows(regions,size,raster_seed,stand_art,insolation,checkpoint)
     local finished={}
     local function coat_row(py,pixels)
         local rivers=river_rows[py]
@@ -927,10 +1011,28 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                 end
             end
         end
+        if stands[py] then
+            -- Require dry interior for every projected pixel, and don't
+            -- obscure drawn streams. This is the same bilinear land field.
+            for _,span in ipairs(stands[py]) do
+                for px=math.max(0,span.x),math.min(size-1,span.x+span.w-1) do
+                    local nx=(px+.5)*2/size-1
+                    if math.abs(nx)<scale and not (rivers and rivers[px]) then
+                        local sx=(columns+1)*.5+nx*columns*.5/scale
+                        local x0=math.floor(sx)
+                        local tx=sx-x0
+                        local w,e=(x0-1)%columns+1,x0%columns+1
+                        local cover=(land[n+w]*(1-tx)+land[n+e]*tx)*(1-ty)
+                            +(land[s+w]*(1-tx)+land[s+e]*tx)*ty
+                        if cover>=.85 then pixels[px+1]=stand_pixel(pixels[px+1],px,py,span) end
+                    end
+                end
+            end
+        end
         finished[py+1]=table.concat(pixels)
     end
     M.rasterize(regions,colors,seed,size,size,ocean,true,nil,true,false,insolation,checkpoint,coat_row,true)
-    return table.concat(finished),channels
+    return table.concat(finished),channels,stand_count
 end
 
 M.SPACE_WIDTH = 192
