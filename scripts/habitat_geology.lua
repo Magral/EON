@@ -40,9 +40,50 @@ local function material(source,x,y,q)
     if a and a>210 then return r/a,g/a,b/a end
 end
 
-function M.paint(q,pixel,w,h,side,geology,checkpoint,source)
+-- Alluvial geometry is shared by the wash and the adjacent banks:
+-- eroded pads give way to a darker core, then split into shallow branches.
+function M.wash(x,y,center,span,top,side,sediment,moisture,phase)
+    if y>=top then return 0,0 end
+    local depth=unit((top-y)/top)
+    local u=(x-center)/max(.002,span)
+    local branch=sin(y*14+phase)*.31+side*.36
+    local bed=unit(1.13-abs(u+sediment*.29))
+    local split=unit(1-abs(u-branch)*2.65)*unit((depth-.18)*2.1)
+    local feather=unit((top-y)*13)
+    local water=unit(max(bed*.86,split*.67)*(.62+moisture*.28)+sediment*.18)
+    return unit((bed*.81+split*.23)*feather),water*feather
+end
+
+function M.paint(q,pixel,w,h,side,geology,checkpoint,source,course)
     if q.w<1 or q.h<1 then return end
     local left=q.x-q.w*.5
+    -- Each larger face has its own fragmented apron. Its weathered
+    -- fragments have the same material; neither gravel nor shadows go
+    -- across a channel. Harsh distant grain is suppressed by depth.
+    if course and q.depth<.52 then
+        local rx,ry=q.w*(.57+q.rust*.21),q.h*(.15+q.warp*.65)
+        local cx=q.x-side*q.w*.096
+        local cy=q.y-ry*.37
+        for y=max(0,floor(cy-ry)),min(h-1,floor(cy+ry)) do
+            local by=(y+.5-cy)/ry
+            local river,breadth=course((y+.5)/h)
+            for x=max(0,floor(cx-rx)),min(w-1,floor(cx+rx)) do
+                local bx=(x+.5-cx)/rx
+                local stone=grain(floor(bx*19),floor(by*13),q.salt)
+                local fall=unit(1-bx*bx-by*by+sin(bx*13+q.phase)*.11)
+                local outside=unit((abs((x+.5)/w-river)-breadth*.91)*72)
+                if fall>0 and outside>0 then
+                    local small=grain(x,y,q.salt)-.5
+                    local flake=unit((stone-.45)*2.3)*unit(fall*1.52)
+                    local shine=unit(.46+flake*.27-side*bx*.13+small*.21)
+                    local skin=.27+shine*.31
+                    local a=fall*(.28+flake*.48)*outside*(1-q.depth)
+                    pixel(x,y,skin+geology.oxide*.105,skin*.80,skin*.69+geology.cool*.06,a)
+                end
+            end
+            checkpoint()
+        end
+    end
     local shade_w,shade_h=q.w*.59,q.h*.135
     local bx=q.x+side*q.w*.12
     -- Contact shadow shares the scene light, and reaches beyond the
@@ -97,6 +138,7 @@ function M.paint(q,pixel,w,h,side,geology,checkpoint,source)
                 r,g,b=lerp(r,.42,fog),lerp(g,.44,fog),lerp(b,.50,fog)
                 local contact=unit((v-base)*4.7)
                 local coverage=unit((d+.006)*q.h)*unit(min(u,1-u)*q.w)
+                    *unit((v-base)*12+fleck*.19+.16)
                 pixel(x,y,r*(.83+contact*.17),g*(.85+contact*.15),b,coverage)
             end
         end
