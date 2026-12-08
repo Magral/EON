@@ -2,7 +2,7 @@
 -- the caller; no simulation state, files, or unbounded caches are consumed.
 local Random = require "visual_core.random"
 local M = {}
-local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent,basalt_asset
+local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent,basalt_asset,glassfern
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
 local function pixel(r,g,b)
@@ -107,6 +107,22 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     end
     local gorge=course(channel_top)
     local ravine_style=close and not boreal and not arid
+    -- A flooded, mature valley can support a rooted emergent. The
+    -- seed places it on one real bank; the opposite bank and the gap
+    -- to the falls remain open. No extra scene or draw node is needed.
+    local hero
+    if ravine_style and wet and life>.19 and moisture>=.625
+        and life*.68+moisture*.49>.46 and elevation<.76 then
+        if glassfern==nil then glassfern=load_elements("riverbank",{"glassfern"}) end
+        if glassfern then
+            local shape=rng:fork("riverbank.glassfern.v1")
+            local y=shape:float(.080,.121)
+            local river,breadth=course(y)
+            local x=river+side*(breadth+shape:float(.129,.191))
+            hero={x=x,y=y,h=.64+life*.135+moisture*.060,v=shape:float(.90,1.10)}
+        end
+    end
+
     local skyline={}
     for i=0,width-1 do
         local x=(i+.5)/width
@@ -347,6 +363,14 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                                 lr=lr+glade*.051
                                 lg=lg+glade*.19
                                 lb=lb+glade*.096
+                                if hero then
+                                    local bank=unit(.58+side*(x-open)/(w+.006)*.65)
+                                    local reflection=unit(1-abs(y-hero.y)*5.7)*bank*(.56+.44*seam)
+                                    local sparkle=reflection*ripple*shaft
+                                    lr=lr*(1-reflection*.23)+sparkle*.023
+                                    lg=lg*(1-reflection*.15)+sparkle*.069
+                                    lb=lb*(1-reflection*.27)+sparkle*.032
+                                end
                             end
                         end
                         if boreal then
@@ -377,7 +401,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local sh,sw=source.height,source.width
         local h=q.h
         local w=h*(sw/sh)*width/height/aspect*q.v
-        local left=q.x-w*.49
+        local left=q.x-w*(q.anchor or .49)
         local rx,ry=w*.78,max(1,h*.11)
         local length=min(h*.97,w*1.45)
         if shadow>0 then
@@ -665,7 +689,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 x=k%2==0 and edge or 1-edge
             end
             local yr=(layer==3 and .055 or layer==2 and .135 or .31)*rng:float(.54,1.42)
-            if abs(x-open)>w+.045+yr/aspect*.25 then
+            local clearing=hero and layer==1 and abs(x-hero.x)<.115 and abs(y-hero.y)<.105
+            if not clearing and abs(x-open)>w+.045+yr/aspect*.25 then
                 trees[#trees+1]={x=x*width,y=y*height,h=yr*height,v=rng:float(.7,1.38)}
             end
         end
@@ -716,7 +741,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             if emergent==nil then emergent=load_elements("riverbank",{"umbrella"}) end
             crown_asset=emergent and emergent[1] or crown_asset
         end
-        if crown_asset then
+        if hero then
+            -- Root placement is independent of the silhouette's off-center
+            -- trunk. Reflect the canopy toward the open water, not away.
+            composite_element({x=hero.x*width,y=hero.y*height,h=hero.h*height,
+                v=hero.v,anchor=side<0 and .36 or .64,soft_base=.064},
+                glassfern[1],side>0,.045,.93,.87)
+        elseif crown_asset then
             local yn=group:float(.086,.119)
             local river,breadth=course(yn)
             local x=side*group:float(.214,.262)+river+side*breadth*.39

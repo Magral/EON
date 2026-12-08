@@ -11,3 +11,7 @@
 и свет по сиду и климату, сохраняя русло открытым. Редколесье оставляет низкий береговой ракурс.
 
 `umbrella.png` is an isolated RGBA tree, not a landscape. The near-bank composer selects its broad silhouette only in suitable moist, established woodland and positions/scales it by seed and channel geometry. Lighting and atmospheric depth are produced in the running game.
+
+`glassfern.png` — отдельное прибрежное дерево с высокими волноломными корнями.
+Используется в крупном плане, только если повышенная влажность, биомасса и подходящая
+высота региона позволяют зрелой кроне вырасти. Фон, река и тени не запечены.
