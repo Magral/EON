@@ -503,7 +503,23 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local foliage = .10 + grove*.72
                     local leaf_r,leaf_g,leaf_b=.07+foliage*.17,.20+foliage*.40,.12+foliage*.12
                     local coast = clamp(1-(land-shoreline)/.064,0,1)*(.72-cliff*.49)
+                    local scarp, lee = 0, 0
                     if detailed_relief then
+                        -- Eroded steps across the same tilted bedrock, not
+                        -- a texture pasted over the land. Warp at two scales:
+                        -- broad valley curvature, then fractured tributaries.
+                        local spline,gradient=smooth_noise(
+                            detail_x*2.52+detail_y*.89+(terrain-.5)*18+(detail-.5)*7,
+                            detail_y*2.21-detail_x*.83+(striae-.5)*12,detail_salt+17391,true)
+                        local fold=elevation*12.6+spline*2.35+detail*.86+striae*.58
+                        local phase=fold-math.floor(fold)
+                        local eroded=clamp((elevation-.24)*2.65,0,1)*inland
+                        local facets=clamp((spline*.62+striae*.38-.27)*2.55,0,1)
+                        local terraces=eroded*facets
+                        scarp=clamp(1-math.abs(phase-.22)*4.9,0,1)*terraces
+                        lee=clamp(1-math.abs(phase-.52)*3.25,0,1)*terraces
+                        local broken=clamp(.65+gradient*3.1+(face-.50)*.29,.26,1)
+                        scarp,lee=scarp*broken,lee*(1-broken*.53)
                         -- In the orbital illustration, let the actual local
                         -- biome palette lead instead of a uniform green base.
                         -- Weight the interior of each zone a little more than
@@ -533,7 +549,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         cover=clamp(cover*(.45+belt*1.09),0,.91)
                         -- Use cool fill in valleys and warmer faces on
                         -- the same range, so relief reads at phone scale.
-                        local shadow=clamp((.56-face)*2.1+incision*.77,0,.60)*uplift
+                        local shadow=clamp((.56-face)*2.1+incision*.77,0,.60)*uplift+lee*.32
                         local beam=clamp((face-.52)*2.5,0,.62)*uplift
                         soil_r=soil_r*(1-shadow*.38)+beam*.17
                         soil_g=soil_g*(1-shadow*.24)+beam*.095
@@ -541,8 +557,17 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         leaf_r=leaf_r*(1-shadow*.47)+beam*.17
                         leaf_g=leaf_g*(1-shadow*.21)+beam*.099
                         leaf_b=leaf_b+shadow*.093
-                        relief=clamp(relief+(face-.50)*uplift*.39-incision*.19,.35,1.42)
-                        stone_cover=clamp(stone_cover*(.69+crest*.88),0,.91)
+                        -- Warm rims and cool ravines are paired on every
+                        -- exposed step; a closed canopy softens their relief.
+                        local open=scarp*(1-cover*.87)
+                        soil_r=soil_r+open*(.16+dune*.16)
+                        soil_g=soil_g+open*(.13+dune*.08)
+                        soil_b=soil_b+open*.104
+                        leaf_r=leaf_r+scarp*.072
+                        leaf_g=leaf_g+scarp*.051
+                        leaf_b=leaf_b+scarp*.042
+                        relief=clamp(relief+(face-.50)*uplift*.30-incision*.16-lee*.15,.35,1.31)
+                        stone_cover=clamp(stone_cover*(.69+crest*.88)+open*.43,0,.93)
                     end
                     local base = (1-stone_cover)*(1-frost)*(1-coast)
                     local stone = stone_cover*(1-frost)*(1-coast)
@@ -559,7 +584,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local band=elevation*17+crest*.69-incision*.61+(striae-.5)*.24
                         local lamina=1-math.abs(band-math.floor(band)-.51)*2
                         local seam=clamp((lamina-.60)*2.5,0,1)
-                        local sheen=clamp((face-.35)*1.48,0,.94)
+                        local sheen=clamp((face-.35)*1.43+scarp*.43-lee*.34,0,.94)
                         rock_r=.222+sheen*.36+crest*.085+oxidized*(.14+seam*.17)
                         rock_g=.238+sheen*.35+crest*.064+oxidized*(.063+seam*.065)
                         rock_b=.258+sheen*.36+crest*.067-oxidized*(.043+seam*.068)
@@ -568,7 +593,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             *clamp((elevation-.52)*4.2,0,1)*clamp((crest-.44)*2.7,0,1)
                         frost=math.max(frost,summit)
                         base,stone=(1-stone_cover)*(1-frost)*(1-coast),stone_cover*(1-frost)*(1-coast)
-                        snow_r,snow_g,snow_b=.63+sheen*.32,.76+sheen*.22,.91+sheen*.075
+                        snow_r,snow_g,snow_b=.63+sheen*.32-lee*.064,.76+sheen*.22-lee*.033,.91+sheen*.075
                     end
                     red = ((soil_r*(1-cover)+leaf_r*cover+hue_r)*base +
                         rock_r*stone + snow_r*frost + .70*coast)*relief
