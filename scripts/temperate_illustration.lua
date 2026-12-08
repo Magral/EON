@@ -2,7 +2,7 @@
 -- the caller; no simulation state, files, or unbounded caches are consumed.
 local Random = require "visual_core.random"
 local M = {}
-local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent
+local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent,basalt_asset
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
 local function pixel(r,g,b)
@@ -63,7 +63,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local gain=.59+solar*.45
     local ridge_gain=.74+elevation*.39
     local wet=not arid and moisture>=.50
-    local cliff_waterfall=close and wet and elevation>.25 and life>.12
+    -- A wet region has runoff, but an exposed, steep face is needed
+    -- for a visible falling sheet; shallow faces keep the river only.
+    local steep_drop=boreal or (elevation*.42+abs(sin(phase))*.44)>.43
+    local cliff_waterfall=close and wet and elevation>.25 and life>.12 and steep_drop
     local valley_air=close and unit((moisture-.29)*1.47) or 0
     local heat=arid and unit((season-.32)*1.6) or 0
     local salt_dry=arid and unit((.30-moisture)*3.1) or 0
@@ -419,6 +422,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     if not arid and midland then
         local placement=rng:fork("valley.landmarks.v1")
         local source=course(channel_top)
+        if not boreal and basalt_asset==nil then
+            local elements=load_elements("middle-ground",{"basalt-slope"})
+            basalt_asset=elements and elements[1] or false
+        end
+        local basalt=not boreal and basalt_asset or nil
+        local seep=wet and elevation>.25 and frost<.69 and (steep_drop or not basalt)
+        local slope_face=basalt and not cliff_waterfall and not seep
         -- Across from the close canopy, the escarpment and water stay visible.
         local bank=cliff_waterfall and -side or side
         -- A distant flank, then the main escarpment. Bases are occluded by
@@ -426,20 +436,21 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         if elevation>.28 then
             local x=source-bank*placement:float(.26,.35)
             composite_element({x=x*width,y=.40*height,h=(.15+elevation*.14)*height,v=1.27,soft_base=.18},
-                midland[1],side==1,.49,.79,0)
+                basalt or midland[1],side==1,.56,.77,0)
         end
-        local cliff_y=.338
+        local cliff_y=slope_face and (.298+elevation*.048) or .338
         local cliff_h=.29+elevation*.19+(cliff_waterfall and .06 or 0)
         local x=source+bank*placement:float(.093,.125)
         -- Several offset faces make a connected shelf rather than a single
         -- freestanding spike, with the ground transition behind vegetation.
-        if elevation>.20 then
+        if elevation>.20 and not slope_face then
             local shoulder=x+bank*(.050+elevation*.045)
             composite_element({x=shoulder*width,y=(cliff_y+.022)*height,h=cliff_h*height*.84,
-                v=1.51,soft_base=.19},midland[1],side~=1,.34,.75,0)
+                v=basalt and 1.17 or 1.51,soft_base=.20},basalt or midland[1],side~=1,.35,.77,0)
         end
         local l,w=composite_element({x=x*width,y=cliff_y*height,h=cliff_h*height,
-            v=1.31+elevation*.35,soft_base=.18},midland[1],side==1,.21,.85,0)
+            v=slope_face and (1.21+elevation*.45) or (1.31+elevation*.35),soft_base=.18},
+            slope_face and basalt or midland[1],side==1,slope_face and .17 or .21,.85,0)
         -- Seasonal spring veils only appear in wet, elevated regions.
         -- The sheet disappears into the canopy over the base.
         if cliff_waterfall then
@@ -473,7 +484,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     if spray>0 then blend(ix,py,.73,.84,.83,spray*.56) end
                 end
             end
-        elseif wet and elevation>.25 and frost<.69 then
+        elseif seep then
             local y0=(cliff_y+.18*cliff_h)*height
             local y1=(cliff_y+.79*cliff_h)*height
             local edge=l+w*(side==1 and .57 or .43)
