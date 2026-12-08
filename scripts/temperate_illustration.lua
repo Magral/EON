@@ -4,6 +4,7 @@ local Random = require "visual_core.random"
 local M = {}
 local HabitatRecipe=require "scripts.habitat_recipe"
 local Geology=require "scripts.habitat_geology"
+local Composition=require "scripts.habitat_composition"
 local trees,undergrowth,midland,conifers,arid_assets,riverbank,emergent,basalt_asset,glassfern
 local abs, floor, max, min, sin, sqrt = math.abs, math.floor, math.max, math.min, math.sin, math.sqrt
 local function unit(x) return max(0,min(1,x)) end
@@ -127,39 +128,24 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
     end
 
+    local composition=(openland or not arid and not boreal) and Composition.new(
+        rng,gorge,side,aspect,elevation,openland)
     local skyline={}
     for i=0,width-1 do
         local x=(i+.5)/width
         local v=(x-.5)*aspect
-        local slopes,faces={},{}
+        local slopes,faces,runnels={},{},{}
         for plane=1,3 do
             local u=v+(plane-1)*.92
             local spine=.5+.36*sin(u*3.1+phase)+.12*sin(u*8.9+weather)
             local ledge=sin(u*19.1-weather)+sin(u*27.3+phase)*.36
             local crest=mottle(u*22,plane*17.3,salt+81)
             slopes[plane]=(0.70-plane*.09)+(spine*.125+ledge*.014+crest*.049)*ridge_gain
-            if ravine_style then
-                -- The banks rise at different distances from the same
-                -- river. The lowered opening, not a row of same-height
-                -- ridges, draws the eye to its distant bend.
-                local center=gorge+side*(plane-2)*.061
-                local spread=.105+plane*.024
-                local cut=unit(1-abs(x-center)/spread)
-                local shoulder=unit(abs(x-center)*1.58)*(.026+elevation*.073)
-                -- Long distant ridge also rises behind the far bank;
-                -- the near skyline is not another copy at a lower Y.
-                local flank=unit(.53+(x-center)*(-side)*(2.1-.31*plane))
-                local spine_step=sin(u*7.7+phase*.89+plane*.77)*.014
-                shoulder=shoulder+flank*(.051-plane*.008)+spine_step
-                slopes[plane]=slopes[plane]-cut*cut*(.027+plane*.024)+shoulder
-            end
             local normal=.36*3.1*math.cos(u*3.1+phase)
                 +.12*8.9*math.cos(u*8.9+weather)+.22*math.cos(u*19.1-weather)
             faces[plane]=unit(.53-side*normal*.31)
-            if openland then
-                -- Wide open escarpment, foothill shelves and a low near bank.
-                local tableland=unit((spine-.25)*2.05)
-                slopes[plane]=.67-plane*.091+tableland*(.019+elevation*.14)+crest*.014+ledge*.008
+            if composition then
+                slopes[plane],faces[plane],runnels[plane]=Composition.column(composition,x,plane)
             end
             if arid then
                 local m=mesa[plane]
@@ -174,7 +160,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 faces[plane]=unit(.55-side*(height_at(v+.012)-height_at(v-.012))*16)
             end
         end
-        skyline[i]={slopes=slopes,faces=faces}
+        skyline[i]={slopes=slopes,faces=faces,runnels=runnels}
         if i%64==0 then pause() end
     end
     for j=0,height-1 do
@@ -233,12 +219,29 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local lr=.073+illumination*.63+rock*.22+grain+rim*.052
                     local lg=.185+illumination*.87+rock*.13+grain+rim*.048
                     local lb=.124+illumination*.53+rock*.098+grain+rim*.026
-                    if openland then
-                        local oxide=recipe.dryness*(.53+.47*rock)
-                        local fade=plane*.29
-                        local split=unit(.52+gully*.40+face*.28)*fade*rock
-                        lr,lg,lb=lr+.14+oxide*.19+grain*.57+split*.17,
-                            lg+.082+oxide*.051+split*.10,lb+.094+oxide*.044-split*.06
+                    if composition then
+                        local near=(plane-1)*.5
+                        local ravine=profile.runnels[plane]
+                        local stroke=sin((below+ravine*.017)*94+v*15+weather)
+                        local joint=unit((.20-abs(ravine+.26*stroke+strata*.23))*2.8)
+                        local exposure=unit((face*.61+stroke*.16+ravine*.12+strata*.34-.34)*2.5)
+                        exposure=exposure*unit((.28+elevation*.79)*(1-.57*life))
+                        local sun=unit(.27+face*.58+shaft*.32-joint*.37)
+                        local frost=unit((.41-(season or .62))*.94+(.26-below)*.31)
+                        local oxide=recipe.geology.oxide
+                        local stone_r=.17+oxide*.31+sun*(.24+oxide*.15)
+                        local stone_g=.20+oxide*.13+sun*.26
+                        local stone_b=.27+frost*.16+sun*.19-oxide*.055
+                        local leaf_r=.075+sun*.21+.21*oxide*(openland and 1 or .24)
+                        local leaf_g=.14+sun*.25+.050*moisture
+                        local leaf_b=.17+sun*.055+frost*.07-.055*near
+                        local rough=(strata*.052+stroke*.021*exposure)*(near*.61+.39)
+                        lr=leaf_r+(stone_r-leaf_r)*exposure+rough
+                        lg=leaf_g+(stone_g-leaf_g)*exposure+rough
+                        lb=leaf_b+(stone_b-leaf_b)*exposure+rough
+                        -- Cool distance without whitening near surfaces or
+                        -- hiding the crest and shadow boundary in a blur.
+                        haze=unit(haze+.22*(1-near)-.10*near)
                     end
                     if arid then
                         -- Broad bevels and broken strata, with better
