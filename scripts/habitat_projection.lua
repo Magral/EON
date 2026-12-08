@@ -86,7 +86,17 @@ local function projection(s,k)
     return .36+z*.87,(.5-s.gorge)*(1-z)
 end
 
+-- One immutable projected height field can serve consecutive seasons
+-- and card refinements. The key is based on the complete generated
+-- geometry, not a calendar year or the current vegetation palette.
+local cached_key,cached_grid
 function M.prepare(s,checkpoint)
+    local parts={s.gorge,s.side,s.aspect,s.phase,s.salt,s.relief,tostring(s.open)}
+    for _,m in ipairs(s.masses) do
+        for _,value in ipairs(m) do parts[#parts+1]=value end
+    end
+    local key=table.concat(parts,":")
+    if cached_key==key then return cached_grid end
     local grid={}
     for k=-19,81 do
         local scale,shift=projection(s,k)
@@ -100,6 +110,7 @@ function M.prepare(s,checkpoint)
         grid[k]=row
         checkpoint()
     end
+    cached_key,cached_grid=key,grid
     return grid
 end
 

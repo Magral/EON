@@ -249,9 +249,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local oxide=recipe.geology.oxide
                     local fracture=mottle(wx*15.3+z*4.9,height_at*20+y*3.0,salt+139)
                     local dust=mottle(wx*25-z*8,height_at*43+y*4,salt+1209)
-                    local beds=(height_at*.88+wx*.083+fracture*.012)*21
+                    local beds=(height_at*.88+wx*.083+z*.17+fracture*.047)*21
                     beds=beds-floor(beds)
-                    local bedding=unit(1-abs(beds-.31)*6.8)*unit(.31+fracture*1.52)
+                    local bedding=unit(1-abs(beds-.31)*6.8)*unit(.20+fracture*2.15)
                     local wear=unit(rill*2.7+.38+fracture*.57)
                     local ledges=unit((face*.83+fracture*.49+bedding*.19-.25)*2.1)
                     local exposed=ledges*(1-life*.41)*(.39+.61*elevation)
@@ -265,7 +265,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local dry_face=unit((face*.91+fold*.74+rill*.42-.42)*2.1)
                     local exposure=unit(exposed+dry_face*(.19+elevation*.19))
                     local beam=unit((normal-.27)*1.62+shaft*.24)
-                    local gray=.107+beam*.47+fracture*.11+dust*.054
+                    local gray=.107+beam*.43+fracture*.16+dust*.065
                         +exposure*(bedding*.069-wear*.102)+seam*.013+rockgrain
                     local soil_r=.077+glare*.199+oxide*(openland and .19 or .042)+dust*.030
                     local soil_g=.136+glare*.263+moisture*.052+dust*.034
@@ -284,7 +284,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     -- The luminous valley air stays low. Crests keep a
                     -- clear lit/shaded break without changing the route.
                     local mist_light=(1-z)^2*(.065+moisture*.115+low^2*(.14+moisture*.21))
-                    local air=unit((1-z)*(.23+valley_air*.19)+mist*.035+mist_light)
+                    local air=unit((1-z)*(.30+valley_air*.22)+mist*.035+mist_light)
                     local cover=unit(profile.edge-j)
                     local cool=air*(.40+moisture*.24)
                     local sunlit=glare*unit(shaft*.44+normal*.38)*(1-air*.69)
