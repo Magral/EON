@@ -1196,7 +1196,7 @@ local function draw_map(self, g)
         self.map_position_node = surface
         if self.paused and not self.creator_modal and self.view=="map" and
             self.layer=="biome" and self.planet_texture_key==texture_key then
-            local key=texture_key..":orbital-bays-and-inlets-544-v1:"..tostring(self.world.meta.year)
+            local key=texture_key..":orbital-coherent-light-544-v1:"..tostring(self.world.meta.year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (self.orbital_job and self.orbital_job.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)

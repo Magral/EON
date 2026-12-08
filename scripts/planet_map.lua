@@ -510,6 +510,16 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         red=red*(1-sediment*.58)+water_r*sediment*.58+swell*.016
                         green=green*(1-sediment*.70)+water_g*sediment*.70+swell*.055
                         blue=blue*(1-sediment*.63)+water_b*sediment*.63+swell*.106
+                        if sculpt and basin>.26 then
+                            -- A broad reflection lobe centered on the sun's
+                            -- half vector, broken by swells. Shoals and surf
+                            -- are painted separately from the open ocean.
+                            local nx2,ny2=nx+.32,ny-.33
+                            local lobe=clamp(1-2.85*nx2*nx2-1.77*ny2*ny2,0,1)
+                            local waves=clamp((detail-.32)*1.8+fine*.31,0,1)
+                            local gleam=lobe*lobe*basin*(.27+waves*.73)
+                            red,green,blue=red+gleam*.084,green+gleam*.184,blue+gleam*.226
+                        end
                     end
                     -- Steep opposing banks cast a cool fringe; at low
                     -- coasts bright, broader shallows remain visible.
@@ -1233,6 +1243,29 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         if cover>=.85 then pixels[px+1]=stand_pixel(pixels[px+1],px,py,span) end
                     end
                 end
+            end
+        end
+        -- Grade the entire assembled illustration, including the coast,
+        -- stream and foliage coats. Warm direct light and cool fill follow
+        -- the sphere's normal, not the shape or coordinates of one seed.
+        local light_band=tonumber(insolation) or 9
+        local sun=clamp(.65+(light_band-6)*.058,.44,1)
+        for px=0,size-1 do
+            local sample=pixels[px+1]
+            local r,g,b,alpha=string.byte(sample,1,4)
+            if alpha>0 then
+                local nx=(px+.5)*2/size-1
+                local normal=math.sqrt(math.max(0,scale*scale-nx*nx))
+                local incidence=clamp(normal*.52-nx*.57+ny*.64,-.60,1)
+                local lambert=clamp((incidence+.13)*1.15,0,1)
+                local shade=(1-lambert)*(1-lambert)
+                local warm=lambert*lambert*sun
+                local exposure=.98+.14*warm-.32*shade
+                local mist=shade*(.013+.018*(1-normal))
+                pixels[px+1]=string.char(
+                    math.min(alpha,math.floor(r*(exposure+.11*warm-.12*shade)+alpha*mist*.53+.5)),
+                    math.min(alpha,math.floor(g*(exposure+.029*warm-.04*shade)+alpha*mist*.88+.5)),
+                    math.min(alpha,math.floor(b*(exposure-.05*warm+.14*shade)+alpha*mist*1.83+.5)),alpha)
             end
         end
         finished[py+1]=table.concat(pixels)
