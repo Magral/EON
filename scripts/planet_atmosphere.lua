@@ -2,7 +2,7 @@
 -- No simulation RNG calls and no changes to the save schema.
 local AtmosphereTexture = require "visual_core.atmosphere_texture"
 local Random = require "visual_core.random"
-local M = { SIZE = 192 }
+local M = { SIZE = 224 }
 local floor,sin,cos,min,max,abs=math.floor,math.sin,math.cos,math.min,math.max,math.abs
 local SOURCE_SIZE=64
 local CLEAR=string.char(0,0,0,0)
@@ -33,7 +33,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"weather-fronts-v5", seed, style, band}, ":")
+    local key = table.concat({"weather-banks-v6", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -77,10 +77,10 @@ function M.rasterize(seed, style, density, checkpoint)
         local radius=rng:float(.30,.75)
         fronts[k]={u=cos(angle)*radius,v=sin(angle)*radius,
             c=cos(angle*.72),s=sin(angle*.72),
-            a=rng:float(.24,.47),b=rng:float(.15,.26),gain=rng:float(.72,1.02)}
+            a=rng:float(.20,.39),b=rng:float(.15,.25),gain=rng:float(.77,1.03)}
     end
-    local bands=field(rng:fork("banks"),18)
-    local tufts=field(rng:fork("tufts"),48)
+    local bands=field(rng:fork("banks"),24)
+    local tufts=field(rng:fork("tufts"),57)
     local haze=field(rng:fork("haze"),9)
     local channels={}
     for i=0,source*source-1 do channels[i]=rgba:byte(i*4+4) end
@@ -110,8 +110,8 @@ function M.rasterize(seed, style, density, checkpoint)
                     +(channels[y1+left]*(1-fx)+channels[y1+right]*fx)*fy
                 local body=min(1,max(0,(a-8)*.0053))
                 local broad=sample(haze,9,gx*8.9,gy*8.9)
-                local billows=sample(bands,18,gx*17.9,gy*17.9)
-                local teeth=sample(tufts,48,gx*47.9,gy*47.9)
+                local billows=sample(bands,18,gx*23.9,gy*23.9)
+                local teeth=sample(tufts,48,gx*56.9,gy*56.9)
                 local wave=front+.23*sin(u*3.1+phase)-u*.20+(broad-.5)*.24
                 local latitude=abs(v-wave)
                 local belt=max(0,1-latitude*(cold and 2.8 or 4.0))*max(0,min(1,(broad-.21)*1.8))
@@ -126,13 +126,19 @@ function M.rasterize(seed, style, density, checkpoint)
                         plume=max(plume,lobe*system.gain)
                     end
                 end
-                local pressure=body*.09+broad*.14+billows*.39+teeth*.21+belt*.06
-                    +plume*.42+density_bias
-                local limit=storm and .53 or (cold and .57 or .58)
-                local core=min(1,max(0,(pressure-limit)*4.7))
-                local down=min(1,max(0,(pressure-limit+.057)*2.5))*.09
-                envelope[idx]=min(1,edge*8)*(core*(.65+.21*teeth)+down)
-                lights[idx]=.54+.28*billows+.18*teeth
+                -- The edge belongs to each bank, not to an opaque
+                -- equatorial streak. Leave windows between billows and
+                -- let thin cirrus keep a quieter outline on clear worlds.
+                local pressure=body*.09+broad*.085+billows*.39+teeth*.19
+                    +belt*(storm and .09 or .025)+plume*.49+density_bias
+                local limit=storm and .52 or (cold and .556 or .568)
+                local core=min(1,max(0,(pressure-limit)*6.5))
+                local windows=.44+.56*min(1,max(0,(billows+teeth*.24-.36)*2.65))
+                local skirts=min(1,max(0,(pressure-limit+.07)*3.2))
+                    *(storm and .18 or .093)*(.34+body*.66)
+                local bank=max(0,min(1,(plume+.08)*2.05))
+                envelope[idx]=min(1,edge*8)*min(1,core*windows*bank*(storm and .90 or .72)+skirts)
+                lights[idx]=.47+.35*billows+.18*teeth
             else
                 envelope[idx]=0
             end
@@ -145,7 +151,7 @@ function M.rasterize(seed, style, density, checkpoint)
         local cover=envelope[i]
         if cover > .002 then
             local neighbor=envelope[i+size-1] or 0
-            local emboss=max(-.17,min(.28,(cover-neighbor)*1.75))
+            local emboss=max(-.17,min(.28,(cover-neighbor)*2.04))
             local lit=max(.49,min(1,lights[i]+emboss+cover*.18))
             local ar=255*cover
             pixels[i]=string.char(
