@@ -214,6 +214,26 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 r,g,b=r+(.85-r)*dust,g+(.61-g)*dust,b+(.45-b)*dust
             end
             if projected then
+                -- Directional sky and distance fog come from the same
+                -- climate/light as the slopes. Dry dust stays at the
+                -- horizon rather than desaturating the whole sky.
+                local horizon=unit(1-(y-.49)*2.12)
+                local air_bank=horizon^2*(.31+moisture*.61)
+                local face_light=shaft*.31+glow*.23
+                local dust=recipe.dryness*air_bank
+                local cel=.12+.16*solar
+                local front=mottle(v*2.7+y*.48,y*7.9-v*.19,salt+682)
+                local cloud_pocket=mottle(v*6.3-.43*y,(y-.62)*19+phase,salt+841)
+                local cloud_core=unit((cloud_pocket*.69+front*1.52+.11-moisture*.16)*3.2)
+                    *unit((y-.61)*5.1)*unit((1-y)*9)
+                local rim=mottle(v*14+y*3.2,y*46-v*.8,salt+283)
+                local vapor=cloud_core*unit(.42+rim*.81+face_light*.43)
+                    *(.12+moisture*.39)
+                r=cel+horizon*(.25+solar*.07)+face_light*.52+vapor*.94+dust*.102
+                g=cel+.15+horizon*(.36+solar*.07)+face_light*.45+vapor*.91+dust*.040
+                b=cel+.33+horizon*.30+face_light*.27+vapor*.77-dust*.040
+            end
+            if projected then
                 local q=profile.rows[j]
                 if q then
                     local z,normal,face,rill,height_at,wx=Projection.sample(q,j+.5)
@@ -245,9 +265,18 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local rr=soil_r+(gray+iron*.149-soil_r)*exposed
                     local gg=soil_g+(gray*.98+iron*.055-soil_g)*exposed
                     local bb=soil_b+(gray*1.09-iron*.061-soil_b)*exposed
-                    local air=unit((1-z)*(.36+valley_air*.25)+mist*.088)
+                    local low=unit(1-abs(y-.51)*5.7)
+                    local mist_light=(1-z)^2*(.13+moisture*.22+low*.13)
+                    local air=unit((1-z)*(.27+valley_air*.21)+mist*.045+mist_light)
                     local cover=unit(profile.edge-j)
-                    r,g,b=r+(rr-r)*(1-air)*cover,g+(gg-g)*(1-air)*cover,b+(bb-b)*(1-air*.73)*cover
+                    local cool=air*(.40+moisture*.24)
+                    local sunlit=glare*unit(shaft*.44+normal*.38)*(1-air*.69)
+                    rr,gg,bb=rr+sunlit*(.24+.12*oxide),gg+sunlit*.194,bb+sunlit*.108
+                    local sky_r=r*(.71+.20*recipe.dryness)
+                    local sky_g=g*(.71+.19*moisture)
+                    local sky_b=b*(.68+.21*moisture)+cool*.053
+                    r,g,b=r+(rr+(sky_r-rr)*air-r)*cover,
+                        g+(gg+(sky_g-gg)*air-g)*cover,b+(bb+(sky_b-bb)*air-b)*cover
                 end
             else
                 for plane=1,3 do
