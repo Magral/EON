@@ -1205,10 +1205,34 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             end
         end
         table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
+        -- A seed-specific rock family, independent of plant placement.
+        -- On the projected terrain rocks share its local exposed strata,
+        -- rather than repeating the orange silhouette of an entire asset.
+        local shapes=rng:fork("woodland.foreground.geology.v1")
+        local bank_row,bank_center,bank_width
+        local function grounded_blend(x,y,r,g,b,a)
+            if bank_row~=y then
+                bank_row=y
+                bank_center,bank_width=course((y+.5)/height)
+            end
+            local edge=abs((x+.5)/width-bank_center)-bank_width
+            blend(x,y,r,g,b,a*unit(edge*width*.75))
+        end
         for _,q in ipairs(parcels) do
             local depth=unit(q.y/height*2)
-            composite_element(q,undergrowth[q.kind],side==1,depth*.34,
-                (q.kind==1 and .94 or .80)+layout:float(0,.15),q.kind==1 and .67 or .51)
+            -- Keep the original layout draws for plants and fallback.
+            local tint=(q.kind==1 and .94 or .80)+layout:float(0,.15)
+            if projected and q.kind==1 then
+                local ww=q.h*shapes:float(1.37,2.42)*q.v*width/height/aspect
+                local rock=Geology.shape(shapes,q.x,q.y,ww,
+                    q.h*shapes:float(.68,1.15),depth*.44)
+                rock.woodland=unit(moisture*.62+life*.44)
+                Geology.paint(rock,grounded_blend,width,height,side,recipe.geology,
+                    pause,basalt_asset,course)
+            else
+                composite_element(q,undergrowth[q.kind],side==1,depth*.34,tint,
+                    q.kind==1 and .67 or .51)
+            end
         end
     end
     if framed then

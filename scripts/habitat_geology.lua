@@ -162,6 +162,20 @@ function M.paint(q,pixel,w,h,side,geology,checkpoint,source,course)
                     r,g,b=lerp(r,mr*beam+iron*.072,mix),lerp(g,mg*beam,mix),
                         lerp(b,mb*beam+geology.cool*.04,mix)
                 end
+                if q.woodland then
+                    -- Weathered, subdued stone merges into the humid bank.
+                    -- Lichen follows upper planes and recessed seam edges,
+                    -- rather than painting arbitrary green stripes.
+                    local moss=q.woodland*unit((sin(u*19-v*11+q.phase)
+                        +sin(u*43+v*29-q.phase)*.38+fleck*.55-.20)*.87)
+                        *unit(upper_face*.87+crack*.38)
+                    local neutral=(r*.29+g*.58+b*.13)
+                    r=lerp(r,neutral*.89,.54);g=lerp(g,neutral*.99,.31)
+                    b=lerp(b,neutral*.96,.48)
+                    r,g,b=lerp(r,.23+light*.14,moss*.66),
+                        lerp(g,.29+light*.22,moss*.66),
+                        lerp(b,.18+light*.13,moss*.66)
+                end
                 local fog=q.depth*.56
                 r,g,b=lerp(r,.42,fog),lerp(g,.44,fog),lerp(b,.50,fog)
                 local contact=unit((v-base)*4.7)
