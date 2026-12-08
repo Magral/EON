@@ -8,6 +8,18 @@ local function ease(x)
     return x*x*(3-2*x)
 end
 
+local function cell(x,z,salt)
+    local n=(x*713+z*10763+salt*13)%32749
+    return ((n*n*17+n*213)%32749)/32749
+end
+local function field(x,z,salt)
+    local i,j=floor(x),floor(z)
+    local a,b=ease(x-i),ease(z-j)
+    local h,k=cell(i,j,salt),cell(i,j+1,salt)
+    return h+(cell(i+1,j,salt)-h)*a+
+        (k+(cell(i+1,j+1,salt)-k)*a-h-(cell(i+1,j,salt)-h)*a)*b
+end
+
 function M.new(random,gorge,side,aspect,elevation,open)
     local f=random:fork("habitat.projection.massifs.v1")
     local relief=.81+elevation*.58
@@ -21,7 +33,7 @@ function M.new(random,gorge,side,aspect,elevation,open)
             rise*relief,f:float(-.43,.54)}
     end
     return {masses=masses,gorge=gorge,side=side,aspect=aspect,
-        phase=f:float(0,6.283),relief=relief,open=open}
+        phase=f:float(0,6.283),salt=f:integer(1,32748),relief=relief,open=open}
 end
 
 local function surface(s,x,z)
@@ -36,8 +48,15 @@ local function surface(s,x,z)
         sum=sum+cone
         peak=max(peak,cone)
     end
-    local cut=sin(u*21+z*13+s.phase+sin(z*17-u*12)*.54)
-    local ledge=sin(u*11-z*21+s.phase*.62)*.041+cut*.021+sin(z*39+u*28)*.009
+    -- Imperfect joints cut into the same field that supplies normals.
+    -- They drift downhill and break into lobes; no sinusoid ribbons
+    -- are drawn across every vertical face.
+    local warp=field(u*4.8,z*5.7,s.salt)
+    local drift=u*.93+z*.44+warp*.18
+    local wear=field(drift*12,z*11.4,s.salt+31)
+    local joint=(1-abs(wear-.27)*3.3)*field(drift*5.9,z*6.4,s.salt+19)
+    local cut=max(0,joint)^2
+    local ledge=(warp-.46)*.108+(wear-.49)*.043-cut*.041
     -- Behind the pass the river's local cut expires into a broad
     -- weathered plateau; it should not open a window to empty sky.
     local distant=ease((.11-z)*5.2)

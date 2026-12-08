@@ -82,7 +82,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     -- A wet region has runoff, but an exposed, steep face is needed
     -- for a visible falling sheet; shallow faces keep the river only.
     local steep_drop=boreal or (elevation*.42+abs(sin(phase))*.44)>.43
-    local cliff_waterfall=close and wet and elevation>.25 and life>.12 and steep_drop
+    local joined_falls=project_relief and not arid and not openland and not boreal
+    local cliff_waterfall=(close or joined_falls) and wet and elevation>.25 and life>.12 and steep_drop
     local valley_air=close and unit((moisture-.29)*1.47) or 0
     local heat,salt_dry=recipe.heat,recipe.salt
     local salt=seed%65521+region_id*371
@@ -212,23 +213,30 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local q=profile.rows[j]
                 if q then
                     local z,normal,face,rill,height_at,wx=Projection.sample(q,j+.5)
-                    local stratum=mottle(wx*17+z*12,height_at*40+y*14+rill*.84,salt+139)
-                    local fracture=unit((face*.55+rill*.20+stratum*.39-.16)*2.1)
-                    local exposed=fracture*(1-life*.41)*(.39+.61*elevation)
-                    local glare=unit(normal+shaft*.19)
-                    local gray=.19+glare*.33+stratum*.16+strata*.053
                     local oxide=recipe.geology.oxide
-                    local soil_r=.085+glare*.218+oxide*(openland and .19 or .046)
-                    local soil_g=.142+glare*.276+moisture*.052
-                    local soil_b=.112+glare*.17+recipe.geology.cool*.083
+                    local fracture=mottle(wx*15.3+z*4.9,height_at*20+y*3.0,salt+139)
+                    local dust=mottle(wx*25-z*8,height_at*43+y*4,salt+1209)
+                    local beds=(height_at*.88+wx*.083+fracture*.012)*21
+                    beds=beds-floor(beds)
+                    local bedding=unit(1-abs(beds-.31)*6.8)*unit(.31+fracture*1.52)
+                    local wear=unit(rill*2.7+.38+fracture*.57)
+                    local ledges=unit((face*.83+fracture*.49+bedding*.19-.25)*2.1)
+                    local exposed=ledges*(1-life*.41)*(.39+.61*elevation)
+                    local glare=unit(normal+shaft*.18-wear*.13)
+                    local gray=.157+glare*.33+fracture*.18+dust*.10
+                        +exposed*(bedding*.083-wear*.10)+seam*.020
+                    local soil_r=.077+glare*.199+oxide*(openland and .19 or .042)+dust*.030
+                    local soil_g=.136+glare*.263+moisture*.052+dust*.034
+                    local soil_b=.112+glare*.16+recipe.geology.cool*.083+dust*.026
                     if openland then
                         soil_g=soil_g-.058+oxide*.049
                         soil_b=soil_b-.032+oxide*.032
                     end
-                    local rr=soil_r+(gray+oxide*.16-soil_r)*exposed
-                    local gg=soil_g+(gray*.98+oxide*.055-soil_g)*exposed
-                    local bb=soil_b+(gray*1.07-oxide*.042-soil_b)*exposed
-                    local air=unit((1-z)*(.38+valley_air*.25)+mist*.093)
+                    local iron=oxide*(.58+fracture*.65+bedding*.36)
+                    local rr=soil_r+(gray+iron*.149-soil_r)*exposed
+                    local gg=soil_g+(gray*.98+iron*.055-soil_g)*exposed
+                    local bb=soil_b+(gray*1.09-iron*.061-soil_b)*exposed
+                    local air=unit((1-z)*(.36+valley_air*.25)+mist*.088)
                     local cover=unit(profile.edge-j)
                     r,g,b=r+(rr-r)*(1-air)*cover,g+(gg-g)*(1-air)*cover,b+(bb-b)*(1-air*.73)*cover
                 end
@@ -641,7 +649,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             composite_element({x=x*width,y=.40*height,h=(.15+elevation*.14)*height,v=1.27,soft_base=.18},
                 basalt or midland[1],side==1,.56,.77,0)
         end
-        local focal_falls=ravine_style and cliff_waterfall
+        local focal_falls=(ravine_style or joined_falls) and cliff_waterfall
         local cliff_y=slope_face and (.298+elevation*.048) or .338
         local cliff_h=.29+elevation*.19+(cliff_waterfall and .06 or 0)
         local x=source+bank*placement:float(.093,.125)
@@ -714,6 +722,26 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 -- Spray merges into an elliptical pool at the foot and
                 -- tapers into the same valley; it is not a floating stripe.
                 local edge=falls_foot*width
+                if joined_falls then
+                    -- From the plunge pool to the seeded course: a short
+                    -- branch over the bank, aligned with the same valley.
+                    local start_y=(toe/height)-.074-moisture*.019
+                    for py=max(0,floor(start_y*height)),min(height-1,floor(toe)) do
+                        pause()
+                        local yn=(py+.5)/height
+                        local run=unit((yn-start_y)/max(.001,toe/height-start_y))
+                        local river,bank_width=course(yn)
+                        local join=(river+bank*bank_width*.81)*width
+                        local cx=join+(edge-join)*run^1.35
+                        local span=w*(.061+.041*moisture)*(1.02-.51*run)
+                        for ix=max(0,floor(cx-span)),min(width-1,math.ceil(cx+span)) do
+                            local amount=unit(1-abs(ix+.5-cx)/max(.8,span))
+                            local shine=unit(.64+fleck(ix,py,salt+830)*.56)
+                            blend(ix,py,.08+shine*.091,.22+shine*.21,.24+shine*.24,
+                                amount*(.64+.24*run)*unit(1-run*.31))
+                        end
+                    end
+                end
                 for py=max(0,floor(toe-height*.055)),min(height-1,math.ceil(toe+height*.069)) do
                     pause()
                     local t=(py+.5-toe)/(height*.069)
