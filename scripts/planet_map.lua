@@ -329,9 +329,10 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
     local coast_salt = (seed + 419) * 144269
     local shore_salt = (seed + 887) * 144269
     local fields
-    if width == M.WIDTH and height == M.HEIGHT and not grid and not camera then
-        if not globe_noise or globe_noise.seed ~= seed then
-            globe_noise = { seed = seed, terrain = {}, detail = {}, slope = {}, rock = {},
+    if width == M.WIDTH and height == M.HEIGHT and not grid then
+        local projection_key=camera and camera.key
+        if not globe_noise or globe_noise.seed ~= seed or globe_noise.projection~=projection_key then
+            globe_noise = { seed = seed, projection=projection_key, terrain = {}, detail = {}, slope = {}, rock = {},
                 coast = {}, fine = {}, cloud = {}, light = {}, atmosphere = {}, alpha = {} }
         end
         fields = globe_noise

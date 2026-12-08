@@ -5,7 +5,7 @@ local atan2,pi=math.atan2,math.pi
 local clear=string.char(0,0,0,0)
 local function clamp(v,lo,hi) return math.max(lo,math.min(hi,v)) end
 function M.camera(lon,lat)
-    return {lon=lon*pi/180, sin=sin(lat*pi/180),cos=cos(lat*pi/180)}
+    return {key=lon..":"..lat,lon=lon*pi/180,sin=sin(lat*pi/180),cos=cos(lat*pi/180)}
 end
 function M.unproject(x,y,c)
     local zz=1-x*x-y*y
@@ -23,5 +23,10 @@ function M.project(u,v,c)
     local u2=sin(a)*c.cos-z*c.sin
     if sin(a)*c.sin+z*c.cos<0 then return end
     return x,u2
+end
+function M.focus(column,row,columns,rows)
+    local lon=((column-.5)/columns-.5)*360-12
+    local lat=(.5-(row-.5)/rows)*180+8
+    return M.camera(lon,clamp(lat,-56,56))
 end
 return M
