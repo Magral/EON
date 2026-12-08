@@ -329,16 +329,24 @@ local function get_geometry(self)
     local globe_max_y = height - (planet_stage and 49 or 54)
     local planet_center_y = (globe_min_y + globe_max_y) * .5
     local planet_diameter
+    local close_frame = planet_stage and not self.planet_overview
+        and (self.map_layers and self.map_layers.map or "biome") == "biome"
     if planet_stage then
         -- Frame the planet behind the chrome, not in a small circle within
         -- the map card. All eight row centres stay inside the open area.
         -- The first and last centres are seven sixteenths of d from center.
         -- Leave room for the markers themselves, not just touch centres.
         local row_center_span=globe_max_y-globe_min_y-32
-        planet_diameter=math.min(map_area-24,row_center_span*8/7)
+        planet_diameter=close_frame and math.min(map_area-96,height*1.17)
+            or math.min(map_area-24,row_center_span*8/7)
     else
         planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
             (globe_max_y - globe_min_y) / 1.035)
+    end
+    if close_frame then
+        -- Keep the lit northern limb and crop down into the surface, like
+        -- the reference, rather than cutting the sphere at both ends.
+        planet_center_y=globe_max_y-planet_diameter*.5-10
     end
     local cell_x = planet_diameter / 16
     local cell = planet_diameter / 8
@@ -349,6 +357,10 @@ local function get_geometry(self)
         cell = cell,
         cell_x = cell_x,
         planet_diameter = planet_diameter,
+        close_frame = close_frame,
+        map_near_top = globe_max_y,
+        map_near_bottom = 65,
+        map_end = margin+map_area,
         layer_y = layer_y,
         legend_y = legend_y,
         planet_bottom = planet_center_y - planet_diameter * 0.5,
@@ -380,6 +392,7 @@ end
 -- picking nodes do not have to be allocated, laid out, or deleted per frame.
 local function pick_region(g, regions, x, y)
     if not g or not x or not y then return end
+    if g.close_frame and (y<g.map_near_bottom or y>g.map_near_top) then return end
     for index, region in ipairs(regions) do
         local cx, cy = region_position(g, region)
         if math.abs(y - cy) <= (g.cell + 1) * .5 and
@@ -830,7 +843,7 @@ end
 -- Keep the fast globe immediately available. Only a stationary biome view
 -- schedules one high-detail texture. World/epoch/scene changes discard stale
 -- workers, without caching high-resolution rasters for other planets.
-local ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE="eon_orbital_detail",448
+local ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE="eon_orbital_detail",544
 local function load_orbital_canopy(self)
     if self.orbital_canopy_tile~=nil then return self.orbital_canopy_tile end
     local size=128
@@ -977,8 +990,8 @@ end
 
 local function create_planet_controls(self,g)
     local center=g.map_left+g.grid_width*.5
-    local rail_x=math.max(g.margin+30,center-g.planet_diameter*.5-41)
-    local rail_y=g.map_bottom+g.grid_height*.5
+    local rail_x=g.margin+30
+    local rail_y=(g.map_near_top+g.map_near_bottom)*.5
     local node_start,button_start=#self.nodes,#self.buttons
     local function on_layer(node,layer)
         gui.set_layer(node,layer)
@@ -1014,7 +1027,14 @@ local function create_planet_controls(self,g)
         label(rail_x,y-10,item,.31,ink)
         if active then title=item.title end
     end
-    local cached={nodes={},buttons={},layer=self.layer,width=g.width,height=g.height,title=title}
+    if self.layer=="biome" then
+        local x=g.map_end-55
+        on_layer(add_button(self,x,g.layer_y,102,32,nil,"planet_framing",not g.close_frame),"planet_controls")
+        on_layer(add_text(self,x,g.layer_y,g.close_frame and "ВЕСЬ ГЛОБУС" or "ПРИБЛИЗИТЬ",
+            .46,g.close_frame and COLORS.migration or COLORS.selected),"planet_controls_text")
+    end
+    local cached={nodes={},buttons={},layer=self.layer,width=g.width,height=g.height,title=title,
+        close_frame=g.close_frame}
     for i=button_start+1,#self.buttons do
         cached.buttons[#cached.buttons+1]=self.buttons[i]
     end
@@ -1031,7 +1051,7 @@ local function draw_planet_modes(self,g,legend)
     local modal=self.creator_modal and self.world.creator.pending
     if not modal then
         local cached=self.planet_controls
-        if not cached or cached.width~=g.width or cached.height~=g.height or cached.layer~=self.layer then
+        if not cached or cached.width~=g.width or cached.height~=g.height or cached.layer~=self.layer or cached.close_frame~=g.close_frame then
             clear_planet_controls(self)
             cached=create_planet_controls(self,g)
         else
@@ -1175,7 +1195,7 @@ local function draw_map(self, g)
         self.map_position_node = surface
         if self.paused and not self.creator_modal and self.view=="map" and
             self.layer=="biome" and self.planet_texture_key==texture_key then
-            local key=texture_key..":orbital-shaded-massifs-v1:"..tostring(self.world.meta.year)
+            local key=texture_key..":orbital-framing-strata-544-v2:"..tostring(self.world.meta.year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (self.orbital_job and self.orbital_job.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
@@ -1395,8 +1415,8 @@ local function draw_map(self, g)
     end
 
     if self.view=="map" then
-        -- The southern limb may extend behind the layer strip, not behind
-        -- labels or buttons. Polar region centres remain above the strip.
+        -- The larger orbital framing deliberately crops the globe at
+        -- the navigation strips. The overview keeps both poles selectable.
         add_box(self,g.width*.5,32,g.width,64,COLORS.background)
     end
     local legend = self.view == "civilization"
@@ -1409,6 +1429,18 @@ local function draw_map(self, g)
         or (highlights and "Жизнь региона  ·  Поселения" or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
             (species_layer and "   ·   ТОЧКИ: ВЫБРАННЫЙ ВИД" or "") .. "   ·   ПОСЕЛЕНИЯ: ЗОЛОТО")
     if self.view=="map" then
+        if g.close_frame then
+            local selected=map.regions[self.selected_region]
+            if selected then
+                local x,y=region_position(g,selected)
+                if y<g.map_near_bottom+8 or y>g.map_near_top-9 then
+                    local edge_y=y>g.map_near_top and g.map_near_top-17 or g.map_near_bottom+15
+                    add_box(self,x,edge_y,85,20,vmath.vector4(.025,.055,.086,.92))
+                    local sign=y>g.map_near_top and "▲  " or "▼  "
+                    add_text(self,x,edge_y,sign.."РЕГИОН "..self.selected_region,.40,COLORS.selected)
+                end
+            end
+        end
         draw_planet_modes(self,g,legend)
         return
     end
@@ -1688,13 +1720,15 @@ local function draw_region_panel(self, g)
     -- touchable caption. Keep the centre of the historical panorama action.
     add_box(self,center,(top+bottom)*.5,g.side_width,top-bottom,edge)
     add_box(self,center,(top+bottom)*.5,g.side_width-2,top-bottom-2,shell)
-    local action_y=g.height-234
+    local action_y=g.height-254
     local caption_top=action_y+21
     local picture_top=top-6
     local picture_height=picture_top-caption_top
     local picture_y=(picture_top+caption_top)*.5
     add_box(self,center,picture_y,scene_width+2,picture_height+2,edge)
     draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false)
+    local artwork_touch=add_box(self,center,picture_y,scene_width,picture_height,vmath.vector4(0,0,0,0))
+    self.buttons[#self.buttons+1]={node=artwork_touch,action="view_region"}
     local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.051,.117,.148,1))
     self.buttons[#self.buttons+1]={node=title_band,action="view_region"}
     add_box(self,center,action_y-20.5,scene_width,1,edge)
@@ -1710,9 +1744,9 @@ local function draw_region_panel(self, g)
         { "Биомасса", summary.biomass, COLORS.accent },
     }
     for i, reading in ipairs(readings) do
-        local y = top-212-(i-1)*20
+        local y = top-229-(i-1)*17
         local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
-        add_box(self,center,y-10,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
+        add_box(self,center,y-8,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
         habitat_mark(self,left+12,y,i,reading[3])
         text_at(left+23,y,reading[1],.46,COLORS.muted)
         text_at(right-8,y,percent,.51,COLORS.text,gui.PIVOT_E)
@@ -1724,7 +1758,7 @@ local function draw_region_panel(self, g)
     elseif summary.recovery_active then
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
-    local number_y=top-295
+    local number_y=top-298
     text_at(left+8,number_y,event or "Жизнь региона",.44,highlight or COLORS.muted)
     local value = integer(summary.total_population)
     if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"
@@ -4134,6 +4168,11 @@ local function apply_action(self, action)
         change_audio_settings(self, action)
     elseif action == "view_map" then
         Navigation.show(self, "map")
+    elseif action == "planet_framing" and self.view == "map" and self.layer == "biome" then
+        self.planet_overview=not self.planet_overview
+        if self.android_probe then
+            print("EON ANDROID PLANET OVERVIEW "..tostring(self.planet_overview))
+        end
     elseif action == "view_region" and self.view == "map" then
         Navigation.show(self, "region")
     elseif action == "view_civilization" then

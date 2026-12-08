@@ -880,7 +880,26 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                     strength=clamp(strength+treeline*.31*scale,0,.62)
                                 end
                             else
-                                dr,dg,db=.34+grain*.25,.33+grain*.21,.28+grain*.21
+                                -- Exposed rock reads as folded slabs and
+                                -- drainage cuts, not the same green haze as
+                                -- the forest. The angle follows the local
+                                -- height gradient; the seed only fractures
+                                -- and offsets the material within that face.
+                                local dx=(height[ne]-height[nw])*(1-ty)+(height[se]-height[sw])*ty
+                                local dy=(height[sw]-height[nw])*(1-tx)+(height[se]-height[ne])*tx
+                                local sx2,sy2=.44+dx*2.9,.70+dy*2.9
+                                local joint,erosion=smooth_noise(x*sx2+y*sy2+patch*11,
+                                    y*sx2-x*sy2+(grain-.5)*8,detail_salt+14827,true)
+                                local curve=high*13.7+patch*1.35+joint*.59+(grain-.5)*.24
+                                local cycle=curve-math.floor(curve)
+                                local step=clamp(1-math.abs(cycle-.31)*5.3,0,1)
+                                local seam=clamp((joint+.31*grain-.54)*2.5,0,.81)
+                                local light=clamp(.46+step*.38+erosion*1.56-seam*.16,.23,.90)
+                                local warmth=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
+                                dr=.12+light*.61+warmth*.20
+                                dg=.16+light*.51+warmth*.098
+                                db=.20+light*.46-warmth*.079
+                                strength=clamp(strength+rocks*(.21+step*.30+seam*.22)*scale,0,.63)
                             end
                             local k=1-strength
                             pixels[px+1]=string.char(
