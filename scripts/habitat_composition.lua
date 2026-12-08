@@ -11,7 +11,10 @@ local function ease(x)
 end
 local function wedge(x,center,width)
     local x1=(x-center)/width
-    return unit(1-abs(x1))^1.12
+    -- Rounded, asymmetric shoulder. The smooth cusp also avoids
+    -- painting a uniform triangular silhouette for every distance.
+    local a=abs(x1)
+    return unit(1-(a*a/(a+.15)))*ease((1.17-a)*3.1)
 end
 function M.new(random,gorge,side,aspect,elevation,open)
     local f=random:fork("habitat.composition.massifs.v1")
@@ -30,7 +33,7 @@ function M.new(random,gorge,side,aspect,elevation,open)
         off=-off
     end
     return {anchors=anchors,gorge=gorge,side=side,lift=lift,aspect=aspect,
-        open=open}
+        open=open,bed=f:float(.86,1.31),lean=f:float(.10,.31),phase=f:float(0,6.283)}
 end
 function M.column(spec,x,plane)
     local a=spec.anchors[plane]
@@ -57,5 +60,39 @@ function M.column(spec,x,plane)
     local face=unit(.53+spec.side*derivative*57)
     local runnel=sin((x-a.center)*spec.aspect*(37+plane*11)+a.phase)
     return height_here,face,runnel
+end
+-- A section of the same connected terrace field, in perspective. A
+-- narrow incised face follows the channel; the outer shoulder stays broad.
+-- Sample once per projected scan line, then reuse it for every ground pixel.
+function M.section(spec,y,top)
+    local f=unit((top-y)/top)
+    local scale=.28+f*.79
+    local depth=1-f
+    local bend=sin(spec.phase+depth*4.9)
+    local cut=(.047+.081*spec.lift)*scale
+    return depth,scale,bend,cut,
+        cut*(2.5+spec.bed*.67+sin(spec.phase*.8+depth*5.2)*.34)
+end
+
+function M.bank(spec,x,channel,width,top,strata,depth,bend,cut,shelf)
+    local offset=x-channel
+    local distance=abs(offset)-width
+    local side=offset<0 and -1 or 1
+    local drift=side*spec.side
+    local step=cut*(1+drift*bend*.31)
+    local edge=ease(distance/step)
+    local base=ease((distance-step)/(shelf-step))
+    -- Field height controls the exposed bedding plane and the silhouette
+    -- at the head of the valley. The central corridor cannot grow uphill.
+    local raised=.52*edge+.48*base
+    local rim=top-.057+raised*(.090+.064*spec.lift)+.026*drift*bend*base
+    local strata_n=raised*(4.4+spec.bed*.82)+depth*spec.lean+strata*.23
+    local mark=strata_n-math.floor(strata_n)
+    local cut_face=unit((1-abs(distance/step-.49)*1.84))*ease((distance+.005)*70)
+    local shoulder=unit(1-abs((distance-step)/(shelf-step)-.54)*1.95)*base
+    local light=unit(.53+drift*(cut_face*.22+shoulder*.32)-.14*depth+strata*.27)
+    local ledge=unit(1-abs(mark-.28)*5.7)*(cut_face*.77+shoulder*.54)
+    local talus=unit((raised*.25+strata*.61+.11-depth*.09)*2.5)*raised
+    return rim,raised,light,ledge,talus
 end
 return M

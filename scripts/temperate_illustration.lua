@@ -166,6 +166,11 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     for j=0,height-1 do
         local y=(j+.5)/height
         local open,w=course(y)
+        local terrain_depth,terrain_bend,terrain_cut,terrain_shelf
+        if composition then
+            local scale
+            terrain_depth,scale,terrain_bend,terrain_cut,terrain_shelf=Composition.section(composition,y,channel_top)
+        end
         for i=0,width-1 do
             local x=(i+.5)/width
             local v=(x-.5)*aspect
@@ -281,7 +286,14 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 end
             end
             local bank=.418+.060*sin(v*1.49+phase)+.017*sin(v*10.4)+strata*.0045
-            if arid then bank=bank-.057+sin(v*4+phase)*.036 end
+            local grade,terrain_sun,ledge,talus
+            if composition then
+                bank,grade,terrain_sun,ledge,talus=Composition.bank(composition,x,open,w,channel_top,strata,
+                    terrain_depth,terrain_bend,terrain_cut,terrain_shelf)
+                bank=bank+strata*.013
+            elseif arid then
+                bank=bank-.057+sin(v*4+phase)*.036
+            end
             local land=unit((bank-y)*height)
             if land>0 then
                 local damp=unit(1-abs(x-open)/(w*2.7+.05))
@@ -337,6 +349,35 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     lr=lr*(1-canopy*.67)+gravel_cut*(.079+bounce*.24)
                     lg=lg*(1-canopy*.30)+gravel_cut*(.051+bounce*.12)
                     lb=lb+canopy*.075+gravel_cut*.088
+                end
+                if composition then
+                    -- Soil settles on the sheltered floor, exposed faces
+                    -- show the same bands as the banks; growth diminishes
+                    -- on the cut. Rock, grass and sediment meet at one edge.
+                    local cover
+                    if openland then
+                        cover=unit((moisture*.62+.29+patch*.47)*recipe.growth)*(1-ledge*.79)
+                    else
+                        local shelter=unit(1.16-grade*.42+patch*.39-ledge*.29)
+                        cover=unit((moisture*.79+.19+patch*.36)*(.68+life*.95)*shelter)
+                    end
+                    local stone=unit(ledge*.83+talus*.39)
+                    local gain=.70+solar*.26
+                    local light=unit(terrain_sun*.88+shaft*.32)
+                    local oxide=recipe.geology.oxide
+                    local dust=unit((1-grade)*.66+patch*.28)
+                    local noise=seam*(.031+.021*grade)*(1-terrain_depth*.68)+strata*.043
+                    local soil_r=(.27+oxide*.15+light*.23+dust*.061)*gain
+                    local soil_g=(.18+oxide*.075+light*.20+dust*.073)*gain
+                    local soil_b=(.14+light*.153+dust*.066)*gain
+                    local veg_r=.057+light*.15+oxide*.049
+                    local veg_g=.147+light*.29
+                    local veg_b=.055+light*.103
+                    lr=soil_r+(veg_r-soil_r)*cover+stone*(.12+light*.12)+noise
+                    lg=soil_g+(veg_g-soil_g)*cover+stone*(.077+light*.13)+noise
+                    lb=soil_b+(veg_b-soil_b)*cover+stone*(.11+light*.11)+noise
+                    local air=terrain_depth*.25
+                    lr,lg,lb=lr+(r-lr)*air,lg+(g-lg)*air,lb+(b-lb)*air
                 end
                 local veil=unit(1-d)*mist*.36
                 lr,lg,lb=lr+(r-lr)*veil,lg+(g-lg)*veil,lb+(b-lb)*veil
@@ -887,11 +928,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local face=side==1 and .18 or .82
         place(face,.035,.32+elevation*.26,.03,shapes:float(1.76,2.4))
         place(face+(side==1 and .07 or -.07),.022,.23+elevation*.13,.05,shapes:float(1.61,2.21))
-        for k=1,7+floor(elevation*8) do
+        for k=1,3+floor(elevation*5) do
             local y=shapes:float(.016,.32)
             local x,w=course(y)
-            local bank=k%2==0 and -1 or 1
-            place(x+bank*(w+shapes:float(.036,.39)),y,
+            local bank=k%3==0 and side or -side
+            local _,scale,bend,cut,shelf=Composition.section(composition,y,channel_top)
+            local offset=w+cut+(shelf-cut)*shapes:float(.41,1.04)+bend*.02*scale
+            place(x+bank*offset,y,
                 (.137-y*.29)*shapes:float(.51,1.38),unit(y*1.7),shapes:float(1.12,2.6))
         end
         table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
