@@ -666,18 +666,23 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local field=clamp((spline*.48+detail*.29+striae*.23-.27)*2.28,0,1)
                         local floodplain=drainage*fertile*(1-uplift*.65)
                         local bench=clamp(.22+field*.71-drainage*.31,0,1)
-                        local earth=.65+bench*.48
-                        soil_r=.051+pigment_r*earth+bench*bare*.18-floodplain*.017
-                        soil_g=.064+pigment_g*earth+floodplain*.021-bare*.024
-                        soil_b=.061+pigment_b*(.69+bench*.37)+floodplain*.077+cold*.067
+                        -- Terraces are lit as material surfaces, not as a
+                        -- coloured biome mask. Fine gravel follows the fold;
+                        -- the cool understory keeps adjacent basins legible.
+                        local grit=clamp((striae*.58+detail*.32+fine*.31-.42)*2.1,0,1)
+                        local loam=clamp(drainage*.66+fertile*.30+lee*.32,0,1)
+                        local earth=.56+bench*.44+grit*.13
+                        soil_r=.045+pigment_r*earth+bench*bare*.21+grit*.026-loam*.021
+                        soil_g=.061+pigment_g*earth+floodplain*.015-bare*.029-loam*.029
+                        soil_b=.078+pigment_b*(.72+bench*.35)+floodplain*.074+cold*.072+loam*.025
                         -- The contiguous canopy has texture within its own
                         -- boundary. It retains the regional pigment, while the
                         -- rock and scree keep their warmer, coarse facets.
                         local woods=clamp((field*.57+grove*.43+.12*drainage-.37)*3.15,0,1)
                         local light=.62+foliage*.51+scarp*.14
                         leaf_r=.022+pigment_r*light*(.63+woods*.23)
-                        leaf_g=.040+pigment_g*light*(.77+woods*.41)
-                        leaf_b=.052+pigment_b*light*(.73+woods*.12)+cold*.046
+                        leaf_g=.037+pigment_g*light*(.69+woods*.34)-loam*.019
+                        leaf_b=.067+pigment_b*light*(.79+woods*.14)+cold*.046+loam*.026
                         cover=clamp(cover*(.45+woods*1.10)*(1-bare*.66),0,.93)
                         hue_r,hue_g,hue_b=hue_r*.19,hue_g*.19,hue_b*.19
                         -- Use cool fill in valleys and warmer faces on
