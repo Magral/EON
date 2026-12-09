@@ -589,8 +589,15 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         if sculpt then
                             local e,s,f=sculpt_sample(sculpt,map_x,map_y)
                             ridge=clamp(e*1.11+ridge*.21,0,1)
-                            face=clamp(.50+(s-.50)*.86+(face-.50)*.19,0,1)
-                            cut=clamp(f*.86+cut*.24,0,1)
+                            -- Exposed slopes carry a fine counter-slope.
+                            -- Keep the broad normal, but carve sharp joints
+                            -- where the same fold field exposes bedrock.
+                            local joint=clamp(1-math.abs(striae-.49+(f-.27)*.34)*6.8,0,1)
+                            local facet=clamp((striae-.51)*2.1,-.60,.60)
+                            local exposure=clamp(e*1.25+f*.42,0,.81)
+                            face=clamp(.50+(s-.50)*.88+(face-.50)*.26
+                                +(facet*.23-joint*.116)*exposure,0,1)
+                            cut=clamp(f*.86+cut*.24+joint*exposure*.092,0,1)
                         elseif spines then
                             local top,shade,valley=mountain_face(
                                 spines[y0*columns+x0%columns],map_x,map_y,columns,terrain,detail,striae)
@@ -730,7 +737,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local band=elevation*17+crest*.69-incision*.61+(striae-.5)*.24
                         local lamina=1-math.abs(band-math.floor(band)-.51)*2
                         local seam=clamp((lamina-.60)*2.5,0,1)
-                        local sheen=clamp((face-.35)*1.43+scarp*.43-lee*.34,0,.94)
+                        local fracture=clamp(1-math.abs(striae-.47+incision*.41)*7.4,0,1)
+                        local sheen=clamp((face-.35)*1.43+scarp*.43-lee*.34-fracture*.18*crest,0,.94)
                         rock_r=.222+sheen*.36+crest*.085+oxidized*(.14+seam*.17)
                         rock_g=.238+sheen*.35+crest*.064+oxidized*(.063+seam*.065)
                         rock_b=.258+sheen*.36+crest*.067-oxidized*(.043+seam*.068)
