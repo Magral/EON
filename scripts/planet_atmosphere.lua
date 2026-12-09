@@ -2,7 +2,7 @@
 -- No simulation RNG calls and no changes to the save schema.
 local AtmosphereTexture = require "visual_core.atmosphere_texture"
 local Random = require "visual_core.random"
-local M = { SIZE = 288 }
+local M = { SIZE = 352 }
 local floor,sin,cos,min,max,abs=math.floor,math.sin,math.cos,math.min,math.max,math.abs
 local SOURCE_SIZE=64
 local CLEAR=string.char(0,0,0,0)
@@ -33,7 +33,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"weather-layered-v8", seed, style, band}, ":")
+    local key = table.concat({"weather-layered-v9", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -155,7 +155,8 @@ function M.rasterize(seed, style, density, checkpoint)
                     *(storm and .86 or (cold and .72 or .64))
                 envelope[idx]=limb*tower
                 veil[idx]=limb*film
-                lights[idx]=.28+.28*billows+.38*teeth+.06*fibre
+                local daylight=unit(.53-nx*.49+ny*.53)
+                lights[idx]=.20+.21*daylight+.22*billows+.29*teeth+.07*fibre
             else
                 envelope[idx]=0
             end
@@ -171,10 +172,12 @@ function M.rasterize(seed, style, density, checkpoint)
         if cover > .002 then
             -- Neighbouring light and shadow run across the windward
             -- margin. Thin edges stay translucent over the ground.
-            local sunward=envelope[i-size+1] or 0
-            local leeward=envelope[i+size-1] or 0
-            local emboss=max(-.25,min(.37,(mass-sunward)*2.7+(leeward-sunward)*.44))
-            local lit=max(.43,min(1,lights[i]+emboss+mass*.22))
+            local sunward=envelope[i+size-1] or 0
+            local leeward=envelope[i-size+1] or 0
+            local farther=envelope[i+(size-1)*3] or 0
+            local shelf=unit((farther-mass)*1.8)
+            local emboss=max(-.28,min(.44,(mass-sunward)*2.46+(mass-farther)*.51+(leeward-sunward)*.32))
+            local lit=max(.38,min(1,lights[i]+emboss+mass*.23-shelf*.17))
             -- Silver crests, blue shadow within the cloud banks, and a
             -- second faint cirrus sheet. Premultiplied in one texture.
             local warm=sunset and .11 or 0

@@ -276,7 +276,7 @@ end
 local function clear_scene(self)
     self.archive_portrait_targets = nil
     self.forest_detail_target = nil
-    self.cloud_node = nil
+    self.cloud_node,self.cloud_shadow_node = nil,nil
     self.orbital_target = nil
     self.water_glints = nil
     for index = #self.nodes, 1, -1 do
@@ -699,7 +699,16 @@ local function draw_clouds(self, g, center_x, center_y)
         end
     end
     local ready=self.cloud_ready_seed==seed
-    local node=add_box(self,center_x,center_y,g.planet_diameter,g.planet_diameter,
+    local d=g.planet_diameter
+    local weight=style=="storm" and .38 or .28
+    -- The same cloud mass casts a soft shadow in the surface light's
+    -- direction, a smaller footprint under the elevated visible deck.
+    local shadow=add_box(self,center_x+d*.008,center_y-d*.008,d*.974,d*.974,
+        vmath.vector4(.025,.075,.123,ready and weight or 0))
+    if ready then gui.set_texture(shadow,CLOUD_TEXTURE) end
+    gui.set_rotation(shadow,vmath.vector3(0,0,self.cloud_angle))
+    self.cloud_shadow_node,self.cloud_shadow_weight=shadow,weight
+    local node=add_box(self,center_x,center_y,d,d,
         vmath.vector4(1,1,1,ready and 1 or 0))
     if ready then gui.set_texture(node,CLOUD_TEXTURE) end
     gui.set_rotation(node,vmath.vector3(0,0,self.cloud_angle))
@@ -725,6 +734,10 @@ local function advance_clouds(self)
         self.cloud_key,self.cloud_ready_seed=job.key,job.seed
         gui.set_texture(self.cloud_node,CLOUD_TEXTURE)
         gui.set_color(self.cloud_node,vmath.vector4(1,1,1,1))
+        if self.cloud_shadow_node then
+            gui.set_texture(self.cloud_shadow_node,CLOUD_TEXTURE)
+            gui.set_color(self.cloud_shadow_node,vmath.vector4(.025,.075,.123,self.cloud_shadow_weight))
+        end
         if self.android_probe then
             print(string.format("EON ANDROID CLOUD READY slices=%d max_cpu_ms=%.2f",job.slices,job.wall*1000))
         end
@@ -4760,7 +4773,9 @@ function update(self, dt)
     update_migration_particles(self, dt)
     if not self.paused and self.cloud_node then
         self.cloud_angle = (self.cloud_angle + dt * 1.8) % 360
-        gui.set_rotation(self.cloud_node, vmath.vector3(0, 0, self.cloud_angle))
+        local rotation=vmath.vector3(0,0,self.cloud_angle)
+        gui.set_rotation(self.cloud_node,rotation)
+        if self.cloud_shadow_node then gui.set_rotation(self.cloud_shadow_node,rotation) end
     end
     if not self.paused and self.water_glints then
         self.water_phase = self.water_phase + dt
