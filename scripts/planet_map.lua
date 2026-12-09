@@ -261,13 +261,21 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
                 local warp=(sculpt-.5)*3.58+direction*2.35
                 local fold=noise(u*31+v*(5.2+direction*6.8)+warp,v*19+warp*.84,31,salt+6299)
                 local spur=noise(u*65-v*12+warp*1.73,v*43+warp*.72,65,salt+12421)
-                local crest=clamp(1-math.abs(fold-.51)*2.06,0,1)
-                local spur_peak=clamp(1-math.abs(spur-.47)*2.23,0,1)
-                local ridge=crest*crest*(.64+.36*spur_peak)
-                local gully=clamp((.58-crest)*1.94+(1-spur_peak)*.33,0,1)
-                local incision=gully*rise*(.42+.58*wet)
-                heights[i]=base+rise*(.219*ridge+.076*spur_peak+warp*.021)-.147*incision
-                forms[i]=ridge*rise
+                -- Fold belts fork into narrower spurs. Make a short steep
+                -- scarp on one face and a longer flank on the other, instead
+                -- of smearing a symmetric bright stripe over the continent.
+                local fault=fold-.51+(spur-.5)*.11
+                local crest=clamp(1-math.abs(fault)*(fault>0 and 4.1 or 2.45),0,1)
+                local spur_peak=clamp(1-math.abs(spur-.47)*2.83,0,1)
+                local apron=clamp(1-math.abs(fault+.065)*1.87,0,1)
+                local ribs=crest^3*(.55+.45*spur_peak)
+                local trench=clamp(1-math.abs(fold-.28+(spur-.5)*.115)*6.8,0,1)
+                local branch=trench*clamp((.54-spur)*3.1,0,1)
+                local gully=clamp((.48-crest)*1.28+branch*.65+(1-spur_peak)*.25,0,1)
+                local incision=gully*rise*(.37+.63*wet)
+                heights[i]=base+rise*(.18*ribs+.085*apron+.074*crest*spur_peak+warp*.021)
+                    -incision*(.098+.065*branch)
+                forms[i]=clamp(ribs*.75+crest*.25,0,1)*rise
                 cuts[i]=incision
             else
                 heights[i],forms[i],cuts[i]=.02,0,0
