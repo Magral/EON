@@ -1236,16 +1236,20 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local bank=(stream-water*256)/255
                     water=water/255
                     local r,g,b,alpha=string.byte(pixels[px+1],1,4)
-                    local bed=bank*(.27-water*.11)
-                    -- Embedded valley, then illuminated water. Light also
-                    -- falls away at the limb and on colder/dimmer planets.
-                    local light=clamp(.65+scale*.30-nx*.23+ny*.17,.40,1.10)
+                    local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
+                    local basin=clamp((cut*.82+strike*.24)*1.5,0,1)
+                    local bed=bank*(.21+basin*.24-water*.10)
+                    -- Use the same shaded terrain for the riverbed. The
+                    -- broken glint catches light rather than outlining water.
+                    local light=clamp(.51+scale*.26+sunface*.39-nx*.16+ny*.13,.39,1.12)
                         *clamp(.50+.042*(tonumber(insolation) or 9),.61,1)
-                    local k=1-water*.73
+                    local run=smooth_noise(u*316,v*276,detail_salt+9361)
+                    local glint=clamp((run+sunface*.48-.69)*2.5,0,.66)*(1-basin*.44)
+                    local k=1-water*(.64+basin*.16)
                     pixels[px+1]=string.char(
-                        math.min(alpha,math.floor(r*(1-bed)*k+alpha*water*.072*light+.5)),
-                        math.min(alpha,math.floor(g*(1-bed)*k+alpha*water*.48*light+.5)),
-                        math.min(alpha,math.floor(b*(1-bed*.57)*k+alpha*water*.54*light+.5)),alpha)
+                        math.min(alpha,math.floor(r*(1-bed)*k+alpha*water*(.048+glint*.13)*light+.5)),
+                        math.min(alpha,math.floor(g*(1-bed)*k+alpha*water*(.31+glint*.22)*light+.5)),
+                        math.min(alpha,math.floor(b*(1-bed*.64)*k+alpha*water*(.42+glint*.21)*light+.5)),alpha)
                 end
             end
         end
