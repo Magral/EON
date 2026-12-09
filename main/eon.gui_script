@@ -897,10 +897,17 @@ local function advance_orbital_detail(self)
     end
     if self.cloud_job then return end
     local started=socket.gettime()
-    job.deadline=started+.0025
+    -- This worker only runs on the paused globe. Keep the slices small
+    -- but let the high-detail pass finish without thousands of resumptions.
+    job.deadline=started+.004
     local ok,pixels,channels,stands=coroutine.resume(job.worker)
     job.slices,job.wall=job.slices+1,math.max(job.wall,socket.gettime()-started)
-    if ok and coroutine.status(job.worker)~="dead" then return end
+    if ok and coroutine.status(job.worker)~="dead" then
+        if self.android_probe and job.slices%120==0 then
+            print(string.format("EON ANDROID ORBITAL PROGRESS slices=%d max_cpu_ms=%.2f",job.slices,job.wall*1000))
+        end
+        return
+    end
     self.orbital_job=nil
     if ok and upload_texture(self,ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE,ORBITAL_DETAIL_SIZE,pixels,job.key) then
         if self.orbital_cache_key then self.pixel_cache:remove(self.orbital_cache_key) end
