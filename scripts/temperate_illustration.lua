@@ -1050,7 +1050,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             -- as distinct sizes. Leave space around the focal cliff.
             count=layer==1 and max(3,floor(count*.48)) or floor(count*.72)
         end
-        local ground=(openland and drought_bough) and rng:fork("dryland.layout."..layer) or rng
+        local ground=(openland and drought_bough) and rng:fork("dryland.layout."..layer)
+            or (projected and rng:fork("woodland.layout."..layer) or rng)
+        local groves={}
+        if projected and not openland then
+            for i=1,3+layer do
+                groves[i]={x=ground:float(.04,.96), spread=ground:float(.035,.13),
+                    age=ground:float(.63,1.30)}
+            end
+        end
         if openland and drought_bough and layer==1 and count>0 and life>.12 then
             local yn=ground:float(.081,.109)
             local river,breadth=course(yn)
@@ -1068,7 +1076,18 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local edge=ground:float(.018,.262)
                 x=k%2==0 and edge or 1-edge
             end
-            local yr=(layer==3 and .055 or layer==2 and .135 or .31)*ground:float(.54,1.42)
+            local age=1
+            if projected and not openland and layer>1 then
+                local grove=groves[(k-1)%#groves+1]
+                x=grove.x+ground:float(-1,1)*grove.spread
+                age=grove.age
+            end
+            local yr=(layer==3 and .055 or layer==2 and .135 or .31)*ground:float(.54,1.42)*age
+            if projected and not openland and layer==1 then
+                -- A few old specimens frame the view; younger growth leaves
+                -- openings in the canopy rather than a uniform wall of trees.
+                yr=yr*(k%4==1 and 1.24 or .73)
+            end
             local clearing=hero and layer==1 and abs(x-hero.x)<.115 and abs(y-hero.y)<.105
             clearing=clearing or (falls_head and y+yr*1.52>.34 and
                 abs(x-(falls_foot+falls_head)*.5)<falls_window+yr*.11)
