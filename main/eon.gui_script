@@ -4692,9 +4692,15 @@ function update(self, dt)
     -- so rapid seasons cannot starve the bounded visual work.
     advance_biome_refresh(self)
     advance_clouds(self)
-    -- Avoid running the two heavy map illustrations in the same frame.
-    if self.orbital_job then advance_orbital_detail(self)
-    else advance_forest_detail(self) end
+    -- Run at most one expensive raster slice per frame. The selected
+    -- habitat gets two of every three slices while both jobs are pending,
+    -- so the card can appear without waiting for a full hemisphere.
+    local orbital, habitat = self.orbital_job, self.forest_detail_job
+    if habitat and (not orbital or (orbital.slices + habitat.slices) % 3 ~= 2) then
+        advance_forest_detail(self)
+    elseif orbital then
+        advance_orbital_detail(self)
+    end
 end
 
 function on_input(self, action_id, action)
