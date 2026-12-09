@@ -197,25 +197,43 @@ end
 
 -- An optical falloff behind the globe, lit from the same upper-left
 -- direction as the surface. The atmospheric edge has no hit geometry.
-M.RIM_SIZE, M.RIM_SCALE = 192, 1.065
-function M.rim()
+M.RIM_SIZE, M.RIM_SCALE = 320, 1.12
+
+function M.rim_profile(profile)
+    profile=profile or {}
+    local density=floor(unit(profile.atmosphere_density or .64)*6+.5)
+    local haze=floor(unit((1-(profile.water_inventory or .59))*.73+
+        (profile.greenhouse_strength or .44)*.27)*6+.5)
+    return density/6,haze/6,table.concat({"atmosphere-limb-v2",density,haze},":")
+end
+
+function M.rim(density,haze)
+    density,haze=unit(density or .64),unit(haze or .37)
     local size,scale=M.RIM_SIZE,M.RIM_SCALE
     local pixels={}
     local sqrt=math.sqrt
+    local height=.033+density*.048
     for y=0,size-1 do
         local ny=((y+.5)*2/size-1)*scale
         for x=0,size-1 do
             local nx=((x+.5)*2/size-1)*scale
             local distance=sqrt(nx*nx+ny*ny)-1
             local pixel=CLEAR
-            if distance>-.024 and distance<.054 then
-                local daylight=max(0,min(1,.52-nx*.35+ny*.39))
-                local r=abs(distance)
-                local air=max(0,1-r/.055)^3
-                local rim=max(0,1-abs(distance-.001)/.015)^2
-                local a=255*(air*(.08+daylight*.23)+rim*(.17+daylight*.31))
-                pixel=string.char(floor(a*(.10+daylight*.19)+.5),
-                    floor(a*(.42+daylight*.41)+.5),floor(a+.5),floor(a+.5))
+            if distance>-.022 and distance<height then
+                local light=unit(.53-nx*.49+ny*.53)
+                local air=unit(1-max(0,distance)/height)^3
+                local inward=unit(1+distance/.022)
+                local ridge=unit(1-abs(distance-.001)/(.008+density*.014))^2
+                local outer=air*inward*(.065+light*.21)*(.56+density*.64)
+                local inner=ridge*(.06+light^2*.44)*(.63+density*.44)
+                local a=255*(outer+inner)
+                -- Thin cold upper air; aerosol warms and tints the light
+                -- at the dense inner limb without a uniform neon outline.
+                local warm=haze*light^2
+                local rr=(outer*(.12+warm*.24)+inner*(.19+light*.24+warm*.30))*255
+                local gg=(outer*(.43+.28*light)+inner*(.59+light*.29-warm*.10))*255
+                local bb=(outer*(.86+.10*light)+inner*(.98-warm*.19))*255
+                pixel=string.char(floor(rr+.5),floor(gg+.5),floor(bb+.5),floor(a+.5))
             end
             pixels[#pixels+1]=pixel
         end

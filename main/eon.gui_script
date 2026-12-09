@@ -664,10 +664,13 @@ end
 
 local function draw_atmospheric_rim(self, center_x, center_y, diameter)
     local name, size = "eon_atmospheric_rim", PlanetAtmosphere.RIM_SIZE
+    local density,haze,key=PlanetAtmosphere.rim_profile(self.world.planet.profile)
     local state = self.dynamic_textures[name]
-    if not state or state.revision ~= 1 then
-        local pixels = cached_pixels(self, "chrome", "atmospheric-rim-v1", PlanetAtmosphere.rim)
-        if not upload_texture(self,name,size,size,pixels,1) then return end
+    if not state or state.revision ~= key then
+        local pixels = cached_pixels(self, "chrome", key, function()
+            return PlanetAtmosphere.rim(density,haze)
+        end)
+        if not upload_texture(self,name,size,size,pixels,key) then return end
     end
     local extent=diameter*PlanetAtmosphere.RIM_SCALE
     local node=add_box(self,center_x,center_y,extent,extent,vmath.vector4(1,1,1,1))
