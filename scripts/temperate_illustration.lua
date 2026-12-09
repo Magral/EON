@@ -181,8 +181,20 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             if i%skyline_batch==0 then pause() end
         end
     end
+    -- Column terms are invariant across rows. Keep this table local
+    -- to one raster pass; it avoids repeated trigonometry per pixel.
+    local columns={}
+    for i=0,width-1 do
+        local x=(i+.5)/width
+        local v=(x-.5)*aspect
+        local dx=(x-sun)*aspect
+        columns[i]={x=x,v=v,dx=dx,strata=sin(v*7)*2,
+            bank=.418+.060*sin(v*1.49+phase)+.017*sin(v*10.4)}
+    end
     for j=0,height-1 do
         local y=(j+.5)/height
+        local glow_y=(y-.82)^2
+        local mist=unit(1-abs(y-.54)*8)
         local open,w=course(y)
         local terrain_depth,terrain_bend,terrain_cut,terrain_shelf
         if composition then
@@ -190,14 +202,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             terrain_depth,scale,terrain_bend,terrain_cut,terrain_shelf=Composition.section(composition,y,channel_top)
         end
         for i=0,width-1 do
-            local x=(i+.5)/width
-            local v=(x-.5)*aspect
+            local c=columns[i]
+            local x,v,dx=c.x,c.v,c.dx
             local seam=fleck(i,j,salt)
-            local strata=mottle(v*11+y*3,y*23+sin(v*7)*2,salt)*1.25+seam*.53
-            local dx =(x-sun)*aspect
-            local glow=unit(1-(dx*dx+(y-.82)^2)*3.2)^3
+            local strata=mottle(v*11+y*3,y*23+c.strata,salt)*1.25+seam*.53
+            local glow=unit(1-(dx*dx+glow_y)*3.2)^3
             local shaft=sunfield(x,y)*(.26+solar*.74)
-            local mist=unit(1-abs(y-.54)*8)
             local profile=skyline[i]
             local cloud=0
             if not projected and y>.69 then
@@ -388,7 +398,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     end
                 end
             end
-            local bank=.418+.060*sin(v*1.49+phase)+.017*sin(v*10.4)+strata*.0045
+            local bank=c.bank+strata*.0045
             local grade,terrain_sun,ledge,talus
             if composition then
                 bank,grade,terrain_sun,ledge,talus=Composition.bank(composition,x,open,w,channel_top,strata,
