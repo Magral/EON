@@ -1118,18 +1118,22 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             local bench=.174+sand*.146-cliff*.131+lat_cut*.086
                             local shelf=clamp(1+margin/bench,0,1)
                             local chute=clamp((grain*.48+stratum*.52-.31)*1.95,0,1)
-                            local shallows=shelf*(.39+chute*.61)
-                            local ring=clamp(1-math.abs(shelf-.43+(stratum-.5)*.24)*5.5,0,1)
-                            local sandbars=ring*clamp((grain-.38)*2.65,0,.68)*sand*(1-cliff*.76)
-                            local broke=clamp((grain+fine*.55-.38)*2.73,0,.71)
-                            local foam=clamp(1+margin/.014,0,1)*broke*(.28+cliff*.54)
+                            -- Deep cuts split the platform into shoals. Bright
+                            -- water belongs to sediment flats; exposed cliffs
+                            -- get a narrow broken surf edge instead of a glow.
+                            local lagoon=clamp((chute+sand*.61-cliff*.72-.29)*1.6,0,1)
+                            local shallows=shelf*(.21+lagoon*.79)
+                            local ring=clamp(1-math.abs(shelf-.43+(stratum-.5)*.31)*5.5,0,1)
+                            local sandbars=ring*clamp((grain-.38)*2.65,0,.68)*sand*(1-cliff*.82)
+                            local broken=clamp((grain+fine*.78-.44)*3.25,0,.81)
+                            local foam=clamp(1+margin/(.007+.009*cliff),0,1)*broken*(.17+cliff*.68)
                             local current=river*(.41+stratum*.59)*(1-ice*.96)*(1-cliff*.62)
                             local dark=clamp((.55-sunface)*1.95,0,.77)*cliff
                             strength=clamp((shallows*(.37+sand*.39)+sandbars*.47+foam*.27)
                                 *(1-ice*.93)+current*.46,0,.81)
-                            rr=.033+sandbars*.23+current*.099+foam*.37
-                            gg=.36+chute*.36+sandbars*.22+current*.19+foam*.19-dark*.143
-                            bb=.50+chute*.22+sandbars*.074+current*.11+foam*.16-dark*.07
+                            rr=.024+sandbars*.31+current*.095+foam*.47
+                            gg=.25+lagoon*.40+sandbars*.24+current*.19+foam*.29-dark*.143
+                            bb=.42+chute*.19+sandbars*.09+current*.11+foam*.27-dark*.08
                         else
                             local bank=clamp(1-margin/(.021+sand*.051+cliff*.030),0,1)
                             local rim=clamp(1-margin/.019,0,1)*cliff
