@@ -195,6 +195,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local y=(j+.5)/height
         local glow_y=(y-.82)^2
         local mist=unit(1-abs(y-.54)*8)
+        local horizon=unit(1-(y-.49)*2.12)
+        local air_bank=horizon^2*(.31+moisture*.61)
+        local sky_dust=recipe.dryness*air_bank
+        local cel=.12+.16*solar
+        local sun_offset=side*(.83-y)*.51
+        local cloud_envelope=unit((y-.57)*7)*unit((1-y)*8)
         local open,w=course(y)
         local terrain_depth,terrain_bend,terrain_cut,terrain_shelf
         if composition then
@@ -207,7 +213,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local seam=fleck(i,j,salt)
             local strata=mottle(v*11+y*3,y*23+c.strata,salt)*1.25+seam*.53
             local glow=unit(1-(dx*dx+glow_y)*3.2)^3
-            local shaft=sunfield(x,y)*(.26+solar*.74)
+            local shaft=unit(1-abs(dx+sun_offset)*1.6)^2*(.26+solar*.74)
             local profile=skyline[i]
             local cloud=0
             if not projected and y>.69 then
@@ -231,18 +237,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 -- Directional sky and distance fog come from the same
                 -- climate/light as the slopes. Dry dust stays at the
                 -- horizon rather than desaturating the whole sky.
-                local horizon=unit(1-(y-.49)*2.12)
-                local air_bank=horizon^2*(.31+moisture*.61)
                 local face_light=shaft*.31+glow*.23
-                local dust=recipe.dryness*air_bank
-                local cel=.12+.16*solar
+                local dust=sky_dust
                 local vapor,shade=0,0
                 -- Seeded broad cloud banks, broken into lobes; depth
                 -- darkens the lower surface while the rim catches sunlight.
                 if y>.57 then
                     local front=mottle(v*3.6+y*1.53,y*13.2-v*.64,salt+682)
                     local pocket=mottle(v*12.1-y*2.68,(y-.57)*54+phase,salt+841)
-                    local envelope=unit((y-.57)*7)*unit((1-y)*8)
+                    local envelope=cloud_envelope
                     local density=unit((front*1.24+pocket*.92-.16+moisture*.14)*3.1)
                     if density>0 then
                         local detail=mottle(v*29+y*3.2,y*86-v*.8,salt+283)
