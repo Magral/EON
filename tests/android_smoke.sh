@@ -159,7 +159,8 @@ run() {
     capture_landscape "$reports/$phase-map.png"
     grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
         "$reports/$phase.log"
-    python3 - "$reports/$phase.log" <<'PY'
+    local profile_status=0
+    python3 - "$reports/$phase.log" <<'PY' || profile_status=$?
 import re
 import sys
 
@@ -179,8 +180,16 @@ calls, elapsed_ms = int(match.group(1)), float(match.group(2))
 average_ms = elapsed_ms / calls
 print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
-    raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
+    print(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms", file=sys.stderr)
+    sys.exit(61)
 PY
+    # Keep the performance verdict, but capture both visual layouts even
+    # when the emulator misses the budget. Other profile errors are fatal.
+    if [[ "$profile_status" == 61 ]]; then
+        surface_budget_failed=1
+    elif (( profile_status != 0 )); then
+        return "$profile_status"
+    fi
     read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
@@ -472,6 +481,7 @@ PY
 }
 
 alternate_seed=""
+surface_budget_failed=0
 run landscape-16x9 540x960 0 false 110 960
 # Switching worlds may save a later checkpoint than the periodic autosave.
 resume_year=$(sed -n  \
@@ -481,3 +491,7 @@ resume_year=$(sed -n  \
 [[ "$resume_year" =~ ^[0-9]+$ ]]
 next_save=$(( (resume_year / 10 + 1) * 10 ))
 run landscape-20x9 720x1600 "$resume_year" true "$next_save" 1200
+if (( surface_budget_failed )); then
+    echo "Android surface performance budget exceeded; visual evidence was still captured." >&2
+    exit 1
+fi
