@@ -482,6 +482,10 @@ PY
         tap_and_wait "$polar_x" "$polar_y" "EON ANDROID REGION index=1"
         capture_landscape "$reports/$phase-orbital-overview.png"
         tap_and_wait "$overview_x" "$overview_y" "EON ANDROID PLANET OVERVIEW false"
+        local live_globes
+        live_globes=$(grep -Fc "EON ANDROID ORBITAL LIVE key=1:1466206:" "$reports/$phase.log" || true)
+        tap_and_wait "$pause_x" "$y" "EON ANDROID ORBITAL LIVE key=1:1466206:" "$((live_globes + 1))"
+        capture_landscape "$reports/$phase-orbital-live.png"
     fi
     adb shell am force-stop "$package"
     sleep 1

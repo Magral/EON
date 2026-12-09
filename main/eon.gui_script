@@ -861,8 +861,14 @@ local function load_orbital_canopy(self)
 end
 local function apply_orbital_detail(self,node,key)
     gui.set_texture(node,ORBITAL_DETAIL_NAME)
-    if self.android_probe and self.paused then
-        print("EON ANDROID ORBITAL VISIBLE key="..key)
+    if self.android_probe then
+        if self.paused then
+            print("EON ANDROID ORBITAL VISIBLE key="..key)
+            self.orbital_live_trace=nil
+        elseif self.orbital_live_trace~=key then
+            self.orbital_live_trace=key
+            print("EON ANDROID ORBITAL LIVE key="..key)
+        end
     end
 end
 
@@ -873,7 +879,8 @@ local function show_orbital_detail(self,node,key,scope,year,regions,colors,ocean
         return
     end
     if self.orbital_ready and self.orbital_scope==scope then
-        gui.set_texture(node,ORBITAL_DETAIL_NAME)
+        if self.paused then gui.set_texture(node,ORBITAL_DETAIL_NAME)
+        else apply_orbital_detail(self,node,self.orbital_ready) end
     end
     if self.orbital_failed==key or self.orbital_job and self.orbital_job.key==key then return end
     local cache_key=ORBITAL_DETAIL_NAME..":"..key

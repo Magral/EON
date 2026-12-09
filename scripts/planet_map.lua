@@ -530,8 +530,24 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local nx2,ny2=nx+.32,ny-.33
                             local lobe=clamp(1-2.85*nx2*nx2-1.77*ny2*ny2,0,1)
                             local waves=clamp((detail-.32)*1.8+fine*.31,0,1)
-                            local gleam=lobe*lobe*basin*(.27+waves*.73)
-                            red,green,blue=red+gleam*.084,green+gleam*.184,blue+gleam*.226
+                            -- Deep water shares a broad basin current field.
+                            -- Warp the direction with the seed and bathymetry;
+                            -- narrow capillary glints are visible only near
+                            -- the stellar reflection, not across the whole sea.
+                            local drift,turn=smooth_noise(detail_x*.27+detail_y*.18+terrain*2.7,
+                                detail_y*.41-detail_x*.19+detail*2.0,terrain_salt+5231,true)
+                            local channel=clamp(1-math.abs(drift-.49)*4.3,0,1)*basin
+                            local sx=detail_x*.91+detail_y*.47+(drift-.5)*8.4
+                            local sy=detail_y*2.9-detail_x*.64+turn*1.6
+                            local swell=smooth_noise(sx,sy,detail_salt+18293)
+                            local lit=clamp((swell-.47)*2.6+waves*.20,0,.92)
+                            local capillary=clamp((lit-.68)*3.1,0,.76)
+                            local gleam=lobe*lobe*basin*(.19+waves*.30+lit*.64)
+                            local pull=(drift-.5)*basin
+                            local streak=channel*(.028+lit*.032)
+                            red=red+gleam*.094+streak*.25+pull*.032+capillary*gleam*.046
+                            green=green+gleam*.211+streak*.72+pull*.086+capillary*gleam*.084
+                            blue=blue+gleam*.256+streak*.78+pull*.108+capillary*gleam*.11
                         end
                     end
                     -- Steep opposing banks cast a cool fringe; at low
