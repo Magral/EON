@@ -441,12 +441,12 @@ PY
         local pauses forest_picks orbital_uploads habitat_queue habitat_uploads
         pauses=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
         forest_picks=$(grep -Fc "EON ANDROID REGION index=56" "$reports/$phase.log" || true)
-        orbital_uploads=$(grep -Fc "EON ANDROID ORBITAL DETAIL pixels=544x544" "$reports/$phase.log" || true)
+        orbital_uploads=$(grep -Fc "EON ANDROID ORBITAL DETAIL pixels=704x704" "$reports/$phase.log" || true)
         habitat_queue=$(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true)
         habitat_uploads=$(grep -Fc "EON ANDROID HABITAT DETAIL region=56 pixels=384x192" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((pauses + 1))"
         tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56" "$((forest_picks + 1))"
-        wait_log "EON ANDROID ORBITAL DETAIL pixels=544x544" "$((orbital_uploads + 1))" 60
+        wait_log "EON ANDROID ORBITAL DETAIL pixels=704x704" "$((orbital_uploads + 1))" 60
         # A currently disturbed region retains the legacy scene rather
         # than asking the peaceful landscape generator to mask the event.
         if [[ $(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true) -gt "$habitat_queue" ]]; then
