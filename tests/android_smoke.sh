@@ -440,9 +440,9 @@ PY
         capture_landscape "$reports/$phase-alternate-world-map.png"
         local alternate_pauses alternate_habitats
         alternate_pauses=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
-        alternate_habitats=$(grep -Fc "EON ANDROID HABITAT DETAIL region=1 pixels=384x192" "$reports/$phase.log" || true)
+        alternate_habitats=$(grep -Fc "EON ANDROID HABITAT PAUSED region=1 pixels=384x192" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((alternate_pauses + 1))"
-        wait_log "EON ANDROID HABITAT DETAIL region=1 pixels=384x192" "$((alternate_habitats + 1))" 75
+        wait_log "EON ANDROID HABITAT PAUSED region=1 pixels=384x192" "$((alternate_habitats + 1))" 75
         capture_landscape "$reports/$phase-alternate-habitat-detail.png"
     fi
     local alternate
@@ -463,7 +463,7 @@ PY
         forest_picks=$(grep -Fc "EON ANDROID REGION index=56" "$reports/$phase.log" || true)
         orbital_uploads=$(grep -Fc "EON ANDROID ORBITAL VISIBLE key=" "$reports/$phase.log" || true)
         habitat_queue=$(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true)
-        habitat_uploads=$(grep -Fc "EON ANDROID HABITAT DETAIL region=56 pixels=384x192" "$reports/$phase.log" || true)
+        habitat_uploads=$(grep -Fc "EON ANDROID HABITAT PAUSED region=56 pixels=384x192" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((pauses + 1))"
         tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56" "$((forest_picks + 1))"
         # The slow emulator can need more wall time for the detailed screenshot.
@@ -472,7 +472,7 @@ PY
         # A currently disturbed region retains the legacy scene rather
         # than asking the peaceful landscape generator to mask the event.
         if [[ $(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true) -gt "$habitat_queue" ]]; then
-            wait_log "EON ANDROID HABITAT DETAIL region=56 pixels=384x192" "$((habitat_uploads + 1))" 60
+            wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=384x192" "$((habitat_uploads + 1))" 60
         fi
         sleep .5
         capture_landscape "$reports/$phase-orbital-detail.png"
@@ -482,9 +482,15 @@ PY
         tap_and_wait "$polar_x" "$polar_y" "EON ANDROID REGION index=1"
         capture_landscape "$reports/$phase-orbital-overview.png"
         tap_and_wait "$overview_x" "$overview_y" "EON ANDROID PLANET OVERVIEW false"
-        local live_globes
+        forest_picks=$(grep -Fc "EON ANDROID REGION index=56" "$reports/$phase.log" || true)
+        tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56" "$((forest_picks + 1))"
+        local live_globes live_habitats
         live_globes=$(grep -Fc "EON ANDROID ORBITAL LIVE key=1:1466206:" "$reports/$phase.log" || true)
+        live_habitats=$(grep -Fc "EON ANDROID HABITAT LIVE region=56 pixels=384x192" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID ORBITAL LIVE key=1:1466206:" "$((live_globes + 1))"
+        if [[ $(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true) -gt "$habitat_queue" ]]; then
+            wait_log "EON ANDROID HABITAT LIVE region=56 pixels=384x192" "$((live_habitats + 1))" 60
+        fi
         capture_landscape "$reports/$phase-orbital-live.png"
     fi
     adb shell am force-stop "$package"
