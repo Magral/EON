@@ -503,6 +503,19 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local veg_r=.057+light*.15+oxide*.049
                     local veg_g=.147+light*.29
                     local veg_b=.055+light*.103
+                    if steppe then
+                        -- Seeded carpets follow sheltered swales and windward ribs;
+                        -- bare, rocky slopes interrupt rather than blanket the grass.
+                        local swale=unit(.53+patch*.82+strata*.34-grade*.56)
+                        local ribbon=unit(.55+seam*.94+patch*.38)
+                        local stubble=swale*(.24+recipe.growth*.67)*(.70+ribbon*.30)
+                        local rime=unit((frost*.76+strata*.44-grade*.27-.19)*2.5)
+                            *unit(.76-light*.57)*(.43+swale*.57)
+                        cover=unit(cover+stubble*(1-stone*.71))
+                        soil_r,soil_g,soil_b=soil_r*.91+rime*.17,soil_g*.99+rime*.23,soil_b+rime*.28
+                        veg_r,veg_g,veg_b=.22+light*.31,.22+light*.26,.10+light*.13
+                        noise=noise*(.58+grade*.20)
+                    end
                     lr=soil_r+(veg_r-soil_r)*cover+stone*(.12+light*.12)+noise
                     lg=soil_g+(veg_g-soil_g)*cover+stone*(.077+light*.13)+noise
                     lb=soil_b+(veg_b-soil_b)*cover+stone*(.11+light*.11)+noise
@@ -524,6 +537,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local lr=.48+silt*.12-mud*.14
                     local lg=.33+silt*.092-mud*.107
                     local lb=.20+silt*.12+mud*.022
+                    if steppe then
+                        -- Cold sediment and clumped grasses break up the
+                        -- channel edge instead of a bright continuous stripe.
+                        cover=cover*(.45+unit(.43+strata*.62+seam*.73)*.51)
+                        lr,lg,lb=lr*.76,lg*.92,lb*1.14
+                    end
                     r,g,b=r+(lr-r)*cover,g+(lg-g)*cover,b+(lb-b)*cover
                 end
             elseif arid and y<channel_top then
@@ -1226,7 +1245,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local _,scale,bend,cut,shelf=Composition.section(composition,y,channel_top)
             local offset=w+cut+(shelf-cut)*shapes:float(.41,1.04)+bend*.02*scale
             place(x+bank*offset,y,
-                (.137-y*.29)*shapes:float(.51,1.38),unit(y*1.7),shapes:float(1.12,2.6))
+                (.137-y*.29)*shapes:float(.51,1.38)*(steppe and (.51+elevation*.36) or 1),
+                unit(y*1.7),shapes:float(1.12,2.6))
         end
         table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
         for _,q in ipairs(parcels) do
@@ -1235,25 +1255,35 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     end
     if steppe then
         local grass=rng:fork("steppe.windward.tufts")
-        local count=floor(19+life*78+moisture*24)
+        local count=floor(7+life*22+moisture*18)
         for k=1,count do
-            local x,y=grass:float(.01,.99),grass:float(.017,.30)
+            local x,y=grass:float(.015,.985),grass:float(.012,.29)
             local river,breadth=course(y)
-            if not wet or abs(x-river)>breadth+.017 then
-                local stem=height*grass:float(.018,.056)*(1-y*2.3)*(.72+life*.46)
-                local wind=width*grass:float(.001,.007)*side
-                local straw=grass:float(.25,.55)
-                for blade=-2,2 do
-                    local rise=stem*(1-abs(blade)*.13)
-                    for dy=0,floor(rise) do
-                        local t=dy/max(1,rise)
-                        local cx=floor(x*width+blade*stem*.19*t+wind*t*t+.5)
-                        blend(cx,floor(y*height)+dy,.17+straw*t*.36,.24+straw*t*.39,
-                            .09+recipe.frost*.16+t*.09,.36+t*.35)
+            if abs(x-river)>breadth+.017 then
+                local light=sunfield(x,y)
+                for tuft=1,grass:integer(4,8) do
+                    local tx=unit(x+grass:float(-.028,.028)*(1-y*1.7))
+                    local ty=unit(y+grass:float(-.009,.009))
+                    local stem=height*grass:float(.025,.077)*(1-y*2.8)*(.74+life*.46)
+                    local wind=width*grass:float(.002,.007)*side
+                    local straw=grass:float(.24,.56)+light*.16
+                    for blade=-2,2 do
+                        local rise=stem*(1-abs(blade)*.13)
+                        for dy=0,floor(rise) do
+                            local t=dy/max(1,rise)
+                            local reach=tx*width+blade*stem*.22*t+wind*t*t
+                            local cx=floor(reach)
+                            local row=floor(ty*height)+dy
+                            local br,bg,bb=.15+straw*t*.72,.16+straw*t*.61,
+                                .08+recipe.frost*.22+t*.12
+                            local opacity=.37+t*.46
+                            blend(cx,row,br,bg,bb,opacity*(1-(reach-cx)))
+                            blend(cx+1,row,br,bg,bb,opacity*(reach-cx))
+                        end
                     end
                 end
             end
-            if k%12==0 then pause() end
+            if k%4==0 then pause() end
         end
     end
     -- Frame the valley with nearby botanical shapes, leaving the central
