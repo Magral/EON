@@ -288,11 +288,18 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
         for px=0,w-1 do
             local i=py*w+px+1
             local z=heights[i]
-            local dx=(height(px-1,py)-height(px+1,py))*.64
-            local dy=(height(px,py-1)-height(px,py+1))*.49
-            local horizon=height(px-3,py-2)-z
-            local cast=clamp((horizon-.048)*2.9,0,.33)
-            shade[i]=clamp(.50-(dx+dy)*3.76-cast,.06,.94)
+            local west,east=height(px-1,py),height(px+1,py)
+            local north,south=height(px,py-1),height(px,py+1)
+            local dx,dy=(west-east)*.64,(north-south)*.49
+            -- A ridge blocks sun from nearby spurs and from farther peaks.
+            -- Reuse the same relief map; the light cannot invent mountains.
+            local horizon=math.max(height(px-2,py-1)-z-.024,
+                height(px-4,py-3)-z-.058,height(px-8,py-5)-z-.119)
+            local cast=clamp(horizon*4.12,0,.48)
+            local bowl=clamp(((west+east+north+south)*.25-z)*8.8,0,.41)
+            local slope=clamp(-(dx+dy)*4.26,-.46,.46)
+            local rim=clamp(z-(west+east+north+south)*.25,0,.062)*2.4
+            shade[i]=clamp(.50+slope+rim-cast-bowl*.27,.045,.95)
         end
         if checkpoint then checkpoint(py+1,h+1) end
     end
@@ -739,8 +746,13 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         hue_r,hue_g,hue_b=hue_r*.19,hue_g*.19,hue_b*.19
                         -- Use cool fill in valleys and warmer faces on
                         -- the same range, so relief reads at phone scale.
-                        local shadow=clamp((.58-face)*2.6+incision*.94,0,.72)*uplift+lee*.41
-                        local beam=clamp((face-.51)*2.58,0,.66)*uplift
+                        local shadow=clamp((.59-face)*2.92+incision*.98,0,.81)*uplift+lee*.42
+                        local beam=clamp((face-.50)*2.71,0,.74)*uplift
+                        local bounce=clamp((1-face)*incision*.54,0,.18)
+                        -- Distant ridges remain cool; only the grounded
+                        -- directly lit face receives the warm edge.
+                        soil_b=soil_b+bounce*.074
+                        leaf_b=leaf_b+bounce*.062
                         soil_r=soil_r*(1-shadow*.46)+beam*.17
                         soil_g=soil_g*(1-shadow*.38)+beam*.14
                         soil_b=soil_b*(1-shadow*.22)+shadow*.052+beam*.097
@@ -756,7 +768,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         leaf_r=leaf_r+scarp*.072
                         leaf_g=leaf_g+scarp*.051
                         leaf_b=leaf_b+scarp*.042
-                        relief=clamp(relief+(face-.50)*uplift*.30-incision*.16-lee*.15,.35,1.31)
+                        relief=clamp(relief+(face-.50)*uplift*.34-incision*.21-lee*.16,.33,1.32)
                         stone_cover=clamp(stone_cover*(.72+crest*.99)+open*.47*(1+bare*.37),0,.93)
                     end
                     local base = (1-stone_cover)*(1-frost)*(1-coast)
