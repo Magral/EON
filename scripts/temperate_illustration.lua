@@ -226,21 +226,26 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local face_light=shaft*.31+glow*.23
                 local dust=recipe.dryness*air_bank
                 local cel=.12+.16*solar
-                local vapor=0
-                if y>.61 then
-                    local front=mottle(v*2.7+y*.48,y*7.9-v*.19,salt+682)
-                    local cloud_pocket=mottle(v*6.3-.43*y,(y-.62)*19+phase,salt+841)
-                    local cloud_core=unit((cloud_pocket*.69+front*1.52+.11-moisture*.16)*3.2)
-                        *unit((y-.61)*5.1)*unit((1-y)*9)
-                    if cloud_core>0 then
-                        local rim=mottle(v*14+y*3.2,y*46-v*.8,salt+283)
-                        vapor=cloud_core*unit(.42+rim*.81+face_light*.43)
-                            *(.12+moisture*.39)
+                local vapor,shade=0,0
+                -- Seeded broad cloud banks, broken into lobes; depth
+                -- darkens the lower surface while the rim catches sunlight.
+                if y>.57 then
+                    local front=mottle(v*2.9+y*.73,y*5.2-v*.24,salt+682)
+                    local pocket=mottle(v*8.1-y*.68,(y-.57)*15+phase,salt+841)
+                    local envelope=unit((y-.57)*7)*unit((1-y)*8)
+                    local density=unit((front*1.48+pocket*.76+.03+moisture*.24)*3.1)
+                    if density>0 then
+                        local detail=mottle(v*19+y*3.2,y*39-v*.8,salt+283)
+                        local volume=unit(density+detail*.29)
+                        local cap=unit((y-.60)*3.8+front*.52+shaft*.24)
+                        local rim=unit(1-abs(density-.39)*2.1)*unit(.54+cap*.66+detail*.35)
+                        vapor=envelope*(volume*(.24+cap*.34)+rim*.19)*(.32+moisture*.52)
+                        shade=envelope*volume*(1-cap)*(.09+moisture*.12)
                     end
                 end
-                r=cel+horizon*(.25+solar*.07)+face_light*.52+vapor*.94+dust*.102
-                g=cel+.15+horizon*(.36+solar*.07)+face_light*.45+vapor*.91+dust*.040
-                b=cel+.33+horizon*.30+face_light*.27+vapor*.77-dust*.040
+                r=cel+horizon*(.25+solar*.07)+face_light*.52+vapor*.94-shade*.82+dust*.102
+                g=cel+.15+horizon*(.36+solar*.07)+face_light*.45+vapor*.91-shade*.79+dust*.040
+                b=cel+.33+horizon*.30+face_light*.27+vapor*.77-shade*.59-dust*.040
             end
             if projected then
                 local q=profile.rows[j]
@@ -249,9 +254,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local oxide=recipe.geology.oxide
                     local fracture=mottle(wx*15.3+z*4.9,height_at*20+y*3.0,salt+139)
                     local dust=mottle(wx*25-z*8,height_at*43+y*4,salt+1209)
-                    local beds=(height_at*.88+wx*.083+z*.17+fracture*.047)*21
+                    local fold=mottle(wx*6.4+z*.91,height_at*8.6+z*2.1,salt+319)
+                    local beds=(height_at*.88+wx*.083+z*.17+fracture*.047+fold*.074+rill*.028)*21
                     beds=beds-floor(beds)
-                    local bedding=unit(1-abs(beds-.31)*6.8)*unit(.20+fracture*2.15)
+                    local bedding=unit(1-abs(beds-.31)*6.8)*unit(.24+fracture*1.4+fold*.9)*unit(face*1.4+.22)
                     local wear=unit(rill*2.7+.38+fracture*.57)
                     local ledges=unit((face*.83+fracture*.49+bedding*.19-.25)*2.1)
                     local exposed=ledges*(1-life*.41)*(.39+.61*elevation)
@@ -261,12 +267,11 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local rockgrain=grain*(.32+accretion*.36)*(.52+z*.48)
                     -- Broad rock ribs share the projected world position
                     -- with scree; fine joint detail never defines the mass.
-                    local fold=mottle(wx*6.4+z*.91,height_at*8.6+z*2.1,salt+319)
                     local dry_face=unit((face*.91+fold*.74+rill*.42-.42)*2.1)
                     local exposure=unit(exposed+dry_face*(.19+elevation*.19))
-                    local beam=unit((normal-.27)*1.62+shaft*.24)
-                    local gray=.107+beam*.43+fracture*.16+dust*.065
-                        +exposure*(bedding*.069-wear*.102)+seam*.013+rockgrain
+                    local beam=unit((normal-.31)*1.86+shaft*.24)
+                    local gray=.084+beam*.48+fracture*.17+dust*.065
+                        +exposure*(bedding*.058-wear*.116)+seam*.013+rockgrain
                     local soil_r=.077+glare*.199+oxide*(openland and .19 or .042)+dust*.030
                     local soil_g=.136+glare*.263+moisture*.052+dust*.034
                     local soil_b=.112+glare*.16+recipe.geology.cool*.083+dust*.026
