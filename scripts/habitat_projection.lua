@@ -54,14 +54,15 @@ local function surface(s,x,z)
             local dx=(u-m[1]+m[6]*dz*m[3])/m[3]
             -- Expose short, inclined scarps and a gentler talus foot.
             -- Individual fault cells shape the break in the skyline.
-            local shoulder=dx+.14*(dz*dz-.35)+(warp-.49)*.27
+            local shoulder=dx+.14*(dz*dz-.35)+(warp-.49)*.31
             local span=abs(shoulder)*(shoulder*m[6]>0 and 1.33 or .86)
-            local flank=span*.99+abs(dz)*.32+dz*dz*.17
+            local rib=abs(wear-.50)*.23
+            local flank=span*.99+abs(dz)*.32+dz*dz*.17+rib*ease(span*2.7)
             local foot=ease(1-(dx*dx+dz*dz)*.80)
             local ridge=unit(1-flank)
             local scarp=ease((ridge-.53-cut*.065+wear*.060)*12)
                 *ease((1.06-ridge)*3.7)
-            local cone=(foot*.19+ridge*.81+scarp*.058-cut*ridge*.22)*m[5]
+            local cone=(foot*.14+ridge*.86+scarp*.074-cut*ridge*.30)*m[5]
             sum=sum+cone
             peak=max(peak,cone)
         end
@@ -71,8 +72,9 @@ local function surface(s,x,z)
     -- weathered plateau; it should not open a window to empty sky.
     local distant=ease((.11-z)*5.2)
     local spine=1-abs(sin(u*2.83+s.phase+z*.91))
-    local plateau=.32+spine*.146+(warp-.46)*.074-cut*.044
-        +sin(u*6.92-z*8.4+s.phase*.61)*.021
+    local plateau=.30+spine*.166+(warp-.46)*.108-cut*.057
+        +sin(u*6.92-z*8.4+s.phase*.61)*.034
+        +(wear-.49)*.038
     local h=.031+away*(.13+peak+(sum-peak)*.20+ledge*s.relief)
     return h+(plateau*s.relief-h)*distant,cut
 end
