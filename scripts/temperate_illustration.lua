@@ -240,17 +240,17 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 -- Seeded broad cloud banks, broken into lobes; depth
                 -- darkens the lower surface while the rim catches sunlight.
                 if y>.57 then
-                    local front=mottle(v*3.6+y*.73,y*9.2-v*.24,salt+682)
-                    local pocket=mottle(v*12.1-y*.68,(y-.57)*29+phase,salt+841)
+                    local front=mottle(v*3.6+y*1.53,y*13.2-v*.64,salt+682)
+                    local pocket=mottle(v*12.1-y*2.68,(y-.57)*54+phase,salt+841)
                     local envelope=unit((y-.57)*7)*unit((1-y)*8)
-                    local density=unit((front*1.24+pocket*.92-.16+moisture*.14)*4.2)
+                    local density=unit((front*1.24+pocket*.92-.16+moisture*.14)*3.1)
                     if density>0 then
-                        local detail=mottle(v*29+y*3.2,y*66-v*.8,salt+283)
-                        local volume=unit(density+detail*.72)*unit(density*3.5)
+                        local detail=mottle(v*29+y*3.2,y*86-v*.8,salt+283)
+                        local volume=unit(density+detail*.72)*unit(density*2.5)
                         local cap=unit((y-.60)*3.4+front*.52+shaft*.24+detail*.54)
                         local rim=unit(1-abs(density-.56)*2.5)*unit(.48+cap*.66+detail*.68)
-                        vapor=envelope*volume*(.15+cap*.29+rim*.13)*(.32+moisture*.52)
-                        shade=envelope*volume*(1-cap)*(.055+moisture*.075)
+                        vapor=envelope*volume*(.12+cap*.26+rim*.11)*(.27+moisture*.46)
+                        shade=envelope*volume*(1-cap)*(.035+moisture*.055)
                     end
                 end
                 r=cel+horizon*(.25+solar*.07)+face_light*.52+vapor*.94-shade*.82+dust*.102
