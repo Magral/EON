@@ -2,7 +2,7 @@
 -- No simulation RNG calls and no changes to the save schema.
 local AtmosphereTexture = require "visual_core.atmosphere_texture"
 local Random = require "visual_core.random"
-local M = { SIZE = 224 }
+local M = { SIZE = 288 }
 local floor,sin,cos,min,max,abs=math.floor,math.sin,math.cos,math.min,math.max,math.abs
 local SOURCE_SIZE=64
 local CLEAR=string.char(0,0,0,0)
@@ -33,7 +33,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"weather-layered-v7", seed, style, band}, ":")
+    local key = table.concat({"weather-layered-v8", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -137,8 +137,11 @@ function M.rasterize(seed, style, density, checkpoint)
                 -- The edge belongs to each bank, not to an opaque
                 -- equatorial streak. Leave windows between billows and
                 -- let thin cirrus keep a quieter outline on clear worlds.
-                local pressure=body*.09+broad*.075+billows*.35+teeth*.23
-                    +belt*(storm and .09 or .025)+plume*.49+density_bias
+                local curl_break=unit((teeth+grain*.27-.47)*2.1)
+                local pockets=unit((billows-.34)*2.5)*unit((broad-.29)*2.8)
+                local pressure=body*.075+broad*.065+billows*.33+teeth*.21
+                    +belt*(storm and .09 or .025)+plume*.48+density_bias
+                    +curl_break*.058+pockets*.043
                 local limit=storm and .52 or (cold and .556 or .568)
                 local core=min(1,max(0,(pressure-limit)*8.0))
                 local windows=.32+.68*min(1,max(0,(billows+teeth*.26-.37)*2.65))
@@ -148,7 +151,7 @@ function M.rasterize(seed, style, density, checkpoint)
                 local film=(fibre*.26+min(1,max(0,(grain-.46)*2.6))*.052)*loft
                 local limb=min(1,edge*8)
                 local breakwater=unit(.64+(teeth-.50)*.42+(grain-.50)*.52+fibre*.26)
-                local tower=core*windows*bank*(.61+breakwater*.39)
+                local tower=core*windows*bank*(.43+breakwater*.33+curl_break*.24)
                     *(storm and .86 or (cold and .72 or .64))
                 envelope[idx]=limb*tower
                 veil[idx]=limb*film
@@ -166,8 +169,11 @@ function M.rasterize(seed, style, density, checkpoint)
         local cirrus=veil[i] or 0
         local cover=mass+(1-mass)*cirrus
         if cover > .002 then
-            local neighbor=envelope[i+size-1] or 0
-            local emboss=max(-.23,min(.32,(mass-neighbor)*2.25))
+            -- Neighbouring light and shadow run across the windward
+            -- margin. Thin edges stay translucent over the ground.
+            local sunward=envelope[i-size+1] or 0
+            local leeward=envelope[i+size-1] or 0
+            local emboss=max(-.25,min(.37,(mass-sunward)*2.7+(leeward-sunward)*.44))
             local lit=max(.43,min(1,lights[i]+emboss+mass*.22))
             -- Silver crests, blue shadow within the cloud banks, and a
             -- second faint cirrus sheet. Premultiplied in one texture.
