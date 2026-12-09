@@ -283,8 +283,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local dry_face=unit((face*.91+fold*.74+rill*.42-.42)*2.1)
                     local exposure=unit(exposed+dry_face*(.19+elevation*.19))
                     local beam=unit((normal-.31)*1.86+shaft*.24)
-                    local gray=.084+beam*.48+fracture*.17+dust*.065
-                        +exposure*(bedding*.058-wear*.116)+seam*.013+rockgrain
+                    -- Fractures form angular facets rather than a smooth gray wash.
+                    -- Reuse the world-space fields so material variation is stable
+                    -- across camera angles and requires no additional noise samples.
+                    local fissure=unit(1-abs(fracture+fold*.36+rill*.16-.045)*13)
+                    local bevel=unit(1-abs(fracture+fold*.36+rill*.16-.12)*11)
+                    local slab=unit((face*.57+fold*.91-fracture*.36-.08)*2.1)
+                    local gray=.084+beam*(.39+slab*.13)+fracture*.17+dust*.085
+                        +exposure*(bedding*.077-wear*.116-fissure*.085+bevel*.066)
+                        +seam*.016+rockgrain
                     local soil_r=.077+glare*.199+oxide*(openland and .19 or .042)+dust*.030
                     local soil_g=.136+glare*.263+moisture*.052+dust*.034
                     local soil_b=.112+glare*.16+recipe.geology.cool*.083+dust*.026
