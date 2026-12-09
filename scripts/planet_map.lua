@@ -989,17 +989,17 @@ local function stand_rows(regions,size,seed,art,insolation,checkpoint)
                 local high=r.elevation or .55
                 local temp=r.climate_mean_temperature or r.temperature or .55
                 local odds=clamp(.46+life*.49+(wet-.55)*.32-high*.24,.18,.81)
-                for patch=1,2 do
+                for patch=1,3 do
                     local roll=noise_sample(col*4+patch,row,salt)
-                    if roll<odds*(patch==1 and 1 or .59) then
+                    if roll<odds*(patch==1 and 1 or (patch==2 and .76 or .43)) then
                         local lon=col-8.5+(noise_sample(col,row*5+patch,salt+1843)-.5)*.51
                         local lat=1-(row-.5+(noise_sample(col,row*3+patch,salt+3689)-.5)*.48)/4
                         local projection=math.sqrt(1-lat*lat)
-                        local spread=(.026+.037*clamp(life,0,1)+.012*wet)
+                        local spread=(.016+.030*clamp(life,0,1)+.008*wet)
                             *(.83+.29*noise_sample(col*3+patch,row,salt+7261))
-                            *(patch==1 and 1 or .63)
+                            *(patch==1 and 1 or (patch==2 and .69 or .44))
                         local w=math.max(7,math.floor(size*spread*projection))
-                        local h=math.max(6,math.floor(size*spread*(r.biome=="boreal_forest" and .76 or .66)))
+                        local h=math.max(6,math.floor(size*spread*(r.biome=="boreal_forest" and .61 or .46)))
                         local x=math.floor(size*(.5+lon/16*projection)-w*.5)
                         local y=math.floor(size*(.5+lat*.5)-h*.23)
                         local item={x=x,w=w,y=y,h=h,art=crown,
@@ -1046,11 +1046,11 @@ local function stand_pixel(pixel,px,py,span)
     -- Let the underlying biome tint the distant crowns. Their bases
     -- disappear into the slope rather than looking like pinned decals.
     local root=clamp((y+.4)/math.max(1,span.h*.29),0,1)
-    local density=.82*root
+    local density=.62*root
     local mix=(1-shade*.45)*(1-ca*density/255)
     local l=span.light*density*alpha/255
     return string.char(math.min(alpha,math.floor(r*mix+(cr*.85+cg*.11)*l*(1-span.cool*.49)+.5)),
-        math.min(alpha,math.floor(g*mix+(cg*1.12+ca*.055)*l+.5)),
+        math.min(alpha,math.floor(g*mix+(cg*.95+ca*.031)*l+.5)),
         math.min(alpha,math.floor(b*mix+(cb+ca*span.cool*.26)*l+.5)),alpha)
 end
 
