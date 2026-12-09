@@ -1584,7 +1584,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     end
     local arid = layered and region.biome == "desert"
     local close_forest = layered and not panorama and self.view=="map" and region.biome=="temperate_forest"
-    if arid or layered and (region.biome=="savanna" or region.biome=="steppe") then
+    if arid or layered and (region.biome=="savanna" or region.biome=="grassland") then
         forest_moisture = math.floor(math.max(0,math.min(1,
             tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
     end
@@ -1643,7 +1643,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
             show_forest_detail(self,node,detail_key,function(checkpoint)
                 return ValleyIllustration.rasterize(seed,id,FOREST_DETAIL_WIDTH,FOREST_DETAIL_HEIGHT,
                     aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid,nil,region.biome)
-            end,arid and "DESERT" or region.biome=="savanna" and "SAVANNA" or region.biome=="steppe" and "STEPPE" or "FOREST")
+            end,arid and "DESERT" or region.biome=="savanna" and "SAVANNA" or region.biome=="grassland" and "STEPPE" or "FOREST")
         elseif ocean and panorama and self.view == "region" then
             local id=region.id
             local detail_key=table.concat({seed,id,"ocean",aspect,light,ocean.key},":")

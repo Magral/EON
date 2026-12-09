@@ -4,7 +4,7 @@ local M={}
 local function unit(x) return math.max(0,math.min(1,x)) end
 local families={
     temperate_forest="forest", boreal_forest="boreal", desert="desert",
-    savanna="open", steppe="steppe",
+    savanna="open", grassland="steppe",
 }
 function M.supports(biome) return families[biome]~=nil end
 function M.land(biome,temperature,moisture,elevation,biomass)

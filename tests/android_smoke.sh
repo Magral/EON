@@ -438,6 +438,12 @@ PY
         # Evidence from a different seed, using the existing world-switch
         # route. This is the live globe, not a substitute for the paused detail.
         capture_landscape "$reports/$phase-alternate-world-map.png"
+        local alternate_pauses alternate_habitats
+        alternate_pauses=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
+        alternate_habitats=$(grep -Fc "EON ANDROID HABITAT DETAIL region=1 pixels=384x192" "$reports/$phase.log" || true)
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((alternate_pauses + 1))"
+        wait_log "EON ANDROID HABITAT DETAIL region=1 pixels=384x192" "$((alternate_habitats + 1))" 75
+        capture_landscape "$reports/$phase-alternate-habitat-detail.png"
     fi
     local alternate
     alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
