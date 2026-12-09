@@ -63,11 +63,11 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local pause=checkpoint or no_checkpoint
     local recipe=HabitatRecipe.land(biome or (arid and "desert" or season~=nil and "boreal_forest" or "temperate_forest"),
         season,moisture,elevation,life)
-    local boreal,openland=recipe.boreal,recipe.open
+    local boreal,openland,steppe=recipe.boreal,recipe.open,recipe.steppe
     arid=recipe.arid
     local frost=recipe.frost
     local rng=Random.new((seed+region_id*371)%2147483647):fork(
-        openland and "eon.valley.open.v1" or arid and "eon.valley.desert.v1" or (boreal and "eon.forest.boreal.v1" or "eon.forest.valley.v1"))
+        steppe and "eon.valley.steppe.v1" or openland and "eon.valley.open.v1" or arid and "eon.valley.desert.v1" or (boreal and "eon.forest.boreal.v1" or "eon.forest.valley.v1"))
     local phase,weather=rng:float(0,6.283),rng:float(0,6.283)
     local side=rng:integer(0,1)==0 and -1 or 1
     local sun=.5+side*.26
@@ -226,7 +226,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 .32+.49*(1-y)+glow*.23+cloud+shaft*.054,
                 .52+.36*(1-y)+glow*.13+cloud+shaft*.032
             if openland then
-                local amber=unit(1-abs(y-.62)*2.8)*(.24+heat*.26)
+                local amber=unit(1-abs(y-.62)*2.8)*(steppe and (.075+heat*.18) or (.24+heat*.26))
                 r,g,b=r+(.86-r)*amber,g+(.64-g)*amber,b+(.49-b)*amber
             end
             if arid then
@@ -461,6 +461,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     lr=.28+face*(.26+warm*.14)+grit*.63-thatch*.17-damp*.059-slate*.46
                     lg=.18+face*(.22+warm*.10)+grit*.53+thatch*.066+slate*.30
                     lb=.13+face*.16+grit*.42-thatch*.068+slate*.57+apron*.075
+                    if steppe then
+                        local straw=unit((patch*.91+strata*.45-.23)*2.6)*(.25+life*.49)
+                        local rime=unit((recipe.frost+crust*.24-strata*.34-.17)*2.4)*(.31+face*.26)
+                        lr=lr*(.84+straw*.12)+rime*.21
+                        lg=lg+straw*.12+rime*.23
+                        lb=lb+slate*.12+rime*.29
+                    end
                 end
                 if ravine_style then
                     -- Near-bank soil stays shaded under mature crowns;
@@ -1054,7 +1061,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local dist=(layer-1)*.34
         local trees={}
         local count=density+layer*5-(framed and layer==1 and 5 or 0)
-        if openland then count=floor(recipe.growth*(1-recipe.openness)*(15+layer*24)+.5) end
+        if openland then count=steppe and 0 or floor(recipe.growth*(1-recipe.openness)*(15+layer*24)+.5) end
         if ravine_style then
             -- A close plant, a bank, and the distant forest should read
             -- as distinct sizes. Leave space around the focal cliff.
@@ -1209,8 +1216,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         -- One near escarpment and a broken group on the opposite bank;
         -- their terrain lines are built independently, not cloned sprites.
         local face=side==1 and .18 or .82
-        place(face,.035,.32+elevation*.26,.03,shapes:float(1.76,2.4))
-        place(face+(side==1 and .07 or -.07),.022,.23+elevation*.13,.05,shapes:float(1.61,2.21))
+        local scale=steppe and (.39+elevation*.31) or 1
+        place(face,.035,(.32+elevation*.26)*scale,.03,shapes:float(1.76,2.4))
+        place(face+(side==1 and .07 or -.07),.022,(.23+elevation*.13)*scale,.05,shapes:float(1.61,2.21))
         for k=1,3+floor(elevation*5) do
             local y=shapes:float(.016,.32)
             local x,w=course(y)
@@ -1223,6 +1231,29 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
         for _,q in ipairs(parcels) do
             Geology.paint(q,blend,width,height,side,recipe.geology,pause,basalt_asset,course)
+        end
+    end
+    if steppe then
+        local grass=rng:fork("steppe.windward.tufts")
+        local count=floor(19+life*78+moisture*24)
+        for k=1,count do
+            local x,y=grass:float(.01,.99),grass:float(.017,.30)
+            local river,breadth=course(y)
+            if not wet or abs(x-river)>breadth+.017 then
+                local stem=height*grass:float(.018,.056)*(1-y*2.3)*(.72+life*.46)
+                local wind=width*grass:float(.001,.007)*side
+                local straw=grass:float(.25,.55)
+                for blade=-2,2 do
+                    local rise=stem*(1-abs(blade)*.13)
+                    for dy=0,floor(rise) do
+                        local t=dy/max(1,rise)
+                        local cx=floor(x*width+blade*stem*.19*t+wind*t*t+.5)
+                        blend(cx,floor(y*height)+dy,.17+straw*t*.36,.24+straw*t*.39,
+                            .09+recipe.frost*.16+t*.09,.36+t*.35)
+                    end
+                end
+            end
+            if k%12==0 then pause() end
         end
     end
     -- Frame the valley with nearby botanical shapes, leaving the central
