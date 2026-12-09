@@ -1735,9 +1735,10 @@ local function draw_region_panel(self, g)
     local left, right = center-scene_width*.5, center+scene_width*.5
     local biome = EON.Biomes[summary.biome]
     local mood = self.biome_colors[summary.biome] or COLORS.accent
-    local edge = vmath.vector4(.15+mood.x*.21,.24+mood.y*.23,.31+mood.z*.22,1)
-    local shell = vmath.vector4(.035,.070,.104,1)
-    local well = vmath.vector4(.028,.053,.079,1)
+    local edge = vmath.vector4(.19+mood.x*.22,.31+mood.y*.22,.42+mood.z*.22,1)
+    local shell = vmath.vector4(.026,.053,.086,1)
+    local well = vmath.vector4(.019,.044,.071,1)
+    local glazing = vmath.vector4(edge.x*.77,edge.y*.89,edge.z,.72)
     local function text_at(x, y, value, scale, color, pivot)
         local node = add_text(self,x,y,value,scale,color)
         gui.set_pivot(node,pivot or gui.PIVOT_W)
@@ -1754,6 +1755,13 @@ local function draw_region_panel(self, g)
     local picture_y=(picture_top+caption_top)*.5
     add_box(self,center,picture_y,scene_width+2,picture_height+2,edge)
     draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false)
+    -- Inset corner catches join the painted scene and its caption without
+    -- overlaying a vignette or a flat tint on the procedural illustration.
+    for _,sign in ipairs({-1,1}) do
+        local x=center+sign*(scene_width*.5-1)
+        add_box(self,x-sign*5,picture_top-1,12,2,glazing)
+        add_box(self,x,picture_top-6,2,12,glazing)
+    end
     local artwork_touch=add_box(self,center,picture_y,scene_width,picture_height,vmath.vector4(0,0,0,0))
     self.buttons[#self.buttons+1]={node=artwork_touch,action="view_region"}
     local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.051,.117,.148,1))
@@ -1761,7 +1769,7 @@ local function draw_region_panel(self, g)
     add_box(self,center,action_y-20.5,scene_width,1,edge)
     text_at(left+10,action_y+9,biome and biome.name or "Неизвестный биом",.60,COLORS.text)
     text_at(left+10,action_y-8,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
-    text_at(right-9,action_y-8,"ОТКРЫТЬ ›",.39,COLORS.migration,gui.PIVOT_E)
+    text_at(right-9,action_y-8,"ОТКРЫТЬ ›",.39,COLORS.selected,gui.PIVOT_E)
     -- Habitat model uses 0–1 indexes. Humidity is a percentage of the
     -- model scale; do not imply that the temperature is a Celsius reading.
     local readings = {
