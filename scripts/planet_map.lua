@@ -1158,8 +1158,13 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         local x,y=u*224,v*112
                         local patch=smooth_noise(x*1.83+y*.33,y*2.28-x*.54,detail_salt+317)
                         local grain=smooth_noise(x*5.2,y*4.4,shore_salt+1987)
-                        local treeline=clamp((patch+grain*.19-.50)*4.5,0,1)*canopy
-                        local rocks=clamp((high-.58)*3.2,0,1)*clamp((grain-.43)*2.8,0,1)*(1-treeline)
+                        local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
+                        -- Keep the major ridge continuous through each biome.
+                        -- Local drainage separates canopy stands and reveals
+                        -- opposing facets of the same terrain, not random dots.
+                        local treeline=clamp((patch+grain*.19+cut*.20-strike*.22-.49)*4.5,0,1)*canopy
+                        local rocks=clamp((high-.55)*3.2+strike*.26,0,1)
+                            *clamp((grain+strike*.34-cut*.16-.42)*2.8,0,1)*(1-treeline)
                         local strength=(treeline*.26+rocks*.24)
                         if strength>0 then
                             local r,g,blue,alpha=string.byte(pixels[px+1],1,4)
@@ -1173,7 +1178,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                     -- large terrain shadow from the globe.
                                     local ca,cb,cc,cd=forest[nw]*a,forest[ne]*b,forest[sw]*c,forest[se]*d
                                     local n,m,o,p=colors[nw],colors[ne],colors[sw],colors[se]
-                                    local light=(.49+lit*.66)/canopy
+                                    local light=(.38+sunface*.29+lit*.64)/canopy
                                     dr=.029+(n.r*ca+m.r*cb+o.r*cc+p.r*cd)*light
                                     dg=.037+(n.g*ca+m.g*cb+o.g*cc+p.g*cd)*light
                                     db=.038+(n.b*ca+m.b*cb+o.b*cc+p.b*cd)*light
@@ -1194,7 +1199,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 local cycle=curve-math.floor(curve)
                                 local step=clamp(1-math.abs(cycle-.31)*5.3,0,1)
                                 local seam=clamp((joint+.31*grain-.54)*2.5,0,.81)
-                                local light=clamp(.46+step*.38+erosion*1.56-seam*.16,.23,.90)
+                                local light=clamp(.23+sunface*.42+step*.33+erosion*1.28-seam*.19-cut*.09,.18,.94)
                                 local warmth=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
                                 dr=.12+light*.61+warmth*.20
                                 dg=.16+light*.51+warmth*.098
