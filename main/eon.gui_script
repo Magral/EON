@@ -567,15 +567,16 @@ local function draw_header(self, g)
         if planet_header then
             local marked=item.id=="creator" and self.world.creator.pending
             local emphasis=active or marked
-            local hit=add_box(self,x,g.height-28,tab_width-5,30,
-                emphasis and vmath.vector4(.27,.20,.11,.95) or vmath.vector4(0,0,0,0))
-            self.buttons[#self.buttons+1]={node=hit,action=item.action}
-            if emphasis then
-                add_box(self,x,g.height-43,tab_width-7,1.3,COLORS.selected)
-            end
             local label=item.id=="map" and "ПЛАНЕТА" or
                 (item.id=="technology" and "ЭПОХИ" or (item.id=="history" and "ХРОНИКА" or item.label))
-            add_text(self,x,g.height-28,label,.49,emphasis and COLORS.selected or COLORS.muted)
+            if emphasis then
+                -- The active tab is a compact gold plaque, as on the
+                -- planet reference. The hit area remains full height.
+                add_button(self,x,g.height-28,tab_width-5,24,nil,item.action,true)
+            end
+            local hit=add_box(self,x,g.height-28,tab_width-5,34,vmath.vector4(0,0,0,0))
+            self.buttons[#self.buttons+1]={node=hit,action=item.action}
+            add_text(self,x,g.height-28,label,.49,emphasis and COLORS.selected or COLORS.text)
         else
             add_button(self,x,g.height-28,tab_width-5,30,
                 self.view=="map" and item.id=="map" and "ПЛАНЕТА" or item.label,item.action,active)
