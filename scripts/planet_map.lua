@@ -553,10 +553,12 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                                 local tint = .68 + ridges * .20 - lead * .10
                                 if detailed_relief then
                                     local plate
-                                    lead,plate=ice_plate(detail_x*.34+detail_y*.11,
-                                        detail_y*.24-detail_x*.07,shore_salt+18181)
-                                    lead=lead*lead*.74
-                                    tint=.64+ridges*.17+plate*.15-lead*.125
+                                    local shear=terrain-.5
+                                    lead,plate=ice_plate(detail_x*.29+detail_y*.13+shear*2.7,
+                                        detail_y*.26-detail_x*.10+shear*1.9,shore_salt+18181)
+                                    local weather=clamp(.24+detail*.69+fine*.29,0,1)
+                                    lead=lead*lead*(.21+weather*.47)
+                                    tint=.61+ridges*.15+plate*.125+weather*.10-lead*.094
                                 end
                                 local cover = pack * (1 - lead * .43)
                                 red = red * (1 - cover) + (tint - .13) * cover
@@ -569,6 +571,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     -- Interpolate only the underlying regional conditions.
                     -- The land above a shore never samples ocean elevation
                     -- or ocean pigment. Same coast, projection and hit map.
+                    local pole=sculpt and clamp((math.abs(ny)-.65)*3.1,0,1) or 0
                     local elevation = ((coastal_elevation[nw]*west_weight + coastal_elevation[ne]*tx)*north_weight +
                         (coastal_elevation[sw]*west_weight + coastal_elevation[se]*tx)*ty) / land
                     local inland = clamp((land - shoreline) * 5, 0, 1)
@@ -600,9 +603,9 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local joint=clamp(1-math.abs(striae-.49+(f-.27)*.34)*6.8,0,1)
                             local facet=clamp((striae-.51)*2.1,-.60,.60)
                             local exposure=clamp(e*1.25+f*.42,0,.81)
-                            face=clamp(.50+(s-.50)*.88+(face-.50)*.26
+                            face=clamp(.50+(s-.50)*(.88-pole*.61)+(face-.50)*(.26+pole*.31)
                                 +(facet*.23-joint*.116)*exposure,0,1)
-                            cut=clamp(f*.86+cut*.24+joint*exposure*.092,0,1)
+                            cut=clamp(f*(.86-pole*.35)+cut*(.24+pole*.19)+joint*exposure*.092,0,1)
                         elseif spines then
                             local top,shade,valley=mountain_face(
                                 spines[y0*columns+x0%columns],map_x,map_y,columns,terrain,detail,striae)
@@ -766,6 +769,34 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         frost=math.max(frost,summit)
                         base,stone=(1-stone_cover)*(1-frost)*(1-coast),stone_cover*(1-frost)*(1-coast)
                         snow_r,snow_g,snow_b=.63+sheen*.32-lee*.064,.76+sheen*.22-lee*.033,.91+sheen*.075
+                        if pole>0 then
+                            -- Project detail in the pole's tangent plane.
+                            -- Longitude cells compress into wedges at the rim;
+                            -- snow drifts and rock faces should not follow them.
+                            local z=math.sqrt(edge)
+                            local side=ny>0 and 1 or -1
+                            local drift,drift_slope=smooth_noise(
+                                nx*32+z*13+terrain*3.1,z*39-nx*11+side*59,detail_salt+49837,true)
+                            local silt=smooth_noise(nx*106+z*37+drift*4,z*91-nx*21,terrain_salt+8823)
+                            local grain=clamp(.24+drift*.68+silt*.26,0,1)
+                            local wind=clamp(.48+drift_slope*1.43+(grain-.50)*.45,.14,.91)
+                            local shelf=clamp((elevation-.23)*2.1,0,1)
+                            local exposed=clamp((.55-drift)*2.6+shelf*.22,0,1)
+                            local drift_cover=clamp((.39-temperature)*4.9+
+                                (drift-.45)*.53+moisture*.28-exposed*.21,0,.96)
+                            frost=frost+(drift_cover-frost)*pole*.84
+                            stone_cover=stone_cover+(exposed*shelf*.76-stone_cover)*pole*.74
+                            base,stone=(1-stone_cover)*(1-frost)*(1-coast),stone_cover*(1-frost)*(1-coast)
+                            local light=.53+wind*.53+grain*.19
+                            relief=relief+(light-relief)*pole*.73
+                            local slab=.24+wind*.32+grain*.16
+                            rock_r=rock_r+(slab*.92-rock_r)*pole*.71
+                            rock_g=rock_g+(slab-rock_g)*pole*.71
+                            rock_b=rock_b+(slab*1.19-rock_b)*pole*.71
+                            snow_r=snow_r+(.53+wind*.32+grain*.07-snow_r)*pole
+                            snow_g=snow_g+(.66+wind*.23+grain*.07-snow_g)*pole
+                            snow_b=snow_b+(.82+wind*.13+grain*.035-snow_b)*pole
+                        end
                     end
                     red = ((soil_r*(1-cover)+leaf_r*cover+hue_r)*base +
                         rock_r*stone + snow_r*frost + .70*coast)*relief
@@ -1248,6 +1279,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 dg=.16+light*.51+warmth*.098
                                 db=.20+light*.46-warmth*.079
                                 strength=clamp(strength+rocks*(.21+step*.30+seam*.22)*scale,0,.63)
+                                    *(1-clamp((math.abs(ny)-.65)*3.1,0,1)*.68)
                             end
                             local k=1-strength
                             pixels[px+1]=string.char(
