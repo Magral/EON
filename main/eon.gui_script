@@ -841,9 +841,9 @@ local function planet_layer_colors(self, regions, biome_colors, species_filter)
     return colors
 end
 
--- Keep the fast globe immediately available. Only a stationary biome view
--- schedules one high-detail texture. World/epoch/scene changes discard stale
--- workers, without caching high-resolution rasters for other planets.
+-- Show a fast first globe, then replace it with a single detailed texture.
+-- The live simulation keeps that texture while the next snapshot is painted.
+-- A pause resolves an exact-year snapshot; changing worlds discards the old one.
 local ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE="eon_orbital_detail",704
 local function load_orbital_canopy(self)
     if self.orbital_canopy_tile~=nil then return self.orbital_canopy_tile end
@@ -859,23 +859,33 @@ local function load_orbital_canopy(self)
     if self.android_probe then print("EON ANDROID ORBITAL CANOPY texels="..size*size) end
     return self.orbital_canopy_tile
 end
-local function show_orbital_detail(self,node,key,regions,colors,ocean,insolation)
+local function apply_orbital_detail(self,node,key)
+    gui.set_texture(node,ORBITAL_DETAIL_NAME)
+    if self.android_probe and self.paused then
+        print("EON ANDROID ORBITAL VISIBLE key="..key)
+    end
+end
+
+local function show_orbital_detail(self,node,key,scope,year,regions,colors,ocean,insolation)
     self.orbital_target={node=node,key=key}
     if self.orbital_ready==key then
-        gui.set_texture(node,ORBITAL_DETAIL_NAME)
+        apply_orbital_detail(self,node,key)
         return
+    end
+    if self.orbital_ready and self.orbital_scope==scope then
+        gui.set_texture(node,ORBITAL_DETAIL_NAME)
     end
     if self.orbital_failed==key or self.orbital_job and self.orbital_job.key==key then return end
     local cache_key=ORBITAL_DETAIL_NAME..":"..key
     local pixels=self.pixel_cache:get(cache_key)
     if pixels and upload_texture(self,ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE,ORBITAL_DETAIL_SIZE,pixels,key) then
-        self.orbital_ready=key
-        gui.set_texture(node,ORBITAL_DETAIL_NAME)
+        self.orbital_ready,self.orbital_scope,self.orbital_year=key,scope,year
+        apply_orbital_detail(self,node,key)
         if self.android_probe then print("EON ANDROID ORBITAL CACHE key="..key) end
         return
     end
     local snapshot=planet_raster_snapshot(regions)
-    local job={key=key,world=self.world,slices=0,wall=0}
+    local job={key=key,world=self.world,scope=scope,year=year,slices=0,wall=0}
     local size,seed=ORBITAL_DETAIL_SIZE,self.world.meta.seed
     job.worker=coroutine.create(function()
         return PlanetMap.detail_surface(snapshot,colors,seed,size,ocean,insolation,
@@ -890,16 +900,15 @@ end
 local function advance_orbital_detail(self)
     local job,target=self.orbital_job,self.orbital_target
     if not job then return end
-    if not target or target.key~=job.key or not self.paused or self.view~="map" or
+    if not target or target.key~=job.key or self.view~="map" or
         self.layer~="biome" or self.world~=job.world then
         self.orbital_job=nil
         return
     end
     if self.cloud_job then return end
     local started=socket.gettime()
-    -- This worker only runs on the paused globe. Keep the slices small
-    -- but let the high-detail pass finish without thousands of resumptions.
-    job.deadline=started+.004
+    -- Use a smaller slice when the same frame has simulation work.
+    job.deadline=started+(self.paused and .004 or .0025)
     local ok,pixels,channels,stands=coroutine.resume(job.worker)
     job.slices,job.wall=job.slices+1,math.max(job.wall,socket.gettime()-started)
     if ok and coroutine.status(job.worker)~="dead" then
@@ -913,8 +922,8 @@ local function advance_orbital_detail(self)
         if self.orbital_cache_key then self.pixel_cache:remove(self.orbital_cache_key) end
         self.orbital_cache_key=ORBITAL_DETAIL_NAME..":"..job.key
         self.pixel_cache:put(self.orbital_cache_key,pixels,#pixels)
-        self.orbital_ready=job.key
-        gui.set_texture(target.node,ORBITAL_DETAIL_NAME)
+        self.orbital_ready,self.orbital_scope,self.orbital_year=job.key,job.scope,job.year
+        apply_orbital_detail(self,target.node,job.key)
         if self.android_probe then
             print(string.format("EON ANDROID ORBITAL DETAIL pixels=%dx%d slices=%d max_cpu_ms=%.2f",
                 ORBITAL_DETAIL_SIZE,ORBITAL_DETAIL_SIZE,job.slices,job.wall*1000))
@@ -1202,14 +1211,27 @@ local function draw_map(self, g)
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
         self.map_position_node = surface
-        if self.paused and not self.creator_modal and self.view=="map" and
-            self.layer=="biome" and self.planet_texture_key==texture_key then
-            local key=texture_key..":orbital-coherent-light-704-v1:"..tostring(self.world.meta.year)
+        if not self.creator_modal and self.view=="map" and self.layer=="biome" and
+            self.planet_surface_scope==scope then
+            local year=self.world.meta.year
+            local worker=self.orbital_job
+            -- Finish a live snapshot even when the simulation advances faster
+            -- than the painter. Coastlines remain stable; show the current
+            -- overlays above it until a new snapshot replaces the materials.
+            if not self.paused then
+                if worker and worker.scope==scope then
+                    year=worker.year
+                elseif self.orbital_scope==scope and year-self.orbital_year<32 then
+                    year=self.orbital_year
+                end
+            end
+            local key=scope..":orbital-live-704-v2:"..tostring(year)
             local ocean=biome_colors.ocean
-            if self.orbital_ready~=key and not (self.orbital_job and self.orbital_job.key==key) then
+            if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
             end
-            show_orbital_detail(self,surface,key,map.regions,colors,{r=ocean.x,g=ocean.y,b=ocean.z},insolation_band)
+            show_orbital_detail(self,surface,key,scope,year,map.regions,colors,
+                {r=ocean.x,g=ocean.y,b=ocean.z},insolation_band)
         end
         draw_clouds(self, g, center_x, center_y)
         -- The natural atmosphere is the edge on the biome view; guide lines
@@ -3840,11 +3862,12 @@ local function release_hidden_illustrations(self)
         self.forest_detail_job,self.forest_detail_failed=nil,nil
     end
     local modal=self.creator_modal and self.world.creator.pending
-    local good_map=self.view=="map" and self.paused and not modal and
+    local good_map=self.view=="map" and not modal and
         (self.map_layers.map or "biome")=="biome"
     if not good_map then
         release_texture(self,ORBITAL_DETAIL_NAME)
         self.orbital_ready,self.orbital_job,self.orbital_failed=nil,nil,nil
+        self.orbital_scope,self.orbital_year=nil,nil
     end
     if self.creator_art_visible and not modal then
         for name in pairs(self.dynamic_textures) do
@@ -4042,6 +4065,7 @@ local function set_world(self, world, index, save_blocked)
     self.planet_texture_key, self.planet_surface_scope, self.planet_surface_job = nil, nil, nil
     self.planet_surface_async_failed = false
     self.orbital_job,self.orbital_target,self.orbital_ready,self.orbital_failed=nil,nil,nil,nil
+    self.orbital_scope,self.orbital_year=nil,nil
     if self.orbital_cache_key then
         self.pixel_cache:remove(self.orbital_cache_key)
         self.orbital_cache_key=nil
