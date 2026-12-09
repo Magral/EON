@@ -488,6 +488,11 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     local current = clamp((1 - math.abs(detail * 2 - 1) - 0.81) * 2.3, 0, 0.37)
                     local deep_tint = 1.13 - depth * 0.29 + terrain * 0.33
                     local turquoise = shelf * (0.50 + detail * 0.25) + shore * 0.07
+                    if sculpt then
+                        -- Rock shadows and cuts interrupt the continuous outline.
+                        local shoal=clamp((terrain*.49+detail*.36+fine*.33-.35)*1.9,0,1)
+                        turquoise=turquoise*(.43+.58*shoal)*(1-cliff*.24)
+                    end
                     local foam = shore * (0.026 + clamp(fine + 0.10, 0, 0.40) * 0.35)
                     red = ocean_color.r * deep_tint * (1 - turquoise) + 0.05 * turquoise + foam
                     green = ocean_color.g * deep_tint * (1 - turquoise) + 0.68 * turquoise + foam
@@ -670,6 +675,12 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local pigment_r=(n.r*a+m.r*b+o.r*c+p.r*d)/total
                         local pigment_g=(n.g*a+m.g*b+o.g*c+p.g*d)/total
                         local pigment_b=(n.b*a+m.b*b+o.b*c+p.b*d)/total
+                        local luma=.26*pigment_r+.58*pigment_g+.16*pigment_b
+                        -- Mineral dust and diffuse sky bounce soften palette
+                        -- extremes. Biomes keep their character, but bare
+                        -- earth and vegetation are surfaces, not map tints.
+                        pigment_r,pigment_g,pigment_b=
+                            pigment_r*.74+luma*.26,pigment_g*.74+luma*.26,pigment_b*.74+luma*.26
                         -- Build continuous material areas before lighting.
                         -- Dark hollows, broken tree belts and warm benches meet
                         -- at the same landform, rather than grading everything
@@ -686,27 +697,34 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         -- the cool understory keeps adjacent basins legible.
                         local grit=clamp((striae*.58+detail*.32+fine*.31-.42)*2.1,0,1)
                         local loam=clamp(drainage*.66+fertile*.30+lee*.32,0,1)
-                        local earth=.56+bench*.44+grit*.13
-                        soil_r=.045+pigment_r*earth+bench*bare*.21+grit*.026-loam*.021
-                        soil_g=.061+pigment_g*earth+floodplain*.015-bare*.029-loam*.029
-                        soil_b=.078+pigment_b*(.72+bench*.35)+floodplain*.074+cold*.072+loam*.025
-                        -- The contiguous canopy has texture within its own
-                        -- boundary. It retains the regional pigment, while the
-                        -- rock and scree keep their warmer, coarse facets.
-                        local woods=clamp((field*.57+grove*.43+.12*drainage-.37)*3.15,0,1)
-                        local light=.62+foliage*.51+scarp*.14
-                        leaf_r=.022+pigment_r*light*(.63+woods*.23)
-                        leaf_g=.037+pigment_g*light*(.69+woods*.34)-loam*.019
-                        leaf_b=.067+pigment_b*light*(.79+woods*.14)+cold*.046+loam*.026
-                        cover=clamp(cover*(.45+woods*1.10)*(1-bare*.66),0,.93)
+                        local earth=.46+bench*.40+grit*.16
+                        local fan=clamp((drainage*.66+spline*.46+striae*.29-.45)*2.65,0,1)
+                            *(1-uplift*.78)
+                        soil_r=.059+pigment_r*earth+bench*bare*.145+fan*.038+grit*.04-loam*.026
+                        soil_g=.073+pigment_g*earth+floodplain*.034-bare*.027-loam*.029
+                        soil_b=.090+pigment_b*(.62+bench*.29)+floodplain*.058+cold*.072+loam*.025
+                        -- The windward side of a fold is broken by short
+                        -- ridges; moist draws join into coherent forest belts.
+                        -- Fine cells affect the crowns, not the broad relief.
+                        local crown,slope_light=smooth_noise(
+                            detail_x*6.6+detail_y*2.83+spline*7.1,
+                            detail_y*8.15-detail_x*2.11+grove*6.3,detail_salt+32027,true)
+                        local draw=clamp((drainage+incision*.46-crest*.23)*1.45,0,1)
+                        local woods=clamp((field*.48+grove*.28+draw*.31+fertile*.16-.41)*4.3,0,1)
+                        local light=.47+foliage*.26+scarp*.10+crown*.30+slope_light*.30
+                        local hollows=clamp((.55-crown)*2.35+draw*.27,0,.72)
+                        leaf_r=.022+pigment_r*light*(.66+woods*.17)
+                        leaf_g=.037+pigment_g*light*(.74+woods*.18)-loam*.016
+                        leaf_b=.073+pigment_b*light*(.80+woods*.15)+cold*.047+hollows*.041
+                        cover=clamp(cover*(.31+woods*1.38)*(1-bare*.68),0,.95)
                         hue_r,hue_g,hue_b=hue_r*.19,hue_g*.19,hue_b*.19
                         -- Use cool fill in valleys and warmer faces on
                         -- the same range, so relief reads at phone scale.
-                        local shadow=clamp((.57-face)*2.3+incision*.82,0,.64)*uplift+lee*.38
-                        local beam=clamp((face-.51)*2.35,0,.63)*uplift
-                        soil_r=soil_r*(1-shadow*.37)+beam*.21
-                        soil_g=soil_g*(1-shadow*.30)+beam*.15
-                        soil_b=soil_b*(1-shadow*.11)+shadow*.064+beam*.084
+                        local shadow=clamp((.58-face)*2.6+incision*.94,0,.72)*uplift+lee*.41
+                        local beam=clamp((face-.51)*2.58,0,.66)*uplift
+                        soil_r=soil_r*(1-shadow*.46)+beam*.17
+                        soil_g=soil_g*(1-shadow*.38)+beam*.14
+                        soil_b=soil_b*(1-shadow*.22)+shadow*.052+beam*.097
                         leaf_r=leaf_r*(1-shadow*.39)+beam*.14
                         leaf_g=leaf_g*(1-shadow*.32)+beam*.09
                         leaf_b=leaf_b+shadow*.074+beam*.039
