@@ -1797,9 +1797,11 @@ local function draw_region_panel(self, g)
     local biome = EON.Biomes[summary.biome]
     local mood = self.biome_colors[summary.biome] or COLORS.accent
     local edge = vmath.vector4(.19+mood.x*.22,.31+mood.y*.22,.42+mood.z*.22,1)
-    local shell = vmath.vector4(.026,.053,.086,1)
-    local well = vmath.vector4(.019,.044,.071,1)
+    local shell = vmath.vector4(.016,.039,.068,1)
+    local well = vmath.vector4(.012,.030,.055,1)
     local glazing = vmath.vector4(edge.x*.77,edge.y*.89,edge.z,.72)
+    local brass = vmath.vector4(.65,.48,.24,.89)
+    local brass_dark = vmath.vector4(.30,.21,.115,.96)
     local function text_at(x, y, value, scale, color, pivot)
         local node = add_text(self,x,y,value,scale,color)
         gui.set_pivot(node,pivot or gui.PIVOT_W)
@@ -1807,13 +1809,29 @@ local function draw_region_panel(self, g)
     end
     -- One coherent habitat card: no gap between the illustration and its
     -- touchable caption. Keep the centre of the historical panorama action.
-    add_box(self,center,(top+bottom)*.5,g.side_width,top-bottom,edge)
-    add_box(self,center,(top+bottom)*.5,g.side_width-2,top-bottom-2,shell)
+    local mid=(top+bottom)*.5
+    add_box(self,center,mid-2,g.side_width+6,top-bottom+5,vmath.vector4(0,0,.012,.63))
+    add_box(self,center,mid,g.side_width,top-bottom,edge)
+    add_box(self,center,mid,g.side_width-2,top-bottom-2,shell)
+    -- Separate the metal trim, inset bezel and pane face. Gold is
+    -- reserved for the corner hardware and the region action.
+    add_box(self,center,top-3,g.side_width-8,1,vmath.vector4(edge.x,edge.y,edge.z,.48))
+    add_box(self,center,bottom+3,g.side_width-8,1,vmath.vector4(edge.x,edge.y,edge.z,.36))
+    for _,sign in ipairs({-1,1}) do
+        local x=center+sign*(g.side_width*.5-1.6)
+        add_box(self,x,mid,1,top-bottom-12,vmath.vector4(edge.x*.65,edge.y*.77,edge.z*.84,.65))
+        add_box(self,x-sign*7,top-1.8,15,2.4,brass_dark)
+        add_box(self,x,top-7.5,2.4,12,brass)
+        add_box(self,x-sign*8,top-1.8,9,1,brass)
+        add_box(self,x-sign*6,bottom+2,12,1.8,brass_dark)
+        add_box(self,x,bottom+6,1.7,9,brass_dark)
+    end
     local action_y=g.height-254
     local caption_top=action_y+21
     local picture_top=top-6
     local picture_height=picture_top-caption_top
     local picture_y=(picture_top+caption_top)*.5
+    add_box(self,center,picture_y,scene_width+5,picture_height+4,well)
     add_box(self,center,picture_y,scene_width+2,picture_height+2,edge)
     draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false)
     -- Inset corner catches join the painted scene and its caption without
@@ -1825,12 +1843,20 @@ local function draw_region_panel(self, g)
     end
     local artwork_touch=add_box(self,center,picture_y,scene_width,picture_height,vmath.vector4(0,0,0,0))
     self.buttons[#self.buttons+1]={node=artwork_touch,action="view_region"}
-    local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.051,.117,.148,1))
+    local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.034,.079,.114,1))
     self.buttons[#self.buttons+1]={node=title_band,action="view_region"}
+    for i=1,5 do
+        local t=1-(i-1)/5
+        add_box(self,center,action_y+21-(i-.5)*8.4,scene_width,8.4,
+            vmath.vector4(.064+mood.x*.024,.13+mood.y*.038,.17+mood.z*.035,t*.47))
+    end
     add_box(self,center,action_y-20.5,scene_width,1,edge)
+    add_box(self,left+1,action_y+5,2,20,brass)
     text_at(left+10,action_y+9,biome and biome.name or "Неизвестный биом",.60,COLORS.text)
     text_at(left+10,action_y-8,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
-    text_at(right-9,action_y-8,"ОТКРЫТЬ ›",.39,COLORS.selected,gui.PIVOT_E)
+    add_box(self,right-32,action_y-8,54,17,brass_dark)
+    add_box(self,right-32,action_y-8,52,15,vmath.vector4(.096,.072,.036,1))
+    text_at(right-10,action_y-8,"ОТКРЫТЬ ›",.36,COLORS.selected,gui.PIVOT_E)
     -- Habitat model uses 0–1 indexes. Humidity is a percentage of the
     -- model scale; do not imply that the temperature is a Celsius reading.
     local readings = {
