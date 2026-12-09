@@ -337,7 +337,7 @@ local function get_geometry(self)
         -- The first and last centres are seven sixteenths of d from center.
         -- Leave room for the markers themselves, not just touch centres.
         local row_center_span=globe_max_y-globe_min_y-32
-        planet_diameter=close_frame and math.min(map_area-96,height*1.17)
+        planet_diameter=close_frame and math.min(map_area-96,height*1.06)
             or math.min(map_area-24,row_center_span*8/7)
     else
         planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
@@ -346,7 +346,7 @@ local function get_geometry(self)
     if close_frame then
         -- Keep the lit northern limb and crop down into the surface, like
         -- the reference, rather than cutting the sphere at both ends.
-        planet_center_y=globe_max_y-planet_diameter*.5-10
+        planet_center_y=globe_max_y-planet_diameter*.5-8
     end
     local cell_x = planet_diameter / 16
     local cell = planet_diameter / 8
