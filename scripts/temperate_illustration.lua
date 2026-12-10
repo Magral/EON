@@ -132,9 +132,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
     end
 
-    local composition=(openland or not arid and not boreal) and Composition.new(
+    local boreal_relief=boreal and project_relief
+    local composition=(openland or not arid and (not boreal or boreal_relief)) and Composition.new(
         rng,gorge,side,aspect,elevation,openland)
-    local projected=project_relief and composition and Projection.new(rng,gorge,side,aspect,elevation,openland,recipe.alpine)
+    -- Low, extended boreal shoulders, not the pointed alpine recipe.
+    local peak_height=boreal_relief and .19+elevation*.68 or elevation
+    local projected=project_relief and composition and Projection.new(rng,gorge,side,aspect,peak_height,openland,recipe.alpine)
     if projected and basalt_asset==nil then
         local elements=load_elements("middle-ground",{"basalt-slope"})
         basalt_asset=elements and elements[1] or false
@@ -314,12 +317,23 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local cool=air*(.40+moisture*.24)
                     local sunlit=glare*unit(shaft*.44+normal*.38)*(1-air*.69)
                     rr,gg,bb=rr+sunlit*(.24+.12*oxide),gg+sunlit*.194,bb+sunlit*.108
-                    if recipe.cold then
+                    if boreal_relief and frost<=.65 then
+                        -- Cool slate and darker evergreen belts follow
+                        -- sheltered slopes, not a row of tree silhouettes.
+                        local canopy=unit((1-face)*.67+rill*.69+fold*.48+
+                            moisture*.33+life*.35-(height_at-.25)*.37-.58)
+                        canopy=canopy*unit((1-frost)*1.31)
+                        rr=rr+(rr*.55+.033-rr)*canopy
+                        gg=gg+(gg*.74+.050-gg)*canopy
+                        bb=bb+(bb*.64+.049-bb)*canopy
+                    end
+                    if recipe.cold or boreal_relief then
                         -- Snow follows shelter and altitude. Exposed bedrock
                         -- stays dark; strata catch silver light along the rim.
                         local wind=mottle(wx*3.1+z*.44,height_at*5.2-z*1.6,salt+193)
                         local hold=.60+wind*.66+fold*.23+rill*.12-face*.65
-                        local drift=unit((frost*.54+(height_at-.39)*.69+hold-.57)*2.85)
+                        local melt=boreal_relief and (.21+moisture*.085) or 0
+                        local drift=unit((frost*.54+(height_at-.39)*.69+hold-.57-melt)*2.85)
                         local edge_snow=unit(1-abs(drift-.48)*4.3)*bedding*.083
                         local snowlight=.33+beam*.43+glare*.10+edge_snow
                         local cold_r,cold_g,cold_b=rr*.73,gg*.84,bb*.96+.017
@@ -540,6 +554,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             noise=noise*.37
                             veg_r,veg_g,veg_b=.18+light*.33,.22+light*.23,.11+light*.12
                         end
+                    end
+                    if boreal_relief then
+                        local sheltered=unit((.48-grade*.53+patch*.33+talus*.29)*1.45)
+                        local drift=unit((frost*.74+sheltered*.49+strata*.23-.54)*2.55)
+                        local cool=.39+light*.40
+                        soil_r=soil_r+(cool*.88-soil_r)*drift
+                        soil_g=soil_g+(cool*.97-soil_g)*drift
+                        soil_b=soil_b+(cool+.064-soil_b)*drift
+                        cover=cover*(1-drift*.67)
+                        noise=noise*.65
                     end
                     lr=soil_r+(veg_r-soil_r)*cover+stone*(.12+light*.12)+noise
                     lg=soil_g+(veg_g-soil_g)*cover+stone*(.077+light*.13)+noise
