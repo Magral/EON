@@ -294,21 +294,27 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
             local bend=(tectonic-.5)*8.1+(curl-.5)*3.9
             local spine=noise(u*22+v*5.2+bend,v*15-bend*.42,22,salt+6299)
             local spur=noise(u*58-v*11+bend*1.47,v*39+bend*.54,58,salt+12421)
-            local offset=spine-.49+(spur-.5)*.11
-            local crown=clamp(1-math.abs(offset)*(offset>0 and 5.2 or 2.8),0,1)
-            local shoulders=clamp(1-math.abs(offset+.097)*2.32,0,1)
-            local divides=clamp(1-math.abs(spur-.45)*3.6,0,1)
-            local incision=clamp((.55-crown)*.86+divides*(1-shoulders)*.48,0,1)
-                *mass*(.20+wet*.90)
-            local peak=crown*crown*(.63+.37*divides)
+            local offset=spine-.49+(spur-.5)*.17
+            -- A sharp divide, an extended backslope and short steep fronts.
+            -- Erosion splits the fronts into connected spurs, rather than
+            -- rounding each peak into a patch with all sides alike.
+            local crown=clamp(1-math.abs(offset)*(offset>0 and 7.1 or 3.2),0,1)
+            local shoulders=clamp(1-math.abs(offset+.072)*2.65,0,1)
+            local divides=clamp(1-math.abs(spur-.45)*4.45,0,1)
+            local flank=clamp(1-math.abs(offset-.059)*7.0,0,1)
+            local escarpment=flank*clamp((spur+.19*curl-.43)*2.6,0,1)
+            local chasm=clamp((.43-spur)*4.0,0,1)*clamp((.75-crown)*2.1,0,1)
+            local incision=clamp((.50-crown)*.58+chasm*.87+divides*(1-shoulders)*.25,0,1)
+                *mass*(.26+wet*.84)
+            local peak=crown*(.44+crown*.56)*(.59+.41*divides)
             local shelf=shore*(.43+.32*tectonic)+(1-shore)*(.05+.12*curl)
             local depth=(1-shore)*(.19+.15*curl)
             local littoral=clamp(1-math.abs(cover-.45)*2.10,0,1)
             heights[i]=shelf-depth+(base-.38)*shore*.62
-                +mass*(.12*basin+.25*peak+.13*shoulders)-incision*.18
+                +mass*(.12*basin+.28*peak+.10*shoulders+.097*escarpment)-incision*.24
                 +(spur-.5)*littoral*(.017+.024*uplift)
             shelves[i]=littoral*clamp((.73-base)*2.45+curl*.38,0,1)
-            forms[i]=mass*clamp((peak*.80+shoulders*.21)*1.29,0,1)
+            forms[i]=mass*clamp((peak*.76+shoulders*.18+escarpment*.46)*1.29,0,1)
             cuts[i]=incision
         end
         if checkpoint then checkpoint(py+1,h+1) end
@@ -328,10 +334,10 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
             local normal=(.79+.56*dx+.62*dy)/sqrt(1+dx*dx+dy*dy)
             local horizon=math.max(height(px-3,py-3)-z-.044,height(px-7,py-6)-z-.081,
                 height(px-13,py-11)-z-.149)
-            local cast=clamp(horizon*2.78,0,.42)
+            local cast=clamp((horizon-.010)*3.47,0,.49)
             local broad=(west+east+north+south)*.25
             local bowl=clamp((broad-z)*6.3,0,.26)
-            shade[i]=clamp(.52+(normal-.79)*.85-cast-bowl,.09,.97)
+            shade[i]=clamp(.53+(normal-.79)*1.07-cast-bowl,.075,.98)
         end
         if checkpoint then checkpoint(py+1,h+1) end
     end
@@ -819,8 +825,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         hue_r,hue_g,hue_b=hue_r*.19,hue_g*.19,hue_b*.19
                         -- Use cool fill in valleys and warmer faces on
                         -- the same range, so relief reads at phone scale.
-                        local shadow=clamp((.57-face)*2.88+incision*1.15,0,.89)*uplift+lee*.40
-                        local beam=clamp((face-.48)*2.91,0,.84)*uplift
+                        local shadow=clamp((.55-face)*3.52+incision*1.22,0,.91)*uplift+lee*.43
+                        local beam=clamp((face-.50)*4.05,0,.88)*uplift
                         local bounce=clamp((1-face)*incision*.54,0,.18)
                         -- Distant ridges remain cool; only the grounded
                         -- directly lit face receives the warm edge.
@@ -861,9 +867,12 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local seam=clamp((lamina-.60)*2.5,0,1)
                         local fracture=clamp(1-math.abs(striae-.47+incision*.41)*7.4,0,1)
                         local sheen=clamp((face-.35)*1.43+scarp*.43-lee*.34-fracture*.18*crest,0,.94)
-                        rock_r=.222+sheen*.36+crest*.085+oxidized*(.14+seam*.17)
-                        rock_g=.238+sheen*.35+crest*.064+oxidized*(.063+seam*.065)
-                        rock_b=.258+sheen*.36+crest*.067-oxidized*(.043+seam*.068)
+                        -- Shade cold rock as a different surface from the
+                        -- sunlit edge, with no global increase in sharpness.
+                        local recess=clamp((.49-face)*2.35+lee*.28+incision*.45,0,.64)
+                        rock_r=.205+sheen*.43+crest*.083+oxidized*(.14+seam*.17)-recess*.12
+                        rock_g=.221+sheen*.41+crest*.063+oxidized*(.063+seam*.065)-recess*.086
+                        rock_b=.254+sheen*.39+crest*.067-oxidized*(.043+seam*.068)-recess*.038
                         rock_r,rock_g,rock_b=rock_r*(1-seam*.16),rock_g*(1-seam*.19),rock_b*(1-seam*.13)
                         local summit=clamp((.46-temperature+uplift*.13+crest*.15-(1-face)*.052)*4.0,0,.94)
                             *clamp((elevation-.52)*4.2,0,1)*clamp((crest-.44)*2.7,0,1)
