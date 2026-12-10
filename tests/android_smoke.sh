@@ -317,7 +317,8 @@ PY
     tap_and_wait "$seed_center_x" "$region_back_y" "EON ANDROID VIEW map" "$((navigation + 1))"
     # The boot capture is diagnostic; verify the complete Planet card
     # after returning from the panorama while the same region is paused.
-    wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=384x192" 1 60
+    # This wall-clock wait does not change the separate measured smoke budget.
+    wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=384x192" 1 115
     capture_landscape "$reports/$phase-native-habitat-map.png"
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"

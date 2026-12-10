@@ -65,6 +65,26 @@ local function ice_plate(x,y,salt)
     return clamp(1-(second-first)*8.8,0,1),grain
 end
 
+-- Warped ridges carry stress through a field of close-packed ice.
+-- Snow buries most cracks in thick pack; margin breakup exposes blue leads.
+local function orbital_pack(x,y,terrain,detail,fine,freezing,shore_salt,detail_salt)
+    local drift=smooth_noise(x*.52+y*.18,y*.81-x*.29,shore_salt+18181)-.5
+    local cross=smooth_noise(x*1.63-y*.66,y*1.26+x*.54,detail_salt+7613)-.5
+    local u=x*.26+y*.13+(terrain-.5)*3.2+drift*4.8+cross*.67
+    local v=y*.23-x*.12+(detail-.5)*1.3-drift*2.7+cross*.88
+    local edge,age=ice_plate(u,v,shore_salt+8219)
+    local pressure=smooth_noise(x*1.48+y*1.37+drift*4.1,
+        y*3.76-x*.63+cross*5.7,detail_salt+8221)
+    local snow=clamp(.19+(freezing-.53)*1.48+terrain*.22+cross*.29,0,1)
+    local fracture=clamp(math.abs(drift)*.95+detail*.69+pressure*.46-.27,0,1)
+    local lead=edge*edge*fracture*(1-snow*.81)
+    local margin=clamp((freezing-.55+(terrain-.5)*.24+drift*.25+fine*.068)*4.3,0,.94)
+    local ridge=clamp((pressure-.52)*2.1,0,1)*clamp(.90-edge*.67,0,1)
+    local tint=.65+snow*.148+(age-.5)*.037+(detail-.5)*.055+ridge*.10
+    return margin*(1-lead*.65),
+        tint-.125-lead*.18,tint-.043-lead*.09,tint+.071+lead*.031
+end
+
 local function byte(value)
     if value <= 0 then return 0 end
     if value >= 1 then return 255 end
@@ -595,26 +615,22 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local freezing = ((cold_seas[nw] * west_weight + cold_seas[ne] * tx) * north_weight +
                             (cold_seas[sw] * west_weight + cold_seas[se] * tx) * ty)
                         if freezing > .29 then
-                            -- Broken floes and narrow darker leads reuse the
-                            -- existing seed fields, without changing land or depth.
-                            local pack = clamp((freezing - .53 + (terrain - .5) * .38 + fine * .095) * 4.1, 0, .92)
-                            if pack > 0 then
-                                local lead = clamp(1 - math.abs(detail - .51) * 37, 0, 1)
-                                local ridges = clamp((fine + .21) * .85 + detail * .20, 0, .55)
-                                local tint = .68 + ridges * .20 - lead * .10
-                                if detailed_relief then
-                                    local plate
-                                    local shear=terrain-.5
-                                    lead,plate=ice_plate(detail_x*.29+detail_y*.13+shear*2.7,
-                                        detail_y*.26-detail_x*.10+shear*1.9,shore_salt+18181)
-                                    local weather=clamp(.24+detail*.69+fine*.29,0,1)
-                                    lead=lead*lead*(.21+weather*.47)
-                                    tint=.61+ridges*.15+plate*.125+weather*.10-lead*.094
-                                end
-                                local cover = pack * (1 - lead * .43)
-                                red = red * (1 - cover) + (tint - .13) * cover
-                                green = green * (1 - cover) + tint * cover
-                                blue = blue * (1 - cover) + (tint + .11) * cover
+                            local cover,ice_r,ice_g,ice_b
+                            if detailed_relief then
+                                cover,ice_r,ice_g,ice_b=orbital_pack(detail_x,detail_y,
+                                    terrain,detail,fine,freezing,shore_salt,detail_salt)
+                            else
+                                -- Preserve the compact preview's ice field.
+                                local pack=clamp((freezing-.53+(terrain-.5)*.38+fine*.095)*4.1,0,.92)
+                                local lead=clamp(1-math.abs(detail-.51)*37,0,1)
+                                local ridges=clamp((fine+.21)*.85+detail*.20,0,.55)
+                                local tint=.68+ridges*.20-lead*.10
+                                cover,ice_r,ice_g,ice_b=pack*(1-lead*.43),tint-.13,tint,tint+.11
+                            end
+                            if cover>0 then
+                                red=red*(1-cover)+ice_r*cover
+                                green=green*(1-cover)+ice_g*cover
+                                blue=blue*(1-cover)+ice_b*cover
                             end
                         end
                     end
