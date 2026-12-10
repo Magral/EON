@@ -202,20 +202,26 @@ local function orbital_shoreline(x,y,cover,broad,fine,east,south,salt,height,inc
     if distance>=.253 then return threshold end
     local magnitude=math.abs(east)+math.abs(south)
     local strength=clamp(magnitude,0,1)*clamp((.253-distance)*8.8,0,1)
-    local direction=math.abs(east)/math.max(.001,magnitude)
+    local length=math.sqrt(east*east+south*south)
+    if length<.001 then return threshold end
+    local nx,ny=east/length,-south/length
+    local tangent=x*ny-y*nx
+    local normal=x*nx+y*ny
     local escarpment=clamp(((height or .50)-.43)*3.3,0,1)
     local ravines=incision or 0
-    local warp=smooth_noise(x*.57+y*.22,y*.63-x*.14,salt+11279)-.5
-    local tall=smooth_noise(x*.94+y*.28+broad*13+warp*8,y*2.83+fine*2.0,salt+18091)
-    local wide=smooth_noise(x*2.65-y*.22+fine*2.0,y*.84-broad*13-warp*8,salt+18091)
-    local fracture=smooth_noise(x*4.3+y*.23+warp*9.1,y*4.8+x*.19,salt+41993)
-    local shape=tall*direction+wide*(1-direction)
-    local bend=clamp((shape-.49)*2.12,-.86,.86)
-    local notch=clamp(1-math.abs(shape-.52+warp*.13)*5.8,0,1)
-        *clamp((fracture-.41)*2.25,0,.81)
-    local incision_gain=escarpment*(.28+ravines*.98)
-    local relief=bend*(.216-escarpment*.06)+notch*incision_gain*.127
-        +(fracture-.5)*(.022+escarpment*.062)
+    local warp=smooth_noise(x*.52+y*.17,y*.59-x*.14,salt+11279)-.5
+    -- Slow coastline departures create a cape or a bay as one coherent
+    -- shape. Smaller broken inlets run into the local escarpment rather
+    -- than repeating perpendicular teeth down the entire coast.
+    local shelf=smooth_noise(x*.28+y*.17+warp*1.6,y*.26-x*.19,salt+16811)
+    local headland=smooth_noise(x*.59+y*.31+broad*4.8,y*.56-x*.16+warp*1.8,salt+18091)
+    local strike=smooth_noise(tangent*1.83+warp*3.1,normal*.76+fine*1.6,salt+41993)
+    local inlet=clamp(1-math.abs(strike-.54+warp*.18)*5.5,0,1)
+        *clamp((headland-.36)*3.15,0,1)*clamp((.36+ravines)*1.70,0,1)
+    local bays=(shelf-.46)*(.20+.11*(1-escarpment))+(headland-.48)*.102
+    local cliff_cut=inlet*escarpment*.090
+    local lip=(strike-.5)*(.015+escarpment*.035)
+    local relief=clamp(bays+cliff_cut+lip,-.15,.18)
     return threshold+relief*strength
 end
 
