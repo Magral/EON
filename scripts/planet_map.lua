@@ -1370,7 +1370,7 @@ local function stand_pixel(pixel,px,py,span)
         math.min(alpha,math.floor(b*mix+bb*l+.5)),alpha)
 end
 
-function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art,pigments)
+function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art,pigments,air_density,air_haze)
     local columns,rows=16,8
     local land,sediment,height,forest,sea_ice={},{},{},{},{}
     local lilac,resin={},{}
@@ -1408,6 +1408,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
         return {cold=cold/columns,wet=wet/columns,pack=pack/columns}
     end
     local north_cap,south_cap=polar_condition(0),polar_condition(rows-1)
+    local density,haze=clamp(air_density or .64,0,1),clamp(air_haze or .37,0,1)
     local finished={}
     local function coat_row(py,pixels)
         local rivers,mouths=river_rows[py],mouth_rows[py]
@@ -1669,10 +1670,28 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                 local exposure=.98+.14*warm-.245*shade
                 local mist=shade*(.014+.020*(1-normal))
                 local bounce=shade*clamp((g-r*.73)/105,0,.48)
-                pixels[px+1]=string.char(
-                    math.min(alpha,math.floor(r*(exposure+.11*warm-.09*shade)+alpha*(mist*.47+bounce*.015)+.5)),
-                    math.min(alpha,math.floor(g*(exposure+.029*warm-.037*shade)+alpha*(mist*.92+bounce*.049)+.5)),
-                    math.min(alpha,math.floor(b*(exposure-.05*warm+.10*shade)+alpha*(mist*1.74+bounce*.063)+.5)),alpha)
+                local out_r=r*(exposure+.11*warm-.09*shade)+alpha*(mist*.47+bounce*.015)
+                local out_g=g*(exposure+.029*warm-.037*shade)+alpha*(mist*.92+bounce*.049)
+                local out_b=b*(exposure-.05*warm+.10*shade)+alpha*(mist*1.74+bounce*.063)
+                -- Continue the atmosphere over the surface as the light
+                -- travels tangentially. Keep the terrain legible just in
+                -- from the blue fringe; sunlight catches only one crescent.
+                local tangent=1-normal
+                local arc=clamp(.33+(-nx*.62+ny*.77)*.80,0,1)
+                local line=tangent^13*(.09+arc*.42)*(.55+density*.54)
+                local halo=tangent^5*(.018+arc*.12)*(.53+density*.62)
+                local air=clamp(line+halo,0,.70)
+                if air>.001 then
+                    local amber=haze*arc*arc
+                    local rr=.11+arc*.31+amber*.31
+                    local gg=.40+arc*.35+amber*.16
+                    local bb=.80+arc*.20-amber*.13
+                    out_r=out_r*(1-air)+alpha*rr*air
+                    out_g=out_g*(1-air)+alpha*gg*air
+                    out_b=out_b*(1-air)+alpha*bb*air
+                end
+                pixels[px+1]=string.char(math.min(alpha,math.floor(out_r+.5)),
+                    math.min(alpha,math.floor(out_g+.5)),math.min(alpha,math.floor(out_b+.5)),alpha)
             end
         end
         finished[py+1]=table.concat(pixels)

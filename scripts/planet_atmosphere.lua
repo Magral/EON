@@ -235,14 +235,14 @@ end
 
 -- An optical falloff behind the globe, lit from the same upper-left
 -- direction as the surface. The atmospheric edge has no hit geometry.
-M.RIM_SIZE, M.RIM_SCALE = 320, 1.12
+M.RIM_SIZE, M.RIM_SCALE = 512, 1.13
 
 function M.rim_profile(profile)
     profile=profile or {}
     local density=floor(unit(profile.atmosphere_density or .64)*6+.5)
     local haze=floor(unit((1-(profile.water_inventory or .59))*.73+
         (profile.greenhouse_strength or .44)*.27)*6+.5)
-    return density/6,haze/6,table.concat({"atmosphere-limb-v2",density,haze},":")
+    return density/6,haze/6,table.concat({"atmosphere-limb-v3",density,haze},":")
 end
 
 function M.rim(density,haze)
@@ -250,27 +250,29 @@ function M.rim(density,haze)
     local size,scale=M.RIM_SIZE,M.RIM_SCALE
     local pixels={}
     local sqrt=math.sqrt
-    local height=.033+density*.048
+    local height=.032+density*.056
     for y=0,size-1 do
         local ny=((y+.5)*2/size-1)*scale
         for x=0,size-1 do
             local nx=((x+.5)*2/size-1)*scale
-            local distance=sqrt(nx*nx+ny*ny)-1
+            local radius=sqrt(nx*nx+ny*ny)
+            local distance=radius-1
             local pixel=CLEAR
-            if distance>-.022 and distance<height then
-                local light=unit(.53-nx*.49+ny*.53)
+            if distance>-.025 and distance<height then
+                local sun=unit(.33+(-nx*.62+ny*.77)/radius*.80)
                 local air=unit(1-max(0,distance)/height)^3
-                local inward=unit(1+distance/.022)
-                local ridge=unit(1-abs(distance-.001)/(.008+density*.014))^2
-                local outer=air*inward*(.065+light*.21)*(.56+density*.64)
-                local inner=ridge*(.06+light^2*.44)*(.63+density*.44)
-                local a=255*(outer+inner)
-                -- Thin cold upper air; aerosol warms and tints the light
-                -- at the dense inner limb without a uniform neon outline.
-                local warm=haze*light^2
-                local rr=(outer*(.12+warm*.24)+inner*(.19+light*.24+warm*.30))*255
-                local gg=(outer*(.43+.28*light)+inner*(.59+light*.29-warm*.10))*255
-                local bb=(outer*(.86+.10*light)+inner*(.98-warm*.19))*255
+                local inward=unit(1+distance/.025)
+                local sheet=(.006+density*.006)
+                local ridge=unit(1-abs(distance-.001)/sheet)^2
+                local blue=air*inward*(.048+sun*.16)*(.59+density*.58)
+                local pearl=ridge*(.055+sun^2*.62)*(.64+density*.36)
+                -- Thin, nearly white lower air at the sunlit tangent;
+                -- a wider deep blue skirt above it fades into space.
+                local warm=haze*sun^2
+                local rr=(blue*(.07+warm*.25)+pearl*(.33+sun*.39+warm*.17))*255
+                local gg=(blue*(.34+sun*.25)+pearl*(.62+sun*.26+warm*.08))*255
+                local bb=(blue*(.92+sun*.07)+pearl*(.99-warm*.14))*255
+                local a=255*(blue+pearl)
                 pixel=string.char(floor(rr+.5),floor(gg+.5),floor(bb+.5),floor(a+.5))
             end
             pixels[#pixels+1]=pixel
