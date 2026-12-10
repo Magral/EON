@@ -2,7 +2,7 @@
 -- No simulation RNG calls and no changes to the save schema.
 local AtmosphereTexture = require "visual_core.atmosphere_texture"
 local Random = require "visual_core.random"
-local M = { SIZE = 352 }
+local M = { SIZE = 416 }
 local floor,sin,cos,min,max,abs=math.floor,math.sin,math.cos,math.min,math.max,math.abs
 local SOURCE_SIZE=64
 local CLEAR=string.char(0,0,0,0)
@@ -33,7 +33,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"weather-layered-v9", seed, style, band}, ":")
+    local key = table.concat({"weather-layered-v10", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -83,6 +83,7 @@ function M.rasterize(seed, style, density, checkpoint)
     local filament=field(rng:fork("sheared cirrus"),46)
     local tufts=field(rng:fork("tufts"),57)
     local haze=field(rng:fork("haze"),9)
+    local ridges=field(rng:fork("front eddies"),67)
     local channels={}
     for i=0,source*source-1 do channels[i]=rgba:byte(i*4+4) end
     local envelope,lights,veil={},{},{}
@@ -123,15 +124,20 @@ function M.rasterize(seed, style, density, checkpoint)
                 local wave=front+.23*sin(u*3.1+phase)-u*.20+(broad-.5)*.24
                 local latitude=abs(v-wave)
                 local belt=max(0,1-latitude*(cold and 2.8 or 4.0))*max(0,min(1,(broad-.21)*1.8))
-                local plume=0
+                local plume,edge_band=0,0
                 for _,system in ipairs(fronts) do
                     local xx,yy=u-system.u,v-system.v
                     local across=(xx*system.c+yy*system.s)/system.a
                     local along=(-xx*system.s+yy*system.c)/system.b
-                    local distance=across*across+along*along
+                    local bent=along+across*across*.16-(billows-.5)*.24
+                    local distance=across*across+bent*bent
                     if distance<1.6 then
                         local lobe=min(1,max(0,1-distance*.70))
                         plume=max(plume,lobe*system.gain)
+                        local rough=(teeth-.5)*.21+(broad-.5)*.20
+                        local lip=abs(bent-.10+across*across*.34+rough)
+                        local line=unit(1-lip*3.1)*unit(1-abs(across)*.77)
+                        edge_band=max(edge_band,line*line*system.gain)
                     end
                 end
                 -- The edge belongs to each bank, not to an opaque
@@ -139,24 +145,30 @@ function M.rasterize(seed, style, density, checkpoint)
                 -- let thin cirrus keep a quieter outline on clear worlds.
                 local curl_break=unit((teeth+grain*.27-.47)*2.1)
                 local pockets=unit((billows-.34)*2.5)*unit((broad-.29)*2.8)
-                local pressure=body*.075+broad*.065+billows*.33+teeth*.21
-                    +belt*(storm and .09 or .025)+plume*.48+density_bias
-                    +curl_break*.058+pockets*.043
+                local turbulence=sample(ridges,67,
+                    unit(gx+(broad-.50)*.048)*66.95,unit(gy+shear*.17)*66.95)
+                local roll=unit((turbulence*.71+teeth*.53+billows*.24-.57)*2.34)
+                local pressure=body*.075+broad*.065+billows*.30+teeth*.19
+                    +belt*(storm and .09 or .025)+plume*.43+density_bias
+                    +curl_break*.058+pockets*.043+edge_band*(.085+roll*.086)
                 local limit=storm and .52 or (cold and .556 or .568)
                 local core=min(1,max(0,(pressure-limit)*8.0))
                 local windows=.32+.68*min(1,max(0,(billows+teeth*.26-.37)*2.65))
                 local bank=max(0,min(1,(plume+.08)*2.05))
                 local fray=unit(1-abs(pressure-limit+.064)*13.0)*unit((broad-.30)*3.1)
                 local loft=unit(plume*.95+belt*.29)*fray*(.24+body*.76)
-                local film=(fibre*.26+min(1,max(0,(grain-.46)*2.6))*.052)*loft
+                local film=(fibre*.24+unit((grain-.46)*2.6)*.052)*loft
+                -- The thin leading front breaks into intermittent filaments
+                -- and does not add a flat sheet over the ocean or the land.
+                film=film+edge_band*edge_band*fibre*roll*.16
                 local limb=min(1,edge*8)
                 local breakwater=unit(.64+(teeth-.50)*.42+(grain-.50)*.52+fibre*.26)
                 local tower=core*windows*bank*(.43+breakwater*.33+curl_break*.24)
-                    *(storm and .86 or (cold and .72 or .64))
+                    *(storm and .87 or (cold and .76 or .68))
                 envelope[idx]=limb*tower
                 veil[idx]=limb*film
                 local daylight=unit(.53-nx*.49+ny*.53)
-                lights[idx]=.20+.21*daylight+.22*billows+.29*teeth+.07*fibre
+                lights[idx]=.19+.23*daylight+.20*billows+.24*teeth+.07*fibre+roll*.11
             else
                 envelope[idx]=0
             end
@@ -176,7 +188,7 @@ function M.rasterize(seed, style, density, checkpoint)
             local leeward=envelope[i-size+1] or 0
             local farther=envelope[i+(size-1)*3] or 0
             local shelf=unit((farther-mass)*1.8)
-            local emboss=max(-.28,min(.44,(mass-sunward)*2.46+(mass-farther)*.51+(leeward-sunward)*.32))
+            local emboss=max(-.29,min(.47,(mass-sunward)*2.68+(mass-farther)*.61+(leeward-sunward)*.40))
             local lit=max(.38,min(1,lights[i]+emboss+mass*.23-shelf*.17))
             -- Silver crests, blue shadow within the cloud banks, and a
             -- second faint cirrus sheet. Premultiplied in one texture.
