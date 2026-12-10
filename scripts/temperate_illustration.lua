@@ -134,7 +134,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
 
     local composition=(openland or not arid and not boreal) and Composition.new(
         rng,gorge,side,aspect,elevation,openland)
-    local projected=project_relief and composition and Projection.new(rng,gorge,side,aspect,elevation,openland)
+    local projected=project_relief and composition and Projection.new(rng,gorge,side,aspect,elevation,openland,recipe.alpine)
     if projected and basalt_asset==nil then
         local elements=load_elements("middle-ground",{"basalt-slope"})
         basalt_asset=elements and elements[1] or false
@@ -317,11 +317,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     if recipe.cold then
                         -- Snow follows shelter and altitude. Exposed bedrock
                         -- stays dark; strata catch silver light along the rim.
-                        local drift=unit((frost*.68+(height_at-.39)*.58+fold*.39
-                            -face*.29-fracture*.18+rill*.22)*2.65)
-                        local edge_snow=unit(1-abs(drift-.48)*4.3)*bedding*.13
-                        local snowlight=.48+beam*.26+glare*.12+edge_snow
-                        local cold_r,cold_g,cold_b=rr*.87,gg*.97,bb*1.14+.022
+                        local wind=mottle(wx*3.1+z*.44,height_at*5.2-z*1.6,salt+193)
+                        local hold=.60+wind*.66+fold*.23+rill*.12-face*.65
+                        local drift=unit((frost*.54+(height_at-.39)*.69+hold-.57)*2.85)
+                        local edge_snow=unit(1-abs(drift-.48)*4.3)*bedding*.083
+                        local snowlight=.33+beam*.43+glare*.10+edge_snow
+                        local cold_r,cold_g,cold_b=rr*.73,gg*.84,bb*.96+.017
                         rr=cold_r+(snowlight-cold_r)*drift
                         gg=cold_g+(snowlight+.073-cold_g)*drift
                         bb=cold_b+(snowlight+.154-cold_b)*drift
@@ -528,12 +529,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         veg_r,veg_g,veg_b=.22+light*.31,.22+light*.26,.10+light*.13
                         noise=noise*(.58+grade*.20)
                         if recipe.cold then
-                            local melt=unit((frost*.75+patch*.42+strata*.22-grade*.37-.16)*2.25)
-                            local crust=unit(.54+light*.31+noise*.31)
-                            soil_r=soil_r+(crust*.89-soil_r)*melt
-                            soil_g=soil_g+(crust*.99-soil_g)*melt
-                            soil_b=soil_b+((crust+.077)-soil_b)*melt
-                            cover=cover*(1-melt*.84)*(recipe.tundra and .86 or .48)
+                            local wind=mottle(v*4.8+terrain_depth*.84,y*6.6+terrain_bend*.31,salt+193)
+                            local drift=unit((frost*.58+wind*.57+patch*.19-grade*.42
+                                -talus*.23+.13)*3.15)
+                            local crust=unit(.42+light*.40)
+                            soil_r=soil_r+(crust*.89-soil_r)*drift
+                            soil_g=soil_g+(crust*.99-soil_g)*drift
+                            soil_b=soil_b+((crust+.077)-soil_b)*drift
+                            cover=cover*(1-drift*.91)*(recipe.tundra and .86 or .37)
+                            noise=noise*.37
                             veg_r,veg_g,veg_b=.18+light*.33,.22+light*.23,.11+light*.12
                         end
                     end
@@ -1256,7 +1260,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         -- One near escarpment and a broken group on the opposite bank;
         -- their terrain lines are built independently, not cloned sprites.
         local face=side==1 and .18 or .82
-        local scale=recipe.alpine and (.58+elevation*.25) or steppe and (.39+elevation*.31) or 1
+        local scale=recipe.alpine and (.24+elevation*.18) or steppe and (.39+elevation*.31) or 1
         place(face,.035,(.32+elevation*.26)*scale,.03,shapes:float(1.76,2.4))
         place(face+(side==1 and .07 or -.07),.022,(.23+elevation*.13)*scale,.05,shapes:float(1.61,2.21))
         for k=1,3+floor(elevation*5) do
@@ -1266,7 +1270,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local _,scale,bend,cut,shelf=Composition.section(composition,y,channel_top)
             local offset=w+cut+(shelf-cut)*shapes:float(.41,1.04)+bend*.02*scale
             place(x+bank*offset,y,
-                (.137-y*.29)*shapes:float(.51,1.38)*(recipe.alpine and .82 or steppe and (.51+elevation*.36) or 1),
+                (.137-y*.29)*shapes:float(.51,1.38)*(recipe.alpine and .58 or steppe and (.51+elevation*.36) or 1),
                 unit(y*1.7),shapes:float(1.12,2.6))
         end
         table.sort(parcels,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)

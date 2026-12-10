@@ -20,7 +20,7 @@ local function field(x,z,salt)
         (k+(cell(i+1,j+1,salt)-k)*a-h-(cell(i+1,j,salt)-h)*a)*b
 end
 
-function M.new(random,gorge,side,aspect,elevation,open)
+function M.new(random,gorge,side,aspect,elevation,open,alpine)
     local f=random:fork("habitat.projection.massifs.v1")
     local relief=.81+elevation*.58
     local masses={}
@@ -32,8 +32,18 @@ function M.new(random,gorge,side,aspect,elevation,open)
         masses[i]={x,z,f:float(.33,.63),f:float(.22,.37),
             rise*relief,f:float(-.43,.54)}
     end
+    if alpine then
+        -- A distant central saddle behind an offset dominant summit, and
+        -- closer unequal buttresses rather than a row of parallel slopes.
+        local a=masses[1]
+        a[1],a[2],a[3],a[4],a[5]=-side*f:float(.28,.42),f:float(.22,.29),
+            f:float(.40,.54),f:float(.34,.41),relief*f:float(.56,.64)
+        local b=masses[2]
+        b[1],b[2],b[4],b[5]=side*f:float(.51,.68), f:float(.30,.39),.37,relief*f:float(.38,.47)
+        for i=4,#masses do masses[i][5]=masses[i][5]*.76 end
+    end
     return {masses=masses,gorge=gorge,side=side,aspect=aspect,
-        phase=f:float(0,6.283),salt=f:integer(1,32748),relief=relief,open=open}
+        phase=f:float(0,6.283),salt=f:integer(1,32748),relief=relief,open=open,alpine=alpine}
 end
 
 local function surface(s,x,z)
@@ -75,6 +85,13 @@ local function surface(s,x,z)
     local plateau=.30+spine*.166+(warp-.46)*.108-cut*.057
         +sin(u*6.92-z*8.4+s.phase*.61)*.034
         +(wear-.49)*.038
+    if s.alpine then
+        plateau=plateau*.78
+        -- Gullies cut into the contiguous snowfield and expose ribs.
+        -- The broad fold controls the cut so it does not read as grain.
+        local gully=ease(1-abs(sin(drift*13.8+z*2.7))/.34)
+        peak=peak-gully*ease(peak/.39)*.071
+    end
     local h=.031+away*(.13+peak+(sum-peak)*.20+ledge*s.relief)
     return h+(plateau*s.relief-h)*distant,cut
 end
@@ -93,7 +110,7 @@ end
 -- geometry, not a calendar year or the current vegetation palette.
 local cached_key,cached_grid
 function M.prepare(s,checkpoint)
-    local parts={s.gorge,s.side,s.aspect,s.phase,s.salt,s.relief,tostring(s.open)}
+    local parts={s.gorge,s.side,s.aspect,s.phase,s.salt,s.relief,tostring(s.open),tostring(s.alpine)}
     for _,m in ipairs(s.masses) do
         for _,value in ipairs(m) do parts[#parts+1]=value end
     end
