@@ -1549,7 +1549,7 @@ function M.landscape_light(seed, region_id, band)
     return .24 + salt % 511 / 970, .76 - dim * .17, dim, salt
 end
 
-function M.landscape(region, color, seed, width, height, display_aspect, panorama_light, ice_strength, impact, impact_band, forest_moisture)
+function M.landscape(region, color, seed, width, height, display_aspect, panorama_light, ice_strength, impact, impact_band, forest_moisture, checkpoint)
     width, height = width or M.REGION_WIDTH, height or M.REGION_HEIGHT
     local sun_x, sun_y, dim, salt = M.landscape_light(seed, region.id, panorama_light)
     local water = region.biome == "ocean" or region.biome == "wetland"
@@ -1594,6 +1594,7 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
     end
 
     for ix = 0, width - 1 do
+        if checkpoint then checkpoint() end
         local x = ix / (width - 1)
         local px = width == M.REGION_WIDTH and ix or x * (M.REGION_WIDTH - 1)
         local ridge = smooth_noise(px * 0.30, 15, salt)

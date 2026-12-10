@@ -1558,8 +1558,7 @@ local FOREST_DETAIL_NAME = "eon_temperate_detail"
 local FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT = 768, 224
 local HABITAT_WIDTH, HABITAT_HEIGHT = PlanetMap.REGION_WIDTH * 2, 192
 
--- Keep the existing texture slot. The temporary, small preview is doubled
--- only for upload; a generated full-resolution card replaces these pixels.
+-- Archive cards share the same texture slot but use their own raster.
 local function expand_habitat_preview(pixels)
     local rows={}
     local stride=PlanetMap.REGION_WIDTH*4
@@ -1571,33 +1570,39 @@ local function expand_habitat_preview(pixels)
     return table.concat(rows)
 end
 
-local function bind_card_detail(self,node,name)
+local function bind_card_detail(self,node,name,placeholder)
     gui.set_texture(node,name)
+    gui.set_color(node,vmath.vector4(1,1,1,1))
+    if placeholder then gui.set_enabled(placeholder,false) end
     if self.android_probe then
         local mode=self.paused and "PAUSED" or "LIVE"
-        print(string.format("EON ANDROID HABITAT %s region=%d pixels=%dx%d",
-            mode,self.selected_region,HABITAT_WIDTH,HABITAT_HEIGHT))
+        local region=self.world.planet.map.regions[self.selected_region]
+        print(string.format("EON ANDROID HABITAT %s region=%d pixels=%dx%d biome=%s",
+            mode,self.selected_region,HABITAT_WIDTH,HABITAT_HEIGHT,region and region.biome or "unknown"))
     end
 end
 
-local function show_forest_detail(self, node, key, generate, tag, card, scope)
+local function show_forest_detail(self, node, key, generate, tag, card, scope, placeholder)
     local name=card and "eon_selected_biome" or FOREST_DETAIL_NAME
     local width,height=card and HABITAT_WIDTH or FOREST_DETAIL_WIDTH,card and HABITAT_HEIGHT or FOREST_DETAIL_HEIGHT
     local state = self.dynamic_textures[name]
     if state and state.revision == key and DynamicTexture.is_ready(state) then
-        if card then bind_card_detail(self,node,name) else gui.set_texture(node,name) end
+        if card then
+            self.habitat_detail_scope=scope
+            bind_card_detail(self,node,name,placeholder)
+        else gui.set_texture(node,name) end
         return
     end
     local pixels = self.pixel_cache:get(name .. ":" .. key)
     if pixels and upload_texture(self, name, width, height, pixels, key) then
         if card then
             self.habitat_detail_scope=scope
-            bind_card_detail(self,node,name)
+            bind_card_detail(self,node,name,placeholder)
         else gui.set_texture(node,name) end
         return
     end
     if self.forest_detail_failed == key then return end
-    self.forest_detail_target = {key=key,node=node,world=self.world}
+    self.forest_detail_target = {key=key,node=node,world=self.world,placeholder=placeholder}
     local job = self.forest_detail_job
     if not job or job.key ~= key or job.world ~= self.world then
         if not card and self.android_probe then
@@ -1643,7 +1648,7 @@ local function advance_forest_detail(self)
         self.pixel_cache:put(job.name .. ":" .. job.key, pixels, #pixels)
         if job.card then
             self.habitat_detail_scope=job.scope
-            bind_card_detail(self,target.node,job.name)
+            bind_card_detail(self,target.node,job.name,target.placeholder)
         else gui.set_texture(target.node,job.name) end
         if self.android_probe then
             print(string.format("EON ANDROID %s DETAIL region=%d pixels=%dx%d slices=%d max_cpu_ms=%.2f",
@@ -1651,6 +1656,7 @@ local function advance_forest_detail(self)
         end
     else
         self.forest_detail_failed = job.key
+        if target.placeholder then gui.set_text(target.placeholder,"Панорама недоступна") end
         print("EON FOREST DETAIL ERROR: " .. (ok and "upload" or tostring(pixels)))
     end
 end
@@ -1709,55 +1715,62 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local field = panorama and "region_panorama_key" or "landscape_key"
     local factor = panorama and 2 or 1
     local texture_width = PlanetMap.REGION_WIDTH * factor
-    -- The map uses the same scene recipe with a smaller, separately cached raster.
     local texture_height = panorama and PlanetMap.REGION_HEIGHT * factor or 96
-    local card = not panorama and self.view=="map" and layered
-    local card_key = card and key..":habitat-detail-v1"
-    local card_scope = card and table.concat({seed,region.id,region.biome,aspect,light},":")
-    local state = card and self.dynamic_textures[name]
-    local retain_card=card and self.habitat_detail_scope==card_scope and state and DynamicTexture.is_ready(state)
-    if self[field] ~= key and retain_card then
-        -- Keep a compatible image while new climate bands finish painting.
-        self[field]=key
-    elseif self[field] ~= key then
-        local cached_card = card_key and self.pixel_cache:get(name..":"..card_key)
-        local pixels = cached_card or cached_pixels(self, name, key, function()
-            if layered then
-                return ValleyIllustration.rasterize(seed, region.id, texture_width, texture_height,
-                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid,close_forest,region.biome)
-            end
-            if ocean then
-                return OceanIllustration.rasterize(seed,region.id,texture_width,texture_height,aspect,light,ocean)
-            end
-            local scene_region = elevation_band and
-                {id = region.id, biome = region.biome, elevation = elevation_band / 16} or region
-            local base = PlanetMap.landscape(scene_region, { r = r / steps, g = g / steps, b = b / steps }, seed,
-                texture_width, texture_height, aspect, light, ice / 8, impact, band, forest_moisture and forest_moisture / 8)
-            return PanoramaForeground.compose(base, texture_width, texture_height, seed, region.id, foreground, light, not panorama and 40 or nil)
+    local function raster(w,h,checkpoint,sprite_size)
+        if layered then
+            return ValleyIllustration.rasterize(seed, region.id, w, h,
+                aspect, light, elevation_band/16, forest_moisture/8, life_band/8,checkpoint,season,arid,close_forest,region.biome)
+        end
+        if ocean then
+            return OceanIllustration.rasterize(seed,region.id,w,h,aspect,light,ocean,checkpoint)
+        end
+        local scene_region = elevation_band and
+            {id = region.id, biome = region.biome, elevation = elevation_band / 16} or region
+        local base = PlanetMap.landscape(scene_region, { r = r / steps, g = g / steps, b = b / steps }, seed,
+            w, h, aspect, light, ice / 8, impact, band, forest_moisture and forest_moisture / 8,checkpoint)
+        return PanoramaForeground.compose(base,w,h,seed,region.id,foreground,light,sprite_size)
+    end
+    if not panorama and self.view=="map" then
+        -- The archive shares this GPU slot, so an old archive key cannot survive.
+        self.landscape_key=nil
+        local id=region.id
+        local card_key=key..":planet-habitat-native-v1"
+        local scope=table.concat({seed,id,region.biome,aspect,light,impact,band,ice},":")
+        local state=self.dynamic_textures[name]
+        local keep=self.habitat_detail_scope==scope and state and DynamicTexture.is_ready(state)
+        local placeholder
+        local node=add_box(self,x,y,width,height,keep and vmath.vector4(1,1,1,1) or COLORS.panel)
+        if keep then
+            if self.paused then gui.set_texture(node,name) else bind_card_detail(self,node,name) end
+        else
+            local unavailable=self.forest_detail_failed==card_key
+            placeholder=add_text(self,x,y,unavailable and "Панорама недоступна" or "Построение панорамы…",.42,COLORS.muted)
+        end
+        local worker=self.forest_detail_job
+        if not self.paused and worker and worker.card and worker.scope==scope then
+            card_key=worker.key
+        end
+        show_forest_detail(self,node,card_key,function(checkpoint)
+            return raster(HABITAT_WIDTH,HABITAT_HEIGHT,checkpoint)
+        end,"HABITAT",true,scope,placeholder)
+        return
+    end
+    if self[field] ~= key then
+        local pixels = cached_pixels(self, name, key, function()
+            return raster(texture_width,texture_height,nil,not panorama and 40 or nil)
         end)
-        if not panorama and not cached_card then pixels=expand_habitat_preview(pixels) end
+        if not panorama then pixels=expand_habitat_preview(pixels) end
         local ready=upload_texture(self,name,panorama and texture_width or HABITAT_WIDTH,
-            panorama and texture_height or HABITAT_HEIGHT,pixels,cached_card and card_key or key)
+            panorama and texture_height or HABITAT_HEIGHT,pixels,key)
         if ready then
             self[field] = key
-            if not panorama then self.habitat_detail_scope=cached_card and card_scope or nil end
+            if not panorama then self.habitat_detail_scope=nil end
         end
     end
     if self[field] == key then
         local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
-        if retain_card and not self.paused then bind_card_detail(self,node,name)
-        else gui.set_texture(node,name) end
-        if card then
-            local id=region.id
-            local worker=self.forest_detail_job
-            if not self.paused and worker and worker.card and worker.scope==card_scope then
-                card_key=worker.key
-            end
-            show_forest_detail(self,node,card_key,function(checkpoint)
-                return ValleyIllustration.rasterize(seed,id,HABITAT_WIDTH,HABITAT_HEIGHT,
-                    aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid,close_forest,region.biome)
-            end,"HABITAT",true,card_scope)
-        elseif layered and panorama and self.view == "region" then
+        gui.set_texture(node,name)
+        if layered and panorama and self.view == "region" then
             local id = region.id
             local detail_key = table.concat({seed,id,region.biome,aspect,light,elevation_band,forest_moisture,life_band,climate_band or "-",
                 region.biome=="temperate_forest" and "basalt-v1" or "-"}, ":")
