@@ -1160,6 +1160,51 @@ local function create_planet_controls(self,g)
     return cached
 end
 
+-- A key to the terrain colours, not a population ranking. Include the
+-- selected habitat even when it occupies only one cell of this world.
+local function draw_biome_key(self,g)
+    if self.layer~="biome" or self.save_blocked or self.world.meta.recovered_from_backup then return end
+    local regions=self.world.planet.map.regions
+    local focus=regions[self.selected_region]
+    local counts,items={},{}
+    for _,region in ipairs(regions) do
+        local id=region.biome
+        if EON.Biomes[id] and self.biome_colors[id] then
+            counts[id]=(counts[id] or 0)+1
+        end
+    end
+    for id in pairs(counts) do items[#items+1]=id end
+    table.sort(items,function(a,b)
+        if a==b then return false end
+        if focus and a==focus.biome then return true end
+        if focus and b==focus.biome then return false end
+        return counts[a]>counts[b] or (counts[a]==counts[b] and a<b)
+    end)
+    if #items==0 then return end
+    local left,width=g.side_left,g.side_width
+    local center=left+width*.5
+    local edge=vmath.vector4(.115,.242,.316,.87)
+    add_box(self,center,30,width,44,edge)
+    add_box(self,center,30,width-2,42,vmath.vector4(.018,.040,.066,1))
+    add_box(self,center,39,width-16,1,vmath.vector4(.108,.204,.278,.75))
+    local title=add_text(self,left+8,45,"ЦВЕТА БИОМОВ",.38,COLORS.migration)
+    gui.set_pivot(title,gui.PIVOT_W)
+    local columns=width>=272 and 3 or 2
+    local step=(width-12)/columns
+    for index=1,math.min(#items,columns*2) do
+        local id=items[index]
+        local x=left+8+((index-1)%columns)*step
+        local y=30-math.floor((index-1)/columns)*13
+        local selected=focus and focus.biome==id
+        local ink=self.biome_colors[id]
+        add_box(self,x+4,y,9,9,selected and COLORS.selected or edge)
+        add_box(self,x+4,y,7,7,ink)
+        local node=add_text(self,x+13,y,EON.Biomes[id].name,.39,
+            selected and COLORS.selected or COLORS.text)
+        gui.set_pivot(node,gui.PIVOT_W)
+    end
+end
+
 local function draw_planet_modes(self,g,legend)
     local modal=self.creator_modal and self.world.creator.pending
     if not modal then
@@ -1173,6 +1218,7 @@ local function draw_planet_modes(self,g,legend)
             end
         end
         if cached.title then legend="СЛОЙ: "..cached.title.."   ·   ПОСЕЛЕНИЯ: ЗОЛОТО" end
+        draw_biome_key(self,g)
     end
     add_text(self,g.map_left+g.grid_width*.5,g.legend_y,legend,.49,COLORS.muted)
 end
@@ -4172,11 +4218,17 @@ local function render(self)
         draw_species_panel(self, g)
     end
 
-    local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or 22,
-        "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
+    local planet_footer=self.view=="map"
+    local status=(self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or "") ..
-        (self.world.meta.recovered_from_backup and "  ·  МИР ВОССТАНОВЛЕН ИЗ РЕЗЕРВНОЙ КОПИИ" or ""),
+        (self.world.meta.recovered_from_backup and "  ·  МИР ВОССТАНОВЛЕН ИЗ РЕЗЕРВНОЙ КОПИИ" or "")
+    local footer = add_text(self, g.margin + (planet_footer and 16 or 6), planet_footer and 12 or 22,
+        (planet_footer and "" or "EON GENESIS CORE 0.2  ·  ")..status,
         0.48, COLORS.muted)
+    if planet_footer then
+        local signal=self.save_blocked and COLORS.disaster or (self.paused and COLORS.selected or COLORS.migration)
+        add_pie(self,g.margin+7,12,6,6,signal)
+    end
     gui.set_pivot(footer, gui.PIVOT_W)
     draw_creator_decision_modal(self,g)
     if profile then
