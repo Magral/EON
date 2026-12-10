@@ -33,7 +33,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"weather-layered-v10", seed, style, band}, ":")
+    local key = table.concat({"weather-layered-v11", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -84,6 +84,8 @@ function M.rasterize(seed, style, density, checkpoint)
     local tufts=field(rng:fork("tufts"),57)
     local haze=field(rng:fork("haze"),9)
     local ridges=field(rng:fork("front eddies"),67)
+    local curl_noise=field(rng:fork("front velocity"),19)
+    local folds=field(rng:fork("condensation folds"),81)
     local channels={}
     for i=0,source*source-1 do channels[i]=rgba:byte(i*4+4) end
     local envelope,lights,veil={},{},{}
@@ -124,20 +126,28 @@ function M.rasterize(seed, style, density, checkpoint)
                 local wave=front+.23*sin(u*3.1+phase)-u*.20+(broad-.5)*.24
                 local latitude=abs(v-wave)
                 local belt=max(0,1-latitude*(cold and 2.8 or 4.0))*max(0,min(1,(broad-.21)*1.8))
-                local plume,edge_band=0,0
+                local velocity=sample(curl_noise,19,gx*18.82,gy*18.82)-.5
+                local filament_fold=sample(folds,81,
+                    unit(gx+velocity*.028)*80.95,unit(gy+shear*.18)*80.95)
+                local plume,edge_band,high_arc=0,0,0
                 for _,system in ipairs(fronts) do
                     local xx,yy=u-system.u,v-system.v
                     local across=(xx*system.c+yy*system.s)/system.a
                     local along=(-xx*system.s+yy*system.c)/system.b
-                    local bent=along+across*across*.16-(billows-.5)*.24
-                    local distance=across*across+bent*bent
-                    if distance<1.6 then
-                        local lobe=min(1,max(0,1-distance*.70))
+                    local roll_arc=across*across*(.24+velocity*.23)
+                        +across*(.12+phase*.027)+(billows-.5)*.18
+                    local bent=along+roll_arc
+                    local distance=across*across*.88+bent*bent
+                    if distance<1.84 then
+                        local lobe=unit(1-distance*.64)
                         plume=max(plume,lobe*system.gain)
-                        local rough=(teeth-.5)*.21+(broad-.5)*.20
-                        local lip=abs(bent-.10+across*across*.34+rough)
-                        local line=unit(1-lip*3.1)*unit(1-abs(across)*.77)
-                        edge_band=max(edge_band,line*line*system.gain)
+                        local rough=(teeth-.5)*.12+(broad-.5)*.18+velocity*.37
+                        local lip=bent-.20+across*across*.27+rough
+                        local taper=unit(1-abs(across)*.84)
+                        local deck=unit(1-abs(lip)*2.65)*taper
+                        edge_band=max(edge_band,deck*deck*system.gain)
+                        local stacked=unit(1-abs(lip+.30+(filament_fold-.5)*.17)*6.7)
+                        high_arc=max(high_arc,stacked*stacked*taper*system.gain)
                     end
                 end
                 -- The edge belongs to each bank, not to an opaque
@@ -152,7 +162,7 @@ function M.rasterize(seed, style, density, checkpoint)
                     +belt*(storm and .09 or .025)+plume*.43+density_bias
                     +curl_break*.058+pockets*.043+edge_band*(.085+roll*.086)
                 local limit=storm and .52 or (cold and .556 or .568)
-                local core=min(1,max(0,(pressure-limit)*8.0))
+                local core=unit((pressure-limit+(filament_fold-.5)*.039)*8.25)
                 local windows=.32+.68*min(1,max(0,(billows+teeth*.26-.37)*2.65))
                 local bank=max(0,min(1,(plume+.08)*2.05))
                 local fray=unit(1-abs(pressure-limit+.064)*13.0)*unit((broad-.30)*3.1)
@@ -160,7 +170,17 @@ function M.rasterize(seed, style, density, checkpoint)
                 local film=(fibre*.24+unit((grain-.46)*2.6)*.052)*loft
                 -- The thin leading front breaks into intermittent filaments
                 -- and does not add a flat sheet over the ocean or the land.
-                film=film+edge_band*edge_band*fibre*roll*.16
+                local threads=unit((filament_fold*.65+grain*.51-.43)*2.7)
+                film=film+edge_band*edge_band*fibre*roll*.085+high_arc*threads*(.12+.10*body)
+                -- Thin polar streams circle the globe rather than
+                -- looking like a third copy of the central weather banks.
+                local wave_pole=.70+.075*sin(u*4.8+phase)+velocity*.15
+                local gap=abs(abs(v)-wave_pole)
+                local polar=unit(1-gap*8.6)*unit((broad*.65+billows*.61-.39)*2.34)
+                local polar_grain=sample(filament,46,unit(.50+u*.36)*45.95,
+                    unit(.5+(v+velocity*.16)*.46)*45.95)
+                local polar_fibre=unit(1-abs(polar_grain-.52)*7.5)
+                film=film+polar*polar*polar_fibre*unit((density-.35)*.67)*(cold and .29 or .18)
                 local limb=min(1,edge*8)
                 local breakwater=unit(.64+(teeth-.50)*.42+(grain-.50)*.52+fibre*.26)
                 local tower=core*windows*bank*(.43+breakwater*.33+curl_break*.24)
@@ -168,7 +188,8 @@ function M.rasterize(seed, style, density, checkpoint)
                 envelope[idx]=limb*tower
                 veil[idx]=limb*film
                 local daylight=unit(.53-nx*.49+ny*.53)
-                lights[idx]=.19+.23*daylight+.20*billows+.24*teeth+.07*fibre+roll*.11
+                lights[idx]=.17+.24*daylight+.17*billows+.24*teeth+.065*fibre
+                    +roll*.10+high_arc*.13+filament_fold*.08
             else
                 envelope[idx]=0
             end
@@ -184,12 +205,14 @@ function M.rasterize(seed, style, density, checkpoint)
         if cover > .002 then
             -- Neighbouring light and shadow run across the windward
             -- margin. Thin edges stay translucent over the ground.
-            local sunward=envelope[i+size-1] or 0
-            local leeward=envelope[i-size+1] or 0
-            local farther=envelope[i+(size-1)*3] or 0
-            local shelf=unit((farther-mass)*1.8)
-            local emboss=max(-.29,min(.47,(mass-sunward)*2.68+(mass-farther)*.61+(leeward-sunward)*.40))
-            local lit=max(.38,min(1,lights[i]+emboss+mass*.23-shelf*.17))
+            local x=(i-1)%size
+            local sunward=x>=1 and (envelope[i+size-1] or 0) or 0
+            local leeward=x<size-1 and (envelope[i-size+1] or 0) or 0
+            local farther=x>=3 and (envelope[i+(size-1)*3] or 0) or 0
+            local low_deck=x>=5 and (envelope[i+size*5-5] or 0) or 0
+            local shelf=unit((farther*.54+low_deck*.46-mass)*2.2)
+            local emboss=max(-.29,min(.47,(mass-sunward)*2.29+(mass-farther)*.94+(leeward-sunward)*.38))
+            local lit=max(.35,min(1,lights[i]+emboss+mass*.23-shelf*.19))
             -- Silver crests, blue shadow within the cloud banks, and a
             -- second faint cirrus sheet. Premultiplied in one texture.
             local warm=sunset and .11 or 0

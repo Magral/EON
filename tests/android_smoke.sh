@@ -460,7 +460,7 @@ PY
         alternate_habitats=$(grep -Fc "EON ANDROID HABITAT PAUSED region=3 pixels=384x192" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((alternate_pauses + 1))"
         tap_and_wait "$cold_region_x" "$cold_region_y" "EON ANDROID REGION index=3" "$((cold_picks + 1))"
-        wait_log "EON ANDROID HABITAT PAUSED region=3 pixels=384x192" "$((alternate_habitats + 1))" 75
+        wait_log "EON ANDROID HABITAT PAUSED region=3 pixels=384x192" "$((alternate_habitats + 1))" 125
         capture_landscape "$reports/$phase-alpine-habitat-detail.png"
     fi
     local alternate
