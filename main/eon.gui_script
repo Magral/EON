@@ -563,9 +563,14 @@ local function selected_species(self)
 end
 
 local function draw_header(self, g)
-    add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
-    add_box(self, g.width * 0.5, g.height - 48, g.width, 1, COLORS.border)
     local planet_header = self.view == "map"
+    add_box(self,g.width*.5,g.height-24,g.width,48,planet_header
+        and vmath.vector4(.012,.030,.053,1) or COLORS.panel)
+    add_box(self,g.width*.5,g.height-48,g.width,1,planet_header
+        and vmath.vector4(.122,.285,.36,.91) or COLORS.border)
+    if planet_header then
+        add_box(self,g.width*.5,g.height-47,g.width,1,vmath.vector4(.026,.092,.140,.90))
+    end
     local title_x = g.margin + (planet_header and 23 or 6)
     if planet_header then
         local halo=add_pie(self,g.margin+9,g.height-16,15,15,COLORS.migration)
@@ -602,7 +607,22 @@ local function draw_header(self, g)
     local controls_right = g.width - g.margin - navigation_inset
     local tab_width = 63 - navigation_inset / #tabs
     local start_x = controls_right - tab_width * #tabs - 62
-    add_button(self, start_x - 61, g.height - 28, 98, 30, "МИРЫ", "view_worlds", false)
+    if planet_header then
+        -- One navigation band; visual frame and hit areas stay separate.
+        local span=tab_width*#tabs
+        local center=start_x+span*.5
+        add_box(self,center,g.height-28,span+2,30,vmath.vector4(.095,.209,.277,.83))
+        add_box(self,center,g.height-28,span,28,vmath.vector4(.022,.056,.087,1))
+        add_box(self,center,g.height-15,span-8,1,vmath.vector4(.070,.154,.205,.86))
+        local archive_x=start_x-61
+        add_button(self,archive_x,g.height-28,98,30,nil,"view_worlds",false)
+        for i=0,2 do
+            add_box(self,archive_x-25+i*2.7,g.height-30+i*3.1,10-i*1.1,1.3,COLORS.migration)
+        end
+        add_text(self,archive_x+8,g.height-28,"МИРЫ",.50,COLORS.text)
+    else
+        add_button(self,start_x-61,g.height-28,98,30,"МИРЫ","view_worlds",false)
+    end
     for index = 1, #tabs do
         local item = tabs[index]
         local x = start_x + (index - 0.5) * tab_width
@@ -613,10 +633,15 @@ local function draw_header(self, g)
             local emphasis=active or marked
             local label=item.id=="map" and "ПЛАНЕТА" or
                 (item.id=="technology" and "ЭПОХИ" or (item.id=="history" and "ХРОНИКА" or item.label))
+            if index>1 then
+                add_box(self,x-tab_width*.5,g.height-28,1,14,vmath.vector4(.088,.171,.221,.61))
+            end
             if emphasis then
-                -- The active tab is a compact gold plaque, as on the
-                -- planet reference. The hit area remains full height.
-                add_button(self,x,g.height-28,tab_width-5,24,nil,item.action,true)
+                -- Keep active destinations bright, not the entire row.
+                add_box(self,x,g.height-28,tab_width-7,24,vmath.vector4(.49,.337,.147,1))
+                add_box(self,x,g.height-28,tab_width-9,22,vmath.vector4(.098,.062,.025,1))
+                add_box(self,x,g.height-38,tab_width-14,1,COLORS.selected)
+                add_box(self,x,g.height-17,tab_width-17,1,vmath.vector4(.76,.52,.24,.92))
             end
             local hit=add_box(self,x,g.height-28,tab_width-5,34,vmath.vector4(0,0,0,0))
             self.buttons[#self.buttons+1]={node=hit,action=item.action}
@@ -626,8 +651,21 @@ local function draw_header(self, g)
                 self.view=="map" and item.id=="map" and "ПЛАНЕТА" or item.label,item.action,active)
         end
     end
-    add_button(self, controls_right - 30, g.height - 28, 54, 30,
-        self.paused and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused)
+    local x=controls_right-30
+    if planet_header then
+        add_button(self,x,g.height-28,54,30,nil,"toggle_pause",self.paused)
+        local ink=self.paused and COLORS.selected or COLORS.migration
+        if self.paused then
+            -- Play icon without depending on glyph coverage in the font.
+            for i=0,4 do add_box(self,x-18+i*1.55,g.height-28,1.65,11-i*2.05,ink) end
+        else
+            add_box(self,x-17,g.height-28,2.4,10,ink)
+            add_box(self,x-12,g.height-28,2.4,10,ink)
+        end
+        add_text(self,x+6,g.height-28,self.paused and "ПУСК" or "ПАУЗА",.41,ink)
+    else
+        add_button(self,x,g.height-28,54,30,self.paused and "ПУСК" or "ПАУЗА","toggle_pause",self.paused)
+    end
 end
 
 local function draw_civilization_trade_routes(self, g, map)
@@ -1181,7 +1219,11 @@ local function draw_biome_key(self,g)
         return counts[a]>counts[b] or (counts[a]==counts[b] and a<b)
     end)
     if #items==0 then return end
-    local left,width=g.side_left,g.side_width
+    -- The rightmost map toggle sits above the footer. Its full touch
+    -- rectangle must also stay clear of labels in the colour key.
+    local left=math.max(g.side_left,g.map_end+5)
+    local width=g.side_left+g.side_width-left
+    if width<185 then return end
     local center=left+width*.5
     local edge=vmath.vector4(.115,.242,.316,.87)
     add_box(self,center,30,width,44,edge)
