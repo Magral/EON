@@ -402,6 +402,37 @@ local function pick_region(g, regions, x, y)
     end
 end
 
+-- Only routes involving the selected habitat are hinted on the
+-- illustrated globe. The migration layer owns the full network.
+local function draw_habitat_links(self,g,regions)
+    local links=Observatory.migration_routes(self.world,4,self.selected_region)
+    local seen={}
+    for _,link in ipairs(links) do
+        local remote=link.from_region==self.selected_region and link.to_region or link.from_region
+        local us,them=regions[self.selected_region],regions[remote]
+        if us and them and not seen[remote] and math.abs(us.x-them.x)<=1 then
+            local x0,y0=region_position(g,us)
+            local x1,y1=region_position(g,them)
+            local dx,dy=x1-x0,y1-y0
+            local length=math.sqrt(dx*dx+dy*dy)
+            if length>20 and math.min(y0,y1)>g.map_near_bottom+8
+              and math.max(y0,y1)<g.map_near_top-3 then
+                seen[remote]=true
+                local n=math.min(8,math.max(3,math.floor(length/7)))
+                local side=link.from_region==self.selected_region and 1 or -1
+                local ink=side>0 and vmath.vector4(.96,.72,.35,.76) or vmath.vector4(.53,.87,.91,.72)
+                for k=1,n do
+                    local t=.27+.56*(k-1)/math.max(1,n-1)
+                    local bend=side*t*(1-t)*.48
+                    local px,py=x0+dx*t-dy*bend,y0+dy*t+dx*bend
+                    add_pie(self,px,py,4.8,4.8,vmath.vector4(.017,.041,.070,.69))
+                    add_pie(self,px,py,2.7,2.7,ink)
+                end
+            end
+        end
+    end
+end
+
 local function draw_migration_routes(self, g, regions)
     local focus = self.migration_focus and self.selected_region or nil
     local routes = Observatory.migration_routes(self.world, 10, focus)
@@ -747,8 +778,8 @@ local function advance_clouds(self)
     end
 end
 
-local function organism_thumbnail(self, species, slot, x, y, size, live_traits)
-    if not slot or slot > 8 then
+local function organism_thumbnail(self, species, slot, x, y, size, live_traits, habitat_card)
+    if not slot or slot > (habitat_card and 11 or 8) then
         return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
     end
     local seed = self.world.meta.seed
@@ -1268,6 +1299,9 @@ local function draw_map(self, g)
         end
     end
 
+    if texture_ready and highlights and g.close_frame then
+        draw_habitat_links(self,g,map.regions)
+    end
     for index, region in ipairs(map.regions) do
         local x, y = region_position(g, region)
         local scale = region_row_scale(g, region)
@@ -1280,8 +1314,21 @@ local function draw_map(self, g)
         else
             if index == self.selected_region then
                 local diameter = math.min(cell_width, g.cell) * 0.85
-                local ring = add_pie(self, x, y, diameter, diameter, COLORS.selected)
-                gui.set_inner_radius(ring, diameter * 0.39)
+                if highlights then
+                    local shade=add_pie(self,x,y,diameter+6,diameter+6,vmath.vector4(.019,.037,.060,.86))
+                    gui.set_inner_radius(shade,diameter*.39)
+                    local halo=add_pie(self,x,y,diameter+10,diameter+10,vmath.vector4(.95,.60,.21,.23))
+                    gui.set_inner_radius(halo,diameter*.5+2)
+                    local ring=add_pie(self,x,y,diameter,diameter,COLORS.selected)
+                    gui.set_inner_radius(ring,diameter*.43)
+                    for _,sign in ipairs({-1,1}) do
+                        add_box(self,x+sign*(diameter*.5+2),y,5,1.3,COLORS.selected)
+                        add_box(self,x,y+sign*(diameter*.5+2),1.3,5,COLORS.selected)
+                    end
+                else
+                    local ring=add_pie(self,x,y,diameter,diameter,COLORS.selected)
+                    gui.set_inner_radius(ring,diameter*.39)
+                end
             end
         end
 
@@ -1865,8 +1912,11 @@ local function draw_region_panel(self, g)
     end
     add_box(self,center,action_y-20.5,scene_width,1,edge)
     add_box(self,left+1,action_y+5,2,20,brass)
-    text_at(left+10,action_y+9,biome and biome.name or "Неизвестный биом",.60,COLORS.text)
-    text_at(left+10,action_y-8,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
+    local scope=add_pie(self,left+15,action_y+7,15,15,brass)
+    gui.set_inner_radius(scope,5.9)
+    add_pie(self,left+15,action_y+7,4.3,4.3,COLORS.selected)
+    text_at(left+27,action_y+9,biome and biome.name or "Неизвестный биом",.60,COLORS.text)
+    text_at(left+27,action_y-8,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
     add_box(self,right-32,action_y-8,54,17,brass_dark)
     add_box(self,right-32,action_y-8,52,15,vmath.vector4(.096,.072,.036,1))
     text_at(right-10,action_y-8,"ОТКРЫТЬ ›",.36,COLORS.selected,gui.PIVOT_E)
@@ -1940,10 +1990,15 @@ local function draw_region_panel(self, g)
             local active=item.species==species
             local tile=add_box(self,x,101,tile_width-5,28,active and COLORS.accent_dark or COLORS.panel_alt)
             self.buttons[#self.buttons+1]={node=tile,action="local_species_"..item.index}
+            add_box(self,x,114,tile_width-8,1,active and brass or edge)
             if active then add_box(self,x,88,tile_width-8,2,COLORS.selected) end
-            add_atlas_image(self,x-tile_width*.25,102,18,18,species_art_role(item.species.role),.25)
-            add_text(self,x+tile_width*.12,106,integer(item.population),.41,active and COLORS.selected or COLORS.text)
-            add_text(self,x+tile_width*.12,96,compact_species_name(item.species.name,tile_width*.63,.31),.31,COLORS.muted)
+            local portrait=x-tile_width*.29
+            add_pie(self,portrait,101,25,25,vmath.vector4(.025,.079,.102,1))
+            -- Three separate small slots, so updating a card cannot
+            -- overwrite a globe marker or the large selected portrait.
+            organism_thumbnail(self,item.species,8+n,portrait,101,25,true,true)
+            add_text(self,x+tile_width*.13,106,integer(item.population),.42,active and COLORS.selected or COLORS.text)
+            add_text(self,x+tile_width*.13,96,compact_species_name(item.species.name,tile_width*.58,.32),.32,COLORS.muted)
         end
     else
         add_button(self, center - g.side_width * .30, 101, 60, 25, "◀ ВИД", "species_prev", false)
