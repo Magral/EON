@@ -469,6 +469,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 bank=bank-.057+sin(v*4+phase)*.036
             end
             local land=unit((bank-y)*height)
+            if recipe.alpine and projected then
+                -- The lower outwash fans climb into the same mountains,
+                -- instead of hiding them behind a level cut across the card.
+                local wall=unit((abs(x-open)-w*.68)/max(.04,w*3.2))
+                local lobe=mottle(v*8.6+terrain_bend*.72,y*5.2+phase,salt+547)
+                local joggle=(lobe-.49)*.094*wall
+                local apron=unit((bank+joggle+.026-y)*12.6)
+                land=apron*apron*(3-2*apron)
+            end
             if land>0 then
                 local damp=unit(1-abs(x-open)/(w*2.7+.05))
                 local d=unit((bank-y)*3.2)
@@ -566,7 +575,29 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         soil_r,soil_g,soil_b=soil_r*.91+rime*.17,soil_g*.99+rime*.23,soil_b+rime*.28
                         veg_r,veg_g,veg_b=.22+light*.31,.22+light*.26,.10+light*.13
                         noise=noise*(.58+grade*.20)
-                        if recipe.cold then
+                        if recipe.alpine then
+                            -- Coherent debris fans flow from the windward
+                            -- slabs onto the sheltered valley floor. Snow
+                            -- breaks on the ribs, not at a flat mask edge.
+                            local lateral=(x-open)/max(.11,w+.15)
+                            local silt=mottle(lateral*2.7+terrain_bend*.51, y*8.0+phase,salt+887)
+                            local roll=sin(lateral*5.1+y*18+silt*2.34)
+                            local rib=unit(1-abs(roll*.62+(silt-.39)*.84)*2.12)
+                                *unit(.24+grade*.51+talus*.41)
+                            local wind=mottle(v*4.1+terrain_depth*.63,y*5.9+terrain_bend*.25,salt+193)
+                            local hollow=unit(.61+wind*.53+patch*.25-grade*.52-rib*.37)
+                            local drift=unit((frost*.89+hollow*.49+strata*.053-.62)*3.95)
+                                *(1-rib*.79)
+                            local snow=.41+light*.32+rime*.08
+                            local slate=.17+light*.25+rib*.11+silt*.072
+                            soil_r=slate*(.93+oxide*.31)*(1-drift)+(snow*.88)*drift
+                            soil_g=slate*(.93+oxide*.09)*(1-drift)+(snow*.98)*drift
+                            soil_b=slate*(1.15-oxide*.31)*(1-drift)+(snow+.105)*drift
+                            stone=stone*(.38+rib*.48)*(1-drift)
+                            cover=cover*(1-drift*.95)*(1-rib*.75)*.26
+                            noise=noise*.20
+                            veg_r,veg_g,veg_b=.16+light*.21,.19+light*.19,.14+light*.14
+                        elseif recipe.cold then
                             local wind=mottle(v*4.8+terrain_depth*.84,y*6.6+terrain_bend*.31,salt+193)
                             local drift=unit((frost*.58+wind*.57+patch*.19-grade*.42
                                 -talus*.23+.13)*3.15)
@@ -574,7 +605,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             soil_r=soil_r+(crust*.89-soil_r)*drift
                             soil_g=soil_g+(crust*.99-soil_g)*drift
                             soil_b=soil_b+((crust+.077)-soil_b)*drift
-                            cover=cover*(1-drift*.91)*(recipe.tundra and .86 or .37)
+                            cover=cover*(1-drift*.91)*.86
                             noise=noise*.37
                             veg_r,veg_g,veg_b=.18+light*.33,.22+light*.23,.11+light*.12
                         end
@@ -610,7 +641,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local lr=.48+silt*.12-mud*.14
                     local lg=.33+silt*.092-mud*.107
                     local lb=.20+silt*.12+mud*.022
-                    if steppe then
+                    if recipe.alpine then
+                        local bank=unit(.65+strata*.30-seam*.16)
+                        cover=cover*(.49+.46*bank)
+                        local slate=.24+silt*.139-mud*.101
+                        lr,lg,lb=slate*.85,slate*.99,slate*1.15
+                    elseif steppe then
                         -- Cold sediment and clumped grasses break up the
                         -- channel edge instead of a bright continuous stripe.
                         cover=cover*(.45+unit(.43+strata*.62+seam*.73)*.51)
