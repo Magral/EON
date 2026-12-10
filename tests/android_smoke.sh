@@ -226,9 +226,9 @@ layer_y = 51
 globe_min_y, globe_max_y = layer_y + 17, 540 - 49
 overview_y_center = (globe_min_y + globe_max_y) / 2
 full_diameter = min(map_area - 24, (globe_max_y - globe_min_y - 32) * 8 / 7)
-close_scale = 1.028 + max(0, min(1, (logical_width / 540 - 1.80) / .42)) * .025
-planet_diameter = min(map_area - 96, 540 * close_scale)
-planet_y = globe_max_y - planet_diameter / 2 - 8
+close_scale = 1.074 + max(0, min(1, (logical_width / 540 - 1.80) / .42)) * .073
+planet_diameter = min(map_area - 73, 540 * close_scale)
+planet_y = globe_max_y - planet_diameter / 2 - 2
 civ_diameter = min(map_width * .72, map_width / 1.76 * 1.18, (486 - 84) / 1.035)
 civ_planet_y = (486 + 84) / 2
 # Center of row 4, column 8 (region 56), away from an edge or another control.

@@ -596,17 +596,29 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local froth=strand*strand*clamp((ribbon-.40)*2.6,0,.80)*basin
                             local fresnel=(1-z)^2
                             local light=clamp(.65-(nx*.37-ny*.39),.28,1.08)
-                            local zenith=clamp(.98-(nx+.30)^2*1.56-(ny-.31)^2*2.17,0,1)
-                            local reflect=zenith*zenith*basin*(.27+ribbon*.60)
-                            local pole=clamp((latitude-.61)*2.38,0,1)
-                            local marine=suspension*(.81-pole*.36)
-                            local cool=basin*clamp(-delta*1.65,0,.55)*(.46+ribbon*.36)
+                            -- Broad curved reflections give the water a
+                            -- quieter centre and defined wind corridors.
+                            -- Off-axis ripples retain air between highlights
+                            -- instead of turning every basin into flat blue.
+                            local body,face,_,shelf=sculpt_sample(sculpt,map_x,map_y)
+                            local channel=clamp((.55-face)*1.6+body*.45,0,.62)
+                            local lean=(curl-.5)*.24+spin*.13
+                            local zenith=clamp(1.02-(nx+.30+lean)^2*1.23-(ny-.31)^2*1.54,0,1)
+                            local cap=clamp((latitude-.61)*2.38,0,1)
+                            local ripple=smooth_noise(flow*1.11+(ribbon-.5)*2.7,cross*3.71,
+                                terrain_salt+13043)
+                            local reflected=zenith*zenith*basin*(.27+ribbon*.37+ripple*ripple*.53)
+                            local wake=front*clamp((ripple+.21*ribbon-.56)*2.72,0,.82)
+                                *(1-cap*.51)*basin
+                            local marine=suspension*(.83-cap*.37)
+                            local cool=basin*clamp(-delta*1.65+channel*.14,0,.59)*(.46+ribbon*.36)
+                            local ledge=shelf*light*clamp((face-.35)*1.64,0,.83)
                             local warmth=clamp((ocean_color.g-ocean_color.r)*3.95,.22,.85)
-                            red=red+reflect*.077+marine*.034+froth*.052+fresnel*cool*.025
-                            green=green+reflect*.152+marine*(.27+warmth*.15)*light
-                                +froth*.135*light+cool*.053
-                            blue=blue+reflect*.206+marine*.36*light+froth*.133
-                                +cool*(.15+fresnel*.066)
+                            red=red+reflected*.079+marine*.038+froth*.047+fresnel*cool*.025+wake*.029
+                            green=green+reflected*.167+marine*(.28+warmth*.16)*light
+                                +froth*.117*light+cool*.053+wake*.11+ledge*.031
+                            blue=blue+reflected*.236+marine*.34*light+froth*.115
+                                +cool*(.15+fresnel*.066)+wake*.121+ledge*.051
                         end
                     end
                     -- Steep opposing banks cast a cool fringe; at low

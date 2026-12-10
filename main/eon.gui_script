@@ -332,11 +332,11 @@ local function get_geometry(self)
     local close_frame = planet_stage and not self.planet_overview
         and (self.map_layers and self.map_layers.map or "biome") == "biome"
     if planet_stage then
-        -- Keep a close view, but don't lose the southern land and its
-        -- coastal silhouettes on very wide screens.
+        -- Use more of the left pane for the illustration, especially
+        -- on wide displays. The second framing still exposes both poles.
         local row_center_span=globe_max_y-globe_min_y-32
-        local close_scale=1.028+math.max(0,math.min(1,(width/height-1.80)/.42))*.025
-        planet_diameter=close_frame and math.min(map_area-96,height*close_scale)
+        local close_scale=1.074+math.max(0,math.min(1,(width/height-1.80)/.42))*.073
+        planet_diameter=close_frame and math.min(map_area-73,height*close_scale)
             or math.min(map_area-24,row_center_span*8/7)
     else
         planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
@@ -345,7 +345,7 @@ local function get_geometry(self)
     if close_frame then
         -- Keep the lit northern limb and crop down into the surface, like
         -- the reference, rather than cutting the sphere at both ends.
-        planet_center_y=globe_max_y-planet_diameter*.5-8
+        planet_center_y=globe_max_y-planet_diameter*.5-2
     end
     -- Use the empty gutter beside the planetary illustration for the
     -- habitat card, without moving the globe or its hit map.
@@ -1285,7 +1285,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-704-v13:"..tostring(year)
+            local key=scope..":orbital-live-704-v14:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
@@ -1294,6 +1294,15 @@ local function draw_map(self, g)
                 {r=ocean.x,g=ocean.y,b=ocean.z},insolation_band)
         end
         draw_clouds(self, g, center_x, center_y)
+        if g.close_frame then
+            -- Let the globe recede into the lower navigation strip rather
+            -- than looking like an image cut off with a straight edge.
+            for i=0,5 do
+                local fade=(1-i/6)^1.55*.89
+                add_box(self,g.width*.5,g.map_near_bottom+2+i*4,g.width,4,
+                    vmath.vector4(COLORS.background.x,COLORS.background.y,COLORS.background.z,fade))
+            end
+        end
         -- The natural atmosphere is the edge on the biome view; guide lines
         -- remain on thematic layers where they help read location.
         if self.layer ~= "biome" then
