@@ -352,14 +352,20 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             -- ledges but strips the windward rock ribs.
                             -- Keep the shadowed stone cool, not grey snow.
                             local ridges=unit((face*.77+fold*.55+fracture*.20-.38)*2.4)
-                            local drape=unit(.53+wind*.55+rill*.31-bedding*.18-ridges*.50)
-                            local snowline=frost*.82+(height_at-.29)*1.06+drape*.56-.68
-                            drift=unit(snowline*5.4)*(1-ridges*.86)*(1-fissure*.28)
-                            local lip=unit(1-abs(snowline-.14)*10.5)*drape*beam
-                            snowlight=.27+beam*.57+lip*.12+bedding*.021
-                            cold_r=rr*(.65+beam*.25)-wear*.025
-                            cold_g=gg*(.74+beam*.16)
-                            cold_b=bb*(.93+beam*.11)+.047
+                            -- Overlapping strata preserve a dark cliff face
+                            -- below each windward cornice. Snow pockets taper
+                            -- into the same gullies and leave exposed slate.
+                            local notch=unit((rill*1.35+wear*.44+(1-normal)*.33-.58)*2.22)
+                            local drape=unit(.50+wind*.58+rill*.27-bedding*.18-ridges*.50-notch*.23)
+                            local snowline=frost*.82+(height_at-.29)*1.01+drape*.54-.68
+                            drift=unit(snowline*5.7)*(1-ridges*.84)*(1-fissure*.34)*(1-notch*.47)
+                            local lip=unit(1-abs(snowline-.12)*11.5)*drape*beam
+                            local undercut=unit((beds-.28)*5.5)*unit((.74-beds)*4.0)
+                                *ridges*unit(.42+fold*.61)
+                            snowlight=.26+beam*.60+lip*.16+bedding*.043-notch*.053
+                            cold_r=rr*(.65+beam*.31)-wear*.025-undercut*.058+bedding*.029
+                            cold_g=gg*(.74+beam*.21)-undercut*.050+bedding*.023
+                            cold_b=bb*(.93+beam*.13)+.043-undercut*.029
                         end
                         rr=cold_r+(snowlight-cold_r)*drift
                         gg=cold_g+(snowlight+.073-cold_g)*drift

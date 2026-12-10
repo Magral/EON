@@ -1731,7 +1731,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         key = table.concat({seed,region.id,region.biome,aspect,light,elevation_band,
             forest_moisture,life_band,climate_band or "-",close_forest and "near-bank" or "wide",
             region.biome=="temperate_forest" and (close_forest and "ravine-falls-and-ridges-v3" or "basalt-v1")
-                or region.biome=="alpine" and "alpine-aprons-v2" or "-"}, ":")
+                or region.biome=="alpine" and "alpine-aprons-v3" or "-"}, ":")
     end
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
@@ -1887,11 +1887,20 @@ local function draw_region_panel(self, g)
     local biosphere_gallery=self.layer=="biome"
     local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
     local has_city=local_city and local_society and not local_society.extinct
-    -- Give the picture the space freed by the hidden plant cards. Only
-    -- fauna and the settlement action may reserve space below the facts.
-    local landscape_extra=biosphere_gallery and not species and 58 or 0
+    local nearby = biosphere_gallery and nearby_species(self) or {}
+    -- Use the empty portion of the gallery for art. Keep the existing
+    -- controls and clearance for multi-species and settlement rows.
+    local landscape_extra=0
     local top, bottom = g.height-54, 59
-    if landscape_extra>0 and not has_city then bottom=math.max(bottom,top-367) end
+    local single_fauna=biosphere_gallery and species and #nearby<=1
+        and not has_city and not self.region_species_pinned
+    if biosphere_gallery and not species then
+        landscape_extra=58
+        if not has_city then bottom=math.max(bottom,top-367) end
+    elseif single_fauna then
+        landscape_extra=33
+        bottom=math.max(bottom,97)
+    end
     local scene_width = g.side_width-12
     local left, right = center-scene_width*.5, center+scene_width*.5
     local biome = EON.Biomes[summary.biome]
@@ -1994,7 +2003,7 @@ local function draw_region_panel(self, g)
         text_at(right-8,number_y-(biosphere_gallery and 8 or 13),"Жизнь  "..integer(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
     end
 
-    local card_y = biosphere_gallery and 165 or 143
+    local card_y = single_fauna and 132 or (biosphere_gallery and 165 or 143)
     local card_h = biosphere_gallery and 52 or 59
     if species or not biosphere_gallery then
         add_box(self,center,card_y,scene_width,card_h,well)
@@ -2029,7 +2038,6 @@ local function draw_region_panel(self, g)
         add_button(self, center, 73, scene_width-12, 24,
             "ПОСЕЛЕНИЕ  ·  "..integer(local_city.population).." ЖИТ.", "settlement_local", false)
     end
-    local nearby = self.layer=="biome" and nearby_species(self) or {}
     if #nearby>1 then
         local count = math.min(#nearby,3)
         local tile_width = (scene_width-12)/count
