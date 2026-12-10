@@ -1106,53 +1106,86 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
     return out,visible_count,mouths
 end
 
--- This coast pass is attached to scanlines only for the paused detail globe.
--- The live/touch-path raster never evaluates the extra shoreline materials.
--- Aerial stands give the biome view the illustrated scale of an atlas.
--- Reuse the habitat art, but anchor each stand to seeded land in the actual
--- biome. The bounded row spans are composited into the existing detail map.
-local function stand_rows(regions,size,seed,art,insolation,checkpoint)
+-- Spread small canopy groups along real forest belts. Reserve a few
+-- larger illustrated groves for healthy, separated lowland focal points.
+local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint)
     if not art then return {},0 end
-    local result,count={},0
+    local result,candidates,count={},{},0
     local light=clamp(.65+.04*(tonumber(insolation) or 9),.67,1)
     local salt=(seed+8783)*144269
+    local function stamp(px,py,w,h,image,tone,wet,cool,flip,feature)
+        w,h=math.max(7,math.floor(w)),math.max(6,math.floor(h))
+        local x,y=math.floor(px-w*.5),math.floor(py-h*.19)
+        local shadow=math.max(3,math.floor(h*(feature and .24 or .15)))
+        local item={x=x,w=w,y=y,h=h,art=image,light=tone,wet=wet,
+            cool=cool,flip=flip,feature=feature,shadow=shadow}
+        for iy=math.max(0,y-shadow),math.min(y+h-1,size-1) do
+            local line=result[iy]
+            if not line then line={}; result[iy]=line end
+            line[#line+1]=item
+        end
+        count=count+1
+    end
     for row=1,8 do
         for col=1,16 do
             local r=regions[(row-1)*16+col]
-            local crown=art[r.biome]
+            local family=art[r.biome]
+            local crown=family and family[1]
             local life=r.biomass or 0
             if crown and life>.23 then
                 local wet=r.climate_mean_moisture or r.moisture or .55
                 local high=r.elevation or .55
                 local temp=r.climate_mean_temperature or r.temperature or .55
-                local odds=clamp(.46+life*.49+(wet-.55)*.32-high*.24,.18,.81)
+                local odds=clamp(.24+life*.49+(wet-.55)*.32-high*.24,.12,.68)
                 for patch=1,3 do
                     local roll=noise_sample(col*4+patch,row,salt)
-                    if roll<odds*(patch==1 and 1 or (patch==2 and .76 or .43)) then
-                        local lon=col-8.5+(noise_sample(col,row*5+patch,salt+1843)-.5)*.51
-                        local lat=1-(row-.5+(noise_sample(col,row*3+patch,salt+3689)-.5)*.48)/4
-                        local projection=math.sqrt(1-lat*lat)
-                        local spread=(.016+.030*clamp(life,0,1)+.008*wet)
+                    local gx=col+(noise_sample(col,row*5+patch,salt+1843)-.5)*.51
+                    local gy=row+(noise_sample(col,row*3+patch,salt+3689)-.5)*.48
+                    local lat=1-(gy-.5)/4
+                    local projection=math.sqrt(1-lat*lat)
+                    local lon=(gx-8.5)/8
+                    local px,py=size*(.5+lon*projection*.5),size*(.5+lat*.5)
+                    local strike,sunface,cut=sculpt_sample(sculpt,gx,gy)
+                    local tone=light*(.67+.12*projection+.35*sunface)
+                    local cool=clamp((.55-temp)*1.8,0,.4)
+                    local flip=roll<odds*.41
+                    if roll<odds*(patch==1 and 1 or (patch==2 and .62 or .24)) then
+                        local spread=(.014+.030*clamp(life,0,1)+.008*wet)
                             *(.83+.29*noise_sample(col*3+patch,row,salt+7261))
                             *(patch==1 and 1 or (patch==2 and .69 or .44))
-                        local w=math.max(7,math.floor(size*spread*projection))
-                        local h=math.max(6,math.floor(size*spread*(r.biome=="boreal_forest" and .61 or .46)))
-                        local x=math.floor(size*(.5+lon/16*projection)-w*.5)
-                        local y=math.floor(size*(.5+lat*.5)-h*.23)
-                        local item={x=x,w=w,y=y,h=h,art=crown,
-                            light=light*(.74+.23*projection+.10*(1-lon/8)),
-                            cool=clamp((.55-temp)*1.8,0,.4),flip=roll<odds*.41}
-                        for py=math.max(0,y-3),math.min(y+h-1,size-1) do
-                            local line=result[py]
-                            if not line then line={}; result[py]=line end
-                            line[#line+1]=item
-                        end
-                        count=count+1
+                        stamp(px,py,size*spread*projection,size*spread*(r.biome=="boreal_forest" and .61 or .46),
+                            crown,tone,wet,cool,flip,false)
+                    end
+                    local score=life*.66+wet*.25+cut*.20-strike*.22-high*.19+projection*.12+roll*.10
+                    if patch==1 and life>.59 and high<.72 and projection>.70 and math.abs(lon)<.79 then
+                        candidates[#candidates+1]={px=px,py=py,score=score,sz=(.063+life*.035)*size,
+                            tone=tone,wet=wet,cool=cool,flip=flip,crown=crown,hero=family[2] or crown,
+                            tall=r.biome=="boreal_forest" and .71 or .58,index=(row-1)*16+col}
                     end
                 end
             end
         end
         if checkpoint then checkpoint(row,9) end
+    end
+    table.sort(candidates,function(a,b)
+        return a.score>b.score or (a.score==b.score and a.index<b.index)
+    end)
+    local featured={}
+    for _,q in ipairs(candidates) do
+        if #featured>=3 then break end
+        local separate=true
+        for _,previous in ipairs(featured) do
+            if (q.px-previous.px)^2+(q.py-previous.py)^2<(size*.175)^2 then separate=false; break end
+        end
+        if separate then
+            featured[#featured+1]=q
+            stamp(q.px-q.sz*.24,q.py+q.sz*.08,q.sz*.62,q.sz*.36,
+                q.crown,q.tone*.80,q.wet,q.cool,not q.flip,true)
+            stamp(q.px+q.sz*.20,q.py+q.sz*.04,q.sz*.54,q.sz*.31,
+                q.crown,q.tone*.87,q.wet,q.cool,q.flip,true)
+            stamp(q.px,q.py,q.sz*.83,q.sz*q.tall,
+                q.hero,q.tone,q.wet,q.cool,q.flip,true)
+        end
     end
     return result,count
 end
@@ -1161,7 +1194,8 @@ local function stand_pixel(pixel,px,py,span)
     local x,y=px-span.x,py-span.y
     local r,g,b,alpha=string.byte(pixel,1,4)
     local base_x=(x+.5)/span.w
-    local shade=clamp(1-((base_x-.57)*2.1)^2-((y+.6)/4.3)^2,0,1)*.43
+    local shade=clamp(1-((base_x-.63)*2.30)^2-((y+1.4)/span.shadow)^2,0,1)
+        *(span.feature and .62 or .36)
     local cr,cg,cb,ca=0,0,0,0
     if y>=0 then
         local art=span.art
@@ -1183,12 +1217,13 @@ local function stand_pixel(pixel,px,py,span)
     -- Let the underlying biome tint the distant crowns. Their bases
     -- disappear into the slope rather than looking like pinned decals.
     local root=clamp((y+.4)/math.max(1,span.h*.29),0,1)
-    local density=.62*root
+    local density=(span.feature and .87 or .63)*root
     local mix=(1-shade*.45)*(1-ca*density/255)
     local l=span.light*density*alpha/255
-    return string.char(math.min(alpha,math.floor(r*mix+(cr*.85+cg*.11)*l*(1-span.cool*.49)+.5)),
-        math.min(alpha,math.floor(g*mix+(cg*.95+ca*.031)*l+.5)),
-        math.min(alpha,math.floor(b*mix+(cb+ca*span.cool*.26)*l+.5)),alpha)
+    local wet=clamp((span.wet-.41)*1.8,0,1)
+    return string.char(math.min(alpha,math.floor(r*mix+(cr*.95+cg*.084)*l*(1-span.cool*.44-wet*.17)+.5)),
+        math.min(alpha,math.floor(g*mix+(cg*(1.04+wet*.18)+ca*.038)*l+.5)),
+        math.min(alpha,math.floor(b*mix+(cb+ca*(span.cool*.26+wet*.09))*l+.5)),alpha)
 end
 
 function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art)
@@ -1209,8 +1244,8 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local shore_salt=(raster_seed+887)*144269
     local detail_salt=(raster_seed+4099)*144269
     local river_rows,channels,mouth_rows=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
-    local stands,stand_count=stand_rows(regions,size,raster_seed,stand_art,insolation,checkpoint)
     local sculpt=sculpt_orbital(regions,land,height,raster_seed,checkpoint)
+    local stands,stand_count=stand_rows(regions,size,raster_seed,stand_art,insolation,sculpt,checkpoint)
     local finished={}
     local function coat_row(py,pixels)
         local rivers,mouths=river_rows[py],mouth_rows[py]
