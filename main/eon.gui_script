@@ -4891,10 +4891,11 @@ function update(self, dt)
     advance_biome_refresh(self)
     advance_clouds(self)
     -- Run at most one expensive raster slice per frame. The selected
-    -- habitat gets two of every three slices while both jobs are pending,
-    -- so the card can appear without waiting for a full hemisphere.
+    -- habitat finishes first on pause: the region just opened by the
+    -- player should not compete with the larger background globe.
+    -- In live mode reserve one slice in three for the global view.
     local orbital, habitat = self.orbital_job, self.forest_detail_job
-    if habitat and (not orbital or (orbital.slices + habitat.slices) % 3 ~= 2) then
+    if habitat and (self.paused or not orbital or (orbital.slices + habitat.slices) % 3 ~= 2) then
         advance_forest_detail(self)
     elseif orbital then
         advance_orbital_detail(self)
