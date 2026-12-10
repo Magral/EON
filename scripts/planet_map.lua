@@ -250,7 +250,7 @@ end
 -- so changing the pigment does not change the terrain or its shadows.
 local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
     local w,h=288,144
-    local heights,forms,shade,cuts,shelves={},{},{},{},{}
+    local heights,forms,shade,cuts,shelves,faces={},{},{},{},{},{}
     local salt=(seed+6421)*144269
     local function noise(x,y,period,k)
         local ix,iy=math.floor(x),math.floor(y)
@@ -338,13 +338,19 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
             local broad=(west+east+north+south)*.25
             local bowl=clamp((broad-z)*6.3,0,.26)
             shade[i]=clamp(.53+(normal-.79)*1.07-cast-bowl,.075,.98)
+            -- A separate larger lighting scale gives the entire massif a
+            -- windward wall and a lee basin even where the fine spurs break.
+            local horizon_far=height(px-10,py-9)-z
+            local rise=height(px+5,py+5)-height(px-5,py-5)
+            local shadow_basin=clamp((horizon_far-.064)*2.65,0,.49)
+            faces[i]=clamp(.51+rise*2.83-shadow_basin,.05,.97)
         end
         if checkpoint then checkpoint(py+1,h+1) end
     end
-    return {w=w,h=h,forms=forms,shade=shade,cuts=cuts,shelves=shelves}
+    return {w=w,h=h,forms=forms,shade=shade,cuts=cuts,shelves=shelves,faces=faces}
 end
 
-local function sculpt_sample(field,x,y)
+local function sculpt_sample(field,x,y,macro)
     local w,h=field.w,field.h
     x=(x-.5)*w/16-.5
     y=clamp((y-.5)*h/8-.5,0,h-1)
@@ -355,10 +361,12 @@ local function sculpt_sample(field,x,y)
     local a,b,c,d=row+ax,row+bx,next_row+ax,next_row+bx
     local wa,wb,wc,wd=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
     local f,s,g,bottom=field.forms,field.shade,field.cuts,field.shelves
+    local face=macro and field.faces
     return f[a]*wa+f[b]*wb+f[c]*wc+f[d]*wd,
         s[a]*wa+s[b]*wb+s[c]*wc+s[d]*wd,
         g[a]*wa+g[b]*wb+g[c]*wc+g[d]*wd,
-        bottom[a]*wa+bottom[b]*wb+bottom[c]*wc+bottom[d]*wd
+        bottom[a]*wa+bottom[b]*wb+bottom[c]*wc+bottom[d]*wd,
+        face and (face[a]*wa+face[b]*wb+face[c]*wc+face[d]*wd)
 end
 
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief, sculpt)
@@ -735,7 +743,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     -- mountain chains; its second scale breaks the flanks
                     -- into spurs. One packed sample per active globe pixel.
                     local packed = fields and fields.rock[output]
-                    local crest, face, ravine, striae
+                    local crest, face, ravine, striae, broad_face
                     if not packed then
                         local fold, flank = smooth_noise(detail_x*.67+detail_y*.52+(terrain-.5)*8,
                             detail_y*2.9-detail_x*1.42+(detail-.5)*5, detail_salt+17391, true)
@@ -745,7 +753,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local face=clamp(.5+flank*3.4,0,1)
                         local cut=clamp((.55-fold)*1.42-flank*1.28,0,1)
                         if sculpt then
-                            local e,s,f=sculpt_sample(sculpt,map_x,map_y)
+                            local e,s,f,_,large=sculpt_sample(sculpt,map_x,map_y,true)
+                            broad_face=large
                             ridge=clamp(e*1.11+ridge*.21,0,1)
                             -- Exposed slopes carry a fine counter-slope.
                             -- Keep the broad normal, but carve sharp joints
@@ -900,6 +909,19 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local shadow=clamp((.55-face)*3.52+incision*1.22,0,.91)*uplift+lee*.43
                         local beam=clamp((face-.50)*4.05,0,.88)*uplift
                         local bounce=clamp((1-face)*incision*.54,0,.18)
+                        if broad_face then
+                            -- Open the whole shoulder to the light and hold
+                            -- the shadow together across neighbouring gullies.
+                            -- Soft terrain and cliffs do not share the same tone.
+                            local local_mass=clamp(uplift*.87+crest*.48,0,.91)
+                                *inland*(1-pole*.72)
+                            local wall=clamp((broad_face-.55)*2.8,0,.84)*local_mass
+                            local basin_shade=clamp((.51-broad_face)*2.6,0,.85)*local_mass
+                            shadow=clamp(shadow*.83+basin_shade*.57,0,.96)
+                            beam=clamp(beam*.79+wall*.63,0,.96)
+                            relief=clamp(relief+wall*.23-basin_shade*.41,.32,1.35)
+                            stone_cover=clamp(stone_cover+wall*.23*(1-cover*.69),0,.92)
+                        end
                         -- Distant ridges remain cool; only the grounded
                         -- directly lit face receives the warm edge.
                         soil_b=soil_b+bounce*.074
