@@ -329,15 +329,19 @@ local function get_geometry(self)
     local globe_max_y = height - (planet_stage and 49 or 54)
     local planet_center_y = (globe_min_y + globe_max_y) * .5
     local planet_diameter
-    local close_frame = planet_stage and not self.planet_overview
-        and (self.map_layers and self.map_layers.map or "biome") == "biome"
+    local habitat_stage = planet_stage and (self.map_layers and self.map_layers.map or "biome") == "biome"
+    local close_frame = habitat_stage and not self.planet_overview
+    local close_diameter
+    local map_center_x=margin+map_area*.5
+    local side_left=margin+map_area+28
+    local side_width=math.max(180,width-map_area-margin*2-28)
     if planet_stage then
-        -- Keep the close frame large, but expose a second band of
-        -- southern terrain before the action bar rather than pushing it below.
+        -- Keep the globe at native presentation scale. Use the horizontal
+        -- room it cannot fill on wide phones for the attached reading pane.
         local row_center_span=globe_max_y-globe_min_y-32
         local close_scale=.992+math.max(0,math.min(1,(width/height-1.80)/.42))*.039
-        planet_diameter=close_frame and math.min(map_area-73,height*close_scale)
-            or math.min(map_area-24,row_center_span*8/7)
+        close_diameter=math.min(map_area-73,height*close_scale)
+        planet_diameter=close_frame and close_diameter or math.min(map_area-24,row_center_span*8/7)
     else
         planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
             (globe_max_y - globe_min_y) / 1.035)
@@ -347,9 +351,16 @@ local function get_geometry(self)
         -- the reference, rather than cutting the sphere at both ends.
         planet_center_y=globe_max_y-planet_diameter*.5-2
     end
-    -- Use the empty gutter beside the planetary illustration for the
-    -- habitat card, without moving the globe or its hit map.
-    local habitat_gutter=close_frame and 24 or 0
+    if habitat_stage then
+        -- Keep the right edge on the safe margin and reserve room for the
+        -- atmospheric limb and region markers. Use the close-frame edge
+        -- in both views so zooming does not also move the habitat action.
+        local pane_edge=side_left+side_width
+        local globe_edge=map_center_x+close_diameter*.5
+        local dock=math.max(globe_edge+24,pane_edge-432)
+        side_left=math.min(side_left,math.max(margin,dock))
+        side_width=pane_edge-side_left
+    end
     local cell_x = planet_diameter / 16
     local cell = planet_diameter / 8
     return {
@@ -373,8 +384,8 @@ local function get_geometry(self)
         map_rows = 8,
         map_left = margin + (map_area - grid_width) * 0.5,
         map_bottom = planet_center_y - grid_height * 0.5,
-        side_left = margin + map_area + 28 - habitat_gutter,
-        side_width = math.max(180, width - map_area - margin * 2 - 28) + habitat_gutter
+        side_left = side_left,
+        side_width = side_width
     }
 end
 
@@ -1907,7 +1918,7 @@ local function draw_region_panel(self, g)
     -- Use the empty portion of the gallery for art. Keep the existing
     -- controls and clearance for multi-species and settlement rows.
     local landscape_extra=0
-    local top, bottom = g.height-54, 59
+    local top, bottom = biosphere_gallery and g.map_near_top-2 or g.height-54, 59
     local single_fauna=biosphere_gallery and species and #nearby<=1
         and not has_city and not self.region_species_pinned
     if biosphere_gallery and not species then
