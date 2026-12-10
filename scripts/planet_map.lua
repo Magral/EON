@@ -1367,69 +1367,65 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         end
                     end
                 elseif cover>=.85 then
-                    -- Individual ridge faces remain visible between coherent
-                    -- forest stands; their locations are controlled by biome
-                    -- and biomass, not colored circles sprinkled on the map.
+                    -- Separate rooted canopy from exposed bedrock. Both
+                    -- can contribute at their boundary; avoid a hard switch
+                    -- that paints a continuous strip of only one material.
                     local canopy=forest[nw]*a+forest[ne]*b+forest[sw]*c+forest[se]*d
                     local high=height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d
                     if canopy>.09 or high>.60 then
                         local x,y=u*224,v*112
                         local patch=smooth_noise(x*1.83+y*.33,y*2.28-x*.54,detail_salt+317)
-                        local grain=smooth_noise(x*5.2,y*4.4,shore_salt+1987)
+                        local grain=smooth_noise(x*6.2,y*4.9,shore_salt+1987)
                         local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
-                        -- Keep the major ridge continuous through each biome.
-                        -- Local drainage separates canopy stands and reveals
-                        -- opposing facets of the same terrain, not random dots.
-                        local treeline=clamp((patch+grain*.19+cut*.20-strike*.22-.49)*4.5,0,1)*canopy
-                        local rocks=clamp((high-.55)*3.2+strike*.26,0,1)
-                            *clamp((grain+strike*.34-cut*.16-.42)*2.8,0,1)*(1-treeline)
-                        local strength=(treeline*.26+rocks*.24)
-                        if strength>0 then
-                            local r,g,blue,alpha=string.byte(pixels[px+1],1,4)
-                            local dr,dg,db
-                            if treeline>rocks then
-                                dr,dg,db=.068+grain*.13,.18+grain*.34,.115+grain*.19
-                                if canopy_tile then
-                                    local crown=canopy_tone(canopy_tile,sx,sy,patch,raster_seed)
-                                    local lit=clamp((crown-.33)*1.62,0,1)
-                                    -- Dark canopy gaps do not obscure the
-                                    -- large terrain shadow from the globe.
-                                    local ca,cb,cc,cd=forest[nw]*a,forest[ne]*b,forest[sw]*c,forest[se]*d
-                                    local n,m,o,p=colors[nw],colors[ne],colors[sw],colors[se]
-                                    local light=(.38+sunface*.29+lit*.64)/canopy
-                                    dr=.029+(n.r*ca+m.r*cb+o.r*cc+p.r*cd)*light
-                                    dg=.037+(n.g*ca+m.g*cb+o.g*cc+p.g*cd)*light
-                                    db=.038+(n.b*ca+m.b*cb+o.b*cc+p.b*cd)*light
-                                    strength=clamp(strength+treeline*.31*scale,0,.62)
-                                end
+                        local grove=clamp((patch+grain*.14+cut*.24-strike*.22-.40)*3.6,0,1)
+                        local treeline=grove*canopy
+                        local cap=clamp((math.abs(ny)-.65)*3.1,0,1)
+                        local rocks=clamp((high-.54)*3.5+strike*.30,0,1)
+                            *clamp((grain*.78+patch*.22+strike*.33-cut*.16-.37)*3.2,0,1)
+                            *(1-treeline*.94)*(1-cap*.77)
+                        local weight_f,weight_r=treeline*(.32+.25*scale),rocks*(.38+.17*scale)
+                        if weight_f+weight_r>.004 then
+                            local fr,fg,fb=0,0,0
+                            if weight_f>.004 then
+                                local crown=canopy_tile and canopy_tone(canopy_tile,sx,sy,patch,raster_seed) or grain
+                                local lit=clamp((crown-.31)*1.75,0,1)
+                                local shadow=clamp((.55-crown)*1.8+cut*.16,0,.79)
+                                local ca,cb,cc,cd=forest[nw]*a,forest[ne]*b,forest[sw]*c,forest[se]*d
+                                local n,m,o,p=colors[nw],colors[ne],colors[sw],colors[se]
+                                local luz=(.48+sunface*.24+lit*.37)/canopy
+                                fr=.027+(n.r*ca+m.r*cb+o.r*cc+p.r*cd)*luz*(.87+lit*.29)
+                                fg=.047+(n.g*ca+m.g*cb+o.g*cc+p.g*cd)*luz*(.91+lit*.20)
+                                fb=.037+(n.b*ca+m.b*cb+o.b*cc+p.b*cd)*luz+shadow*.063
+                                weight_f=weight_f*(.64+.37*lit+.15*shadow)
                             else
-                                -- Exposed rock reads as folded slabs and
-                                -- drainage cuts, not the same green haze as
-                                -- the forest. The angle follows the local
-                                -- height gradient; the seed only fractures
-                                -- and offsets the material within that face.
+                                weight_f=0
+                            end
+                            local rr,rg,rb=0,0,0
+                            if weight_r>.004 then
                                 local dx=(height[ne]-height[nw])*(1-ty)+(height[se]-height[sw])*ty
                                 local dy=(height[sw]-height[nw])*(1-tx)+(height[se]-height[ne])*tx
                                 local sx2,sy2=.44+dx*2.9,.70+dy*2.9
                                 local joint,erosion=smooth_noise(x*sx2+y*sy2+patch*11,
                                     y*sx2-x*sy2+(grain-.5)*8,detail_salt+14827,true)
-                                local curve=high*13.7+patch*1.35+joint*.59+(grain-.5)*.24
+                                local curve=high*12.2+patch*1.58+joint*.47+(grain-.5)*.11
                                 local cycle=curve-math.floor(curve)
-                                local step=clamp(1-math.abs(cycle-.31)*5.3,0,1)
+                                local step=clamp(1-math.abs(cycle-.31)*5.1,0,1)
                                 local seam=clamp((joint+.31*grain-.54)*2.5,0,.81)
-                                local light=clamp(.23+sunface*.42+step*.33+erosion*1.28-seam*.19-cut*.09,.18,.94)
+                                local light=clamp(.27+sunface*.41+step*.26+erosion*1.53-seam*.20-cut*.09,.18,.91)
                                 local warmth=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
-                                dr=.12+light*.61+warmth*.20
-                                dg=.16+light*.51+warmth*.098
-                                db=.20+light*.46-warmth*.079
-                                strength=clamp(strength+rocks*(.21+step*.30+seam*.22)*scale,0,.63)
-                                    *(1-clamp((math.abs(ny)-.65)*3.1,0,1)*.68)
+                                rr=.16+light*.53+warmth*.16
+                                rg=.18+light*.50+warmth*.074
+                                rb=.23+light*.47-warmth*.063
+                                weight_r=weight_r*(.73+step*.40+seam*.18)
+                            else
+                                weight_r=0
                             end
-                            local k=1-strength
+                            local r,g,blue,alpha=string.byte(pixels[px+1],1,4)
+                            local k=1-weight_f-weight_r
                             pixels[px+1]=string.char(
-                                math.min(alpha,math.floor(r*k+dr*alpha*strength+.5)),
-                                math.min(alpha,math.floor(g*k+dg*alpha*strength+.5)),
-                                math.min(alpha,math.floor(blue*k+db*alpha*strength+.5)),alpha)
+                                math.min(alpha,math.floor(r*k+alpha*(fr*weight_f+rr*weight_r)+.5)),
+                                math.min(alpha,math.floor(g*k+alpha*(fg*weight_f+rg*weight_r)+.5)),
+                                math.min(alpha,math.floor(blue*k+alpha*(fb*weight_f+rb*weight_r)+.5)),alpha)
                         end
                     end
                 end
