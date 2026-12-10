@@ -223,8 +223,8 @@ end
 -- exact geographical cells. Build connected ridges/gullies before shading
 -- so changing the pigment does not change the terrain or its shadows.
 local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
-    local w,h=192,96
-    local heights,forms,shade,cuts={},{},{},{}
+    local w,h=288,144
+    local heights,forms,shade,cuts,slopes={},{},{},{},{}
     local salt=(seed+6421)*144269
     local function noise(x,y,period,k)
         local ix,iy=math.floor(x),math.floor(y)
@@ -268,17 +268,23 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
                 local crest=clamp(1-math.abs(fault)*(fault>0 and 4.1 or 2.45),0,1)
                 local spur_peak=clamp(1-math.abs(spur-.47)*2.83,0,1)
                 local apron=clamp(1-math.abs(fault+.065)*1.87,0,1)
-                local ribs=crest^3*(.55+.45*spur_peak)
-                local trench=clamp(1-math.abs(fold-.28+(spur-.5)*.115)*6.8,0,1)
-                local branch=trench*clamp((.54-spur)*3.1,0,1)
-                local gully=clamp((.48-crest)*1.28+branch*.65+(1-spur_peak)*.25,0,1)
-                local incision=gully*rise*(.37+.63*wet)
-                heights[i]=base+rise*(.18*ribs+.085*apron+.074*crest*spur_peak+warp*.021)
-                    -incision*(.098+.065*branch)
-                forms[i]=clamp(ribs*.75+crest*.25,0,1)*rise
+                -- A fine notch is confined to the coarse fold; the
+                -- fold field determines the long ridge, not independent speckles.
+                local joint=noise(u*117+v*34+warp*2.35,v*74-warp*1.1,117,salt+24917)
+                local break_line=clamp(1-math.abs(joint-.44+(spur-.5)*.24)*5.8,0,1)
+                local ribs=crest^4*(.45+.55*spur_peak)
+                local spur_ridge=crest*spur_peak^3
+                local trench=clamp(1-math.abs(fold-.28+(spur-.5)*.155)*6.4,0,1)
+                local branch=trench*clamp((.55-spur+(joint-.5)*.14)*3.3,0,1)
+                local gully=clamp((.48-crest)*1.18+branch*.66+break_line*.31*(1-crest),0,1)
+                local incision=gully*rise*(.31+.69*wet)
+                heights[i]=base+rise*(.205*ribs+.079*apron+.098*spur_ridge+warp*.019)
+                    -incision*(.087+.089*branch)-rise*break_line*crest*.024
+                forms[i]=clamp(ribs*.65+spur_ridge*.34+crest*.21,0,1)*rise
                 cuts[i]=incision
+                slopes[i]=rise
             else
-                heights[i],forms[i],cuts[i]=.02,0,0
+                heights[i],forms[i],cuts[i],slopes[i]=.02,0,0,0
             end
         end
         if checkpoint then checkpoint(py+1,h+1) end
@@ -293,13 +299,16 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
             local dx,dy=(west-east)*.64,(north-south)*.49
             -- A ridge blocks sun from nearby spurs and from farther peaks.
             -- Reuse the same relief map; the light cannot invent mountains.
-            local horizon=math.max(height(px-2,py-1)-z-.024,
-                height(px-4,py-3)-z-.058,height(px-8,py-5)-z-.119)
-            local cast=clamp(horizon*4.12,0,.48)
-            local bowl=clamp(((west+east+north+south)*.25-z)*8.8,0,.41)
-            local slope=clamp(-(dx+dy)*4.26,-.46,.46)
-            local rim=clamp(z-(west+east+north+south)*.25,0,.062)*2.4
-            shade[i]=clamp(.50+slope+rim-cast-bowl*.27,.045,.95)
+            local horizon=math.max(height(px-3,py-2)-z-.023,
+                height(px-6,py-4)-z-.059,height(px-11,py-7)-z-.115)
+            local cast=clamp(horizon*3.97,0,.49)*clamp(slopes[i]*1.65,0,1)
+            local broad=(west+east+north+south)*.25
+            local bowl=clamp((broad-z)*10.7,0,.47)
+            local long=(height(px-2,py)-height(px+2,py))*.64
+                +(height(px,py-2)-height(px,py+2))*.49
+            local slope=clamp(-((dx+dy)*4.5+long*.99),-.48,.47)
+            local rim=clamp(z-broad,0,.052)*3.65
+            shade[i]=clamp(.50+slope+rim-cast-bowl*.40,.038,.97)
         end
         if checkpoint then checkpoint(py+1,h+1) end
     end
@@ -626,8 +635,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local joint=clamp(1-math.abs(striae-.49+(f-.27)*.34)*6.8,0,1)
                             local facet=clamp((striae-.51)*2.1,-.60,.60)
                             local exposure=clamp(e*1.25+f*.42,0,.81)
-                            face=clamp(.50+(s-.50)*(.88-pole*.61)+(face-.50)*(.26+pole*.31)
-                                +(facet*.23-joint*.116)*exposure,0,1)
+                            face=clamp(.50+(s-.50)*(1.13-pole*.78)+(face-.50)*(.19+pole*.34)
+                                +(facet*.17-joint*.092)*exposure,0,1)
                             cut=clamp(f*(.86-pole*.35)+cut*(.24+pole*.19)+joint*exposure*.092,0,1)
                         elseif spines then
                             local top,shade,valley=mountain_face(
@@ -746,8 +755,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         hue_r,hue_g,hue_b=hue_r*.19,hue_g*.19,hue_b*.19
                         -- Use cool fill in valleys and warmer faces on
                         -- the same range, so relief reads at phone scale.
-                        local shadow=clamp((.59-face)*2.92+incision*.98,0,.81)*uplift+lee*.42
-                        local beam=clamp((face-.50)*2.71,0,.74)*uplift
+                        local shadow=clamp((.57-face)*2.54+incision*1.06,0,.83)*uplift+lee*.40
+                        local beam=clamp((face-.49)*2.85,0,.76)*uplift
                         local bounce=clamp((1-face)*incision*.54,0,.18)
                         -- Distant ridges remain cool; only the grounded
                         -- directly lit face receives the warm edge.
