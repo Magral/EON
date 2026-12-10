@@ -273,6 +273,11 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 r=cel+horizon*(.25+solar*.07)+face_light*.52+vapor*.94-shade*.82+dust*.102
                 g=cel+.15+horizon*(.36+solar*.07)+face_light*.45+vapor*.91-shade*.79+dust*.040
                 b=cel+.33+horizon*.30+face_light*.27+vapor*.77-shade*.59-dust*.040
+                if recipe.alpine then
+                    local amber=(shaft*.47+glow*.53)*unit(1-abs(y-.67)*2.6)
+                        *(.65+solar*.35)
+                    r,g,b=r+amber*.26,g+amber*.17,b+amber*.051
+                end
             end
             if projected then
                 local q=profile.rows[j]
@@ -364,14 +369,27 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             local lip=unit(1-abs(snowline-.12)*11.5)*drape*beam
                             local undercut=unit((beds-.28)*5.5)*unit((.74-beds)*4.0)
                                 *ridges*unit(.42+fold*.61)
-                            snowlight=.26+beam*.60+lip*.16+bedding*.043-notch*.053
-                            cold_r=rr*(.65+beam*.31)-wear*.025-undercut*.058+bedding*.029
-                            cold_g=gg*(.74+beam*.21)-undercut*.050+bedding*.023
-                            cold_b=bb*(.93+beam*.13)+.043-undercut*.029
+                            -- Direct light warms the windward snow; blue
+                            -- skylight remains in the same ridge's gully.
+                            -- Snow takes broad light from the actual slope,
+                            -- then smaller carve lines from rill and fold.
+                            local day=unit((normal-.23)*1.56+shaft*.59+fold*.31)
+                                *(.70+solar*.30)
+                            local shade=unit((.60-normal)*1.18+notch*.47+rill*.32)
+                            local fluting=unit((fold*.77+wind*.84-dust*.26+rill*.36+.23)*1.7)
+                                *(.028+.069*day)
+                            snowlight=.38+day*.56+lip*.17+fluting+glare*.053-shade*.104
+                            cold_r=rr*(.64+day*.32)-wear*.025-undercut*.069+bedding*.029+day*.072
+                            cold_g=gg*(.74+day*.22)-undercut*.055+bedding*.024
+                            cold_b=bb*(.93+day*.13)+.043+shade*.036-undercut*.025
+                            rr=cold_r+(snowlight+day*.047-cold_r)*drift
+                            gg=cold_g+(snowlight+.073-cold_g)*drift
+                            bb=cold_b+(snowlight+.139+shade*.040-day*.053-cold_b)*drift
+                        else
+                            rr=cold_r+(snowlight-cold_r)*drift
+                            gg=cold_g+(snowlight+.073-cold_g)*drift
+                            bb=cold_b+(snowlight+.154-cold_b)*drift
                         end
-                        rr=cold_r+(snowlight-cold_r)*drift
-                        gg=cold_g+(snowlight+.073-cold_g)*drift
-                        bb=cold_b+(snowlight+.154-cold_b)*drift
                     end
                     local sky_r=r*(.71+.20*recipe.dryness)
                     local sky_g=g*(.71+.19*moisture)
@@ -596,11 +614,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             local hollow=unit(.61+wind*.53+patch*.25-grade*.52-rib*.37)
                             local drift=unit((frost*.89+hollow*.49+strata*.053-.62)*3.95)
                                 *(1-rib*.79)
-                            local snow=.41+light*.32+rime*.08
-                            local slate=.17+light*.25+rib*.11+silt*.072
-                            soil_r=slate*(.93+oxide*.31)*(1-drift)+(snow*.88)*drift
-                            soil_g=slate*(.93+oxide*.09)*(1-drift)+(snow*.98)*drift
-                            soil_b=slate*(1.15-oxide*.31)*(1-drift)+(snow+.105)*drift
+                            -- Light carries the same warm/cool separation
+                            -- into the lower drift, without recolouring scree.
+                            local sunward=unit(light*.69+shaft*.43+roll*.10-grade*.24)*(.57+solar*.43)
+                            local shade=unit((1-sunward)*.60+rib*.30)
+                            local edge=unit(1-abs(drift-.48)*3.3)*unit(wind+.60)*sunward
+                            local snow=.43+sunward*.44+rime*.056+edge*.096
+                            local slate=.16+light*.25+rib*.14+silt*.09
+                            soil_r=slate*(.93+oxide*.31)*(1-drift)+(snow+sunward*.042)*drift
+                            soil_g=slate*(.93+oxide*.09)*(1-drift)+(snow+.065)*drift
+                            soil_b=slate*(1.15-oxide*.31)*(1-drift)+(snow+.132+shade*.04-sunward*.045)*drift
                             stone=stone*(.38+rib*.48)*(1-drift)
                             cover=cover*(1-drift*.95)*(1-rib*.75)*.26
                             noise=noise*.20
