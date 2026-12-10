@@ -1504,10 +1504,18 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             local lit=reflect*reflect
                             local dark=(1-reflect)*(1-reflect)
                             local seam=rim*clamp((stratum-.26)*2.1,0,.93)
-                            strength=clamp(drift*(.31+sand*.40)+rim*(.25+serration*.29),0,.81)
-                            rr=.11+drift*(.35+sand*.30)+seam*(.12+lit*.37)-dark*.047
-                            gg=.17+drift*(.31+sand*.21)+seam*(.06+lit*.27)-dark*.063
-                            bb=.22+drift*.22+seam*(.12+lit*.17)-dark*.037
+                            -- A steep shore has a narrow rock lip backed by
+                            -- a separate face. Low banks stay gradual sand.
+                            local ledge_width=.020+.014*cliff+.012*stratum
+                            local lip=clamp(1-math.abs(margin-ledge_width)*62,0,1)*cliff
+                                *clamp((stratum+cut*.24-.19)*1.8,0,1)
+                            local wall=clamp(1-margin/ledge_width,0,1)*cliff
+                            local face_shadow=wall*(.22+.78*dark)
+                            strength=clamp(drift*(.31+sand*.40)+rim*(.25+serration*.24)
+                                +lip*.38+face_shadow*.27,0,.92)
+                            rr=.11+drift*(.35+sand*.30)+seam*(.12+lit*.37)+lip*(.16+lit*.34)-face_shadow*.095
+                            gg=.17+drift*(.31+sand*.21)+seam*(.06+lit*.27)+lip*(.14+lit*.25)-face_shadow*.105
+                            bb=.22+drift*.22+seam*(.12+lit*.17)+lip*(.13+lit*.17)-face_shadow*.075
                         end
                         if strength>0 then
                             local k=1-strength
@@ -1575,14 +1583,17 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                     y*sx2-x*sy2+(grain-.5)*8,detail_salt+14827,true)
                                 local curve=high*12.2+patch*1.58+joint*.47+(grain-.5)*.11
                                 local cycle=curve-math.floor(curve)
-                                local step=clamp(1-math.abs(cycle-.31)*5.1,0,1)
+                                local exposed=clamp((strike*.76+high*.61-cut*.20-.26)*2.05,0,1)
+                                local step=clamp(1-math.abs(cycle-.33)*8.8,0,1)*exposed
+                                local underside=clamp(1-math.abs(cycle-.53)*5.9,0,1)*exposed
                                 local seam=clamp((joint+.31*grain-.54)*2.5,0,.81)
-                                local light=clamp(.27+sunface*.41+step*.26+erosion*1.53-seam*.20-cut*.09,.18,.91)
+                                local light=clamp(.29+sunface*.48+step*(.14+sunface*.22)
+                                    +erosion*1.28-seam*.20-underside*(.15+cut*.16)-cut*.09,.14,.95)
                                 local warmth=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
                                 rr=.16+light*.53+warmth*.16
                                 rg=.18+light*.50+warmth*.074
                                 rb=.23+light*.47-warmth*.063
-                                weight_r=weight_r*(.73+step*.40+seam*.18)
+                                weight_r=weight_r*(.73+step*.40+seam*.18+underside*.11)
                             else
                                 weight_r=0
                             end

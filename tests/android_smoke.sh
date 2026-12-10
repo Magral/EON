@@ -324,6 +324,7 @@ PY
         # The card binding alone does not prove that the close globe has
         # completed. Use the same paused scene, not a second Android run.
         wait_log "EON ANDROID ORBITAL VISIBLE key=1:1466206:" 1 155
+        wait_log "EON ANDROID ORBITAL DETAIL pixels=864x864" 1 5
         capture_landscape "$reports/$phase-orbital-detail.png"
     fi
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"

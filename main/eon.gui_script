@@ -894,7 +894,7 @@ end
 -- Show a fast first globe, then replace it with a single detailed texture.
 -- The live simulation keeps that texture while the next snapshot is painted.
 -- A pause resolves an exact-year snapshot; changing worlds discards the old one.
-local ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE="eon_orbital_detail",704
+local ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE="eon_orbital_detail",864
 local function load_orbital_canopy(self)
     if self.orbital_canopy_tile~=nil then return self.orbital_canopy_tile end
     local size=128
@@ -1284,7 +1284,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-704-v14:"..tostring(year)
+            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v15:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
