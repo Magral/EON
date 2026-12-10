@@ -577,7 +577,10 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             -- side, and short ribbons stirred at the boundary.
                             local z=math.sqrt(edge)
                             local latitude=math.abs(ny)
-                            local spin=ny<0 and -1 or 1
+                            -- Change current direction gradually across the
+                            -- tropics, without an artificial equatorial seam.
+                            local shift=clamp((ny+.32)/.64,0,1)
+                            local spin=shift*shift*(3-2*shift)*2-1
                             local x,y=detail_x,detail_y
                             local curl,turn=smooth_noise(x*.23+y*.15*spin,
                                 y*.38-x*.16*spin+terrain*3.9,terrain_salt+5231,true)
