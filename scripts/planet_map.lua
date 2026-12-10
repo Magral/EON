@@ -608,6 +608,14 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             -- instead of turning every basin into flat blue.
                             local body,face,_,shelf=sculpt_sample(sculpt,map_x,map_y)
                             local channel=clamp((.55-face)*1.6+body*.45,0,.62)
+                            -- Water type follows the basin rather than a
+                            -- uniform blue screen. In the deep bowl, retain
+                            -- a quieter dark water body and one illuminated
+                            -- bent front where the currents exchange sediment.
+                            local valley=clamp((.55-broad)*2.1+channel*.42,0,.82)
+                            local transport=clamp((delta+.16)*3.65,0,1)
+                            local vein=clamp(1-math.abs(delta+.053+(ribbon-.5)*.10)*9.4,0,1)
+                            local basin_shadow=valley*(1-transport*.89)*basin
                             local lean=(curl-.5)*.24+spin*.13
                             local zenith=clamp(1.02-(nx+.30+lean)^2*1.23-(ny-.31)^2*1.54,0,1)
                             local cap=clamp((latitude-.61)*2.38,0,1)
@@ -620,11 +628,13 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local cool=basin*clamp(-delta*1.65+channel*.14,0,.59)*(.46+ribbon*.36)
                             local ledge=shelf*light*clamp((face-.35)*1.64,0,.83)
                             local warmth=clamp((ocean_color.g-ocean_color.r)*3.95,.22,.85)
-                            red=red+reflected*.079+marine*.038+froth*.047+fresnel*cool*.025+wake*.029
-                            green=green+reflected*.167+marine*(.28+warmth*.16)*light
-                                +froth*.117*light+cool*.053+wake*.11+ledge*.031
-                            blue=blue+reflected*.236+marine*.34*light+froth*.115
-                                +cool*(.15+fresnel*.066)+wake*.121+ledge*.051
+                            local drift=vein*clamp((ribbon*.63+ripple*.37-.35)*1.57,0,.81)*light*basin
+                            red=red*(1-basin_shadow*.25)+reflected*.082+marine*.035+froth*.041
+                                +fresnel*cool*.023+wake*.029+drift*.044
+                            green=green*(1-basin_shadow*.29)+reflected*.164+marine*(.33+warmth*.20)*light
+                                +froth*.091*light+cool*.048+wake*.103+ledge*.031+drift*.164
+                            blue=blue*(1-basin_shadow*.23)+reflected*.230+marine*.36*light+froth*.107
+                                +cool*(.13+fresnel*.061)+wake*.111+ledge*.051+drift*.165
                         end
                     end
                     -- Steep opposing banks cast a cool fringe; at low
@@ -1497,12 +1507,21 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 *crest*(.21+cliff*.70)*(.32+.68*facing)
                             local shadow=cliff*(1-facing)*clamp(1+margin/.14,0,1)
                             local current=river*(.46+stratum*.54)*(1-ice*.96)*(1-cliff*.67)
-                            local light=shelf*(.23+.46*lagoon+.30*reef)
-                            strength=clamp((light+reef*.37+bar*.22+foam*.51+shadow*.33)
-                                *(1-ice*.90)+current*.43,0,.86)
-                            rr=.017+bar*(.23+.23*sand)+reef*.17+current*.07+foam*.65
-                            gg=.19+lagoon*.44+reef*.25+bar*.15+current*.14+foam*.53-shadow*.17
-                            bb=.35+chute*.26+lagoon*.20+reef*.13+current*.14+foam*.44-shadow*.12
+                            -- Depth, scour and settled sand form broken
+                            -- benches with their own outlines, not a blurred
+                            -- cyan ribbon painted across every coastline.
+                            local flat_light=shelf*clamp((lagoon+bar*.40-inlet*.13)*1.64,0,1)
+                            local scour=clamp((canyon+chute*.65-.32)*1.10,0,.90)
+                            local brink=clamp(1-math.abs(depth-(.64+inlet*.16))*9.1,0,1)
+                                *flats*clamp((stratum+grain*.39-.27)*1.57,0,1)*(1-scour*.52)
+                            local floor_light=shelf*(.17+.54*lagoon+.23*reef)
+                            strength=clamp((floor_light+reef*.32+bar*.26+foam*.46+shadow*.29
+                                +flat_light*.28+brink*.22)*(1-ice*.92)+current*.43,0,.91)
+                            rr=.012+bar*(.27+.24*sand)+reef*.14+current*.07+foam*.61+flat_light*.055
+                            gg=math.max(.028,.16+lagoon*.48+reef*.28+bar*.17+current*.14+foam*.47-shadow*.17
+                                +flat_light*.15+brink*.14-scour*.095)
+                            bb=.32+chute*.25+lagoon*.24+reef*.14+current*.14+foam*.42-shadow*.12
+                                +flat_light*.11+brink*.10-scour*.042
                         else
                             local facing=clamp(.20+sunface*.73+east_rise*.29+south_rise*.26,0,1)
                             local beach=clamp(1-margin/(.018+sand*.050),0,1)*(1-cliff*.82)
