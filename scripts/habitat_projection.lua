@@ -32,18 +32,27 @@ function M.new(random,gorge,side,aspect,elevation,open,alpine)
         masses[i]={x,z,f:float(.33,.63),f:float(.22,.37),
             rise*relief,f:float(-.43,.54)}
     end
+    local alpine_spines
     if alpine then
-        -- A distant central saddle behind an offset dominant summit, and
-        -- closer unequal buttresses rather than a row of parallel slopes.
-        local a=masses[1]
-        a[1],a[2],a[3],a[4],a[5]=-side*f:float(.29,.44),f:float(.24,.30),
-            f:float(.43,.58),f:float(.30,.37),relief*f:float(.46,.52)
-        local b=masses[2]
-        b[1],b[2],b[4],b[5]=side*f:float(.57,.74), f:float(.35,.47),.31,relief*f:float(.38,.46)
-        for i=4,#masses do masses[i][5]=masses[i][5]*.70 end
+        -- Each side is an eroded ridge with linked summits, not a row
+        -- of cones. The main spur reaches toward the viewer; the other
+        -- recedes into the pass. A separate seed fork keeps other biomes
+        -- and the established atmospheric seed unchanged.
+        local shape=random:fork("habitat.projection.alpine.spines.v2")
+        alpine_spines={}
+        for i=1,2 do
+            alpine_spines[i]={
+                i==1 and -side or side,
+                shape:float(.36,.52),shape:float(.21,.35),
+                shape:float(.58,.88),shape:float(.47,.67),
+                relief*shape:float(i==1 and .365 or .31,i==1 and .435 or .43),
+                shape:float(-.37,.37),shape:float(.81,1.42),
+            }
+        end
     end
     return {masses=masses,gorge=gorge,side=side,aspect=aspect,
-        phase=f:float(0,6.283),salt=f:integer(1,32748),relief=relief,open=open,alpine=alpine}
+        phase=f:float(0,6.283),salt=f:integer(1,32748),relief=relief,open=open,
+        alpine=alpine,spines=alpine_spines}
 end
 
 local function surface(s,x,z)
@@ -58,35 +67,55 @@ local function surface(s,x,z)
     local joint=(1-abs(wear-.27)*3.3)*field(drift*5.9,z*6.4,s.salt+19)
     local cut=max(0,joint)^2
     local sum,peak=0,0
-    for i,m in ipairs(s.masses) do
-        local dz=(z-m[2])/m[4]
-        if abs(dz)<1.53 then
-            local dx=(u-m[1]+m[6]*dz*m[3])/m[3]
-            -- Expose short, inclined scarps and a gentler talus foot.
-            -- Individual fault cells shape the break in the skyline.
-            local shoulder=dx+.14*(dz*dz-.35)+(warp-.49)*.31
-            local span=abs(shoulder)*(shoulder*m[6]>0 and 1.33 or .86)
-            local rib=abs(wear-.50)*.23
-            local flank=span*.99+abs(dz)*.32+dz*dz*.17+rib*ease(span*2.7)
-            local foot=ease(1-(dx*dx+dz*dz)*.80)
-            local ridge=unit(1-flank)
-            local scarp=ease((ridge-.53-cut*.065+wear*.060)*12)
-                *ease((1.06-ridge)*3.7)
-            local cone=(foot*.14+ridge*.86+scarp*.074-cut*ridge*.30)*m[5]
-            if s.alpine then
-                -- Spalled slabs put a sharp crest above a sloping talus
-                -- foot. Let the warped bed roll off differently on either
-                -- flank instead of sculpting two indistinguishable pillows.
-                local slip=shoulder+dz*.27+(warp-.5)*.24
-                local strata=ridge*4.4+wear*.57+slip*.31
-                local groove=ease(1-abs(strata-floor(strata)-.57)*5.0)
-                local ledge=ease((ridge-.27)*2.1)*ease((.96-ridge)*5.4)
-                local cheek=ease((slip+.19)*2.7)
-                cone=cone+m[5]*(ledge*(.11*cheek-.049*groove)
-                    -cut*ridge*(.023+.061*cheek))
+    if s.spines then
+        -- Along each ridge, a broad neck connects headwalls with the
+        -- shoulders. The ridge moves away from the head of the valley
+        -- as it comes forward, preserving the channel between banks.
+        for _,r in ipairs(s.spines) do
+            local dz=(z-r[3])/r[5]
+            local neck=ease(1-abs(dz)*.82)
+            if neck>0 then
+                local traverse=r[1]*u
+                local center=r[2]+.22*max(0,dz)+r[7]*dz*.27
+                    +(warp-.49)*.16+sin(dz*3.1+r[8])*dz*.073
+                local cross=(traverse-center)/r[4]
+                -- Towards the valley the crest falls through a short
+                -- headwall; the outward slope is wider and lands in scree.
+                local face=abs(cross)*(cross<0 and 1.81 or .92)
+                local core=unit(1.0-face)
+                local shoulder=ease(core)
+                local terrace=ease((core-.31+(warp-.5)*.11)*5.5)
+                local backbone=unit(.64+.25*sin(dz*4.8+r[8])+.19*sin(dz*9.1-r[8]))
+                local crest=ease((core-.63)*2.65)*backbone
+                local scallop=field(traverse*11.7+dz*.58,z*10.4,s.salt+137)
+                local wall=ease((core-.27)*4.0)*ease((1.02-core)*3.1)
+                local gully=ease(1-abs(scallop-.34)*4.9)*wall
+                local skirt=ease((1.21-face)*.91)*ease(1-abs(dz)*.65)
+                local h=r[6]*(neck*(shoulder*.56+terrace*.14+crest*.40
+                    -gully*.15-cut*wall*.12)+skirt*.18)
+                sum=sum+h
+                peak=max(peak,h)
             end
-            sum=sum+cone
-            peak=max(peak,cone)
+        end
+    else
+        for _,m in ipairs(s.masses) do
+            local dz=(z-m[2])/m[4]
+            if abs(dz)<1.53 then
+                local dx=(u-m[1]+m[6]*dz*m[3])/m[3]
+                -- Expose short, inclined scarps and a gentler talus foot.
+                -- Individual fault cells shape the break in the skyline.
+                local shoulder=dx+.14*(dz*dz-.35)+(warp-.49)*.31
+                local span=abs(shoulder)*(shoulder*m[6]>0 and 1.33 or .86)
+                local rib=abs(wear-.50)*.23
+                local flank=span*.99+abs(dz)*.32+dz*dz*.17+rib*ease(span*2.7)
+                local foot=ease(1-(dx*dx+dz*dz)*.80)
+                local ridge=unit(1-flank)
+                local scarp=ease((ridge-.53-cut*.065+wear*.060)*12)
+                    *ease((1.06-ridge)*3.7)
+                local cone=(foot*.14+ridge*.86+scarp*.074-cut*ridge*.30)*m[5]
+                sum=sum+cone
+                peak=max(peak,cone)
+            end
         end
     end
     local ledge=(warp-.46)*.124+(wear-.49)*.052-cut*.055
@@ -102,9 +131,9 @@ local function surface(s,x,z)
         plateau=plateau*.64+crest*crest*.091
         -- Gullies cut into the snowfield and split into two runnels
         -- on the far side, sharing the same fault and snow coordinates.
-        local gully=ease(1-abs(sin(drift*13.8+z*2.7))/.34)
-        local branch=ease(1-abs(sin(drift*13.8+z*4.4+cut*.6))/.22)
-        peak=peak-(gully*.064+branch*.016)*ease(peak/.38)
+        local chute=field(u*7.7+warp*.45,z*4.3,s.salt+91)
+        local gully=ease(1-abs(chute-.35)*5.2)
+        peak=peak-gully*.048*ease(peak/.40)*ease((.55-z)*2.25)
     end
     local h=.031+away*(.13+peak+(sum-peak)*.20+ledge*s.relief)
     return h+(plateau*s.relief-h)*distant,cut
@@ -125,7 +154,7 @@ end
 local cached_key,cached_grid
 function M.prepare(s,checkpoint)
     local parts={s.gorge,s.side,s.aspect,s.phase,s.salt,s.relief,tostring(s.open),tostring(s.alpine)}
-    for _,m in ipairs(s.masses) do
+    for _,m in ipairs(s.spines or s.masses) do
         for _,value in ipairs(m) do parts[#parts+1]=value end
     end
     local key=table.concat(parts,":")
