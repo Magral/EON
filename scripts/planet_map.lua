@@ -360,9 +360,11 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         end
     end
     local canopy, grades, cold_seas, coastal_elevation, temperatures, moistures
+    local wetlands, xeric
     if biome_layer then
         canopy, grades, coastal_elevation = {}, {}, {}
         temperatures, moistures = {}, {}
+        if detailed_relief then wetlands,xeric={},{} end
         local freezing, has_frost = {}, false
         local function elevation(x, y)
             return regions[(clamp(y, 0, rows - 1) * columns) + x % columns + 1].elevation or .55
@@ -375,6 +377,10 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                 * clamp(((r.moisture or .55)-.28)*2.5,0,1)
             temperatures[i],moistures[i]=r.temperature or .55,r.moisture or .55
             coastal_elevation[i] = land_mask[i] * (r.elevation or .55)
+            if wetlands then
+                wetlands[i]=r.biome=="wetland" and 1 or r.biome=="rainforest" and .32 or 0
+                xeric[i]=r.biome=="desert" and 1 or r.biome=="savanna" and .60 or 0
+            end
             local x, y = (i - 1) % columns, math.floor((i - 1) / columns)
             local east_rise = elevation(x + 1, y) - elevation(x - 1, y)
             local north_rise = elevation(x, y - 1) - elevation(x, y + 1)
@@ -706,6 +712,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             land_mask[sw]*west_weight*ty,land_mask[se]*tx*ty
                         a,b,c,d=a*(.38+a),b*(.38+b),c*(.38+c),d*(.38+d)
                         local total=a+b+c+d
+                        local marsh=(wetlands[nw]*a+wetlands[ne]*b+wetlands[sw]*c+wetlands[se]*d)/total
+                        local aridity=(xeric[nw]*a+xeric[ne]*b+xeric[sw]*c+xeric[se]*d)/total
                         local n,m,o,p=colors[nw],colors[ne],colors[sw],colors[se]
                         local pigment_r=(n.r*a+m.r*b+o.r*c+p.r*d)/total
                         local pigment_g=(n.g*a+m.g*b+o.g*c+p.g*d)/total
@@ -724,6 +732,14 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local fertile=clamp((moisture-.38)*2.4,.05,1)
                         local bare=clamp((.59-moisture)*2.8,0,1)*clamp((temperature-.29)*2.95,0,1)
                         local cold=clamp((.47-temperature)*2.65,0,1)
+                        -- The contiguous climate zones remain legible at
+                        -- distance, but are divided into deposits and soil,
+                        -- not slabs of map pigment with sharp grid borders.
+                        local chalk=clamp((.37+striae*.29+detail*.32+spline*.46-incision*.6)*1.45-.34,0,1)
+                            *aridity*(.40+.60*bare)
+                        local pool=clamp((.42+incision*.52+lee*.26-spline*.41-(elevation-.38)*.7)*1.97,0,.92)
+                            *marsh*(.49+.51*fertile)
+                        local peat=marsh*(1-pool)*clamp((.61-spline+striae*.23)*2.0,0,1)
                         local field=clamp((spline*.48+detail*.29+striae*.23-.27)*2.28,0,1)
                         local floodplain=drainage*fertile*(1-uplift*.65)
                         local bench=clamp(.22+field*.71-drainage*.31,0,1)
@@ -738,6 +754,9 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         soil_r=.059+pigment_r*earth+bench*bare*.145+fan*.038+grit*.04-loam*.026
                         soil_g=.073+pigment_g*earth+floodplain*.034-bare*.027-loam*.029
                         soil_b=.090+pigment_b*(.62+bench*.29)+floodplain*.058+cold*.072+loam*.025
+                        soil_r=soil_r*(1-pool*.53)+chalk*(.33-soil_r*.52)-peat*.039
+                        soil_g=soil_g*(1-pool*.19)+chalk*(.35-soil_g*.52)-peat*.048
+                        soil_b=soil_b+pool*.111+chalk*(.29-soil_b*.48)-peat*.016
                         -- The windward side of a fold is broken by short
                         -- ridges; moist draws join into coherent forest belts.
                         -- Fine cells affect the crowns, not the broad relief.
@@ -751,7 +770,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         leaf_r=.022+pigment_r*light*(.66+woods*.17)
                         leaf_g=.037+pigment_g*light*(.74+woods*.18)-loam*.016
                         leaf_b=.073+pigment_b*light*(.80+woods*.15)+cold*.047+hollows*.041
-                        cover=clamp(cover*(.31+woods*1.38)*(1-bare*.68),0,.95)
+                        cover=clamp(cover*(.31+woods*1.38)*(1-bare*.68)*(1-pool*.64-chalk*.30),0,.95)
                         hue_r,hue_g,hue_b=hue_r*.19,hue_g*.19,hue_b*.19
                         -- Use cool fill in valleys and warmer faces on
                         -- the same range, so relief reads at phone scale.
@@ -1241,8 +1260,12 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             -- get a narrow broken surf edge instead of a glow.
                             local lagoon=clamp((chute+sand*.61-cliff*.72-.29)*1.6,0,1)
                             local shallows=shelf*(.21+lagoon*.79)
-                            local ring=clamp(1-math.abs(shelf-.43+(stratum-.5)*.31)*5.5,0,1)
-                            local sandbars=ring*clamp((grain-.38)*2.65,0,.68)*sand*(1-cliff*.82)
+                            -- Shallow sediment forms offset bars following
+                            -- the shelf; steep dark coasts have no bright ring.
+                            local strand=clamp(1-math.abs(shelf-.48+(stratum-.5)*.43)*7.2,0,1)
+                            local inner=clamp(1-math.abs(shelf-.74+(grain-.5)*.40)*8.4,0,1)
+                            local exposed=clamp((grain*.51+stratum*.49-.44)*3.2,0,.78)
+                            local sandbars=(strand+inner*.58)*exposed*sand*(1-cliff*.89)
                             local broken=clamp((grain+fine*.78-.44)*3.25,0,.81)
                             local foam=clamp(1+margin/(.007+.009*cliff),0,1)*broken*(.17+cliff*.68)
                             local current=river*(.41+stratum*.59)*(1-ice*.96)*(1-cliff*.62)
