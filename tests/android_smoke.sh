@@ -320,6 +320,12 @@ PY
     # This wall-clock wait does not change the separate measured smoke budget.
     wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=384x192" 1 115
     capture_landscape "$reports/$phase-native-habitat-map.png"
+    if [[ "$loaded" == "false" ]]; then
+        # The card binding alone does not prove that the close globe has
+        # completed. Use the same paused scene, not a second Android run.
+        wait_log "EON ANDROID ORBITAL VISIBLE key=1:1466206:" 1 155
+        capture_landscape "$reports/$phase-orbital-detail.png"
+    fi
     tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
     sleep 1
