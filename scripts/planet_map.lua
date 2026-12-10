@@ -250,7 +250,7 @@ end
 -- so changing the pigment does not change the terrain or its shadows.
 local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
     local w,h=288,144
-    local heights,forms,shade,cuts,slopes={},{},{},{},{}
+    local heights,forms,shade,cuts,shelves={},{},{},{},{}
     local salt=(seed+6421)*144269
     local function noise(x,y,period,k)
         local ix,iy=math.floor(x),math.floor(y)
@@ -277,75 +277,65 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
             local fa,fb,fc,fd=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
             local cover=land[a]*fa+land[b]*fb+land[c]*fc+land[d]*fd
             local i=py*w+px+1
-            if cover>.18 then
-                local base=(elevations[a]*fa+elevations[b]*fb+elevations[c]*fc+elevations[d]*fd)/cover
-                local wet=(regions[a].moisture or .55)*fa+(regions[b].moisture or .55)*fb
-                    +(regions[c].moisture or .55)*fc+(regions[d].moisture or .55)*fd
-                -- Foothills leave room for sheltered basins. Only the
-                -- broad backbone carries the hardest ridges and spurs.
-                local belt=noise(u*13+v*5.2,v*9.4,13,salt+3197)
-                local valley=clamp((belt-.27)*1.69,0,1)
-                local massif=clamp((base-.46)*2.3+valley*.64,.22,1)
-                local rise=clamp((base-.33)*2.65,.05,1)*clamp((cover-.27)*2.45,0,1)
-                    *(.41+.64*massif)
-                local direction=math.sin(u*6.283185307+seed%71*.24)
-                local sculpt=noise(u*19+v*4.8,v*11,19,salt)
-                local warp=(sculpt-.5)*3.58+direction*2.35
-                local fold=noise(u*31+v*(5.2+direction*6.8)+warp,v*19+warp*.84,31,salt+6299)
-                local spur=noise(u*65-v*12+warp*1.73,v*43+warp*.72,65,salt+12421)
-                -- Fold belts fork into narrower spurs. Make a short steep
-                -- scarp on one face and a longer flank on the other, instead
-                -- of smearing a symmetric bright stripe over the continent.
-                local fault=fold-.51+(spur-.5)*.11
-                local crest=clamp(1-math.abs(fault)*(fault>0 and 4.1 or 2.45),0,1)
-                local spur_peak=clamp(1-math.abs(spur-.47)*2.83,0,1)
-                local apron=clamp(1-math.abs(fault+.065)*1.87,0,1)
-                -- A fine notch is confined to the coarse fold; the
-                -- fold field determines the long ridge, not independent speckles.
-                local joint=noise(u*117+v*34+warp*2.35,v*74-warp*1.1,117,salt+24917)
-                local break_line=clamp(1-math.abs(joint-.44+(spur-.5)*.24)*5.8,0,1)
-                local ribs=crest^4*(.45+.55*spur_peak)
-                local spur_ridge=crest*spur_peak^3
-                local trench=clamp(1-math.abs(fold-.28+(spur-.5)*.155)*6.4,0,1)
-                local branch=trench*clamp((.55-spur+(joint-.5)*.14)*3.3,0,1)
-                local gully=clamp((.48-crest)*1.18+branch*.66+break_line*.31*(1-crest),0,1)
-                local incision=gully*rise*(.29+.74*wet)
-                local divide=valley*valley*massif
-                heights[i]=base+rise*(.108*divide+.232*ribs+.089*apron+.098*spur_ridge+warp*.012)
-                    -incision*(.087+.089*branch)-rise*break_line*crest*.024
-                forms[i]=clamp(ribs*.65+spur_ridge*.34+crest*.21,0,1)*rise
-                cuts[i]=incision
-                slopes[i]=rise
-            else
-                heights[i],forms[i],cuts[i],slopes[i]=.02,0,0,0
-            end
+            -- A continuum from the ocean basin through shelf to mountains.
+            -- It drives light and materials; it cannot move simulation cells.
+            local shore=clamp(cover*1.22,0,1)
+            shore=shore*shore*(3-2*shore)
+            local base=cover>.01 and (elevations[a]*fa+elevations[b]*fb+elevations[c]*fc+elevations[d]*fd)/cover or .28
+            local wet=(regions[a].moisture or .55)*fa+(regions[b].moisture or .55)*fb
+                +(regions[c].moisture or .55)*fc+(regions[d].moisture or .55)*fd
+            local tectonic=noise(u*8+v*2.7,v*7.0,8,salt+3197)
+            local uplift=clamp((base-.36)*2.1,0,1)*shore
+            local basin=clamp((tectonic-.26)*1.6,0,1)
+            local mass=uplift*(.29+basin*.80)
+            -- Large, warped backbones are tapered into the regional
+            -- summits. Branches break them, but lowlands stay quiet.
+            local curl=noise(u*12-v*3.1,v*8.6,12,salt)
+            local bend=(tectonic-.5)*8.1+(curl-.5)*3.9
+            local spine=noise(u*22+v*5.2+bend,v*15-bend*.42,22,salt+6299)
+            local spur=noise(u*58-v*11+bend*1.47,v*39+bend*.54,58,salt+12421)
+            local offset=spine-.49+(spur-.5)*.11
+            local crown=clamp(1-math.abs(offset)*(offset>0 and 5.2 or 2.8),0,1)
+            local shoulders=clamp(1-math.abs(offset+.097)*2.32,0,1)
+            local divides=clamp(1-math.abs(spur-.45)*3.6,0,1)
+            local incision=clamp((.55-crown)*.86+divides*(1-shoulders)*.48,0,1)
+                *mass*(.20+wet*.90)
+            local peak=crown*crown*(.63+.37*divides)
+            local shelf=shore*(.43+.32*tectonic)+(1-shore)*(.05+.12*curl)
+            local depth=(1-shore)*(.19+.15*curl)
+            local littoral=clamp(1-math.abs(cover-.45)*2.10,0,1)
+            heights[i]=shelf-depth+(base-.38)*shore*.62
+                +mass*(.12*basin+.25*peak+.13*shoulders)-incision*.18
+                +(spur-.5)*littoral*(.017+.024*uplift)
+            shelves[i]=littoral*clamp((.73-base)*2.45+curl*.38,0,1)
+            forms[i]=mass*clamp((peak*.80+shoulders*.21)*1.29,0,1)
+            cuts[i]=incision
         end
         if checkpoint then checkpoint(py+1,h+1) end
     end
     local function height(x,y) return heights[clamp(y,0,h-1)*w+x%w+1] end
+    local sqrt=math.sqrt
     for py=0,h-1 do
+        local v=(py+.5)/h
+        local correction=1/math.max(.62,sqrt(1-(2*v-1)^2))
         for px=0,w-1 do
             local i=py*w+px+1
             local z=heights[i]
             local west,east=height(px-1,py),height(px+1,py)
             local north,south=height(px,py-1),height(px,py+1)
-            local dx,dy=(west-east)*.64,(north-south)*.49
-            -- A ridge blocks sun from nearby spurs and from farther peaks.
-            -- Reuse the same relief map; the light cannot invent mountains.
-            local horizon=math.max(height(px-3,py-2)-z-.023,
-                height(px-6,py-4)-z-.059,height(px-11,py-7)-z-.115)
-            local cast=clamp(horizon*3.97,0,.49)*clamp(slopes[i]*1.65,0,1)
+            local dx=((east-west)*6.2+(height(px+3,py)-height(px-3,py))*1.17)*correction
+            local dy=(south-north)*6.2+(height(px,py+3)-height(px,py-3))*1.17
+            local normal=(.79+.56*dx+.62*dy)/sqrt(1+dx*dx+dy*dy)
+            local horizon=math.max(height(px-3,py-3)-z-.044,height(px-7,py-6)-z-.081,
+                height(px-13,py-11)-z-.149)
+            local cast=clamp(horizon*2.78,0,.42)
             local broad=(west+east+north+south)*.25
-            local bowl=clamp((broad-z)*10.7,0,.47)
-            local long=(height(px-2,py)-height(px+2,py))*.64
-                +(height(px,py-2)-height(px,py+2))*.49
-            local slope=clamp(-((dx+dy)*4.5+long*.99),-.48,.47)
-            local rim=clamp(z-broad,0,.052)*3.65
-            shade[i]=clamp(.50+slope+rim-cast-bowl*.40,.038,.97)
+            local bowl=clamp((broad-z)*6.3,0,.26)
+            shade[i]=clamp(.52+(normal-.79)*.85-cast-bowl,.09,.97)
         end
         if checkpoint then checkpoint(py+1,h+1) end
     end
-    return {w=w,h=h,forms=forms,shade=shade,cuts=cuts}
+    return {w=w,h=h,forms=forms,shade=shade,cuts=cuts,shelves=shelves}
 end
 
 local function sculpt_sample(field,x,y)
@@ -358,10 +348,11 @@ local function sculpt_sample(field,x,y)
     local row,next_row=iy*w,math.min(iy+1,h-1)*w
     local a,b,c,d=row+ax,row+bx,next_row+ax,next_row+bx
     local wa,wb,wc,wd=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
-    local f,s,g=field.forms,field.shade,field.cuts
+    local f,s,g,bottom=field.forms,field.shade,field.cuts,field.shelves
     return f[a]*wa+f[b]*wb+f[c]*wc+f[d]*wd,
         s[a]*wa+s[b]*wb+s[c]*wc+s[d]*wd,
-        g[a]*wa+g[b]*wb+g[c]*wc+g[d]*wd
+        g[a]*wa+g[b]*wb+g[c]*wc+g[d]*wd,
+        bottom[a]*wa+bottom[b]*wb+bottom[c]*wc+bottom[d]*wd
 end
 
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief, sculpt)
@@ -683,8 +674,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local joint=clamp(1-math.abs(striae-.49+(f-.27)*.34)*6.8,0,1)
                             local facet=clamp((striae-.51)*2.1,-.60,.60)
                             local exposure=clamp(e*1.25+f*.42,0,.81)
-                            face=clamp(.50+(s-.50)*(1.13-pole*.78)+(face-.50)*(.19+pole*.34)
-                                +(facet*.17-joint*.092)*exposure,0,1)
+                            face=clamp(.50+(s-.50)*(1.29-pole*.81)+(face-.50)*(.09+pole*.27)
+                                +(facet*.115-joint*.072)*exposure,0,1)
                             cut=clamp(f*(.86-pole*.35)+cut*(.24+pole*.19)+joint*exposure*.092,0,1)
                         elseif spines then
                             local top,shade,valley=mountain_face(
@@ -740,7 +731,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local phase=fold-math.floor(fold)
                         local eroded=clamp((elevation-.24)*2.65,0,1)*inland
                         local facets=clamp((spline*.62+striae*.38-.27)*2.55,0,1)
-                        local terraces=eroded*facets
+                        local terraces=eroded*facets*(sculpt and (.32+crest*.48) or 1)
                         scarp=clamp(1-math.abs(phase-.22)*4.9,0,1)*terraces
                         lee=clamp(1-math.abs(phase-.52)*3.25,0,1)*terraces
                         local broken=clamp(.65+gradient*3.1+(face-.50)*.29,.26,1)
@@ -816,8 +807,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         hue_r,hue_g,hue_b=hue_r*.19,hue_g*.19,hue_b*.19
                         -- Use cool fill in valleys and warmer faces on
                         -- the same range, so relief reads at phone scale.
-                        local shadow=clamp((.57-face)*2.54+incision*1.06,0,.83)*uplift+lee*.40
-                        local beam=clamp((face-.49)*2.85,0,.76)*uplift
+                        local shadow=clamp((.57-face)*2.88+incision*1.15,0,.89)*uplift+lee*.40
+                        local beam=clamp((face-.48)*2.91,0,.84)*uplift
                         local bounce=clamp((1-face)*incision*.54,0,.18)
                         -- Distant ridges remain cool; only the grounded
                         -- directly lit face receives the warm edge.
@@ -1440,7 +1431,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local east_rise=(land[ne]-land[nw])*(1-ty)+(land[se]-land[sw])*ty
                     local south_rise=(land[sw]-land[nw])*(1-tx)+(land[se]-land[ne])*tx
                     local high=(height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d)/cover
-                    local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
+                    local strike,sunface,cut,platform=sculpt_sample(sculpt,sx,sy)
                     local threshold=orbital_shoreline(x,y,cover,broad,fine,east_rise,south_rise,shore_salt,high,cut)
                     local margin=cover-threshold
                     if stream then stream_land=margin>=0 end
@@ -1465,10 +1456,10 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             -- The shelf is a sequence of flats and submerged
                             -- escarpments, not a second coastline. A broad
                             -- shoal can be visible through clear lowland water.
-                            local facing=clamp(.54+east_rise*.49+south_rise*.39,0,1)
+                            local facing=clamp(.20+sunface*.73+east_rise*.29+south_rise*.26,0,1)
                             local latitude=math.abs(v*2-1)
                             local inlet=smooth_noise(u2*.59+cut*6.4,v2*.91-strike*4.4,shore_salt+17351)
-                            local flats=clamp((1-cliff)*(.57+sand*.53)+inlet*.24,0,1)
+                            local flats=clamp((1-cliff)*(.34+sand*.40)+inlet*.17+platform*.53,0,1)
                             local canyon=clamp((.59-inlet)*2.34+cut*.24+river*.29,0,.81)
                             local bench=(.096+.276*flats)*(.72+inlet*.41)
                             local shelf=clamp(1+margin/bench,0,1)
@@ -1492,7 +1483,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             gg=.19+lagoon*.44+reef*.25+bar*.15+current*.14+foam*.53-shadow*.17
                             bb=.35+chute*.26+lagoon*.20+reef*.13+current*.14+foam*.44-shadow*.12
                         else
-                            local facing=clamp(.54+east_rise*.49+south_rise*.39,0,1)
+                            local facing=clamp(.20+sunface*.73+east_rise*.29+south_rise*.26,0,1)
                             local beach=clamp(1-margin/(.018+sand*.050),0,1)*(1-cliff*.82)
                             local rim=clamp(1-margin/(.021+cliff*.045),0,1)*cliff
                             local serration=clamp((stratum*.62+grain*.53-.31)*1.63,0,1)
