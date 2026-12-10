@@ -1644,7 +1644,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     end
     local arid = layered and region.biome == "desert"
     local close_forest = layered and not panorama and self.view=="map" and region.biome=="temperate_forest"
-    if arid or layered and (region.biome=="savanna" or region.biome=="grassland") then
+    if layered and not forest_moisture then
         forest_moisture = math.floor(math.max(0,math.min(1,
             tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
     end
