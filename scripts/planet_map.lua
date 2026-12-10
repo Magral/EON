@@ -546,7 +546,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     if sculpt then
                         -- Rock shadows and cuts interrupt the continuous outline.
                         local shoal=clamp((terrain*.49+detail*.36+fine*.33-.35)*1.9,0,1)
-                        turquoise=turquoise*(.43+.58*shoal)*(1-cliff*.24)
+                        turquoise=turquoise*(.34+.58*shoal)*(1-cliff*.64)
                     end
                     local foam = shore * (0.026 + clamp(fine + 0.10, 0, 0.40) * 0.35)
                     red = ocean_color.r * deep_tint * (1 - turquoise) + 0.05 * turquoise + foam
@@ -1462,39 +1462,49 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             local ice=(sea_ice[nw]*a+sea_ice[ne]*b+sea_ice[sw]*c+sea_ice[se]*d)
                                 /math.max(.15,1-cover)
                             local river=mouths and mouths[px] or 0
-                            local lat_cut=clamp(cut*.66+grain*.24+river*.41,0,1)
-                            local bench=.174+sand*.146-cliff*.131+lat_cut*.086
+                            -- The shelf is a sequence of flats and submerged
+                            -- escarpments, not a second coastline. A broad
+                            -- shoal can be visible through clear lowland water.
+                            local facing=clamp(.54+east_rise*.49+south_rise*.39,0,1)
+                            local latitude=math.abs(v*2-1)
+                            local inlet=smooth_noise(u2*.59+cut*6.4,v2*.91-strike*4.4,shore_salt+17351)
+                            local flats=clamp((1-cliff)*(.57+sand*.53)+inlet*.24,0,1)
+                            local canyon=clamp((.59-inlet)*2.34+cut*.24+river*.29,0,.81)
+                            local bench=(.096+.276*flats)*(.72+inlet*.41)
                             local shelf=clamp(1+margin/bench,0,1)
-                            local chute=clamp((grain*.48+stratum*.52-.31)*1.95,0,1)
-                            -- Deep cuts split the platform into shoals. Bright
-                            -- water belongs to sediment flats; exposed cliffs
-                            -- get a narrow broken surf edge instead of a glow.
-                            local lagoon=clamp((chute+sand*.61-cliff*.72-.29)*1.6,0,1)
-                            local shallows=shelf*(.21+lagoon*.79)
-                            -- Shallow sediment forms offset bars following
-                            -- the shelf; steep dark coasts have no bright ring.
-                            local strand=clamp(1-math.abs(shelf-.48+(stratum-.5)*.43)*7.2,0,1)
-                            local inner=clamp(1-math.abs(shelf-.74+(grain-.5)*.40)*8.4,0,1)
-                            local exposed=clamp((grain*.51+stratum*.49-.44)*3.2,0,.78)
-                            local sandbars=(strand+inner*.58)*exposed*sand*(1-cliff*.89)
-                            local broken=clamp((grain+fine*.78-.44)*3.25,0,.81)
-                            local foam=clamp(1+margin/(.007+.009*cliff),0,1)*broken*(.17+cliff*.68)
-                            local current=river*(.41+stratum*.59)*(1-ice*.96)*(1-cliff*.62)
-                            local dark=clamp((.55-sunface)*1.95,0,.77)*cliff
-                            strength=clamp((shallows*(.37+sand*.39)+sandbars*.47+foam*.27)
-                                *(1-ice*.93)+current*.46,0,.81)
-                            rr=.024+sandbars*.31+current*.095+foam*.47
-                            gg=.25+lagoon*.40+sandbars*.24+current*.19+foam*.29-dark*.143
-                            bb=.42+chute*.19+sandbars*.09+current*.11+foam*.27-dark*.08
+                            local depth=1-shelf
+                            local chute=clamp((grain*.34+stratum*.36+canyon*.44-.34)*2.1,0,1)
+                            local lagoon=clamp((flats*.77+inlet*.53-chute*.32-.30)*1.62,0,1)
+                            local terrace=clamp(1-math.abs(depth-(.35+(inlet-.5)*.24))*5.8,0,1)
+                            local reef=terrace*flats*clamp((stratum+grain*.32-.43)*2.36,0,1)
+                                *clamp(1-latitude*.86,0,1)
+                            local bar=clamp(1-math.abs(depth-(.16+grain*.12))*7.5,0,1)
+                                *clamp((inlet+stratum*.34-.41)*2.1,0,.88)*flats
+                            local crest=clamp((grain*.60+stratum*.53+fine*.52-.53)*3.25,0,.92)
+                            local foam=clamp(1+margin/(.007+.009*cliff),0,1)
+                                *crest*(.21+cliff*.70)*(.32+.68*facing)
+                            local shadow=cliff*(1-facing)*clamp(1+margin/.14,0,1)
+                            local current=river*(.46+stratum*.54)*(1-ice*.96)*(1-cliff*.67)
+                            local light=shelf*(.23+.46*lagoon+.30*reef)
+                            strength=clamp((light+reef*.37+bar*.22+foam*.51+shadow*.33)
+                                *(1-ice*.90)+current*.43,0,.86)
+                            rr=.017+bar*(.23+.23*sand)+reef*.17+current*.07+foam*.65
+                            gg=.19+lagoon*.44+reef*.25+bar*.15+current*.14+foam*.53-shadow*.17
+                            bb=.35+chute*.26+lagoon*.20+reef*.13+current*.14+foam*.44-shadow*.12
                         else
-                            local bank=clamp(1-margin/(.021+sand*.051+cliff*.030),0,1)
-                            local rim=clamp(1-margin/.019,0,1)*cliff
-                            local weather=clamp(grain*.48+stratum*.35+sunface*.45,0,1)
-                            local hollow=clamp(.65-sunface+cut*.24,0,.60)
-                            strength=bank*(.31+sand*.40+cliff*.19)
-                            rr=(.26+sand*.42)*(.74+weather*.48)+rim*.14-hollow*.17
-                            gg=(.30+sand*.29)*(.77+weather*.39)+rim*.11-hollow*.08
-                            bb=(.31+sand*.12)*(.80+weather*.37)+rim*.10+hollow*.057
+                            local facing=clamp(.54+east_rise*.49+south_rise*.39,0,1)
+                            local beach=clamp(1-margin/(.018+sand*.050),0,1)*(1-cliff*.82)
+                            local rim=clamp(1-margin/(.021+cliff*.045),0,1)*cliff
+                            local serration=clamp((stratum*.62+grain*.53-.31)*1.63,0,1)
+                            local drift=beach*clamp((grain-.23)*1.72,0,.95)
+                            local reflect=clamp(sunface*.57+facing*.63+serration*.21-cut*.25,0,1)
+                            local lit=reflect*reflect
+                            local dark=(1-reflect)*(1-reflect)
+                            local seam=rim*clamp((stratum-.26)*2.1,0,.93)
+                            strength=clamp(drift*(.31+sand*.40)+rim*(.25+serration*.29),0,.81)
+                            rr=.11+drift*(.35+sand*.30)+seam*(.12+lit*.37)-dark*.047
+                            gg=.17+drift*(.31+sand*.21)+seam*(.06+lit*.27)-dark*.063
+                            bb=.22+drift*.22+seam*(.12+lit*.17)-dark*.037
                         end
                         if strength>0 then
                             local k=1-strength
