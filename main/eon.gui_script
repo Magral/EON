@@ -1284,7 +1284,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v16:"..tostring(year)
+            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v17:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
@@ -1570,16 +1570,22 @@ end
 
 local FOREST_DETAIL_NAME = "eon_temperate_detail"
 local FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT = 768, 224
-local HABITAT_WIDTH, HABITAT_HEIGHT = PlanetMap.REGION_WIDTH * 2, 192
+local HABITAT_WIDTH, HABITAT_HEIGHT = 456, 248
 
--- Archive cards share the same texture slot but use their own raster.
+-- The archive gets a quick preview in the same fixed GPU slot. The main
+-- screen never uses this enlargement; it paints directly at the new size.
 local function expand_habitat_preview(pixels)
-    local rows={}
-    local stride=PlanetMap.REGION_WIDTH*4
-    local function double(pixel) return pixel..pixel end
-    for line=0,95 do
-        local row=pixels:sub(line*stride+1,(line+1)*stride):gsub("....",double)
-        rows[line+line+1],rows[line+line+2]=row,row
+    local rows, samples, columns = {}, {}, {}
+    local width,height = PlanetMap.REGION_WIDTH,96
+    for x=0,HABITAT_WIDTH-1 do columns[x+1]=math.floor(x*width/HABITAT_WIDTH)*4 end
+    for y=0,HABITAT_HEIGHT-1 do
+        local line=math.floor(y*height/HABITAT_HEIGHT)
+        if not samples[line] then
+            local row,offset={},line*width*4
+            for x,i in ipairs(columns) do row[x]=pixels:sub(offset+i+1,offset+i+4) end
+            samples[line]=table.concat(row)
+        end
+        rows[y+1]=samples[line]
     end
     return table.concat(rows)
 end
@@ -1749,7 +1755,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         -- The archive shares this GPU slot, so an old archive key cannot survive.
         self.landscape_key=nil
         local id=region.id
-        local card_key=key..":planet-habitat-native-v1"
+        local card_key=key..":planet-habitat-native-v2"
         local scope=table.concat({seed,id,region.biome,aspect,light,impact,band,ice},":")
         local state=self.dynamic_textures[name]
         local keep=self.habitat_detail_scope==scope and state and DynamicTexture.is_ready(state)
@@ -1877,11 +1883,17 @@ local function draw_region_panel(self, g)
     if not summary then return end
 
     local center = g.side_left + g.side_width * 0.5
+    local biosphere_gallery=self.layer=="biome"
+    local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
+    local has_city=local_city and local_society and not local_society.extinct
+    -- Give the picture the space freed by the hidden plant cards. Only
+    -- fauna and the settlement action may reserve space below the facts.
+    local landscape_extra=biosphere_gallery and not species and 58 or 0
     local top, bottom = g.height-54, 59
+    if landscape_extra>0 and not has_city then bottom=math.max(bottom,top-367) end
     local scene_width = g.side_width-12
     local left, right = center-scene_width*.5, center+scene_width*.5
     local biome = EON.Biomes[summary.biome]
-    local biosphere_gallery=self.layer=="biome"
     local mood = self.biome_colors[summary.biome] or COLORS.accent
     local edge = vmath.vector4(.19+mood.x*.22,.31+mood.y*.22,.42+mood.z*.22,1)
     local shell = vmath.vector4(.016,.039,.068,1)
@@ -1894,8 +1906,8 @@ local function draw_region_panel(self, g)
         gui.set_pivot(node,pivot or gui.PIVOT_W)
         return node
     end
-    -- One coherent habitat card: no gap between the illustration and its
-    -- touchable caption. Keep the centre of the historical panorama action.
+    -- One coherent habitat card: the illustration and caption both open
+    -- the panorama, including the area gained from the old species cards.
     local mid=(top+bottom)*.5
     add_box(self,center,mid-2,g.side_width+6,top-bottom+5,vmath.vector4(0,0,.012,.63))
     add_box(self,center,mid,g.side_width,top-bottom,edge)
@@ -1913,7 +1925,7 @@ local function draw_region_panel(self, g)
         add_box(self,x-sign*6,bottom+2,12,1.8,brass_dark)
         add_box(self,x,bottom+6,1.7,9,brass_dark)
     end
-    local action_y=g.height-254
+    local action_y=g.height-254-landscape_extra
     local caption_top=action_y+21
     local picture_top=top-6
     local picture_height=picture_top-caption_top
@@ -1957,7 +1969,7 @@ local function draw_region_panel(self, g)
         { "Биомасса", summary.biomass, COLORS.accent },
     }
     for i, reading in ipairs(readings) do
-        local y = top-(biosphere_gallery and 225 or 229)-(i-1)*(biosphere_gallery and 15 or 17)
+        local y = top-landscape_extra-(biosphere_gallery and 225 or 229)-(i-1)*(biosphere_gallery and 15 or 17)
         local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
         add_box(self,center,y-8,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
         habitat_mark(self,left+12,y,i,reading[3])
@@ -1971,7 +1983,7 @@ local function draw_region_panel(self, g)
     elseif summary.recovery_active then
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
-    local number_y=top-(biosphere_gallery and 285 or 298)
+    local number_y=top-landscape_extra-(biosphere_gallery and 285 or 298)
     text_at(left+8,number_y,event or "Жизнь региона",.44,highlight or COLORS.muted)
     local value = integer(summary.total_population)
     if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"
@@ -2012,8 +2024,7 @@ local function draw_region_panel(self, g)
         text_at(left+8,card_y-11,"Жизнь пока не обнаружена",.43,COLORS.muted)
     end
 
-    local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
-    if local_city and local_society and not local_society.extinct then
+    if has_city then
         add_button(self, center, 73, scene_width-12, 24,
             "ПОСЕЛЕНИЕ  ·  "..integer(local_city.population).." ЖИТ.", "settlement_local", false)
     end

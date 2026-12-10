@@ -318,7 +318,7 @@ PY
     # The boot capture is diagnostic; verify the complete Planet card
     # after returning from the panorama while the same region is paused.
     # This wall-clock wait does not change the separate measured smoke budget.
-    wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=384x192" 1 115
+    wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=456x248" 1 115
     capture_landscape "$reports/$phase-native-habitat-map.png"
     if [[ "$loaded" == "false" ]]; then
         # The card binding alone does not prove that the close globe has
@@ -458,10 +458,10 @@ PY
         local alternate_pauses cold_picks alternate_habitats
         alternate_pauses=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
         cold_picks=$(grep -Fc "EON ANDROID REGION index=3" "$reports/$phase.log" || true)
-        alternate_habitats=$(grep -Fc "EON ANDROID HABITAT PAUSED region=3 pixels=384x192" "$reports/$phase.log" || true)
+        alternate_habitats=$(grep -Fc "EON ANDROID HABITAT PAUSED region=3 pixels=456x248" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((alternate_pauses + 1))"
         tap_and_wait "$cold_region_x" "$cold_region_y" "EON ANDROID REGION index=3" "$((cold_picks + 1))"
-        wait_log "EON ANDROID HABITAT PAUSED region=3 pixels=384x192" "$((alternate_habitats + 1))" 125
+        wait_log "EON ANDROID HABITAT PAUSED region=3 pixels=456x248" "$((alternate_habitats + 1))" 125
         capture_landscape "$reports/$phase-alpine-habitat-detail.png"
         wait_log "EON ANDROID ORBITAL VISIBLE key=2:77:" 1 155
         capture_landscape "$reports/$phase-alternate-orbital-detail.png"
@@ -484,7 +484,7 @@ PY
         forest_picks=$(grep -Fc "EON ANDROID REGION index=56" "$reports/$phase.log" || true)
         orbital_uploads=$(grep -Fc "EON ANDROID ORBITAL VISIBLE key=" "$reports/$phase.log" || true)
         habitat_queue=$(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true)
-        habitat_uploads=$(grep -Fc "EON ANDROID HABITAT PAUSED region=56 pixels=384x192" "$reports/$phase.log" || true)
+        habitat_uploads=$(grep -Fc "EON ANDROID HABITAT PAUSED region=56 pixels=456x248" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((pauses + 1))"
         tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56" "$((forest_picks + 1))"
         # The slow emulator can need more wall time for the detailed screenshot.
@@ -493,7 +493,7 @@ PY
         # A currently disturbed region retains the legacy scene rather
         # than asking the peaceful landscape generator to mask the event.
         if [[ $(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true) -gt "$habitat_queue" ]]; then
-            wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=384x192" "$((habitat_uploads + 1))" 60
+            wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=456x248" "$((habitat_uploads + 1))" 60
         fi
         sleep .5
         capture_landscape "$reports/$phase-orbital-detail.png"
@@ -507,10 +507,10 @@ PY
         tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56" "$((forest_picks + 1))"
         local live_globes live_habitats
         live_globes=$(grep -Fc "EON ANDROID ORBITAL LIVE key=1:1466206:" "$reports/$phase.log" || true)
-        live_habitats=$(grep -Fc "EON ANDROID HABITAT LIVE region=56 pixels=384x192" "$reports/$phase.log" || true)
+        live_habitats=$(grep -Fc "EON ANDROID HABITAT LIVE region=56 pixels=456x248" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID ORBITAL LIVE key=1:1466206:" "$((live_globes + 1))"
         if [[ $(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true) -gt "$habitat_queue" ]]; then
-            wait_log "EON ANDROID HABITAT LIVE region=56 pixels=384x192" "$((live_habitats + 1))" 60
+            wait_log "EON ANDROID HABITAT LIVE region=56 pixels=456x248" "$((live_habitats + 1))" 60
         fi
         capture_landscape "$reports/$phase-orbital-live.png"
     fi

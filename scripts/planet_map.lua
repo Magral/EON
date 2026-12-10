@@ -1665,7 +1665,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
         local light_band=tonumber(insolation) or 9
         local sun=clamp(.65+(light_band-6)*.058,.44,1)
         local polar=ny>=0 and north_cap or south_cap
-        local polar_edge=clamp((math.abs(ny)-.765)*4.45,0,1)
+        local polar_edge=clamp((math.abs(ny)-.668)*3.02,0,1)
         for px=0,size-1 do
             local sample=pixels[px+1]
             local r,g,b,alpha=string.byte(sample,1,4)
@@ -1687,13 +1687,16 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local flow=smooth_noise(x*.61+z*.42+(drift-.5)*8.2,
                         z*.44-x*.26+x*x*.018,shore_salt+4729)
                     local threads=smooth_noise(x*1.72+flow*7.4,z*2.15-drift*9.4,detail_salt+9269)
-                    local swell=clamp((polar_edge+(drift-.52)*.36-.04)*1.29,0,1)
+                    local swell=clamp((polar_edge+(drift-.52)*.51-.065)*1.18,0,1)
                     swell=swell*swell*(3-2*swell)
-                    local bank=clamp((flow*.66+drift*.36+threads*.16-.34)*1.55,0,.84)
-                    local wind=clamp(1-math.abs(flow-.48+(threads-.5)*.19)*5.5,0,1)
-                    local haze=swell*(.70+.20*polar.wet+.09*polar.pack)
-                    local veil=clamp(haze+(1-haze)*polar_edge*bank*.23,0,.975)
-                    local brightness=.33+.22*bank+.12*wind*wind+.125*polar.cold+.11*polar.pack
+                    local bank=clamp((flow*.69+drift*.35+threads*.20-.41)*2.12,0,.93)
+                    local wind=clamp(1-math.abs(flow-.48+(threads-.5)*.19)*6.12,0,1)
+                    -- A curving bank covers the crowded pole without a flat
+                    -- grey disc: transparent breaks at the edge show land.
+                    local haze=swell*(.59+.14*polar.wet+.15*polar.pack)
+                    local plume=polar_edge*polar_edge*(.23+.46*bank+.17*wind)
+                    local veil=clamp(haze+(1-haze)*plume,0,.985)
+                    local brightness=.29+.35*bank+.21*wind*wind+.095*polar.cold+.10*polar.pack
                     local dust=polar.cold*.69+polar.pack*.31
                     local lr=brightness*(.60+dust*.27)
                     local lg=brightness*(.77+dust*.16)
