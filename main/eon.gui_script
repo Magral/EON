@@ -942,13 +942,14 @@ local function show_orbital_detail(self,node,key,scope,year,regions,colors,ocean
         return
     end
     local snapshot=planet_raster_snapshot(regions)
+    local pigments=PlanetMap.canopy_profiles(snapshot,self.world.planet.biosphere.species)
     local job={key=key,world=self.world,scope=scope,year=year,slices=0,wall=0}
     local size,seed=ORBITAL_DETAIL_SIZE,self.world.meta.seed
     job.worker=coroutine.create(function()
         return PlanetMap.detail_surface(snapshot,colors,seed,size,ocean,insolation,
             function(row,height)
                 if row<height and socket.gettime()>=job.deadline then coroutine.yield() end
-            end,load_orbital_canopy(self),ValleyIllustration.orbital_stands())
+            end,load_orbital_canopy(self),ValleyIllustration.orbital_stands(),pigments)
     end)
     self.orbital_job=job
     if self.android_probe then print("EON ANDROID ORBITAL QUEUED key="..key) end
@@ -1283,7 +1284,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-704-v9:"..tostring(year)
+            local key=scope..":orbital-live-704-v10:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)

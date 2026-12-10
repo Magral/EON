@@ -1138,20 +1138,64 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
     return out,visible_count,mouths
 end
 
+-- Snapshot the living producers before the asynchronous painter starts.
+-- Per-region pigments are artistic responses to lineage, leaf traits and
+-- adaptation. Empty land gets no canopy accent, even when the biome is wet.
+function M.canopy_profiles(regions,species)
+    local profiles,sources={},{}
+    for _,producer in ipairs(species or {}) do
+        if producer.role=="producer" and not producer.extinct then
+            local traits=producer.traits or {}
+            local optimum=traits.thermal_optimum or .55
+            local id=tostring(producer.lineage_id or producer.id):match("^[^/]+") or ""
+            local code=0
+            for j=1,#id do code=(code*31+id:byte(j))%65521 end
+            local character=noise_sample(code,19,48317)
+            sources[#sources+1]={
+                populations=producer.populations or {},optimum=optimum,
+                cool=clamp((.59-optimum)*1.38+character*.54+
+                    (traits.resilience or .5)*.23-.13,0,1),
+                warm=clamp((optimum-.34)*1.28+(1-character)*.51+
+                    (traits.defense or .5)*.22-.12,0,1),
+            }
+        end
+    end
+    for i,region in ipairs(regions) do
+        if region.biome~="ocean" then
+            local population,cool,warm=0,0,0
+            local temp=region.climate_mean_temperature or region.temperature or .55
+            for _,producer in ipairs(sources) do
+                local amount=producer.populations[i] or 0
+                if amount>.5 then
+                    local fit=1-clamp(math.abs(temp-producer.optimum)*1.25,0,.60)
+                    local weight=math.sqrt(amount)*fit
+                    population=population+weight
+                    cool,warm=cool+weight*producer.cool,warm+weight*producer.warm
+                end
+            end
+            if population>0 then
+                local density=clamp(population*.24,0,1)
+                profiles[i]={cool=cool/population*density,warm=warm/population*density}
+            end
+        end
+    end
+    return profiles
+end
+
 -- Spread small canopy groups along real forest belts. Reserve a few
 -- larger illustrated groves for healthy, separated lowland focal points.
-local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint)
+local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pigments)
     if not art then return {},0,0 end
     local result,candidates,count={},{},0
     local ridges,landforms={},0
     local light=clamp(.65+.04*(tonumber(insolation) or 9),.67,1)
     local salt=(seed+8783)*144269
-    local function stamp(px,py,w,h,image,tone,wet,cool,flip,feature,stone,region)
+    local function stamp(px,py,w,h,image,tone,wet,cool,flip,feature,stone,region,leaf)
         w,h=math.max(7,math.floor(w)),math.max(6,math.floor(h))
         local x,y=math.floor(px-w*.5),math.floor(py-h*.19)
         local shadow=math.max(3,math.floor(h*(feature and .24 or .15)))
         local item={x=x,w=w,y=y,h=h,art=image,light=tone,wet=wet,
-            cool=cool,flip=flip,feature=feature,shadow=shadow,stone=stone,region=region}
+            cool=cool,flip=flip,feature=feature,shadow=shadow,stone=stone,region=region,leaf=leaf}
         for iy=math.max(0,y-shadow),math.min(y+h-1,size-1) do
             local line=result[iy]
             if not line then line={}; result[iy]=line end
@@ -1189,6 +1233,7 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint)
                 end
             end
             local crown=family and family[1]
+            local leaf=pigments and pigments[(row-1)*16+col]
             local life=r.biomass or 0
             if crown and life>.23 then
                 local wet=r.climate_mean_moisture or r.moisture or .55
@@ -1212,12 +1257,12 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint)
                             *(.83+.29*noise_sample(col*3+patch,row,salt+7261))
                             *(patch==1 and 1 or (patch==2 and .69 or .44))
                         stamp(px,py,size*spread*projection,size*spread*(r.biome=="boreal_forest" and .61 or .46),
-                            crown,tone,wet,cool,flip,false)
+                            crown,tone,wet,cool,flip,false,nil,nil,leaf)
                     end
                     local score=life*.66+wet*.25+cut*.20-strike*.22-high*.19+projection*.12+roll*.10
                     if patch==1 and life>.59 and high<.72 and projection>.70 and math.abs(lon)<.79 then
                         candidates[#candidates+1]={px=px,py=py,score=score,sz=(.063+life*.035)*size,
-                            tone=tone,wet=wet,cool=cool,flip=flip,crown=crown,hero=family[2] or crown,
+                            tone=tone,wet=wet,cool=cool,flip=flip,crown=crown,hero=family[2] or crown,leaf=leaf,
                             tall=r.biome=="boreal_forest" and .71 or .58,index=(row-1)*16+col}
                     end
                 end
@@ -1238,11 +1283,11 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint)
         if separate then
             featured[#featured+1]=q
             stamp(q.px-q.sz*.24,q.py+q.sz*.08,q.sz*.62,q.sz*.36,
-                q.crown,q.tone*.80,q.wet,q.cool,not q.flip,true)
+                q.crown,q.tone*.80,q.wet,q.cool,not q.flip,true,nil,nil,q.leaf)
             stamp(q.px+q.sz*.20,q.py+q.sz*.04,q.sz*.54,q.sz*.31,
-                q.crown,q.tone*.87,q.wet,q.cool,q.flip,true)
+                q.crown,q.tone*.87,q.wet,q.cool,q.flip,true,nil,nil,q.leaf)
             stamp(q.px,q.py,q.sz*.83,q.sz*q.tall,
-                q.hero,q.tone,q.wet,q.cool,q.flip,true)
+                q.hero,q.tone,q.wet,q.cool,q.flip,true,nil,nil,q.leaf)
         end
     end
     table.sort(ridges,function(a,b)
@@ -1312,21 +1357,33 @@ local function stand_pixel(pixel,px,py,span)
     local mix=(1-shade*.45)*(1-ca*density/255)
     local l=span.light*density*alpha/255
     local wet=clamp((span.wet-.41)*1.8,0,1)
-    return string.char(math.min(alpha,math.floor(r*mix+(cr*.95+cg*.084)*l*(1-span.cool*.44-wet*.17)+.5)),
-        math.min(alpha,math.floor(g*mix+(cg*(1.04+wet*.18)+ca*.038)*l+.5)),
-        math.min(alpha,math.floor(b*mix+(cb+ca*(span.cool*.26+wet*.09))*l+.5)),alpha)
+    local leaf=span.leaf
+    local lilac=leaf and clamp((leaf.cool-.35)*1.9,0,.57) or 0
+    local resin=leaf and clamp((leaf.warm-.35)*1.7,0,.61) or 0
+    local crown_light=clamp((cg-cr*.55)/math.max(1,ca),0,.64)
+    local tint=clamp(crown_light*1.65,0,1)
+    local rr=(cr*.95+cg*.084)*(1-span.cool*.44-wet*.17)+ca*tint*(lilac*.20+resin*.19)
+    local gg=(cg*(1.04+wet*.18)+ca*.038)*(1-lilac*tint*.26)+ca*tint*resin*.095
+    local bb=cb+ca*(span.cool*.26+wet*.09+tint*lilac*.30)
+    return string.char(math.min(alpha,math.floor(r*mix+rr*l+.5)),
+        math.min(alpha,math.floor(g*mix+gg*l+.5)),
+        math.min(alpha,math.floor(b*mix+bb*l+.5)),alpha)
 end
 
-function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art)
+function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art,pigments)
     local columns,rows=16,8
     local land,sediment,height,forest,sea_ice={},{},{},{},{}
+    local lilac,resin={},{}
     for i,r in ipairs(regions) do
         local dry=r.biome~="ocean" and 1 or 0
         land[i]=dry
         sea_ice[i]=M.sea_ice_strength(r)
         height[i]=dry*(r.elevation or .55)
         local wooded=r.biome=="temperate_forest" or r.biome=="boreal_forest" or r.biome=="rainforest"
+        local leaf=pigments and pigments[i]
         forest[i]=wooded and clamp((r.biomass or 0)*1.5,0,1) or 0
+        lilac[i]=leaf and leaf.cool*forest[i] or 0
+        resin[i]=leaf and leaf.warm*forest[i] or 0
         sediment[i]=dry*clamp(((r.temperature or .55)-.33)*2.1,0,1)
             *clamp((.88-(r.moisture or .55))*2.4,0,1)
     end
@@ -1336,7 +1393,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local detail_salt=(raster_seed+4099)*144269
     local river_rows,channels,mouth_rows=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
     local sculpt=sculpt_orbital(regions,land,height,raster_seed,checkpoint)
-    local stands,stand_count,landforms=stand_rows(regions,size,raster_seed,stand_art,insolation,sculpt,checkpoint)
+    local stands,stand_count,landforms=stand_rows(regions,size,raster_seed,stand_art,insolation,sculpt,checkpoint,pigments)
     -- Sectors in the last geographical row converge at one pole.
     -- Use their climate as a whole for the visible polar atmosphere
     -- instead of letting the ends of those sectors paint long straight rays.
@@ -1476,7 +1533,22 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 fr=.027+(n.r*ca+m.r*cb+o.r*cc+p.r*cd)*luz*(.87+lit*.29)
                                 fg=.047+(n.g*ca+m.g*cb+o.g*cc+p.g*cd)*luz*(.91+lit*.20)
                                 fb=.037+(n.b*ca+m.b*cb+o.b*cc+p.b*cd)*luz+shadow*.063
-                                weight_f=weight_f*(.64+.37*lit+.15*shadow)
+                                -- Color lives in separated groves beyond the
+                                -- big illuminated faces, not a flat biome tint.
+                                local patchwork=smooth_noise(x*.52+y*.32+cut*4,
+                                    y*.63-x*.28+strike*3,detail_salt+15313)
+                                local leaf=(lilac[nw]*a+lilac[ne]*b+lilac[sw]*c+lilac[se]*d)/canopy
+                                local amber=(resin[nw]*a+resin[ne]*b+resin[sw]*c+resin[se]*d)/canopy
+                                local under=clamp((leaf-.17)*2.65,0,.81)
+                                    *clamp((patchwork+.22*cut-.33)*3.2,0,1)
+                                    *clamp((.94-sunface)*1.63,0,.91)
+                                local tips=clamp((amber-.19)*1.95,0,.76)
+                                    *clamp((.66-patchwork)*2.7+.17*strike,0,.92)
+                                    *clamp((sunface-.23)*1.5+lit*.37,0,.90)
+                                fr=fr+under*(.32+lit*.14)+tips*(.27+lit*.12)
+                                fg=fg*(1-under*.43)+tips*(.15+lit*.09)
+                                fb=fb+under*(.43+lit*.14)-tips*.048
+                                weight_f=weight_f*(.64+.37*lit+.15*shadow+.21*under+.15*tips)
                             else
                                 weight_f=0
                             end
