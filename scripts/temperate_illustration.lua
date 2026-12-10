@@ -501,7 +501,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local wall=unit((abs(x-open)-w*.68)/max(.04,w*3.2))
                 local lobe=mottle(v*8.6+terrain_bend*.72,y*5.2+phase,salt+547)
                 local joggle=(lobe-.49)*.094*wall
-                local apron=unit((bank+joggle+.026-y)*12.6)
+                local apron=unit((bank+joggle+.020-y)*20.5)
                 land=apron*apron*(3-2*apron)
             end
             if land>0 then
@@ -1370,7 +1370,17 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local parcels={}
         local function place(x,y,h,depth,stretch)
             local ww=h*stretch*width/aspect
-            parcels[#parcels+1]=Geology.shape(shapes,x*width,y*height,ww,h*height,depth)
+            local q=Geology.shape(shapes,x*width,y*height,ww,h*height,depth)
+            if recipe.alpine then
+                q.frost=frost
+                q.sky=solar
+                -- Keep flat ledges and fractured ribs near the ground,
+                -- instead of two oversized, similarly shaped boulders.
+                q.h=q.h*(.50+.32*depth)
+                q.w=q.w*(.82+.14*q.rust)
+                q.yaw=q.yaw*.84+side*.20
+            end
+            parcels[#parcels+1]=q
         end
         -- One near escarpment and a broken group on the opposite bank;
         -- their terrain lines are built independently, not cloned sprites.

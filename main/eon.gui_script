@@ -1758,7 +1758,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         key = table.concat({seed,region.id,region.biome,aspect,light,elevation_band,
             forest_moisture,life_band,climate_band or "-",close_forest and "near-bank" or "wide",
             region.biome=="temperate_forest" and (close_forest and "ravine-falls-and-ridges-v3" or "basalt-v1")
-                or region.biome=="alpine" and "alpine-linked-ridges-v5" or "-"}, ":")
+                or region.biome=="alpine" and "alpine-slate-forecourt-v6" or "-"}, ":")
     end
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
@@ -1822,7 +1822,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         if layered and panorama and self.view == "region" then
             local id = region.id
             local detail_key = table.concat({seed,id,region.biome,aspect,light,elevation_band,forest_moisture,life_band,climate_band or "-",
-                region.biome=="temperate_forest" and "basalt-v1" or region.biome=="alpine" and "alpine-linked-ridges-v5" or "-"}, ":")
+                region.biome=="temperate_forest" and "basalt-v1" or region.biome=="alpine" and "alpine-slate-forecourt-v6" or "-"}, ":")
             show_forest_detail(self,node,detail_key,function(checkpoint)
                 return ValleyIllustration.rasterize(seed,id,FOREST_DETAIL_WIDTH,FOREST_DETAIL_HEIGHT,
                     aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid,nil,region.biome)

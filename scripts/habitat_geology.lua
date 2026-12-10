@@ -106,7 +106,19 @@ function M.paint(q,pixel,w,h,side,geology,checkpoint,source,course)
                     local shine=unit(.46+flake*.27-side*bx*.13+small*.21)
                     local skin=.27+shine*.31
                     local a=fall*(.28+flake*.48)*outside*(1-q.depth)
-                    pixel(x,y,skin+geology.oxide*.105,skin*.80,skin*.69+geology.cool*.06,a)
+                    if q.frost then
+                        -- Chalky snow trapped between fragments continues
+                        -- the apron outside the rock's silhouette.
+                        local chalk=unit((q.frost*.89+stone*.51+fall*.14-.62)*2.65)
+                            *(1-flake*.54)
+                        local slate=.17+shine*.31
+                        local snow=.45+shine*.26
+                        pixel(x,y,lerp(slate*.91,snow,chalk),
+                            lerp(slate*.99,snow+.072,chalk),
+                            lerp(slate*1.14,snow+.172,chalk),a*(.78+flake*.16))
+                    else
+                        pixel(x,y,skin+geology.oxide*.105,skin*.80,skin*.69+geology.cool*.06,a)
+                    end
                 end
             end
             checkpoint()
@@ -121,7 +133,11 @@ function M.paint(q,pixel,w,h,side,geology,checkpoint,source,course)
         for x=max(0,floor(bx-shade_w)),min(w-1,floor(bx+shade_w)) do
             local u=(x-bx)/shade_w
             local shadow=unit(1-u*u-v*v)
-            if shadow>0 then pixel(x,y,.10,.079,.077,shadow*shadow*(.46-q.depth*.28)) end
+            if shadow>0 then
+                local density=shadow*shadow*(.46-q.depth*.28)
+                if q.frost then pixel(x,y,.067,.095,.15,density)
+                else pixel(x,y,.10,.079,.077,density) end
+            end
         end
         checkpoint()
     end
@@ -175,6 +191,22 @@ function M.paint(q,pixel,w,h,side,geology,checkpoint,source,course)
                     r,g,b=lerp(r,.23+light*.14,moss*.66),
                         lerp(g,.29+light*.22,moss*.66),
                         lerp(b,.18+light*.13,moss*.66)
+                end
+                if q.frost then
+                    -- Weathered slate remains exposed on steep faces.
+                    -- Snow lodges on ledges higher up and shallow footing,
+                    -- with shadows aligned to the same sun as the stone.
+                    local recess=unit(.34+edge*.62+crack*.27-fissure*.18)
+                    local wind=sin(u*8.6+v*3.1+q.phase)
+                        +sin(u*23.4-v*14.1+q.phase*.56)*.32
+                    local lip=unit(1-(upper-v)*7.9)*unit(.51+wind*.44)
+                    local drift=unit((q.frost*.93+recess*.29+lip*.48+wind*.101-.76)*4.0)
+                    local cool=r*.29+g*.58+b*.13
+                    local day=unit(light*(.76+q.sky*.28)+upper_face*.24)
+                    local snow=.35+day*.48+edge*.044
+                    r=lerp(cool*(.76+day*.17),snow+day*.052,drift)
+                    g=lerp(cool*(.91+day*.10),snow+.057,drift)
+                    b=lerp(cool*(1.09+day*.07)+.014,snow+.145-day*.047,drift)
                 end
                 local fog=q.depth*.56
                 r,g,b=lerp(r,.42,fog),lerp(g,.44,fog),lerp(b,.50,fog)
