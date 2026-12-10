@@ -927,7 +927,7 @@ end
 
 -- Rivers are a decorative inference from the world, not a second water
 -- simulation. Each land cell sheds toward a strictly lower neighbour.
--- Only linked catchments that reach a sea are drawn, and never on the live raster.
+-- Only linked catchments that reach a sea are drawn in the detailed texture.
 local function channel_rows(regions, land, heights, columns, rows, size, seed, checkpoint)
     local down, coastal, order, flow = {}, {}, {}, {}
     local function id(x, y)
@@ -936,10 +936,19 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
     for i,region in ipairs(regions) do
         if land[i]>0 then
             local x,y=(i-1)%columns+1,math.floor((i-1)/columns)+1
-            local best,chosen=heights[i]-.012,nil
-            for _,j in pairs({id(x,y-1),id(x,y+1),id(x-1,y),id(x+1,y)}) do
-                local level=heights[j]
-                if level<best or (level==best and chosen and j<chosen) then best,chosen=level,j end
+            local best,chosen=0,nil
+            for oy=-1,1 do
+                for ox=-1,1 do
+                    local j=(ox~=0 or oy~=0) and id(x+ox,y+oy)
+                    -- A diagonal cannot cut across two intervening sea cells.
+                    -- Score the drop by length so diagonal flow isn't favoured.
+                    if j and (ox==0 or oy==0 or land[id(x+ox,y)]+land[id(x,y+oy)]>0) then
+                        local drop=(heights[i]-heights[j]-.012)*(ox*oy~=0 and .707 or 1)
+                        if drop>best or (drop==best and chosen and j<chosen) then
+                            best,chosen=drop,j
+                        end
+                    end
+                end
             end
             local temp=region.climate_mean_temperature or region.temperature or .55
             local moisture=region.climate_mean_moisture or region.moisture or .55
@@ -965,7 +974,7 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
             local ex=(j-1)%columns+1
             -- A seam is on the other side of the projected globe. Never
             -- connect it across the visible hemisphere with a straight line.
-            if flow[i]>.57 and math.abs(x-ex)<=1 then
+            if flow[i]>.31 and math.abs(x-ex)<=1 then
                 routes[#routes+1]={i=i,j=j,flow=flow[i]}
             end
         end
@@ -974,7 +983,7 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
         return a.flow==b.flow and a.i<b.i or a.flow>b.flow
     end)
     local out,tributary,mouths={},{},{}
-    local visible_count=math.min(18,#routes)
+    local visible_count=math.min(26,#routes)
     for idx=1,visible_count do tributary[routes[idx].j]=true end
     local floor,ceil,sqrt=math.floor,math.ceil,math.sqrt
     for idx=1,visible_count do
@@ -983,7 +992,7 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
         local bx,by=(path.j-1)%columns+1,floor((path.j-1)/columns)+1
         local dx,dy=bx-ax,by-ay
         local bend=(noise_sample(ax+73,ay-29,seed*257+17391)-.5)*.49
-        local radius=clamp(.58+sqrt(path.flow)*.65,.96,2.38)*size/448
+        local radius=clamp(.52+sqrt(path.flow)*.67,.88,2.33)*size/448
         -- Carry suspended material seaward only from an actual terminal
         -- leg. The atlas later clips these fans to the real wet shelf.
         if land[path.j]==0 then
@@ -1030,8 +1039,10 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
             local u=.5+(x-(columns+1)*.5)*sqrt(math.max(0,1-ny*ny))/columns
             local px,py=u*size-.5,v*size-.5
             local taper=joined and 1 or clamp(t*5.9,0,1)
-            local span=radius*(.54+.46*taper)*(.97+pulse*.11)
-            local bed=span+1.34
+            local span=radius*(.46+.54*taper)*(.96+pulse*.10)
+            local bed=span+(1.0+radius*.42)
+            -- Tapered minor tributaries narrow to a half-lit seam rather
+            -- than inheriting the broad fill of their receiving river.
             for row=math.max(0,floor(py-bed)),math.min(size-1,ceil(py+bed)) do
                 local py2=(row-py)^2
                 for col=math.max(0,floor(px-bed)),math.min(size-1,ceil(px+bed)) do
@@ -1324,18 +1335,19 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local r,g,b,alpha=string.byte(pixels[px+1],1,4)
                     local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
                     local basin=clamp((cut*.82+strike*.24)*1.5,0,1)
-                    local bed=bank*(.21+basin*.24-water*.10)
-                    -- Use the same shaded terrain for the riverbed. The
-                    -- broken glint catches light rather than outlining water.
-                    local light=clamp(.51+scale*.26+sunface*.39-nx*.16+ny*.13,.39,1.12)
+                    local bed=bank*(.18+basin*.32)*(1-water*.71)
+                    -- Bright water comes from the same directional relief
+                    -- light; keep the ravine dark and the glint intermittent.
+                    local light=clamp(.48+scale*.27+sunface*.47-nx*.16+ny*.13,.40,1.18)
                         *clamp(.50+.042*(tonumber(insolation) or 9),.61,1)
                     local run=smooth_noise(u*316,v*276,detail_salt+9361)
-                    local glint=clamp((run+sunface*.48-.69)*2.5,0,.66)*(1-basin*.44)
-                    local k=1-water*(.64+basin*.16)
+                    local glint=clamp((run+sunface*.55-.61)*2.5,0,.70)*(1-basin*.39)
+                    local k=1-water*(.69+basin*.17)
+                    local bank_light=bank*(1-water)*clamp((sunface-.52)*2.6,0,.70)
                     pixels[px+1]=string.char(
-                        math.min(alpha,math.floor(r*(1-bed)*k+alpha*water*(.048+glint*.13)*light+.5)),
-                        math.min(alpha,math.floor(g*(1-bed)*k+alpha*water*(.31+glint*.22)*light+.5)),
-                        math.min(alpha,math.floor(b*(1-bed*.64)*k+alpha*water*(.42+glint*.21)*light+.5)),alpha)
+                        math.min(alpha,math.floor(r*(1-bed)*k+alpha*(water*(.060+glint*.23)*light+bank_light*.072)+.5)),
+                        math.min(alpha,math.floor(g*(1-bed)*k+alpha*(water*(.34+glint*.30)*light+bank_light*.106)+.5)),
+                        math.min(alpha,math.floor(b*(1-bed*.64)*k+alpha*(water*(.42+glint*.28)*light+bank_light*.088)+.5)),alpha)
                 end
             end
         end
