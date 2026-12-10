@@ -962,7 +962,7 @@ local function advance_orbital_detail(self)
     local started=socket.gettime()
     -- Use a smaller slice when the same frame has simulation work.
     job.deadline=started+(self.paused and .004 or .0025)
-    local ok,pixels,channels,stands=coroutine.resume(job.worker)
+    local ok,pixels,channels,stands,landforms=coroutine.resume(job.worker)
     job.slices,job.wall=job.slices+1,math.max(job.wall,socket.gettime()-started)
     if ok and coroutine.status(job.worker)~="dead" then
         if self.android_probe and job.slices%120==0 then
@@ -981,6 +981,7 @@ local function advance_orbital_detail(self)
             print(string.format("EON ANDROID ORBITAL DETAIL pixels=%dx%d slices=%d max_cpu_ms=%.2f",
                 ORBITAL_DETAIL_SIZE,ORBITAL_DETAIL_SIZE,job.slices,job.wall*1000))
             print("EON ANDROID ORBITAL STANDS count="..tostring(stands or 0))
+            print("EON ANDROID ORBITAL LANDFORMS count="..tostring(landforms or 0))
             print("EON ANDROID ORBITAL CHANNELS legs="..tostring(channels or 0))
         end
     else
@@ -1278,7 +1279,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-704-v7:"..tostring(year)
+            local key=scope..":orbital-live-704-v8:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)

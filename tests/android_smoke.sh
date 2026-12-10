@@ -462,6 +462,8 @@ PY
         tap_and_wait "$cold_region_x" "$cold_region_y" "EON ANDROID REGION index=3" "$((cold_picks + 1))"
         wait_log "EON ANDROID HABITAT PAUSED region=3 pixels=384x192" "$((alternate_habitats + 1))" 125
         capture_landscape "$reports/$phase-alpine-habitat-detail.png"
+        wait_log "EON ANDROID ORBITAL VISIBLE key=2:77:" 1 155
+        capture_landscape "$reports/$phase-alternate-orbital-detail.png"
     fi
     local alternate
     alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")

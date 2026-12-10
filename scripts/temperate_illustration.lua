@@ -50,9 +50,16 @@ function M.orbital_stands()
     if conifers==nil then conifers=load_elements("boreal",{"firs","canopy"}) end
     if emergent==nil then emergent=load_elements("riverbank",{"umbrella"}) end
     if trees==nil then trees=load_elements("trees",{"ridgewood","fernwood"}) end
+    if arid_assets==nil then arid_assets=load_elements("desert",{"arches","talus"}) end
+    if basalt_asset==nil then
+        local elements=load_elements("middle-ground",{"basalt-slope"})
+        basalt_asset=elements and elements[1] or false
+    end
     return {temperate_forest=midland and {midland[2],trees and trees[1]},
         boreal_forest=conifers and {conifers[1],conifers[2]},
-        rainforest=emergent and {emergent[1],trees and trees[2]}}
+        rainforest=emergent and {emergent[1],trees and trees[2]},
+        geology={alpine=basalt_asset and {basalt_asset,midland and midland[1]},
+            desert=arid_assets and {arid_assets[2],arid_assets[1]}}}
 end
 
 local function no_checkpoint() end

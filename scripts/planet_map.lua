@@ -1134,27 +1134,53 @@ end
 -- Spread small canopy groups along real forest belts. Reserve a few
 -- larger illustrated groves for healthy, separated lowland focal points.
 local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint)
-    if not art then return {},0 end
+    if not art then return {},0,0 end
     local result,candidates,count={},{},0
+    local ridges,landforms={},0
     local light=clamp(.65+.04*(tonumber(insolation) or 9),.67,1)
     local salt=(seed+8783)*144269
-    local function stamp(px,py,w,h,image,tone,wet,cool,flip,feature)
+    local function stamp(px,py,w,h,image,tone,wet,cool,flip,feature,stone,region)
         w,h=math.max(7,math.floor(w)),math.max(6,math.floor(h))
         local x,y=math.floor(px-w*.5),math.floor(py-h*.19)
         local shadow=math.max(3,math.floor(h*(feature and .24 or .15)))
         local item={x=x,w=w,y=y,h=h,art=image,light=tone,wet=wet,
-            cool=cool,flip=flip,feature=feature,shadow=shadow}
+            cool=cool,flip=flip,feature=feature,shadow=shadow,stone=stone,region=region}
         for iy=math.max(0,y-shadow),math.min(y+h-1,size-1) do
             local line=result[iy]
             if not line then line={}; result[iy]=line end
             line[#line+1]=item
         end
-        count=count+1
+        if stone then landforms=landforms+1 else count=count+1 end
     end
     for row=1,8 do
         for col=1,16 do
             local r=regions[(row-1)*16+col]
             local family=art[r.biome]
+            local rock=art.geology and art.geology[r.biome]
+            if rock then
+                local altitude=r.elevation or .55
+                local dry=1-(r.climate_mean_moisture or r.moisture or .55)
+                local alpine=r.biome=="alpine"
+                local temp=r.climate_mean_temperature or r.temperature or .55
+                if (alpine and altitude>.62 or not alpine and altitude>.35 and dry>.53 and temp>.54) then
+                    local roll=noise_sample(col,row,salt+5557)
+                    local gx=col+(roll-.5)*.24
+                    local gy=row+(noise_sample(col,row,salt+5549)-.5)*.25
+                    local lat=1-(gy-.5)/4
+                    local projection=math.sqrt(1-lat*lat)
+                    local lon=(gx-8.5)/8
+                    local strike,sunface,cut=sculpt_sample(sculpt,gx,gy)
+                    if projection>.46 and math.abs(lon)<.88 then
+                        ridges[#ridges+1]={px=size*(.5+lon*projection*.5),py=size*(.5+lat*.5),
+                            score=altitude*.49+dry*.15+strike*.23+cut*.13+roll*.17,
+                            sz=size*(.062+altitude*.027+roll*.014)*projection,
+                            tone=light*(.72+sunface*.39),wet=1-dry,
+                            cool=clamp((.55-temp)*1.6,0,.62),flip=roll<.5,
+                            image=rock[1],extra=rock[2],alpine=alpine,index=(row-1)*16+col,
+                            biome=r.biome}
+                    end
+                end
+            end
             local crown=family and family[1]
             local life=r.biomass or 0
             if crown and life>.23 then
@@ -1212,7 +1238,27 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint)
                 q.hero,q.tone,q.wet,q.cool,q.flip,true)
         end
     end
-    return result,count
+    table.sort(ridges,function(a,b)
+        return a.score>b.score or (a.score==b.score and a.index<b.index)
+    end)
+    local mountains={}
+    for _,q in ipairs(ridges) do
+        if #mountains>=2 then break end
+        local separate=true
+        for _,previous in ipairs(mountains) do
+            if (q.px-previous.px)^2+(q.py-previous.py)^2<(size*.16)^2 then separate=false; break end
+        end
+        if separate then
+            mountains[#mountains+1]=q
+            stamp(q.px-q.sz*.16,q.py,q.sz,q.sz*(q.alpine and .47 or .38),
+                q.image,q.tone,q.wet,q.cool,q.flip,true,true,q.biome)
+            if q.extra then
+                stamp(q.px+q.sz*.19,q.py-q.sz*.09,q.sz*.62,q.sz*(q.alpine and .56 or .39),
+                    q.extra,q.tone*.95,q.wet,q.cool,not q.flip,true,true,q.biome)
+            end
+        end
+    end
+    return result,count,landforms
 end
 
 local function stand_pixel(pixel,px,py,span)
@@ -1238,6 +1284,19 @@ local function stand_pixel(pixel,px,py,span)
         cg=ag*f+bg*g+dg*h+eg*k
         cb=ab*f+bb*g+db*h+eb*k
         ca=aa*f+ba*g+da*h+ea*k
+    end
+    if span.stone then
+        -- Eroded feet dissolve into the host terrain and pick up the
+        -- color of the neighboring snow or sands, not green canopy tones.
+        local base=clamp((y+.4)/math.max(1,span.h*.36),0,1)
+        local edge=clamp(base_x*8,0,1)*clamp((1-base_x)*8,0,1)
+        local blend=base*edge*.68
+        local l=span.light*blend*alpha/255
+        local k=(1-shade*.33)*(1-ca*blend/255)
+        local cold=span.cool
+        return string.char(math.min(alpha,math.floor(r*k+(cr*(1-cold*.36)+ca*cold*.08)*l+.5)),
+            math.min(alpha,math.floor(g*k+(cg*(1-cold*.15)+ca*cold*.14)*l+.5)),
+            math.min(alpha,math.floor(b*k+(cb+ca*cold*.28)*l+.5)),alpha)
     end
     -- Let the underlying biome tint the distant crowns. Their bases
     -- disappear into the slope rather than looking like pinned decals.
@@ -1270,7 +1329,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local detail_salt=(raster_seed+4099)*144269
     local river_rows,channels,mouth_rows=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
     local sculpt=sculpt_orbital(regions,land,height,raster_seed,checkpoint)
-    local stands,stand_count=stand_rows(regions,size,raster_seed,stand_art,insolation,sculpt,checkpoint)
+    local stands,stand_count,landforms=stand_rows(regions,size,raster_seed,stand_art,insolation,sculpt,checkpoint)
     local finished={}
     local function coat_row(py,pixels)
         local rivers,mouths=river_rows[py],mouth_rows[py]
@@ -1465,7 +1524,10 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         local w,e=(x0-1)%columns+1,x0%columns+1
                         local cover=(land[n+w]*(1-tx)+land[n+e]*tx)*(1-ty)
                             +(land[s+w]*(1-tx)+land[s+e]*tx)*ty
-                        if cover>=.85 then pixels[px+1]=stand_pixel(pixels[px+1],px,py,span) end
+                        local nearest=(ty<.5 and n or s)+(tx<.5 and w or e)
+                        if cover>=.85 and (not span.stone or regions[nearest].biome==span.region) then
+                            pixels[px+1]=stand_pixel(pixels[px+1],px,py,span)
+                        end
                     end
                 end
             end
@@ -1499,7 +1561,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
         finished[py+1]=table.concat(pixels)
     end
     M.rasterize(regions,colors,seed,size,size,ocean,true,nil,true,false,insolation,checkpoint,coat_row,true,sculpt)
-    return table.concat(finished),channels,stand_count
+    return table.concat(finished),channels,stand_count,landforms
 end
 
 M.SPACE_WIDTH = 480
