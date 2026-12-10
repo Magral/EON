@@ -33,7 +33,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"weather-layered-v11", seed, style, band}, ":")
+    local key = table.concat({"weather-layered-v12", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -115,7 +115,11 @@ function M.rasterize(seed, style, density, checkpoint)
                 local body=min(1,max(0,(a-8)*.0053))
                 local broad=sample(haze,9,gx*8.9,gy*8.9)
                 local billows=sample(bands,24,gx*23.9,gy*23.9)
-                local teeth=sample(tufts,57,gx*56.9,gy*56.9)
+                -- Small cumulus cells retain round footprints even
+                -- where the larger air mass has been strongly sheared.
+                local tx=unit(.5+nx*.40+u*.082+(billows-.5)*.045)
+                local ty=unit(.5+ny*.40+v*.082+(broad-.5)*.045)
+                local teeth=sample(tufts,57,tx*56.9,ty*56.9)
                 local shear=sin(u*3.0+phase+v*1.1)*.075+(broad-.5)*.056
                 local filament_x=unit(.5+u*.36+(billows-.5)*.09)*45.98
                 local filament_y=unit(.5+(v+shear)*.47)*45.98
@@ -137,7 +141,12 @@ function M.rasterize(seed, style, density, checkpoint)
                     local roll_arc=across*across*(.24+velocity*.23)
                         +across*(.12+phase*.027)+(billows-.5)*.18
                     local bent=along+roll_arc
-                    local distance=across*across*.88+bent*bent
+                    -- Near a front, condensation forms protruding
+                    -- lobes and cuts into the lee edge, not streaks
+                    -- extruded along the travel direction.
+                    local flank=(billows-.5)*.24+(teeth-.5)*.23
+                    local distance=across*across*(.94+flank*.41)
+                        +(bent+flank)^2
                     if distance<1.84 then
                         local lobe=unit(1-distance*.64)
                         plume=max(plume,lobe*system.gain)
@@ -158,20 +167,21 @@ function M.rasterize(seed, style, density, checkpoint)
                 local turbulence=sample(ridges,67,
                     unit(gx+(broad-.50)*.048)*66.95,unit(gy+shear*.17)*66.95)
                 local roll=unit((turbulence*.71+teeth*.53+billows*.24-.57)*2.34)
-                local pressure=body*.075+broad*.065+billows*.30+teeth*.19
-                    +belt*(storm and .09 or .025)+plume*.43+density_bias
-                    +curl_break*.058+pockets*.043+edge_band*(.085+roll*.086)
-                local limit=storm and .52 or (cold and .556 or .568)
-                local core=unit((pressure-limit+(filament_fold-.5)*.039)*8.25)
-                local windows=.32+.68*min(1,max(0,(billows+teeth*.26-.37)*2.65))
-                local bank=max(0,min(1,(plume+.08)*2.05))
+                local pressure=body*.055+broad*.073+billows*.286+teeth*.19
+                    +belt*(storm and .08 or .018)+plume*.435+density_bias
+                    +curl_break*.058+pockets*.043+edge_band*(.055+roll*.062)
+                local limit=storm and .533 or (cold and .571 or .582)
+                local scallop=(filament_fold-.5)*.069+(turbulence-.5)*.051
+                local core=unit((pressure-limit+scallop)*9.85)
+                local windows=.34+.66*unit((billows+teeth*.24+filament_fold*.10-.44)*3.1)
+                local bank=unit((plume+.02)*2.12)
                 local fray=unit(1-abs(pressure-limit+.064)*13.0)*unit((broad-.30)*3.1)
                 local loft=unit(plume*.95+belt*.29)*fray*(.24+body*.76)
                 local film=(fibre*.24+unit((grain-.46)*2.6)*.052)*loft
                 -- The thin leading front breaks into intermittent filaments
                 -- and does not add a flat sheet over the ocean or the land.
                 local threads=unit((filament_fold*.65+grain*.51-.43)*2.7)
-                film=film+edge_band*edge_band*fibre*roll*.085+high_arc*threads*(.12+.10*body)
+                film=film+edge_band*edge_band*fibre*roll*.085+high_arc*threads*(.077+.064*body)
                 -- Thin polar streams circle the globe rather than
                 -- looking like a third copy of the central weather banks.
                 local wave_pole=.70+.075*sin(u*4.8+phase)+velocity*.15
@@ -184,7 +194,7 @@ function M.rasterize(seed, style, density, checkpoint)
                 local limb=min(1,edge*8)
                 local breakwater=unit(.64+(teeth-.50)*.42+(grain-.50)*.52+fibre*.26)
                 local tower=core*windows*bank*(.43+breakwater*.33+curl_break*.24)
-                    *(storm and .87 or (cold and .76 or .68))
+                    *(storm and .87 or (cold and .69 or .66))
                 envelope[idx]=limb*tower
                 veil[idx]=limb*film
                 local daylight=unit(.53-nx*.49+ny*.53)
@@ -212,13 +222,16 @@ function M.rasterize(seed, style, density, checkpoint)
             local low_deck=x>=5 and (envelope[i+size*5-5] or 0) or 0
             local shelf=unit((farther*.54+low_deck*.46-mass)*2.2)
             local emboss=max(-.29,min(.47,(mass-sunward)*2.29+(mass-farther)*.94+(leeward-sunward)*.38))
-            local lit=max(.35,min(1,lights[i]+emboss+mass*.23-shelf*.19))
+            local undercut=unit((leeward-mass)*1.37)
+            local scalloped_edge=unit((mass-sunward)*4.3)
+            local lit=max(.27,min(1,lights[i]+emboss+mass*.19-shelf*.27
+                +scalloped_edge*.12-undercut*.17))
             -- Silver crests, blue shadow within the cloud banks, and a
             -- second faint cirrus sheet. Premultiplied in one texture.
             local warm=sunset and .11 or 0
-            local rr=.48+lit*.50+warm*(1-lit)
-            local gg=.61+lit*.38-warm*.21
-            local bb=.79+lit*.20-warm
+            local rr=.43+lit*.55+warm*(1-lit)
+            local gg=.55+lit*.44-warm*.21
+            local bb=.72+lit*.27-warm
             local film=(1-mass)*cirrus
             pixels[i]=string.char(
                 floor(255*(mass*rr+film*.70)+.5),
