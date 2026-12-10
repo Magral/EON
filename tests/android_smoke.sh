@@ -190,7 +190,7 @@ PY
     elif (( profile_status != 0 )); then
         return "$profile_status"
     fi
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y cold_region_x cold_region_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -259,7 +259,9 @@ print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(map_left + map_width / 2 - 7.5 * full_diameter / 16 * (1-(7/8)**2)**.5),
       gui_y(overview_y_center + 7 * full_diameter / 16),
       x(map_left + map_width / 2 + 2.5 * civ_diameter / 16 * (1-(1/8)**2)**.5),
-      gui_y(civ_planet_y - civ_diameter / 16))
+      gui_y(civ_planet_y - civ_diameter / 16),
+      x(map_left + map_width / 2 - 5.5 * planet_diameter / 16 * (1-(7/8)**2)**.5),
+      gui_y(planet_y + 7 * planet_diameter / 16))
 PY
 )
     # Exercise the actual settings controls in both layouts and persistence across app restart.
@@ -438,12 +440,16 @@ PY
         # Evidence from a different seed, using the existing world-switch
         # route. This is the live globe, not a substitute for the paused detail.
         capture_landscape "$reports/$phase-alternate-world-map.png"
-        local alternate_pauses alternate_habitats
+        # Seed 77's region 3 is alpine, not a fixture that forces a biome.
+        # Replace the previous steppe capture; leave the route count unchanged.
+        local alternate_pauses cold_picks alternate_habitats
         alternate_pauses=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
-        alternate_habitats=$(grep -Fc "EON ANDROID HABITAT PAUSED region=1 pixels=384x192" "$reports/$phase.log" || true)
+        cold_picks=$(grep -Fc "EON ANDROID REGION index=3" "$reports/$phase.log" || true)
+        alternate_habitats=$(grep -Fc "EON ANDROID HABITAT PAUSED region=3 pixels=384x192" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((alternate_pauses + 1))"
-        wait_log "EON ANDROID HABITAT PAUSED region=1 pixels=384x192" "$((alternate_habitats + 1))" 75
-        capture_landscape "$reports/$phase-alternate-habitat-detail.png"
+        tap_and_wait "$cold_region_x" "$cold_region_y" "EON ANDROID REGION index=3" "$((cold_picks + 1))"
+        wait_log "EON ANDROID HABITAT PAUSED region=3 pixels=384x192" "$((alternate_habitats + 1))" 75
+        capture_landscape "$reports/$phase-alpine-habitat-detail.png"
     fi
     local alternate
     alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
