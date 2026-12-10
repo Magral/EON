@@ -418,6 +418,30 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         end
         if has_frost then cold_seas = freezing end
     end
+    -- Longitudes meet at a point in the illustrated projection. Average
+    -- polar climate by material so ice and snow do not inherit triangular
+    -- sector gradients. Coast contours, relief elevation and hit tests keep
+    -- the original map. Short-range climate contrast survives away from the pole.
+    local north_material,south_material
+    if sculpt and biome_layer then
+        local function pole_material(row)
+            local ice,heat,wet,sea,dry=0,0,0,0,0
+            for col=1,columns do
+                local i=row*columns+col
+                if land_mask[i]==0 then
+                    sea=sea+1
+                    ice=ice+(cold_seas and cold_seas[i] or 0)
+                else
+                    dry=dry+1
+                    heat=heat+temperatures[i]
+                    wet=wet+moistures[i]
+                end
+            end
+            return {ice=ice/math.max(1,sea),heat=dry>0 and heat/dry or nil,
+                wet=dry>0 and wet/dry or nil}
+        end
+        north_material,south_material=pole_material(0),pole_material(rows-1)
+    end
     local spines=detailed_relief and not sculpt and biome_layer and
         mountain_spines(coastal_elevation,land_mask,columns,rows,detail_salt)
     local starlight = biome_layer and tonumber(insolation_band)
@@ -442,6 +466,9 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
         local ty = map_y - y0
         local north = (clamp(y0, 1, rows) - 1) * columns
         local south = (clamp(y0 + 1, 1, rows) - 1) * columns
+        local polar_blend=north_material and clamp((math.abs(ny)-.65)*2.91,0,1) or 0
+        local polar_material=ny>0 and north_material or south_material
+        local polar_weight=polar_blend*polar_blend*(3-2*polar_blend)
         for px = 0, width - 1 do
             local u = (px + 0.5) / width
             local nx = (u - 0.5) * 2
@@ -646,11 +673,29 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     if cold_seas then
                         local freezing = ((cold_seas[nw] * west_weight + cold_seas[ne] * tx) * north_weight +
                             (cold_seas[sw] * west_weight + cold_seas[se] * tx) * ty)
+                        local x,y=detail_x,detail_y
+                        local ice_terrain,ice_detail,ice_fine=terrain,detail,fine
+                        if polar_weight>0 then
+                            local z=math.sqrt(edge)
+                            local side=ny>0 and 1 or -1
+                            local px2,pz2=nx*56+z*28,z*61-nx*24+side*71
+                            -- Fractures and horizons are continuous in
+                            -- tangent coordinates, including at the apex.
+                            local climate=smooth_noise(px2*.115,pz2*.115,coast_salt+1309)
+                            local target=clamp(polar_material.ice+(climate-.50)*.31,0,1)
+                            freezing=freezing+(target-freezing)*polar_weight
+                            x=x+(px2-x)*polar_weight
+                            y=y+(pz2-y)*polar_weight
+                            local grain=smooth_noise(px2*1.67,pz2*1.31,shore_salt+7587)
+                            ice_terrain=terrain+(climate-terrain)*polar_weight
+                            ice_detail=detail+(grain-detail)*polar_weight
+                            ice_fine=fine+((grain-.5)-fine)*polar_weight
+                        end
                         if freezing > .29 then
                             local cover,ice_r,ice_g,ice_b
                             if detailed_relief then
-                                cover,ice_r,ice_g,ice_b=orbital_pack(detail_x,detail_y,
-                                    terrain,detail,fine,freezing,shore_salt,detail_salt)
+                                cover,ice_r,ice_g,ice_b=orbital_pack(x,y,
+                                    ice_terrain,ice_detail,ice_fine,freezing,shore_salt,detail_salt)
                             else
                                 -- Preserve the compact preview's ice field.
                                 local pack=clamp((freezing-.53+(terrain-.5)*.38+fine*.095)*4.1,0,.92)
@@ -670,7 +715,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     -- Interpolate only the underlying regional conditions.
                     -- The land above a shore never samples ocean elevation
                     -- or ocean pigment. Same coast, projection and hit map.
-                    local pole=sculpt and clamp((math.abs(ny)-.65)*3.1,0,1) or 0
+                    local pole=polar_blend
                     local elevation = ((coastal_elevation[nw]*west_weight + coastal_elevation[ne]*tx)*north_weight +
                         (coastal_elevation[sw]*west_weight + coastal_elevation[se]*tx)*ty) / land
                     local inland = clamp((land - shoreline) * 5, 0, 1)
@@ -904,9 +949,11 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local wind=clamp(.50+drift_slope*1.78+(grain-.50)*.51,.17,.91)
                             local shelf=clamp((elevation-.23)*2.1,0,1)
                             local exposed=clamp((.55-drift)*2.6+shelf*.18,0,1)
-                            local drift_cover=clamp((.43-temperature)*4.0+
-                                (drift-.43)*.67+moisture*.22-exposed*.24,0,.98)
-                            local cap=pole*pole*(3-2*pole)
+                            local cap=polar_weight
+                            local cap_temp=temperature+((polar_material.heat or temperature)-temperature)*cap
+                            local cap_wet=moisture+((polar_material.wet or moisture)-moisture)*cap
+                            local drift_cover=clamp((.43-cap_temp)*4.0+
+                                (drift-.43)*.80+cap_wet*.22-exposed*.26,0,.98)
                             frost=frost+(drift_cover-frost)*cap*.94
                             stone_cover=stone_cover+(exposed*shelf*.71-stone_cover)*cap*.87
                             base,stone=(1-stone_cover)*(1-frost)*(1-coast),stone_cover*(1-frost)*(1-coast)
