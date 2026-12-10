@@ -695,6 +695,30 @@ local function draw_city(self, aggregate, index, x, y, extent, society, color, c
     end
 end
 
+-- Continuous premultiplied transition into the existing navigation
+-- mask. The lower edge starts fully opaque to avoid a bright hairline
+-- between the fade and the footer.
+local function draw_planet_footer_fade(self,g)
+    local name,size,key="eon_planet_footer_fade",64,"footer-tone-v1"
+    local state=self.dynamic_textures[name]
+    if not state or state.revision~=key then
+        local rows={}
+        local ink=COLORS.background
+        for y=0,size-1 do
+            local t=y/(size-1)
+            local a=math.floor(255*(1-t*t*(3-2*t))^1.35+.5)
+            local px=string.char(math.floor(ink.x*a+.5),math.floor(ink.y*a+.5),
+                math.floor(ink.z*a+.5),a)
+            rows[y+1]=px:rep(4)
+        end
+        if not upload_texture(self,name,4,size,table.concat(rows),key) then return end
+    end
+    local depth=35
+    local node=add_box(self,g.width*.5,g.map_near_bottom-1+depth*.5,g.width,depth,
+        vmath.vector4(1,1,1,1))
+    gui.set_texture(node,name)
+end
+
 local function draw_atmospheric_rim(self, center_x, center_y, diameter)
     local name, size = "eon_atmospheric_rim", PlanetAtmosphere.RIM_SIZE
     local density,haze,key=PlanetAtmosphere.rim_profile(self.world.planet.profile)
@@ -1284,7 +1308,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v23:"..tostring(year)
+            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v24:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
@@ -1293,15 +1317,7 @@ local function draw_map(self, g)
                 {r=ocean.x,g=ocean.y,b=ocean.z},insolation_band)
         end
         draw_clouds(self, g, center_x, center_y)
-        if g.close_frame then
-            -- Let the globe recede into the lower navigation strip rather
-            -- than looking like an image cut off with a straight edge.
-            for i=0,5 do
-                local fade=(1-i/6)^1.55*.89
-                add_box(self,g.width*.5,g.map_near_bottom+2+i*4,g.width,4,
-                    vmath.vector4(COLORS.background.x,COLORS.background.y,COLORS.background.z,fade))
-            end
-        end
+        if g.close_frame then draw_planet_footer_fade(self,g) end
         -- The natural atmosphere is the edge on the biome view; guide lines
         -- remain on thematic layers where they help read location.
         if self.layer ~= "biome" then

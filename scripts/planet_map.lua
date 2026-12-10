@@ -615,9 +615,14 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local x,y=detail_x,detail_y
                             local curl,turn=smooth_noise(x*.23+y*.15*spin,
                                 y*.38-x*.16*spin+terrain*3.9,terrain_salt+5231,true)
-                            local bend=(curl-.5)*8.8+turn*3.1
+                            -- Avoid a single zonal streak crossing the
+                            -- whole hemisphere. Fronts turn and break around
+                            -- the gyres while the water between stays dark.
+                            local basin_wind=smooth_noise(x*.39-z*28,
+                                y*.49+nx*8.6+spin*2.7,detail_salt+3967)
+                            local bend=(curl-.5)*8.8+turn*3.1+(basin_wind-.5)*4.4
                             local flow=x*.57+y*.37*spin+bend
-                            local cross=y*.43-x*.165*spin+bend*.8
+                            local cross=y*.43-x*(.165*spin+.084)+bend*.8+(terrain-.5)*2.1
                             local broad=smooth_noise(flow*.38,cross*.44,terrain_salt+16381)
                             local ribbon=smooth_noise(flow*.55+(broad-.5)*6.8,cross*2.35,
                                 detail_salt+18293)
@@ -655,7 +660,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local cool=basin*clamp(-delta*1.65+channel*.14,0,.59)*(.46+ribbon*.36)
                             local ledge=shelf*light*clamp((face-.35)*1.64,0,.83)
                             local warmth=clamp((ocean_color.g-ocean_color.r)*3.95,.22,.85)
-                            local drift=vein*clamp((ribbon*.63+ripple*.37-.35)*1.57,0,.81)*light*basin
+                            local drift=vein*clamp((ribbon*.54+ripple*.37+basin_wind*.23-.49)*1.8,0,.81)
+                                *light*basin
                             red=red*(1-basin_shadow*.25)+reflected*.082+marine*.035+froth*.041
                                 +fresnel*cool*.023+wake*.029+drift*.044
                             green=green*(1-basin_shadow*.29)+reflected*.164+marine*(.33+warmth*.20)*light
