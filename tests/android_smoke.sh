@@ -40,7 +40,9 @@ PY
 start_capture() {
     stop_capture
     adb logcat -c
-    adb logcat -v brief > "$reports/$phase.log" &
+    # Preserve device timestamps to distinguish time to the first
+    # matching detailed globe from recurring GUI update and slice times.
+    adb logcat -v threadtime -v epoch > "$reports/$phase.log" &
     logcat_pid=$!
 }
 phase=setup

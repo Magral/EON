@@ -1514,14 +1514,19 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             local scour=clamp((canyon+chute*.65-.32)*1.10,0,.90)
                             local brink=clamp(1-math.abs(depth-(.64+inlet*.16))*9.1,0,1)
                                 *flats*clamp((stratum+grain*.39-.27)*1.57,0,1)*(1-scour*.52)
-                            local floor_light=shelf*(.17+.54*lagoon+.23*reef)
-                            strength=clamp((floor_light+reef*.32+bar*.26+foam*.46+shadow*.29
-                                +flat_light*.28+brink*.22)*(1-ice*.92)+current*.43,0,.91)
-                            rr=.012+bar*(.27+.24*sand)+reef*.14+current*.07+foam*.61+flat_light*.055
-                            gg=math.max(.028,.16+lagoon*.48+reef*.28+bar*.17+current*.14+foam*.47-shadow*.17
-                                +flat_light*.15+brink*.14-scour*.095)
-                            bb=.32+chute*.25+lagoon*.24+reef*.14+current*.14+foam*.42-shadow*.12
-                                +flat_light*.11+brink*.10-scour*.042
+                            -- Sunlit shallow banks can reveal sand. At colder
+                            -- coasts and in cliff shadow, the same relief
+                            -- reads as blue depth rather than a glowing rim.
+                            local clarity=clamp(.17+facing*.42+flats*.35-latitude*.27-ice*.48,.10,.86)
+                            local bent_light=(flat_light*.38+brink*.31)*clarity
+                            local floor_light=shelf*(.16+.48*lagoon+.21*reef)
+                            strength=clamp((floor_light+reef*.24+bar*.22+foam*.46+shadow*.29
+                                +bent_light)*(1-ice*.92)+current*.43,0,.84)
+                            rr=.018+bar*(.24+.24*sand)+reef*.17+current*.07+foam*.61+flat_light*.12*clarity
+                            gg=math.max(.028,.14+lagoon*(.30+clarity*.15)+reef*.19+bar*.15+current*.14
+                                +foam*.47-shadow*.17+bent_light*.25-scour*.095)
+                            bb=.32+chute*.25+lagoon*.21+reef*.14+current*.14+foam*.42-shadow*.12
+                                +bent_light*.30-scour*.042
                         else
                             local facing=clamp(.20+sunface*.73+east_rise*.29+south_rise*.26,0,1)
                             local beach=clamp(1-margin/(.018+sand*.050),0,1)*(1-cliff*.82)
@@ -1712,10 +1717,11 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local wind=clamp(1-math.abs(flow-.48+(threads-.5)*.19)*6.12,0,1)
                     -- A curving bank covers the crowded pole without a flat
                     -- grey disc: transparent breaks at the edge show land.
-                    local haze=swell*(.59+.14*polar.wet+.15*polar.pack)
-                    local plume=polar_edge*polar_edge*(.23+.46*bank+.17*wind)
+                    local haze=swell*(.31+.20*polar.wet+.11*polar.pack)
+                    local cloud_body=clamp((bank+threads*.35-.36)*1.62,0,1)
+                    local plume=polar_edge*polar_edge*(.33+.46*cloud_body+.12*wind)
                     local veil=clamp(haze+(1-haze)*plume,0,.985)
-                    local brightness=.29+.35*bank+.21*wind*wind+.095*polar.cold+.10*polar.pack
+                    local brightness=.23+.37*cloud_body+(.09+.10*bank)*wind*wind+.075*polar.cold+.075*polar.pack
                     local dust=polar.cold*.69+polar.pack*.31
                     local lr=brightness*(.60+dust*.27)
                     local lg=brightness*(.77+dust*.16)
