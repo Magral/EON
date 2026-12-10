@@ -1678,23 +1678,40 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 local sx2,sy2=.44+dx*2.9,.70+dy*2.9
                                 local joint,erosion=smooth_noise(x*sx2+y*sy2+patch*11,
                                     y*sx2-x*sy2+(grain-.5)*8,detail_salt+14827,true)
-                                local curve=high*12.2+patch*1.58+joint*.47+(grain-.5)*.11
-                                local cycle=curve-math.floor(curve)
                                 local exposed=clamp((strike*.76+high*.61-cut*.20-.26)*2.05,0,1)
-                                local step=clamp(1-math.abs(cycle-.33)*8.8,0,1)*exposed
-                                local underside=clamp(1-math.abs(cycle-.53)*5.9,0,1)*exposed
-                                local seam=clamp((joint+.31*grain-.54)*2.5,0,.81)
-                                local light=clamp(.29+sunface*.48+step*(.14+sunface*.22)
-                                    +erosion*1.28-seam*.20-underside*(.15+cut*.16)-cut*.09,.14,.95)
+                                -- Track the main bed as it bends between
+                                -- adjacent highlands, then expose its ribs
+                                -- only on a real slope. Distinct masses,
+                                -- not thin bright contours over the whole map.
+                                local grade=math.sqrt(dx*dx+dy*dy)
+                                local bank=clamp(grade*2.85+strike*.68+cut*.22,0,1)
+                                local fold=smooth_noise(sx*3.1-sy*1.6+joint*.49,
+                                    sy*4.4+sx*1.2+patch*.82,detail_salt+16279)
+                                local curve=high*(8.5+exposed*3)+fold*.93+joint*.23
+                                local cycle=curve-math.floor(curve)
+                                local step=clamp(1-math.abs(cycle-(.29+fold*.08))*6.5,0,1)*exposed
+                                local underside=clamp(1-math.abs(cycle-.58)*4.5,0,1)*exposed
+                                local escarpment=bank*clamp((fold+cut*.32-.33)*2.3,0,1)
+                                local fracture=clamp((joint+.31*grain-.54)*2.5,0,.81)
+                                local crest_light=step*clamp((sunface-.27)*2.25,0,1)
+                                local shadow=underside*(.14+cut*.29)+escarpment*clamp((.55-sunface)*1.13,0,.52)
+                                local light=clamp(.24+sunface*.50+crest_light*.48
+                                    +erosion*.87-fracture*.16-shadow-cut*.10,.11,.96)
                                 local warmth=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
-                                rr=.16+light*.53+warmth*.16
-                                rg=.18+light*.50+warmth*.074
-                                rb=.23+light*.47-warmth*.063
-                                weight_r=weight_r*(.73+step*.40+seam*.18+underside*.11)
+                                local pale=crest_light*(.41+warmth*.25)
+                                rr=.135+light*.57+warmth*.19+pale*.14
+                                rg=.162+light*.55+warmth*.067+pale*.115
+                                rb=.228+light*.47-warmth*.079+shadow*.060
+                                weight_r=math.min(.73,weight_r*(.69+step*.60+escarpment*.47+fracture*.11))
+                                weight_f=weight_f*(1-escarpment*.18)
                             else
                                 weight_r=0
                             end
                             local r,g,blue,alpha=string.byte(pixels[px+1],1,4)
+                            local total=weight_f+weight_r
+                            if total>.94 then
+                                weight_f,weight_r=weight_f*.94/total,weight_r*.94/total
+                            end
                             local k=1-weight_f-weight_r
                             pixels[px+1]=string.char(
                                 math.min(alpha,math.floor(r*k+alpha*(fr*weight_f+rr*weight_r)+.5)),
