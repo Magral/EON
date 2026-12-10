@@ -347,6 +347,9 @@ local function get_geometry(self)
         -- the reference, rather than cutting the sphere at both ends.
         planet_center_y=globe_max_y-planet_diameter*.5-8
     end
+    -- Use the empty gutter beside the planetary illustration for the
+    -- habitat card, without moving the globe or its hit map.
+    local habitat_gutter=close_frame and 24 or 0
     local cell_x = planet_diameter / 16
     local cell = planet_diameter / 8
     return {
@@ -370,8 +373,8 @@ local function get_geometry(self)
         map_rows = 8,
         map_left = margin + (map_area - grid_width) * 0.5,
         map_bottom = planet_center_y - grid_height * 0.5,
-        side_left = margin + map_area + 28,
-        side_width = math.max(180, width - map_area - margin * 2 - 28)
+        side_left = margin + map_area + 28 - habitat_gutter,
+        side_width = math.max(180, width - map_area - margin * 2 - 28) + habitat_gutter
     }
 end
 
@@ -788,16 +791,17 @@ local function organism_thumbnail(self, species, slot, x, y, size, live_traits, 
     local key = table.concat({seed, species.id, species.role, founder,
         tostring(traits.defense), tostring(traits.attack), tostring(traits.senses),
         tostring(traits.mobility), tostring(traits.resilience),
-        tostring(traits.thermal_optimum), tostring((species.habitats or {}).ocean)}, ":")
+        tostring(traits.thermal_optimum), tostring((species.habitats or {}).ocean),
+        habitat_card and "habitat-native" or "small"}, ":")
     self.tree_thumbnail_keys = self.tree_thumbnail_keys or {}
     local name = "eon_lineage_thumbnail_" .. slot
-    local raster_size = SpeciesPortrait.THUMBNAIL_SIZE
+    local raster_size = habitat_card and SpeciesPortrait.SIZE or SpeciesPortrait.THUMBNAIL_SIZE
     if self.tree_thumbnail_keys[slot] ~= key then
         local pixels = cached_pixels(self, "lineage", key, function()
             return SpeciesPortrait.rasterize({
                 id = species.id, role = species.role, lineage_id = founder,
                 traits = traits, habitats = species.habitats
-            }, seed, true, true)
+            }, seed, true, not habitat_card)
         end)
         if upload_texture(self, name, raster_size, raster_size, pixels, key) then
             self.tree_thumbnail_keys[slot] = key
@@ -1869,6 +1873,7 @@ local function draw_region_panel(self, g)
     local scene_width = g.side_width-12
     local left, right = center-scene_width*.5, center+scene_width*.5
     local biome = EON.Biomes[summary.biome]
+    local biosphere_gallery=self.layer=="biome"
     local mood = self.biome_colors[summary.biome] or COLORS.accent
     local edge = vmath.vector4(.19+mood.x*.22,.31+mood.y*.22,.42+mood.z*.22,1)
     local shell = vmath.vector4(.016,.039,.068,1)
@@ -1929,7 +1934,8 @@ local function draw_region_panel(self, g)
     local scope=add_pie(self,left+15,action_y+7,15,15,brass)
     gui.set_inner_radius(scope,5.9)
     add_pie(self,left+15,action_y+7,4.3,4.3,COLORS.selected)
-    text_at(left+27,action_y+9,biome and biome.name or "Неизвестный биом",.60,COLORS.text)
+    text_at(left+27,action_y+9,biome and biome.name or "Неизвестный биом",
+        biosphere_gallery and .68 or .60,COLORS.text)
     text_at(left+27,action_y-8,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
     add_box(self,right-32,action_y-8,54,17,brass_dark)
     add_box(self,right-32,action_y-8,52,15,vmath.vector4(.096,.072,.036,1))
@@ -1943,7 +1949,7 @@ local function draw_region_panel(self, g)
         { "Биомасса", summary.biomass, COLORS.accent },
     }
     for i, reading in ipairs(readings) do
-        local y = top-229-(i-1)*17
+        local y = top-(biosphere_gallery and 225 or 229)-(i-1)*(biosphere_gallery and 15 or 17)
         local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
         add_box(self,center,y-8,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
         habitat_mark(self,left+12,y,i,reading[3])
@@ -1957,27 +1963,34 @@ local function draw_region_panel(self, g)
     elseif summary.recovery_active then
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
-    local number_y=top-298
+    local number_y=top-(biosphere_gallery and 285 or 298)
     text_at(left+8,number_y,event or "Жизнь региона",.44,highlight or COLORS.muted)
     local value = integer(summary.total_population)
     if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"
     elseif summary.recovery_active then value=integer((summary.recovery_progress or 0)*100).."%" end
     text_at(right-8,number_y,value,.49,highlight or COLORS.text,gui.PIVOT_E)
     if event then
-        text_at(right-8,number_y-13,"Жизнь  "..integer(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
+        text_at(right-8,number_y-(biosphere_gallery and 8 or 13),"Жизнь  "..integer(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
     end
 
-    local card_y = 143
-    add_box(self,center,card_y,scene_width,59,well)
-    add_box(self,center,card_y+29,scene_width,1,edge)
+    local card_y = biosphere_gallery and 165 or 143
+    local card_h = biosphere_gallery and 52 or 59
+    add_box(self,center,card_y,scene_width,card_h,well)
+    add_box(self,center,card_y+card_h*.5,scene_width,1,edge)
     if species then
-        local portrait_x, detail_x = left+27, left+54
-        local ring=add_pie(self,portrait_x,card_y,41,41,edge)
-        gui.set_inner_radius(ring,19.5)
-        add_species_portrait(self,species,portrait_x,card_y,43)
+        local portrait_x, detail_x = left+29, left+(biosphere_gallery and 63 or 54)
+        if biosphere_gallery then
+            add_pie(self,portrait_x,card_y,46,46,vmath.vector4(.025+mood.x*.075,.055+mood.y*.095,.075+mood.z*.09,.86))
+            add_species_portrait(self,species,portrait_x,card_y,60,true,
+                self.world.planet.map.regions[self.selected_region])
+        else
+            local ring=add_pie(self,portrait_x,card_y,41,41,edge)
+            gui.set_inner_radius(ring,19.5)
+            add_species_portrait(self,species,portrait_x,card_y,43)
+        end
         local label=(automatic or summary.species_population>.5) and "Местный вид" or "Выбранный вид"
         text_at(detail_x,card_y+17,label,.37,COLORS.accent)
-        text_at(detail_x,card_y+2,compact_species_name(species.name,scene_width-60,.49),.49,COLORS.text)
+        text_at(detail_x,card_y+2,compact_species_name(species.name,right-detail_x-7,.49),.49,COLORS.text)
         if summary.species_population > .5 then
             local stats=integer(summary.species_population).."  ·  +"..number(summary.migration_in).." / −"..number(summary.migration_out)
             text_at(detail_x,card_y-16,stats,.41,COLORS.migration)
@@ -2002,17 +2015,18 @@ local function draw_region_panel(self, g)
             local item=nearby[n]
             local x=center+(n-(count+1)*.5)*tile_width
             local active=item.species==species
-            local tile=add_box(self,x,101,tile_width-5,28,active and COLORS.accent_dark or COLORS.panel_alt)
+            local title=active and COLORS.selected or COLORS.muted
+            -- A row of specimens, not a row of text buttons. Each creature
+            -- keeps its full-resolution cutout and the entire tile is tappable.
+            local tile=add_box(self,x,112,tile_width-5,49,
+                active and vmath.vector4(.047,.100,.115,1) or vmath.vector4(.020,.050,.078,1))
             self.buttons[#self.buttons+1]={node=tile,action="local_species_"..item.index}
-            add_box(self,x,114,tile_width-8,1,active and brass or edge)
+            add_box(self,x,136,tile_width-8,1,active and brass or edge)
             if active then add_box(self,x,88,tile_width-8,2,COLORS.selected) end
-            local portrait=x-tile_width*.29
-            add_pie(self,portrait,101,25,25,vmath.vector4(.025,.079,.102,1))
-            -- Three separate small slots, so updating a card cannot
-            -- overwrite a globe marker or the large selected portrait.
-            organism_thumbnail(self,item.species,8+n,portrait,101,25,true,true)
-            add_text(self,x+tile_width*.13,106,integer(item.population),.42,active and COLORS.selected or COLORS.text)
-            add_text(self,x+tile_width*.13,96,compact_species_name(item.species.name,tile_width*.58,.32),.32,COLORS.muted)
+            add_pie(self,x,116,34,32,vmath.vector4(.026+mood.x*.042,.060+mood.y*.070,.084+mood.z*.059,.86))
+            organism_thumbnail(self,item.species,8+n,x,116,49,true,true)
+            text_at(x+tile_width*.5-7,130,integer(item.population),.35,title,gui.PIVOT_E)
+            add_text(self,x,94,compact_species_name(item.species.name,tile_width-13,.33),.33,title)
         end
     else
         add_button(self, center - g.side_width * .30, 101, 60, 25, "◀ ВИД", "species_prev", false)
