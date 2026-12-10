@@ -36,11 +36,11 @@ function M.new(random,gorge,side,aspect,elevation,open,alpine)
         -- A distant central saddle behind an offset dominant summit, and
         -- closer unequal buttresses rather than a row of parallel slopes.
         local a=masses[1]
-        a[1],a[2],a[3],a[4],a[5]=-side*f:float(.28,.42),f:float(.22,.29),
-            f:float(.40,.54),f:float(.34,.41),relief*f:float(.56,.64)
+        a[1],a[2],a[3],a[4],a[5]=-side*f:float(.29,.44),f:float(.24,.30),
+            f:float(.43,.58),f:float(.30,.37),relief*f:float(.46,.52)
         local b=masses[2]
-        b[1],b[2],b[4],b[5]=side*f:float(.51,.68), f:float(.30,.39),.37,relief*f:float(.38,.47)
-        for i=4,#masses do masses[i][5]=masses[i][5]*.76 end
+        b[1],b[2],b[4],b[5]=side*f:float(.57,.74), f:float(.35,.47),.31,relief*f:float(.38,.46)
+        for i=4,#masses do masses[i][5]=masses[i][5]*.70 end
     end
     return {masses=masses,gorge=gorge,side=side,aspect=aspect,
         phase=f:float(0,6.283),salt=f:integer(1,32748),relief=relief,open=open,alpine=alpine}
@@ -73,6 +73,18 @@ local function surface(s,x,z)
             local scarp=ease((ridge-.53-cut*.065+wear*.060)*12)
                 *ease((1.06-ridge)*3.7)
             local cone=(foot*.14+ridge*.86+scarp*.074-cut*ridge*.30)*m[5]
+            if s.alpine then
+                -- Spalled slabs put a sharp crest above a sloping talus
+                -- foot. Let the warped bed roll off differently on either
+                -- flank instead of sculpting two indistinguishable pillows.
+                local slip=shoulder+dz*.27+(warp-.5)*.24
+                local strata=ridge*4.4+wear*.57+slip*.31
+                local groove=ease(1-abs(strata-floor(strata)-.57)*5.0)
+                local ledge=ease((ridge-.27)*2.1)*ease((.96-ridge)*5.4)
+                local cheek=ease((slip+.19)*2.7)
+                cone=cone+m[5]*(ledge*(.11*cheek-.049*groove)
+                    -cut*ridge*(.023+.061*cheek))
+            end
             sum=sum+cone
             peak=max(peak,cone)
         end
@@ -86,11 +98,13 @@ local function surface(s,x,z)
         +sin(u*6.92-z*8.4+s.phase*.61)*.034
         +(wear-.49)*.038
     if s.alpine then
-        plateau=plateau*.78
-        -- Gullies cut into the contiguous snowfield and expose ribs.
-        -- The broad fold controls the cut so it does not read as grain.
+        local crest=1-abs(sin(u*3.1+z*2.3+s.phase*.33+(warp-.50)*.43))
+        plateau=plateau*.64+crest*crest*.091
+        -- Gullies cut into the snowfield and split into two runnels
+        -- on the far side, sharing the same fault and snow coordinates.
         local gully=ease(1-abs(sin(drift*13.8+z*2.7))/.34)
-        peak=peak-gully*ease(peak/.39)*.071
+        local branch=ease(1-abs(sin(drift*13.8+z*4.4+cut*.6))/.22)
+        peak=peak-(gully*.064+branch*.016)*ease(peak/.38)
     end
     local h=.031+away*(.13+peak+(sum-peak)*.20+ledge*s.relief)
     return h+(plateau*s.relief-h)*distant,cut

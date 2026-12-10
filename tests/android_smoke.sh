@@ -482,19 +482,19 @@ PY
         local pauses forest_picks orbital_uploads habitat_queue habitat_uploads
         pauses=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
         forest_picks=$(grep -Fc "EON ANDROID REGION index=56" "$reports/$phase.log" || true)
-        orbital_uploads=$(grep -Fc "EON ANDROID ORBITAL VISIBLE key=" "$reports/$phase.log" || true)
+        orbital_uploads=$(grep -Fc "EON ANDROID ORBITAL VISIBLE key=1:1466206:" "$reports/$phase.log" || true)
         habitat_queue=$(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true)
         habitat_uploads=$(grep -Fc "EON ANDROID HABITAT PAUSED region=56 pixels=456x248" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((pauses + 1))"
         tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56" "$((forest_picks + 1))"
-        # The slow emulator can need more wall time for the detailed screenshot.
-        # This does not change the separate measured performance threshold.
-        wait_log "EON ANDROID ORBITAL VISIBLE key=" "$((orbital_uploads + 1))" 155
-        # A currently disturbed region retains the legacy scene rather
-        # than asking the peaceful landscape generator to mask the event.
+        # Same as the first world and the alpine route: the selected card
+        # renders first on pause. Measure the globe wait only after that
+        # job, without relaxing either performance budget or the capture.
+        # A disturbance can retain the legacy scene instead of queuing art.
         if [[ $(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true) -gt "$habitat_queue" ]]; then
-            wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=456x248" "$((habitat_uploads + 1))" 60
+            wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=456x248" "$((habitat_uploads + 1))" 115
         fi
+        wait_log "EON ANDROID ORBITAL VISIBLE key=1:1466206:" "$((orbital_uploads + 1))" 155
         sleep .5
         capture_landscape "$reports/$phase-orbital-detail.png"
         # Check the alternative framing after capturing the forest in its

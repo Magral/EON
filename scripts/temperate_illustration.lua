@@ -322,6 +322,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     -- clear lit/shaded break without changing the route.
                     local mist_light=(1-z)^2*(.065+moisture*.115+low^2*(.14+moisture*.21))
                     local air=unit((1-z)*(.30+valley_air*.22)+mist*.035+mist_light)
+                    if recipe.alpine then air=air*(.70+.30*(1-z)) end
                     local cover=unit(profile.edge-j)
                     local cool=air*(.40+moisture*.24)
                     local sunlit=glare*unit(shaft*.44+normal*.38)*(1-air*.69)
@@ -346,6 +347,20 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         local edge_snow=unit(1-abs(drift-.48)*4.3)*bedding*.083
                         local snowlight=.33+beam*.43+glare*.10+edge_snow
                         local cold_r,cold_g,cold_b=rr*.73,gg*.84,bb*.96+.017
+                        if recipe.alpine then
+                            -- Wind leaves continuous cornices on sheltered
+                            -- ledges but strips the windward rock ribs.
+                            -- Keep the shadowed stone cool, not grey snow.
+                            local ridges=unit((face*.77+fold*.55+fracture*.20-.38)*2.4)
+                            local drape=unit(.53+wind*.55+rill*.31-bedding*.18-ridges*.50)
+                            local snowline=frost*.82+(height_at-.29)*1.06+drape*.56-.68
+                            drift=unit(snowline*5.4)*(1-ridges*.86)*(1-fissure*.28)
+                            local lip=unit(1-abs(snowline-.14)*10.5)*drape*beam
+                            snowlight=.27+beam*.57+lip*.12+bedding*.021
+                            cold_r=rr*(.65+beam*.25)-wear*.025
+                            cold_g=gg*(.74+beam*.16)
+                            cold_b=bb*(.93+beam*.11)+.047
+                        end
                         rr=cold_r+(snowlight-cold_r)*drift
                         gg=cold_g+(snowlight+.073-cold_g)*drift
                         bb=cold_b+(snowlight+.154-cold_b)*drift
@@ -580,7 +595,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local air=terrain_depth*.25
                     lr,lg,lb=lr+(r-lr)*air,lg+(g-lg)*air,lb+(b-lb)*air
                 end
-                local veil=unit(1-d)*mist*.36
+                local veil=unit(1-d)*mist*(recipe.alpine and .21 or .36)
                 lr,lg,lb=lr+(r-lr)*veil,lg+(g-lg)*veil,lb+(b-lb)*veil
                 r,g,b=r+(lr-r)*land,g+(lg-g)*land,b+(lb-b)*land
             end
