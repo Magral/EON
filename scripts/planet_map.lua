@@ -281,7 +281,13 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
                 local base=(elevations[a]*fa+elevations[b]*fb+elevations[c]*fc+elevations[d]*fd)/cover
                 local wet=(regions[a].moisture or .55)*fa+(regions[b].moisture or .55)*fb
                     +(regions[c].moisture or .55)*fc+(regions[d].moisture or .55)*fd
+                -- Foothills leave room for sheltered basins. Only the
+                -- broad backbone carries the hardest ridges and spurs.
+                local belt=noise(u*13+v*5.2,v*9.4,13,salt+3197)
+                local valley=clamp((belt-.27)*1.69,0,1)
+                local massif=clamp((base-.46)*2.3+valley*.64,.22,1)
                 local rise=clamp((base-.33)*2.65,.05,1)*clamp((cover-.27)*2.45,0,1)
+                    *(.41+.64*massif)
                 local direction=math.sin(u*6.283185307+seed%71*.24)
                 local sculpt=noise(u*19+v*4.8,v*11,19,salt)
                 local warp=(sculpt-.5)*3.58+direction*2.35
@@ -303,8 +309,9 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
                 local trench=clamp(1-math.abs(fold-.28+(spur-.5)*.155)*6.4,0,1)
                 local branch=trench*clamp((.55-spur+(joint-.5)*.14)*3.3,0,1)
                 local gully=clamp((.48-crest)*1.18+branch*.66+break_line*.31*(1-crest),0,1)
-                local incision=gully*rise*(.31+.69*wet)
-                heights[i]=base+rise*(.205*ribs+.079*apron+.098*spur_ridge+warp*.019)
+                local incision=gully*rise*(.29+.74*wet)
+                local divide=valley*valley*massif
+                heights[i]=base+rise*(.108*divide+.232*ribs+.089*apron+.098*spur_ridge+warp*.012)
                     -incision*(.087+.089*branch)-rise*break_line*crest*.024
                 forms[i]=clamp(ribs*.65+spur_ridge*.34+crest*.21,0,1)*rise
                 cuts[i]=incision
@@ -1330,6 +1337,20 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local river_rows,channels,mouth_rows=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
     local sculpt=sculpt_orbital(regions,land,height,raster_seed,checkpoint)
     local stands,stand_count,landforms=stand_rows(regions,size,raster_seed,stand_art,insolation,sculpt,checkpoint)
+    -- Sectors in the last geographical row converge at one pole.
+    -- Use their climate as a whole for the visible polar atmosphere
+    -- instead of letting the ends of those sectors paint long straight rays.
+    local function polar_condition(row)
+        local cold,wet,pack=0,0,0
+        for i=row*columns+1,(row+1)*columns do
+            local r=regions[i]
+            cold=cold+clamp((.56-(r.climate_mean_temperature or r.temperature or .55))*2.45,0,1)
+            wet=wet+(r.moisture or .55)
+            pack=pack+sea_ice[i]
+        end
+        return {cold=cold/columns,wet=wet/columns,pack=pack/columns}
+    end
+    local north_cap,south_cap=polar_condition(0),polar_condition(rows-1)
     local finished={}
     local function coat_row(py,pixels)
         local rivers,mouths=river_rows[py],mouth_rows[py]
@@ -1537,6 +1558,8 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
         -- the sphere's normal, not the shape or coordinates of one seed.
         local light_band=tonumber(insolation) or 9
         local sun=clamp(.65+(light_band-6)*.058,.44,1)
+        local polar=ny>=0 and north_cap or south_cap
+        local polar_edge=clamp((math.abs(ny)-.765)*4.45,0,1)
         for px=0,size-1 do
             local sample=pixels[px+1]
             local r,g,b,alpha=string.byte(sample,1,4)
@@ -1549,6 +1572,28 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                 local warm=lambert*lambert*sun
                 -- Cold reflected sky fills the shadows without flattening
                 -- neighboring sunlit ridges. Keep the specular sea blue.
+                if polar_edge>0 then
+                    -- The cap is a separate optical layer. Its curled
+                    -- condensation bands use the pole's tangent plane and
+                    -- stay continuous across both shore and pack ice.
+                    local x,z=nx*34,normal*36
+                    local drift=smooth_noise(x*.23+z*.17,z*.24-x*.11,detail_salt+8309)
+                    local flow=smooth_noise(x*.61+z*.42+(drift-.5)*8.2,
+                        z*.44-x*.26+x*x*.018,shore_salt+4729)
+                    local threads=smooth_noise(x*1.72+flow*7.4,z*2.15-drift*9.4,detail_salt+9269)
+                    local swell=clamp((polar_edge+(drift-.52)*.36-.04)*1.29,0,1)
+                    swell=swell*swell*(3-2*swell)
+                    local bank=clamp((flow*.66+drift*.36+threads*.16-.34)*1.55,0,.84)
+                    local wind=clamp(1-math.abs(flow-.48+(threads-.5)*.19)*5.5,0,1)
+                    local haze=swell*(.70+.20*polar.wet+.09*polar.pack)
+                    local veil=clamp(haze+(1-haze)*polar_edge*bank*.23,0,.975)
+                    local brightness=.33+.22*bank+.12*wind*wind+.125*polar.cold+.11*polar.pack
+                    local dust=polar.cold*.69+polar.pack*.31
+                    local lr=brightness*(.60+dust*.27)
+                    local lg=brightness*(.77+dust*.16)
+                    local lb=brightness*.96+.13
+                    r,g,b=r*(1-veil)+lr*alpha*veil,g*(1-veil)+lg*alpha*veil,b*(1-veil)+lb*alpha*veil
+                end
                 local exposure=.98+.14*warm-.245*shade
                 local mist=shade*(.014+.020*(1-normal))
                 local bounce=shade*clamp((g-r*.73)/105,0,.48)
