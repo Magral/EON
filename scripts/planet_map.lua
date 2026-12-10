@@ -1276,12 +1276,12 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
     local ridges,landforms={},0
     local light=clamp(.65+.04*(tonumber(insolation) or 9),.67,1)
     local salt=(seed+8783)*144269
-    local function stamp(px,py,w,h,image,tone,wet,cool,flip,feature,stone,region,leaf)
+    local function stamp(px,py,w,h,image,tone,wet,cool,flip,feature,stone,region,leaf,lean,foot)
         w,h=math.max(7,math.floor(w)),math.max(6,math.floor(h))
         local x,y=math.floor(px-w*.5),math.floor(py-h*.19)
         local shadow=math.max(3,math.floor(h*(feature and .24 or .15)))
         local item={x=x,w=w,y=y,h=h,art=image,light=tone,wet=wet,
-            cool=cool,flip=flip,feature=feature,shadow=shadow,stone=stone,region=region,leaf=leaf}
+            cool=cool,flip=flip,feature=feature,shadow=shadow,stone=stone,region=region,leaf=leaf,lean=lean,foot=foot}
         for iy=math.max(0,y-shadow),math.min(y+h-1,size-1) do
             local line=result[iy]
             if not line then line={}; result[iy]=line end
@@ -1299,7 +1299,9 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
                 local dry=1-(r.climate_mean_moisture or r.moisture or .55)
                 local alpine=r.biome=="alpine"
                 local temp=r.climate_mean_temperature or r.temperature or .55
-                if (alpine and altitude>.62 or not alpine and altitude>.35 and dry>.53 and temp>.54) then
+                local open=r.biome=="savanna" or r.biome=="grassland"
+                if (alpine and altitude>.62 or open and altitude>.56 and dry>.48
+                    or r.biome=="desert" and altitude>.35 and dry>.53 and temp>.54) then
                     local roll=noise_sample(col,row,salt+5557)
                     local gx=col+(roll-.5)*.24
                     local gy=row+(noise_sample(col,row,salt+5549)-.5)*.25
@@ -1308,11 +1310,19 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
                     local lon=(gx-8.5)/8
                     local strike,sunface,cut=sculpt_sample(sculpt,gx,gy)
                     if projection>.46 and math.abs(lon)<.88 then
+                        -- Anchor the flank along the change of illumination
+                        -- across the underlying ridge, not an arbitrary angle.
+                        local _,west=sculpt_sample(sculpt,gx-.12,gy)
+                        local _,east=sculpt_sample(sculpt,gx+.12,gy)
+                        local _,upper=sculpt_sample(sculpt,gx,gy-.10)
+                        local _,lower=sculpt_sample(sculpt,gx,gy+.10)
+                        local lean=clamp((west-east)*.64,-.20,.20)
+                        local fall=clamp((lower-upper)*.19,-.12,.12)
                         ridges[#ridges+1]={px=size*(.5+lon*projection*.5),py=size*(.5+lat*.5),
                             score=altitude*.49+dry*.15+strike*.23+cut*.13+roll*.17,
-                            sz=size*(.062+altitude*.027+roll*.014)*projection,
+                            sz=size*(.064+altitude*.030+roll*.016)*projection,
                             tone=light*(.72+sunface*.39),wet=1-dry,
-                            cool=clamp((.55-temp)*1.6,0,.62),flip=roll<.5,
+                            cool=clamp((.55-temp)*1.6,0,.62),flip=lean<0,lean=lean,fall=fall,
                             image=rock[1],extra=rock[2],alpine=alpine,index=(row-1)*16+col,
                             biome=r.biome}
                     end
@@ -1388,11 +1398,19 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
         end
         if separate then
             mountains[#mountains+1]=q
-            stamp(q.px-q.sz*.16,q.py,q.sz,q.sz*(q.alpine and .47 or .38),
-                q.image,q.tone,q.wet,q.cool,q.flip,true,true,q.biome)
+            -- First lay the lower bench, then the back of the massif,
+            -- finally its surviving narrow shoulder. Chip texture and
+            -- lithology come from authored pieces; placement is procedural.
+            local arm=q.flip and -1 or 1
             if q.extra then
-                stamp(q.px+q.sz*.19,q.py-q.sz*.09,q.sz*.62,q.sz*(q.alpine and .56 or .39),
-                    q.extra,q.tone*.95,q.wet,q.cool,not q.flip,true,true,q.biome)
+                stamp(q.px+arm*q.sz*.22,q.py-q.sz*(.092+q.fall),q.sz*.93,q.sz*(q.alpine and .42 or .30),
+                    q.extra,q.tone*.85,q.wet,q.cool,q.flip,true,true,q.biome,nil,q.lean*.42,.10)
+            end
+            stamp(q.px-arm*q.sz*.091,q.py,q.sz*(1.09+math.abs(q.lean)),q.sz*(q.alpine and .53 or .42),
+                q.image,q.tone,q.wet,q.cool,q.flip,true,true,q.biome,nil,q.lean,.07)
+            if q.extra then
+                stamp(q.px-arm*q.sz*.24,q.py+q.sz*q.fall,q.sz*.58,q.sz*(q.alpine and .47 or .34),
+                    q.extra,q.tone*.94,q.wet,q.cool,not q.flip,true,true,q.biome,nil,q.lean*.60,.16)
             end
         end
     end
@@ -1408,7 +1426,8 @@ local function stand_pixel(pixel,px,py,span)
     local cr,cg,cb,ca=0,0,0,0
     if y>=0 then
         local art=span.art
-        local u=clamp((span.flip and 1-base_x or base_x)*art.width-.5,0,art.width-1)
+        local shifted=base_x-(span.lean or 0)*(y/span.h-.25)
+        local u=clamp((span.flip and 1-shifted or shifted)*art.width-.5,0,art.width-1)
         local v=clamp((y+.5)/span.h*art.height-.5,0,art.height-1)
         local ax,ay=math.floor(u),math.floor(v)
         local bx,by=math.min(ax+1,art.width-1),math.min(ay+1,art.height-1)
@@ -1426,7 +1445,9 @@ local function stand_pixel(pixel,px,py,span)
     if span.stone then
         -- Eroded feet dissolve into the host terrain and pick up the
         -- color of the neighboring snow or sands, not green canopy tones.
-        local base=clamp((y+.4)/math.max(1,span.h*.36),0,1)
+        local foot=span.foot or 0
+        local base=clamp((y+.4-span.h*foot)/math.max(1,span.h*(.34+foot*.25)),0,1)
+        base=base*base*(3-2*base)
         local edge=clamp(base_x*8,0,1)*clamp((1-base_x)*8,0,1)
         local blend=base*edge*.68
         local l=span.light*blend*alpha/255

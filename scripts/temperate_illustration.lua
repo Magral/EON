@@ -59,7 +59,9 @@ function M.orbital_stands()
         boreal_forest=conifers and {conifers[1],conifers[2]},
         rainforest=emergent and {emergent[1],trees and trees[2]},
         geology={alpine=basalt_asset and {basalt_asset,midland and midland[1]},
-            desert=arid_assets and {arid_assets[2],arid_assets[1]}}}
+            desert=arid_assets and {arid_assets[2],arid_assets[1]},
+            savanna=midland and {midland[1],basalt_asset or nil},
+            grassland=basalt_asset and {basalt_asset,midland and midland[1]}}}
 end
 
 local function no_checkpoint() end
