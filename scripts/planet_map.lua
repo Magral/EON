@@ -871,12 +871,23 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             detail_y*8.15-detail_x*2.11+grove*6.3,detail_salt+32027,true)
                         local draw=clamp((drainage+incision*.46-crest*.23)*1.45,0,1)
                         local woods=clamp((field*.48+grove*.28+draw*.31+fertile*.16-.41)*4.3,0,1)
-                        local light=.47+foliage*.26+scarp*.10+crown*.30+slope_light*.30
-                        local hollows=clamp((.55-crown)*2.35+draw*.27,0,.72)
-                        leaf_r=.022+pigment_r*light*(.66+woods*.17)
-                        leaf_g=.037+pigment_g*light*(.74+woods*.18)-loam*.016
-                        leaf_b=.073+pigment_b*light*(.80+woods*.15)+cold*.047+hollows*.041
-                        cover=clamp(cover*(.31+woods*1.38)*(1-bare*.68)*(1-pool*.64-chalk*.30),0,.95)
+                        -- Drainage and elevation set a broad forest edge.
+                        -- Clusters grow up from valleys; broken ridgelines
+                        -- leave connected seams of exposed rock and dry soil.
+                        local rim=clamp((crest*.46+face*.24+uplift*.31-ravine*.15-.36)*2.8,0,.85)
+                        local spread=woods*.68+draw*.42+fertile*.18-rim*.66
+                        local edge_break=(crown-.5)*(.21+.21*fertile)
+                        local belt=clamp((spread+edge_break-.34)*4.65+.5,0,1)
+                        local light=.44+foliage*.25+scarp*.12+crown*.35+slope_light*.30
+                        local hollows=clamp((.55-crown)*2.35+draw*.31,0,.78)
+                        leaf_r=.022+pigment_r*light*(.63+belt*.25)
+                        leaf_g=.037+pigment_g*light*(.79+belt*.17)-loam*.016
+                        leaf_b=.067+pigment_b*light*(.80+belt*.15)+cold*.047+hollows*.041
+                        local outcrop=rim*(1-belt)*(.32+grit*.45)*(1-pool*.80)
+                        soil_r=soil_r+outcrop*(.12+bare*.14)
+                        soil_g=soil_g+outcrop*(.083+bare*.065)
+                        soil_b=soil_b+outcrop*(.079+cold*.06)
+                        cover=clamp(cover*(.18+belt*1.72)*(1-bare*.68)*(1-pool*.64-chalk*.30),0,.95)
                         hue_r,hue_g,hue_b=hue_r*.19,hue_g*.19,hue_b*.19
                         -- Use cool fill in valleys and warmer faces on
                         -- the same range, so relief reads at phone scale.

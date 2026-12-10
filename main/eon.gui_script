@@ -332,10 +332,10 @@ local function get_geometry(self)
     local close_frame = planet_stage and not self.planet_overview
         and (self.map_layers and self.map_layers.map or "biome") == "biome"
     if planet_stage then
-        -- Use more of the left pane for the illustration, especially
-        -- on wide displays. The second framing still exposes both poles.
+        -- Keep the close frame large, but expose a second band of
+        -- southern terrain before the action bar rather than pushing it below.
         local row_center_span=globe_max_y-globe_min_y-32
-        local close_scale=1.074+math.max(0,math.min(1,(width/height-1.80)/.42))*.073
+        local close_scale=.992+math.max(0,math.min(1,(width/height-1.80)/.42))*.039
         planet_diameter=close_frame and math.min(map_area-73,height*close_scale)
             or math.min(map_area-24,row_center_span*8/7)
     else
@@ -1284,7 +1284,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v22:"..tostring(year)
+            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v23:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
