@@ -332,11 +332,10 @@ local function get_geometry(self)
     local close_frame = planet_stage and not self.planet_overview
         and (self.map_layers and self.map_layers.map or "biome") == "biome"
     if planet_stage then
-        -- Frame the planet behind the chrome, not in a small circle within
-        -- the map card. Panoramic screens can show a little more of
-        -- the hemisphere; the overview keeps every row and marker in reach.
+        -- Keep a close view, but don't lose the southern land and its
+        -- coastal silhouettes on very wide screens.
         local row_center_span=globe_max_y-globe_min_y-32
-        local close_scale=1.06+math.max(0,math.min(1,(width/height-1.80)/.42))*.055
+        local close_scale=1.028+math.max(0,math.min(1,(width/height-1.80)/.42))*.025
         planet_diameter=close_frame and math.min(map_area-96,height*close_scale)
             or math.min(map_area-24,row_center_span*8/7)
     else
@@ -1279,7 +1278,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-704-v4:"..tostring(year)
+            local key=scope..":orbital-live-704-v5:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)

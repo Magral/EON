@@ -860,27 +860,30 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             -- snow drifts and rock faces should not follow them.
                             local z=math.sqrt(edge)
                             local side=ny>0 and 1 or -1
-                            local drift,drift_slope=smooth_noise(
-                                nx*32+z*13+terrain*3.1,z*39-nx*11+side*59,detail_salt+49837,true)
-                            local silt=smooth_noise(nx*106+z*37+drift*4,z*91-nx*21,terrain_salt+8823)
-                            local grain=clamp(.24+drift*.68+silt*.26,0,1)
-                            local wind=clamp(.48+drift_slope*1.43+(grain-.50)*.45,.14,.91)
+                            local px2,pz2=nx*56+z*28,z*61-nx*24+side*71
+                            local roll=smooth_noise(px2*.52,pz2*.58,terrain_salt+2319)
+                            local drift,drift_slope=smooth_noise(px2+(roll-.5)*8,
+                                pz2+terrain*6,detail_salt+49837,true)
+                            local silt=smooth_noise(px2*2.7+drift*5,pz2*2.3-roll*5,terrain_salt+8823)
+                            local grain=clamp(.19+drift*.61+silt*.32,0,1)
+                            local wind=clamp(.50+drift_slope*1.78+(grain-.50)*.51,.17,.91)
                             local shelf=clamp((elevation-.23)*2.1,0,1)
-                            local exposed=clamp((.55-drift)*2.6+shelf*.22,0,1)
-                            local drift_cover=clamp((.39-temperature)*4.9+
-                                (drift-.45)*.53+moisture*.28-exposed*.21,0,.96)
-                            frost=frost+(drift_cover-frost)*pole*.84
-                            stone_cover=stone_cover+(exposed*shelf*.76-stone_cover)*pole*.74
+                            local exposed=clamp((.55-drift)*2.6+shelf*.18,0,1)
+                            local drift_cover=clamp((.43-temperature)*4.0+
+                                (drift-.43)*.67+moisture*.22-exposed*.24,0,.98)
+                            local cap=pole*pole*(3-2*pole)
+                            frost=frost+(drift_cover-frost)*cap*.94
+                            stone_cover=stone_cover+(exposed*shelf*.71-stone_cover)*cap*.87
                             base,stone=(1-stone_cover)*(1-frost)*(1-coast),stone_cover*(1-frost)*(1-coast)
-                            local light=.53+wind*.53+grain*.19
-                            relief=relief+(light-relief)*pole*.73
-                            local slab=.24+wind*.32+grain*.16
-                            rock_r=rock_r+(slab*.92-rock_r)*pole*.71
-                            rock_g=rock_g+(slab-rock_g)*pole*.71
-                            rock_b=rock_b+(slab*1.19-rock_b)*pole*.71
-                            snow_r=snow_r+(.53+wind*.32+grain*.07-snow_r)*pole
-                            snow_g=snow_g+(.66+wind*.23+grain*.07-snow_g)*pole
-                            snow_b=snow_b+(.82+wind*.13+grain*.035-snow_b)*pole
+                            local light=.62+wind*.44+grain*.19
+                            relief=relief+(light-relief)*cap*.91
+                            local slab=.24+wind*.30+grain*.22
+                            rock_r=rock_r+(slab*.95-rock_r)*cap*.86
+                            rock_g=rock_g+(slab-rock_g)*cap*.86
+                            rock_b=rock_b+(slab*1.19-rock_b)*cap*.86
+                            snow_r=snow_r+(.53+wind*.31+grain*.10-snow_r)*cap
+                            snow_g=snow_g+(.66+wind*.23+grain*.07-snow_g)*cap
+                            snow_b=snow_b+(.82+wind*.13+grain*.035-snow_b)*cap
                         end
                     end
                     red = ((soil_r*(1-cover)+leaf_r*cover+hue_r)*base +
@@ -1480,12 +1483,15 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                 local lambert=clamp((incidence+.13)*1.15,0,1)
                 local shade=(1-lambert)*(1-lambert)
                 local warm=lambert*lambert*sun
-                local exposure=.98+.14*warm-.32*shade
-                local mist=shade*(.013+.018*(1-normal))
+                -- Cold reflected sky fills the shadows without flattening
+                -- neighboring sunlit ridges. Keep the specular sea blue.
+                local exposure=.98+.14*warm-.245*shade
+                local mist=shade*(.014+.020*(1-normal))
+                local bounce=shade*clamp((g-r*.73)/105,0,.48)
                 pixels[px+1]=string.char(
-                    math.min(alpha,math.floor(r*(exposure+.11*warm-.12*shade)+alpha*mist*.53+.5)),
-                    math.min(alpha,math.floor(g*(exposure+.029*warm-.04*shade)+alpha*mist*.88+.5)),
-                    math.min(alpha,math.floor(b*(exposure-.05*warm+.14*shade)+alpha*mist*1.83+.5)),alpha)
+                    math.min(alpha,math.floor(r*(exposure+.11*warm-.09*shade)+alpha*(mist*.47+bounce*.015)+.5)),
+                    math.min(alpha,math.floor(g*(exposure+.029*warm-.037*shade)+alpha*(mist*.92+bounce*.049)+.5)),
+                    math.min(alpha,math.floor(b*(exposure-.05*warm+.10*shade)+alpha*(mist*1.74+bounce*.063)+.5)),alpha)
             end
         end
         finished[py+1]=table.concat(pixels)
