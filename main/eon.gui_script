@@ -333,11 +333,11 @@ local function get_geometry(self)
         and (self.map_layers and self.map_layers.map or "biome") == "biome"
     if planet_stage then
         -- Frame the planet behind the chrome, not in a small circle within
-        -- the map card. All eight row centres stay inside the open area.
-        -- The first and last centres are seven sixteenths of d from center.
-        -- Leave room for the markers themselves, not just touch centres.
+        -- the map card. Panoramic screens can show a little more of
+        -- the hemisphere; the overview keeps every row and marker in reach.
         local row_center_span=globe_max_y-globe_min_y-32
-        planet_diameter=close_frame and math.min(map_area-96,height*1.06)
+        local close_scale=1.06+math.max(0,math.min(1,(width/height-1.80)/.42))*.055
+        planet_diameter=close_frame and math.min(map_area-96,height*close_scale)
             or math.min(map_area-24,row_center_span*8/7)
     else
         planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
@@ -1218,11 +1218,11 @@ local function draw_map(self, g)
     local center_y = g.map_bottom + g.grid_height * 0.5
     if texture_ready then
         if self.view == "map" then
-            local frame_w, frame_h = g.grid_width + 16, g.planet_diameter * 1.035 + 4
-            -- No bright outline around the sky: the atmosphere, not
-            -- another rectangle, is the edge of the planet illustration.
-            draw_space(self, g, center_x, center_y, frame_w, frame_h,
-                vmath.vector4(.79,.86,.96,1))
+            -- The star field fades into the full background rather than
+            -- ending at the old inner rectangle beside the habitat card.
+            local frame_w,frame_h=g.map_end-g.margin,g.map_near_top-g.map_near_bottom+96
+            draw_space(self,g,center_x,(g.map_near_top+g.map_near_bottom)*.5,
+                frame_w,frame_h,vmath.vector4(.79,.86,.96,1))
         else
             draw_space(self, g, center_x, center_y)
         end
