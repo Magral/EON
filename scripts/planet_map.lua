@@ -1617,23 +1617,31 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             -- Depth, scour and settled sand form broken
                             -- benches with their own outlines, not a blurred
                             -- cyan ribbon painted across every coastline.
-                            local flat_light=shelf*clamp((lagoon+bar*.40-inlet*.13)*1.64,0,1)
-                            local scour=clamp((canyon+chute*.65-.32)*1.10,0,.90)
-                            local brink=clamp(1-math.abs(depth-(.64+inlet*.16))*9.1,0,1)
-                                *flats*clamp((stratum+grain*.39-.27)*1.57,0,1)*(1-scour*.52)
-                            -- Sunlit shallow banks can reveal sand. At colder
-                            -- coasts and in cliff shadow, the same relief
-                            -- reads as blue depth rather than a glowing rim.
-                            local clarity=clamp(.17+facing*.42+flats*.35-latitude*.27-ice*.48,.10,.86)
-                            local bent_light=(flat_light*.38+brink*.31)*clarity
-                            local floor_light=shelf*(.16+.48*lagoon+.21*reef)
-                            strength=clamp((floor_light+reef*.24+bar*.22+foam*.46+shadow*.29
-                                +bent_light)*(1-ice*.92)+current*.43,0,.84)
-                            rr=.018+bar*(.24+.24*sand)+reef*.17+current*.07+foam*.61+flat_light*.12*clarity
-                            gg=math.max(.028,.14+lagoon*(.30+clarity*.15)+reef*.19+bar*.15+current*.14
-                                +foam*.47-shadow*.17+bent_light*.25-scour*.095)
-                            bb=.32+chute*.25+lagoon*.21+reef*.14+current*.14+foam*.42-shadow*.12
-                                +bent_light*.30-scour*.042
+                            -- Apply a depth profile across each shelf, then
+                            -- cut it with tidal channels from the same
+                            -- coastline. The wide bank is a surface with a
+                            -- lip and a drop, not a coloured coastal stroke.
+                            local flood=clamp((canyon*.62+inlet*.56+cut*.24-.43)*2.8,0,.95)
+                            local bench_edge=.49+lagoon*.29+(inlet-.5)*.24
+                            local floor_height=bench_edge-depth-flood*.27+(grain-.5)*.064
+                            local platform_cap=clamp(floor_height*8.6+.5,0,1)*flats
+                            local drop=clamp(1-math.abs(floor_height+.095)*6.5,0,1)*flats
+                            local lip=clamp(1-math.abs(floor_height-.031)*16.2,0,1)*flats
+                            local shallow=platform_cap*clamp(.21+facing*.73+bar*.25-depth*.24,0,1)
+                            local pale=shallow*clamp((grain*.34+stratum*.47+sand*.33-.35)*2.25,0,.85)
+                            local channel=flood*clamp((1-depth)*1.8,0,1)
+                            local clarity=clamp(.37+facing*.37+flats*.31-latitude*.33-ice*.48,.10,.89)
+                            local cove=clamp(.31+lagoon*.36+reef*.37-river*.21,0,1)
+                            local glint=lip*clarity*clamp(.28+stratum*.85-flood*.61,0,1)
+                            local lit=shallow*clarity*(1-cliff*.24-channel*.29)
+                            strength=clamp((lit*.91+drop*.52+reef*.18+bar*.30+glint*.50+
+                                foam*.60+shadow*.33+channel*.26)*(1-ice*.95)+current*.43,0,.91)
+                            rr=math.max(.018,.021+lit*(.067+.084*sand)+pale*.33+
+                                bar*.19+glint*.097+foam*.61+current*.07-drop*.019)
+                            gg=math.max(.028,.155+lit*(.52+cove*.14)+pale*.20+reef*.13+bar*.15
+                                +glint*.25+current*.14+foam*.47-shadow*.17-channel*.12-drop*.085)
+                            bb=clamp(.40+lit*.37+pale*.14+reef*.15+glint*.17+current*.14+
+                                foam*.42+drop*.10-shadow*.12-channel*.08,.16,.99)
                         else
                             local facing=clamp(.20+sunface*.73+east_rise*.29+south_rise*.26,0,1)
                             local beach=clamp(1-margin/(.018+sand*.050),0,1)*(1-cliff*.82)
