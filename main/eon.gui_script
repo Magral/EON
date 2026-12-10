@@ -1212,7 +1212,7 @@ local function draw_map(self, g)
     if highlights then
         local groups = {}
         for _, current in ipairs(self.world.planet.biosphere.species) do
-            if not current.extinct then
+            if not current.extinct and current.role ~= "producer" then
                 local bucket = groups[current.role]
                 if not bucket then
                     bucket = { total = {}, lead = {}, lead_population = {} }
@@ -1230,9 +1230,8 @@ local function draw_map(self, g)
                 end
             end
         end
-        -- Cap each role independently so abundant producers cannot hide fauna.
-        -- Reserve space for the strongest concentration of each surviving role.
-        for _, role in ipairs({"predator", "omnivore", "herbivore", "producer"}) do
+        -- The overview shows fauna and towns; plant cover belongs to the terrain.
+        for _, role in ipairs({"predator", "omnivore", "herbivore"}) do
             local bucket, candidates = groups[role], {}
             if bucket then
                 for index = 1, #map.regions do
@@ -1415,7 +1414,7 @@ local function draw_map(self, g)
         local placed, used = skyline_points, {}
         local portrait_slot = 0
         local glyph_colors = { predator = COLORS.disaster, omnivore = COLORS.selected,
-            herbivore = COLORS.consumer, producer = COLORS.producer }
+            herbivore = COLORS.consumer }
         local separation = math.max(34, g.planet_diameter * .105)
         -- Two pass round robin: try each role once before adding second icons.
         for _ = 1, 2 do
@@ -1821,17 +1820,14 @@ end
 local function region_species_index(self)
     local species = self.world.planet.biosphere.species
     local region = self.selected_region
-    local best, largest, fauna, fauna_largest = nil, 0, nil, 0
+    local fauna, largest = nil, .5
     for index, current in ipairs(species) do
-        if not current.extinct then
+        if not current.extinct and current.role ~= "producer" then
             local population = (current.populations or {})[region] or 0
-            if population > largest and population > .5 then best, largest = index, population end
-            if current.role ~= "producer" and population > fauna_largest and population > .5 then
-                fauna, fauna_largest = index, population
-            end
+            if population > largest then fauna, largest = index, population end
         end
     end
-    return fauna or best
+    return fauna
 end
 
 local function nearby_species(self)
@@ -1839,7 +1835,7 @@ local function nearby_species(self)
     local first = region_species_index(self)
     for index, species in ipairs(self.world.planet.biosphere.species) do
         local population = (species.populations or {})[self.selected_region] or 0
-        if not species.extinct and population > .5 then
+        if not species.extinct and species.role ~= "producer" and population > .5 then
             candidates[#candidates+1] = {index=index, species=species, population=population}
         end
     end
@@ -1876,6 +1872,7 @@ local function draw_region_panel(self, g)
     local local_index = automatic and region_species_index(self)
     local species = local_index and self.world.planet.biosphere.species[local_index]
         or not automatic and selected_species(self) or nil
+    if self.layer == "biome" and species and species.role == "producer" then species = nil end
     local summary = Observatory.region_summary(self.world, self.selected_region, species and species.id)
     if not summary then return end
 
@@ -1986,8 +1983,10 @@ local function draw_region_panel(self, g)
 
     local card_y = biosphere_gallery and 165 or 143
     local card_h = biosphere_gallery and 52 or 59
-    add_box(self,center,card_y,scene_width,card_h,well)
-    add_box(self,center,card_y+card_h*.5,scene_width,1,edge)
+    if species or not biosphere_gallery then
+        add_box(self,center,card_y,scene_width,card_h,well)
+        add_box(self,center,card_y+card_h*.5,scene_width,1,edge)
+    end
     if species then
         local portrait_x, detail_x = left+29, left+(biosphere_gallery and 63 or 54)
         if biosphere_gallery then
@@ -2008,7 +2007,7 @@ local function draw_region_panel(self, g)
         else
             text_at(detail_x,card_y-16,"В регионе не отмечен",.40,COLORS.muted)
         end
-    else
+    elseif not biosphere_gallery then
         text_at(left+8,card_y+9,"Местные виды",.44,COLORS.accent)
         text_at(left+8,card_y-11,"Жизнь пока не обнаружена",.43,COLORS.muted)
     end
@@ -2039,15 +2038,15 @@ local function draw_region_panel(self, g)
             text_at(x+tile_width*.5-7,130,integer(item.population),.35,title,gui.PIVOT_E)
             add_text(self,x,94,compact_species_name(item.species.name,tile_width-13,.33),.33,title)
         end
-    else
+    elseif not biosphere_gallery then
         add_button(self, center - g.side_width * .30, 101, 60, 25, "◀ ВИД", "species_prev", false)
         add_button(self, center + g.side_width * .30, 101, 60, 25, "ВИД ▶", "species_next", false)
         if self.layer == "migration" then
             add_button(self, center, 101, g.side_width*.29, 25,
                 self.migration_focus and "ВСЕ" or "РЕГИОН", "migration_toggle_focus", self.migration_focus)
-        elseif self.region_species_pinned and self.layer == "biome" then
-            add_button(self, center, 101, g.side_width*.30, 25, "МЕСТНЫЙ", "species_local", true)
         end
+    elseif self.region_species_pinned and species and #nearby <= 1 then
+        add_button(self, center, 101, g.side_width*.30, 25, "МЕСТНЫЙ", "species_local", true)
     end
 
 end
@@ -2125,7 +2124,7 @@ local function draw_ocean_glints(self, region, center, scene_y, width, height, w
 end
 
 -- A habitat is an observation view, not a new simulation state. Its largest
--- local living animal (or producer) and the counts come from this same region.
+-- local living animal and the counts come from this same region.
 local function draw_region_panorama(self, g)
     local index = region_species_index(self)
     local species = index and self.world.planet.biosphere.species[index]
@@ -2157,7 +2156,7 @@ local function draw_region_panorama(self, g)
         caption(left_edge + 57, 123, "МЕСТНЫЙ ВИД  ·  " .. integer(summary.species_population), .39, COLORS.accent)
         caption(left_edge + 57, 102, compact_species_name(species.name, column - 84, .54), .54, COLORS.text)
     else
-        caption(left_edge, caption_y, "ЖИЗНЬ НЕ ОБНАРУЖЕНА", .50, COLORS.muted)
+        caption(left_edge, caption_y, biome and biome.name or "Неизвестный биом", .50, COLORS.muted)
     end
     caption(right_edge, 124, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .47, COLORS.text)
     local impact, band, impact_name = PlanetMap.landscape_impact(summary)
@@ -4551,7 +4550,7 @@ local function apply_action(self, action)
         local index=tonumber(string.sub(action,15))
         local species=index and self.world.planet.biosphere.species[index]
         if self.view=="map" and self.layer=="biome" and species and not species.extinct
-            and ((species.populations or {})[self.selected_region] or 0) > .5 then
+            and species.role ~= "producer" and ((species.populations or {})[self.selected_region] or 0) > .5 then
             self.selected_species,self.region_species_pinned=index,true
             if self.android_probe then
                 print("EON ANDROID LOCAL SPECIES region="..self.selected_region.." id="..species.id)
