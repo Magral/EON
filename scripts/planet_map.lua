@@ -551,31 +551,38 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         red=red*(1-sediment*.58)+water_r*sediment*.58+swell*.016
                         green=green*(1-sediment*.70)+water_g*sediment*.70+swell*.055
                         blue=blue*(1-sediment*.63)+water_b*sediment*.63+swell*.106
-                        if sculpt and basin>.26 then
-                            -- A broad reflection lobe centered on the sun's
-                            -- half vector, broken by swells. Shoals and surf
-                            -- are painted separately from the open ocean.
-                            local nx2,ny2=nx+.32,ny-.33
-                            local lobe=clamp(1-2.85*nx2*nx2-1.77*ny2*ny2,0,1)
-                            local waves=clamp((detail-.32)*1.8+fine*.31,0,1)
-                            -- Deep water shares a broad basin current field.
-                            -- Warp the direction with the seed and bathymetry;
-                            -- narrow capillary glints are visible only near
-                            -- the stellar reflection, not across the whole sea.
-                            local drift,turn=smooth_noise(detail_x*.27+detail_y*.18+terrain*2.7,
+                        if sculpt and basin>.20 then
+                            -- Coherent basin currents have a broad suspended
+                            -- color, narrow breaks, and a separate stellar glint.
+                            -- Draw these only over deep water. The shoreline
+                            -- and pack ice are still painted by their own fields.
+                            local ny2=ny-.30
+                            local nx2=nx+.35
+                            local lobe=clamp(1-2.95*nx2*nx2-2.04*ny2*ny2,0,1)
+                            local latitude=math.abs(ny)
+                            local drift,turn=smooth_noise(detail_x*.25+detail_y*.19+terrain*3.2,
                                 detail_y*.41-detail_x*.19+detail*2.0,terrain_salt+5231,true)
-                            local channel=clamp(1-math.abs(drift-.49)*4.3,0,1)*basin
-                            local sx=detail_x*.91+detail_y*.47+(drift-.5)*8.4
-                            local sy=detail_y*2.9-detail_x*.64+turn*1.6
+                            local gx2=detail_x*.12+detail_y*.085+(drift-.5)*3.2
+                            local gy2=detail_y*.23-detail_x*.102+turn*.75
+                            local broad=smooth_noise(gx2,gy2,terrain_salt+16381)
+                            local cross=drift+(broad-.5)*.49
+                            local front=clamp(1-math.abs(cross-.50)*4.5,0,1)*basin
+                            local shear=(cross-.5)*(.101+.04*latitude)
+                            local sx=detail_x*.82+detail_y*.34+(broad-.5)*6.9
+                            local sy=detail_y*2.5-detail_x*.67+turn*1.5+(drift-.5)*8.8
                             local swell=smooth_noise(sx,sy,detail_salt+18293)
-                            local lit=clamp((swell-.47)*2.6+waves*.20,0,.92)
-                            local capillary=clamp((lit-.68)*3.1,0,.76)
-                            local gleam=lobe*lobe*basin*(.19+waves*.30+lit*.64)
-                            local pull=(drift-.5)*basin
-                            local streak=channel*(.028+lit*.032)
-                            red=red+gleam*.094+streak*.25+pull*.032+capillary*gleam*.046
-                            green=green+gleam*.211+streak*.72+pull*.086+capillary*gleam*.084
-                            blue=blue+gleam*.256+streak*.78+pull*.108+capillary*gleam*.11
+                            local waves=clamp((swell-.39)*2.12+fine*.22,0,.92)
+                            local thread=clamp(1-math.abs(cross+(swell-.5)*.091-.47)*13.8,0,1)
+                            local aeration=thread*thread*clamp((swell-.36)*1.76,0,.73)*front
+                            local curl=clamp((broad*.56+terrain*.44-.38)*2.3,0,.84)
+                            local upwelling=front*(.09+curl*.23)+aeration*.49
+                            local near_pole=clamp((latitude-.69)*3.4,0,1)
+                            local light=clamp(.65-(nx*.37-ny*.39),.28,1.08)
+                            local capillary=clamp((waves-.57)*2.61,0,.84)
+                            local gleam=lobe*lobe*basin*(.153+waves*.62+capillary*.13)
+                            red=red+gleam*(.092+capillary*.074)+upwelling*.037+shear*.082
+                            green=green+gleam*(.190+capillary*.14)+upwelling*(.25-near_pole*.11)*light+shear*.23
+                            blue=blue+gleam*(.251+capillary*.103)+upwelling*(.29+near_pole*.045)*light+shear*.32
                         end
                     end
                     -- Steep opposing banks cast a cool fringe; at low
