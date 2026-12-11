@@ -371,6 +371,9 @@ local function get_geometry(self)
         cell_x = cell_x,
         planet_diameter = planet_diameter,
         close_frame = close_frame,
+        -- Camera roll, not a new planetary axis. The wide overview and
+        -- thematic layers retain their north-up orientation.
+        map_roll = close_frame and -15 or 0,
         map_near_top = globe_max_y,
         map_near_bottom = 65,
         map_end = margin+map_area,
@@ -394,11 +397,26 @@ local function region_row_scale(g, region)
     return math.max(0.46, math.sqrt(1 - latitude * latitude))
 end
 
-local function region_position(g, region)
+local function flat_region_position(g, region)
     local scale = region_row_scale(g, region)
     return g.map_left + g.grid_width * 0.5 +
         (region.x - (g.map_columns + 1) * 0.5) * g.cell_x * scale,
         g.planet_bottom + (g.map_rows - region.y + 0.5) * g.cell
+end
+
+local function orbit_frame_point(g,x,y,direction)
+    if g.map_roll==0 then return x,y end
+    local center_x=g.map_left+g.grid_width*.5
+    local center_y=g.planet_bottom+g.planet_diameter*.5
+    local a=math.rad(g.map_roll)
+    local c,s=math.cos(a),math.sin(a)*direction
+    local dx,dy=x-center_x,y-center_y
+    return center_x+dx*c-dy*s,center_y+dx*s+dy*c
+end
+
+local function region_position(g, region)
+    local x,y=flat_region_position(g,region)
+    return orbit_frame_point(g,x,y,1)
 end
 
 -- Hit-test the same projected cell rectangles in index order. Invisible
@@ -406,8 +424,9 @@ end
 local function pick_region(g, regions, x, y)
     if not g or not x or not y then return end
     if g.close_frame and (y<g.map_near_bottom or y>g.map_near_top) then return end
+    x,y=orbit_frame_point(g,x,y,-1)
     for index, region in ipairs(regions) do
-        local cx, cy = region_position(g, region)
+        local cx, cy = flat_region_position(g, region)
         if math.abs(y - cy) <= (g.cell + 1) * .5 and
             math.abs(x - cx) <= (g.cell_x * region_row_scale(g, region) + 1) * .5 then
             return index
@@ -768,7 +787,7 @@ local function draw_planet_footer_fade(self,g)
     gui.set_texture(node,name)
 end
 
-local function draw_atmospheric_rim(self, center_x, center_y, diameter)
+local function draw_atmospheric_rim(self, center_x, center_y, diameter, roll)
     local name, size = "eon_atmospheric_rim", PlanetAtmosphere.RIM_SIZE
     local density,haze,key=PlanetAtmosphere.rim_profile(self.world.planet.profile)
     local state = self.dynamic_textures[name]
@@ -781,6 +800,7 @@ local function draw_atmospheric_rim(self, center_x, center_y, diameter)
     local extent=diameter*PlanetAtmosphere.RIM_SCALE
     local node=add_box(self,center_x,center_y,extent,extent,vmath.vector4(1,1,1,1))
     gui.set_texture(node,name)
+    if roll~=0 then gui.set_rotation(node,vmath.vector3(0,0,roll)) end
 end
 
 -- Hold at most one weather raster job. Keep existing same-world clouds
@@ -809,15 +829,18 @@ local function draw_clouds(self, g, center_x, center_y)
     local weight=style=="storm" and .33 or .19
     -- The same cloud mass casts a soft shadow in the surface light's
     -- direction, a smaller footprint under the elevated visible deck.
-    local shadow=add_box(self,center_x+d*.008,center_y-d*.008,d*.974,d*.974,
+    local shadow_x,shadow_y=orbit_frame_point(g,center_x+d*.008,center_y-d*.008,1)
+    local shadow=add_box(self,shadow_x,shadow_y,d*.974,d*.974,
         vmath.vector4(.025,.075,.123,ready and weight or 0))
     if ready then gui.set_texture(shadow,CLOUD_TEXTURE) end
-    gui.set_rotation(shadow,vmath.vector3(0,0,self.cloud_angle))
+    local roll=vmath.vector3(0,0,self.cloud_angle+g.map_roll)
+    gui.set_rotation(shadow,roll)
     self.cloud_shadow_node,self.cloud_shadow_weight=shadow,weight
     local node=add_box(self,center_x,center_y,d,d,
         vmath.vector4(1,1,1,ready and 1 or 0))
     if ready then gui.set_texture(node,CLOUD_TEXTURE) end
-    gui.set_rotation(node,vmath.vector3(0,0,self.cloud_angle))
+    gui.set_rotation(node,roll)
+    self.cloud_roll=g.map_roll
     self.cloud_node=node
     self.cloud_target=key
 end
@@ -1388,10 +1411,11 @@ local function draw_map(self, g)
             draw_space(self, g, center_x, center_y)
         end
         -- Behind the opaque terrain, so light scatters outside the limb.
-        draw_atmospheric_rim(self,center_x,center_y,g.planet_diameter)
+        draw_atmospheric_rim(self,center_x,center_y,g.planet_diameter,g.map_roll)
         local surface = gui.new_box_node(vmath.vector3(center_x, center_y, 0.05),
             vmath.vector3(g.planet_diameter, g.planet_diameter, 0))
         gui.set_texture(surface, "eon_planet_surface")
+        if g.map_roll~=0 then gui.set_rotation(surface,vmath.vector3(0,0,g.map_roll)) end
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
         self.map_position_node = surface
@@ -1441,6 +1465,7 @@ local function draw_map(self, g)
             local color = colors[index]
             local tile = add_box(self, x, y, cell_width, g.cell + 1,
                 vmath.vector4(color.r, color.g, color.b, 1))
+            if g.map_roll~=0 then gui.set_rotation(tile,vmath.vector3(0,0,g.map_roll)) end
             if index == 1 then self.map_position_node = tile end
         else
             if index == self.selected_region then
@@ -5074,7 +5099,7 @@ function update(self, dt)
     update_migration_particles(self, dt)
     if not self.paused and self.cloud_node then
         self.cloud_angle = (self.cloud_angle + dt * 1.8) % 360
-        local rotation=vmath.vector3(0,0,self.cloud_angle)
+        local rotation=vmath.vector3(0,0,self.cloud_angle+(self.cloud_roll or 0))
         gui.set_rotation(self.cloud_node,rotation)
         if self.cloud_shadow_node then gui.set_rotation(self.cloud_shadow_node,rotation) end
     end
