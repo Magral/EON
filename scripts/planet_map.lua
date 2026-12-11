@@ -1005,6 +1005,38 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local summit=clamp((.46-temperature+uplift*.13+crest*.15-(1-face)*.052)*4.0,0,.94)
                             *clamp((elevation-.52)*4.2,0,1)*clamp((crest-.44)*2.7,0,1)
                         frost=math.max(frost,summit)
+                        if broad_face then
+                            -- Treat whole escarpments as exposed faces. A
+                            -- shaded valley is not a dark tint on the same
+                            -- green surface: it is a separate material bed.
+                            local inland_bed=clamp((land-.77)*5.0,0,1)*(1-pole*.82)
+                            local upland=clamp((elevation-.38)*2.65+crest*.40,0,1)
+                            local angle=(face-.50)*.65+(broad_face-.50)*.95
+                            local crag=clamp((upland*.74+crest*.45+math.abs(angle)*.48-.23)*2.02,0,1)
+                            local crown=clamp((angle+.032)*4.7,0,1)
+                            local wall=clamp((.082-angle)*3.95+incision*.47,0,1)
+                            local bare_face=inland_bed*crag*clamp(.84-cover*.54,0,1)
+                            local scree=inland_bed*clamp(wall*.64+ravine*.33,0,1)
+                                *clamp(.58-crest*.28,0,1)
+                            -- Deposits inherit the local climate and slope,
+                            -- then fade into their own valley floor.
+                            stone_cover=clamp(stone_cover+bare_face*(.35+crown*.35)
+                                +scree*.31*(1-cover*.69),0,.96)
+                            cover=cover*(1-bare_face*(.47+crown*.23))
+                            relief=clamp(relief+inland_bed*crag*(crown*.22-wall*.24),.32,1.43)
+                            local mineral=clamp((striae-.35)*1.62+crest*.36,0,1)
+                            local direct=crown*(.21+mineral*.17)
+                            local shade=wall*(.22+fracture*.058)
+                            local rock_weight=inland_bed*crag
+                            rock_r=rock_r*(1-shade*rock_weight)+rock_weight*direct*(.74+oxidized*.42)
+                            rock_g=rock_g*(1-shade*rock_weight)+rock_weight*direct*.66
+                            rock_b=rock_b*(1-shade*rock_weight*.68)+rock_weight*(direct*.53+wall*.058)
+                            -- High, steep faces shed snow. Long shadowed
+                            -- troughs retain it on the same cold mountain.
+                            local retained=clamp((.47-temperature)*2.2,0,.62)
+                            frost=clamp(frost*(1-bare_face*crown*.43)
+                                +(1-frost)*scree*retained*.33,0,.95)
+                        end
                         base,stone=(1-stone_cover)*(1-frost)*(1-coast),stone_cover*(1-frost)*(1-coast)
                         snow_r,snow_g,snow_b=.63+sheen*.32-lee*.064,.76+sheen*.22-lee*.033,.91+sheen*.075
                         if pole>0 then
