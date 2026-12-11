@@ -1551,8 +1551,16 @@ function M.canopy_profiles(regions,species)
             local code=0
             for j=1,#id do code=(code*31+id:byte(j))%65521 end
             local character=noise_sample(code,19,48317)
+            -- A lineage resolves a dominant phenotype, so two pigments
+            -- do not average into a uniform green across mixed populations.
+            local ecotype=tostring(producer.lineage_id or producer.id)
+            local branch=code
+            for j=#id+1,#ecotype do branch=(branch*31+ecotype:byte(j))%65521 end
+            local drift=noise_sample(branch,37,11021)
+            local tint=clamp(.17+character*.27+drift*.38+(.66-optimum)*1.13+
+                ((traits.resilience or .5)-(traits.defense or .5))*.22,.02,.98)
             sources[#sources+1]={
-                populations=producer.populations or {},optimum=optimum,
+                populations=producer.populations or {},optimum=optimum,tint=tint,
                 cool=clamp((.59-optimum)*1.38+character*.54+
                     (traits.resilience or .5)*.23-.13,0,1),
                 warm=clamp((optimum-.34)*1.28+(1-character)*.51+
@@ -1562,7 +1570,7 @@ function M.canopy_profiles(regions,species)
     end
     for i,region in ipairs(regions) do
         if region.biome~="ocean" then
-            local population,cool,warm=0,0,0
+            local population,cool,warm,violet,gold=0,0,0,0,0
             local temp=region.climate_mean_temperature or region.temperature or .55
             for _,producer in ipairs(sources) do
                 local amount=producer.populations[i] or 0
@@ -1571,11 +1579,15 @@ function M.canopy_profiles(regions,species)
                     local weight=math.sqrt(amount)*fit
                     population=population+weight
                     cool,warm=cool+weight*producer.cool,warm+weight*producer.warm
+                    local presence=clamp(weight*.215,0,1)
+                    violet=math.max(violet,clamp((producer.tint-.30)*1.78,0,1)*presence)
+                    gold=math.max(gold,clamp((.69-producer.tint)*1.81,0,1)*presence)
                 end
             end
             if population>0 then
                 local density=clamp(population*.24,0,1)
-                profiles[i]={cool=cool/population*density,warm=warm/population*density}
+                profiles[i]={cool=cool/population*density,warm=warm/population*density,
+                    violet=violet,gold=gold}
             end
         end
     end
@@ -1815,7 +1827,7 @@ end
 function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art,pigments,air_density,air_haze,scene_light,relief_atlas)
     local columns,rows=16,8
     local land,sediment,height,forest,sea_ice={},{},{},{},{}
-    local lilac,resin={},{}
+    local lilac,resin,violet,gold={},{},{},{}
     local coastal_heat,coastal_wet={},{}
     for i,r in ipairs(regions) do
         local dry=r.biome~="ocean" and 1 or 0
@@ -1829,6 +1841,8 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
         forest[i]=wooded and clamp((r.biomass or 0)*1.5,0,1) or 0
         lilac[i]=leaf and leaf.cool*forest[i] or 0
         resin[i]=leaf and leaf.warm*forest[i] or 0
+        violet[i]=leaf and (leaf.violet or 0)*forest[i] or 0
+        gold[i]=leaf and (leaf.gold or 0)*forest[i] or 0
         sediment[i]=dry*clamp(((r.temperature or .55)-.33)*2.1,0,1)
             *clamp((.88-(r.moisture or .55))*2.4,0,1)
     end
@@ -2098,7 +2112,25 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 fr=fr+under*(.36+lit*.24)+tips*(.31+lit*.19)+edge*.085
                                 fg=fg*(1-under*.57)+tips*(.20+lit*.09)+edge*.135
                                 fb=fb+under*(.49+lit*.21)-tips*.045+edge*.045
-                                weight_f=weight_f*(.71+.30*lit+.14*shadow+.42*under+.22*tips+.17*edge)
+                                -- Paint connected phenotypes as forest
+                                -- material, not light or glowing map icons.
+                                -- Violet canopies favor sheltered humid
+                                -- bowls; gold crowns follow sunny terraces.
+                                local petal=(violet[nw]*a+violet[ne]*b+violet[sw]*c+violet[se]*d)/canopy
+                                local ochre=(gold[nw]*a+gold[ne]*b+gold[sw]*c+gold[se]*d)/canopy
+                                local pocket=catchment*.74+shelter*.38+patch*.077+cut*.17
+                                local violet_band=clamp((pocket-.54)*9.4,0,1)
+                                    *clamp((climate-.33)*2.12,0,1)
+                                local warm_ledge=clamp((.77-pocket+sunface*.24+patch*.15)*3.2-.89,0,1)
+                                local petals=clamp((petal-.07)*1.95,0,.92)*violet_band
+                                local golden=clamp((ochre-.11)*1.91,0,.88)*warm_ledge*(1-petals)
+                                local sun=clamp(.17+lit*.60+sunface*.30-shadow*.22,0,1)
+                                local vr,vg,vb=.095+sun*.51,.049+sun*.14,.16+sun*.49
+                                local gr,gg,gb=.19+sun*.59,.145+sun*.49,.033+sun*.13
+                                fr=fr+(vr-fr)*petals+(gr-fr)*golden
+                                fg=fg+(vg-fg)*petals+(gg-fg)*golden
+                                fb=fb+(vb-fb)*petals+(gb-fb)*golden
+                                weight_f=weight_f*(.71+.30*lit+.14*shadow+.42*under+.22*tips+.17*edge+.25*petals+.23*golden)
 
                             else
                                 weight_f=0
