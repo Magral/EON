@@ -2106,11 +2106,11 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     -- that paints a continuous strip of only one material.
                     local canopy=forest[nw]*a+forest[ne]*b+forest[sw]*c+forest[se]*d
                     local high=height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d
-                    if canopy>.09 or high>.60 then
+                    if canopy>.09 or high>.52 then
                         local x,y=u*224,v*112
                         local patch=smooth_noise(x*1.83+y*.33,y*2.28-x*.54,detail_salt+317)
                         local grain=smooth_noise(x*6.2,y*4.9,shore_salt+1987)
-                        local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
+                        local strike,sunface,cut,_,face,bed,contact,ink=sculpt_sample(sculpt,sx,sy,"material")
                         -- A forest at this scale reads as contiguous
                         -- stands separated by terraces, not green grain.
                         -- Let the catchment guide canopy coverage before
@@ -2134,14 +2134,20 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             y*.29-x*.19+strike*2.1,detail_salt+38677)
                         local spread=divide*.67+catchment*.25+shelter*.26
                             +patch*.081+grain*.022+(climate-.50)*.29-cliff*.20
-                        local grove=clamp((spread-.41)*15.2,0,1)
+                        -- The existing geological field decides which parts of
+                        -- the ridge hold soil and which expose a cut face.
+                        -- Resolve that contact before the crowns are painted.
+                        local shoulder=(face-.50)*.80+(sunface-.50)*.43
+                        local wall=clamp((strike*.46+high*.46-cut*.21+contact*.33-.40)*3.9,0,1)
+                        local scarp=wall*clamp((contact*.48+math.abs(shoulder)*2.19+ink*.95+.12)*3.05,0,1)
+                        local grove=clamp((spread-.40-scarp*.13)*19.8,0,1)
                         local treeline=grove*canopy
                         local cap=clamp((math.abs(ny)-.65)*3.1,0,1)
                         local exposed=clamp((.455-spread)*12.8,0,1)
-                        local rocks=clamp((high-.43)*3.05+strike*.39,0,1)
+                        local rocks=clamp((high-.41)*3.2+strike*.39+scarp*.32,0,1)
                             *clamp((exposed*.58+strike*.32+cliff*.22+patch*.12-cut*.14-.08)*3.65,0,1)
-                            *(1-treeline*.94)*(1-cap*.77)
-                        local weight_f,weight_r=treeline*(.71+.28*scale),rocks*(.57+.24*scale)
+                            *(1-treeline*.98)*(1-cap*.83)
+                        local weight_f,weight_r=treeline*(.80+.19*scale),rocks*(.59+.24*scale)
                         if weight_f+weight_r>.004 then
                             local fr,fg,fb=0,0,0
                             if weight_f>.004 then
@@ -2222,12 +2228,23 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 local light=clamp(.24+sunface*.50+crest_light*.48
                                     +erosion*.87-fracture*.16-shadow-cut*.10,.11,.96)
                                 local warmth=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
-                                local pale=crest_light*(.41+warmth*.25)
-                                rr=.135+light*.57+warmth*.19+pale*.14
-                                rg=.162+light*.55+warmth*.067+pale*.115
-                                rb=.228+light*.47-warmth*.079+shadow*.060
-                                weight_r=math.min(.73,weight_r*(.69+step*.60+escarpment*.47+fracture*.11))
-                                weight_f=weight_f*(1-escarpment*.18)
+                                -- Light the top, wall and talus separately.
+                                -- The boundary belongs to the ridge/bed
+                                -- rather than to a colour gradient over it.
+                                local ledge=clamp((shoulder+.024)*8.6,0,1)
+                                local slab=scarp*ledge*(.39+crest_light*.61)
+                                local recess=scarp*(1-ledge)*(.51+cut*.29)
+                                local scree=scarp*clamp((.55-step*.37-cut*.35)*2.1,0,1)
+                                    *clamp((fold-.26)*2.8,0,1)
+                                local caprock=clamp((bed+.12)*1.35,0,1)
+                                local warmth_mix=warmth*(.30+caprock*.70)
+                                local pale=crest_light*(.30+caprock*.34)
+                                rr=.105+light*.55+warmth_mix*.205+pale*.165+slab*(.19+warmth*.10)
+                                rg=.140+light*.53+warmth_mix*.095+pale*.14+slab*.190+scree*.042
+                                rb=.191+light*.47-warmth_mix*.090+shadow*.088+slab*.165+scree*.037
+                                rr,rg,rb=rr*(1-recess*.61),rg*(1-recess*.49),rb*(1-recess*.28)
+                                weight_r=math.min(.89,weight_r*(.66+step*.58+escarpment*.43+fracture*.08+scarp*.50))
+                                weight_f=weight_f*(1-escarpment*.24-scarp*.34)
                             else
                                 weight_r=0
                             end
@@ -2236,6 +2253,11 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             if total>.94 then
                                 weight_f,weight_r=weight_f*.94/total,weight_r*.94/total
                             end
+                            -- Let the shore layer end naturally instead of
+                            -- drawing the outline of the interior land mask.
+                            local inland=clamp((cover-.85)*9.5,0,1)
+                            inland=inland*inland*(3-2*inland)
+                            weight_f,weight_r=weight_f*inland,weight_r*inland
                             local k=1-weight_f-weight_r
                             pixels[px+1]=string.char(
                                 math.min(alpha,math.floor(r*k+alpha*(fr*weight_f+rr*weight_r)+.5)),
