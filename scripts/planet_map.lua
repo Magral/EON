@@ -276,7 +276,7 @@ end
 -- so changing the pigment does not change the terrain or its shadows.
 local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
     local w,h=288,144
-    local heights,forms,shade,cuts,shelves,faces={},{},{},{},{},{}
+    local heights,forms,shade,cuts,shelves,faces,stone_beds,bed_edges={},{},{},{},{},{},{},{}
     local salt=(seed+6421)*144269
     local function noise(x,y,period,k)
         local ix,iy=math.floor(x),math.floor(y)
@@ -420,7 +420,22 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
                 end
             end
             local inland=interior*clamp((base-.44)*4.5,0,1)
-            heights[i]=shelf-depth+(base-.38)*shore*.62
+            -- Lithology changes across broad connected provinces. Let
+            -- the same break lift an escarpment, expose a dark intrusion
+            -- or leave a pale sedimentary cap. Not a second geography:
+            -- the province is clipped by the actual terrain and coasts.
+            local province=noise(u*9+v*5.7+bearing*.73,v*8.6+(curl-.5)*.49,9,salt+32281)
+            local stress=province*.78+tectonic*.31+(course-.5)*.11
+                +(spur-.5)*(.08+wet*.06)-.55
+            local bed=clamp(stress*8.7,-1,1)
+            local contact=clamp(1-math.abs(stress+.014)*15.9,0,1)
+            local shoulders_bed=clamp((stress+.023)*20.2,0,1)
+                *clamp((.15-stress)*9.44,0,1)
+            local angle=clamp((course-.40)*2.65,0,1)
+            local uplifted=inland*mass*(shoulders_bed*.14-contact*.063)*(.53+.47*angle)
+            stone_beds[i]=bed
+            bed_edges[i]=inland*contact*clamp(.24+endwall*.65+mountain*.54,0,1)
+            heights[i]=shelf-depth+(base-.38)*shore*.62+uplifted
                 +mass*(.12*basin+.28*peak-interior*peak*.04+.10*shoulders+.097*escarpment)-incision*.24
                 +(spur-.5)*littoral*(.017+.024*uplift)+strata+inland*(mountain*.47-ravine*.19)
             shelves[i]=littoral*clamp((.73-base)*2.45+curl*.38,0,1)
@@ -458,7 +473,8 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
         end
         if checkpoint then checkpoint(py+1,h+1) end
     end
-    return {w=w,h=h,forms=forms,shade=shade,cuts=cuts,shelves=shelves,faces=faces}
+    return {w=w,h=h,forms=forms,shade=shade,cuts=cuts,shelves=shelves,faces=faces,
+        stone_beds=stone_beds,bed_edges=bed_edges}
 end
 
 local function sculpt_sample(field,x,y,macro)
@@ -473,11 +489,15 @@ local function sculpt_sample(field,x,y,macro)
     local wa,wb,wc,wd=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
     local f,s,g,bottom=field.forms,field.shade,field.cuts,field.shelves
     local face=macro and field.faces
+    local bed=macro=="material" and field.stone_beds
+    local edge=bed and field.bed_edges
     return f[a]*wa+f[b]*wb+f[c]*wc+f[d]*wd,
         s[a]*wa+s[b]*wb+s[c]*wc+s[d]*wd,
         g[a]*wa+g[b]*wb+g[c]*wc+g[d]*wd,
         bottom[a]*wa+bottom[b]*wb+bottom[c]*wc+bottom[d]*wd,
-        face and (face[a]*wa+face[b]*wb+face[c]*wc+face[d]*wd)
+        face and (face[a]*wa+face[b]*wb+face[c]*wc+face[d]*wd),
+        bed and (bed[a]*wa+bed[b]*wb+bed[c]*wc+bed[d]*wd),
+        edge and (edge[a]*wa+edge[b]*wb+edge[c]*wc+edge[d]*wd)
 end
 
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief, sculpt)
@@ -856,7 +876,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     -- mountain chains; its second scale breaks the flanks
                     -- into spurs. One packed sample per active globe pixel.
                     local packed = fields and fields.rock[output]
-                    local crest, face, ravine, striae, broad_face
+                    local crest, face, ravine, striae, broad_face, stone_bed, bed_edge
                     if not packed then
                         local fold, flank = smooth_noise(detail_x*.67+detail_y*.52+(terrain-.5)*8,
                             detail_y*2.9-detail_x*1.42+(detail-.5)*5, detail_salt+17391, true)
@@ -866,8 +886,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local face=clamp(.5+flank*3.4,0,1)
                         local cut=clamp((.55-fold)*1.42-flank*1.28,0,1)
                         if sculpt then
-                            local e,s,f,_,large=sculpt_sample(sculpt,map_x,map_y,true)
-                            broad_face=large
+                            local e,s,f,_,large,material,contact=sculpt_sample(sculpt,map_x,map_y,"material")
+                            broad_face,stone_bed,bed_edge=large,material,contact
                             ridge=clamp(e*1.11+ridge*.21,0,1)
                             -- Exposed slopes carry a fine counter-slope.
                             -- Keep the broad normal, but carve sharp joints
@@ -1127,6 +1147,33 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             rock_r=rock_r*(1-shade*rock_weight)+rock_weight*direct*(.74+oxidized*.42)
                             rock_g=rock_g*(1-shade*rock_weight)+rock_weight*direct*.66
                             rock_b=rock_b*(1-shade*rock_weight*.68)+rock_weight*(direct*.53+wall*.058)
+                            -- The cap, exposed break and intrusion read as
+                            -- separate material shapes, with climate and
+                            -- slope coloring each surface rather than a
+                            -- wash changing smoothly across the whole range.
+                            local erosion=clamp(crag*.45+bare_face*.48+bed_edge*.53,0,1)
+                            local open_bed=inland_bed*erosion*(1-cover*.69)
+                            local cap=clamp(stone_bed*1.76+.08,0,1)*open_bed
+                            local intrusion=clamp(-stone_bed*1.63-.12,0,1)*open_bed
+                            local contact=bed_edge*clamp(.50+seam*.35+sheen*.54-fracture*.26,0,1)
+                            local warm_rind=oxidized*(.48+mineral*.52)
+                            local limestone=.29+.35*sheen+.14*crown
+                            local basalt=.098+.29*sheen+.09*crest+scatter*.15
+                            local mix=cap*(.37+.39*crown)
+                            rock_r=rock_r+(limestone+warm_rind*.20-rock_r)*mix
+                            rock_g=rock_g+(limestone+.06+warm_rind*.04-rock_g)*mix
+                            rock_b=rock_b+(limestone+.12+chill*.10-warm_rind*.13-rock_b)*mix
+                            mix=intrusion*(.53+.24*wall)
+                            rock_r=rock_r+(basalt+warm_rind*.08-rock_r)*mix
+                            rock_g=rock_g+(basalt+.047-rock_g)*mix
+                            rock_b=rock_b+(basalt+.11+chill*.044-rock_b)*mix
+                            rock_r=rock_r+contact*(.19+warm_rind*.19)
+                            rock_g=rock_g+contact*(.17+warm_rind*.07)
+                            rock_b=rock_b+contact*(.18+chill*.043)
+                            stone_cover=clamp(stone_cover+cap*.27+contact*.16,0,.96)
+                            soil_r=soil_r+cap*(.073+warm_rind*.11)-intrusion*.043
+                            soil_g=soil_g+cap*.045-intrusion*.033
+                            soil_b=soil_b+cap*.031+intrusion*.040
                             -- High, steep faces shed snow. Long shadowed
                             -- troughs retain it on the same cold mountain.
                             local retained=clamp((.47-temperature)*2.2,0,.62)
