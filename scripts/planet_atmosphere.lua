@@ -33,7 +33,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"weather-layered-v13", seed, style, band}, ":")
+    local key = table.concat({"weather-layered-v14", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -83,16 +83,25 @@ function M.rasterize(seed, style, density, checkpoint)
         -- the positions of the other fronts.
         local cells=rng:fork("cloud front cells "..k)
         local lobes={}
-        local length=cells:float(.80,1.08)
-        local count=cells:integer(8,11)
-        for j=1,count+4 do
-            local distant=j>count
-            local along=distant and cells:float(-.74,.65) or ((j-1)/max(1,count-1)-.50)*1.61*length
-            local x=along+cells:float(-.074,.074)
-            local bearing=(distant and .22 or -.22)-x*x*.37+cells:float(-.15,.20)
-            local lift=cells:float(distant and .48 or .60,distant and .83 or 1.03)
-            lobes[j]={x=x,y=bearing,ix=1/cells:float(.14,.30),
-                iy=1/cells:float(.19,.37),lift=lift}
+        local count=cells:integer(3,5)
+        for j=1,count do
+            -- Multi-scale weather complexes, not evenly spaced beads.
+            -- Compact cores share a skirt, with a drifting anvil and
+            -- a few leaking billows on one side of the wind.
+            local along=((j-1)/max(1,count-1)-.50)*1.48+cells:float(-.15,.15)
+            local bearing=-.12-along*along*.32+cells:float(-.26,.24)
+            local width=cells:float(.23,.44)
+            local length=cells:float(.27,.44)
+            local lift=cells:float(.63,1.02)
+            lobes[#lobes+1]={x=along,y=bearing,ix=1/width,iy=1/length,lift=lift}
+            lobes[#lobes+1]={x=along+cells:float(.055,.20),
+                y=bearing+cells:float(.14,.29),ix=1/(width*1.17),iy=1/(length*.86),lift=lift*.55}
+            for _=1,cells:integer(1,3) do
+                local x=along+cells:float(-.21,.23)
+                local y=bearing+cells:float(-.24,.15)
+                lobes[#lobes+1]={x=x,y=y,ix=1/cells:float(.11,.24),
+                    iy=1/cells:float(.12,.29),lift=lift*cells:float(.42,.78)}
+            end
         end
         system.lobes=lobes
         fronts[k]=system
@@ -170,16 +179,19 @@ function M.rasterize(seed, style, density, checkpoint)
                         plume=max(plume,lobe*system.gain)
                         local wx=across+(teeth-.5)*.046+velocity*.081
                         local wy=bent+(billows-.5)*.067+(filament_fold-.5)*.052
-                        local overlap=0
+                        local overlap,skirts=0,0
                         for _,cell in ipairs(system.lobes) do
                             local cx=(wx-cell.x)*cell.ix
                             if abs(cx)<1.07 then
                                 local cy=(wy-cell.y)*cell.iy
-                                local base=unit((1-cx*cx-cy*cy)*1.13)
-                                overlap=max(overlap,cell.lift*base)
+                                local base=unit((1-cx*cx-cy*cy)*1.08)
+                                local mass=cell.lift*base
+                                overlap=max(overlap,mass)
+                                skirts=skirts+mass
                             end
                         end
-                        condensed=max(condensed,overlap*(.70+lobe*.30)*system.gain)
+                        local merge=unit(overlap+max(0,skirts-overlap)*.17)
+                        condensed=max(condensed,merge*(.61+lobe*.39)*system.gain)
                         local rough=(teeth-.5)*.12+(broad-.5)*.18+velocity*.37
                         local lip=bent-.20+across*across*.27+rough
                         local taper=unit(1-abs(across)*.84)
@@ -200,14 +212,17 @@ function M.rasterize(seed, style, density, checkpoint)
                 -- Cumulus towers make bounded lobes with small optical
                 -- windows between them. The broad wind field steers their
                 -- trail, but cannot draw an opaque smear across a continent.
-                local pressure=condensed*(.66+body*.17)+plume*.19
-                    +.073*billows+.063*teeth+density_bias+edge_band*.064
+                local pressure=condensed*(.58+body*.20)+plume*.16
+                    +.073*billows+.053*teeth+density_bias+edge_band*.064
                     +belt*(storm and .059 or .011)
-                local limit=storm and .292 or (cold and .334 or .350)
-                local scallop=(filament_fold-.5)*.073+(turbulence-.5)*.068
-                local core=unit((pressure-limit+scallop)*5.35)
-                local windows=.44+.56*unit((teeth+filament_fold*.40-.50)*2.65)
-                local bank=unit((condensed-.06)*2.22+plume*.21)
+                local limit=storm and .305 or (cold and .360 or .379)
+                local scallop=(filament_fold-.5)*.069+(turbulence-.5)*.074
+                local core=unit((pressure-limit+scallop)*4.18)
+                -- Long, irregular shadowed lanes open the storm to the
+                -- surface. Wisps remain around the low-optical-depth skirt.
+                local lanes=unit(1-abs(grain-.40+(filament_fold-.50)*.24)*5.7)
+                local windows=.43+.57*unit((teeth+filament_fold*.37-.49)*2.65)
+                local bank=unit((condensed-.06)*2.12+plume*.17)
                 local fray=unit(1-abs(pressure-limit+.064)*9.2)*unit((broad-.29)*2.96)
                 local loft=unit(plume*.69+belt*.19)*fray*(.19+body*.81)
                 local film=(fibre*.15+unit((grain-.46)*2.6)*.052)*loft
@@ -226,7 +241,7 @@ function M.rasterize(seed, style, density, checkpoint)
                 local breakwater=unit(.64+(teeth-.50)*.42+(grain-.50)*.52+fibre*.26)
                 local tower=core*bank*(.32+windows*.49+breakwater*.11+curl_break*.08)
                     *(storm and .90 or (cold and .79 or .76))
-                envelope[idx]=limb*tower
+                envelope[idx]=limb*tower*(1-lanes*.37*(1-core*.55))
                 veil[idx]=limb*film
                 local daylight=unit(.53-nx*.49+ny*.53)
                 lights[idx]=.17+.24*daylight+.17*billows+.24*teeth+.065*fibre
