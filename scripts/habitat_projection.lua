@@ -100,12 +100,24 @@ local function surface(s,x,z)
                 local terrace=ease((core-.31+(warp-.5)*.11)*5.5)
                 local backbone=unit(.64+.25*sin(dz*4.8+r[8])+.19*sin(dz*9.1-r[8]))
                 local crest=ease((core-.63)*2.65)*backbone
+                -- Cirques open into the pass through the same flank.
+                -- Broad, separate bowls cut the inner face and leave short
+                -- spurs standing between them. The asymmetric lip creates
+                -- a real change in the slope, not a band painted on rock.
+                local bowl_axis=dz+sin(traverse*3.7+r[8])*.12
+                local bowl_a=ease(1-abs(bowl_axis+.39)*2.65)
+                local bowl_b=ease(1-abs(bowl_axis-.30)*3.1)
+                local basin=max(bowl_a,bowl_b*.83)
+                local hollow=ease((core-.14)*3.1)*ease((.88-core)*4.3)
+                local apron=ease((core-.12)*2.4)*ease(1-abs(dz)*.67)
+                local inward=cross<0 and 1 or .16
+                local cirque=inward*basin*hollow
+                local rim=ease(1-abs(core-.69-bowl_axis*.052)*5.2)*basin*inward
                 local scallop=field(traverse*11.7+dz*.58,z*10.4,s.salt+137)
-                local wall=ease((core-.27)*4.0)*ease((1.02-core)*3.1)
-                local gully=ease(1-abs(scallop-.34)*4.9)*wall
+                local joint=ease(1-abs(scallop-.34)*4.9)*hollow
                 local skirt=ease((1.21-face)*.91)*ease(1-abs(dz)*.65)
                 local h=r[6]*(neck*(shoulder*.56+terrace*.14+crest*.40
-                    -gully*.15-cut*wall*.12)+skirt*.18)
+                    -cirque*.27+rim*.09-joint*.09-cut*hollow*.13)+skirt*.18+apron*.075)
                 sum=sum+h
                 peak=max(peak,h)
             end
@@ -122,10 +134,15 @@ local function surface(s,x,z)
                 local across=(traverse-center)/r[4]
                 local cross=abs(across)*(across<0 and 1.71 or .88)
                 local core=unit(1-cross)
-                local shelf=ease((core-.22)*1.9)
-                local scarp=ease((core-.41-cut*.14)*2.9)
-                local erosion=ease((wear-.29)*2.1)*shelf
-                local h=r[6]*neck*(shelf*.56+scarp*.44-erosion*.15)
+                -- Planar foreground faces interrupt a rounded slope.
+                -- Step down through exposed beds rather than stacking
+                -- round foothills that merge into a single grey mass.
+                local step=core+(warp-.5)*.11+along*.063
+                local ledge1=ease((step-.21)*9.1)
+                local ledge2=ease((step-.48-cut*.09)*11.3)
+                local nose=ease((step-.63)*6.6)
+                local erosion=ease((wear-.29)*2.1)*ledge1
+                local h=r[6]*neck*(core*.16+ledge1*.27+ledge2*.32+nose*.25-erosion*.15)
                 -- Overlap the shoulder without stacking two summits.
                 local form=h*(1-ease(peak/(r[6]*1.65))*.81)
                 sum=sum+form

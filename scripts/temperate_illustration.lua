@@ -384,10 +384,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             -- Let more of the bedrock carry the shape in low
                             -- light, where diffuse snow otherwise hides it.
                             local spill=unit((face*.83+fold*.61+wear*.23-.44)*2.65)
-                            local drape=unit(.46+wind*.64+rill*.37-bedding*.22-spill*.51-notch*.22)
-                            local snowline=frost*.84+(height_at-.29)*1.04+drape*.68-.69
-                            drift=unit(snowline*6.6)*(1-spill*.84)*(1-fissure*.48)*(1-notch*.47)
-                            local lip=unit(1-abs(snowline-.12)*11.5)*drape*beam
+                            -- Snow pours out of sheltered headwalls in
+                            -- coherent tongues, rather than equal flecks
+                            -- at every elevation. Climate sets their extent.
+                            local basin=unit((1-face)*.54+(1-normal)*.33+wind*.53+rill*.32-.21)
+                            local drape=unit(.41+wind*.54+rill*.27-bedding*.16-spill*.49-notch*.15)
+                            local pack=frost*(.61+moisture*.42)+unit((height_at-.22)*1.8)*.37
+                            local chute=unit((basin*.65+drape*.46+.22-spill*.24)*1.29)
+                            local snowline=pack+(height_at-.31)*.92+chute*.58-.77
+                            drift=unit(snowline*7.4)*(1-spill*.90)*(1-fissure*.38)*(1-notch*.34)
+                            local lip=unit(1-abs(snowline-.097)*13.2)*chute*beam
                             local undercut=unit((beds-.28)*5.5)*unit((.74-beds)*4.0)
                                 *ridges*unit(.42+fold*.61)
                             -- Direct light warms the windward snow; blue
@@ -401,9 +407,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                                 *(.028+.069*day)
                             snowlight=.34+day*.64+lip*.18+fluting+glare*.041-shade*.16
                             local stoneface=day*unit(spill*.72+slab*.47)*.16
-                            cold_r=rr*(.52+day*.43)-wear*.025-undercut*.073+bedding*.059+stoneface
-                            cold_g=gg*(.65+day*.31)-undercut*.061+bedding*.041+stoneface*.74
-                            cold_b=bb*(.84+day*.19)+.043+shade*.046-undercut*.028+stoneface*.39
+                            local strata_light=unit(face*.51+beam*.48+slab*.34-.17)
+                            local dark_face=(1-strata_light)*unit(.41+spill*.39+notch*.23)
+                            local iron_band=oxide*strata_light*(.38+.62*bedding)
+                            cold_r=rr*(.42+day*.43)-wear*.025-undercut*.073+bedding*.069
+                                +stoneface+iron_band*.19-dark_face*.052
+                            cold_g=gg*(.61+day*.31)-undercut*.061+bedding*.052
+                                +stoneface*.74+iron_band*.070-dark_face*.047
+                            cold_b=bb*(.82+day*.19)+.034+shade*.052-undercut*.028
+                                +stoneface*.36-dark_face*.022
                             rr=cold_r+(snowlight+day*.047-cold_r)*drift
                             gg=cold_g+(snowlight+.073-cold_g)*drift
                             bb=cold_b+(snowlight+.139+shade*.040-day*.053-cold_b)*drift
@@ -526,7 +538,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local joggle=(lobe*.085+scree*.072)*wall
                 local recess=unit(1-abs(x-open)/max(.10,w*2.8))
                 local apron=unit((bank+joggle+wall*.032-recess*.046-y)*31)
-                land=apron*apron*(3-2*apron)
+                -- Outwash can mantle the near toe, but it cannot veil
+                -- remote rock faces. Keep the actual projected slope
+                -- visible above a fan even when its 2D silhouette overlaps.
+                local surface=profile.rows[j]
+                local ground=surface and unit((surface[1]-.46)*2.65+(.39-y)*1.46) or 1
+                land=apron*apron*(3-2*apron)*ground
             end
             if land>0 then
                 local damp=unit(1-abs(x-open)/(w*2.7+.05))
