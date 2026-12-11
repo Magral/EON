@@ -856,6 +856,48 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
 
                         end
                     end
+                    if sculpt and land>.045 and distance<.53 then
+                        -- A continental shelf is a shallow body with its
+                        -- own relief. Its outer edge can reach well beyond
+                        -- the narrow surf band or retreat at an incised canyon.
+                        local lw,le=land_mask[nw]*west_weight,land_mask[ne]*tx
+                        local swt,set=land_mask[sw]*west_weight,land_mask[se]*tx
+                        local high=((coastal_elevation[nw]*west_weight+coastal_elevation[ne]*tx)*north_weight
+                            +(coastal_elevation[sw]*west_weight+coastal_elevation[se]*tx)*ty)/land
+                        local heat=((temperatures[nw]*lw+temperatures[ne]*le)*north_weight
+                            +(temperatures[sw]*swt+temperatures[se]*set)*ty)/land
+                        local wet=((moistures[nw]*lw+moistures[ne]*le)*north_weight
+                            +(moistures[sw]*swt+moistures[se]*set)*ty)/land
+                        local x,y=detail_x,detail_y
+                        local bank=smooth_noise(x*.39+y*.18,y*.41-x*.12,shore_salt+21439)
+                        local trench=smooth_noise(x*.69-y*.22,y*1.49+x*.54,detail_salt+1973)
+                        local bankrock=clamp((high-.44)*2.65,0,1)
+                        local cut=clamp((trench+detail*.32-.69)*3.05,0,1)
+                        local outer=(.235+bank*.253-bankrock*.122-cut*.130)
+                        local floor=outer-distance+(fine*.064)
+                        local extent=clamp((land-.045)*13,0,1)
+                        local facing=clamp(.65-(nx*.37-ny*.39),.28,1.08)
+                        local warm=clamp((heat-.31)*1.95,0,1)
+                        local silt=clamp((wet-.47)*1.6,0,.72)
+                        local top=clamp(floor*36+.5,0,1)*extent
+                        local toe=clamp(1-math.abs(floor+.024)*24,0,1)*extent
+                        local furrow=clamp((trench+fine*.34-.43)*2.8,0,1)
+                        local flats=clamp((floor-.025)*6.5+.24,0,1)
+                        local paint=top*(.57+facing*.40)*(1-cut*.47)
+                        local light=flats*(.51+bank*.49)*(1-furrow*.45)
+                        local base_r=.025+light*(.045+warm*.115)+silt*.022
+                        local base_g=.256+warm*.101+light*(.182+warm*.208)+silt*.071
+                        local base_b=.48+light*.205+warm*.025-silt*.081
+                        red=red+(base_r-red)*paint
+                        green=green+(base_g-green)*paint
+                        blue=blue+(base_b-blue)*paint
+                        -- Deep edge follows the same floor; ice is applied
+                        -- afterwards so polar geology cannot paint over it.
+                        local wall=toe*(.21+bankrock*.20+cut*.20)*(1-top*.75)
+                        red=red*(1-wall*.24)
+                        green=green*(1-wall*.31)+toe*.024*facing
+                        blue=blue*(1-wall*.12)+toe*.058*facing
+                    end
                     -- Steep opposing banks cast a cool fringe; at low
                     -- coasts bright, broader shallows remain visible.
                     if cliff > 0 and distance < .072 then
