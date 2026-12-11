@@ -258,6 +258,25 @@ function M.rim_profile(profile)
     return density/6,haze/6,table.concat({"atmosphere-limb-v3",density,haze},":")
 end
 
+-- Shared illumination pigments for orbit and the selected region.
+-- The rasterizers place the light in their own camera space. This profile
+-- describes the same sky fill and transmitted sunlight in both views.
+function M.scene_light(density,haze,insolation)
+    density,haze=unit(density or .64),unit(haze or .37)
+    local power=unit(((tonumber(insolation) or 9)-3)/9)
+    local aerosol=unit((haze-.29)*1.58)*density
+    local strength=.64+density*.47
+    return {
+        strength=strength,
+        sun_r=1+.22*aerosol,
+        sun_g=.99+.044*aerosol,
+        sun_b=.97-.22*aerosol,
+        sky_r=.19+.12*aerosol+.043*power,
+        sky_g=.40+.09*power+.043*aerosol,
+        sky_b=.69+.13*power-.12*aerosol
+    }
+end
+
 function M.rim(density,haze)
     density,haze=unit(density or .64),unit(haze or .37)
     local size,scale=M.RIM_SIZE,M.RIM_SCALE

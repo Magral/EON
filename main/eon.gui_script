@@ -1017,13 +1017,14 @@ local function show_orbital_detail(self,node,key,scope,year,regions,colors,ocean
     local snapshot=planet_raster_snapshot(regions)
     local pigments=PlanetMap.canopy_profiles(snapshot,self.world.planet.biosphere.species)
     local density,haze=PlanetAtmosphere.rim_profile(self.world.planet.profile)
+    local scene_light=PlanetAtmosphere.scene_light(density,haze,insolation)
     local job={key=key,world=self.world,scope=scope,year=year,slices=0,wall=0}
     local size,seed=ORBITAL_DETAIL_SIZE,self.world.meta.seed
     job.worker=coroutine.create(function()
         return PlanetMap.detail_surface(snapshot,colors,seed,size,ocean,insolation,
             function(row,height)
                 if row<height and socket.gettime()>=job.deadline then coroutine.yield() end
-            end,load_orbital_canopy(self),ValleyIllustration.orbital_stands(),pigments,density,haze)
+            end,load_orbital_canopy(self),ValleyIllustration.orbital_stands(),pigments,density,haze,scene_light)
     end)
     self.orbital_job=job
     if self.android_probe then print("EON ANDROID ORBITAL QUEUED key="..key) end
@@ -1408,7 +1409,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v43:"..tostring(year)
+            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v44:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
@@ -1834,6 +1835,8 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local light, elevation_band, foreground, forest_moisture
     local climate = self.world.planet.climate
     light = math.floor(((climate and climate.insolation) or .80) * 12 + .5)
+    local density,haze,atmosphere_key=PlanetAtmosphere.rim_profile(self.world.planet.profile)
+    local scene_light=PlanetAtmosphere.scene_light(density,haze,light)
     if region.biome ~= "ocean" then
         elevation_band = math.floor(math.max(0, math.min(1, tonumber(region.elevation) or .55)) * 16 + .5)
         foreground = PanoramaForeground.settings(region)
@@ -1871,7 +1874,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         key = table.concat({seed,region.id,region.biome,aspect,light,elevation_band,
             forest_moisture,life_band,climate_band or "-",close_forest and "near-bank" or "wide",
             region.biome=="temperate_forest" and (close_forest and "ravine-falls-and-ridges-v3" or "basalt-v1")
-                or region.biome=="alpine" and "alpine-slate-forecourt-v9" or "-"}, ":")
+                or region.biome=="alpine" and "alpine-slate-forecourt-v10" or "-",atmosphere_key,"shared-sky-v1"}, ":")
     end
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
@@ -1881,7 +1884,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local function raster(w,h,checkpoint,sprite_size)
         if layered then
             return ValleyIllustration.rasterize(seed, region.id, w, h,
-                aspect, light, elevation_band/16, forest_moisture/8, life_band/8,checkpoint,season,arid,close_forest,region.biome)
+                aspect, light, elevation_band/16, forest_moisture/8, life_band/8,checkpoint,season,arid,close_forest,region.biome,scene_light)
         end
         if ocean then
             return OceanIllustration.rasterize(seed,region.id,w,h,aspect,light,ocean,checkpoint)
@@ -1935,10 +1938,11 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         if layered and panorama and self.view == "region" then
             local id = region.id
             local detail_key = table.concat({seed,id,region.biome,aspect,light,elevation_band,forest_moisture,life_band,climate_band or "-",
-                region.biome=="temperate_forest" and "basalt-v1" or region.biome=="alpine" and "alpine-slate-forecourt-v9" or "-"}, ":")
+                region.biome=="temperate_forest" and "basalt-v1" or region.biome=="alpine" and "alpine-slate-forecourt-v10" or "-",
+                atmosphere_key,"shared-sky-v1"}, ":")
             show_forest_detail(self,node,detail_key,function(checkpoint)
                 return ValleyIllustration.rasterize(seed,id,FOREST_DETAIL_WIDTH,FOREST_DETAIL_HEIGHT,
-                    aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid,nil,region.biome)
+                    aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid,nil,region.biome,scene_light)
             end,arid and "DESERT" or region.biome=="savanna" and "SAVANNA" or region.biome=="grassland" and "STEPPE" or "FOREST")
         elseif ocean and panorama and self.view == "region" then
             local id=region.id

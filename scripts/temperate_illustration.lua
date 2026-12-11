@@ -73,7 +73,7 @@ function M.supports(biome)
     return HabitatRecipe.supports(biome)
 end
 
-function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid, close, biome)
+function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid, close, biome, scene_light)
     local pause=checkpoint or no_checkpoint
     local recipe=HabitatRecipe.land(biome or (arid and "desert" or season~=nil and "boreal_forest" or "temperate_forest"),
         season,moisture,elevation,life)
@@ -92,6 +92,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         return unit(1-abs(d)*1.6)^2
     end
     local gain=.59+solar*.45
+    local l=scene_light
+    local key_r,key_g,key_b=l and l.sun_r or 1,l and l.sun_g or .99,l and l.sun_b or .97
+    local sky_r,sky_g,sky_b=l and l.sky_r or .25,l and l.sky_g or .47,l and l.sky_b or .74
+    local sky_fill=l and l.strength or 1
     local ridge_gain=.74+elevation*.39
     local wet=recipe.runoff
     -- A wet region has runoff, but an exposed, steep face is needed
@@ -273,9 +277,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         shade=envelope*volume*(1-cap)*(.035+moisture*.055)
                     end
                 end
-                r=cel+horizon*(.25+solar*.07)+face_light*.52+vapor*.94-shade*.82+dust*.102
-                g=cel+.15+horizon*(.36+solar*.07)+face_light*.45+vapor*.91-shade*.79+dust*.040
-                b=cel+.33+horizon*.30+face_light*.27+vapor*.77-shade*.59-dust*.040
+                r=cel+horizon*(.12+sky_r*.46)+face_light*.43*key_r+vapor*.94-shade*.82+dust*.102
+                g=cel+.13+horizon*(.18+sky_g*.46)+face_light*.42*key_g+vapor*.91-shade*.79+dust*.040
+                b=cel+.30+horizon*(.07+sky_b*.38)+face_light*.33*key_b+vapor*.77-shade*.59-dust*.040
                 if recipe.alpine then
                     local amber=(shaft*.47+glow*.53)*unit(1-abs(y-.67)*2.6)
                         *(.65+solar*.35)
@@ -344,7 +348,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local cover=unit(profile.edge-j)
                     local cool=air*(.40+moisture*.24)
                     local sunlit=glare*unit(shaft*.44+normal*.38)*(1-air*.69)
-                    rr,gg,bb=rr+sunlit*(.24+.12*oxide),gg+sunlit*.194,bb+sunlit*.108
+                    local bounce=sky_fill*(1-normal)*(1-air*.64)*(.032+.052*exposure)
+                    rr,gg,bb=rr+sunlit*(.23+.085*oxide)*key_r+bounce*sky_r,
+                        gg+sunlit*.21*key_g+bounce*sky_g,bb+sunlit*.162*key_b+bounce*sky_b
                     if boreal_relief and frost<=.65 then
                         -- Cool slate and darker evergreen belts follow
                         -- sheltered slopes, not a row of tree silhouettes.
@@ -516,8 +522,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 -- instead of hiding them behind a level cut across the card.
                 local wall=unit((abs(x-open)-w*.68)/max(.04,w*3.2))
                 local lobe=mottle(v*8.6+terrain_bend*.72,y*5.2+phase,salt+547)
-                local joggle=(lobe-.49)*.094*wall
-                local apron=unit((bank+joggle+.020-y)*20.5)
+                local scree=mottle(v*4.8+terrain_bend*.53,y*6.2+phase,salt+1807)
+                local joggle=(lobe*.085+scree*.072)*wall
+                local recess=unit(1-abs(x-open)/max(.10,w*2.8))
+                local apron=unit((bank+joggle+wall*.032-recess*.046-y)*31)
                 land=apron*apron*(3-2*apron)
             end
             if land>0 then
@@ -644,17 +652,28 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             local rib=unit(tongue*1.40+debris*.81+grit*.28-.23)*fan
                             local lip=unit((debris+grit*.45+.17)*2.8)*rib
                             local hollow=unit(.43+spreading*.48+patch*.26-grade*.36-rib*.52)
-                            local drift=unit((frost*.84+hollow*.68+strata*.088-.59)*4.6)
-                                *(1-rib*.88)
-                            local sunward=unit(light*.72+shaft*.39+spreading*.17-grade*.19)*(.56+solar*.44)
-                            local shade=unit((1-sunward)*.52+rib*.31)
-                            local edge=unit(1-abs(drift-.48)*3.3)*unit(.61+spreading)*sunward
-                            local snow=.43+sunward*.44+rime*.056+edge*.096+grit*.047
-                            local slate=.128+light*.23+rib*.14+silt*.11+lip*.091
-                                +debris*(.14+rib*.10)+grit*(.046+lip*.040)-shade*rib*.063
-                            soil_r=slate*(.93+oxide*.31)*(1-drift)+(snow+sunward*.042)*drift
-                            soil_g=slate*(.93+oxide*.09)*(1-drift)+(snow+.065)*drift
-                            soil_b=slate*(1.15-oxide*.31)*(1-drift)+(snow+.132+shade*.04-sunward*.045)*drift
+                            -- Large patches of snow in the troughs, not an
+                            -- even grey film. Sheltered bowls hold snow;
+                            -- dark rocks define the noses of both near fans.
+                            local basin=unit((1-grade)*.73-spreading*.70
+                                -rib*.58+lip*.19+.16)
+                            local snow_pack=frost*.82+hollow*.44+basin*.51
+                                +strata*.19-silt*.32-.69
+                            local drift=unit(snow_pack*6.4)*(1-rib*.91)
+                            local sunward=unit(light*.85+shaft*.46+spreading*.42-grade*.25-.08)
+                                *(.50+solar*.50)
+                            local shade=unit((1-sunward)*.46+rib*.34+grade*.20)
+                            local edge=unit(1-abs(snow_pack-.05)*13.2)*unit(.61+spreading)*sunward
+                            local snow=.36+sunward*.46+rime*.067+edge*.15+grit*.073
+                            local slate=.109+light*.29+rib*.15+silt*.20+lip*.11
+                                +debris*(.14+rib*.14)+grit*(.054+lip*.052)-shade*rib*.094
+                            local diffuse=shade*(.081+.039*terrain_depth)*sky_fill
+                            soil_r=(slate*(.88+oxide*.33)+diffuse*sky_r)*(1-drift)
+                                +(snow*key_r+diffuse*sky_r)*drift
+                            soil_g=(slate*(.94+oxide*.075)+diffuse*sky_g)*(1-drift)
+                                +(snow*key_g+.031+diffuse*sky_g)*drift
+                            soil_b=(slate*(1.16-oxide*.27)+diffuse*sky_b)*(1-drift)
+                                +(snow*key_b+.065+diffuse*sky_b)*drift
                             stone=stone*(.38+rib*.48)*(1-drift)
                             cover=cover*(1-drift*.95)*(1-rib*.75)*.26
                             noise=noise*.20

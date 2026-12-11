@@ -1681,7 +1681,7 @@ local function stand_pixel(pixel,px,py,span,terrain_face,terrain_mass,terrain_cu
         math.min(alpha,math.floor(b*mix+bb*l+.5)),alpha)
 end
 
-function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art,pigments,air_density,air_haze)
+function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art,pigments,air_density,air_haze,scene_light)
     local columns,rows=16,8
     local land,sediment,height,forest,sea_ice={},{},{},{},{}
     local lilac,resin={},{}
@@ -1723,6 +1723,12 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     end
     local north_cap,south_cap=polar_condition(0),polar_condition(rows-1)
     local density,haze=clamp(air_density or .64,0,1),clamp(air_haze or .37,0,1)
+    local sun_r,sun_g,sun_b,sky_r,sky_g,sky_b,sky_strength=1,.99,.97,.25,.47,.74,1
+    if scene_light then
+        sun_r,sun_g,sun_b=scene_light.sun_r,scene_light.sun_g,scene_light.sun_b
+        sky_r,sky_g,sky_b=scene_light.sky_r,scene_light.sky_g,scene_light.sky_b
+        sky_strength=scene_light.strength
+    end
     local finished={}
     local function coat_row(py,pixels)
         local rivers,mouths=river_rows[py],mouth_rows[py]
@@ -2144,10 +2150,28 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local luma=clamp((r*.28+g*.58+b*.14)/alpha,0,1)
                     local sky=normal*.92+.08
                     local fill=material*shade*sky*(.25+density*.22)*luma*(1-luma)
-                    local gain=sunlit*(.24+.29*(1-luma))
-                    out_r=out_r*(1-.18*lee)+alpha*(gain*(.25+haze*.09)+fill*(.94-haze*.10))
-                    out_g=out_g*(1-.125*lee)+alpha*(gain*.197+fill*(1.18-haze*.10)+lee*.015)
-                    out_b=out_b*(1-.055*lee)+alpha*(gain*.122+fill*(1.31-haze*.18)+lee*.057)
+                    local gain=sunlit*(.18+.26*(1-luma))
+                    -- Open rock receives a strong local key, but relief in
+                    -- the lee remains visible through the same sky fill as
+                    -- the ground view. Keep highlights colored and shadows
+                    -- out of black; do not bleach the living land.
+                    local diffuse=sky_strength*(fill+material*sky*lee*(.086+luma*.084))
+                    out_r=out_r*(1-.11*lee)+alpha*(gain*.264*sun_r+diffuse*(.70+sky_r))
+                    out_g=out_g*(1-.08*lee)+alpha*(gain*.239*sun_g+diffuse*(.73+sky_g))
+                    out_b=out_b*(1-.055*lee)+alpha*(gain*.197*sun_b+diffuse*(.67+sky_b))
+                else
+                    -- Light reflects on water over a broad angle, with the
+                    -- greatest color near the horizon but still visible
+                    -- through dark basin water. Shallow banks retain their
+                    -- existing sediment and coastline.
+                    local water=clamp((.55-land_area)*2.1,0,1)
+                    local view=(1-normal)*(1-normal)
+                    local glossy=water*sky_strength*(.044+.065*view)*(.48+lambert*.52)
+                    local clear=clamp(1-(math.max(r,g)-20)/153,0,1)
+                    local shimmer=glossy*clear
+                    out_r=out_r+alpha*sky_r*shimmer
+                    out_g=out_g+alpha*sky_g*shimmer*1.35
+                    out_b=out_b+alpha*sky_b*shimmer
                 end
                 -- Continue the atmosphere over the surface as the light
                 -- travels tangentially. Keep the terrain legible just in
