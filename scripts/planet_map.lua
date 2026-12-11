@@ -1361,12 +1361,41 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             snow_b=snow_b+(.82+wind*.13+grain*.035-shade*.40-snow_b)*cap
                         end
                     end
-                    red = ((soil_r*(1-cover)+leaf_r*cover+hue_r)*base +
-                        rock_r*stone + snow_r*frost + .70*coast)*relief
-                    green = ((soil_g*(1-cover)+leaf_g*cover+hue_g)*base +
-                        rock_g*stone + snow_g*frost + .61*coast)*relief
-                    blue = ((soil_b*(1-cover)+leaf_b*cover+hue_b)*base +
-                        rock_b*stone + snow_b*frost + .40*coast)*relief
+                    if sculpt then
+                        -- In the interior, resolve terrain by the material
+                        -- that actually covers it. Ordinary linear mixing
+                        -- made rock, soil and crowns bleed into each other
+                        -- even before lighting. The weaker material has a
+                        -- transition band, not half a continent of tint.
+                        local plain,woods,rock=base*(1-cover),base*cover,stone
+                        local zone=clamp((land-shoreline-.07)*4.85,0,1)
+                        local region=clamp(zone*(.83+crest*.18+incision*.18),0,.95)
+                        local forest_mass=woods*woods*woods
+                        local rock_mass=rock*rock*rock
+                        local soil_mass=plain*plain*plain
+                        local total=forest_mass+rock_mass+soil_mass
+                        if total>1e-8 then
+                            local amount=region*(base+stone)/total
+                            plain,woods,rock=plain*(1-region)+soil_mass*amount,
+                                woods*(1-region)+forest_mass*amount,rock*(1-region)+rock_mass*amount
+                        end
+                        -- Keep the shore and frost weights, as well as
+                        -- all three materials' own internal shading. This
+                        -- is a coverage choice, not a sharpness filter.
+                        red=(soil_r*plain+leaf_r*woods+rock_r*rock+hue_r*(plain+woods)
+                            +snow_r*frost+.70*coast)*relief
+                        green=(soil_g*plain+leaf_g*woods+rock_g*rock+hue_g*(plain+woods)
+                            +snow_g*frost+.61*coast)*relief
+                        blue=(soil_b*plain+leaf_b*woods+rock_b*rock+hue_b*(plain+woods)
+                            +snow_b*frost+.40*coast)*relief
+                    else
+                        red = ((soil_r*(1-cover)+leaf_r*cover+hue_r)*base +
+                            rock_r*stone + snow_r*frost + .70*coast)*relief
+                        green = ((soil_g*(1-cover)+leaf_g*cover+hue_g)*base +
+                            rock_g*stone + snow_g*frost + .61*coast)*relief
+                        blue = ((soil_b*(1-cover)+leaf_b*cover+hue_b)*base +
+                            rock_b*stone + snow_b*frost + .40*coast)*relief
+                    end
                     local ledge = cliff * clamp(1-(land-shoreline)/.115,0,1)
                         * (.42+clamp(.24+fine*.56,0,.5))
                     if ledge > 0 then
@@ -2308,6 +2337,28 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             else
                                 weight_r=0
                             end
+                            -- Interior groves form a dark crown canopy;
+                            -- full-height exposed plate holds its mineral
+                            -- face instead of accepting a wash of biome
+                            -- colour. Only near the lapse line do they mix.
+                            local forest_core=clamp((treeline-.28)*2.12,0,.89)
+                                *clamp((spread-.44)*4.9,0,1)
+                            local rock_core=clamp((slab_face*.82+scarp*.39+rocks*.59-.28)*1.95,0,.92)
+                                *(1-forest_core*.85)
+                            if weight_f>0 then weight_f=math.max(weight_f,forest_core) end
+                            if weight_r>0 then weight_r=math.max(weight_r,rock_core) end
+                            local canopied=forest_core*clamp((climate-.33)*3.2,0,1)
+                            local sunward=clamp((sunface-.39)*2.63,0,1)
+                            fr=fr*(1-canopied*.37)+canopied*sunward*.055
+                            fg=fg*(1-canopied*.13)+canopied*(.039+sunward*.14)
+                            fb=fb*(1-canopied*.19)+canopied*(1-sunward)*.047
+                            local mineral=clamp(.48+bed*.39+sunward*.26,0,1)
+                            local dry=clamp((.59-climate)*2.65,0,1)
+                            local oxidized=rock_core*dry*mineral
+                            local slate=rock_core*(1-dry)*(1-sunward)
+                            rr=rr+oxidized*.14-slate*.048
+                            rg=rg+oxidized*.075-slate*.018
+                            rb=rb-oxidized*.065+slate*.057
                             local r,g,blue,alpha=string.byte(pixels[px+1],1,4)
                             local total=weight_f+weight_r
                             if total>.94 then
@@ -2320,9 +2371,9 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             weight_f,weight_r=weight_f*inland,weight_r*inland
                             local k=1-weight_f-weight_r
                             pixels[px+1]=string.char(
-                                math.min(alpha,math.floor(r*k+alpha*(fr*weight_f+rr*weight_r)+.5)),
-                                math.min(alpha,math.floor(g*k+alpha*(fg*weight_f+rg*weight_r)+.5)),
-                                math.min(alpha,math.floor(blue*k+alpha*(fb*weight_f+rb*weight_r)+.5)),alpha)
+                                clamp(math.floor(r*k+alpha*(fr*weight_f+rr*weight_r)+.5),0,alpha),
+                                clamp(math.floor(g*k+alpha*(fg*weight_f+rg*weight_r)+.5),0,alpha),
+                                clamp(math.floor(blue*k+alpha*(fb*weight_f+rb*weight_r)+.5),0,alpha),alpha)
                         end
                     end
                 end
