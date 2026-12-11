@@ -1750,7 +1750,10 @@ end
 
 local FOREST_DETAIL_NAME = "eon_temperate_detail"
 local FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT = 768, 224
-local HABITAT_WIDTH, HABITAT_HEIGHT = 456, 248
+-- The enlarged Planet card can occupy 592 × 349 display pixels in the
+-- 720p landscape layout. Give the generator a native raster, not an
+-- enlarged copy of the previous card. The bounded worker/cache stays shared.
+local HABITAT_WIDTH, HABITAT_HEIGHT = 608, 352
 
 -- The archive gets a quick preview in the same fixed GPU slot. The main
 -- screen never uses this enlargement; it paints directly at the new size.
@@ -1938,7 +1941,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         -- The archive shares this GPU slot, so an old archive key cannot survive.
         self.landscape_key=nil
         local id=region.id
-        local card_key=key..":planet-habitat-native-v2"
+        local card_key=key..":planet-habitat-native-"..HABITAT_WIDTH.."x"..HABITAT_HEIGHT
         local scope=table.concat({seed,id,region.biome,aspect,light,impact,band,ice},":")
         local state=self.dynamic_textures[name]
         local keep=self.habitat_detail_scope==scope and state and DynamicTexture.is_ready(state)
