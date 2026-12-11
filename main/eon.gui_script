@@ -2010,11 +2010,13 @@ local function draw_region_panel(self, g)
     local single_fauna=biosphere_gallery and species and #nearby<=1
         and not has_city and not self.region_species_pinned
     if biosphere_gallery and not species then
-        landscape_extra=58
+        landscape_extra=54
         if not has_city then bottom=math.max(bottom,top-367) end
     elseif single_fauna then
-        landscape_extra=33
+        landscape_extra=25
         bottom=math.max(bottom,97)
+    elseif biosphere_gallery then
+        landscape_extra=-10
     end
     local scene_width = g.side_width-12
     local left, right = center-scene_width*.5, center+scene_width*.5
@@ -2093,29 +2095,54 @@ local function draw_region_panel(self, g)
         { "Плодородие", summary.fertility, COLORS.producer },
         { "Биомасса", summary.biomass, COLORS.accent },
     }
-    for i, reading in ipairs(readings) do
-        local y = top-landscape_extra-(biosphere_gallery and 225 or 229)-(i-1)*(biosphere_gallery and 15 or 17)
-        local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
-        add_box(self,center,y-8,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
-        habitat_mark(self,left+12,y,i,reading[3])
-        text_at(left+23,y,reading[1],.46,COLORS.muted)
-        text_at(right-8,y,percent,.51,COLORS.text,gui.PIVOT_E)
-    end
-
     local highlight, event
     if summary.disturbance > 0 then
         highlight, event = COLORS.disaster, "Нарушение среды"
     elseif summary.recovery_active then
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
-    local number_y=top-landscape_extra-(biosphere_gallery and 285 or 298)
-    text_at(left+8,number_y,event or "Жизнь региона",.44,highlight or COLORS.muted)
-    local value = integer(summary.total_population)
+    local life_count=integer(summary.total_population)
+    local value=life_count
     if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"
     elseif summary.recovery_active then value=integer((summary.recovery_progress or 0)*100).."%" end
-    text_at(right-8,number_y,value,.49,highlight or COLORS.text,gui.PIVOT_E)
-    if event then
-        text_at(right-8,number_y-(biosphere_gallery and 8 or 13),"Жизнь  "..integer(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
+    if biosphere_gallery then
+        -- Keep the four values under the entire title band, with enough
+        -- width for distinct icons, text and values at normal phone scale.
+        -- No meters: each tile presents the same existing model number.
+        local width=(scene_width-18)*.5
+        for i,reading in ipairs(readings) do
+            local x=left+6+((i-1)%2)*(width+6)
+            local y=action_y-37-math.floor((i-1)/2)*28
+            local color=reading[3]
+            local percent=integer(math.max(0,math.min(1,reading[2]))*100).."%"
+            add_box(self,x+width*.5,y,width,24,vmath.vector4(.025,.063,.096,1))
+            add_box(self,x+width*.5,y-11.5,width,1,vmath.vector4(edge.x,edge.y,edge.z,.41))
+            add_pie(self,x+12,y,17,17,vmath.vector4(color.x*.23,color.y*.23,color.z*.23,1))
+            habitat_mark(self,x+12,y,i,color)
+            text_at(x+24,y,reading[1],.49,COLORS.muted)
+            text_at(x+width-6,y,percent,.59,COLORS.text,gui.PIVOT_E)
+        end
+        local y=action_y-92
+        add_box(self,center,y,scene_width-12,21,well)
+        add_box(self,left+7,y,2,15,highlight or COLORS.migration)
+        text_at(left+13,y,event or "Жизнь региона",.46,highlight or COLORS.muted)
+        text_at(right-8,y,event and value.."  ·  Жизнь "..life_count or value,
+            event and .43 or .56,highlight or COLORS.text,gui.PIVOT_E)
+    else
+        for i,reading in ipairs(readings) do
+            local y=top-landscape_extra-229-(i-1)*17
+            local percent=integer(math.max(0,math.min(1,reading[2]))*100).."%"
+            add_box(self,center,y-8,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
+            habitat_mark(self,left+12,y,i,reading[3])
+            text_at(left+23,y,reading[1],.46,COLORS.muted)
+            text_at(right-8,y,percent,.51,COLORS.text,gui.PIVOT_E)
+        end
+        local y=top-landscape_extra-298
+        text_at(left+8,y,event or "Жизнь региона",.44,highlight or COLORS.muted)
+        text_at(right-8,y,value,.49,highlight or COLORS.text,gui.PIVOT_E)
+        if event then
+            text_at(right-8,y-13,"Жизнь  "..life_count,.37,COLORS.muted,gui.PIVOT_E)
+        end
     end
 
     local card_y = single_fauna and 132 or (biosphere_gallery and 165 or 143)
