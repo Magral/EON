@@ -1849,23 +1849,50 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local wind=clamp(1-math.abs(flow-.48+(threads-.5)*.19)*6.12,0,1)
                     -- A curving bank covers the crowded pole without a flat
                     -- grey disc: transparent breaks at the edge show land.
-                    local haze=swell*(.31+.20*polar.wet+.11*polar.pack)
-                    local cloud_body=clamp((bank+threads*.35-.36)*1.62,0,1)
-                    local plume=polar_edge*polar_edge*(.33+.46*cloud_body+.12*wind)
-                    local veil=clamp(haze+(1-haze)*plume,0,.985)
-                    local brightness=.23+.37*cloud_body+(.09+.10*bank)*wind*wind+.075*polar.cold+.075*polar.pack
+                    -- Open breaks follow a slower weather field; the
+                    -- edge of the bank is lit separately from the fog
+                    -- underneath. The surface need not disappear near a pole.
+                    local opening=clamp((.55-flow*.61-drift*.39+threads*.18)*2.9,0,.81)
+                    local haze=swell*(.22+.16*polar.wet+.082*polar.pack)*(1-opening*.72)
+                    local cloud_body=clamp((bank+threads*.31-.41)*2.1,0,1)
+                    local plume=polar_edge*polar_edge*(.13+.48*cloud_body+.13*wind)
+                        *(1-opening*.62)
+                    local veil=clamp(haze+(1-haze)*plume,0,.93)
+                    local top=clamp(1-math.abs(cloud_body-.51)*2.1,0,.95)
+                        *clamp(.24+incidence*.66+flow*.34,0,1)
+                    local brightness=.22+.34*cloud_body+(.09+.10*bank)*wind*wind
+                        +.07*polar.cold+.07*polar.pack+top*.24
                     local dust=polar.cold*.69+polar.pack*.31
-                    local lr=brightness*(.60+dust*.27)
-                    local lg=brightness*(.77+dust*.16)
+                    local lr=brightness*(.60+dust*.27)+top*.105
+                    local lg=brightness*(.77+dust*.16)+top*.079
                     local lb=brightness*.96+.13
                     r,g,b=r*(1-veil)+lr*alpha*veil,g*(1-veil)+lg*alpha*veil,b*(1-veil)+lb*alpha*veil
                 end
                 local exposure=.98+.14*warm-.245*shade
-                local mist=shade*(.014+.020*(1-normal))
+                local mist=shade*(.012+.014*(1-normal))
                 local bounce=shade*clamp((g-r*.73)/105,0,.48)
                 local out_r=r*(exposure+.11*warm-.09*shade)+alpha*(mist*.47+bounce*.015)
                 local out_g=g*(exposure+.029*warm-.037*shade)+alpha*(mist*.92+bounce*.049)
                 local out_b=b*(exposure-.05*warm+.10*shade)+alpha*(mist*1.74+bounce*.063)
+                if shade>.11 then
+                    -- One reflected skylight pass reveals terrain in the
+                    -- lee. The land field gates it, so it does not brighten
+                    -- deep water or flatten the split between rock and sea.
+                    local sx=(columns+1)*.5+nx*columns*.5/scale
+                    local col=math.floor(sx)
+                    local tx=sx-col
+                    local west,east=(col-1)%columns+1,col%columns+1
+                    local cover=(land[n+west]*(1-tx)+land[n+east]*tx)*(1-ty)
+                        +(land[s+west]*(1-tx)+land[s+east]*tx)*ty
+                    local material=clamp((cover-.55)*2.4,0,1)
+                    local half_tone=clamp((r*.28+g*.58+b*.14)/alpha,0,1)
+                    local sky=normal*.92+.08
+                    local fill=material*shade*sky*(.25+density*.22)
+                        *half_tone*(1-half_tone)
+                    out_r=out_r+alpha*fill*(.94-haze*.10)
+                    out_g=out_g+alpha*fill*(1.18-haze*.10)
+                    out_b=out_b+alpha*fill*(1.31-haze*.18)
+                end
                 -- Continue the atmosphere over the surface as the light
                 -- travels tangentially. Keep the terrain legible just in
                 -- from the blue fringe; sunlight catches only one crescent.
