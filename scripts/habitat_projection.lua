@@ -40,6 +40,8 @@ function M.new(random,gorge,side,aspect,elevation,open,alpine)
         -- and the established atmospheric seed unchanged.
         local shape=random:fork("habitat.projection.alpine.spines.v2")
         alpine_spines={}
+        local sides=random:fork("habitat.projection.alpine.ridge-forms.v1")
+        local split=sides:integer(1,2)
         for i=1,2 do
             alpine_spines[i]={
                 i==1 and -side or side,
@@ -47,6 +49,7 @@ function M.new(random,gorge,side,aspect,elevation,open,alpine)
                 shape:float(.58,.88),shape:float(.47,.67),
                 relief*shape:float(i==1 and .365 or .31,i==1 and .435 or .43),
                 shape:float(-.37,.37),shape:float(.81,1.42),
+                i==split and 1 or 0,sides:float(-.32,.29),sides:float(.24,.42),
             }
         end
         local foot=random:fork("habitat.projection.alpine.foothills.v1")
@@ -100,6 +103,18 @@ local function surface(s,x,z)
                 local terrace=ease((core-.31+(warp-.5)*.11)*5.5)
                 local backbone=unit(.64+.25*sin(dz*4.8+r[8])+.19*sin(dz*9.1-r[8]))
                 local crest=ease((core-.63)*2.65)*backbone
+                -- Two linked ranges frame the pass differently. One has
+                -- a crown cleaved into a head and a lower shoulder; the
+                -- other is a long tilted slab with a truncated end.
+                local fault=dz+r[10]+cross*.35+(warp-.52)*.28
+                local notch=ease(1-abs(fault-r[11])*4.35)*ease((core-.48)*3.95)
+                local plate=ease((core-.51+fault*.13)*9.1)
+                    *ease((1.08-fault)*1.71)
+                local head=ease(1-abs(fault+.57)*2.09)
+                local twin=ease(1-abs(fault-.54)*2.68)
+                local harp=ease((core-.59)*3.92)*(head*.35+twin*.29-notch*.51)
+                local brow=r[9]*harp+(1-r[9])*(plate*.24-crest*.23
+                    -notch*.29+ease((core-.23)*7.5)*head*.103)
                 -- Cirques open into the pass through the same flank.
                 -- Broad, separate bowls cut the inner face and leave short
                 -- spurs standing between them. The asymmetric lip creates
@@ -117,7 +132,7 @@ local function surface(s,x,z)
                 local joint=ease(1-abs(scallop-.34)*4.9)*hollow
                 local skirt=ease((1.21-face)*.91)*ease(1-abs(dz)*.65)
                 local h=r[6]*(neck*(shoulder*.56+terrace*.14+crest*.40
-                    -cirque*.27+rim*.09-joint*.09-cut*hollow*.13)+skirt*.18+apron*.075)
+                    -cirque*.27+rim*.09-joint*.09-cut*hollow*.13+brow)+skirt*.18+apron*.075)
                 sum=sum+h
                 peak=max(peak,h)
             end
