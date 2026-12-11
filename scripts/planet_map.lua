@@ -75,14 +75,24 @@ local function orbital_pack(x,y,terrain,detail,fine,freezing,shore_salt,detail_s
     local edge,age=ice_plate(u,v,shore_salt+8219)
     local pressure=smooth_noise(x*1.48+y*1.37+drift*4.1,
         y*3.76-x*.63+cross*5.7,detail_salt+8221)
-    local snow=clamp(.19+(freezing-.53)*1.48+terrain*.22+cross*.29,0,1)
-    local fracture=clamp(math.abs(drift)*.95+detail*.69+pressure*.46-.27,0,1)
-    local lead=edge*edge*fracture*(1-snow*.81)
-    local margin=clamp((freezing-.55+(terrain-.5)*.24+drift*.25+fine*.068)*4.3,0,.94)
+    -- At the ice-water boundary drift opens broad leads across multiple
+    -- floes. The old uniform alpha made the whole edge look like one shelf.
+    -- Dense ice near the pole stays coherent, while the margin breaks up.
+    local pack=clamp((freezing-.53)*2.8,0,1)
+    local surge=smooth_noise(x*.39-y*.19+drift*4.1,y*.63+x*.13+cross*1.9,shore_salt+24113)
+    local open=clamp((.56-surge+drift*.61-cross*.32)*2.65,0,1)
+    local stress=clamp((pressure-.34)*2.56+edge*.49,0,1)
+    local snow=clamp(.15+(freezing-.53)*1.48+terrain*.21+cross*.30,0,1)
+    local lead=edge*edge*stress*(1-snow*.73)
+    local polynya=open*clamp((1-pack)*1.47,0,1)
+    local breakwater=(age-.5)*(.08+.21*polynya)
+    local margin=clamp((freezing-.54+(terrain-.5)*.24+drift*.25+fine*.068
+        -(open-.40)*.20*(1-pack)+breakwater)*4.3,0,.94)
     local ridge=clamp((pressure-.52)*2.1,0,1)*clamp(.90-edge*.67,0,1)
-    local tint=.65+snow*.148+(age-.5)*.037+(detail-.5)*.055+ridge*.10
-    return margin*(1-lead*.65),
-        tint-.125-lead*.18,tint-.043-lead*.09,tint+.071+lead*.031
+    local wash=clamp((surge-.32)*1.46,0,.72)*polynya
+    local tint=.63+snow*.17+(age-.5)*.061+(detail-.5)*.048+ridge*.10
+    return margin*(1-lead*.70)*(1-polynya*.66),
+        tint-.125-lead*.21-wash*.28,tint-.043-lead*.09-wash*.16,tint+.071+lead*.031-wash*.061
 end
 
 local function byte(value)
@@ -690,42 +700,41 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     if cold_seas then
                         local freezing = ((cold_seas[nw] * west_weight + cold_seas[ne] * tx) * north_weight +
                             (cold_seas[sw] * west_weight + cold_seas[se] * tx) * ty)
-                        local x,y=detail_x,detail_y
-                        local ice_terrain,ice_detail,ice_fine=terrain,detail,fine
-                        if polar_weight>0 then
-                            local z=math.sqrt(edge)
-                            local side=ny>0 and 1 or -1
-                            local px2,pz2=nx*56+z*28,z*61-nx*24+side*71
-                            -- Fractures and horizons are continuous in
-                            -- tangent coordinates, including at the apex.
-                            local climate=smooth_noise(px2*.115,pz2*.115,coast_salt+1309)
-                            local target=clamp(polar_material.ice+(climate-.50)*.31,0,1)
-                            freezing=freezing+(target-freezing)*polar_weight
-                            x=x+(px2-x)*polar_weight
-                            y=y+(pz2-y)*polar_weight
-                            local grain=smooth_noise(px2*1.67,pz2*1.31,shore_salt+7587)
-                            ice_terrain=terrain+(climate-terrain)*polar_weight
-                            ice_detail=detail+(grain-detail)*polar_weight
-                            ice_fine=fine+((grain-.5)-fine)*polar_weight
+                        local cover,ice_r,ice_g,ice_b
+                        if detailed_relief and (freezing>.29 or polar_weight>0 and polar_material.ice>.29) then
+                            cover,ice_r,ice_g,ice_b=orbital_pack(detail_x,detail_y,
+                                terrain,detail,fine,freezing,shore_salt,detail_salt)
+                            if polar_weight>0 then
+                                local z=math.sqrt(edge)
+                                local side=ny>0 and 1 or -1
+                                local px2,pz2=nx*56+z*28,z*61-nx*24+side*71
+                                -- Evaluate the materials before blending.
+                                -- Interpolating two unrelated coordinate
+                                -- frames squeezed floes into parallel lines.
+                                local climate=smooth_noise(px2*.115,pz2*.115,coast_salt+1309)
+                                local target=clamp(polar_material.ice+(climate-.50)*.31,0,1)
+                                local grain=smooth_noise(px2*1.67,pz2*1.31,shore_salt+7587)
+                                local pc,pr,pg,pb=orbital_pack(px2,pz2,climate,grain,
+                                    grain-.5,target,shore_salt,detail_salt)
+                                local old,new=cover*(1-polar_weight),pc*polar_weight
+                                cover=old+new
+                                if cover>0 then
+                                    ice_r,ice_g,ice_b=(ice_r*old+pr*new)/cover,
+                                        (ice_g*old+pg*new)/cover,(ice_b*old+pb*new)/cover
+                                end
+                            end
+                        elseif not detailed_relief and freezing>.29 then
+                            -- Preserve the compact preview's ice field.
+                            local pack=clamp((freezing-.53+(terrain-.5)*.38+fine*.095)*4.1,0,.92)
+                            local lead=clamp(1-math.abs(detail-.51)*37,0,1)
+                            local ridges=clamp((fine+.21)*.85+detail*.20,0,.55)
+                            local tint=.68+ridges*.20-lead*.10
+                            cover,ice_r,ice_g,ice_b=pack*(1-lead*.43),tint-.13,tint,tint+.11
                         end
-                        if freezing > .29 then
-                            local cover,ice_r,ice_g,ice_b
-                            if detailed_relief then
-                                cover,ice_r,ice_g,ice_b=orbital_pack(x,y,
-                                    ice_terrain,ice_detail,ice_fine,freezing,shore_salt,detail_salt)
-                            else
-                                -- Preserve the compact preview's ice field.
-                                local pack=clamp((freezing-.53+(terrain-.5)*.38+fine*.095)*4.1,0,.92)
-                                local lead=clamp(1-math.abs(detail-.51)*37,0,1)
-                                local ridges=clamp((fine+.21)*.85+detail*.20,0,.55)
-                                local tint=.68+ridges*.20-lead*.10
-                                cover,ice_r,ice_g,ice_b=pack*(1-lead*.43),tint-.13,tint,tint+.11
-                            end
-                            if cover>0 then
-                                red=red*(1-cover)+ice_r*cover
-                                green=green*(1-cover)+ice_g*cover
-                                blue=blue*(1-cover)+ice_b*cover
-                            end
+                        if cover and cover>0 then
+                            red=red*(1-cover)+ice_r*cover
+                            green=green*(1-cover)+ice_g*cover
+                            blue=blue*(1-cover)+ice_b*cover
                         end
                     end
                 elseif biome_layer then
