@@ -1186,34 +1186,54 @@ local function create_planet_controls(self,g)
         gui.set_layer(node,layer)
         return node
     end
-    local function button(x,y,w,h,item,active)
-        return on_layer(add_button(self,x,y,w,h,nil,"layer_"..item.id,active),"planet_controls")
+    local function plate(x,y,w,h,color)
+        return on_layer(add_box(self,x,y,w,h,color),"planet_controls")
+    end
+    local function button(x,y,w,h,item,active,dw,dh)
+        -- Insets belong to the artwork; keep the original touch rectangles
+        -- and actions even when the visible rail is narrower.
+        local hit=plate(x,y,w,h,vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1]={node=hit,action="layer_"..item.id}
+        local rim=active and vmath.vector4(.71,.49,.219,.96)
+            or vmath.vector4(.105,.220,.297,.90)
+        local body=active and vmath.vector4(.13,.079,.031,.98)
+            or vmath.vector4(.017,.039,.068,.91)
+        plate(x,y,dw,dh,rim)
+        plate(x,y,dw-2,dh-2,body)
+        if active then
+            plate(x,y-dh*.5+2,dw-8,1,vmath.vector4(.98,.69,.32,.94))
+        end
     end
     local function label(x,y,item,scale,ink)
         on_layer(add_text(self,x,y,item.label,scale,ink),"planet_controls_text")
     end
-    on_layer(add_box(self,center,g.layer_y,322,35,vmath.vector4(.055,.108,.150,1)),"planet_controls")
-    on_layer(add_box(self,center,g.layer_y,320,33,vmath.vector4(.025,.051,.080,1)),"planet_controls")
-    local edge=vmath.vector4(.12,.25,.32,.88)
-    local shell=vmath.vector4(.039,.074,.115,.96)
-    on_layer(add_box(self,rail_x,rail_y,60,272,edge),"planet_controls")
-    on_layer(add_box(self,rail_x,rail_y,58,270,shell),"planet_controls")
+    local edge=vmath.vector4(.105,.222,.302,.90)
+    local shell=vmath.vector4(.015,.033,.059,.88)
+    plate(center,g.layer_y,322,35,edge)
+    plate(center,g.layer_y,320,33,shell)
+    plate(rail_x,rail_y,48,258,edge)
+    plate(rail_x,rail_y,46,256,shell)
     for index,item in ipairs(SURFACE_MODES) do
         local x=center+(index-2)*104
         local active=self.layer==item.id
-        button(x,g.layer_y,100,29,item,active)
+        button(x,g.layer_y,100,29,item,active,98,25)
         label(x,g.layer_y,item,.49,active and COLORS.selected or COLORS.text)
     end
+    local inks={temperature=vmath.vector4(.90,.66,.40,1),
+        moisture=vmath.vector4(.43,.78,.96,1),biomass=vmath.vector4(.48,.83,.62,1),
+        competition=vmath.vector4(.61,.79,.87,1),disease=vmath.vector4(.74,.67,.91,1),
+        disaster=vmath.vector4(.94,.64,.48,1)}
     local title
     for index,item in ipairs(MAP_OVERLAYS) do
         local y=rail_y+(3.5-index)*43
         local active=self.layer==item.id
-        local ink=active and COLORS.selected or vmath.vector4(.68,.85,.87,1)
-        button(rail_x,y,51,40,item,active)
+        local ink=active and COLORS.selected or inks[item.id]
+        local text_ink=active and COLORS.selected or vmath.vector4(.71,.84,.89,1)
+        button(rail_x,y,51,40,item,active,40,36)
         local first=#self.nodes+1
         overlay_icon(self,rail_x,y+6,item.id,ink)
         for i=first,#self.nodes do on_layer(self.nodes[i],"planet_controls_icons") end
-        label(rail_x,y-10,item,.31,ink)
+        label(rail_x,y-10,item,.30,text_ink)
         if active then title=item.title end
     end
     if self.layer=="biome" then

@@ -328,8 +328,12 @@ PY
     tap_and_wait "$seed_center_x" "$region_back_y" "EON ANDROID VIEW map" "$((navigation + 1))"
     # The boot capture is diagnostic; verify the complete Planet card
     # after returning from the panorama while the same region is paused.
-    # This wall-clock wait does not change the separate measured smoke budget.
-    wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=608x352" 1 115
+    # This is the capture deadline, not the measured GUI budget. The
+    # software GPU sometimes takes over 115 s on the wide native raster
+    # while the worker is still progressing. Keep the 16:9 route unchanged.
+    local habitat_capture_wait=115
+    if [[ "$phase" == "landscape-20x9" ]]; then habitat_capture_wait=155; fi
+    wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=608x352" 1 "$habitat_capture_wait"
     capture_landscape "$reports/$phase-native-habitat-map.png"
     if [[ "$loaded" == "false" ]]; then
         # The card binding alone does not prove that the close globe has
