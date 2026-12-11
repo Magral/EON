@@ -806,7 +806,7 @@ local function draw_clouds(self, g, center_x, center_y)
     end
     local ready=self.cloud_ready_seed==seed
     local d=g.planet_diameter
-    local weight=style=="storm" and .38 or .28
+    local weight=style=="storm" and .33 or .19
     -- The same cloud mass casts a soft shadow in the surface light's
     -- direction, a smaller footprint under the elevated visible deck.
     local shadow=add_box(self,center_x+d*.008,center_y-d*.008,d*.974,d*.974,

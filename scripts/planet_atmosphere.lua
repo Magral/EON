@@ -2,7 +2,7 @@
 -- No simulation RNG calls and no changes to the save schema.
 local AtmosphereTexture = require "visual_core.atmosphere_texture"
 local Random = require "visual_core.random"
-local M = { SIZE = 416 }
+local M = { SIZE = 640 }
 local floor,sin,cos,min,max,abs=math.floor,math.sin,math.cos,math.min,math.max,math.abs
 local SOURCE_SIZE=64
 local CLEAR=string.char(0,0,0,0)
@@ -33,7 +33,7 @@ function M.parameters(world)
     local band = math.min(4, math.floor(moisture * 4 + 0.5))
     local density = 0.45 + band * 0.27
     local seed = math.floor(tonumber(world.meta.seed) or 1) % 2147483647
-    local key = table.concat({"weather-layered-v12", seed, style, band}, ":")
+    local key = table.concat({"weather-layered-v13", seed, style, band}, ":")
     return seed, style, density, key
 end
 
@@ -75,9 +75,27 @@ function M.rasterize(seed, style, density, checkpoint)
     for k=1,count do
         local angle=phase+k*2.399963+rng:float(-.27,.27)
         local radius=rng:float(.30,.75)
-        fronts[k]={u=cos(angle)*radius,v=sin(angle)*radius,
+        local system={u=cos(angle)*radius,v=sin(angle)*radius,
             c=cos(angle*.72),s=sin(angle*.72),
             a=rng:float(.20,.39),b=rng:float(.15,.25),gain=rng:float(.77,1.03)}
+        -- A front carries its own growing and collapsing cloud cells.
+        -- Seed on a fork so changing the internal structure never shifts
+        -- the positions of the other fronts.
+        local cells=rng:fork("cloud front cells "..k)
+        local lobes={}
+        local length=cells:float(.80,1.08)
+        local count=cells:integer(8,11)
+        for j=1,count+4 do
+            local distant=j>count
+            local along=distant and cells:float(-.74,.65) or ((j-1)/max(1,count-1)-.50)*1.61*length
+            local x=along+cells:float(-.074,.074)
+            local bearing=(distant and .22 or -.22)-x*x*.37+cells:float(-.15,.20)
+            local lift=cells:float(distant and .48 or .60,distant and .83 or 1.03)
+            lobes[j]={x=x,y=bearing,ix=1/cells:float(.14,.30),
+                iy=1/cells:float(.19,.37),lift=lift}
+        end
+        system.lobes=lobes
+        fronts[k]=system
     end
     local bands=field(rng:fork("banks"),24)
     local filament=field(rng:fork("sheared cirrus"),46)
@@ -133,7 +151,7 @@ function M.rasterize(seed, style, density, checkpoint)
                 local velocity=sample(curl_noise,19,gx*18.82,gy*18.82)-.5
                 local filament_fold=sample(folds,81,
                     unit(gx+velocity*.028)*80.95,unit(gy+shear*.18)*80.95)
-                local plume,edge_band,high_arc=0,0,0
+                local plume,edge_band,high_arc,condensed=0,0,0,0
                 for _,system in ipairs(fronts) do
                     local xx,yy=u-system.u,v-system.v
                     local across=(xx*system.c+yy*system.s)/system.a
@@ -150,6 +168,18 @@ function M.rasterize(seed, style, density, checkpoint)
                     if distance<1.84 then
                         local lobe=unit(1-distance*.64)
                         plume=max(plume,lobe*system.gain)
+                        local wx=across+(teeth-.5)*.046+velocity*.081
+                        local wy=bent+(billows-.5)*.067+(filament_fold-.5)*.052
+                        local overlap=0
+                        for _,cell in ipairs(system.lobes) do
+                            local cx=(wx-cell.x)*cell.ix
+                            if abs(cx)<1.07 then
+                                local cy=(wy-cell.y)*cell.iy
+                                local base=unit((1-cx*cx-cy*cy)*1.13)
+                                overlap=max(overlap,cell.lift*base)
+                            end
+                        end
+                        condensed=max(condensed,overlap*(.70+lobe*.30)*system.gain)
                         local rough=(teeth-.5)*.12+(broad-.5)*.18+velocity*.37
                         local lip=bent-.20+across*across*.27+rough
                         local taper=unit(1-abs(across)*.84)
@@ -167,21 +197,22 @@ function M.rasterize(seed, style, density, checkpoint)
                 local turbulence=sample(ridges,67,
                     unit(gx+(broad-.50)*.048)*66.95,unit(gy+shear*.17)*66.95)
                 local roll=unit((turbulence*.71+teeth*.53+billows*.24-.57)*2.34)
-                local pressure=body*.055+broad*.073+billows*.286+teeth*.19
-                    +belt*(storm and .08 or .018)+plume*.435+density_bias
-                    +curl_break*.058+pockets*.043+edge_band*(.055+roll*.062)
-                local limit=storm and .533 or (cold and .571 or .582)
-                local scallop=(filament_fold-.5)*.069+(turbulence-.5)*.051
-                local core=unit((pressure-limit+scallop)*9.85)
-                local windows=.34+.66*unit((billows+teeth*.24+filament_fold*.10-.44)*3.1)
-                local bank=unit((plume+.02)*2.12)
-                local fray=unit(1-abs(pressure-limit+.064)*13.0)*unit((broad-.30)*3.1)
-                local loft=unit(plume*.95+belt*.29)*fray*(.24+body*.76)
-                local film=(fibre*.24+unit((grain-.46)*2.6)*.052)*loft
-                -- The thin leading front breaks into intermittent filaments
-                -- and does not add a flat sheet over the ocean or the land.
+                -- Cumulus towers make bounded lobes with small optical
+                -- windows between them. The broad wind field steers their
+                -- trail, but cannot draw an opaque smear across a continent.
+                local pressure=condensed*(.66+body*.17)+plume*.19
+                    +.073*billows+.063*teeth+density_bias+edge_band*.064
+                    +belt*(storm and .059 or .011)
+                local limit=storm and .292 or (cold and .334 or .350)
+                local scallop=(filament_fold-.5)*.073+(turbulence-.5)*.068
+                local core=unit((pressure-limit+scallop)*5.35)
+                local windows=.44+.56*unit((teeth+filament_fold*.40-.50)*2.65)
+                local bank=unit((condensed-.06)*2.22+plume*.21)
+                local fray=unit(1-abs(pressure-limit+.064)*9.2)*unit((broad-.29)*2.96)
+                local loft=unit(plume*.69+belt*.19)*fray*(.19+body*.81)
+                local film=(fibre*.15+unit((grain-.46)*2.6)*.052)*loft
                 local threads=unit((filament_fold*.65+grain*.51-.43)*2.7)
-                film=film+edge_band*edge_band*fibre*roll*.085+high_arc*threads*(.077+.064*body)
+                film=film+edge_band*edge_band*fibre*roll*.049+high_arc*threads*(.046+.061*body)
                 -- Thin polar streams circle the globe rather than
                 -- looking like a third copy of the central weather banks.
                 local wave_pole=.70+.075*sin(u*4.8+phase)+velocity*.15
@@ -193,8 +224,8 @@ function M.rasterize(seed, style, density, checkpoint)
                 film=film+polar*polar*polar_fibre*unit((density-.35)*.67)*(cold and .29 or .18)
                 local limb=min(1,edge*8)
                 local breakwater=unit(.64+(teeth-.50)*.42+(grain-.50)*.52+fibre*.26)
-                local tower=core*windows*bank*(.43+breakwater*.33+curl_break*.24)
-                    *(storm and .87 or (cold and .69 or .66))
+                local tower=core*bank*(.32+windows*.49+breakwater*.11+curl_break*.08)
+                    *(storm and .90 or (cold and .79 or .76))
                 envelope[idx]=limb*tower
                 veil[idx]=limb*film
                 local daylight=unit(.53-nx*.49+ny*.53)
@@ -220,12 +251,12 @@ function M.rasterize(seed, style, density, checkpoint)
             local leeward=x<size-1 and (envelope[i-size+1] or 0) or 0
             local farther=x>=3 and (envelope[i+(size-1)*3] or 0) or 0
             local low_deck=x>=5 and (envelope[i+size*5-5] or 0) or 0
-            local shelf=unit((farther*.54+low_deck*.46-mass)*2.2)
-            local emboss=max(-.29,min(.47,(mass-sunward)*2.29+(mass-farther)*.94+(leeward-sunward)*.38))
-            local undercut=unit((leeward-mass)*1.37)
-            local scalloped_edge=unit((mass-sunward)*4.3)
-            local lit=max(.27,min(1,lights[i]+emboss+mass*.19-shelf*.27
-                +scalloped_edge*.12-undercut*.17))
+            local shelf=unit((farther*.54+low_deck*.46-mass)*2.56)
+            local emboss=max(-.38,min(.52,(mass-sunward)*2.65+(mass-farther)*1.24+(leeward-sunward)*.36))
+            local undercut=unit((leeward-mass)*1.65)
+            local scalloped_edge=unit((mass-sunward)*5.4)
+            local lit=max(.21,min(1,lights[i]+emboss+mass*.19-shelf*.31
+                +scalloped_edge*.14-undercut*.19))
             -- Silver crests, blue shadow within the cloud banks, and a
             -- second faint cirrus sheet. Premultiplied in one texture.
             local warm=sunset and .11 or 0
