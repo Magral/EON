@@ -320,11 +320,27 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
             local shelf=shore*(.43+.32*tectonic)+(1-shore)*(.05+.12*curl)
             local depth=(1-shore)*(.19+.15*curl)
             local littoral=clamp(1-math.abs(cover-.45)*2.10,0,1)
+            -- Long rising belts carve the land into named-looking
+            -- shoulders and valleys at globe scale. The broad bed is
+            -- continuous along its strike; short faults break only its face.
+            -- Leave shore evaluation and the low, quiet basins unchanged.
+            local interior=clamp((cover-.72)*4.0,0,1)
+            local bearing=(tectonic-.5)*5.3+(curl-.5)*1.25
+            local course=noise(u*13+v*4.8+bearing,v*10.4-bearing*.38,13,salt+22819)
+            local ridge=course+(spur-.5)*.084-.48
+            local endwall=clamp((tectonic*.60+curl*.45-.23)*2.65,0,1)
+            local plateau=clamp((ridge+.102)*5.6,0,1)*clamp((.36-ridge)*5.2,0,1)
+            local bench=clamp(1-math.abs(ridge-.12)*8.4,0,1)
+            local foot=clamp(1-math.abs(ridge+.12)*5.0,0,1)
+            local inset=clamp((.52-spur)*2.26,0,1)*clamp(1-math.abs(ridge)*8.8,0,1)
+            local range=mass*interior*endwall
+            local strata=range*(plateau*.175+bench*.057-foot*.066-inset*.052)
             heights[i]=shelf-depth+(base-.38)*shore*.62
-                +mass*(.12*basin+.28*peak+.10*shoulders+.097*escarpment)-incision*.24
-                +(spur-.5)*littoral*(.017+.024*uplift)
+                +mass*(.12*basin+.28*peak-interior*peak*.04+.10*shoulders+.097*escarpment)-incision*.24
+                +(spur-.5)*littoral*(.017+.024*uplift)+strata
             shelves[i]=littoral*clamp((.73-base)*2.45+curl*.38,0,1)
-            forms[i]=mass*clamp((peak*.76+shoulders*.18+escarpment*.46)*1.29,0,1)
+            forms[i]=mass*clamp((peak*(.76-interior*.06)+shoulders*.18+escarpment*.46)*1.29,0,1)
+                +range*(plateau*.16+bench*.10)
             cuts[i]=incision
         end
         if checkpoint then checkpoint(py+1,h+1) end
