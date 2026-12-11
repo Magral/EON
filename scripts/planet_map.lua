@@ -1023,11 +1023,22 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             stone_cover=clamp(stone_cover+bare_face*(.35+crown*.35)
                                 +scree*.31*(1-cover*.69),0,.96)
                             cover=cover*(1-bare_face*(.47+crown*.23))
-                            relief=clamp(relief+inland_bed*crag*(crown*.22-wall*.24),.32,1.43)
-                            local mineral=clamp((striae-.35)*1.62+crest*.36,0,1)
-                            local direct=crown*(.21+mineral*.17)
-                            local shade=wall*(.22+fracture*.058)
                             local rock_weight=inland_bed*crag
+                            relief=clamp(relief+rock_weight*(crown*.13-wall*.14),.36,1.33)
+                            local mineral=clamp((striae-.35)*1.62+crest*.36,0,1)
+                            local direct=crown*(.13+mineral*.15)
+                            local shade=wall*(.17+fracture*.056)
+                            -- Sky bounce carries visible scree and foliage
+                            -- detail through the shadow without removing it.
+                            local scatter=wall*rock_weight*(.13+striae*.28+mineral*.17)
+                            local moist=clamp((moisture-.38)*2.4,0,1)
+                            local chill=clamp((.47-temperature)*2.65,0,1)
+                            soil_r=soil_r+scatter*(.062+(1-moist)*.045)
+                            soil_g=soil_g+scatter*(.107+moist*.051)
+                            soil_b=soil_b+scatter*(.142+chill*.069)
+                            leaf_r=leaf_r+scatter*(.033+crown*.09)
+                            leaf_g=leaf_g+scatter*(.120+crown*.09)
+                            leaf_b=leaf_b+scatter*(.112+chill*.059)
                             rock_r=rock_r*(1-shade*rock_weight)+rock_weight*direct*(.74+oxidized*.42)
                             rock_g=rock_g*(1-shade*rock_weight)+rock_weight*direct*.66
                             rock_b=rock_b*(1-shade*rock_weight*.68)+rock_weight*(direct*.53+wall*.058)
@@ -1086,6 +1097,17 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         red = red*(1-ledge) + strata*ledge
                         green = green*(1-ledge) + (strata-.055)*ledge
                         blue = blue*(1-ledge) + (strata-.080)*ledge
+                    end
+                    if sculpt then
+                        -- Roll off diffuse land highlights before packing to
+                        -- 8 bits. Scaling all channels together keeps the
+                        -- rock pigment; per-channel clipping bleaches it.
+                        local peak=math.max(red,green,blue)
+                        if peak>.74 then
+                            local excess=peak-.74
+                            local gain=(.74+.23*excess/(.23+excess))/peak
+                            red,green,blue=red*gain,green*gain,blue*gain
+                        end
                     end
                 elseif geography_context then
                     -- A restrained geographic underlay keeps the same coast as
