@@ -1935,24 +1935,34 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                 local out_r=r*(exposure+.11*warm-.09*shade)+alpha*(mist*.47+bounce*.015)
                 local out_g=g*(exposure+.029*warm-.037*shade)+alpha*(mist*.92+bounce*.049)
                 local out_b=b*(exposure-.05*warm+.10*shade)+alpha*(mist*1.74+bounce*.063)
-                if shade>.11 then
-                    -- One reflected skylight pass reveals terrain in the
-                    -- lee. The land field gates it, so it does not brighten
-                    -- deep water or flatten the split between rock and sea.
-                    local sx=(columns+1)*.5+nx*columns*.5/scale
-                    local col=math.floor(sx)
-                    local tx=sx-col
-                    local west,east=(col-1)%columns+1,col%columns+1
-                    local cover=(land[n+west]*(1-tx)+land[n+east]*tx)*(1-ty)
-                        +(land[s+west]*(1-tx)+land[s+east]*tx)*ty
-                    local material=clamp((cover-.55)*2.4,0,1)
-                    local half_tone=clamp((r*.28+g*.58+b*.14)/alpha,0,1)
+                -- The sunlight and the reflected sky are different light
+                -- sources. A rock shoulder has a windward face, cast shadow
+                -- and blue sky bounce; forests are softer and absorb the
+                -- direct light. Neither source lifts the ocean as a whole.
+                local sx=(columns+1)*.5+nx*columns*.5/scale
+                local col=math.floor(sx)
+                local tx=sx-col
+                local west,east=(col-1)%columns+1,col%columns+1
+                local wa,wb,wc,wd=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
+                local land_area=land[n+west]*wa+land[n+east]*wb+land[s+west]*wc+land[s+east]*wd
+                local material=clamp((land_area-.67)*3.1,0,1)
+                if material>.003 then
+                    local canopy=forest[n+west]*wa+forest[n+east]*wb+forest[s+west]*wc+forest[s+east]*wd
+                    local ridge,face,cut,_,far=sculpt_sample(sculpt,sx,sy,true)
+                    local relief=clamp((ridge*.82+cut*.52)*1.58,0,.88)
+                    local foreground=clamp((normal-.18)*1.45,0,1)
+                    local top=clamp((face*.50+far*.50-.47)*3.7,0,1)
+                    local shadow=clamp((.56-face*.34-far*.66)*2.65,0,1)
+                    local rock=material*foreground*relief*(1-canopy*.62)
+                    local sunlit=rock*top*(.31+lambert*.69)*sun
+                    local lee=rock*shadow*(.27+shade*.73)
+                    local luma=clamp((r*.28+g*.58+b*.14)/alpha,0,1)
                     local sky=normal*.92+.08
-                    local fill=material*shade*sky*(.25+density*.22)
-                        *half_tone*(1-half_tone)
-                    out_r=out_r+alpha*fill*(.94-haze*.10)
-                    out_g=out_g+alpha*fill*(1.18-haze*.10)
-                    out_b=out_b+alpha*fill*(1.31-haze*.18)
+                    local fill=material*shade*sky*(.25+density*.22)*luma*(1-luma)
+                    local gain=sunlit*(.24+.29*(1-luma))
+                    out_r=out_r*(1-.18*lee)+alpha*(gain*(.25+haze*.09)+fill*(.94-haze*.10))
+                    out_g=out_g*(1-.125*lee)+alpha*(gain*.197+fill*(1.18-haze*.10)+lee*.015)
+                    out_b=out_b*(1-.055*lee)+alpha*(gain*.122+fill*(1.31-haze*.18)+lee*.057)
                 end
                 -- Continue the atmosphere over the surface as the light
                 -- travels tangentially. Keep the terrain legible just in
