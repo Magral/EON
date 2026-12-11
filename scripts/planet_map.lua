@@ -1483,8 +1483,10 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
                 local alpine=r.biome=="alpine"
                 local temp=r.climate_mean_temperature or r.temperature or .55
                 local open=r.biome=="savanna" or r.biome=="grassland"
+                local forest=r.biome=="temperate_forest" or r.biome=="boreal_forest" or r.biome=="rainforest"
                 if (alpine and altitude>.62 or open and altitude>.56 and dry>.48
-                    or r.biome=="desert" and altitude>.35 and dry>.53 and temp>.54) then
+                    or r.biome=="desert" and altitude>.35 and dry>.53 and temp>.54
+                    or forest and altitude>.55) then
                     local roll=noise_sample(col,row,salt+5557)
                     local gx=col+(roll-.5)*.24
                     local gy=row+(noise_sample(col,row,salt+5549)-.5)*.25
@@ -1492,7 +1494,11 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
                     local projection=math.sqrt(1-lat*lat)
                     local lon=(gx-8.5)/8
                     local strike,sunface,cut=sculpt_sample(sculpt,gx,gy)
-                    if projection>.46 and math.abs(lon)<.88 then
+                    local visible=projection>.46 and math.abs(lon)<.88
+                    -- Forest landmarks reveal actual outcrops on high
+                    -- ridges, not slabs that replace an entire forest.
+                    local exposed=not forest or strike+cut*.78>.18 or altitude>.69
+                    if visible and exposed then
                         -- Anchor the flank along the change of illumination
                         -- across the underlying ridge, not an arbitrary angle.
                         local _,west=sculpt_sample(sculpt,gx-.12,gy)
@@ -1503,11 +1509,11 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
                         local fall=clamp((lower-upper)*.19,-.12,.12)
                         ridges[#ridges+1]={px=size*(.5+lon*projection*.5),py=size*(.5+lat*.5),
                             score=altitude*.49+dry*.15+strike*.23+cut*.13+roll*.17,
-                            sz=size*(.064+altitude*.030+roll*.016)*projection,
-                            tone=light*(.72+sunface*.39),wet=1-dry,
+                            sz=size*(.078+altitude*.029+roll*.018)*projection,
+                            tone=light*(.66+sunface*.44),wet=1-dry,
                             cool=clamp((.55-temp)*1.6,0,.62),flip=lean<0,lean=lean,fall=fall,
                             image=rock[1],extra=rock[2],alpine=alpine,index=(row-1)*16+col,
-                            biome=r.biome}
+                            forest=forest,biome=r.biome}
                     end
                 end
             end
@@ -1572,15 +1578,17 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
     table.sort(ridges,function(a,b)
         return a.score>b.score or (a.score==b.score and a.index<b.index)
     end)
-    local mountains={}
+    local mountains,types={},{}
     for _,q in ipairs(ridges) do
-        if #mountains>=2 then break end
-        local separate=true
+        if #mountains>=4 then break end
+        local family=q.forest and "forest" or q.alpine and "alpine" or q.biome
+        local separate=(types[family] or 0)<2
         for _,previous in ipairs(mountains) do
             if (q.px-previous.px)^2+(q.py-previous.py)^2<(size*.16)^2 then separate=false; break end
         end
         if separate then
             mountains[#mountains+1]=q
+            types[family]=(types[family] or 0)+1
             -- First lay the lower bench, then the back of the massif,
             -- finally its surviving narrow shoulder. Chip texture and
             -- lithology come from authored pieces; placement is procedural.
@@ -1589,8 +1597,9 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
                 stamp(q.px+arm*q.sz*.22,q.py-q.sz*(.092+q.fall),q.sz*.93,q.sz*(q.alpine and .42 or .30),
                     q.extra,q.tone*.85,q.wet,q.cool,q.flip,true,true,q.biome,nil,q.lean*.42,.10)
             end
-            stamp(q.px-arm*q.sz*.091,q.py,q.sz*(1.09+math.abs(q.lean)),q.sz*(q.alpine and .53 or .42),
-                q.image,q.tone,q.wet,q.cool,q.flip,true,true,q.biome,nil,q.lean,.07)
+            stamp(q.px-arm*q.sz*.091,q.py,q.sz*(1.09+math.abs(q.lean)),
+                q.sz*(q.alpine and .54 or q.forest and .36 or .42),
+                q.image,q.tone,q.wet,q.cool,q.flip,true,true,q.biome,nil,q.lean,q.forest and .14 or .07)
             if q.extra then
                 stamp(q.px-arm*q.sz*.24,q.py+q.sz*q.fall,q.sz*.58,q.sz*(q.alpine and .47 or .34),
                     q.extra,q.tone*.94,q.wet,q.cool,not q.flip,true,true,q.biome,nil,q.lean*.60,.16)

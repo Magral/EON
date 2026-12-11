@@ -61,7 +61,10 @@ function M.orbital_stands()
         geology={alpine=basalt_asset and {basalt_asset,midland and midland[1]},
             desert=arid_assets and {arid_assets[2],arid_assets[1]},
             savanna=midland and {midland[1],basalt_asset or nil},
-            grassland=basalt_asset and {basalt_asset,midland and midland[1]}}}
+            grassland=basalt_asset and {basalt_asset,midland and midland[1]},
+            temperate_forest=basalt_asset and {basalt_asset,midland and midland[1]},
+            boreal_forest=basalt_asset and {basalt_asset},
+            rainforest=basalt_asset and {basalt_asset}}}
 end
 
 local function no_checkpoint() end
