@@ -271,6 +271,51 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
         local sw,se=noise_sample(a,iy+1,k),noise_sample(b,iy+1,k)
         return (nw+(ne-nw)*u)*(1-v)+(sw+(se-sw)*u)*v
     end
+    -- Pick the anchors from the real inland highlands, not a second map.
+    -- A ridge system has its own direction, breadth and climate-dependent
+    -- erosion. Spread systems between highlands instead of painting a grid.
+    local function step_x(x)
+        return (x+.5)%1-.5
+    end
+    local candidates,bastions={},{}
+    for r=1,6 do
+        for c=0,15 do
+            local i=r*16+c+1
+            if land[i]>.8 and elevations[i]>.47 then
+                local elev=elevations[i]
+                local west,east=r*16+(c-1)%16+1,r*16+(c+1)%16+1
+                local north,south=i-16,i+16
+                local shelter=(land[west]+land[east]+land[north]+land[south])*.25
+                local grade_x=(elevations[east]-elevations[west])*.62
+                local grade_y=(elevations[south]-elevations[north])*.62
+                local angle=math.atan2 and math.atan2(grade_x,-grade_y) or
+                    (grade_y~=0 and math.atan(-grade_x/grade_y) or math.pi*.5)
+                local wobble=noise_sample(c,r,salt+905)
+                candidates[#candidates+1]={i=i,x=(c+.5+(wobble-.5)*.49)/16,
+                    y=(r+.5+(noise_sample(c,r,salt+491)-.5)*.52)/8,
+                    score=elev*.66+shelter*.25+wobble*.15,
+                    angle=angle+(wobble-.5)*1.16,
+                    elev=elev,wet=regions[i].moisture or .55}
+            end
+        end
+    end
+    table.sort(candidates,function(a,b)
+        return a.score==b.score and a.i<b.i or a.score>b.score
+    end)
+    for _,c in ipairs(candidates) do
+        local distinct=true
+        for _,p in ipairs(bastions) do
+            local dx,dy=step_x(c.x-p.x),c.y-p.y
+            if dx*dx+(dy*.88)^2<.0144 then distinct=false;break end
+        end
+        if distinct then
+            c.cos,c.sin=math.cos(c.angle),math.sin(c.angle)
+            c.length=.115+c.elev*.045
+            c.breadth=.037+(1-c.wet)*.029
+            bastions[#bastions+1]=c
+            if #bastions==10 then break end
+        end
+    end
     for py=0,h-1 do
         local v=(py+.5)/h
         local gy=.5+v*8
@@ -335,13 +380,37 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
             local inset=clamp((.52-spur)*2.26,0,1)*clamp(1-math.abs(ridge)*8.8,0,1)
             local range=mass*interior*endwall
             local strata=range*(plateau*.175+bench*.057-foot*.066-inset*.052)
+            local mountain,broken,ravine=0,0,0
+            if interior>.05 and base>.44 then
+                for _,p in ipairs(bastions) do
+                    local dx,dy=step_x(u-p.x),v-p.y
+                    if math.abs(dx)<.19 and math.abs(dy)<.19 then
+                        local along=(dx*p.cos+dy*p.sin)/p.length
+                        local across=(-dx*p.sin+dy*p.cos)/p.breadth
+                        local taper=clamp(1-math.abs(along),0,1)
+                        if taper>0 and math.abs(across)<1.9 then
+                            local arc=across+(along*.63)^2-.16+(curl-.5)*.62
+                            local crown=clamp(1-math.abs(arc)*(arc<0 and 1.86 or 1.11),0,1)
+                            local bench=clamp(1-math.abs(arc-.51)*2.20,0,1)
+                            local notch=clamp((.53-spur)*3.2,0,1)
+                                *clamp(1-math.abs(arc+.26)*2.65,0,1)
+                            local source=taper*taper*(3-2*taper)*clamp((p.elev-.40)*2.19,0,1)
+                            local gully=notch*source*p.wet
+                            mountain=math.max(mountain,source*(crown*.57+bench*.26)-gully*.30)
+                            broken=math.max(broken,source*(crown*.62+bench*.16))
+                            ravine=math.max(ravine,gully)
+                        end
+                    end
+                end
+            end
+            local inland=interior*clamp((base-.44)*4.5,0,1)
             heights[i]=shelf-depth+(base-.38)*shore*.62
                 +mass*(.12*basin+.28*peak-interior*peak*.04+.10*shoulders+.097*escarpment)-incision*.24
-                +(spur-.5)*littoral*(.017+.024*uplift)+strata
+                +(spur-.5)*littoral*(.017+.024*uplift)+strata+inland*(mountain*.47-ravine*.19)
             shelves[i]=littoral*clamp((.73-base)*2.45+curl*.38,0,1)
             forms[i]=mass*clamp((peak*(.76-interior*.06)+shoulders*.18+escarpment*.46)*1.29,0,1)
-                +range*(plateau*.16+bench*.10)
-            cuts[i]=incision
+                +range*(plateau*.16+bench*.10)+inland*broken*.42
+            cuts[i]=incision -- Keep coastal incisions and shoreline decisions unchanged.
         end
         if checkpoint then checkpoint(py+1,h+1) end
     end
