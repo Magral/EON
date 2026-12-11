@@ -612,30 +612,35 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             -- breaks on the ribs, not at a flat mask edge.
                             local lateral=(x-open)/max(.11,w+.15)
                             local silt=mottle(lateral*2.7+terrain_bend*.51, y*8.0+phase,salt+887)
-                            -- Two wind-carved moraine fans arc toward the
-                            -- same wash. Each ridge has a lit gravel lip and
-                            -- a cold lee; silt opens broad breaks in the snow.
+                            -- Overlapping tongues of scree widen from the
+                            -- pass. Their edges break on boulders and ridges,
+                            -- not on a single periodic band across the card.
                             local from_pass=unit((channel_top-y)/max(.10,channel_top))
-                            local flow=abs(lateral)*2.84/(.64+from_pass*.71)
-                                +y*7.0+silt*.72+terrain_bend*.35
-                            local roll=sin(flow*2.05)
-                            local ramp=sin(flow*2.05+1.23)
-                            local fan=unit(.84-abs(lateral)*.12+talus*.35-grade*.17)
-                            local rib=unit((roll-.09+silt*.32)*1.6)*fan
-                            local split=unit((silt+.34*ramp+patch*.28-.44)*2.6)
-                            local wind=mottle(v*4.1+terrain_depth*.63,y*5.9+terrain_bend*.25,salt+193)
-                            local hollow=unit(.46+wind*.60+patch*.24-grade*.44-rib*.42)
-                            local drift=unit((frost*.89+hollow*.61+strata*.071-.64)*4.3)
-                                *(1-rib*.84)*(1-split*.37)
-                            -- Light carries the same warm/cool separation
-                            -- into the lower drift, without recolouring scree.
-                            local sunward=unit(light*.69+shaft*.43+roll*.10-grade*.24)*(.57+solar*.43)
-                            local shade=unit((1-sunward)*.60+rib*.30)
-                            local edge=unit(1-abs(drift-.48)*3.3)*unit(wind+.60)*sunward
-                            local snow=.43+sunward*.44+rime*.056+edge*.096
-                            local slate=.126+light*.24+rib*.12+silt*.10+
-                                fan*unit(ramp*.57+shaft*.32)*.073-
-                                fan*unit(-ramp*.65)*.048
+                            local flow=abs(lateral)*2.77/(.61+from_pass*.77)
+                            local side_salt=lateral<0 and 123 or 271
+                            local spreading=mottle(flow*2.7+terrain_bend*.61,
+                                y*7.7+from_pass*1.41,salt+side_salt)
+                            -- Grain is tied to the ground plane, not the
+                            -- spreading coordinate: no repeated furrows.
+                            local debris=mottle(v*34.7+spreading*1.7,y*29.4+phase,salt+619)
+                            local grit=mottle(v*97.8+debris*2.7,y*91.0+strata*2.1,salt+1889)
+                            local chute=flow+spreading*.59+silt*.35+terrain_bend*.26
+                            local first=unit(1-abs(chute-.83)*1.75)
+                            local second=unit(1-abs(chute-1.94)*1.13)
+                            local fan=unit(.64-abs(lateral)*.12+talus*.52-grade*.20)
+                            local tongue=unit(max(first,second*(.69+spreading*.43))
+                                *(1+debris*.57)+spreading*.26-.16)
+                            local rib=unit(tongue*1.40+debris*.81+grit*.28-.23)*fan
+                            local lip=unit((debris+grit*.45+.17)*2.8)*rib
+                            local hollow=unit(.43+spreading*.48+patch*.26-grade*.36-rib*.52)
+                            local drift=unit((frost*.84+hollow*.68+strata*.088-.59)*4.6)
+                                *(1-rib*.88)
+                            local sunward=unit(light*.72+shaft*.39+spreading*.17-grade*.19)*(.56+solar*.44)
+                            local shade=unit((1-sunward)*.52+rib*.31)
+                            local edge=unit(1-abs(drift-.48)*3.3)*unit(.61+spreading)*sunward
+                            local snow=.43+sunward*.44+rime*.056+edge*.096+grit*.047
+                            local slate=.128+light*.23+rib*.14+silt*.11+lip*.091
+                                +debris*(.14+rib*.10)+grit*(.046+lip*.040)-shade*rib*.063
                             soil_r=slate*(.93+oxide*.31)*(1-drift)+(snow+sunward*.042)*drift
                             soil_g=slate*(.93+oxide*.09)*(1-drift)+(snow+.065)*drift
                             soil_b=slate*(1.15-oxide*.31)*(1-drift)+(snow+.132+shade*.04-sunward*.045)*drift
@@ -688,10 +693,16 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local lg=.33+silt*.092-mud*.107
                     local lb=.20+silt*.12+mud*.022
                     if recipe.alpine then
-                        local bank=unit(.65+strata*.30-seam*.16)
-                        cover=cover*(.49+.46*bank)
-                        local slate=.24+silt*.139-mud*.101
-                        lr,lg,lb=slate*.85,slate*.99,slate*1.15
+                        -- A dry highland channel is an irregular string
+                        -- of deposits, leaving local ground between pools.
+                        local lateral=(x-open)/max(.008,w)
+                        local broken=mottle(v*11.7+lateral*1.4,y*37.4+phase,salt+493)
+                        local stones=mottle(v*42.1,y*58.2+strata*2.3,salt+661)
+                        local bar=unit((broken*.93+strata*.57+stones*.39-.13)*3.4)
+                        local wet_patch=unit(.42+moisture*.41+mud*.30-broken*.53)
+                        cover=cover*(.19+bar*.61+wet_patch*.10)
+                        local slate=.23+silt*.15-wet_patch*.091+stones*.103+shaft*.038
+                        lr,lg,lb=slate*.88,slate*1.01,slate*1.15
                     elseif steppe then
                         -- Cold sediment and clumped grasses break up the
                         -- channel edge instead of a bright continuous stripe.
