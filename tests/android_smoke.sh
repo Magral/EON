@@ -216,8 +216,13 @@ def gui_y(value):
 
 margin = max(14, logical_width * 0.018)
 right = logical_width - margin - 48
-tab_width = 63 - 48 / 7
-tabs = right - tab_width * 7 - 62
+nav_left = margin + 92
+column = (right - 238 - 144 - nav_left) / 7
+console = column >= 50
+tab_width = min(78, column) if console else 63 - 48 / 7
+tabs = nav_left if console else right - tab_width * 7 - 62
+archive_button = right - 184 if console else tabs - 61
+settings_button = right - 103 if console else margin + 258
 def tab(index):
     return x(tabs + (index - 0.5) * tab_width)
 
@@ -255,13 +260,13 @@ side_width = max(180, logical_width - map_area - 2*margin - 28)
 founder_x = side_left + side_width * .10 + 17
 civ_scene_bottom = 540 - 100 - 540 * .263
 founder_y = civ_scene_bottom - 79 + 1
-# Stay inside the button (3..31), below the transient Android status bar.
+# Tap below the transient Android status bar, inside either settings layout.
 settings_tap_y = 27
-print(y(28), x(right - 30), x(tabs - 61), y(28),
+print(y(28), x(right - 30), x(archive_button), y(28),
       x(margin * 2 + archive_card / 2), x(margin * 2 + archive_card * 1.5 + logical_width*.018), y(413),
       tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(side_left + side_width / 2), gui_y(75), tab(4), tab(5), tab(6),
       x(species_layer), gui_y(layer_y), x(species_layer + 104), x(logical_width / 2), gui_y(540 * .40),
-      x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
+      x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(settings_button), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
       x(side_left + side_width / 2), gui_y(civ_scene_bottom - 37),
       x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(map_left + map_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
