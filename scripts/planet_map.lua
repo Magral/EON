@@ -645,21 +645,29 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             -- Paint the broad bodies first. A darker trough
                             -- follows the same bent front as turquoise water
                             -- on the lit side; neither is an additive ribbon.
-                            local join=delta+(ripple-.5)*.11
+                            -- Stretch the mixing pockets along the front,
+                            -- then pinch them off where the two currents
+                            -- diverge. One continuous field makes both the
+                            -- ends and the trailing filaments.
+                            local mix=smooth_noise(flow*.82+(cross-flow*.29)*.36,
+                                cross*.29+curl*3.2+ribbon*.86,terrain_salt+19609)
+                            local striation=(ripple-.5)*(.14+mix*.09)
+                            local join=delta+striation+(mix-.5)*.14
                             local warm_bank=clamp((join+.06)*4.2,0,1)
                                 *clamp((.64-join)*2.7,0,1)
                             local cold_bank=clamp((-join+.018)*2.8+trough*.24,0,.86)
                             local streak=clamp(1-math.abs(join-.027)*12.8,0,1)
-                            local eddy=clamp((.44+ribbon*.59+curl*.24-trough*.35)*1.12,0,1)
-                            local transport=warm_bank*eddy*basin*(1-cap*.45)
+                            local eddy=clamp(.24+ribbon*.46+curl*.23-trough*.33,0,1)
+                            local pockets=clamp((mix*.96+basin_wind*.31-.41)*2.85,0,1)
+                            local fogged=clamp((join-.12)*2.2,0,.30)
+                            local transport=warm_bank*(eddy*pockets+fogged*.44)*basin*(1-cap*.45)
                                 *clamp(.22+light*.81,0,.94)
                             local depth=cold_bank*basin
                             local warmth=clamp((ocean_color.g-ocean_color.r)*3.95,.22,.85)
-                            -- Glints appear only in short groups near the
-                            -- front, aligned with the wake, not across the
-                            -- whole hemisphere or all along the ice edge.
+                            -- A short broken filament hugs the shear edge
+                            -- only where there is wind to bring it out.
                             local crest=clamp((ripple+.28*ribbon-.59)*3.25,0,.78)
-                            local wake=streak*streak*crest*light*basin*(1-cap*.64)
+                            local wake=streak*streak*crest*light*basin*pockets*(1-cap*.64)
                             local lean=(curl-.5)*.24+spin*.13
                             local zenith=clamp(1.02-(nx+.30+lean)^2*1.23-(ny-.31)^2*1.54,0,1)
                             local window=clamp((basin_wind+.35*ripple-.39)*1.9,0,.92)
