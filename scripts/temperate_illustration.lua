@@ -529,18 +529,33 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 bank=bank-.057+sin(v*4+phase)*.036
             end
             local land=unit((bank-y)*height)
+            local escarp,backslab,gully_shade,stone_bench
             if recipe.alpine and projected then
-                -- The lower outwash fans climb into the same mountains,
-                -- instead of hiding them behind a level cut across the card.
-                local wall=unit((abs(x-open)-w*.68)/max(.04,w*3.2))
-                local lobe=mottle(v*8.6+terrain_bend*.72,y*5.2+phase,salt+547)
-                local scree=mottle(v*4.8+terrain_bend*.53,y*6.2+phase,salt+1807)
-                local joggle=(lobe*.085+scree*.072)*wall
-                local recess=unit(1-abs(x-open)/max(.10,w*2.8))
+                -- The near valley is cut into bedrock. A terrace is one
+                -- connected ground surface: the same field moves the bank
+                -- outline and lays out its faces, shaded breaks and talus.
+                local dist=abs(x-open)
+                local wall=unit((dist-w*.68)/max(.04,w*3.2))
+                local reach=unit((channel_top-y)/channel_top)
+                local sidebank=x<open and -1 or 1
+                local traverse=dist/max(.15,w+.16+reach*.095)
+                local offset=mottle(v*7.1+y*2.7,salt*.001+phase,salt+547)
+                local fracture=mottle(v*16.1+y*17.9,phase+y*13.4,salt+1807)
+                local bed=mottle(v*3.72+sidebank*y*1.6,y*6.37+phase,salt+1237)
+                local folded=traverse*(1.09+sidebank*.11)+bed*.47
+                    +offset*.42+fracture*.093+terrain_bend*.22
+                local bedrock=unit((wall*.58+reach*.32+bed*.39-.27)*2.65)
+                local lip1=unit(1-abs(folded-(.81+reach*.17))*5.0)
+                local lip2=unit(1-abs(folded-(1.64-reach*.15))*5.6)
+                local lip=max(lip1*(.60+unit(.45+offset*1.6)*.40),
+                    lip2*unit(.55+bed*1.18+fracture*.71))
+                escarp=lip*bedrock
+                backslab=unit((lip*.54+bed*.86+traverse*.12-.10)*2.1)*bedrock
+                gully_shade=unit((.14-bed+fracture*.46-lip*.48)*3.25)*wall
+                stone_bench=folded
+                local joggle=(offset*.085+fracture*.062)*wall+escarp*.049
+                local recess=unit(1-dist/max(.10,w*2.8))
                 local apron=unit((bank+joggle+wall*.032-recess*.046-y)*31)
-                -- Outwash can mantle the near toe, but it cannot veil
-                -- remote rock faces. Keep the actual projected slope
-                -- visible above a fan even when its 2D silhouette overlaps.
                 local surface=profile.rows[j]
                 local ground=surface and unit((surface[1]-.46)*2.65+(.39-y)*1.46) or 1
                 land=apron*apron*(3-2*apron)*ground
@@ -691,6 +706,27 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                                 +(snow*key_g+.031+diffuse*sky_g)*drift
                             soil_b=(slate*(1.16-oxide*.27)+diffuse*sky_b)*(1-drift)
                                 +(snow*key_b+.065+diffuse*sky_b)*drift
+                            if escarp then
+                                -- Different materials on the terrace floor,
+                                -- cleaved face and apron. Cooler bounce on
+                                -- the shaded side keeps the fracture visible.
+                                local litface=unit(shaft*.51+light*.61+.17)
+                                local split=mottle(v*26+y*4.8,stone_bench*11.2+phase,salt+721)
+                                local lamina=unit(1-abs(split+grit*.22-.071)*6)
+                                local plate=unit(backslab*(.66+lamina*.34))
+                                local cut=escarp*unit(.37+gully_shade*.54+split*.27)
+                                local base=.15+litface*.27+lamina*.059
+                                    +split*.08-grit*.040-cut*.086
+                                local snowedge=unit((frost*.76+gully_shade*.55+basin*.33
+                                    -escarp*.60-.49)*4.7)*plate
+                                local chill=unit(frost*1.63+(1-recipe.heat)*.44)
+                                local warm=(1-chill)*(.54+oxide*.46)
+                                soil_r=soil_r+(base*(.79+oxide*.43)+warm*.053-soil_r)*plate+snowedge*.28
+                                soil_g=soil_g+(base*.96+warm*.027-soil_g)*plate+snowedge*.37
+                                soil_b=soil_b+(base*(.89+chill*.28)+chill*.028-soil_b)*plate+snowedge*.42
+                                soil_r,soil_g,soil_b=soil_r*(1-cut*.19),soil_g*(1-cut*.14),soil_b*(1-cut*.08)
+                                cover=cover*(1-plate*.88)
+                            end
                             stone=stone*(.38+rib*.48)*(1-drift)
                             cover=cover*(1-drift*.95)*(1-rib*.75)*.26
                             noise=noise*.20
