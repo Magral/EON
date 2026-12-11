@@ -824,14 +824,19 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         lee=clamp(1-math.abs(phase-.52)*3.25,0,1)*terraces
                         local broken=clamp(.65+gradient*3.1+(face-.50)*.29,.26,1)
                         scarp,lee=scarp*broken,lee*(1-broken*.53)
-                        -- In the orbital illustration, let the actual local
-                        -- biome palette lead instead of a uniform green base.
-                        -- Weight the interior of each zone a little more than
-                        -- the margins. Sediment and canopy share a transition,
-                        -- but have different material responses to light.
-                        local a,b,c,d=land_mask[nw]*west_weight*north_weight,land_mask[ne]*tx*north_weight,
-                            land_mask[sw]*west_weight*ty,land_mask[se]*tx*ty
-                        a,b,c,d=a*(.38+a),b*(.38+b),c*(.38+c),d*(.38+d)
+                        -- Give neighbouring climates coherent material beds.
+                        -- Warp the climate boundary within the existing land
+                        -- quad along the eroded folds; never warp geography
+                        -- or let a neighbouring ocean supply land pigments.
+                        local patch_gate=clamp((land-shoreline-.04)*4,0,1)
+                        local orient=(spline-.5)*.24+(ravine-.35)*.12
+                        local cross=(striae-.5)*.18+(crest-.43)*.10
+                        local mx=clamp(tx+tx*(1-tx)*(orient+cross)*4*patch_gate,0,1)
+                        local my=clamp(ty+ty*(1-ty)*(orient-cross)*4*patch_gate,0,1)
+                        local a,b,c,d=land_mask[nw]*(1-mx)*(1-my),land_mask[ne]*mx*(1-my),
+                            land_mask[sw]*(1-mx)*my,land_mask[se]*mx*my
+                        a,b,c,d=a*(.07+a*(.42+a)),b*(.07+b*(.42+b)),
+                            c*(.07+c*(.42+c)),d*(.07+d*(.42+d))
                         local total=a+b+c+d
                         local marsh=(wetlands[nw]*a+wetlands[ne]*b+wetlands[sw]*c+wetlands[se]*d)/total
                         local aridity=(xeric[nw]*a+xeric[ne]*b+xeric[sw]*c+xeric[se]*d)/total
@@ -843,8 +848,9 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         -- Mineral dust and diffuse sky bounce soften palette
                         -- extremes. Biomes keep their character, but bare
                         -- earth and vegetation are surfaces, not map tints.
+                        local dye=.77+patch_gate*.13
                         pigment_r,pigment_g,pigment_b=
-                            pigment_r*.74+luma*.26,pigment_g*.74+luma*.26,pigment_b*.74+luma*.26
+                            luma+(pigment_r-luma)*dye,luma+(pigment_g-luma)*dye,luma+(pigment_b-luma)*dye
                         -- Build continuous material areas before lighting.
                         -- Dark hollows, broken tree belts and warm benches meet
                         -- at the same landform, rather than grading everything

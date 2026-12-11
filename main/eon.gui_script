@@ -748,7 +748,7 @@ end
 -- mask. The lower edge starts fully opaque to avoid a bright hairline
 -- between the fade and the footer.
 local function draw_planet_footer_fade(self,g)
-    local name,size,key="eon_planet_footer_fade",64,"footer-tone-v1"
+    local name,size,key="eon_planet_footer_fade",64,"footer-tone-v2"
     local state=self.dynamic_textures[name]
     if not state or state.revision~=key then
         local rows={}
@@ -762,7 +762,7 @@ local function draw_planet_footer_fade(self,g)
         end
         if not upload_texture(self,name,4,size,table.concat(rows),key) then return end
     end
-    local depth=35
+    local depth=19
     local node=add_box(self,g.width*.5,g.map_near_bottom-1+depth*.5,g.width,depth,
         vmath.vector4(1,1,1,1))
     gui.set_texture(node,name)
@@ -1407,7 +1407,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v29:"..tostring(year)
+            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v30:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
