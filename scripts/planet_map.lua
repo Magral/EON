@@ -291,7 +291,7 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint,atlas)
     local w,h=288,144
     local heights,forms,shade,cuts,shelves,faces,stone_beds,bed_edges={},{},{},{},{},{},{},{}
     local salt=(seed+6421)*144269
-    local authored={}
+    local authored,fault_high,fault_low={},{},{}
     local function noise(x,y,period,k)
         local ix,iy=math.floor(x),math.floor(y)
         local u,v=x-ix,y-iy
@@ -425,15 +425,17 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint,atlas)
                         local across=(-dx*p.sin+dy*p.cos)/p.breadth
                         local taper=clamp(1-math.abs(along),0,1)
                         if taper>0 and math.abs(across)<1.9 then
-                            local arc=across+(along*.63)^2-.16+(curl-.5)*.62
+                            -- Shape the large profile first, before
+                            -- stamped relief supplies fractures. A glacial
+                            -- cirque, dry mesa and eroded wet fold must cast
+                            -- different silhouettes and shadows from orbit.
+                            local province=(p.family==3 and .31) or (p.family==1 and .10) or .20
+                            local arc=across+along*along*province+along*p.mirror*.15-.15+(curl-.5)*.49
                             local shoulder=clamp(1-math.abs(arc+.16)*1.46,0,1)
                             local bench=clamp(1-math.abs(arc-.61)*2.12,0,1)
-                            local source=taper*taper*(3-2*taper)*clamp((p.elev-.40)*2.19,0,1)
-                            -- A broad inclined crown meets a short, steep
-                            -- escarpment. Below it a second shelf and a
-                            -- connected lee basin, not more surface grain.
+                            local source=taper*taper*(3-2*taper)*clamp((p.elev-.40)*2.34,0,1)
                             local rim=arc+.12+along*.14+(spur-.5)*.13
-                            local head=clamp((rim+.062)*11.8,0,1)
+                            local head=clamp((rim+.062)*13.2,0,1)
                             local back=clamp((.88-rim)*1.32,0,1)
                             local plateau=head*head*(3-2*head)*back
                             local basin=clamp(1-math.abs(rim+.35)*2.12,0,1)
@@ -441,9 +443,40 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint,atlas)
                                 *clamp((.83+along)*1.24,0,1)
                             local chute=clamp((.53-spur)*3.2,0,1)
                                 *clamp(1-math.abs(arc+.26)*2.65,0,1)
-                            local gully=(basin*.56+chute*.44)*source*(.33+p.wet*.67)
-                            mountain=math.max(mountain,source*(shoulder*.24+plateau*.78+bench*.11+foot*.12)-gully*.30)
-                            broken=math.max(broken,source*(plateau*.78+shoulder*.22+foot*.18))
+                            local core,footprint,gully
+                            if p.family==3 then
+                                -- U-shaped floor opens outward. Steep
+                                -- walls and the head of the cirque stay one
+                                -- connected form even under snow.
+                                local bowl=(across+.24)^2+(along*p.mirror+.23)^2*.62
+                                local wall=clamp((bowl-.11)*6.0,0,1)*clamp((.93-bowl)*2.72,0,1)
+                                local outlet=clamp((along*p.mirror+.21)*2.3,0,1)*basin
+                                local hollow=clamp((.43-bowl)*3.0,0,1)
+                                footprint=wall*(1-outlet*.77)
+                                core=footprint*.76+plateau*.26+foot*.12
+                                gully=hollow*.63+outlet*.27
+                            elseif p.family==1 then
+                                -- Broad dry tableland with a single fast
+                                -- drop and a lower ledge; branching gullies
+                                -- are sparse and grow from the drop.
+                                local tableland=head*clamp((1.12-rim)*1.63,0,1)
+                                footprint=clamp(tableland*.92+bench*.16,0,1)
+                                core=footprint*.87+foot*.16
+                                gully=chute*.38+basin*.25
+                            else
+                                -- Wet systems erode on both sides of their
+                                -- divide. Connected ribs separate tributary
+                                -- valleys rather than repeating one mesa.
+                                local branch=clamp(1-math.abs(rim+.38+along*.32*p.mirror)*5.1,0,1)
+                                    *clamp((.7+along*p.mirror)*1.74,0,1)
+                                local gulch=clamp((.52-spur)*3.1,0,1)*shoulder
+                                footprint=clamp(plateau*.95+branch*.53,0,1)*(1-gulch*.33)
+                                core=footprint*.74+shoulder*.19+foot*.13
+                                gully=basin*.32+chute*.34+gulch*.47
+                            end
+                            gully=gully*source*(.32+p.wet*.67)
+                            mountain=math.max(mountain,source*core-gully*.38)
+                            broken=math.max(broken,source*(footprint*.78+foot*.19))
                             ravine=math.max(ravine,gully)
                             if atlas then
                                 -- Rotate the sampled shape with its real
@@ -477,9 +510,11 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint,atlas)
             stone_beds[i]=bed
             bed_edges[i]=inland*contact*clamp(.24+endwall*.65+mountain*.54,0,1)
             authored[i]=clamp(ink*inland,-.80,.80)
+            fault_high[i]=inland*broken
+            fault_low[i]=inland*ravine
             heights[i]=shelf-depth+(base-.38)*shore*.62+uplifted+authored[i]*.42
                 +mass*(.12*basin+.28*peak-interior*peak*.04+.10*shoulders+.097*escarpment)-incision*.24
-                +(spur-.5)*littoral*(.017+.024*uplift)+strata+inland*(mountain*.61-ravine*.24)
+                +(spur-.5)*littoral*(.017+.024*uplift)+strata+inland*(mountain*.76-ravine*.32)
             shelves[i]=littoral*clamp((.73-base)*2.45+curl*.38,0,1)
             forms[i]=mass*clamp((peak*(.76-interior*.06)+shoulders*.18+escarpment*.46)*1.29,0,1)
                 +range*(plateau*.16+bench*.10)+inland*(broken*.42+author*.36)
@@ -516,7 +551,8 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint,atlas)
         if checkpoint then checkpoint(py+1,h+1) end
     end
     return {w=w,h=h,forms=forms,shade=shade,cuts=cuts,shelves=shelves,faces=faces,
-        stone_beds=stone_beds,bed_edges=bed_edges,authored=authored}
+        stone_beds=stone_beds,bed_edges=bed_edges,authored=authored,
+        fault_high=fault_high,fault_low=fault_low}
 end
 
 local function sculpt_sample(field,x,y,macro)
@@ -531,9 +567,11 @@ local function sculpt_sample(field,x,y,macro)
     local wa,wb,wc,wd=(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty
     local f,s,g,bottom=field.forms,field.shade,field.cuts,field.shelves
     local face=macro and field.faces
-    local bed=macro=="material" and field.stone_beds
+    local bed=(macro=="material" or macro=="profiles") and field.stone_beds
     local edge=bed and field.bed_edges
     local ink=bed and field.authored
+    local raised=macro=="profiles" and field.fault_high
+    local cut=raised and field.fault_low
     return f[a]*wa+f[b]*wb+f[c]*wc+f[d]*wd,
         s[a]*wa+s[b]*wb+s[c]*wc+s[d]*wd,
         g[a]*wa+g[b]*wb+g[c]*wc+g[d]*wd,
@@ -541,7 +579,9 @@ local function sculpt_sample(field,x,y,macro)
         face and (face[a]*wa+face[b]*wb+face[c]*wc+face[d]*wd),
         bed and (bed[a]*wa+bed[b]*wb+bed[c]*wc+bed[d]*wd),
         edge and (edge[a]*wa+edge[b]*wb+edge[c]*wc+edge[d]*wd),
-        ink and (ink[a]*wa+ink[b]*wb+ink[c]*wc+ink[d]*wd)
+        ink and (ink[a]*wa+ink[b]*wb+ink[c]*wc+ink[d]*wd),
+        raised and (raised[a]*wa+raised[b]*wb+raised[c]*wc+raised[d]*wd),
+        cut and (cut[a]*wa+cut[b]*wb+cut[c]*wc+cut[d]*wd)
 end
 
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief, sculpt)
@@ -2123,7 +2163,8 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         local x,y=u*224,v*112
                         local patch=smooth_noise(x*1.83+y*.33,y*2.28-x*.54,detail_salt+317)
                         local grain=smooth_noise(x*6.2,y*4.9,shore_salt+1987)
-                        local strike,sunface,cut,_,face,bed,contact,ink=sculpt_sample(sculpt,sx,sy,"material")
+                        local strike,sunface,cut,_,face,bed,contact,ink,raised,hollow=
+                            sculpt_sample(sculpt,sx,sy,"profiles")
                         -- A forest at this scale reads as contiguous
                         -- stands separated by terraces, not green grain.
                         -- Let the catchment guide canopy coverage before
@@ -2153,12 +2194,18 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         local shoulder=(face-.50)*.80+(sunface-.50)*.43
                         local wall=clamp((strike*.46+high*.46-cut*.21+contact*.33-.40)*3.9,0,1)
                         local scarp=wall*clamp((contact*.48+math.abs(shoulder)*2.19+ink*.95+.12)*3.05,0,1)
-                        local grove=clamp((spread-.40-scarp*.13)*19.8,0,1)
+                        -- Carry the connected plate and its drainage into
+                        -- the final material pass. Otherwise an uphill
+                        -- ridge disappears under interpolated biome tint.
+                        local profiled=clamp((raised-.066)*5.5,0,.91)
+                        local ravine=clamp((hollow-.037)*8.6,0,.84)
+                        local slab_face=profiled*(1-ravine*.85)
+                        local grove=clamp((spread-.40-scarp*.13-slab_face*.18+ravine*climate*.16)*19.8,0,1)
                         local treeline=grove*canopy
                         local cap=clamp((math.abs(ny)-.65)*3.1,0,1)
                         local exposed=clamp((.455-spread)*12.8,0,1)
                         local rocks=clamp((high-.41)*3.2+strike*.39+scarp*.32,0,1)
-                            *clamp((exposed*.58+strike*.32+cliff*.22+patch*.12-cut*.14-.08)*3.65,0,1)
+                            *clamp((exposed*.58+strike*.32+cliff*.22+patch*.12-cut*.14-.08+slab_face*.34)*3.65,0,1)
                             *(1-treeline*.98)*(1-cap*.83)
                         local weight_f,weight_r=treeline*(.80+.19*scale),rocks*(.59+.24*scale)
                         if weight_f+weight_r>.004 then
@@ -2244,9 +2291,9 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 -- Light the top, wall and talus separately.
                                 -- The boundary belongs to the ridge/bed
                                 -- rather than to a colour gradient over it.
-                                local ledge=clamp((shoulder+.024)*8.6,0,1)
-                                local slab=scarp*ledge*(.39+crest_light*.61)
-                                local recess=scarp*(1-ledge)*(.51+cut*.29)
+                                local ledge=clamp((shoulder+.024)*8.6+slab_face*.31,0,1)
+                                local slab=clamp(scarp+slab_face*.64,0,1)*ledge*(.39+crest_light*.61)
+                                local recess=clamp(scarp*(1-ledge)*(.51+cut*.29)+ravine*.51,0,1)
                                 local scree=scarp*clamp((.55-step*.37-cut*.35)*2.1,0,1)
                                     *clamp((fold-.26)*2.8,0,1)
                                 local caprock=clamp((bed+.12)*1.35,0,1)
@@ -2256,8 +2303,8 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 rg=.140+light*.53+warmth_mix*.095+pale*.14+slab*.190+scree*.042
                                 rb=.191+light*.47-warmth_mix*.090+shadow*.088+slab*.165+scree*.037
                                 rr,rg,rb=rr*(1-recess*.61),rg*(1-recess*.49),rb*(1-recess*.28)
-                                weight_r=math.min(.89,weight_r*(.66+step*.58+escarpment*.43+fracture*.08+scarp*.50))
-                                weight_f=weight_f*(1-escarpment*.24-scarp*.34)
+                                weight_r=math.min(.89,weight_r*(.66+step*.58+escarpment*.43+fracture*.08+scarp*.50+slab_face*.49))
+                                weight_f=weight_f*(1-escarpment*.24-scarp*.34-slab_face*.24)
                             else
                                 weight_r=0
                             end
