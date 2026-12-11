@@ -1722,7 +1722,15 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         local patch=smooth_noise(x*1.83+y*.33,y*2.28-x*.54,detail_salt+317)
                         local grain=smooth_noise(x*6.2,y*4.9,shore_salt+1987)
                         local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
-                        local grove=clamp((patch+grain*.14+cut*.24-strike*.22-.40)*3.6,0,1)
+                        -- A forest at this scale reads as contiguous
+                        -- stands separated by terraces, not green grain.
+                        -- Let the catchment guide canopy coverage before
+                        -- adding the authored crown texture.
+                        local catchment=canopy>.09 and smooth_noise(
+                            x*.61+y*.28+cut*4.8,y*.83-x*.24+strike*3.1,detail_salt+15313) or .5
+                        local shelter=clamp((cut*.67+(1-high)*.54-strike*.33)*1.75,0,1)
+                        local spread=catchment*.74+shelter*.26+patch*.24+grain*.09
+                        local grove=clamp((spread-.43)*3.95,0,1)
                         local treeline=grove*canopy
                         local cap=clamp((math.abs(ny)-.65)*3.1,0,1)
                         local rocks=clamp((high-.54)*3.5+strike*.30,0,1)
@@ -1741,22 +1749,26 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 fr=.027+(n.r*ca+m.r*cb+o.r*cc+p.r*cd)*luz*(.87+lit*.29)
                                 fg=.047+(n.g*ca+m.g*cb+o.g*cc+p.g*cd)*luz*(.91+lit*.20)
                                 fb=.037+(n.b*ca+m.b*cb+o.b*cc+p.b*cd)*luz+shadow*.063
-                                -- Color lives in separated groves beyond the
-                                -- big illuminated faces, not a flat biome tint.
-                                local patchwork=smooth_noise(x*.52+y*.32+cut*4,
-                                    y*.63-x*.28+strike*3,detail_salt+15313)
+                                -- Distinct populations occupy coherent
+                                -- stands in sheltered slopes or exposed
+                                -- belts. Let their crowns catch light, while
+                                -- gaps and understory keep the deep hue.
                                 local leaf=(lilac[nw]*a+lilac[ne]*b+lilac[sw]*c+lilac[se]*d)/canopy
                                 local amber=(resin[nw]*a+resin[ne]*b+resin[sw]*c+resin[se]*d)/canopy
-                                local under=clamp((leaf-.17)*2.65,0,.81)
-                                    *clamp((patchwork+.22*cut-.33)*3.2,0,1)
-                                    *clamp((.94-sunface)*1.63,0,.91)
-                                local tips=clamp((amber-.19)*1.95,0,.76)
-                                    *clamp((.66-patchwork)*2.7+.17*strike,0,.92)
-                                    *clamp((sunface-.23)*1.5+lit*.37,0,.90)
-                                fr=fr+under*(.32+lit*.14)+tips*(.27+lit*.12)
-                                fg=fg*(1-under*.43)+tips*(.15+lit*.09)
-                                fb=fb+under*(.43+lit*.14)-tips*.048
-                                weight_f=weight_f*(.64+.37*lit+.15*shadow+.21*under+.15*tips)
+                                local cool_patch=clamp((catchment*.77+shelter*.27+patch*.10-.39)*4.7,0,1)
+                                local warm_patch=clamp((.69-catchment+strike*.12+patch*.11)*3.6,0,1)
+                                local under=clamp((leaf-.13)*3.1,0,.92)*cool_patch
+                                    *clamp((.93-sunface)*1.39+lit*.23,0,.95)
+                                local tips=clamp((amber-.16)*2.65,0,.84)*warm_patch
+                                    *clamp((sunface-.18)*1.65+lit*.46,0,.93)*(1-under*.78)
+                                local boundary=clamp(1-math.abs(spread-.545)*6.7,0,.86)
+                                    *clamp((lit-.21)*1.7,0,.87)
+                                local edge=boundary*(.24+sunface*.38)
+                                fr=fr+under*(.36+lit*.24)+tips*(.31+lit*.19)+edge*.085
+                                fg=fg*(1-under*.57)+tips*(.20+lit*.09)+edge*.135
+                                fb=fb+under*(.49+lit*.21)-tips*.045+edge*.045
+                                weight_f=weight_f*(.71+.30*lit+.14*shadow+.42*under+.22*tips+.17*edge)
+
                             else
                                 weight_f=0
                             end
