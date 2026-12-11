@@ -248,10 +248,26 @@ local function orbital_shoreline(x,y,cover,broad,fine,east,south,salt,height,inc
     local strike=smooth_noise(tangent*1.83+warp*3.1,normal*.76+fine*1.6,salt+41993)
     local inlet=clamp(1-math.abs(strike-.54+warp*.18)*5.5,0,1)
         *clamp((headland-.36)*3.15,0,1)*clamp((.36+ravines)*1.70,0,1)
-    local bays=(shelf-.46)*(.20+.11*(1-escarpment))+(headland-.48)*.102
-    local cliff_cut=inlet*escarpment*.090
-    local lip=(strike-.5)*(.015+escarpment*.035)
-    local relief=clamp(bays+cliff_cut+lip,-.15,.18)
+    -- The coastline should read at screen scale before any fine
+    -- detail appears. A warped coastal axis separates long promontories
+    -- from connected coves. Where water cuts a high escarpment it can
+    -- follow an oblique fracture instead of making short round notches.
+    local reach=smooth_noise(x*.142+y*.091+warp*.96,
+        y*.157-x*.074+broad*1.17,salt+73817)
+    local bedding=smooth_noise(tangent*.48+warp*2.7,
+        normal*.21+(headland-.5)*1.57,salt+68113)
+    local foreland=clamp((reach*.78+shelf*.34-.46)*2.65,0,1)
+    local cove=clamp((.55-reach*.85-shelf*.24)*2.77,0,1)
+    local point=clamp((bedding+(headland-.5)*.24-.35)*2.17,0,1)
+    local inlet_axis=bedding+(headland-.5)*.64+(warp-.13)*.17
+    local neck=clamp(1-math.abs(inlet_axis-.43)*5.8,0,1)
+    local fault=neck*escarpment*clamp((.44+ravines)*1.40,0,1)*(.35+.65*cove)
+    local banks=cove*(.142+.14*(1-escarpment))-foreland*(.116+point*.086)
+    local branches=(headland-.48)*.061+inlet*escarpment*.043
+        +(strike-.5)*(.013+escarpment*.028)
+    local relief=clamp(banks+fault*.148+branches,-.22,.25)
+    -- Preserve the region interiors and the simulation's coast crossing.
+    -- The artwork bends only the transition between nearby land/sea cells.
     return threshold+relief*strength
 end
 
@@ -1820,6 +1836,12 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             local flood=clamp((canyon*.62+inlet*.56+cut*.24-.43)*2.8,0,.95)
                             local bench_edge=.49+lagoon*.29+(inlet-.5)*.24
                             local floor_height=bench_edge-depth-flood*.27+(grain-.5)*.064
+                            -- The shelf forms a different shape behind a
+                            -- low cape and below a steep rocky point. Its
+                            -- bright edge is based on the same shoreline
+                            -- depression that places the advancing water.
+                            local indentation=clamp((threshold-.51)*5.2,-.69,.75)
+                            floor_height=floor_height+indentation*(.10+flats*.18)
                             local platform_cap=clamp(floor_height*8.6+.5,0,1)*flats
                             local drop=clamp(1-math.abs(floor_height+.095)*6.5,0,1)*flats
                             local lip=clamp(1-math.abs(floor_height-.031)*16.2,0,1)*flats
