@@ -2125,15 +2125,23 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         local climate=(coastal_wet[nw]*a+coastal_wet[ne]*b+
                             coastal_wet[sw]*c+coastal_wet[se]*d)/cover
                         local cliff=clamp((strike*.46+high*.62-cut*.29-.48)*2.65,0,1)
-                        local spread=catchment*.69+shelter*.33+patch*.19+grain*.035
-                            +(climate-.50)*.29-cliff*.20
-                        local grove=clamp((spread-.41)*7.4,0,1)
+                        -- This break runs along the entire draining face.
+                        -- Woodland and the sunlit exposed slab resolve to
+                        -- different surfaces on either side of it. Smaller
+                        -- gullies scallop the contact without breaking the
+                        -- large silhouette into isolated noisy patches.
+                        local divide=smooth_noise(x*.23+y*.34+cut*2.7,
+                            y*.29-x*.19+strike*2.1,detail_salt+38677)
+                        local spread=divide*.67+catchment*.25+shelter*.26
+                            +patch*.081+grain*.022+(climate-.50)*.29-cliff*.20
+                        local grove=clamp((spread-.41)*15.2,0,1)
                         local treeline=grove*canopy
                         local cap=clamp((math.abs(ny)-.65)*3.1,0,1)
-                        local rocks=clamp((high-.54)*3.5+strike*.30,0,1)
-                            *clamp((patch*.46+strike*.62+cliff*.35+grain*.28-cut*.19-.36)*4.3,0,1)
+                        local exposed=clamp((.455-spread)*12.8,0,1)
+                        local rocks=clamp((high-.43)*3.05+strike*.39,0,1)
+                            *clamp((exposed*.58+strike*.32+cliff*.22+patch*.12-cut*.14-.08)*3.65,0,1)
                             *(1-treeline*.94)*(1-cap*.77)
-                        local weight_f,weight_r=treeline*(.56+.25*scale),rocks*(.46+.18*scale)
+                        local weight_f,weight_r=treeline*(.71+.28*scale),rocks*(.57+.24*scale)
                         if weight_f+weight_r>.004 then
                             local fr,fg,fb=0,0,0
                             if weight_f>.004 then
