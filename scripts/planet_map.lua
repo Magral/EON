@@ -1695,6 +1695,8 @@ function M.canopy_profiles(regions,species)
                 ((traits.resilience or .5)-(traits.defense or .5))*.22,.02,.98)
             sources[#sources+1]={
                 populations=producer.populations or {},optimum=optimum,tint=tint,
+                spread=clamp(.19+character*.27+drift*.29+(optimum-.48)*.35+
+                    (traits.resilience or .5)*.124,.10,.95),
                 cool=clamp((.59-optimum)*1.38+character*.54+
                     (traits.resilience or .5)*.23-.13,0,1),
                 warm=clamp((optimum-.34)*1.28+(1-character)*.51+
@@ -1704,7 +1706,7 @@ function M.canopy_profiles(regions,species)
     end
     for i,region in ipairs(regions) do
         if region.biome~="ocean" then
-            local population,cool,warm,violet,gold=0,0,0,0,0
+            local population,cool,warm,violet,gold,spread=0,0,0,0,0,0
             local temp=region.climate_mean_temperature or region.temperature or .55
             for _,producer in ipairs(sources) do
                 local amount=producer.populations[i] or 0
@@ -1713,6 +1715,7 @@ function M.canopy_profiles(regions,species)
                     local weight=math.sqrt(amount)*fit
                     population=population+weight
                     cool,warm=cool+weight*producer.cool,warm+weight*producer.warm
+                    spread=spread+weight*producer.spread
                     local presence=clamp(weight*.215,0,1)
                     violet=math.max(violet,clamp((producer.tint-.30)*1.78,0,1)*presence)
                     gold=math.max(gold,clamp((.69-producer.tint)*1.81,0,1)*presence)
@@ -1721,7 +1724,7 @@ function M.canopy_profiles(regions,species)
             if population>0 then
                 local density=clamp(population*.24,0,1)
                 profiles[i]={cool=cool/population*density,warm=warm/population*density,
-                    violet=violet,gold=gold}
+                    violet=violet,gold=gold,spread=spread/population,density=density}
             end
         end
     end
@@ -1801,7 +1804,9 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
                 local wet=r.climate_mean_moisture or r.moisture or .55
                 local high=r.elevation or .55
                 local temp=r.climate_mean_temperature or r.temperature or .55
-                local odds=clamp(.24+life*.49+(wet-.55)*.32-high*.24,.12,.68)
+                local breadth=leaf and leaf.spread or .50
+                local density=leaf and leaf.density or .30
+                local odds=clamp(.14+life*.42+density*.22+(wet-.55)*.32-high*.24,.09,.69)
                 for patch=1,3 do
                     local roll=noise_sample(col*4+patch,row,salt)
                     local gx=col+(noise_sample(col,row*5+patch,salt+1843)-.5)*.51
@@ -1818,14 +1823,22 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
                         local spread=(.014+.030*clamp(life,0,1)+.008*wet)
                             *(.83+.29*noise_sample(col*3+patch,row,salt+7261))
                             *(patch==1 and 1 or (patch==2 and .69 or .44))
-                        stamp(px,py,size*spread*projection,size*spread*(r.biome=="boreal_forest" and .61 or .46),
-                            crown,tone,wet,cool,flip,false,nil,nil,leaf)
+                        local lean=clamp((sunface-.5)*.48,-.17,.17)
+                        local span=spread*(.79+breadth*.39)
+                        local height=spread*((r.biome=="boreal_forest" and .76 or .58)-breadth*.24)
+                        stamp(px,py,size*span*projection,size*height,
+                            crown,tone,wet,cool,flip,false,nil,nil,leaf,lean)
                     end
                     local score=life*.66+wet*.25+cut*.20-strike*.22-high*.19+projection*.12+roll*.10
-                    if patch==1 and life>.59 and high<.72 and projection>.70 and math.abs(lon)<.79 then
-                        candidates[#candidates+1]={px=px,py=py,score=score,sz=(.063+life*.035)*size,
+                    if patch==1 and life>.57 and density>.20 and high<.72 and projection>.70 and math.abs(lon)<.79 then
+                        local _,west,west_cut=sculpt_sample(sculpt,gx-.22,gy)
+                        local _,east,east_cut=sculpt_sample(sculpt,gx+.22,gy)
+                        local tilt=clamp((east-west)*.74+(west_cut-east_cut)*.69,-.38,.38)
+                        local sheltered=clamp(.55+cut*.71-strike*.41,.25,.90)
+                        candidates[#candidates+1]={px=px,py=py,score=score,sz=(.059+life*.033)*size,
                             tone=tone,wet=wet,cool=cool,flip=flip,crown=crown,hero=family[2] or crown,leaf=leaf,
-                            tall=r.biome=="boreal_forest" and .71 or .58,index=(row-1)*16+col}
+                            tall=r.biome=="boreal_forest" and .72 or .60,index=(row-1)*16+col,
+                            tilt=tilt,breadth=breadth,sheltered=sheltered}
                     end
                 end
             end
@@ -1844,12 +1857,20 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
         end
         if separate then
             featured[#featured+1]=q
-            stamp(q.px-q.sz*.24,q.py+q.sz*.08,q.sz*.62,q.sz*.36,
-                q.crown,q.tone*.80,q.wet,q.cool,not q.flip,true,nil,nil,q.leaf)
-            stamp(q.px+q.sz*.20,q.py+q.sz*.04,q.sz*.54,q.sz*.31,
-                q.crown,q.tone*.87,q.wet,q.cool,q.flip,true,nil,nil,q.leaf)
-            stamp(q.px,q.py,q.sz*.83,q.sz*q.tall,
-                q.hero,q.tone,q.wet,q.cool,q.flip,true,nil,nil,q.leaf)
+            -- Paint a belt of crowns that has a dark rooted interior
+            -- and a broken edge. No isolated giant tree viewed from orbit.
+            for k=1,4 do
+                local offset=({-.33,-.105,.13,.32})[k]
+                local chip=noise_sample(q.index,k,salt+13933)
+                local x=q.px+q.sz*(offset+(chip-.5)*.11)
+                local y=q.py+q.sz*(offset*q.tilt+.07-q.sheltered*.09+(chip-.5)*.065)
+                local middle=k==2 or k==3
+                local w=q.sz*(.33+q.breadth*.19+chip*.09+(middle and .07 or 0))
+                local h=w*q.tall*(.94-q.breadth*.30+chip*.27)
+                local crown=middle and chip>.48 and q.hero or q.crown
+                stamp(x,y,w,h,crown,q.tone*(.76+chip*.23),q.wet,q.cool,
+                    (chip>.53)~=q.flip,true,nil,nil,q.leaf,q.tilt*.28)
+            end
         end
     end
     table.sort(ridges,function(a,b)
@@ -1886,7 +1907,7 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
     return result,count,landforms
 end
 
-local function stand_pixel(pixel,px,py,span,terrain_face,terrain_mass,terrain_cut)
+local function stand_pixel(pixel,px,py,span,terrain_face,terrain_mass,terrain_cut,host_cover)
     local x,y=px-span.x,py-span.y
     local r,g,b,alpha=string.byte(pixel,1,4)
     local base_x=(x+.5)/span.w
@@ -1941,9 +1962,10 @@ local function stand_pixel(pixel,px,py,span,terrain_face,terrain_mass,terrain_cu
     -- Let the underlying biome tint the distant crowns. Their bases
     -- disappear into the slope rather than looking like pinned decals.
     local root=clamp((y+.4)/math.max(1,span.h*.29),0,1)
-    local density=(span.feature and .87 or .63)*root
-    local mix=(1-shade*.45)*(1-ca*density/255)
-    local l=span.light*density*alpha/255
+    local rooted=clamp((host_cover-.10)*2.60,0,1)
+    local density=(span.feature and .88 or .69)*root*rooted*(1-terrain_mass*.25)
+    local mix=(1-shade*.29*rooted)*(1-ca*density/255)
+    local l=span.light*(.66+terrain_face*.52)*density*alpha/255
     local wet=clamp((span.wet-.41)*1.8,0,1)
     local leaf=span.leaf
     local lilac=leaf and clamp((leaf.cool-.35)*1.9,0,.57) or 0
@@ -2427,7 +2449,12 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         local nearest=(ty<.5 and n or s)+(tx<.5 and w or e)
                         if cover>=.85 then
                             if not span.stone then
-                                pixels[px+1]=stand_pixel(pixels[px+1],px,py,span)
+                                local host=(forest[n+w]*(1-tx)+forest[n+e]*tx)*(1-ty)
+                                    +(forest[s+w]*(1-tx)+forest[s+e]*tx)*ty
+                                if host>.10 then
+                                    local mass,face,cut=sculpt_sample(sculpt,sx,sy)
+                                    pixels[px+1]=stand_pixel(pixels[px+1],px,py,span,face,mass,cut,host)
+                                end
                             elseif regions[nearest].biome==span.region then
                                 local mass,face,cut=sculpt_sample(sculpt,sx,sy)
                                 pixels[px+1]=stand_pixel(pixels[px+1],px,py,span,face,mass,cut)
