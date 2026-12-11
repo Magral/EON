@@ -1685,8 +1685,11 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local columns,rows=16,8
     local land,sediment,height,forest,sea_ice={},{},{},{},{}
     local lilac,resin={},{}
+    local coastal_heat,coastal_wet={},{}
     for i,r in ipairs(regions) do
         local dry=r.biome~="ocean" and 1 or 0
+        coastal_heat[i]=dry*(r.climate_mean_temperature or r.temperature or .55)
+        coastal_wet[i]=dry*(r.climate_mean_moisture or r.moisture or .55)
         land[i]=dry
         sea_ice[i]=M.sea_ice_strength(r)
         height[i]=dry*(r.elevation or .55)
@@ -1757,6 +1760,11 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     if stream then stream_land=margin>=0 end
                     if margin>-.31 and margin<.24 then
                         local sand=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)/cover
+                        local heat=(coastal_heat[nw]*a+coastal_heat[ne]*b+coastal_heat[sw]*c+coastal_heat[se]*d)/cover
+                        local wet=(coastal_wet[nw]*a+coastal_wet[ne]*b+coastal_wet[sw]*c+coastal_wet[se]*d)/cover
+                        local warm=clamp((heat-.44)*3.1,0,1)
+                        local cold=clamp((.55-heat)*3.25,0,1)
+                        local runoff=clamp((wet-.45)*2.5,0,1)
                         -- Texture on land and under water follows the same
                         -- cross-shore terrain. Erosion opens coves; steep,
                         -- shadowed headlands keep a narrow, darker platform.
@@ -1792,7 +1800,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             local bar=clamp(1-math.abs(depth-(.16+grain*.12))*7.5,0,1)
                                 *clamp((inlet+stratum*.34-.41)*2.1,0,.88)*flats
                             local crest=clamp((grain*.60+stratum*.53+fine*.52-.53)*3.25,0,.92)
-                            local foam=clamp(1+margin/(.007+.009*cliff),0,1)
+                            local foam=clamp(1+margin/(.009+.013*cliff),0,1)
                                 *crest*(.21+cliff*.70)*(.32+.68*facing)
                             local shadow=cliff*(1-facing)*clamp(1+margin/.14,0,1)
                             local current=river*(.46+stratum*.54)*(1-ice*.96)*(1-cliff*.67)
@@ -1824,6 +1832,23 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 +glint*.25+current*.14+foam*.47-shadow*.17-channel*.12-drop*.085)
                             bb=clamp(.40+lit*.37+pale*.14+reef*.15+glint*.17+current*.14+
                                 foam*.42+drop*.10-shadow*.12-channel*.08,.16,.99)
+                            -- Paint contiguous shelf bodies by their
+                            -- sediment source. Luminous shallow carbonate
+                            -- and silty green mouths have different shapes;
+                            -- cold rocky banks keep blue channels.
+                            local carbonate=clamp((warm*.84+sand*.47-runoff*.36-.16)*1.36,0,1)
+                            local tide=clamp((inlet*.62+stratum*.38+cove*.44-.48)*2.55,0,1)
+                            local shoal=carbonate*clamp((floor_height+.11)*4.2,0,1)
+                                *tide*(1-current*.85)*(1-ice*.96)*(1-cliff*.89)
+                            local plume=clamp((current*1.14+runoff*.30+lagoon*.18-.24)*2.30,0,1)
+                                *platform_cap*(1-ice*.96)*(1-cliff*.77)
+                            local wash=cold*cliff*(1-ice*.78)
+                                *clamp(1+margin/.13,0,1)*clamp((crest-.15)*1.65,0,1)
+                            local pearl=shoal*(.37+glint*.59+bar*.22)
+                            rr=rr+pearl*.23+plume*.19+wash*.094
+                            gg=gg+pearl*.34+plume*.23+wash*.18
+                            bb=bb+pearl*.17-plume*.095+wash*.19
+                            strength=clamp(strength+shoal*.24+plume*.17+wash*.21,0,.93)
                         else
                             local facing=clamp(.20+sunface*.73+east_rise*.29+south_rise*.26,0,1)
                             local beach=clamp(1-margin/(.018+sand*.050),0,1)*(1-cliff*.82)
@@ -1846,6 +1871,17 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                             rr=.11+drift*(.35+sand*.30)+seam*(.12+lit*.37)+lip*(.16+lit*.34)-face_shadow*.095
                             gg=.17+drift*(.31+sand*.21)+seam*(.06+lit*.27)+lip*(.14+lit*.25)-face_shadow*.105
                             bb=.22+drift*.22+seam*(.12+lit*.17)+lip*(.13+lit*.17)-face_shadow*.075
+                            -- Continue the material where sea meets land:
+                            -- warm sand, marsh terraces and cold slate.
+                            local plain=clamp(1-margin/(.067+.068*runoff+.052*sand),0,1)*(1-cliff*.82)
+                            local terrace=plain*clamp((grain*.46+stratum*.54-.36)*2.11,0,1)
+                            local estuary=terrace*runoff*clamp((1-high)*1.19,0,1)
+                            local ochre=terrace*warm*(.26+sand*.74)
+                            local slate=cold*rim*(.28+seam*.64+lip*.22)
+                            rr=rr+ochre*.233-estuary*.058+slate*.062
+                            gg=gg+ochre*.17+estuary*.16+slate*.101
+                            bb=bb+ochre*.089+estuary*.082+slate*.178
+                            strength=clamp(strength+ochre*.19+estuary*.24+slate*.24,0,.94)
                         end
                         if strength>0 then
                             local k=1-strength
