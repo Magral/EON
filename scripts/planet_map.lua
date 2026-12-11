@@ -426,14 +426,24 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint,atlas)
                         local taper=clamp(1-math.abs(along),0,1)
                         if taper>0 and math.abs(across)<1.9 then
                             local arc=across+(along*.63)^2-.16+(curl-.5)*.62
-                            local crown=clamp(1-math.abs(arc)*(arc<0 and 1.86 or 1.11),0,1)
-                            local bench=clamp(1-math.abs(arc-.51)*2.20,0,1)
-                            local notch=clamp((.53-spur)*3.2,0,1)
-                                *clamp(1-math.abs(arc+.26)*2.65,0,1)
+                            local shoulder=clamp(1-math.abs(arc+.16)*1.46,0,1)
+                            local bench=clamp(1-math.abs(arc-.61)*2.12,0,1)
                             local source=taper*taper*(3-2*taper)*clamp((p.elev-.40)*2.19,0,1)
-                            local gully=notch*source*p.wet
-                            mountain=math.max(mountain,source*(crown*.57+bench*.26)-gully*.30)
-                            broken=math.max(broken,source*(crown*.62+bench*.16))
+                            -- A broad inclined crown meets a short, steep
+                            -- escarpment. Below it a second shelf and a
+                            -- connected lee basin, not more surface grain.
+                            local rim=arc+.12+along*.14+(spur-.5)*.13
+                            local head=clamp((rim+.062)*11.8,0,1)
+                            local back=clamp((.88-rim)*1.32,0,1)
+                            local plateau=head*head*(3-2*head)*back
+                            local basin=clamp(1-math.abs(rim+.35)*2.12,0,1)
+                            local foot=clamp(1-math.abs(rim+.80)*2.9,0,1)
+                                *clamp((.83+along)*1.24,0,1)
+                            local chute=clamp((.53-spur)*3.2,0,1)
+                                *clamp(1-math.abs(arc+.26)*2.65,0,1)
+                            local gully=(basin*.56+chute*.44)*source*(.33+p.wet*.67)
+                            mountain=math.max(mountain,source*(shoulder*.24+plateau*.78+bench*.11+foot*.12)-gully*.30)
+                            broken=math.max(broken,source*(plateau*.78+shoulder*.22+foot*.18))
                             ravine=math.max(ravine,gully)
                             if atlas then
                                 -- Rotate the sampled shape with its real
@@ -469,7 +479,7 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint,atlas)
             authored[i]=clamp(ink*inland,-.80,.80)
             heights[i]=shelf-depth+(base-.38)*shore*.62+uplifted+authored[i]*.42
                 +mass*(.12*basin+.28*peak-interior*peak*.04+.10*shoulders+.097*escarpment)-incision*.24
-                +(spur-.5)*littoral*(.017+.024*uplift)+strata+inland*(mountain*.47-ravine*.19)
+                +(spur-.5)*littoral*(.017+.024*uplift)+strata+inland*(mountain*.61-ravine*.24)
             shelves[i]=littoral*clamp((.73-base)*2.45+curl*.38,0,1)
             forms[i]=mass*clamp((peak*(.76-interior*.06)+shoulders*.18+escarpment*.46)*1.29,0,1)
                 +range*(plateau*.16+bench*.10)+inland*(broken*.42+author*.36)
