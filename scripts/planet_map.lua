@@ -1405,7 +1405,7 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
         local j=down[i]
         coastal[i]=j and (land[j]==0 or coastal[j]) or false
     end
-    local routes={}
+    local routes,feeders={},{}
     for k=#order,1,-1 do
         local i=order[k]
         local j=down[i]
@@ -1415,25 +1415,51 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
             local ex=(j-1)%columns+1
             -- A seam is on the other side of the projected globe. Never
             -- connect it across the visible hemisphere with a straight line.
-            if flow[i]>.31 and math.abs(x-ex)<=1 then
-                routes[#routes+1]={i=i,j=j,flow=flow[i]}
+            if math.abs(x-ex)<=1 then
+                if flow[i]>.31 then
+                    routes[#routes+1]={i=i,j=j,flow=flow[i]}
+                elseif flow[i]>.115 and land[j]>0 then
+                    feeders[#feeders+1]={i=i,j=j,flow=flow[i],minor=true}
+                end
             end
         end
     end
-    table.sort(routes,function(a,b)
+    local function by_flow(a,b)
         return a.flow==b.flow and a.i<b.i or a.flow>b.flow
-    end)
+    end
+    table.sort(routes,by_flow)
+    table.sort(feeders,by_flow)
     local out,tributary,mouths={},{},{}
     local visible_count=math.min(26,#routes)
-    for idx=1,visible_count do tributary[routes[idx].j]=true end
-    local floor,ceil,sqrt=math.floor,math.ceil,math.sqrt
+    local paint_count=visible_count
+    local trunk={}
     for idx=1,visible_count do
+        local path=routes[idx]
+        tributary[path.j]=true
+        trunk[path.i]=true
+    end
+    -- The next stream order is derived from real upland drainage. Show
+    -- the strongest one at each confluence, only if the downstream branch
+    -- already exists on screen. Small tributaries never become new mouths.
+    local fork={}
+    for _,path in ipairs(feeders) do
+        if trunk[path.j] and not fork[path.j] then
+            paint_count=paint_count+1
+            routes[paint_count]=path
+            tributary[path.j]=true
+            fork[path.j]=true
+            if paint_count-visible_count==12 then break end
+        end
+    end
+    local floor,ceil,sqrt=math.floor,math.ceil,math.sqrt
+    for idx=1,paint_count do
         local path=routes[idx]
         local ax,ay=(path.i-1)%columns+1,floor((path.i-1)/columns)+1
         local bx,by=(path.j-1)%columns+1,floor((path.j-1)/columns)+1
         local dx,dy=bx-ax,by-ay
         local bend=(noise_sample(ax+73,ay-29,seed*257+17391)-.5)*.49
         local radius=clamp(.52+sqrt(path.flow)*.67,.88,2.33)*size/448
+        if path.minor then radius=radius*.81 end
         -- Carry suspended material seaward only from an actual terminal
         -- leg. The atlas later clips these fans to the real wet shelf.
         if land[path.j]==0 then
@@ -1484,8 +1510,10 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
             -- The channel keeps its original width. A wider dry apron
             -- describes the valley instead of making the water a thread
             -- drawn across unrelated terrain.
-            local apron=radius*(.54+clamp(path.flow*.18,0,.68))*taper
+            local floodplain=not path.minor and clamp((path.flow-.56)*1.25,0,2.1) or 0
+            local apron=radius*(.54+clamp(path.flow*.18,0,.68)+floodplain)*taper
             local bed=span+(1.0+radius*.42)+apron
+            local ramp=1.65+floodplain*radius*.93
             -- Tapered minor tributaries narrow to a half-lit seam rather
             -- than inheriting the broad fill of their receiving river.
             for row=math.max(0,floor(py-bed)),math.min(size-1,ceil(py+bed)) do
@@ -1498,7 +1526,7 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
                         local natural=field[col] or 0
                         local old_water=floor(natural/256)
                         local distance=sqrt(d2)
-                        local bank=math.max(natural-old_water*256,byte(clamp((bed-distance)*.58,0,1)*taper))
+                        local bank=math.max(natural-old_water*256,byte(clamp((bed-distance)/ramp,0,1)*taper))
                         local water=math.max(old_water,byte(clamp((span-distance)*.88,0,1)*taper))
                         field[col]=water*256+bank
                     end
