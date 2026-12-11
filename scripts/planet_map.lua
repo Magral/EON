@@ -2024,14 +2024,22 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         local catchment=canopy>.09 and smooth_noise(
                             x*.61+y*.28+cut*4.8,y*.83-x*.24+strike*3.1,detail_salt+15313) or .5
                         local shelter=clamp((cut*.67+(1-high)*.54-strike*.33)*1.75,0,1)
-                        local spread=catchment*.74+shelter*.26+patch*.24+grain*.09
-                        local grove=clamp((spread-.43)*3.95,0,1)
+                        -- Closed crowns and open rock are distinct planes, not
+                        -- two continuous transparent coats over the same color.
+                        -- Broader hollows join forest, but exposed ridges break
+                        -- its edge before the finer crown texture is sampled.
+                        local climate=(coastal_wet[nw]*a+coastal_wet[ne]*b+
+                            coastal_wet[sw]*c+coastal_wet[se]*d)/cover
+                        local cliff=clamp((strike*.46+high*.62-cut*.29-.48)*2.65,0,1)
+                        local spread=catchment*.69+shelter*.33+patch*.19+grain*.035
+                            +(climate-.50)*.29-cliff*.20
+                        local grove=clamp((spread-.41)*7.4,0,1)
                         local treeline=grove*canopy
                         local cap=clamp((math.abs(ny)-.65)*3.1,0,1)
                         local rocks=clamp((high-.54)*3.5+strike*.30,0,1)
-                            *clamp((grain*.78+patch*.22+strike*.33-cut*.16-.37)*3.2,0,1)
+                            *clamp((patch*.46+strike*.62+cliff*.35+grain*.28-cut*.19-.36)*4.3,0,1)
                             *(1-treeline*.94)*(1-cap*.77)
-                        local weight_f,weight_r=treeline*(.32+.25*scale),rocks*(.38+.17*scale)
+                        local weight_f,weight_r=treeline*(.56+.25*scale),rocks*(.46+.18*scale)
                         if weight_f+weight_r>.004 then
                             local fr,fg,fb=0,0,0
                             if weight_f>.004 then
@@ -2040,9 +2048,9 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                 local shadow=clamp((.55-crown)*1.8+cut*.16,0,.79)
                                 local ca,cb,cc,cd=forest[nw]*a,forest[ne]*b,forest[sw]*c,forest[se]*d
                                 local n,m,o,p=colors[nw],colors[ne],colors[sw],colors[se]
-                                local luz=(.48+sunface*.24+lit*.37)/canopy
-                                fr=.027+(n.r*ca+m.r*cb+o.r*cc+p.r*cd)*luz*(.87+lit*.29)
-                                fg=.047+(n.g*ca+m.g*cb+o.g*cc+p.g*cd)*luz*(.91+lit*.20)
+                                local luz=(.51+sunface*.30+lit*.32)/canopy
+                                fr=.030+(n.r*ca+m.r*cb+o.r*cc+p.r*cd)*luz*(.92+lit*.29)
+                                fg=.058+(n.g*ca+m.g*cb+o.g*cc+p.g*cd)*luz*(1.02+lit*.23)
                                 fb=.037+(n.b*ca+m.b*cb+o.b*cc+p.b*cd)*luz+shadow*.063
                                 -- Distinct populations occupy coherent
                                 -- stands in sheltered slopes or exposed
@@ -2056,7 +2064,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                                     *clamp((.93-sunface)*1.39+lit*.23,0,.95)
                                 local tips=clamp((amber-.16)*2.65,0,.84)*warm_patch
                                     *clamp((sunface-.18)*1.65+lit*.46,0,.93)*(1-under*.78)
-                                local boundary=clamp(1-math.abs(spread-.545)*6.7,0,.86)
+                                local boundary=clamp(1-math.abs(spread-.48)*13.4,0,.64)
                                     *clamp((lit-.21)*1.7,0,.87)
                                 local edge=boundary*(.24+sunface*.38)
                                 fr=fr+under*(.36+lit*.24)+tips*(.31+lit*.19)+edge*.085
@@ -2258,16 +2266,20 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local lee=rock*shadow*(.27+shade*.73)
                     local luma=clamp((r*.28+g*.58+b*.14)/alpha,0,1)
                     local sky=normal*.92+.08
-                    local fill=material*shade*sky*(.25+density*.22)*luma*(1-luma)
-                    local gain=sunlit*(.18+.26*(1-luma))
-                    -- Open rock receives a strong local key, but relief in
-                    -- the lee remains visible through the same sky fill as
-                    -- the ground view. Keep highlights colored and shadows
-                    -- out of black; do not bleach the living land.
-                    local diffuse=sky_strength*(fill+material*sky*lee*(.086+luma*.084))
-                    out_r=out_r*(1-.11*lee)+alpha*(gain*.264*sun_r+diffuse*(.70+sky_r))
-                    out_g=out_g*(1-.08*lee)+alpha*(gain*.239*sun_g+diffuse*(.73+sky_g))
-                    out_b=out_b*(1-.055*lee)+alpha*(gain*.197*sun_b+diffuse*(.67+sky_b))
+                    -- Broad reflected sky keeps valley floors and dark
+                    -- forests legible. Lift mid-shadow only, with the tint
+                    -- from the lower scene's air and local living cover.
+                    -- Crevices retain contrast; a white shoulder stays white.
+                    local toe=clamp(1-luma/.46,0,1)
+                    local occlusion=clamp(cut*.29+shadow*.43,0,.63)
+                    local sky_fill=material*sky*(.16+shade*.22+density*.12)
+                        *toe*(.21+luma*.65)*(1-occlusion)
+                    local gain=sunlit*(.16+.22*(1-luma))
+                    local diffuse=sky_strength*(sky_fill+material*sky*lee*(.09+luma*.078))
+                    local living=clamp((g-r*.94)/72,0,1)*canopy
+                    out_r=out_r*(1-.09*lee)+alpha*(gain*.264*sun_r+diffuse*(.56+sky_r))
+                    out_g=out_g*(1-.065*lee)+alpha*(gain*.239*sun_g+diffuse*(.74+sky_g+living*.48))
+                    out_b=out_b*(1-.049*lee)+alpha*(gain*.197*sun_b+diffuse*(.68+sky_b-living*.13))
                 else
                     -- Light reflects on water over a broad angle, with the
                     -- greatest color near the horizon but still visible
