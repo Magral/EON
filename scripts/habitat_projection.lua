@@ -32,7 +32,7 @@ function M.new(random,gorge,side,aspect,elevation,open,alpine)
         masses[i]={x,z,f:float(.33,.63),f:float(.22,.37),
             rise*relief,f:float(-.43,.54)}
     end
-    local alpine_spines
+    local alpine_spines,alpine_spurs
     if alpine then
         -- Each side is an eroded ridge with linked summits, not a row
         -- of cones. The main spur reaches toward the viewer; the other
@@ -49,10 +49,23 @@ function M.new(random,gorge,side,aspect,elevation,open,alpine)
                 shape:float(-.37,.37),shape:float(.81,1.42),
             }
         end
+        local foot=random:fork("habitat.projection.alpine.foothills.v1")
+        alpine_spurs={}
+        for i=1,4 do
+            local near=i<=2
+            alpine_spurs[i]={
+                i%2==1 and -side or side,
+                foot:float(.40,.63)+(i%2==0 and .12 or 0),
+                foot:float(near and .67 or .39,near and .87 or .61),
+                foot:float(.29,.43),foot:float(.23,.35),
+                foot:float(near and .105 or .084,near and .164 or .135)*relief,
+                foot:float(-.22,.19),
+            }
+        end
     end
     return {masses=masses,gorge=gorge,side=side,aspect=aspect,
         phase=f:float(0,6.283),salt=f:integer(1,32748),relief=relief,open=open,
-        alpine=alpine,spines=alpine_spines}
+        alpine=alpine,spines=alpine_spines,spurs=alpine_spurs}
 end
 
 local function surface(s,x,z)
@@ -95,6 +108,28 @@ local function surface(s,x,z)
                     -gully*.15-cut*wall*.12)+skirt*.18)
                 sum=sum+h
                 peak=max(peak,h)
+            end
+        end
+        -- Lower buttresses carry the range into the foreground. Each
+        -- reaches the pass through an asymmetric foot: a short inner
+        -- wall and an outward shelf. The valley floor stays open.
+        for _,r in ipairs(s.spurs) do
+            local along=(z-r[3])/r[5]
+            local neck=ease(1-abs(along)*.78)
+            if neck>0 then
+                local traverse=r[1]*u
+                local center=r[2]+r[7]*along+(warp-.5)*.11
+                local across=(traverse-center)/r[4]
+                local cross=abs(across)*(across<0 and 1.71 or .88)
+                local core=unit(1-cross)
+                local shelf=ease((core-.22)*1.9)
+                local scarp=ease((core-.41-cut*.14)*2.9)
+                local erosion=ease((wear-.29)*2.1)*shelf
+                local h=r[6]*neck*(shelf*.56+scarp*.44-erosion*.15)
+                -- Overlap the shoulder without stacking two summits.
+                local form=h*(1-ease(peak/(r[6]*1.65))*.81)
+                sum=sum+form
+                peak=max(peak,form+peak*.91)
             end
         end
     else
@@ -155,6 +190,9 @@ local cached_key,cached_grid
 function M.prepare(s,checkpoint)
     local parts={s.gorge,s.side,s.aspect,s.phase,s.salt,s.relief,tostring(s.open),tostring(s.alpine)}
     for _,m in ipairs(s.spines or s.masses) do
+        for _,value in ipairs(m) do parts[#parts+1]=value end
+    end
+    for _,m in ipairs(s.spurs or {}) do
         for _,value in ipairs(m) do parts[#parts+1]=value end
     end
     local key=table.concat(parts,":")

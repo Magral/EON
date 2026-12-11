@@ -329,7 +329,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     -- clear lit/shaded break without changing the route.
                     local mist_light=(1-z)^2*(.065+moisture*.115+low^2*(.14+moisture*.21))
                     local air=unit((1-z)*(.30+valley_air*.22)+mist*.035+mist_light)
-                    if recipe.alpine then air=air*(.70+.30*(1-z)) end
+                    if recipe.alpine then
+                        -- Layer separation follows actual projected
+                        -- distance. Only the recess and distant saddle
+                        -- catch the main blue scattering.
+                        local distance=1-z
+                        local saddle=unit((.46-height_at)*2.45)
+                        air=unit(air*(.66+.34*distance)
+                            +distance*distance*(.058+moisture*.075+saddle*.079))
+                    end
                     local cover=unit(profile.edge-j)
                     local cool=air*(.40+moisture*.24)
                     local sunlit=glare*unit(shaft*.44+normal*.38)*(1-air*.69)
