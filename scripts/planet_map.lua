@@ -1609,7 +1609,7 @@ local function stand_rows(regions,size,seed,art,insolation,sculpt,checkpoint,pig
     return result,count,landforms
 end
 
-local function stand_pixel(pixel,px,py,span)
+local function stand_pixel(pixel,px,py,span,terrain_face,terrain_mass,terrain_cut)
     local x,y=px-span.x,py-span.y
     local r,g,b,alpha=string.byte(pixel,1,4)
     local base_x=(x+.5)/span.w
@@ -1635,19 +1635,31 @@ local function stand_pixel(pixel,px,py,span)
         ca=aa*f+ba*g+da*h+ea*k
     end
     if span.stone then
-        -- Eroded feet dissolve into the host terrain and pick up the
-        -- color of the neighboring snow or sands, not green canopy tones.
+        -- The atlas supplies only short fractures and bedding. Relight
+        -- every fragment with the host surface so its lit edge can cross
+        -- into shadow and eroded pieces fade into the material underneath.
         local foot=span.foot or 0
-        local base=clamp((y+.4-span.h*foot)/math.max(1,span.h*(.34+foot*.25)),0,1)
+        local base=clamp((y+.4-span.h*foot)/math.max(1,span.h*(.43+foot*.31)),0,1)
         base=base*base*(3-2*base)
-        local edge=clamp(base_x*8,0,1)*clamp((1-base_x)*8,0,1)
-        local blend=base*edge*.68
-        local l=span.light*blend*alpha/255
-        local k=(1-shade*.33)*(1-ca*blend/255)
-        local cold=span.cool
-        return string.char(math.min(alpha,math.floor(r*k+(cr*(1-cold*.36)+ca*cold*.08)*l+.5)),
-            math.min(alpha,math.floor(g*k+(cg*(1-cold*.15)+ca*cold*.14)*l+.5)),
-            math.min(alpha,math.floor(b*k+(cb+ca*cold*.28)*l+.5)),alpha)
+        local edge=clamp(base_x*5.7,0,1)*clamp((1-base_x)*5.7,0,1)
+        local exposure=clamp(.27+terrain_mass*.78+terrain_cut*.30,0,.83)
+        local seam=base*edge*(.47+exposure*.38)*ca/255
+        -- Premultiplied asset data: normalize only when there is detail.
+        local inv=1/math.max(1,ca)
+        local lith=clamp((cr*.31+cg*.55+cb*.14)*inv,0,1)
+        local light=clamp((terrain_face-.31)*1.69,0,1)
+        local cool=span.cool
+        local moist=span.wet
+        local mineral=clamp(.19+light*.32+span.light*.11+(lith-.45)*.57,0,1)
+        local iron=clamp((1-moist)*(.62-cool*.52),0,.55)
+        local shadow=shade*.14*exposure
+        local carrier=(1-seam*.66)*(1-shadow)
+        local rr=alpha*(mineral*(.89+iron*.55)+light*.055)*seam*.66
+        local gg=alpha*(mineral*(.95+iron*.10)+light*.042)*seam*.66
+        local bb=alpha*(mineral*(1.04-iron*.20)+cool*.11+(1-light)*.06)*seam*.66
+        return string.char(math.min(alpha,math.floor(r*carrier+rr+.5)),
+            math.min(alpha,math.floor(g*carrier+gg+.5)),
+            math.min(alpha,math.floor(b*carrier+bb+.5)),alpha)
     end
     -- Let the underlying biome tint the distant crowns. Their bases
     -- disappear into the slope rather than looking like pinned decals.
@@ -2001,8 +2013,13 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                         local cover=(land[n+w]*(1-tx)+land[n+e]*tx)*(1-ty)
                             +(land[s+w]*(1-tx)+land[s+e]*tx)*ty
                         local nearest=(ty<.5 and n or s)+(tx<.5 and w or e)
-                        if cover>=.85 and (not span.stone or regions[nearest].biome==span.region) then
-                            pixels[px+1]=stand_pixel(pixels[px+1],px,py,span)
+                        if cover>=.85 then
+                            if not span.stone then
+                                pixels[px+1]=stand_pixel(pixels[px+1],px,py,span)
+                            elseif regions[nearest].biome==span.region then
+                                local mass,face,cut=sculpt_sample(sculpt,sx,sy)
+                                pixels[px+1]=stand_pixel(pixels[px+1],px,py,span,face,mass,cut)
+                            end
                         end
                     end
                 end
