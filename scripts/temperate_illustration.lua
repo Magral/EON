@@ -25,6 +25,32 @@ local function mottle(x,y,salt)
     local a,b,c,d=fleck(ix,iy,salt),fleck(ix+1,iy,salt),fleck(ix,iy+1,salt),fleck(ix+1,iy+1,salt)
     return (a+(b-a)*dx)*(1-dy)+(c+(d-c)*dx)*dy
 end
+-- High ice clouds and valley moisture are separate depth layers. The
+-- sky is evaluated behind the projection; it never floats over the rock.
+local function alpine_ceiling(v,y,shaft,side,salt,weather,moisture,frost,solar)
+    local x=v+side*y*.32
+    local flow=mottle(x*2.7+weather,y*4.4,salt+1391)
+    local center=.83+.040*flow+(moisture-.38)*.033
+    local belt=unit(1-abs(y-center)*(4.7+solar*.7))
+    local warp=mottle(x*7.7+y*1.6,y*11.4+flow*2.8,salt+7987)
+    local mass=mottle(x*3.1+(warp+flow)*.88,y*9.3+flow*1.63,salt+7709)
+    local curl=mottle(x*17.1+warp*2.9,y*32.5-warp*5.2,salt+3667)
+    local seam=mottle(x*28.6-y*3.1+curl*2.7,y*41.4+flow*7.5,salt+8641)
+    local optical=mass*.73+warp*.45+curl*.28+seam*.11+belt*.43+moisture*.22-.34
+    local shape=unit(optical*5.8)*belt
+    local above=unit(.53+(y-center)*3.1+(warp-curl*.38)*.67)
+    local cap=unit((seam*.37+curl*.51+above*.60-.13)*2.65)
+    local rim=unit(1-abs(optical-.047)*19.5)*unit(.38+above*.58+curl*.61)
+    -- The crest catches the direct light while the thicker interior
+    -- keeps its shadow. A high, separate veil drifts beyond the bank.
+    local lee=shape*unit(.58-above*.71+mass*.36)
+    local iris=mottle(x*5.7-y*4.26,y*22.2+x*1.52+flow*2.3,salt+3229)
+    local cirrus=unit((iris*.72+curl*.27-.20)*3.3)*unit((y-.79)*6.8)
+        *(.14+frost*.18)*(1-shape*.54)
+    local glow=shape*(.083+above*.20+shaft*.21+cap*.094)+rim*belt*.13+cirrus
+    return glow,lee*(.087+moisture*.073)
+end
+
 -- Bounds apply to decoded art as well as the final raster cache.
 local function load_elements(family, names)
     if not sys or not image then return nil end
@@ -263,7 +289,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local vapor,shade=0,0
                 -- Seeded broad cloud banks, broken into lobes; depth
                 -- darkens the lower surface while the rim catches sunlight.
-                if y>.57 then
+                if recipe.alpine and y>.65 then
+                    vapor,shade=alpine_ceiling(v,y,shaft,side,salt,weather,moisture,frost,solar)
+                elseif not recipe.alpine and y>.57 then
                     local front=mottle(v*3.6+y*1.53,y*13.2-v*.64,salt+682)
                     local pocket=mottle(v*12.1-y*2.68,(y-.57)*54+phase,salt+841)
                     local envelope=cloud_envelope
@@ -283,7 +311,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 if recipe.alpine then
                     local amber=(shaft*.47+glow*.53)*unit(1-abs(y-.67)*2.6)
                         *(.65+solar*.35)
-                    r,g,b=r+amber*.26,g+amber*.17,b+amber*.051
+                    local low_air=unit(1-(y-.49)*3.6)
+                    local broad_light=unit(1-abs(dx*.87+sun_offset*.28))
+                    local scatter=low_air*low_air*(.055+moisture*.092)*(.49+broad_light*.51)
+                    r,g,b=r+amber*.23+scatter*.56,g+amber*.16+scatter*.87,b+amber*.056+scatter
                 end
             end
             if projected then
@@ -342,8 +373,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         -- catch the main blue scattering.
                         local distance=1-z
                         local saddle=unit((.46-height_at)*2.45)
-                        air=unit(air*(.66+.34*distance)
-                            +distance*distance*(.058+moisture*.075+saddle*.079))
+                        local opening=unit(1-abs(x-gorge)*aspect*1.56)
+                        local pool=unit(1-abs(y-(.49+distance*.055))*6.2)
+                            *opening*opening*saddle
+                        air=unit(air*(.60+.40*distance)
+                            +distance*distance*(.064+moisture*.073+saddle*.067)
+                            +distance*pool*(.16+moisture*.22))
                     end
                     local cover=unit(profile.edge-j)
                     local cool=air*(.40+moisture*.24)
