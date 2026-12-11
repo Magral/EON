@@ -229,14 +229,15 @@ layer_y = 51
 globe_min_y, globe_max_y = layer_y + 17, 540 - 49
 overview_y_center = (globe_min_y + globe_max_y) / 2
 full_diameter = min(map_area - 24, (globe_max_y - globe_min_y - 32) * 8 / 7)
-close_scale = .992 + max(0, min(1, (logical_width / 540 - 1.80) / .42)) * .039
-planet_diameter = min(map_area - 73, 540 * close_scale)
+wide = max(0, min(1, (logical_width / 540 - 1.80) / .42))
+previous_diameter = min(map_area - 73, 540 * (.992 + wide * .039))
+planet_diameter = min(map_area - 57, 540 * (1.10 + wide * .088))
 planet_y = globe_max_y - planet_diameter / 2 - 2
 civ_diameter = min(map_width * .72, map_width / 1.76 * 1.18, (486 - 84) / 1.035)
 civ_planet_y = (486 + 84) / 2
 # Rotate the targets around the close-view globe center, not the
 # screen center. The overview and thematic/civilization layers stay north-up.
-planet_x = map_left + map_width / 2
+planet_x = map_left + map_width / 2 - (planet_diameter - previous_diameter) / 2 - (4 + wide * 7)
 roll = math.radians(-15)
 def close_point(dx,dy):
     return (planet_x+dx*math.cos(roll)-dy*math.sin(roll),

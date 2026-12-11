@@ -331,33 +331,33 @@ local function get_geometry(self)
     local planet_diameter
     local habitat_stage = planet_stage and (self.map_layers and self.map_layers.map or "biome") == "biome"
     local close_frame = habitat_stage and not self.planet_overview
-    local close_diameter
+    local close_diameter,close_center_x
     local map_center_x=margin+map_area*.5
     local side_left=margin+map_area+28
     local side_width=math.max(180,width-map_area-margin*2-28)
     if planet_stage then
-        -- Keep the globe at native presentation scale. Use the horizontal
-        -- room it cannot fill on wide phones for the attached reading pane.
         local row_center_span=globe_max_y-globe_min_y-32
-        local close_scale=.992+math.max(0,math.min(1,(width/height-1.80)/.42))*.039
-        close_diameter=math.min(map_area-73,height*close_scale)
+        -- Fill the view like an orbital observation, with the rim held
+        -- above the continents. The 720 px reference captures stay under
+        -- the native 864 px detail raster in both shipping aspect ratios.
+        local wide=math.max(0,math.min(1,(width/height-1.80)/.42))
+        local previous=math.min(map_area-73,height*(.992+wide*.039))
+        close_diameter=math.min(map_area-57,height*(1.10+wide*.088))
+        close_center_x=map_center_x-(close_diameter-previous)*.5-(4+wide*7)
         planet_diameter=close_frame and close_diameter or math.min(map_area-24,row_center_span*8/7)
     else
         planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
             (globe_max_y - globe_min_y) / 1.035)
     end
     if close_frame then
-        -- Keep the lit northern limb and crop down into the surface, like
-        -- the reference, rather than cutting the sphere at both ends.
+        -- Only the lower side is cropped. Region picking and the weather
+        -- overlay share this camera; the controls stay in their own panel.
         planet_center_y=globe_max_y-planet_diameter*.5-2
     end
     if habitat_stage then
-        -- Keep the right edge on the safe margin and reserve room for the
-        -- atmospheric limb and region markers. Use the close-frame edge
-        -- in both views so zooming does not also move the habitat action.
         local pane_edge=side_left+side_width
-        local globe_edge=map_center_x+close_diameter*.5
-        local dock=math.max(globe_edge+24,pane_edge-432)
+        local globe_edge=close_center_x+close_diameter*.5
+        local dock=math.max(globe_edge+18,pane_edge-456)
         side_left=math.min(side_left,math.max(margin,dock))
         side_width=pane_edge-side_left
     end
@@ -380,6 +380,7 @@ local function get_geometry(self)
         layer_y = layer_y,
         legend_y = legend_y,
         planet_bottom = planet_center_y - planet_diameter * 0.5,
+        planet_center_x = close_frame and close_center_x or map_center_x,
         row_height = grid_height / 8,
         grid_width = grid_width,
         grid_height = grid_height,
@@ -399,14 +400,14 @@ end
 
 local function flat_region_position(g, region)
     local scale = region_row_scale(g, region)
-    return g.map_left + g.grid_width * 0.5 +
+    return g.planet_center_x +
         (region.x - (g.map_columns + 1) * 0.5) * g.cell_x * scale,
         g.planet_bottom + (g.map_rows - region.y + 0.5) * g.cell
 end
 
 local function orbit_frame_point(g,x,y,direction)
     if g.map_roll==0 then return x,y end
-    local center_x=g.map_left+g.grid_width*.5
+    local center_x=g.planet_center_x
     local center_y=g.planet_bottom+g.planet_diameter*.5
     local a=math.rad(g.map_roll)
     local c,s=math.cos(a),math.sin(a)*direction
@@ -1411,7 +1412,7 @@ local function draw_map(self, g)
         end
     end
 
-    local center_x = g.map_left + g.grid_width * 0.5
+    local center_x = g.planet_center_x
     local center_y = g.map_bottom + g.grid_height * 0.5
     if texture_ready then
         if self.view == "map" then
@@ -2077,11 +2078,11 @@ local function draw_region_panel(self, g)
     local single_fauna=biosphere_gallery and species and #nearby<=1
         and not has_city and not self.region_species_pinned
     if biosphere_gallery and not species then
-        landscape_extra=54
-        if not has_city then bottom=math.max(bottom,top-367) end
+        landscape_extra=86
+        if not has_city then bottom=math.max(bottom,top-399) end
     elseif single_fauna then
-        landscape_extra=25
-        bottom=math.max(bottom,97)
+        landscape_extra=40
+        bottom=math.max(bottom,79)
     elseif biosphere_gallery then
         landscape_extra=-10
     end
@@ -2223,7 +2224,7 @@ local function draw_region_panel(self, g)
         end
     end
 
-    local card_y = single_fauna and 132 or (biosphere_gallery and 165 or 143)
+    local card_y = single_fauna and 113 or (biosphere_gallery and 165 or 143)
     local card_h = biosphere_gallery and 52 or 59
     if species or not biosphere_gallery then
         add_box(self,center,card_y,scene_width,card_h,well)
