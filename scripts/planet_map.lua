@@ -1294,18 +1294,31 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local cap_wet=moisture+((polar_material.wet or moisture)-moisture)*cap
                             local drift_cover=clamp((.43-cap_temp)*4.0+
                                 (drift-.43)*.80+cap_wet*.22-exposed*.26,0,.98)
+                            -- Once the atmospheric bank clears, show
+                            -- sheets of old snow and bare moraine rather
+                            -- than another smooth white veil underneath.
+                            local snowline=clamp((math.abs(ny)-.668)*9.1,0,1)
+                            local channel=smooth_noise(px2*.31+pz2*.39+roll*4.9,
+                                pz2*.48-px2*.21+drift*4.1,detail_salt+52319)
+                            local face=clamp(.5+(wind-.5)*1.2+(channel-.48)*.4,0,1)
+                            local scar=clamp((channel*.81+roll*.23+silt*.10-.55)*6.55,0,1)
+                                *shelf*snowline
+                            local blue_ice=clamp((.59-channel)*3.2,0,1)
+                                *clamp((.44-cap_temp)*5.1+cap_wet*.35,0,1)*snowline
+                            drift_cover=clamp(drift_cover*(1-.67*scar)+blue_ice*.19,0,.98)
                             frost=frost+(drift_cover-frost)*cap*.94
-                            stone_cover=stone_cover+(exposed*shelf*.71-stone_cover)*cap*.87
+                            stone_cover=stone_cover+(clamp(exposed*shelf*.71+scar*.51,0,1)-stone_cover)*cap*.87
                             base,stone=(1-stone_cover)*(1-frost)*(1-coast),stone_cover*(1-frost)*(1-coast)
-                            local light=.62+wind*.44+grain*.19
+                            local light=.62+wind*.44+grain*.19+scar*(face-.54)*.27
                             relief=relief+(light-relief)*cap*.91
-                            local slab=.24+wind*.30+grain*.22
+                            local slab=.24+wind*.30+grain*.22-scar*(.14-face*.12)
                             rock_r=rock_r+(slab*.95-rock_r)*cap*.86
                             rock_g=rock_g+(slab-rock_g)*cap*.86
                             rock_b=rock_b+(slab*1.19-rock_b)*cap*.86
-                            snow_r=snow_r+(.53+wind*.31+grain*.10-snow_r)*cap
-                            snow_g=snow_g+(.66+wind*.23+grain*.07-snow_g)*cap
-                            snow_b=snow_b+(.82+wind*.13+grain*.035-snow_b)*cap
+                            local shade=blue_ice*(1-face)*.20
+                            snow_r=snow_r+(.53+wind*.31+grain*.10-shade*1.4-snow_r)*cap
+                            snow_g=snow_g+(.66+wind*.23+grain*.07-shade*.94-snow_g)*cap
+                            snow_b=snow_b+(.82+wind*.13+grain*.035-shade*.40-snow_b)*cap
                         end
                     end
                     red = ((soil_r*(1-cover)+leaf_r*cover+hue_r)*base +
@@ -2346,37 +2359,36 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                 -- Cold reflected sky fills the shadows without flattening
                 -- neighboring sunlit ridges. Keep the specular sea blue.
                 if polar_edge>0 then
-                    -- The cap is a separate optical layer. Its curled
-                    -- condensation bands use the pole's tangent plane and
-                    -- stay continuous across both shore and pack ice.
+                    -- Leave clear swaths where the cold front breaks.
+                    -- The tightly wrapped cap hides the meeting of polar
+                    -- sectors; farther south the edge collapses into
+                    -- lit cloud banks with terrain visible between them.
                     local x,z=nx*34,normal*36
                     local drift=smooth_noise(x*.23+z*.17,z*.24-x*.11,detail_salt+8309)
                     local flow=smooth_noise(x*.61+z*.42+(drift-.5)*8.2,
                         z*.44-x*.26+x*x*.018,shore_salt+4729)
-                    local threads=smooth_noise(x*1.72+flow*7.4,z*2.15-drift*9.4,detail_salt+9269)
-                    local swell=clamp((polar_edge+(drift-.52)*.51-.065)*1.18,0,1)
-                    swell=swell*swell*(3-2*swell)
-                    local bank=clamp((flow*.69+drift*.35+threads*.20-.41)*2.12,0,.93)
-                    local wind=clamp(1-math.abs(flow-.48+(threads-.5)*.19)*6.12,0,1)
-                    -- A curving bank covers the crowded pole without a flat
-                    -- grey disc: transparent breaks at the edge show land.
-                    -- Open breaks follow a slower weather field; the
-                    -- edge of the bank is lit separately from the fog
-                    -- underneath. The surface need not disappear near a pole.
-                    local opening=clamp((.55-flow*.61-drift*.39+threads*.18)*2.9,0,.81)
-                    local haze=swell*(.22+.16*polar.wet+.082*polar.pack)*(1-opening*.72)
-                    local cloud_body=clamp((bank+threads*.31-.41)*2.1,0,1)
-                    local plume=polar_edge*polar_edge*(.13+.48*cloud_body+.13*wind)
-                        *(1-opening*.62)
-                    local veil=clamp(haze+(1-haze)*plume,0,.93)
-                    local top=clamp(1-math.abs(cloud_body-.51)*2.1,0,.95)
-                        *clamp(.24+incidence*.66+flow*.34,0,1)
-                    local brightness=.22+.34*cloud_body+(.09+.10*bank)*wind*wind
-                        +.07*polar.cold+.07*polar.pack+top*.24
-                    local dust=polar.cold*.69+polar.pack*.31
-                    local lr=brightness*(.60+dust*.27)+top*.105
-                    local lg=brightness*(.77+dust*.16)+top*.079
-                    local lb=brightness*.96+.13
+                    local curl=smooth_noise(x*1.72+flow*7.4,z*2.15-drift*9.4,detail_salt+9269)
+                    local head=polar_edge+(drift-.52)*.38+(flow-.52)*.24
+                    local scallop=flow*.46+curl*.33+drift*.29+polar.wet*.09
+                    local bank=clamp((head-.19)*3.9,0,1)
+                        *clamp((scallop-.58)*4.85,0,1)
+                    local wind=clamp(1-math.abs(flow-.44+curl*.17)*8.4,0,1)
+                        *clamp((drift*.47+curl*.60-.52)*4.4,0,1)
+                    local mantle=clamp((polar_edge-.53+(drift-.5)*.11)*2.12,0,1)
+                    mantle=mantle*mantle*(3-2*mantle)
+                    local core=mantle*(.22+polar.pack*.105+.10*polar.wet)
+                    local visible=clamp(polar_edge*7.1,0,1)
+                    local towers=clamp((bank-.14)*1.44,0,1)
+                    local clouds=visible*(towers*(.32+polar.wet*.21)+wind*.26)
+                    local mist=visible*clamp(head*.68,0,.67)*(.078+polar.pack*.054)
+                    local veil=clamp(core+(1-core)*clouds+mist,0,.89)
+                    local edge=clamp(1-math.abs(bank-.53)*3.7,0,1)
+                        *clamp(.15+incidence*.96+flow*.58,0,1)
+                    local key=clamp(.22+.39*bank+edge*.32+curl*.095+polar.pack*.065,0,.93)
+                    local silver=clamp((curl-.68)*2.45,0,.50)*bank*edge
+                    local lr=key*(.67+polar.cold*.15)+silver*.21
+                    local lg=key*(.82+polar.cold*.11)+silver*.18
+                    local lb=key*.94+.12+silver*.12
                     r,g,b=r*(1-veil)+lr*alpha*veil,g*(1-veil)+lg*alpha*veil,b*(1-veil)+lb*alpha*veil
                 end
                 local exposure=.98+.14*warm-.245*shade
