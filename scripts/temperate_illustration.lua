@@ -25,6 +25,23 @@ local function mottle(x,y,salt)
     local a,b,c,d=fleck(ix,iy,salt),fleck(ix+1,iy,salt),fleck(ix,iy+1,salt),fleck(ix+1,iy+1,salt)
     return (a+(b-a)*dx)*(1-dy)+(c+(d-c)*dx)*dy
 end
+-- Near scarps frame, rather than fill, the pass. Each side is one
+-- continuous bank; its structural breaks carry through silhouette, light
+-- and strata. Climate changes whether the shelf holds rime or rust.
+local function forebank(x,salt,side,elevation,moisture)
+    local half=x<.5 and -1 or 1
+    local reach=half<0 and x or 1-x
+    local shoulder=half==side
+    local bend=mottle(reach*12.7,half*1.63,salt+789)
+    local joint=mottle(reach*33.8+bend*.40,half*2.88,salt+167)
+    local length=(shoulder and .35 or .29)+bend*.031+moisture*.023
+    local t=reach/length
+    local crown=(shoulder and .268 or .195)+elevation*.042
+        -t*(shoulder and .13 or .16)+bend*.066+joint*.031
+    local scarp=unit((1-t)*4.7)
+    return crown*scarp,t,bend,joint,shoulder
+end
+
 -- High ice clouds and valley moisture are separate depth layers. The
 -- sky is evaluated behind the projection; it never floats over the rock.
 local function alpine_ceiling(v,y,shaft,side,salt,weather,moisture,frost,solar)
@@ -237,6 +254,10 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local dx=(x-sun)*aspect
         columns[i]={x=x,v=v,dx=dx,strata=sin(v*7)*2,
             bank=.418+.060*sin(v*1.49+phase)+.017*sin(v*10.4)}
+        if recipe.alpine and projected then
+            local crown,t,bend,joint,shoulder=forebank(x,salt,side,elevation,moisture)
+            columns[i].foreground={crown,t,bend,joint,shoulder}
+        end
     end
     for j=0,height-1 do
         local y=(j+.5)/height
@@ -798,6 +819,38 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 local veil=unit(1-d)*mist*(recipe.alpine and .21 or .36)
                 lr,lg,lb=lr+(r-lr)*veil,lg+(g-lg)*veil,lb+(b-lb)*veil
                 r,g,b=r+(lr-r)*land,g+(lg-g)*land,b+(lb-b)*land
+            end
+            local foreground=c.foreground
+            if foreground and y<foreground[1]+1/height then
+                local crown,t,bend,joint,shoulder=foreground[1],foreground[2],foreground[3],foreground[4],foreground[5]
+                -- Preserve the projected channel, including the wet
+                -- profile's wider foreground. The lip can be crisp where
+                -- it is nearest the viewer, but the toe joins the scree.
+                local safe=unit((abs(x-open)-w*(wet and 1.28 or 2.46)-.017)*29)
+                local alpha=unit((crown-y)*height+.50)*safe*unit((1-t)*5.5)
+                local depth=unit((crown-y)/max(.10,crown))
+                local chip=mottle(v*38.0+depth*.79,y*42.1+bend*.95,salt+729)
+                local grain=mottle(v*105.3+chip*.86,y*115.7,salt+397)
+                local fracture=mottle(v*10.4+bend*.7,y*8.6+joint*.63,salt+1193)
+                local fold=depth*(2.9+elevation*.76)+depth*depth*.68+bend*.87+joint*.32+chip*.16
+                local bed=fold-floor(fold)
+                local ledge=unit((.40-bed+fracture*.23)*6.7)
+                local shelf=ledge*unit(.56+joint+chip*.61+fracture*.49)
+                local seamshade=unit(1-abs(bed-.47+fracture*.11)*6.9)
+                local lithic=unit(.42+shelf*.28+shaft*.32+(shoulder and .07 or -.03)
+                    +joint*.52+chip*.28+grain*.19-seamshade*.21)*(.63+solar*.37)
+                local warm=recipe.geology.oxide
+                local frost_lip=unit((frost*.84+bend*.49+joint*.36+.13-depth*2.9)*4.4)
+                    *unit(.58+shelf*.38+chip*.53)
+                local reflect=unit((.78-depth)*.16+seamshade*.055)*sky_fill
+                local stone_r=.068+lithic*(.35+warm*.21)+reflect*sky_r
+                local stone_g=.087+lithic*(.37+warm*.077)+reflect*sky_g
+                local stone_b=.117+lithic*(.45-warm*.095)+reflect*sky_b
+                local snow=.41+shaft*.38+shelf*.092+grain*.08
+                local lr=stone_r+(snow*key_r-stone_r)*frost_lip
+                local lg=stone_g+(snow*key_g+.031-stone_g)*frost_lip
+                local lb=stone_b+(snow*key_b+.072-stone_b)*frost_lip
+                r,g,b=r+(lr-r)*alpha,g+(lg-g)*alpha,b+(lb-b)*alpha
             end
             if openland and not wet and y<channel_top then
                 -- A dry wash is a bed with eroded edges, never an even
@@ -1532,6 +1585,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local scale=recipe.alpine and (.24+elevation*.18) or steppe and (.39+elevation*.31) or 1
         place(face,.035,(.32+elevation*.26)*scale,.03,shapes:float(1.76,2.4))
         place(face+(side==1 and .07 or -.07),.022,(.23+elevation*.13)*scale,.05,shapes:float(1.61,2.21))
+        -- Those two props used to stand in for the closest escarpment.
+        -- Keep the remaining scatter's seed sequence intact.
+        if recipe.alpine and projected then parcels={} end
         for k=1,3+floor(elevation*5) do
             local y=shapes:float(.016,.32)
             local x,w=course(y)
