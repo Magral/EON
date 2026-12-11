@@ -363,9 +363,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             -- below each windward cornice. Snow pockets taper
                             -- into the same gullies and leave exposed slate.
                             local notch=unit((rill*1.35+wear*.44+(1-normal)*.33-.58)*2.22)
-                            local drape=unit(.50+wind*.58+rill*.27-bedding*.18-ridges*.50-notch*.23)
-                            local snowline=frost*.82+(height_at-.29)*1.01+drape*.54-.68
-                            drift=unit(snowline*5.7)*(1-ridges*.84)*(1-fissure*.34)*(1-notch*.47)
+                            -- Snow occupies pockets between connected ribs.
+                            -- Let more of the bedrock carry the shape in low
+                            -- light, where diffuse snow otherwise hides it.
+                            local spill=unit((face*.83+fold*.61+wear*.23-.44)*2.65)
+                            local drape=unit(.46+wind*.64+rill*.37-bedding*.22-spill*.51-notch*.22)
+                            local snowline=frost*.84+(height_at-.29)*1.04+drape*.68-.69
+                            drift=unit(snowline*6.6)*(1-spill*.84)*(1-fissure*.48)*(1-notch*.47)
                             local lip=unit(1-abs(snowline-.12)*11.5)*drape*beam
                             local undercut=unit((beds-.28)*5.5)*unit((.74-beds)*4.0)
                                 *ridges*unit(.42+fold*.61)
@@ -378,10 +382,11 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             local shade=unit((.60-normal)*1.18+notch*.47+rill*.32)
                             local fluting=unit((fold*.77+wind*.84-dust*.26+rill*.36+.23)*1.7)
                                 *(.028+.069*day)
-                            snowlight=.38+day*.56+lip*.17+fluting+glare*.053-shade*.104
-                            cold_r=rr*(.64+day*.32)-wear*.025-undercut*.069+bedding*.029+day*.072
-                            cold_g=gg*(.74+day*.22)-undercut*.055+bedding*.024
-                            cold_b=bb*(.93+day*.13)+.043+shade*.036-undercut*.025
+                            snowlight=.34+day*.64+lip*.18+fluting+glare*.041-shade*.16
+                            local stoneface=day*unit(spill*.72+slab*.47)*.16
+                            cold_r=rr*(.52+day*.43)-wear*.025-undercut*.073+bedding*.059+stoneface
+                            cold_g=gg*(.65+day*.31)-undercut*.061+bedding*.041+stoneface*.74
+                            cold_b=bb*(.84+day*.19)+.043+shade*.046-undercut*.028+stoneface*.39
                             rr=cold_r+(snowlight+day*.047-cold_r)*drift
                             gg=cold_g+(snowlight+.073-cold_g)*drift
                             bb=cold_b+(snowlight+.139+shade*.040-day*.053-cold_b)*drift
@@ -607,20 +612,30 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             -- breaks on the ribs, not at a flat mask edge.
                             local lateral=(x-open)/max(.11,w+.15)
                             local silt=mottle(lateral*2.7+terrain_bend*.51, y*8.0+phase,salt+887)
-                            local roll=sin(lateral*5.1+y*18+silt*2.34)
-                            local rib=unit(1-abs(roll*.62+(silt-.39)*.84)*2.12)
-                                *unit(.24+grade*.51+talus*.41)
+                            -- Two wind-carved moraine fans arc toward the
+                            -- same wash. Each ridge has a lit gravel lip and
+                            -- a cold lee; silt opens broad breaks in the snow.
+                            local from_pass=unit((channel_top-y)/max(.10,channel_top))
+                            local flow=abs(lateral)*2.84/(.64+from_pass*.71)
+                                +y*7.0+silt*.72+terrain_bend*.35
+                            local roll=sin(flow*2.05)
+                            local ramp=sin(flow*2.05+1.23)
+                            local fan=unit(.84-abs(lateral)*.12+talus*.35-grade*.17)
+                            local rib=unit((roll-.09+silt*.32)*1.6)*fan
+                            local split=unit((silt+.34*ramp+patch*.28-.44)*2.6)
                             local wind=mottle(v*4.1+terrain_depth*.63,y*5.9+terrain_bend*.25,salt+193)
-                            local hollow=unit(.61+wind*.53+patch*.25-grade*.52-rib*.37)
-                            local drift=unit((frost*.89+hollow*.49+strata*.053-.62)*3.95)
-                                *(1-rib*.79)
+                            local hollow=unit(.46+wind*.60+patch*.24-grade*.44-rib*.42)
+                            local drift=unit((frost*.89+hollow*.61+strata*.071-.64)*4.3)
+                                *(1-rib*.84)*(1-split*.37)
                             -- Light carries the same warm/cool separation
                             -- into the lower drift, without recolouring scree.
                             local sunward=unit(light*.69+shaft*.43+roll*.10-grade*.24)*(.57+solar*.43)
                             local shade=unit((1-sunward)*.60+rib*.30)
                             local edge=unit(1-abs(drift-.48)*3.3)*unit(wind+.60)*sunward
                             local snow=.43+sunward*.44+rime*.056+edge*.096
-                            local slate=.16+light*.25+rib*.14+silt*.09
+                            local slate=.126+light*.24+rib*.12+silt*.10+
+                                fan*unit(ramp*.57+shaft*.32)*.073-
+                                fan*unit(-ramp*.65)*.048
                             soil_r=slate*(.93+oxide*.31)*(1-drift)+(snow+sunward*.042)*drift
                             soil_g=slate*(.93+oxide*.09)*(1-drift)+(snow+.065)*drift
                             soil_b=slate*(1.15-oxide*.31)*(1-drift)+(snow+.132+shade*.04-sunward*.045)*drift
