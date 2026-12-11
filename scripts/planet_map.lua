@@ -1239,7 +1239,11 @@ local function channel_rows(regions, land, heights, columns, rows, size, seed, c
             local px,py=u*size-.5,v*size-.5
             local taper=joined and 1 or clamp(t*5.9,0,1)
             local span=radius*(.46+.54*taper)*(.96+pulse*.10)
-            local bed=span+(1.0+radius*.42)
+            -- The channel keeps its original width. A wider dry apron
+            -- describes the valley instead of making the water a thread
+            -- drawn across unrelated terrain.
+            local apron=radius*(.54+clamp(path.flow*.18,0,.68))*taper
+            local bed=span+(1.0+radius*.42)+apron
             -- Tapered minor tributaries narrow to a half-lit seam rather
             -- than inheriting the broad fill of their receiving river.
             for row=math.max(0,floor(py-bed)),math.min(size-1,ceil(py+bed)) do
@@ -1796,19 +1800,30 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
                     local r,g,b,alpha=string.byte(pixels[px+1],1,4)
                     local strike,sunface,cut=sculpt_sample(sculpt,sx,sy)
                     local basin=clamp((cut*.82+strike*.24)*1.5,0,1)
-                    local bed=bank*(.18+basin*.32)*(1-water*.71)
-                    -- Bright water comes from the same directional relief
-                    -- light; keep the ravine dark and the glint intermittent.
+                    -- Broad river benches tint and shade the same ground
+                    -- all the way to the cut. Warm gravel occupies the lit
+                    -- shoulder; wetter, dark plant beds stay near the water.
                     local light=clamp(.48+scale*.27+sunface*.47-nx*.16+ny*.13,.40,1.18)
                         *clamp(.50+.042*(tonumber(insolation) or 9),.61,1)
-                    local run=smooth_noise(u*316,v*276,detail_salt+9361)
-                    local glint=clamp((run+sunface*.55-.61)*2.5,0,.70)*(1-basin*.39)
+                    local grain=smooth_noise(u*316,v*276,detail_salt+9361)
+                    local water_edge=bank*(1-water)
+                    local elevation=height[nw]*a+height[ne]*b+height[sw]*c+height[se]*d
+                    local dry=(sediment[nw]*a+sediment[ne]*b+sediment[sw]*c+sediment[se]*d)
+                    local lowland=clamp((.69-elevation)*2.65,.21,1)
+                    local inner=clamp((bank-.44)*2.0,0,1)*(1-water)
+                    local bench=water_edge*(1-inner*.67)*lowland*.67
+                        *clamp((grain+sunface*.42-.24)*2.1,0,1)
+                    local bed=inner*(.16+basin*.30)
+                    local glint=clamp((grain+sunface*.55-.61)*2.5,0,.70)*(1-basin*.39)
                     local k=1-water*(.69+basin*.17)
-                    local bank_light=bank*(1-water)*clamp((sunface-.52)*2.6,0,.70)
+                    local bank_light=water_edge*clamp((sunface-.52)*2.6,0,.70)
                     pixels[px+1]=string.char(
-                        math.min(alpha,math.floor(r*(1-bed)*k+alpha*(water*(.060+glint*.23)*light+bank_light*.072)+.5)),
-                        math.min(alpha,math.floor(g*(1-bed)*k+alpha*(water*(.34+glint*.30)*light+bank_light*.106)+.5)),
-                        math.min(alpha,math.floor(b*(1-bed*.64)*k+alpha*(water*(.42+glint*.28)*light+bank_light*.088)+.5)),alpha)
+                        math.min(alpha,math.floor(r*(1-bed-bench*.23)*k+
+                            alpha*(water*(.060+glint*.23)*light+bank_light*.065+bench*(.076+dry*.083))+.5)),
+                        math.min(alpha,math.floor(g*(1-bed-bench*.19)*k+
+                            alpha*(water*(.34+glint*.30)*light+bank_light*.096+bench*(.120+dry*.041))+.5)),
+                        math.min(alpha,math.floor(b*(1-bed*.64-bench*.38)*k+
+                            alpha*(water*(.42+glint*.28)*light+bank_light*.081+bench*.104)+.5)),alpha)
                 end
             end
         end
