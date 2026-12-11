@@ -635,47 +635,42 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             local ribbon=smooth_noise(flow*.55+(broad-.5)*6.8,cross*2.35,
                                 detail_salt+18293)
                             local delta=broad+(curl-.5)*.49+(ribbon-.5)*.12-.49
-                            local front=clamp(1-math.abs(delta)*4.15,0,1)
-                            local suspension=clamp(delta*2.51+.32,0,.90)
-                                *(.31+front*.49+ribbon*.21)*basin
-                            local strand=clamp(1-math.abs(delta+(ribbon-.5)*.08)*11.8,0,1)
-                            local froth=strand*strand*clamp((ribbon-.40)*2.6,0,.80)*basin
-                            local fresnel=(1-z)^2
+                            local z_glint=(1-z)^2
                             local light=clamp(.65-(nx*.37-ny*.39),.28,1.08)
-                            -- Broad curved reflections give the water a
-                            -- quieter centre and defined wind corridors.
-                            -- Off-axis ripples retain air between highlights
-                            -- instead of turning every basin into flat blue.
-                            local body,face,_,shelf=sculpt_sample(sculpt,map_x,map_y)
-                            local channel=clamp((.55-face)*1.6+body*.45,0,.62)
-                            -- Water type follows the basin rather than a
-                            -- uniform blue screen. In the deep bowl, retain
-                            -- a quieter dark water body and one illuminated
-                            -- bent front where the currents exchange sediment.
-                            local valley=clamp((.55-broad)*2.1+channel*.42,0,.82)
-                            local transport=clamp((delta+.16)*3.65,0,1)
-                            local vein=clamp(1-math.abs(delta+.053+(ribbon-.5)*.10)*9.4,0,1)
-                            local basin_shadow=valley*(1-transport*.89)*basin
-                            local lean=(curl-.5)*.24+spin*.13
-                            local zenith=clamp(1.02-(nx+.30+lean)^2*1.23-(ny-.31)^2*1.54,0,1)
+                            local body,face,_,ledge=sculpt_sample(sculpt,map_x,map_y)
+                            local trough=clamp((.55-face)*1.6+body*.45,0,.62)
                             local cap=clamp((latitude-.61)*2.38,0,1)
                             local ripple=smooth_noise(flow*1.11+(ribbon-.5)*2.7,cross*3.71,
                                 terrain_salt+13043)
-                            local reflected=zenith*zenith*basin*(.27+ribbon*.37+ripple*ripple*.53)
-                            local wake=front*clamp((ripple+.21*ribbon-.56)*2.72,0,.82)
-                                *(1-cap*.51)*basin
-                            local marine=suspension*(.83-cap*.37)
-                            local cool=basin*clamp(-delta*1.65+channel*.14,0,.59)*(.46+ribbon*.36)
-                            local ledge=shelf*light*clamp((face-.35)*1.64,0,.83)
+                            -- Paint the broad bodies first. A darker trough
+                            -- follows the same bent front as turquoise water
+                            -- on the lit side; neither is an additive ribbon.
+                            local join=delta+(ripple-.5)*.11
+                            local warm_bank=clamp((join+.06)*4.2,0,1)
+                                *clamp((.64-join)*2.7,0,1)
+                            local cold_bank=clamp((-join+.018)*2.8+trough*.24,0,.86)
+                            local streak=clamp(1-math.abs(join-.027)*12.8,0,1)
+                            local eddy=clamp((.44+ribbon*.59+curl*.24-trough*.35)*1.12,0,1)
+                            local transport=warm_bank*eddy*basin*(1-cap*.45)
+                                *clamp(.22+light*.81,0,.94)
+                            local depth=cold_bank*basin
                             local warmth=clamp((ocean_color.g-ocean_color.r)*3.95,.22,.85)
-                            local drift=vein*clamp((ribbon*.54+ripple*.37+basin_wind*.23-.49)*1.8,0,.81)
-                                *light*basin
-                            red=red*(1-basin_shadow*.25)+reflected*.082+marine*.035+froth*.041
-                                +fresnel*cool*.023+wake*.029+drift*.044
-                            green=green*(1-basin_shadow*.29)+reflected*.164+marine*(.33+warmth*.20)*light
-                                +froth*.091*light+cool*.048+wake*.103+ledge*.031+drift*.164
-                            blue=blue*(1-basin_shadow*.23)+reflected*.230+marine*.36*light+froth*.107
-                                +cool*(.13+fresnel*.061)+wake*.111+ledge*.051+drift*.165
+                            -- Glints appear only in short groups near the
+                            -- front, aligned with the wake, not across the
+                            -- whole hemisphere or all along the ice edge.
+                            local crest=clamp((ripple+.28*ribbon-.59)*3.25,0,.78)
+                            local wake=streak*streak*crest*light*basin*(1-cap*.64)
+                            local lean=(curl-.5)*.24+spin*.13
+                            local zenith=clamp(1.02-(nx+.30+lean)^2*1.23-(ny-.31)^2*1.54,0,1)
+                            local window=clamp((basin_wind+.35*ripple-.39)*1.9,0,.92)
+                            local reflection=zenith*zenith*basin*window*(.14+.31*depth)
+                            local shelves=ledge*light*clamp((face-.35)*1.64,0,.83)
+                            red=red*(1-depth*.24-transport*.13)+reflection*.075+wake*.105+transport*.025
+                            green=green*(1-depth*.29-transport*.66)+reflection*.146+
+                                transport*(.38+warmth*.113)+wake*.244+shelves*.033
+                            blue=blue*(1-depth*.12-transport*.65)+reflection*.172+
+                                transport*(.53+z_glint*.083)+wake*.209+shelves*.051
+
                         end
                     end
                     -- Steep opposing banks cast a cool fringe; at low
