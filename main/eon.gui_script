@@ -1005,6 +1005,19 @@ local function load_orbital_canopy(self)
     if self.android_probe then print("EON ANDROID ORBITAL CANOPY texels="..size*size) end
     return self.orbital_canopy_tile
 end
+local function load_orbital_relief(self)
+    if self.orbital_relief~=nil then return self.orbital_relief end
+    local width=192
+    local tones=sys.load_resource("/assets/landscape/orbital/relief-atlas.r8")
+    if type(tones)~="string" or #tones~=4*width*width then
+        self.orbital_relief=false
+        return nil
+    end
+    self.orbital_relief={width=width,tones=tones}
+    if self.android_probe then print("EON ANDROID ORBITAL RELIEF texels="..#tones) end
+    return self.orbital_relief
+end
+
 local function apply_orbital_detail(self,node,key)
     gui.set_texture(node,ORBITAL_DETAIL_NAME)
     if self.android_probe then
@@ -1047,7 +1060,7 @@ local function show_orbital_detail(self,node,key,scope,year,regions,colors,ocean
         return PlanetMap.detail_surface(snapshot,colors,seed,size,ocean,insolation,
             function(row,height)
                 if row<height and socket.gettime()>=job.deadline then coroutine.yield() end
-            end,load_orbital_canopy(self),ValleyIllustration.orbital_stands(),pigments,density,haze,scene_light)
+            end,load_orbital_canopy(self),ValleyIllustration.orbital_stands(),pigments,density,haze,scene_light,load_orbital_relief(self))
     end)
     self.orbital_job=job
     if self.android_probe then print("EON ANDROID ORBITAL QUEUED key="..key) end
@@ -1433,7 +1446,7 @@ local function draw_map(self, g)
                     year=self.orbital_year
                 end
             end
-            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v46:"..tostring(year)
+            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v47:"..tostring(year)
             local ocean=biome_colors.ocean
             if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)

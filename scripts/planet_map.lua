@@ -274,10 +274,24 @@ end
 -- Small periodic heightfield for the painted orbital view. Start from the
 -- exact geographical cells. Build connected ridges/gullies before shading
 -- so changing the pigment does not change the terrain or its shadows.
-local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
+local function relief_sample(atlas,index,u,v)
+    local n=atlas.width
+    local x,y=clamp(u,0,1)*(n-1),clamp(v,0,1)*(n-1)
+    local ix,iy=math.floor(x),math.floor(y)
+    local tx,ty=x-ix,y-iy
+    local j=index*n*n+iy*n+ix+1
+    local jx=j+(ix<n-1 and 1 or 0)
+    local dy=iy<n-1 and n or 0
+    local pixels=atlas.tones
+    local a,b,c,d=pixels:byte(j),pixels:byte(jx),pixels:byte(j+dy),pixels:byte(jx+dy)
+    return ((a+(b-a)*tx)*(1-ty)+(c+(d-c)*tx)*ty-128)/128
+end
+
+local function sculpt_orbital(regions,land,elevations,seed,checkpoint,atlas)
     local w,h=288,144
     local heights,forms,shade,cuts,shelves,faces,stone_beds,bed_edges={},{},{},{},{},{},{},{}
     local salt=(seed+6421)*144269
+    local authored={}
     local function noise(x,y,period,k)
         local ix,iy=math.floor(x),math.floor(y)
         local u,v=x-ix,y-iy
@@ -311,7 +325,9 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
                     y=(r+.5+(noise_sample(c,r,salt+491)-.5)*.52)/8,
                     score=elev*.66+shelter*.25+wobble*.15,
                     angle=angle+(wobble-.5)*1.16,
-                    elev=elev,wet=regions[i].moisture or .55}
+                    elev=elev,wet=regions[i].moisture or .55,
+                    temperature=regions[i].climate_mean_temperature or regions[i].temperature or .55,
+                    streak=noise_sample(c,r,salt+9377)}
             end
         end
     end
@@ -328,6 +344,10 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
             c.cos,c.sin=math.cos(c.angle),math.sin(c.angle)
             c.length=.115+c.elev*.045
             c.breadth=.037+(1-c.wet)*.029
+            -- Climate and the regional strike choose a relief family,
+            -- never the screenshot, world number, or current selection.
+            c.family=c.temperature<.38 and 3 or c.wet<.40 and 1 or c.streak<.35 and 2 or 0
+            c.mirror=c.streak<.49 and -1 or 1
             bastions[#bastions+1]=c
             if #bastions==10 then break end
         end
@@ -396,7 +416,7 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
             local inset=clamp((.52-spur)*2.26,0,1)*clamp(1-math.abs(ridge)*8.8,0,1)
             local range=mass*interior*endwall
             local strata=range*(plateau*.175+bench*.057-foot*.066-inset*.052)
-            local mountain,broken,ravine=0,0,0
+            local mountain,broken,ravine,ink,author=0,0,0,0,0
             if interior>.05 and base>.44 then
                 for _,p in ipairs(bastions) do
                     local dx,dy=step_x(u-p.x),v-p.y
@@ -415,6 +435,17 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
                             mountain=math.max(mountain,source*(crown*.57+bench*.26)-gully*.30)
                             broken=math.max(broken,source*(crown*.62+bench*.16))
                             ravine=math.max(ravine,gully)
+                            if atlas then
+                                -- Rotate the sampled shape with its real
+                                -- ridge and deform it along the computed
+                                -- fault. Height and rock share that shape.
+                                local ax=.50+across*.275*p.mirror+(curl-.5)*.11
+                                local ay=.50+along*.48+(spur-.5)*.06
+                                local relief=relief_sample(atlas,p.family,ax,ay)
+                                local envelope=source*clamp((1.85-math.abs(across))*.94,0,1)
+                                ink=ink+relief*envelope
+                                author=math.max(author,math.abs(relief)*envelope)
+                            end
                         end
                     end
                 end
@@ -435,12 +466,13 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
             local uplifted=inland*mass*(shoulders_bed*.14-contact*.063)*(.53+.47*angle)
             stone_beds[i]=bed
             bed_edges[i]=inland*contact*clamp(.24+endwall*.65+mountain*.54,0,1)
-            heights[i]=shelf-depth+(base-.38)*shore*.62+uplifted
+            authored[i]=clamp(ink*inland,-.80,.80)
+            heights[i]=shelf-depth+(base-.38)*shore*.62+uplifted+authored[i]*.42
                 +mass*(.12*basin+.28*peak-interior*peak*.04+.10*shoulders+.097*escarpment)-incision*.24
                 +(spur-.5)*littoral*(.017+.024*uplift)+strata+inland*(mountain*.47-ravine*.19)
             shelves[i]=littoral*clamp((.73-base)*2.45+curl*.38,0,1)
             forms[i]=mass*clamp((peak*(.76-interior*.06)+shoulders*.18+escarpment*.46)*1.29,0,1)
-                +range*(plateau*.16+bench*.10)+inland*broken*.42
+                +range*(plateau*.16+bench*.10)+inland*(broken*.42+author*.36)
             cuts[i]=incision -- Keep coastal incisions and shoreline decisions unchanged.
         end
         if checkpoint then checkpoint(py+1,h+1) end
@@ -474,7 +506,7 @@ local function sculpt_orbital(regions,land,elevations,seed,checkpoint)
         if checkpoint then checkpoint(py+1,h+1) end
     end
     return {w=w,h=h,forms=forms,shade=shade,cuts=cuts,shelves=shelves,faces=faces,
-        stone_beds=stone_beds,bed_edges=bed_edges}
+        stone_beds=stone_beds,bed_edges=bed_edges,authored=authored}
 end
 
 local function sculpt_sample(field,x,y,macro)
@@ -491,13 +523,15 @@ local function sculpt_sample(field,x,y,macro)
     local face=macro and field.faces
     local bed=macro=="material" and field.stone_beds
     local edge=bed and field.bed_edges
+    local ink=bed and field.authored
     return f[a]*wa+f[b]*wb+f[c]*wc+f[d]*wd,
         s[a]*wa+s[b]*wb+s[c]*wc+s[d]*wd,
         g[a]*wa+g[b]*wb+g[c]*wc+g[d]*wd,
         bottom[a]*wa+bottom[b]*wb+bottom[c]*wc+bottom[d]*wd,
         face and (face[a]*wa+face[b]*wb+face[c]*wc+face[d]*wd),
         bed and (bed[a]*wa+bed[b]*wb+bed[c]*wc+bed[d]*wd),
-        edge and (edge[a]*wa+edge[b]*wb+edge[c]*wc+edge[d]*wd)
+        edge and (edge[a]*wa+edge[b]*wb+edge[c]*wc+edge[d]*wd),
+        ink and (ink[a]*wa+ink[b]*wb+ink[c]*wc+ink[d]*wd)
 end
 
 function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_layer, grid, external_clouds, geography_context, insolation_band, row_checkpoint, row_sink, detailed_relief, sculpt)
@@ -876,7 +910,7 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                     -- mountain chains; its second scale breaks the flanks
                     -- into spurs. One packed sample per active globe pixel.
                     local packed = fields and fields.rock[output]
-                    local crest, face, ravine, striae, broad_face, stone_bed, bed_edge
+                    local crest, face, ravine, striae, broad_face, stone_bed, bed_edge, author_shape
                     if not packed then
                         local fold, flank = smooth_noise(detail_x*.67+detail_y*.52+(terrain-.5)*8,
                             detail_y*2.9-detail_x*1.42+(detail-.5)*5, detail_salt+17391, true)
@@ -886,8 +920,8 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                         local face=clamp(.5+flank*3.4,0,1)
                         local cut=clamp((.55-fold)*1.42-flank*1.28,0,1)
                         if sculpt then
-                            local e,s,f,_,large,material,contact=sculpt_sample(sculpt,map_x,map_y,"material")
-                            broad_face,stone_bed,bed_edge=large,material,contact
+                            local e,s,f,_,large,material,contact,ink=sculpt_sample(sculpt,map_x,map_y,"material")
+                            broad_face,stone_bed,bed_edge,author_shape=large,material,contact,ink
                             ridge=clamp(e*1.11+ridge*.21,0,1)
                             -- Exposed slopes carry a fine counter-slope.
                             -- Keep the broad normal, but carve sharp joints
@@ -1174,6 +1208,12 @@ function M.rasterize(regions, colors, seed, width, height, ocean_color, biome_la
                             soil_r=soil_r+cap*(.073+warm_rind*.11)-intrusion*.043
                             soil_g=soil_g+cap*.045-intrusion*.033
                             soil_b=soil_b+cap*.031+intrusion*.040
+                            local cutout=clamp(author_shape*3,-.48,.57)*inland_bed
+                            local lit=math.max(0,cutout)
+                            rock_r=rock_r*(1+cutout*.58)+lit*.17
+                            rock_g=rock_g*(1+cutout*.53)+lit*.15
+                            rock_b=rock_b*(1+cutout*.41)+lit*.14
+                            stone_cover=clamp(stone_cover+lit*.28,0,.96)
                             -- High, steep faces shed snow. Long shadowed
                             -- troughs retain it on the same cold mountain.
                             local retained=clamp((.47-temperature)*2.2,0,.62)
@@ -1744,7 +1784,7 @@ local function stand_pixel(pixel,px,py,span,terrain_face,terrain_mass,terrain_cu
         math.min(alpha,math.floor(b*mix+bb*l+.5)),alpha)
 end
 
-function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art,pigments,air_density,air_haze,scene_light)
+function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,canopy_tile,stand_art,pigments,air_density,air_haze,scene_light,relief_atlas)
     local columns,rows=16,8
     local land,sediment,height,forest,sea_ice={},{},{},{},{}
     local lilac,resin={},{}
@@ -1769,7 +1809,7 @@ function M.detail_surface(regions,colors,seed,size,ocean,insolation,checkpoint,c
     local shore_salt=(raster_seed+887)*144269
     local detail_salt=(raster_seed+4099)*144269
     local river_rows,channels,mouth_rows=channel_rows(regions,land,height,columns,rows,size,raster_seed,checkpoint)
-    local sculpt=sculpt_orbital(regions,land,height,raster_seed,checkpoint)
+    local sculpt=sculpt_orbital(regions,land,height,raster_seed,checkpoint,relief_atlas)
     local stands,stand_count,landforms=stand_rows(regions,size,raster_seed,stand_art,insolation,sculpt,checkpoint,pigments)
     -- Sectors in the last geographical row converge at one pole.
     -- Use their climate as a whole for the visible polar atmosphere
