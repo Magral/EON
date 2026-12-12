@@ -445,36 +445,62 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             -- at every elevation. Climate sets their extent.
                             local basin=unit((1-face)*.54+(1-normal)*.33+wind*.53+rill*.32-.21)
                             local drape=unit(.41+wind*.54+rill*.27-bedding*.16-spill*.49-notch*.15)
-                            local pack=frost*(.61+moisture*.42)+unit((height_at-.22)*1.8)*.37
+                            -- Form one accumulation field in the upper
+                            -- hollows and let its runnels reach down the
+                            -- actual slope. Do not mix snow into every
+                            -- facade; dry slabs and ice have their own tone.
+                            local windbreak=mottle(wx*3.1+z*.91,
+                                height_at*6.7+z*2.7,salt+9917)
+                            local channel=mottle(wx*10.9+fold*2.1+z*.58,
+                                height_at*13.4+rill*.69,salt+9427)
+                            local pack=frost*(.77+moisture*.27)+unit((height_at-.23)*1.62)*.35
                             local chute=unit((basin*.65+drape*.46+.22-spill*.24)*1.29)
-                            local snowline=pack+(height_at-.31)*.92+chute*.58-.77
-                            drift=unit(snowline*7.4)*(1-spill*.90)*(1-fissure*.38)*(1-notch*.34)
-                            local lip=unit(1-abs(snowline-.097)*13.2)*chute*beam
+                            local accumulation=pack+(height_at-.34)*.64+chute*.42
+                                +windbreak*.39+channel*.19-spill*.32-.77
+                            local scoured=unit((spill*.75+fissure*.40-notch*.34-.32)*3.2)
+                            local coverage=unit((accumulation+(channel-.07)*.09)*3.9+.10)
+                            local settled=frost*(.61+moisture*.42)+unit((height_at-.22)*1.8)*.37
+                                +(height_at-.31)*.92+chute*.58-.77
+                            local retained=unit(settled*7.4)*(1-spill*.90)*(1-fissure*.38)*(1-notch*.34)
+                            -- New accumulation overlays the retained
+                            -- snowpack without cutting dark outlines into it.
+                            drift=max(retained,coverage*coverage*(3-2*coverage)*(1-scoured*.82)*.84)
+                            local lip=unit(1-abs(accumulation-.095)*7.0)*chute*beam
                             local undercut=unit((beds-.28)*5.5)*unit((.74-beds)*4.0)
                                 *ridges*unit(.42+fold*.61)
-                            -- Direct light warms the windward snow; blue
-                            -- skylight remains in the same ridge's gully.
-                            -- Snow takes broad light from the actual slope,
-                            -- then smaller carve lines from rill and fold.
-                            local day=unit((normal-.23)*1.56+shaft*.59+fold*.31)
-                                *(.70+solar*.30)
-                            local shade=unit((.60-normal)*1.18+notch*.47+rill*.32)
-                            local fluting=unit((fold*.77+wind*.84-dust*.26+rill*.36+.23)*1.7)
-                                *(.028+.069*day)
-                            snowlight=.34+day*.64+lip*.18+fluting+glare*.041-shade*.16
+                            local day=unit((normal-.22)*1.68+shaft*.53+fold*.36)
+                                *(.62+solar*.38)
+                            local shade=unit((.59-normal)*1.28+notch*.46+rill*.30)
+                            local fluting=unit((fold*.71+wind*.81-dust*.26+rill*.42+.21)*2.1)
+                                *(.027+.088*day)
+                            snowlight=.39+day*.59+lip*.135+fluting+glare*.031-shade*.090
                             local stoneface=day*unit(spill*.72+slab*.47)*.16
                             local strata_light=unit(face*.51+beam*.48+slab*.34-.17)
                             local dark_face=(1-strata_light)*unit(.41+spill*.39+notch*.23)
-                            local iron_band=oxide*strata_light*(.38+.62*bedding)
-                            cold_r=rr*(.42+day*.43)-wear*.025-undercut*.073+bedding*.069
-                                +stoneface+iron_band*.19-dark_face*.052
+                            local iron_band=oxide*strata_light*(.38+.62*bedding)*(1-drift*.73)
+                            cold_r=rr*(.43+day*.42)-wear*.025-undercut*.073+bedding*.069
+                                +stoneface+iron_band*.24-dark_face*.052
                             cold_g=gg*(.61+day*.31)-undercut*.061+bedding*.052
-                                +stoneface*.74+iron_band*.070-dark_face*.047
+                                +stoneface*.74+iron_band*.089-dark_face*.047
                             cold_b=bb*(.82+day*.19)+.034+shade*.052-undercut*.028
                                 +stoneface*.36-dark_face*.022
-                            rr=cold_r+(snowlight+day*.047-cold_r)*drift
-                            gg=cold_g+(snowlight+.073-cold_g)*drift
-                            bb=cold_b+(snowlight+.139+shade*.040-day*.053-cold_b)*drift
+                            -- Compressed blue ice follows thin down-slope
+                            -- flow lines, with fresh snow on its shoulders.
+                            local wet_ice=unit((frost-.34)*2.58)*unit(.33+moisture*.79)
+                            local trace=unit(1-abs(channel+windbreak*.42+rill*.29-.04)*6.8)
+                            local glacier=wet_ice*unit((chute*.53+trace*.44+shade*.21-.40)*3.7)
+                                *unit((.87-height_at)*2.94)*(1-scoured*.81)
+                            local crack=unit(1-abs(channel-bedding*.11+fold*.17-.065)*17)
+                                *(.13+.26*shade)
+                            local ice=drift*glacier*(.51-.22*retained)
+                            local snow=drift-ice
+                            local shine=.31+day*.45+lip*.14+fluting-crack*.10
+                            rr=cold_r*(1-drift)+(snowlight+day*.064)*snow
+                                +(shine*.62+day*.078)*ice
+                            gg=cold_g*(1-drift)+(snowlight+.073)*snow
+                                +(shine*.87+.064)*ice
+                            bb=cold_b*(1-drift)+(snowlight+.125+shade*.039-day*.047)*snow
+                                +(shine*.96+.149+shade*.047)*ice
                         else
                             rr=cold_r+(snowlight-cold_r)*drift
                             gg=cold_g+(snowlight+.073-cold_g)*drift
