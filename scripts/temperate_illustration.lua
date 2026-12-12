@@ -341,19 +341,30 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             if projected then
                 local q=profile.rows[j]
                 if q then
-                    local z,normal,face,rill,height_at,wx=Projection.sample(q,j+.5)
+                    local z,normal,face,rill,height_at,wx,strata_depth=Projection.sample(q,j+.5)
+                    local terrain_z=strata_depth or z
                     local oxide=recipe.geology.oxide
-                    local fracture=mottle(wx*15.3+z*4.9,height_at*20+y*3.0,salt+139)
-                    local dust=mottle(wx*25-z*8,height_at*43+y*4,salt+1209)
-                    local fold=mottle(wx*6.4+z*.91,height_at*8.6+z*2.1,salt+319)
+                    local fracture=mottle(wx*15.3+terrain_z*4.9,height_at*20+y*3.0,salt+139)
+                    local dust=mottle(wx*25-terrain_z*8,height_at*43+y*4,salt+1209)
+                    local fold=mottle(wx*6.4+terrain_z*.91,height_at*8.6+terrain_z*2.1,salt+319)
                     local beds=(height_at*.88+wx*.083+z*.17+fracture*.047+fold*.074+rill*.028)*21
+                    local chipped=1
+                    if strata_depth then
+                        -- Incline rock strata through the massif, and end
+                        -- individual bands at fractures instead of painting
+                        -- repeated level lines across every snowfield.
+                        local tilt=(side==1 and .39 or -.39)+fold*.23
+                        local slip=unit(.5+fracture*3.1)
+                        beds=(height_at*.61+wx*tilt+strata_depth*.44+fold*.17+rill*.037+slip*.029)*14.4
+                        chipped=unit((face*.83+fold*.61+fracture*.83-.22)*1.79)
+                    end
                     beds=beds-floor(beds)
-                    local bedding=unit(1-abs(beds-.31)*6.8)*unit(.24+fracture*1.4+fold*.9)*unit(face*1.4+.22)
+                    local bedding=unit(1-abs(beds-.31)*6.8)*unit(.24+fracture*1.4+fold*.9)*unit(face*1.4+.22)*chipped
                     local wear=unit(rill*2.7+.38+fracture*.57)
                     local ledges=unit((face*.83+fracture*.49+bedding*.19-.25)*2.1)
                     local exposed=ledges*(1-life*.41)*(.39+.61*elevation)
                     local glare=unit(normal+shaft*.18-wear*.13)
-                    local grain=Geology.relief_material(basalt_asset,wx,z,height_at,face,rill,salt)
+                    local grain=Geology.relief_material(basalt_asset,wx,terrain_z,height_at,face,rill,salt)
                     local accretion=unit((face*.68+fracture*.79+bedding*.19-.26)*2)
                     local rockgrain=grain*(.32+accretion*.36)*(.52+z*.48)
                     -- Broad rock ribs share the projected world position
@@ -449,9 +460,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             -- hollows and let its runnels reach down the
                             -- actual slope. Do not mix snow into every
                             -- facade; dry slabs and ice have their own tone.
-                            local windbreak=mottle(wx*3.1+z*.91,
-                                height_at*6.7+z*2.7,salt+9917)
-                            local channel=mottle(wx*10.9+fold*2.1+z*.58,
+                            local windbreak=mottle(wx*3.1+terrain_z*.91,
+                                height_at*6.7+terrain_z*2.7,salt+9917)
+                            local channel=mottle(wx*10.9+fold*2.1+terrain_z*.58,
                                 height_at*13.4+rill*.69,salt+9427)
                             local pack=frost*(.77+moisture*.27)+unit((height_at-.23)*1.62)*.35
                             local chute=unit((basin*.65+drape*.46+.22-spill*.24)*1.29)
@@ -467,23 +478,25 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                             drift=max(retained,coverage*coverage*(3-2*coverage)*(1-scoured*.82)*.84)
                             local lip=unit(1-abs(accumulation-.095)*7.0)*chute*beam
                             local undercut=unit((beds-.28)*5.5)*unit((.74-beds)*4.0)
-                                *ridges*unit(.42+fold*.61)
+                                *ridges*unit(.42+fold*.61)*chipped
                             local day=unit((normal-.22)*1.68+shaft*.53+fold*.36)
                                 *(.62+solar*.38)
                             local shade=unit((.59-normal)*1.28+notch*.46+rill*.30)
                             local fluting=unit((fold*.71+wind*.81-dust*.26+rill*.42+.21)*2.1)
                                 *(.027+.088*day)
                             snowlight=.39+day*.59+lip*.135+fluting+glare*.031-shade*.090
+                            local rock_rib=unit((slab*.66+fracture*.57+fold*.49-.38)*2.12)
+                            local iron_rust=rock_rib*unit(1-drift*1.3)*unit(.22+windbreak*.83)
                             local stoneface=day*unit(spill*.72+slab*.47)*.16
                             local strata_light=unit(face*.51+beam*.48+slab*.34-.17)
                             local dark_face=(1-strata_light)*unit(.41+spill*.39+notch*.23)
                             local iron_band=oxide*strata_light*(.38+.62*bedding)*(1-drift*.73)
                             cold_r=rr*(.43+day*.42)-wear*.025-undercut*.073+bedding*.069
-                                +stoneface+iron_band*.24-dark_face*.052
+                                +stoneface+iron_band*.24-dark_face*.052+iron_rust*.048
                             cold_g=gg*(.61+day*.31)-undercut*.061+bedding*.052
-                                +stoneface*.74+iron_band*.089-dark_face*.047
+                                +stoneface*.74+iron_band*.089-dark_face*.047+iron_rust*.024
                             cold_b=bb*(.82+day*.19)+.034+shade*.052-undercut*.028
-                                +stoneface*.36-dark_face*.022
+                                +stoneface*.36-dark_face*.022-iron_rust*.016
                             -- Compressed blue ice follows thin down-slope
                             -- flow lines, with fresh snow on its shoulders.
                             local wet_ice=unit((frost-.34)*2.58)*unit(.33+moisture*.79)

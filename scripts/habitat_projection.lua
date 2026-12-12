@@ -100,7 +100,18 @@ local function surface(s,x,z)
                 local face=abs(cross)*(cross<0 and 1.81 or .92)
                 local core=unit(1.0-face)
                 local shoulder=ease(core)
-                local terrace=ease((core-.31+(warp-.5)*.11)*5.5)
+                -- The lower flank breaks into several offset benches.
+                -- A shared inclined seam cuts both crest-facing and
+                -- outward faces; it cannot wrap around a whole summit.
+                local fault_angle=r[7]*.73+(r[9]==1 and .18 or -.24)
+                local strike=dz+cross*fault_angle+(warp-.5)*.24
+                local slip=ease((strike-.12)*8.5)*.11-ease((strike+.43)*11.5)*.079
+                local bed_factor=core+strike*.13+slip+(wear-.48)*.061
+                local terrace=ease((bed_factor-.24)*7.4)*ease((1.04-abs(strike))*2.7)
+                local split=ease((bed_factor-.49)*10.7)
+                    *ease((1-abs(strike+.36)*1.61)*3.11)
+                local blade=ease((core-.43)*3.7)
+                    *ease((1-abs(strike-.49)*3.3)*2.8)
                 local backbone=unit(.64+.25*sin(dz*4.8+r[8])+.19*sin(dz*9.1-r[8]))
                 local crest=ease((core-.63)*2.65)*backbone
                 -- Two linked ranges frame the pass differently. One has
@@ -131,7 +142,7 @@ local function surface(s,x,z)
                 local scallop=field(traverse*11.7+dz*.58,z*10.4,s.salt+137)
                 local joint=ease(1-abs(scallop-.34)*4.9)*hollow
                 local skirt=ease((1.21-face)*.91)*ease(1-abs(dz)*.65)
-                local h=r[6]*(neck*(shoulder*.56+terrace*.14+crest*.40
+                local h=r[6]*(neck*(shoulder*.47+terrace*.10+split*.07+blade*.076+crest*.39
                     -cirque*.27+rim*.09-joint*.09-cut*hollow*.13+brow)+skirt*.18+apron*.075)
                 sum=sum+h
                 peak=max(peak,h)
@@ -264,6 +275,18 @@ local function normal(s,grid,k,lx,wx)
     local high=lookup(up,(wx*up.scale/s.aspect-up.shift+.5)*GRID)
     local low=lookup(dn,(wx*dn.scale/s.aspect-dn.shift+.5)*GRID)
     local dx,dz=(right-left)*19,(high-low)*19.2
+    if s.alpine then
+        -- The wider slope is for light only. Retain the local normal in
+        -- face (snow, scree and sharp crevices), and keep the silhouette.
+        local right2,left2=lookup(row,lx+spread*2.35),lookup(row,lx-spread*2.35)
+        local upper_k,lower_k=min(81,k+2),max(-19,k-2)
+        local upper,lower=grid[upper_k],grid[lower_k]
+        local h2=lookup(upper,(wx*upper.scale/s.aspect-upper.shift+.5)*GRID)
+        local l2=lookup(lower,(wx*lower.scale/s.aspect-lower.shift+.5)*GRID)
+        local side_light=dx*.47+(right2-left2)*(19/2.35)*.53
+        local depth_light=dz*.53+(h2-l2)*(38.4/(upper_k-lower_k))*.47
+        return unit(.53-s.side*side_light*.43+depth_light*.23),unit(abs(dx)*.93+abs(dz)*.59)
+    end
     return unit(.53-s.side*dx*.43+dz*.23),unit(abs(dx)*.93+abs(dz)*.59)
 end
 
@@ -285,6 +308,7 @@ function M.column(spec,grid,x,height)
             local shade,face=normal(spec,grid,k,lx,wx)
             local z0=unit(z)
             local q={z0,shade,face,cut,h,wx}
+            if spec.alpine then q[15]=z end
             if prev_y and y-prev_y>.48 and finish>=last then
                 local shade0,face0=normal(spec,grid,k+1,lx,prev_x)
                 q[7]=prev_y
@@ -310,8 +334,8 @@ function M.sample(q,y)
     local d=q[7] and 1-unit((y-q[7])*q[8]) or 0
     if d>0 then
         return q[1]-q[9]*d,q[2]-q[10]*d,q[3]-q[11]*d,
-            q[4]-q[12]*d,q[5]-q[13]*d,q[6]-q[14]*d
+            q[4]-q[12]*d,q[5]-q[13]*d,q[6]-q[14]*d,q[15] and q[15]+d/80
     end
-    return q[1],q[2],q[3],q[4],q[5],q[6]
+    return q[1],q[2],q[3],q[4],q[5],q[6],q[15]
 end
 return M
