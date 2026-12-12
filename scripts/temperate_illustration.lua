@@ -408,9 +408,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         local opening=unit(1-abs(x-gorge)*aspect*1.56)
                         local pool=unit(1-abs(y-(.49+distance*.055))*6.2)
                             *opening*opening*saddle
-                        air=unit(air*(.60+.40*distance)
-                            +distance*distance*(.064+moisture*.073+saddle*.067)
-                            +distance*pool*(.16+moisture*.22))
+                        -- Clear air on raised ridges, scattering in the
+                        -- recess. The mountain retains its own stone color.
+                        local crest=unit((height_at-.39)*4.50+face*.34)
+                        local ground_haze=air*(.52+.37*distance)*(1-crest*.52)
+                        air=unit(ground_haze+distance*distance*(.024+moisture*.044+saddle*.087)
+                            +distance*pool*(.22+moisture*.26))
                     end
                     local cover=unit(profile.edge-j)
                     local cool=air*(.40+moisture*.24)
@@ -497,6 +500,35 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                                 +stoneface*.74+iron_band*.089-dark_face*.047+iron_rust*.024
                             cold_b=bb*(.82+day*.19)+.034+shade*.052-undercut*.028
                                 +stoneface*.36-dark_face*.022-iron_rust*.016
+                            -- Broad faces share a continuous inclined bed
+                            -- with the actual relief. Dark competent slate is
+                            -- separated from lighter fractured shale; neither
+                            -- is a screen-space filter or a texture on the fog.
+                            local erosion=mottle(wx*7.4+terrain_z*3.1,
+                                height_at*12.9+terrain_z*4.7,salt+8317)
+                            local formation=height_at*1.52+wx*(side*.33+.14)
+                                +terrain_z*.74+fold*.36+erosion*.15
+                            local phase=formation*4.8
+                            local layer=phase-floor(phase)
+                            local slate=unit((layer-.30)*13.2)*unit((.83-layer)*11.8)
+                            local contact=unit(1-abs(layer-.33)*21)*unit((.59+rill-erosion)*1.13)
+                            local joint=unit(1-abs(fracture+erosion*.32+fold*.18-.045)*17)
+                                *unit((face*.85+.25)*.95)
+                            local exposed_face=unit((spill*.72+slab*.45+face*.26-.16)*1.43)
+                            local mica=unit((dust*.71+erosion*.41+beam*.26+.12)*2.1)*.063
+                            local mineral=exposed_face*(.44+day*.56)
+                            local cold_shadow=(1-day)*exposed_face
+                            local rock_r=.128+beam*.39+mineral*(.118+bedding*.086+mica)
+                                -slate*(.065+cold_shadow*.034)-joint*.042
+                            local rock_g=.163+beam*.365+mineral*(.091+bedding*.072+mica)
+                                -slate*(.053+cold_shadow*.023)-joint*.039
+                            local rock_b=.235+beam*.341+mineral*(.058+bedding*.051+mica)
+                                -slate*.048-joint*.029
+                            local edge=contact*mineral*(.105+oxide*.079)
+                            local mineral_weight=exposed_face*(.55+slate*.29)
+                            cold_r=cold_r+(rock_r+edge-cold_r)*mineral_weight
+                            cold_g=cold_g+(rock_g+edge*.77-cold_g)*mineral_weight
+                            cold_b=cold_b+(rock_b+edge*.59-cold_b)*mineral_weight
                             -- Compressed blue ice follows thin down-slope
                             -- flow lines, with fresh snow on its shoulders.
                             local wet_ice=unit((frost-.34)*2.58)*unit(.33+moisture*.79)
