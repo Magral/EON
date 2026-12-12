@@ -40,7 +40,9 @@ PY
 start_capture() {
     stop_capture
     adb logcat -c
-    adb logcat -v brief > "$reports/$phase.log" &
+    # Preserve device timestamps to distinguish time to the first
+    # matching detailed globe from recurring GUI update and slice times.
+    adb logcat -v threadtime -v epoch > "$reports/$phase.log" &
     logcat_pid=$!
 }
 phase=setup
@@ -159,7 +161,8 @@ run() {
     capture_landscape "$reports/$phase-map.png"
     grep -Eq 'EON ANDROID PERF paused=false gui_calls=[1-9][0-9]* .* sim_steps=[1-9][0-9]*' \
         "$reports/$phase.log"
-    python3 - "$reports/$phase.log" <<'PY'
+    local profile_status=0
+    python3 - "$reports/$phase.log" <<'PY' || profile_status=$?
 import re
 import sys
 
@@ -179,9 +182,18 @@ calls, elapsed_ms = int(match.group(1)), float(match.group(2))
 average_ms = elapsed_ms / calls
 print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
-    raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
+    print(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms", file=sys.stderr)
+    sys.exit(61)
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    # Keep the performance verdict, but capture both visual layouts even
+    # when the emulator misses the budget. Other profile errors are fatal.
+    if [[ "$profile_status" == 61 ]]; then
+        surface_budget_failed=1
+    elif (( profile_status != 0 )); then
+        return "$profile_status"
+    fi
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y cold_region_x cold_region_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+import math
 import struct
 import sys
 
@@ -204,8 +216,13 @@ def gui_y(value):
 
 margin = max(14, logical_width * 0.018)
 right = logical_width - margin - 48
-tab_width = 63 - 48 / 7
-tabs = right - tab_width * 7 - 62
+nav_left = margin + 92
+column = (right - 238 - 144 - nav_left) / 7
+console = column >= 50
+tab_width = min(78, column) if console else 63 - 48 / 7
+tabs = nav_left if console else right - tab_width * 7 - 62
+archive_button = right - 184 if console else tabs - 61
+settings_button = right - 103 if console else margin + 258
 def tab(index):
     return x(tabs + (index - 0.5) * tab_width)
 
@@ -217,13 +234,24 @@ layer_y = 51
 globe_min_y, globe_max_y = layer_y + 17, 540 - 49
 overview_y_center = (globe_min_y + globe_max_y) / 2
 full_diameter = min(map_area - 24, (globe_max_y - globe_min_y - 32) * 8 / 7)
-planet_diameter = min(map_area - 96, 540 * 1.17)
-planet_y = globe_max_y - planet_diameter / 2 - 10
+wide = max(0, min(1, (logical_width / 540 - 1.80) / .42))
+previous_diameter = min(map_area - 73, 540 * (.992 + wide * .039))
+planet_diameter = min(map_area - 57, 540 * (1.10 + wide * .088))
+planet_y = globe_max_y - planet_diameter / 2 - 2
 civ_diameter = min(map_width * .72, map_width / 1.76 * 1.18, (486 - 84) / 1.035)
 civ_planet_y = (486 + 84) / 2
+# Rotate the targets around the close-view globe center, not the
+# screen center. The overview and thematic/civilization layers stay north-up.
+planet_x = map_left + map_width / 2 - (planet_diameter - previous_diameter) / 2 - (4 + wide * 7)
+roll = math.radians(-15)
+def close_point(dx,dy):
+    return (planet_x+dx*math.cos(roll)-dy*math.sin(roll),
+        planet_y+dx*math.sin(roll)+dy*math.cos(roll))
+
 # Center of row 4, column 8 (region 56), away from an edge or another control.
-region_x = map_left + map_width / 2 - planet_diameter / 32 * (1-(1/8)**2)**.5
-region_y = planet_y + planet_diameter / 16
+region_x,region_y = close_point(-planet_diameter / 32 * (1-(1/8)**2)**.5,planet_diameter / 16)
+city_x,city_y = close_point(2.5 * planet_diameter / 16 * (1-(1/8)**2)**.5,-planet_diameter / 16)
+cold_x,cold_y = close_point(-5.5 * planet_diameter / 16 * (1-(7/8)**2)**.5,7 * planet_diameter / 16)
 species_layer = map_left + map_width / 2
 modal_width = min(logical_width * .88, 1080)
 free_choice = logical_width / 2 + (modal_width - 36) / 3
@@ -232,25 +260,25 @@ side_width = max(180, logical_width - map_area - 2*margin - 28)
 founder_x = side_left + side_width * .10 + 17
 civ_scene_bottom = 540 - 100 - 540 * .263
 founder_y = civ_scene_bottom - 79 + 1
-# Stay inside the button (3..31), below the transient Android status bar.
+# Tap below the transient Android status bar, inside either settings layout.
 settings_tap_y = 27
-print(y(28), x(right - 30), x(tabs - 61), y(28),
+print(y(28), x(right - 30), x(archive_button), y(28),
       x(margin * 2 + archive_card / 2), x(margin * 2 + archive_card * 1.5 + logical_width*.018), y(413),
       tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(side_left + side_width / 2), gui_y(75), tab(4), tab(5), tab(6),
       x(species_layer), gui_y(layer_y), x(species_layer + 104), x(logical_width / 2), gui_y(540 * .40),
-      x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
+      x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(settings_button), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
       x(side_left + side_width / 2), gui_y(civ_scene_bottom - 37),
       x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(map_left + map_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
       x(side_left + side_width / 2), gui_y(540 - 70 - 164), gui_y(58), x(logical_width/2-131),
-      x(map_left + map_width / 2 + 2.5 * planet_diameter / 16 * (1-(1/8)**2)**.5),
-      gui_y(planet_y - planet_diameter / 16), gui_y(73),
+      x(city_x), gui_y(city_y), gui_y(73),
       x(map_left + map_width - 12 - 75), x(map_left + 12 + (map_width - 24) * .375), gui_y(325), x(side_left + side_width / 2), gui_y(540 - 117),
       x(margin + map_area - 55), gui_y(layer_y),
       x(map_left + map_width / 2 - 7.5 * full_diameter / 16 * (1-(7/8)**2)**.5),
       gui_y(overview_y_center + 7 * full_diameter / 16),
       x(map_left + map_width / 2 + 2.5 * civ_diameter / 16 * (1-(1/8)**2)**.5),
-      gui_y(civ_planet_y - civ_diameter / 16))
+      gui_y(civ_planet_y - civ_diameter / 16),
+      x(cold_x),gui_y(cold_y))
 PY
 )
     # Exercise the actual settings controls in both layouts and persistence across app restart.
@@ -292,10 +320,34 @@ PY
     sleep .5
     capture_landscape "$reports/$phase-region-pick.png"
     tap_and_wait "$region_open_x" "$region_open_y" "EON ANDROID PANORAMA region=56"
-    wait_log "EON ANDROID FOREST DETAIL region=56 pixels=768x224" 1 50
+    # Check live navigation above, then freeze this actual save while the
+    # art worker builds a single version. A generic fallback is not a pass.
+    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
+    if ! wait_log "EON ANDROID FOREST DETAIL region=56 pixels=768x224" 1 50; then
+        grep -E 'PANORAMA DETAIL (SCENE|QUEUED|PROGRESS)|FOREST DETAIL ERROR' "$reports/$phase.log" | tail -n 25 || true
+        capture_landscape "$reports/$phase-region-detail-missing.png" || true
+        return 1
+    fi
     capture_landscape "$reports/$phase-region-panorama.png"
     navigation=$(grep -Fc "EON ANDROID VIEW map" "$reports/$phase.log" || true)
     tap_and_wait "$seed_center_x" "$region_back_y" "EON ANDROID VIEW map" "$((navigation + 1))"
+    # The boot capture is diagnostic; verify the complete Planet card
+    # after returning from the panorama while the same region is paused.
+    # This is the capture deadline, not the measured GUI budget. The
+    # software GPU sometimes takes over 115 s on the wide native raster
+    # while the worker is still progressing. Keep the 16:9 route unchanged.
+    local habitat_capture_wait=115
+    if [[ "$phase" == "landscape-20x9" ]]; then habitat_capture_wait=155; fi
+    wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=608x352" 1 "$habitat_capture_wait"
+    capture_landscape "$reports/$phase-native-habitat-map.png"
+    if [[ "$loaded" == "false" ]]; then
+        # The card binding alone does not prove that the close globe has
+        # completed. Use the same paused scene, not a second Android run.
+        wait_log "EON ANDROID ORBITAL VISIBLE key=1:1466206:" 1 155
+        wait_log "EON ANDROID ORBITAL DETAIL pixels=864x864" 1 5
+        capture_landscape "$reports/$phase-orbital-detail.png"
+    fi
+    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
     tap_and_wait "$species_layer_x" "$species_layer_y" "EON ANDROID LAYER species"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-species-layer.png"
@@ -371,11 +423,16 @@ PY
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-outcome-details.png"
     tap_and_wait "$outcome_detail_x" "$outcome_detail_y" "EON ANDROID OUTCOME DETAILS false"
-    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
-    wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
-    wait_log "EON ANDROID FRAME mode=paused samples=60"
+    local pause_count resume_count idle_count frame_count
+    pause_count=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
+    resume_count=$(grep -Fc "EON ANDROID PAUSED false" "$reports/$phase.log" || true)
+    idle_count=$(grep -Fc "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00" "$reports/$phase.log" || true)
+    frame_count=$(grep -Fc "EON ANDROID FRAME mode=paused samples=60" "$reports/$phase.log" || true)
+    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((pause_count + 1))"
+    wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00" "$((idle_count + 1))"
+    wait_log "EON ANDROID FRAME mode=paused samples=60" "$((frame_count + 1))"
     if [[ "$loaded" == "true" ]]; then
-        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false" "$((resume_count + 1))"
     fi
     tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
     wait_log "EON ANDROID CREATOR SCENE region=1 biome="
@@ -385,7 +442,7 @@ PY
         tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
     else
         tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR CLOSED PAUSED"
-        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false" "$((resume_count + 1))"
     fi
     wait_log "EON ANDROID AUDIO EFFECT creator"
     if [[ "$loaded" != "true" ]]; then
@@ -412,6 +469,23 @@ PY
         tap_and_wait "$seed_create_x" "$seed_action_y" "EON ANDROID WORLD slot=2 seed=77 "
     fi
     sleep 1 # Let the newly selected world render before opening the archive again.
+    if [[ "$loaded" == "true" ]]; then
+        # Evidence from a different seed, using the existing world-switch
+        # route. This is the live globe, not a substitute for the paused detail.
+        capture_landscape "$reports/$phase-alternate-world-map.png"
+        # Seed 77's region 3 is alpine, not a fixture that forces a biome.
+        # Replace the previous steppe capture; leave the route count unchanged.
+        local alternate_pauses cold_picks alternate_habitats
+        alternate_pauses=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
+        cold_picks=$(grep -Fc "EON ANDROID REGION index=3" "$reports/$phase.log" || true)
+        alternate_habitats=$(grep -Fc "EON ANDROID HABITAT PAUSED region=3 pixels=608x352" "$reports/$phase.log" || true)
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((alternate_pauses + 1))"
+        tap_and_wait "$cold_region_x" "$cold_region_y" "EON ANDROID REGION index=3" "$((cold_picks + 1))"
+        wait_log "EON ANDROID HABITAT PAUSED region=3 pixels=608x352" "$((alternate_habitats + 1))" 125
+        capture_landscape "$reports/$phase-alpine-habitat-detail.png"
+        wait_log "EON ANDROID ORBITAL VISIBLE key=2:77:" 1 155
+        capture_landscape "$reports/$phase-alternate-orbital-detail.png"
+    fi
     local alternate
     alternate=$(sed -n 's/.*EON ANDROID WORLD slot=2 seed=\([0-9]*\) .*/\1/p' "$reports/$phase.log")
     [[ "$alternate" == "77" ]]
@@ -428,17 +502,19 @@ PY
         local pauses forest_picks orbital_uploads habitat_queue habitat_uploads
         pauses=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
         forest_picks=$(grep -Fc "EON ANDROID REGION index=56" "$reports/$phase.log" || true)
-        orbital_uploads=$(grep -Fc "EON ANDROID ORBITAL DETAIL pixels=544x544" "$reports/$phase.log" || true)
+        orbital_uploads=$(grep -Fc "EON ANDROID ORBITAL VISIBLE key=1:1466206:" "$reports/$phase.log" || true)
         habitat_queue=$(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true)
-        habitat_uploads=$(grep -Fc "EON ANDROID HABITAT DETAIL region=56 pixels=384x192" "$reports/$phase.log" || true)
+        habitat_uploads=$(grep -Fc "EON ANDROID HABITAT PAUSED region=56 pixels=608x352" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((pauses + 1))"
         tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56" "$((forest_picks + 1))"
-        wait_log "EON ANDROID ORBITAL DETAIL pixels=544x544" "$((orbital_uploads + 1))" 60
-        # A currently disturbed region retains the legacy scene rather
-        # than asking the peaceful landscape generator to mask the event.
+        # Same as the first world and the alpine route: the selected card
+        # renders first on pause. Measure the globe wait only after that
+        # job, without relaxing either performance budget or the capture.
+        # A disturbance can retain the legacy scene instead of queuing art.
         if [[ $(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true) -gt "$habitat_queue" ]]; then
-            wait_log "EON ANDROID HABITAT DETAIL region=56 pixels=384x192" "$((habitat_uploads + 1))" 60
+            wait_log "EON ANDROID HABITAT PAUSED region=56 pixels=608x352" "$((habitat_uploads + 1))" 115
         fi
+        wait_log "EON ANDROID ORBITAL VISIBLE key=1:1466206:" "$((orbital_uploads + 1))" 155
         sleep .5
         capture_landscape "$reports/$phase-orbital-detail.png"
         # Check the alternative framing after capturing the forest in its
@@ -447,6 +523,16 @@ PY
         tap_and_wait "$polar_x" "$polar_y" "EON ANDROID REGION index=1"
         capture_landscape "$reports/$phase-orbital-overview.png"
         tap_and_wait "$overview_x" "$overview_y" "EON ANDROID PLANET OVERVIEW false"
+        forest_picks=$(grep -Fc "EON ANDROID REGION index=56" "$reports/$phase.log" || true)
+        tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56" "$((forest_picks + 1))"
+        local live_globes live_habitats
+        live_globes=$(grep -Fc "EON ANDROID ORBITAL LIVE key=1:1466206:" "$reports/$phase.log" || true)
+        live_habitats=$(grep -Fc "EON ANDROID HABITAT LIVE region=56 pixels=608x352" "$reports/$phase.log" || true)
+        tap_and_wait "$pause_x" "$y" "EON ANDROID ORBITAL LIVE key=1:1466206:" "$((live_globes + 1))"
+        if [[ $(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true) -gt "$habitat_queue" ]]; then
+            wait_log "EON ANDROID HABITAT LIVE region=56 pixels=608x352" "$((live_habitats + 1))" 60
+        fi
+        capture_landscape "$reports/$phase-orbital-live.png"
     fi
     adb shell am force-stop "$package"
     sleep 1
@@ -459,6 +545,7 @@ PY
 }
 
 alternate_seed=""
+surface_budget_failed=0
 run landscape-16x9 540x960 0 false 110 960
 # Switching worlds may save a later checkpoint than the periodic autosave.
 resume_year=$(sed -n  \
@@ -468,3 +555,7 @@ resume_year=$(sed -n  \
 [[ "$resume_year" =~ ^[0-9]+$ ]]
 next_save=$(( (resume_year / 10 + 1) * 10 ))
 run landscape-20x9 720x1600 "$resume_year" true "$next_save" 1200
+if (( surface_budget_failed )); then
+    echo "Android surface performance budget exceeded; visual evidence was still captured." >&2
+    exit 1
+fi
