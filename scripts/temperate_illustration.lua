@@ -1147,66 +1147,95 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local block_face=unit(.71-wing*.27+a1*.19-a2*.32+a3*.07)
             return cap,step1,step2,blocks,breakup,block_face
         end
+        -- Cache only the small integer lattices shared across neighboring
+        -- pixels. Fine detail is sampled as before; no raster is rescaled.
+        local function lattice(noise_salt)
+            local rows={}
+            local function at(ix,iy)
+                local row=rows[iy]
+                if not row then row={}; rows[iy]=row end
+                local value=row[ix]
+                if value==nil then
+                    value=fleck(ix,iy,noise_salt)
+                    row[ix]=value
+                end
+                return value
+            end
+            return function(x,y)
+                local ix,iy=floor(x),floor(y)
+                local dx,dy=x-ix,y-iy
+                dx,dy=dx*dx*(3-2*dx),dy*dy*(3-2*dy)
+                local a,b,c,d=at(ix,iy),at(ix+1,iy),at(ix,iy+1),at(ix+1,iy+1)
+                return (a+(b-a)*dx)*(1-dy)+(c+(d-c)*dx)*dy
+            end
+        end
+        local joint_field=lattice(phase_salt+293)
+        local warp_field=lattice(phase_salt+811)
+        local fluting=lattice(phase_salt+199)
+        local streak_field=lattice(phase_salt+911)
+        local function ledge(d,reach)
+            -- Narrow lit lip and a shallow occlusion below it.
+            return unit(1-abs(d-.005)/reach)*.32
+                -unit(1-abs(d+.018)/(.021+reach))*.23
+        end
         local x0=max(0,floor(left-w*.04))
         local x1=min(width-1,math.ceil(left+w*1.04))
         for x=x0,x1 do
             local u=(x+.5-left)/w
             local a,b,c,j,broken,face=profile(u)
-            profiles[x]={u,a,b,c,j,broken,face}
+            profiles[x]={u,a,b,c,j,broken,face,max(0,.15-min(u,1-u))*.70}
         end
         local exposed=.60+solar*.28
         for y=max(0,floor(q.y)),min(height-1,math.ceil(q.y+h)-1) do
             pause()
             local v=(y+.5-q.y)/h
+            local alpha_fade=unit(v/.155)
+            local apron=unit((.49-v)*2.5)
+            local air=haze*(.61+v*.36)
+            local flank=v*(mirror and 4.1 or -4.1)
             for x=x0,x1 do
                 local p=profiles[x]
                 local u,top,shelf1,shelf2,block,broken,face=p[1],p[2],p[3],p[4],p[5],p[6],p[7]
-                local joint=mottle(u*9.4+v*.78,v*4.8,phase_salt+293)
-                local warp=mottle(u*6.7-v*2.9,v*4.1,phase_salt+811)
-                local toe=unit(v*3)
-                local ledges=(unit(1-abs(v-shelf1)*24)*.068+unit(1-abs(v-shelf2)*18)*.053)*broken
-                local apron=unit((.49-v)*2.5)
-                local left_edge=.045-apron*.105+v*.062+joint*.13-ledges
-                local right_edge=.028-apron*.046+v*.093-warp*.069-ledges*.64
-                local side_limit=min(u-left_edge,1-u-right_edge)
-                local crown=top-v-max(0,.15-min(u,1-u))*.70
-                local a=unit(.5+min(side_limit,crown)/edge_aa)*unit(v/.155)
-                if a>.004 then
-                    local folded=u*16+v*(mirror and 4.1 or -4.1)+warp*3.1+joint
-                    local fluted=mottle(folded,v*3.8,phase_salt+199)
-                    local flute_next=mottle(folded+.11,v*3.8,phase_salt+199)
-                    local fracture=mottle(u*41+warp*3.7-v*6.5,v*12.9+joint*1.27,phase_salt+103)
-                    local chisel=mottle(u*89+warp*3.6-v*11,v*30+joint*1.61,phase_salt+2711)
-                    local grain=mottle(u*172+warp*1.6,v*116,phase_salt+227)
-                    local strata=v*(33+elevation*8)+(mirror and 1-u or u)*3.1+warp*1.62+joint*.85
-                    local bedding=sin(strata*6.2831853)
-                    local flake=sin((strata+.26*fracture)*13.93)
-                    local function ledge(d,reach)
-                        -- A narrow lit lip above occlusion underneath.
-                        return unit(1-abs(d-.005)/reach)*.32
-                            -unit(1-abs(d+.018)/(.021+reach))*.23
+                local crown=top-v-p[8]
+                if crown > -.5*edge_aa and alpha_fade>.004 then
+                    local joint=joint_field(u*9.4+v*.78,v*4.8)
+                    local warp=warp_field(u*6.7-v*2.9,v*4.1)
+                    local ledges=(unit(1-abs(v-shelf1)*24)*.068+unit(1-abs(v-shelf2)*18)*.053)*broken
+                    local left_edge=.045-apron*.105+v*.062+joint*.13-ledges
+                    local right_edge=.028-apron*.046+v*.093-warp*.069-ledges*.64
+                    local side_limit=min(u-left_edge,1-u-right_edge)
+                    local a=unit(.5+min(side_limit,crown)/edge_aa)*alpha_fade
+                    if a>.004 then
+                        local folded=u*16+flank+warp*3.1+joint
+                        local fluted=fluting(folded,v*3.8)
+                        local flute_next=fluting(folded+.11,v*3.8)
+                        local fracture=mottle(u*41+warp*3.7-v*6.5,v*12.9+joint*1.27,phase_salt+103)
+                        local chisel=mottle(u*89+warp*3.6-v*11,v*30+joint*1.61,phase_salt+2711)
+                        local grain=mottle(u*172+warp*1.6,v*116,phase_salt+227)
+                        local strata=v*(33+elevation*8)+(mirror and 1-u or u)*3.1+warp*1.62+joint*.85
+                        local bedding=sin(strata*6.2831853)
+                        local flake=sin((strata+.26*fracture)*13.93)
+                        local lips=ledge(v-shelf1,.014)*broken+ledge(v-shelf2,.027)*(.31+broken*.64)
+                            +ledge(v-top,.012)*(.41+face*.38)
+                        local fissure=unit((-.15-fluted-fracture*.28-joint*.26)*5.3)
+                        local ridge=unit(.15+face*.62+block*.61
+                            +joint*.54+(flute_next-fluted)*8.1+fracture*.29-fissure*.45)
+                        local lit=unit((ridge-.50)*2.3)
+                        local shade=.50+ridge*exposed*.69+lips+bedding*.052+flake*.020
+                            +chisel*.27+grain*.22
+                        local fracture_chalk=unit((.41+ridge*.56+warp*.74-fluted*.34+chisel*.42-.51)*2.15)
+                        local mineral=unit(.48+warp*.85+joint*.7+fluted*.44+grain*.49+chisel*.38)
+                        local shelf_moss=unit(1-min(abs(v-top),abs(v-shelf1),abs(v-shelf2))*20)
+                        local streaks=streak_field(folded*2.2,v*3.7)
+                        local wet_face=unit(.45+fracture*.59+fluted*.73+streaks*.62+grain*.43)
+                        local moss=unit((shelf_moss*(.29+broken*.37)+wet_face*.58-.51)*3.2)*moisture*life*2.1
+                        local sun_mask=lit*(.50+fracture_chalk*.50)
+                        local r=(.225+mineral*.16+sun_mask*.205)*shade*(1-moss*.30)+moss*.065
+                        local g=(.261+mineral*.16+sun_mask*.171)*shade*(1-moss*.18)+moss*.099
+                        local b=(.278+mineral*.13+sun_mask*.099)*shade*(1-moss*.57)+moss*.023
+                        blend(x,y,gain*(r*(1-air)+air*.24),gain*(g*(1-air)+air*.39),
+                            gain*(b*(1-air)+air*.45),a)
                     end
-                    local lips=ledge(v-shelf1,.014)*broken+ledge(v-shelf2,.027)*(.31+broken*.64)
-                        +ledge(v-top,.012)*(.41+face*.38)
-                    local fissure=unit((-.15-fluted-fracture*.28-joint*.26)*5.3)
-                    local ridge=unit(.15+face*.62+block*.61
-                        +joint*.54+(flute_next-fluted)*8.1+fracture*.29-fissure*.45)
-                    local lit=unit((ridge-.50)*2.3)
-                    local shade=.50+ridge*exposed*.69+lips+bedding*.052+flake*.020
-                        +chisel*.27+grain*.22
-                    local fracture_chalk=unit((.41+ridge*.56+warp*.74-fluted*.34+chisel*.42-.51)*2.15)
-                    local mineral=unit(.48+warp*.85+joint*.7+fluted*.44+grain*.49+chisel*.38)
-                    local shelf_moss=unit(1-min(abs(v-top),abs(v-shelf1),abs(v-shelf2))*20)
-                    local streaks=mottle(folded*2.2,v*3.7,phase_salt+911)
-                    local wet_face=unit(.45+fracture*.59+fluted*.73+streaks*.62+grain*.43)
-                    local moss=unit((shelf_moss*(.29+broken*.37)+wet_face*.58-.51)*3.2)*moisture*life*2.1
-                    local sun_mask=lit*(.50+fracture_chalk*.50)
-                    local r=(.225+mineral*.16+sun_mask*.205)*shade*(1-moss*.30)+moss*.065
-                    local g=(.261+mineral*.16+sun_mask*.171)*shade*(1-moss*.18)+moss*.099
-                    local b=(.278+mineral*.13+sun_mask*.099)*shade*(1-moss*.57)+moss*.023
-                    local air=haze*(.61+v*.36)
-                    blend(x,y,gain*(r*(1-air)+air*.24),gain*(g*(1-air)+air*.39),
-                        gain*(b*(1-air)+air*.45),a)
                 end
             end
         end
