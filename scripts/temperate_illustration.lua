@@ -1110,6 +1110,109 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
         return left,w
     end
+    -- The waterfall lip and both connected walls are baked from a continuous
+    -- profile at the target raster size, not from a stretched terrace sprite.
+    -- The profile determines outline, projected ledges, shadow and lithology.
+    local function composite_falls_shelf(q,aspect_ratio,mirror,shoulder,haze)
+        local h=q.h
+        local w=h*aspect_ratio*width/height/aspect*q.v
+        local left=q.x-w*.49
+        local phase_salt=salt+(shoulder and 917 or 617)
+        local du=1/max(w,1)
+        local edge_aa=max(du,1/h)
+        local drift=.126+elevation*.057
+        local profiles={}
+        -- A few faults displace the same beds at every height. Their widths
+        -- and displacement come from the region seed, rather than equal bands.
+        local slip_a=.20+mottle(1.7,2.1,phase_salt)*.21
+        local slip_b=.55+mottle(3.2,1.3,phase_salt)*.18
+        local slip_c=.79+mottle(7.5,8.1,phase_salt)*.17
+        local function profile(u)
+            local swell=mottle(u*4.5,1.9,phase_salt)
+            local blocks=mottle(u*13.4,8.2,phase_salt)
+            local chips=mottle(u*37.8,5.3,phase_salt)
+            local fall=mirror and .57 or .43
+            local wing=(mirror and 1-u or u)
+            local a1=unit((wing-slip_a)*32)
+            local a2=unit((wing-slip_b)*25)
+            local a3=unit((wing-slip_c)*29)
+            local fractured=a1*.062-a2*.055+a3*.052
+            local notch=max(0,1-abs(u-fall)*17)*.016
+            local cap=.951-drift*.71*wing-fractured-notch+swell*.065+blocks*.028+chips*.015
+            local step1=.676-.104*wing-fractured*1.21+swell*.067+blocks*.035
+            local step2=.368+.02*wing-fractured*.68+swell*.101+blocks*.036
+            local exposure=mottle(wing*6.9,4.7,phase_salt+1471)
+            local outer=unit(wing*8.6)*unit((1-wing)*7.2)
+            local breakup=unit(.25+outer*.57+exposure*1.12)
+            local block_face=unit(.71-wing*.27+a1*.19-a2*.32+a3*.07)
+            return cap,step1,step2,blocks,breakup,block_face
+        end
+        local x0=max(0,floor(left-w*.04))
+        local x1=min(width-1,math.ceil(left+w*1.04))
+        for x=x0,x1 do
+            local u=(x+.5-left)/w
+            local a,b,c,j,broken,face=profile(u)
+            profiles[x]={u,a,b,c,j,broken,face}
+        end
+        local exposed=.60+solar*.28
+        for y=max(0,floor(q.y)),min(height-1,math.ceil(q.y+h)-1) do
+            pause()
+            local v=(y+.5-q.y)/h
+            for x=x0,x1 do
+                local p=profiles[x]
+                local u,top,shelf1,shelf2,block,broken,face=p[1],p[2],p[3],p[4],p[5],p[6],p[7]
+                local joint=mottle(u*9.4+v*.78,v*4.8,phase_salt+293)
+                local warp=mottle(u*6.7-v*2.9,v*4.1,phase_salt+811)
+                local toe=unit(v*3)
+                local ledges=(unit(1-abs(v-shelf1)*24)*.068+unit(1-abs(v-shelf2)*18)*.053)*broken
+                local apron=unit((.49-v)*2.5)
+                local left_edge=.045-apron*.105+v*.062+joint*.13-ledges
+                local right_edge=.028-apron*.046+v*.093-warp*.069-ledges*.64
+                local side_limit=min(u-left_edge,1-u-right_edge)
+                local crown=top-v-max(0,.15-min(u,1-u))*.70
+                local a=unit(.5+min(side_limit,crown)/edge_aa)*unit(v/.155)
+                if a>.004 then
+                    local folded=u*16+v*(mirror and 4.1 or -4.1)+warp*3.1+joint
+                    local fluted=mottle(folded,v*3.8,phase_salt+199)
+                    local flute_next=mottle(folded+.11,v*3.8,phase_salt+199)
+                    local fracture=mottle(u*41+warp*3.7-v*6.5,v*12.9+joint*1.27,phase_salt+103)
+                    local chisel=mottle(u*89+warp*3.6-v*11,v*30+joint*1.61,phase_salt+2711)
+                    local grain=mottle(u*172+warp*1.6,v*116,phase_salt+227)
+                    local strata=v*(33+elevation*8)+(mirror and 1-u or u)*3.1+warp*1.62+joint*.85
+                    local bedding=sin(strata*6.2831853)
+                    local flake=sin((strata+.26*fracture)*13.93)
+                    local function ledge(d,reach)
+                        -- A narrow lit lip above occlusion underneath.
+                        return unit(1-abs(d-.005)/reach)*.32
+                            -unit(1-abs(d+.018)/(.021+reach))*.23
+                    end
+                    local lips=ledge(v-shelf1,.014)*broken+ledge(v-shelf2,.027)*(.31+broken*.64)
+                        +ledge(v-top,.012)*(.41+face*.38)
+                    local fissure=unit((-.15-fluted-fracture*.28-joint*.26)*5.3)
+                    local ridge=unit(.15+face*.62+block*.61
+                        +joint*.54+(flute_next-fluted)*8.1+fracture*.29-fissure*.45)
+                    local lit=unit((ridge-.50)*2.3)
+                    local shade=.50+ridge*exposed*.69+lips+bedding*.052+flake*.020
+                        +chisel*.27+grain*.22
+                    local fracture_chalk=unit((.41+ridge*.56+warp*.74-fluted*.34+chisel*.42-.51)*2.15)
+                    local mineral=unit(.48+warp*.85+joint*.7+fluted*.44+grain*.49+chisel*.38)
+                    local shelf_moss=unit(1-min(abs(v-top),abs(v-shelf1),abs(v-shelf2))*20)
+                    local streaks=mottle(folded*2.2,v*3.7,phase_salt+911)
+                    local wet_face=unit(.45+fracture*.59+fluted*.73+streaks*.62+grain*.43)
+                    local moss=unit((shelf_moss*(.29+broken*.37)+wet_face*.58-.51)*3.2)*moisture*life*2.1
+                    local sun_mask=lit*(.50+fracture_chalk*.50)
+                    local r=(.225+mineral*.16+sun_mask*.205)*shade*(1-moss*.30)+moss*.065
+                    local g=(.261+mineral*.16+sun_mask*.171)*shade*(1-moss*.18)+moss*.099
+                    local b=(.278+mineral*.13+sun_mask*.099)*shade*(1-moss*.57)+moss*.023
+                    local air=haze*(.61+v*.36)
+                    blend(x,y,gain*(r*(1-air)+air*.24),gain*(g*(1-air)+air*.39),
+                        gain*(b*(1-air)+air*.45),a)
+                end
+            end
+        end
+        local spring=profile(mirror and .57 or .43)
+        return left,w,spring
+    end
     if arid then
         if arid_assets==nil then arid_assets=load_elements("desert",{"arches","talus"}) end
         if arid_assets then
@@ -1177,17 +1280,28 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         -- freestanding spike, with the ground transition behind vegetation.
         if elevation>.20 and not slope_face then
             local shoulder=x+bank*(.050+elevation*.045)
-            composite_element({x=shoulder*width,y=(cliff_y+.022)*height,h=cliff_h*height*.84,
-                v=basalt and 1.17 or 1.51,soft_base=.20},basalt or midland[1],side~=1,.35,.77,0)
+            local q={x=shoulder*width,y=(cliff_y+.022)*height,h=cliff_h*height*.84,
+                v=basalt and 1.17 or 1.51,soft_base=.20}
+            if cliff_waterfall then
+                composite_falls_shelf(q,.89,side~=1,true,.33)
+            else
+                composite_element(q,basalt or midland[1],side~=1,.35,.77,0)
+            end
         end
-        local l,w=composite_element({x=x*width,y=cliff_y*height,h=cliff_h*height,
-            v=slope_face and (1.21+elevation*.45) or (1.31+elevation*.35),soft_base=.18},
-            slope_face and basalt or midland[1],side==1,slope_face and .17 or .21,.85,0)
+        local cliff={x=x*width,y=cliff_y*height,h=cliff_h*height,
+            v=slope_face and (1.21+elevation*.45) or (1.31+elevation*.35),soft_base=.18}
+        local l,w,spring
+        if cliff_waterfall then
+            -- Preserve the composition width of the former terrace.
+            l,w,spring=composite_falls_shelf(cliff,.8047,side==1,false,.16)
+        else
+            l,w=composite_element(cliff,slope_face and basalt or midland[1],side==1,slope_face and .17 or .21,.85,0)
+        end
         -- Seasonal spring veils only appear in wet, elevated regions.
         -- The sheet disappears into the canopy over the base.
         if cliff_waterfall then
             local toe=(cliff_y+(focal_falls and .042 or .10)*cliff_h)*height
-            local crest=(cliff_y+(focal_falls and .858 or .82)*cliff_h)*height
+            local crest=(cliff_y+(spring-.014)*cliff_h)*height
             local fall_x=l+w*(side==1 and .57 or .43)
             if focal_falls then
                 local pool,edge=course(toe/height)
