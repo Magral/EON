@@ -7,6 +7,7 @@ local Politics=require "scripts.politics"
 local Civ=require "scripts.civilization"
 local Chronicle=require "scripts.chronicle"
 M.options=Choices.generate
+M.changes=require "scripts.situation_changes"
 
 -- A choice is a selector, never authority over quantities or live references.
 function M.resolve(world,selection)
@@ -23,7 +24,7 @@ function M.resolve(world,selection)
     end
     if not choice then return nil,"stale" end
     local t,s=ix.by_id[choice.target],ix.by_id[choice.from]
-    local event={action=choice.kind,actor=t.id,region=t.region_id,
+    local event={topic="response",action=choice.kind,actor=t.id,region=t.region_id,
         reason=out.fact.hunger and "hunger" or "low_stock",before=out.fact,
         via=choice.via,cost=choice.cost,other_region=choice.region}
     if choice.count then
@@ -55,12 +56,17 @@ function M.resolve(world,selection)
             end
         end
         event.other,event.source_after=s.id,Facts.settlement(s)
+        local origin=run.founded[choice.via or s.region_id]
+        if origin and origin.settlement==(choice.transit or s.id) then event.enabled_by=origin.id end
         event.result=t.food>=.65 and "reserve_restored" or "partial"
         event.delivered=choice.benefit
     end
     event.after=Facts.settlement(t)
     run.done[t.id]=true
-    Chronicle.confirm(run,event)
+    local id=Chronicle.confirm(run,event)
+    if choice.kind=="resettle" and id then
+        run.founded[choice.region]={settlement=event.other,id=id}
+    end
     return event
 end
 
@@ -83,7 +89,15 @@ local function decide(world,run)
                 end
             end
         end
-        if pick then M.resolve(world,pick) end
+        if pick then
+            M.resolve(world,pick)
+        elseif out.fact and out.fact.hunger and out.fact.low then
+            local reasons={}
+            for _,a in ipairs(out.rejected) do reasons[a.reason]=true end
+            Chronicle.confirm(run,{actor=id,region=out.fact.region,topic="response",action="isolation",
+                reason="no_feasible_option",result="unserved",blockers=reasons,
+                before=out.fact,after=Facts.settlement(Facts.index(world).by_id[id])})
+        end
     end
     run.open=false
 end
@@ -92,7 +106,7 @@ function M.configure(world, mode, choose)
     assert(mode=="shadow" or mode=="active" or mode=="off")
     sessions[world]=nil
     if mode=="off" then return end
-    local run={mode=mode, choose=choose, events={}, sequence=0, links={}, recent={}}
+    local run={mode=mode, choose=choose, events={}, sequence=0, links={}, recent={}, founded={}}
     sessions[world]=run
     return run
 end
@@ -126,7 +140,11 @@ function M.before_trade(world,year)
     if not run then return end
     run.year=year
     run.predictions=forecast(world)
-    if run.mode=="active" then decide(world,run) return true end
+    if run.mode=="active" then
+        M.changes.contacts(world,run)
+        decide(world,run)
+        return Choices.passage
+    end
 end
 
 function M.after_trade(world,p,year)

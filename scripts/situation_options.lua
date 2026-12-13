@@ -24,7 +24,7 @@ end
 local function add(out,a,reason)
     a.target=out.fact.id
     a.year=out.year
-    a.key=table.concat({a.kind,a.from or "-",a.region or "-",a.via or "-"},"/")
+    a.key=table.concat({a.kind,a.from or "-",a.region or "-",a.via or "-",a.transit or "-",a.to or "-"},"/")
     if reason then
         a.reason=reason
         out.rejected[#out.rejected+1]=a
@@ -42,7 +42,7 @@ local function supply(w,out,ix,t,s,via)
     a.recent_trade=memory
     local open,why=M.passage(w,s,t,out.year)
     if via then
-        a.kind,a.via="detour",via.region_id
+        a.kind,a.via,a.transit="detour",via.region_id,via.id
         -- A transit partner must consent on both edges. No bypass of war.
         local first,left=M.passage(w,s,via,out.year)
         local second,right=M.passage(w,via,t,out.year)

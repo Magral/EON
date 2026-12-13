@@ -73,7 +73,7 @@ local function trade(world,p,year,managed)
                     local va,vb=society(c,a.civilization_id),society(c,b.civilization_id)
                     local rel=not same and va and vb and pair_relation(p,va,vb) or nil
                     local allowed=same or (rel and rel.treaty~="war" and (rel.attitude or 0)>-.55)
-                    if allowed then
+                    if allowed and (not managed or managed(world,a,b,year)) then
                         local food_from,food_to,food= nil,nil,0
                         if a.food>b.food then food_from,food_to=a,b else food_from,food_to=b,a end
                         if not managed and food_from.food>1.25 and food_to.food<.65 then
