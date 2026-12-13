@@ -1754,6 +1754,63 @@ local function two_civilizations(seed)
     EON.Politics.initialize(w)
     return w,v1,v2,first,second
 end
+local Situations = require "scripts.situations"
+local function food_case()
+    local w,a,b,ra,rb=two_civilizations(9302)
+    local from,to=unpack(w.civilization.settlements)
+    from.food,to.food=1.5,.20
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    rel.attitude=.4
+    return w,from,to,rel,ra,rb
+end
+
+test("food shortage: open path and neutral relations allow 0.25 surplus",function()
+    local w,from,to,rel=food_case()
+    for i=1,2 do
+        local r=Situations.food_shortage(w,to.id)
+        check(#r.actions==1 and #r.rejected==0)
+        local a=r.actions[1]
+        check(a.kind=="send_food" and a.from==from.id and a.to==to.id)
+        check(a.reason=="reachable_surplus" and a.amount==.25 and a.connected)
+        check(a.stock==1.5 and a.target_stock==.20 and a.attitude==.4 and a.treaty=="neutral")
+        check(from.food==1.5 and to.food==.20 and rel.attitude==.4)
+        check(#w.civilization.politics.trade_routes==0)
+    end
+    to.food=.65
+    check(#Situations.food_shortage(w,to.id).actions==0)
+end)
+
+test("food shortage: no direct path blocks delivery despite surplus",function()
+    local w,from,to,rel,ra,rb=food_case()
+    for _,id in ipairs({ra,rb}) do
+        local neighbors=w.planet.map.regions[id].neighbors
+        for i=#neighbors,1,-1 do
+            if neighbors[i]==ra or neighbors[i]==rb then table.remove(neighbors,i) end
+        end
+    end
+    local r=Situations.food_shortage(w,to.id)
+    check(#r.actions==0 and #r.rejected==1)
+    check(r.rejected[1].reason=="no_direct_path" and not r.rejected[1].connected)
+end)
+
+test("food shortage: reserve of 1.25 leaves no surplus",function()
+    local w,from,to=food_case()
+    from.food=1.25
+    local r=Situations.food_shortage(w,to.id)
+    check(#r.actions==0 and #r.rejected==1)
+    check(r.rejected[1].reason=="no_surplus" and r.rejected[1].connected)
+end)
+
+test("food shortage: war and hostile attitude each block delivery",function()
+    local w,from,to,rel=food_case()
+    rel.treaty="war"
+    local r=Situations.food_shortage(w,to.id)
+    check(#r.actions==0 and r.rejected[1].reason=="war")
+    rel.treaty,rel.attitude="neutral",-.55
+    r=Situations.food_shortage(w,to.id)
+    check(#r.actions==0 and r.rejected[1].reason=="hostile")
+end)
+
 
 test("political institutions evolve from tribal council to a city-state and republic",function()
     local w,source= civilization_fixture(9301)
