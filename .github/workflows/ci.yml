@@ -17,6 +17,7 @@ jobs:
       - run: lua5.1 tests/situation_edges.lua
       - run: luajit tests/situation_shadow.lua
       - run: luajit tests/situation_worlds.lua
+      - run: luajit tests/narrator.lua
 
   lua-tests:
     name: Lua 5.1 tests and syntax

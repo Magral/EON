@@ -15,7 +15,8 @@ function M.confirm(run,event)
     local signature=table.concat({event.action,event.reason,event.result,event.other or "",event.via or ""},"/")
     local topic=line.."/"..(event.topic or event.action)
     local repeat_of=run.recent[topic]
-    if repeat_of and repeat_of.signature==signature and run.year-repeat_of.year<5 then return end
+    if repeat_of and repeat_of.signature==signature and run.year-repeat_of.year<5
+        and not (run.retain and run.retain(event)) then return end
     run.sequence=run.sequence+1
     event.id=run.sequence
     event.previous=previous and previous.id
