@@ -276,7 +276,7 @@ end
 local function clear_scene(self)
     self.archive_portrait_targets = nil
     self.forest_detail_target = nil
-    self.cloud_node = nil
+    self.cloud_node,self.cloud_shadow_node = nil,nil
     self.orbital_target = nil
     self.water_glints = nil
     for index = #self.nodes, 1, -1 do
@@ -329,24 +329,37 @@ local function get_geometry(self)
     local globe_max_y = height - (planet_stage and 49 or 54)
     local planet_center_y = (globe_min_y + globe_max_y) * .5
     local planet_diameter
-    local close_frame = planet_stage and not self.planet_overview
-        and (self.map_layers and self.map_layers.map or "biome") == "biome"
+    local habitat_stage = planet_stage and (self.map_layers and self.map_layers.map or "biome") == "biome"
+    local close_frame = habitat_stage and not self.planet_overview
+    local close_diameter,close_center_x
+    local map_center_x=margin+map_area*.5
+    local side_left=margin+map_area+28
+    local side_width=math.max(180,width-map_area-margin*2-28)
     if planet_stage then
-        -- Frame the planet behind the chrome, not in a small circle within
-        -- the map card. All eight row centres stay inside the open area.
-        -- The first and last centres are seven sixteenths of d from center.
-        -- Leave room for the markers themselves, not just touch centres.
         local row_center_span=globe_max_y-globe_min_y-32
-        planet_diameter=close_frame and math.min(map_area-96,height*1.17)
-            or math.min(map_area-24,row_center_span*8/7)
+        -- Fill the view like an orbital observation, with the rim held
+        -- above the continents. The 720 px reference captures stay under
+        -- the native 864 px detail raster in both shipping aspect ratios.
+        local wide=math.max(0,math.min(1,(width/height-1.80)/.42))
+        local previous=math.min(map_area-73,height*(.992+wide*.039))
+        close_diameter=math.min(map_area-57,height*(1.10+wide*.088))
+        close_center_x=map_center_x-(close_diameter-previous)*.5-(4+wide*7)
+        planet_diameter=close_frame and close_diameter or math.min(map_area-24,row_center_span*8/7)
     else
         planet_diameter = math.min(grid_width * 0.72, grid_height * 1.18,
             (globe_max_y - globe_min_y) / 1.035)
     end
     if close_frame then
-        -- Keep the lit northern limb and crop down into the surface, like
-        -- the reference, rather than cutting the sphere at both ends.
-        planet_center_y=globe_max_y-planet_diameter*.5-10
+        -- Only the lower side is cropped. Region picking and the weather
+        -- overlay share this camera; the controls stay in their own panel.
+        planet_center_y=globe_max_y-planet_diameter*.5-2
+    end
+    if habitat_stage then
+        local pane_edge=side_left+side_width
+        local globe_edge=close_center_x+close_diameter*.5
+        local dock=math.max(globe_edge+18,pane_edge-456)
+        side_left=math.min(side_left,math.max(margin,dock))
+        side_width=pane_edge-side_left
     end
     local cell_x = planet_diameter / 16
     local cell = planet_diameter / 8
@@ -358,12 +371,16 @@ local function get_geometry(self)
         cell_x = cell_x,
         planet_diameter = planet_diameter,
         close_frame = close_frame,
+        -- Camera roll, not a new planetary axis. The wide overview and
+        -- thematic layers retain their north-up orientation.
+        map_roll = close_frame and -15 or 0,
         map_near_top = globe_max_y,
         map_near_bottom = 65,
         map_end = margin+map_area,
         layer_y = layer_y,
         legend_y = legend_y,
         planet_bottom = planet_center_y - planet_diameter * 0.5,
+        planet_center_x = close_frame and close_center_x or map_center_x,
         row_height = grid_height / 8,
         grid_width = grid_width,
         grid_height = grid_height,
@@ -371,8 +388,8 @@ local function get_geometry(self)
         map_rows = 8,
         map_left = margin + (map_area - grid_width) * 0.5,
         map_bottom = planet_center_y - grid_height * 0.5,
-        side_left = margin + map_area + 28,
-        side_width = math.max(180, width - map_area - margin * 2 - 28)
+        side_left = side_left,
+        side_width = side_width
     }
 end
 
@@ -381,11 +398,26 @@ local function region_row_scale(g, region)
     return math.max(0.46, math.sqrt(1 - latitude * latitude))
 end
 
-local function region_position(g, region)
+local function flat_region_position(g, region)
     local scale = region_row_scale(g, region)
-    return g.map_left + g.grid_width * 0.5 +
+    return g.planet_center_x +
         (region.x - (g.map_columns + 1) * 0.5) * g.cell_x * scale,
         g.planet_bottom + (g.map_rows - region.y + 0.5) * g.cell
+end
+
+local function orbit_frame_point(g,x,y,direction)
+    if g.map_roll==0 then return x,y end
+    local center_x=g.planet_center_x
+    local center_y=g.planet_bottom+g.planet_diameter*.5
+    local a=math.rad(g.map_roll)
+    local c,s=math.cos(a),math.sin(a)*direction
+    local dx,dy=x-center_x,y-center_y
+    return center_x+dx*c-dy*s,center_y+dx*s+dy*c
+end
+
+local function region_position(g, region)
+    local x,y=flat_region_position(g,region)
+    return orbit_frame_point(g,x,y,1)
 end
 
 -- Hit-test the same projected cell rectangles in index order. Invisible
@@ -393,11 +425,43 @@ end
 local function pick_region(g, regions, x, y)
     if not g or not x or not y then return end
     if g.close_frame and (y<g.map_near_bottom or y>g.map_near_top) then return end
+    x,y=orbit_frame_point(g,x,y,-1)
     for index, region in ipairs(regions) do
-        local cx, cy = region_position(g, region)
+        local cx, cy = flat_region_position(g, region)
         if math.abs(y - cy) <= (g.cell + 1) * .5 and
             math.abs(x - cx) <= (g.cell_x * region_row_scale(g, region) + 1) * .5 then
             return index
+        end
+    end
+end
+
+-- Only routes involving the selected habitat are hinted on the
+-- illustrated globe. The migration layer owns the full network.
+local function draw_habitat_links(self,g,regions)
+    local links=Observatory.migration_routes(self.world,4,self.selected_region)
+    local seen={}
+    for _,link in ipairs(links) do
+        local remote=link.from_region==self.selected_region and link.to_region or link.from_region
+        local us,them=regions[self.selected_region],regions[remote]
+        if us and them and not seen[remote] and math.abs(us.x-them.x)<=1 then
+            local x0,y0=region_position(g,us)
+            local x1,y1=region_position(g,them)
+            local dx,dy=x1-x0,y1-y0
+            local length=math.sqrt(dx*dx+dy*dy)
+            if length>20 and math.min(y0,y1)>g.map_near_bottom+8
+              and math.max(y0,y1)<g.map_near_top-3 then
+                seen[remote]=true
+                local n=math.min(8,math.max(3,math.floor(length/7)))
+                local side=link.from_region==self.selected_region and 1 or -1
+                local ink=side>0 and vmath.vector4(.96,.72,.35,.76) or vmath.vector4(.53,.87,.91,.72)
+                for k=1,n do
+                    local t=.27+.56*(k-1)/math.max(1,n-1)
+                    local bend=side*t*(1-t)*.48
+                    local px,py=x0+dx*t-dy*bend,y0+dy*t+dx*bend
+                    add_pie(self,px,py,4.8,4.8,vmath.vector4(.017,.041,.070,.69))
+                    add_pie(self,px,py,2.7,2.7,ink)
+                end
+            end
         end
     end
 end
@@ -519,31 +583,59 @@ local function selected_species(self)
 end
 
 local function draw_header(self, g)
-    add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
-    add_box(self, g.width * 0.5, g.height - 48, g.width, 1, COLORS.border)
-    local planet_header = self.view == "map"
+    local navigation_inset = self.android and 48 or 0
+    local controls_right = g.width - g.margin - navigation_inset
+    local status_right=controls_right-238
+    local nav_left=g.margin+92
+    local column=(status_right-144-nav_left)/7
+    local console=column>=50
+    local planet_header=console or self.view=="map"
+    local title_y=g.height-(console and 26 or 16)
+    add_box(self,g.width*.5,g.height-24,g.width,48,planet_header
+        and vmath.vector4(.012,.030,.053,1) or COLORS.panel)
+    add_box(self,g.width*.5,g.height-48,g.width,1,planet_header
+        and vmath.vector4(.122,.285,.36,.91) or COLORS.border)
+    if planet_header then
+        add_box(self,g.width*.5,g.height-47,g.width,1,vmath.vector4(.026,.092,.140,.90))
+    end
     local title_x = g.margin + (planet_header and 23 or 6)
     if planet_header then
-        local halo=add_pie(self,g.margin+9,g.height-16,15,15,COLORS.migration)
+        local halo=add_pie(self,g.margin+9,title_y,15,15,COLORS.migration)
         gui.set_inner_radius(halo,6.1)
-        add_pie(self,g.margin+9,g.height-16,8,8,vmath.vector4(.14,.46,.54,1))
+        add_pie(self,g.margin+9,title_y,8,8,vmath.vector4(.14,.46,.54,1))
     end
-    local title = add_text(self, title_x, g.height - 16, "EON", .94, COLORS.text)
+    local title = add_text(self, title_x, title_y, "EON", .94, COLORS.text)
     gui.set_pivot(title, gui.PIVOT_W)
-    local descriptor = add_text(self, g.margin + (planet_header and 84 or 68), g.height - 16,
-        "ЖИВАЯ ПЛАНЕТА", planet_header and .45 or .54, COLORS.accent)
-    gui.set_pivot(descriptor, gui.PIVOT_W)
-    add_button(self, g.margin + 258, g.height - 17, 82, 28,
-        "НАСТР.", "view_settings", self.view == "settings")
     local climate = self.world.planet.climate or {}
-    local line="ГОД "..integer(self.world.meta.year).."  ·  "..tostring(climate.season or "Весна")..
-        "  ·  СИД "..tostring(self.world.meta.seed)
-    if g.width>=1100 then
-        line=line.."  ·  ВИДОВ "..integer(self.world.planet.biosphere.living_species)
-        if climate.insolation then line=line.."  ·  СВЕТ "..integer(climate.insolation*100).."%" end
+    local age=integer(self.world.meta.year)
+    local year="ГОД "..age.."  ·  "..tostring(climate.season or "Весна")
+    local seed="СИД "..tostring(self.world.meta.seed)
+    if console then
+        local tab_end=nav_left+math.min(78,column)*7
+        local status_left=tab_end+10
+        local width=status_right-status_left
+        local cx=status_right-width*.5
+        add_box(self,cx,g.height-26,width,33,vmath.vector4(.023,.055,.078,1))
+        add_box(self,status_right-width,g.height-26,1,25,vmath.vector4(.092,.205,.28,.84))
+        local year_scale=width<170 and math.min(.48,2.95/(#age*.54+3.45)) or .53
+        local name=add_text(self,status_right-7,g.height-20,year,year_scale,COLORS.text)
+        gui.set_pivot(name,gui.PIVOT_E)
+        local extra=width>228 and "  ·  ВИДОВ "..integer(self.world.planet.biosphere.living_species) or ""
+        if width>276 and climate.insolation then
+            extra=extra.."  ·  СВЕТ "..integer(climate.insolation*100).."%"
+        end
+        local info=add_text(self,status_right-7,g.height-34,seed..extra,.41,COLORS.muted)
+        gui.set_pivot(info,gui.PIVOT_E)
+    else
+        local descriptor = add_text(self, g.margin + (planet_header and 84 or 68), title_y,
+            "ЖИВАЯ ПЛАНЕТА", planet_header and .45 or .54, COLORS.accent)
+        gui.set_pivot(descriptor, gui.PIVOT_W)
+        local subtitle=add_text(self,g.margin+6,g.height-39,year.."  ·  "..seed,.43,COLORS.muted)
+        gui.set_pivot(subtitle, gui.PIVOT_W)
     end
-    local subtitle=add_text(self,g.margin+6,g.height-39,line,.43,COLORS.muted)
-    gui.set_pivot(subtitle, gui.PIVOT_W)
+    add_button(self,console and controls_right-103 or g.margin+258,
+        g.height-(console and 28 or 17),console and 75 or 82,console and 34 or 28,
+        "НАСТР.", "view_settings", self.view == "settings")
 
     local tabs = {
         { label = "КАРТА", action = "view_map", id = "map" },
@@ -554,11 +646,25 @@ local function draw_header(self, g)
         { label = "ИТОГ", action = "view_outcome", id = "outcome" },
         { label = self.world.creator.pending and "ЗНАК!" or "СОЗДАТ.", action = "view_creator", id = "creator" }
     }
-    local navigation_inset = self.android and 48 or 0
-    local controls_right = g.width - g.margin - navigation_inset
-    local tab_width = 63 - navigation_inset / #tabs
-    local start_x = controls_right - tab_width * #tabs - 62
-    add_button(self, start_x - 61, g.height - 28, 98, 30, "МИРЫ", "view_worlds", false)
+    local tab_width = console and math.min(78,column) or 63-navigation_inset/#tabs
+    local start_x = console and nav_left or controls_right-tab_width*#tabs-62
+    if planet_header then
+        -- One navigation band; visual frame and hit areas stay separate.
+        local span=tab_width*#tabs
+        local center=start_x+span*.5
+        add_box(self,center,g.height-28,span+2,30,vmath.vector4(.095,.209,.277,.83))
+        add_box(self,center,g.height-28,span,28,vmath.vector4(.022,.056,.087,1))
+        add_box(self,center,g.height-15,span-8,1,vmath.vector4(.070,.154,.205,.86))
+        local archive_x=console and controls_right-184 or start_x-61
+        add_button(self,archive_x,g.height-28,console and 82 or 98,console and 34 or 30,
+            nil,"view_worlds",self.view=="worlds")
+        for i=0,2 do
+            add_box(self,archive_x-25+i*2.7,g.height-30+i*3.1,10-i*1.1,1.3,COLORS.migration)
+        end
+        add_text(self,archive_x+8,g.height-28,"МИРЫ",.50,COLORS.text)
+    else
+        add_button(self,start_x-61,g.height-28,98,30,"МИРЫ","view_worlds",false)
+    end
     for index = 1, #tabs do
         local item = tabs[index]
         local x = start_x + (index - 0.5) * tab_width
@@ -567,22 +673,47 @@ local function draw_header(self, g)
         if planet_header then
             local marked=item.id=="creator" and self.world.creator.pending
             local emphasis=active or marked
-            local hit=add_box(self,x,g.height-28,tab_width-5,30,
-                emphasis and vmath.vector4(.27,.20,.11,.95) or vmath.vector4(0,0,0,0))
-            self.buttons[#self.buttons+1]={node=hit,action=item.action}
-            if emphasis then
-                add_box(self,x,g.height-43,tab_width-7,1.3,COLORS.selected)
-            end
             local label=item.id=="map" and "ПЛАНЕТА" or
                 (item.id=="technology" and "ЭПОХИ" or (item.id=="history" and "ХРОНИКА" or item.label))
-            add_text(self,x,g.height-28,label,.49,emphasis and COLORS.selected or COLORS.muted)
+            if console and tab_width>=76 then
+                if item.id=="civilization" then label="ЦИВИЛИЗАЦИИ"
+                elseif item.id=="creator" and not marked then label="СОЗДАТЕЛЬ" end
+            end
+            if index>1 then
+                add_box(self,x-tab_width*.5,g.height-28,1,14,vmath.vector4(.088,.171,.221,.61))
+            end
+            if emphasis then
+                -- Keep active destinations bright, not the entire row.
+                add_box(self,x,g.height-28,tab_width-7,24,vmath.vector4(.49,.337,.147,1))
+                add_box(self,x,g.height-28,tab_width-9,22,vmath.vector4(.098,.062,.025,1))
+                add_box(self,x,g.height-38,tab_width-14,1,COLORS.selected)
+                add_box(self,x,g.height-17,tab_width-17,1,vmath.vector4(.76,.52,.24,.92))
+            end
+            local hit=add_box(self,x,g.height-28,tab_width-5,34,vmath.vector4(0,0,0,0))
+            self.buttons[#self.buttons+1]={node=hit,action=item.action}
+            local scale=(item.id=="civilization" and tab_width>=76) and .40
+                or (item.id=="history" and tab_width<70) and .43 or .50
+            add_text(self,x,g.height-28,label,scale,emphasis and COLORS.selected or COLORS.text)
         else
             add_button(self,x,g.height-28,tab_width-5,30,
                 self.view=="map" and item.id=="map" and "ПЛАНЕТА" or item.label,item.action,active)
         end
     end
-    add_button(self, controls_right - 30, g.height - 28, 54, 30,
-        self.paused and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused)
+    local x=controls_right-30
+    if planet_header then
+        add_button(self,x,g.height-28,54,30,nil,"toggle_pause",self.paused)
+        local ink=self.paused and COLORS.selected or COLORS.migration
+        if self.paused then
+            -- Play icon without depending on glyph coverage in the font.
+            for i=0,4 do add_box(self,x-18+i*1.55,g.height-28,1.65,11-i*2.05,ink) end
+        else
+            add_box(self,x-17,g.height-28,2.4,10,ink)
+            add_box(self,x-12,g.height-28,2.4,10,ink)
+        end
+        add_text(self,x+6,g.height-28,self.paused and "ПУСК" or "ПАУЗА",.41,ink)
+    else
+        add_button(self,x,g.height-28,54,30,self.paused and "ПУСК" or "ПАУЗА","toggle_pause",self.paused)
+    end
 end
 
 local function draw_civilization_trade_routes(self, g, map)
@@ -661,16 +792,44 @@ local function draw_city(self, aggregate, index, x, y, extent, society, color, c
     end
 end
 
-local function draw_atmospheric_rim(self, center_x, center_y, diameter)
+-- Continuous premultiplied transition into the existing navigation
+-- mask. The lower edge starts fully opaque to avoid a bright hairline
+-- between the fade and the footer.
+local function draw_planet_footer_fade(self,g)
+    local name,size,key="eon_planet_footer_fade",64,"footer-tone-v2"
+    local state=self.dynamic_textures[name]
+    if not state or state.revision~=key then
+        local rows={}
+        local ink=COLORS.background
+        for y=0,size-1 do
+            local t=y/(size-1)
+            local a=math.floor(255*(1-t*t*(3-2*t))^1.35+.5)
+            local px=string.char(math.floor(ink.x*a+.5),math.floor(ink.y*a+.5),
+                math.floor(ink.z*a+.5),a)
+            rows[y+1]=px:rep(4)
+        end
+        if not upload_texture(self,name,4,size,table.concat(rows),key) then return end
+    end
+    local depth=19
+    local node=add_box(self,g.width*.5,g.map_near_bottom-1+depth*.5,g.width,depth,
+        vmath.vector4(1,1,1,1))
+    gui.set_texture(node,name)
+end
+
+local function draw_atmospheric_rim(self, center_x, center_y, diameter, roll)
     local name, size = "eon_atmospheric_rim", PlanetAtmosphere.RIM_SIZE
+    local density,haze,key=PlanetAtmosphere.rim_profile(self.world.planet.profile)
     local state = self.dynamic_textures[name]
-    if not state or state.revision ~= 1 then
-        local pixels = cached_pixels(self, "chrome", "atmospheric-rim-v1", PlanetAtmosphere.rim)
-        if not upload_texture(self,name,size,size,pixels,1) then return end
+    if not state or state.revision ~= key then
+        local pixels = cached_pixels(self, "chrome", key, function()
+            return PlanetAtmosphere.rim(density,haze)
+        end)
+        if not upload_texture(self,name,size,size,pixels,key) then return end
     end
     local extent=diameter*PlanetAtmosphere.RIM_SCALE
     local node=add_box(self,center_x,center_y,extent,extent,vmath.vector4(1,1,1,1))
     gui.set_texture(node,name)
+    if roll~=0 then gui.set_rotation(node,vmath.vector3(0,0,roll)) end
 end
 
 -- Hold at most one weather raster job. Keep existing same-world clouds
@@ -695,10 +854,22 @@ local function draw_clouds(self, g, center_x, center_y)
         end
     end
     local ready=self.cloud_ready_seed==seed
-    local node=add_box(self,center_x,center_y,g.planet_diameter,g.planet_diameter,
+    local d=g.planet_diameter
+    local weight=style=="storm" and .33 or .19
+    -- The same cloud mass casts a soft shadow in the surface light's
+    -- direction, a smaller footprint under the elevated visible deck.
+    local shadow_x,shadow_y=orbit_frame_point(g,center_x+d*.008,center_y-d*.008,1)
+    local shadow=add_box(self,shadow_x,shadow_y,d*.974,d*.974,
+        vmath.vector4(.025,.075,.123,ready and weight or 0))
+    if ready then gui.set_texture(shadow,CLOUD_TEXTURE) end
+    local roll=vmath.vector3(0,0,self.cloud_angle+g.map_roll)
+    gui.set_rotation(shadow,roll)
+    self.cloud_shadow_node,self.cloud_shadow_weight=shadow,weight
+    local node=add_box(self,center_x,center_y,d,d,
         vmath.vector4(1,1,1,ready and 1 or 0))
     if ready then gui.set_texture(node,CLOUD_TEXTURE) end
-    gui.set_rotation(node,vmath.vector3(0,0,self.cloud_angle))
+    gui.set_rotation(node,roll)
+    self.cloud_roll=g.map_roll
     self.cloud_node=node
     self.cloud_target=key
 end
@@ -721,6 +892,10 @@ local function advance_clouds(self)
         self.cloud_key,self.cloud_ready_seed=job.key,job.seed
         gui.set_texture(self.cloud_node,CLOUD_TEXTURE)
         gui.set_color(self.cloud_node,vmath.vector4(1,1,1,1))
+        if self.cloud_shadow_node then
+            gui.set_texture(self.cloud_shadow_node,CLOUD_TEXTURE)
+            gui.set_color(self.cloud_shadow_node,vmath.vector4(.025,.075,.123,self.cloud_shadow_weight))
+        end
         if self.android_probe then
             print(string.format("EON ANDROID CLOUD READY slices=%d max_cpu_ms=%.2f",job.slices,job.wall*1000))
         end
@@ -730,8 +905,8 @@ local function advance_clouds(self)
     end
 end
 
-local function organism_thumbnail(self, species, slot, x, y, size, live_traits)
-    if not slot or slot > 8 then
+local function organism_thumbnail(self, species, slot, x, y, size, live_traits, habitat_card)
+    if not slot or slot > (habitat_card and 11 or 8) then
         return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
     end
     local seed = self.world.meta.seed
@@ -741,16 +916,17 @@ local function organism_thumbnail(self, species, slot, x, y, size, live_traits)
     local key = table.concat({seed, species.id, species.role, founder,
         tostring(traits.defense), tostring(traits.attack), tostring(traits.senses),
         tostring(traits.mobility), tostring(traits.resilience),
-        tostring(traits.thermal_optimum), tostring((species.habitats or {}).ocean)}, ":")
+        tostring(traits.thermal_optimum), tostring((species.habitats or {}).ocean),
+        habitat_card and "habitat-native" or "small"}, ":")
     self.tree_thumbnail_keys = self.tree_thumbnail_keys or {}
     local name = "eon_lineage_thumbnail_" .. slot
-    local raster_size = SpeciesPortrait.THUMBNAIL_SIZE
+    local raster_size = habitat_card and SpeciesPortrait.SIZE or SpeciesPortrait.THUMBNAIL_SIZE
     if self.tree_thumbnail_keys[slot] ~= key then
         local pixels = cached_pixels(self, "lineage", key, function()
             return SpeciesPortrait.rasterize({
                 id = species.id, role = species.role, lineage_id = founder,
                 traits = traits, habitats = species.habitats
-            }, seed, true, true)
+            }, seed, true, not habitat_card)
         end)
         if upload_texture(self, name, raster_size, raster_size, pixels, key) then
             self.tree_thumbnail_keys[slot] = key
@@ -840,10 +1016,10 @@ local function planet_layer_colors(self, regions, biome_colors, species_filter)
     return colors
 end
 
--- Keep the fast globe immediately available. Only a stationary biome view
--- schedules one high-detail texture. World/epoch/scene changes discard stale
--- workers, without caching high-resolution rasters for other planets.
-local ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE="eon_orbital_detail",544
+-- Show a fast first globe, then replace it with a single detailed texture.
+-- The live simulation keeps that texture while the next snapshot is painted.
+-- A pause resolves an exact-year snapshot; changing worlds discards the old one.
+local ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE="eon_orbital_detail",864
 local function load_orbital_canopy(self)
     if self.orbital_canopy_tile~=nil then return self.orbital_canopy_tile end
     local size=128
@@ -858,29 +1034,62 @@ local function load_orbital_canopy(self)
     if self.android_probe then print("EON ANDROID ORBITAL CANOPY texels="..size*size) end
     return self.orbital_canopy_tile
 end
-local function show_orbital_detail(self,node,key,regions,colors,ocean,insolation)
+local function load_orbital_relief(self)
+    if self.orbital_relief~=nil then return self.orbital_relief end
+    local width=192
+    local tones=sys.load_resource("/assets/landscape/orbital/relief-atlas.r8")
+    if type(tones)~="string" or #tones~=4*width*width then
+        self.orbital_relief=false
+        return nil
+    end
+    self.orbital_relief={width=width,tones=tones}
+    if self.android_probe then print("EON ANDROID ORBITAL RELIEF texels="..#tones) end
+    return self.orbital_relief
+end
+
+local function apply_orbital_detail(self,node,key)
+    gui.set_texture(node,ORBITAL_DETAIL_NAME)
+    if self.android_probe then
+        if self.paused then
+            print("EON ANDROID ORBITAL VISIBLE key="..key)
+            self.orbital_live_trace=nil
+        elseif self.orbital_live_trace~=key then
+            self.orbital_live_trace=key
+            print("EON ANDROID ORBITAL LIVE key="..key)
+        end
+    end
+end
+
+local function show_orbital_detail(self,node,key,scope,year,regions,colors,ocean,insolation)
     self.orbital_target={node=node,key=key}
     if self.orbital_ready==key then
-        gui.set_texture(node,ORBITAL_DETAIL_NAME)
+        apply_orbital_detail(self,node,key)
         return
+    end
+    if self.orbital_ready and self.orbital_scope==scope then
+        if self.paused then gui.set_texture(node,ORBITAL_DETAIL_NAME)
+        else apply_orbital_detail(self,node,self.orbital_ready) end
     end
     if self.orbital_failed==key or self.orbital_job and self.orbital_job.key==key then return end
     local cache_key=ORBITAL_DETAIL_NAME..":"..key
     local pixels=self.pixel_cache:get(cache_key)
     if pixels and upload_texture(self,ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE,ORBITAL_DETAIL_SIZE,pixels,key) then
-        self.orbital_ready=key
-        gui.set_texture(node,ORBITAL_DETAIL_NAME)
+        self.orbital_ready,self.orbital_scope,self.orbital_year=key,scope,year
+        apply_orbital_detail(self,node,key)
         if self.android_probe then print("EON ANDROID ORBITAL CACHE key="..key) end
         return
     end
     local snapshot=planet_raster_snapshot(regions)
-    local job={key=key,world=self.world,slices=0,wall=0}
+    local pigments=PlanetMap.canopy_profiles(snapshot,self.world.planet.biosphere.species)
+    local density,haze=PlanetAtmosphere.rim_profile(self.world.planet.profile)
+    local scene_light=PlanetAtmosphere.scene_light(density,haze,insolation)
+    local job={key=key,world=self.world,scope=scope,year=year,slices=0,wall=0}
     local size,seed=ORBITAL_DETAIL_SIZE,self.world.meta.seed
     job.worker=coroutine.create(function()
         return PlanetMap.detail_surface(snapshot,colors,seed,size,ocean,insolation,
             function(row,height)
                 if row<height and socket.gettime()>=job.deadline then coroutine.yield() end
-            end,load_orbital_canopy(self),ValleyIllustration.orbital_stands())
+            end,load_orbital_canopy(self),ValleyIllustration.orbital_stands(),pigments,density,haze,scene_light,load_orbital_relief(self))
     end)
     self.orbital_job=job
     if self.android_probe then print("EON ANDROID ORBITAL QUEUED key="..key) end
@@ -889,28 +1098,35 @@ end
 local function advance_orbital_detail(self)
     local job,target=self.orbital_job,self.orbital_target
     if not job then return end
-    if not target or target.key~=job.key or not self.paused or self.view~="map" or
+    if not target or target.key~=job.key or self.view~="map" or
         self.layer~="biome" or self.world~=job.world then
         self.orbital_job=nil
         return
     end
     if self.cloud_job then return end
     local started=socket.gettime()
-    job.deadline=started+.0025
-    local ok,pixels,channels,stands=coroutine.resume(job.worker)
+    -- Use a smaller slice when the same frame has simulation work.
+    job.deadline=started+(self.paused and .004 or .0025)
+    local ok,pixels,channels,stands,landforms=coroutine.resume(job.worker)
     job.slices,job.wall=job.slices+1,math.max(job.wall,socket.gettime()-started)
-    if ok and coroutine.status(job.worker)~="dead" then return end
+    if ok and coroutine.status(job.worker)~="dead" then
+        if self.android_probe and job.slices%120==0 then
+            print(string.format("EON ANDROID ORBITAL PROGRESS slices=%d max_cpu_ms=%.2f",job.slices,job.wall*1000))
+        end
+        return
+    end
     self.orbital_job=nil
     if ok and upload_texture(self,ORBITAL_DETAIL_NAME,ORBITAL_DETAIL_SIZE,ORBITAL_DETAIL_SIZE,pixels,job.key) then
         if self.orbital_cache_key then self.pixel_cache:remove(self.orbital_cache_key) end
         self.orbital_cache_key=ORBITAL_DETAIL_NAME..":"..job.key
         self.pixel_cache:put(self.orbital_cache_key,pixels,#pixels)
-        self.orbital_ready=job.key
-        gui.set_texture(target.node,ORBITAL_DETAIL_NAME)
+        self.orbital_ready,self.orbital_scope,self.orbital_year=job.key,job.scope,job.year
+        apply_orbital_detail(self,target.node,job.key)
         if self.android_probe then
             print(string.format("EON ANDROID ORBITAL DETAIL pixels=%dx%d slices=%d max_cpu_ms=%.2f",
                 ORBITAL_DETAIL_SIZE,ORBITAL_DETAIL_SIZE,job.slices,job.wall*1000))
             print("EON ANDROID ORBITAL STANDS count="..tostring(stands or 0))
+            print("EON ANDROID ORBITAL LANDFORMS count="..tostring(landforms or 0))
             print("EON ANDROID ORBITAL CHANNELS legs="..tostring(channels or 0))
         end
     else
@@ -998,34 +1214,54 @@ local function create_planet_controls(self,g)
         gui.set_layer(node,layer)
         return node
     end
-    local function button(x,y,w,h,item,active)
-        return on_layer(add_button(self,x,y,w,h,nil,"layer_"..item.id,active),"planet_controls")
+    local function plate(x,y,w,h,color)
+        return on_layer(add_box(self,x,y,w,h,color),"planet_controls")
+    end
+    local function button(x,y,w,h,item,active,dw,dh)
+        -- Insets belong to the artwork; keep the original touch rectangles
+        -- and actions even when the visible rail is narrower.
+        local hit=plate(x,y,w,h,vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1]={node=hit,action="layer_"..item.id}
+        local rim=active and vmath.vector4(.71,.49,.219,.96)
+            or vmath.vector4(.105,.220,.297,.90)
+        local body=active and vmath.vector4(.13,.079,.031,.98)
+            or vmath.vector4(.017,.039,.068,.91)
+        plate(x,y,dw,dh,rim)
+        plate(x,y,dw-2,dh-2,body)
+        if active then
+            plate(x,y-dh*.5+2,dw-8,1,vmath.vector4(.98,.69,.32,.94))
+        end
     end
     local function label(x,y,item,scale,ink)
         on_layer(add_text(self,x,y,item.label,scale,ink),"planet_controls_text")
     end
-    on_layer(add_box(self,center,g.layer_y,322,35,vmath.vector4(.055,.108,.150,1)),"planet_controls")
-    on_layer(add_box(self,center,g.layer_y,320,33,vmath.vector4(.025,.051,.080,1)),"planet_controls")
-    local edge=vmath.vector4(.12,.25,.32,.88)
-    local shell=vmath.vector4(.039,.074,.115,.96)
-    on_layer(add_box(self,rail_x,rail_y,60,272,edge),"planet_controls")
-    on_layer(add_box(self,rail_x,rail_y,58,270,shell),"planet_controls")
+    local edge=vmath.vector4(.105,.222,.302,.90)
+    local shell=vmath.vector4(.015,.033,.059,.88)
+    plate(center,g.layer_y,322,35,edge)
+    plate(center,g.layer_y,320,33,shell)
+    plate(rail_x,rail_y,48,258,edge)
+    plate(rail_x,rail_y,46,256,shell)
     for index,item in ipairs(SURFACE_MODES) do
         local x=center+(index-2)*104
         local active=self.layer==item.id
-        button(x,g.layer_y,100,29,item,active)
+        button(x,g.layer_y,100,29,item,active,98,25)
         label(x,g.layer_y,item,.49,active and COLORS.selected or COLORS.text)
     end
+    local inks={temperature=vmath.vector4(.90,.66,.40,1),
+        moisture=vmath.vector4(.43,.78,.96,1),biomass=vmath.vector4(.48,.83,.62,1),
+        competition=vmath.vector4(.61,.79,.87,1),disease=vmath.vector4(.74,.67,.91,1),
+        disaster=vmath.vector4(.94,.64,.48,1)}
     local title
     for index,item in ipairs(MAP_OVERLAYS) do
         local y=rail_y+(3.5-index)*43
         local active=self.layer==item.id
-        local ink=active and COLORS.selected or vmath.vector4(.68,.85,.87,1)
-        button(rail_x,y,51,40,item,active)
+        local ink=active and COLORS.selected or inks[item.id]
+        local text_ink=active and COLORS.selected or vmath.vector4(.71,.84,.89,1)
+        button(rail_x,y,51,40,item,active,40,36)
         local first=#self.nodes+1
         overlay_icon(self,rail_x,y+6,item.id,ink)
         for i=first,#self.nodes do on_layer(self.nodes[i],"planet_controls_icons") end
-        label(rail_x,y-10,item,.31,ink)
+        label(rail_x,y-10,item,.30,text_ink)
         if active then title=item.title end
     end
     if self.layer=="biome" then
@@ -1048,6 +1284,56 @@ local function create_planet_controls(self,g)
     return cached
 end
 
+-- A key to the terrain colours, not a population ranking. Include the
+-- selected habitat even when it occupies only one cell of this world.
+local function draw_biome_key(self,g)
+    if self.layer~="biome" or self.save_blocked or self.world.meta.recovered_from_backup then return end
+    local regions=self.world.planet.map.regions
+    local focus=regions[self.selected_region]
+    local counts,items={},{}
+    for _,region in ipairs(regions) do
+        local id=region.biome
+        if EON.Biomes[id] and self.biome_colors[id] then
+            counts[id]=(counts[id] or 0)+1
+        end
+    end
+    for id in pairs(counts) do items[#items+1]=id end
+    table.sort(items,function(a,b)
+        if a==b then return false end
+        if focus and a==focus.biome then return true end
+        if focus and b==focus.biome then return false end
+        return counts[a]>counts[b] or (counts[a]==counts[b] and a<b)
+    end)
+    if #items==0 then return end
+    -- The rightmost map toggle sits above the footer. Its full touch
+    -- rectangle must also stay clear of labels in the colour key.
+    local left=math.max(g.side_left,g.map_end+5)
+    local width=g.side_left+g.side_width-left
+    if width<185 then return end
+    local center=left+width*.5
+    local edge=vmath.vector4(.115,.242,.316,.87)
+    -- The colour key belongs to the same deck as the surface controls,
+    -- not to a third floating panel under the selected habitat.
+    add_box(self,left,30,1,39,edge)
+    add_box(self,center,39,width-16,1,vmath.vector4(.108,.204,.278,.64))
+    local title=add_text(self,left+8,45,"ЦВЕТА БИОМОВ",.38,COLORS.migration)
+    gui.set_pivot(title,gui.PIVOT_W)
+    local columns=width>=272 and 3 or 2
+    local step=(width-12)/columns
+    for index=1,math.min(#items,columns*2) do
+        local id=items[index]
+        local x=left+8+((index-1)%columns)*step
+        local y=30-math.floor((index-1)/columns)*13
+        local selected=focus and focus.biome==id
+        local ink=self.biome_colors[id]
+        add_box(self,x+4,y,9,9,selected and COLORS.selected or edge)
+        add_box(self,x+4,y,7,7,ink)
+        local node=add_text(self,x+13,y,EON.Biomes[id].name,.39,
+            selected and COLORS.selected or COLORS.text)
+        gui.set_pivot(node,gui.PIVOT_W)
+    end
+end
+
 local function draw_planet_modes(self,g,legend)
     local modal=self.creator_modal and self.world.creator.pending
     if not modal then
@@ -1061,6 +1347,7 @@ local function draw_planet_modes(self,g,legend)
             end
         end
         if cached.title then legend="СЛОЙ: "..cached.title.."   ·   ПОСЕЛЕНИЯ: ЗОЛОТО" end
+        draw_biome_key(self,g)
     end
     add_text(self,g.map_left+g.grid_width*.5,g.legend_y,legend,.49,COLORS.muted)
 end
@@ -1135,7 +1422,7 @@ local function draw_map(self, g)
     if highlights then
         local groups = {}
         for _, current in ipairs(self.world.planet.biosphere.species) do
-            if not current.extinct then
+            if not current.extinct and current.role ~= "producer" then
                 local bucket = groups[current.role]
                 if not bucket then
                     bucket = { total = {}, lead = {}, lead_population = {} }
@@ -1153,9 +1440,8 @@ local function draw_map(self, g)
                 end
             end
         end
-        -- Cap each role independently so abundant producers cannot hide fauna.
-        -- Reserve space for the strongest concentration of each surviving role.
-        for _, role in ipairs({"predator", "omnivore", "herbivore", "producer"}) do
+        -- The overview shows fauna and towns; plant cover belongs to the terrain.
+        for _, role in ipairs({"predator", "omnivore", "herbivore"}) do
             local bucket, candidates = groups[role], {}
             if bucket then
                 for index = 1, #map.regions do
@@ -1174,36 +1460,51 @@ local function draw_map(self, g)
         end
     end
 
-    local center_x = g.map_left + g.grid_width * 0.5
+    local center_x = g.planet_center_x
     local center_y = g.map_bottom + g.grid_height * 0.5
     if texture_ready then
         if self.view == "map" then
-            local frame_w, frame_h = g.grid_width + 16, g.planet_diameter * 1.035 + 4
-            -- No bright outline around the sky: the atmosphere, not
-            -- another rectangle, is the edge of the planet illustration.
-            draw_space(self, g, center_x, center_y, frame_w, frame_h,
-                vmath.vector4(.79,.86,.96,1))
+            -- The star field fades into the full background rather than
+            -- ending at the old inner rectangle beside the habitat card.
+            local frame_w,frame_h=g.map_end-g.margin,g.map_near_top-g.map_near_bottom+96
+            draw_space(self,g,center_x,(g.map_near_top+g.map_near_bottom)*.5,
+                frame_w,frame_h,vmath.vector4(.79,.86,.96,1))
         else
             draw_space(self, g, center_x, center_y)
         end
         -- Behind the opaque terrain, so light scatters outside the limb.
-        draw_atmospheric_rim(self,center_x,center_y,g.planet_diameter)
+        draw_atmospheric_rim(self,center_x,center_y,g.planet_diameter,g.map_roll)
         local surface = gui.new_box_node(vmath.vector3(center_x, center_y, 0.05),
             vmath.vector3(g.planet_diameter, g.planet_diameter, 0))
         gui.set_texture(surface, "eon_planet_surface")
+        if g.map_roll~=0 then gui.set_rotation(surface,vmath.vector3(0,0,g.map_roll)) end
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
         self.map_position_node = surface
-        if self.paused and not self.creator_modal and self.view=="map" and
-            self.layer=="biome" and self.planet_texture_key==texture_key then
-            local key=texture_key..":orbital-coherent-light-544-v1:"..tostring(self.world.meta.year)
+        if not self.creator_modal and self.view=="map" and self.layer=="biome" and
+            self.planet_surface_scope==scope then
+            local year=self.world.meta.year
+            local worker=self.orbital_job
+            -- Finish a live snapshot even when the simulation advances faster
+            -- than the painter. Coastlines remain stable; show the current
+            -- overlays above it until a new snapshot replaces the materials.
+            if not self.paused then
+                if worker and worker.scope==scope then
+                    year=worker.year
+                elseif self.orbital_scope==scope and year-self.orbital_year<32 then
+                    year=self.orbital_year
+                end
+            end
+            local key=scope..":orbital-live-"..ORBITAL_DETAIL_SIZE.."-v53:"..tostring(year)
             local ocean=biome_colors.ocean
-            if self.orbital_ready~=key and not (self.orbital_job and self.orbital_job.key==key) then
+            if self.orbital_ready~=key and not (worker and worker.key==key) then
                 colors=colors or planet_layer_colors(self,map.regions,biome_colors,species_filter)
             end
-            show_orbital_detail(self,surface,key,map.regions,colors,{r=ocean.x,g=ocean.y,b=ocean.z},insolation_band)
+            show_orbital_detail(self,surface,key,scope,year,map.regions,colors,
+                {r=ocean.x,g=ocean.y,b=ocean.z},insolation_band)
         end
         draw_clouds(self, g, center_x, center_y)
+        if g.close_frame then draw_planet_footer_fade(self,g) end
         -- The natural atmosphere is the edge on the biome view; guide lines
         -- remain on thematic layers where they help read location.
         if self.layer ~= "biome" then
@@ -1215,6 +1516,9 @@ local function draw_map(self, g)
         end
     end
 
+    if texture_ready and highlights and g.close_frame then
+        draw_habitat_links(self,g,map.regions)
+    end
     for index, region in ipairs(map.regions) do
         local x, y = region_position(g, region)
         local scale = region_row_scale(g, region)
@@ -1223,12 +1527,26 @@ local function draw_map(self, g)
             local color = colors[index]
             local tile = add_box(self, x, y, cell_width, g.cell + 1,
                 vmath.vector4(color.r, color.g, color.b, 1))
+            if g.map_roll~=0 then gui.set_rotation(tile,vmath.vector3(0,0,g.map_roll)) end
             if index == 1 then self.map_position_node = tile end
         else
             if index == self.selected_region then
                 local diameter = math.min(cell_width, g.cell) * 0.85
-                local ring = add_pie(self, x, y, diameter, diameter, COLORS.selected)
-                gui.set_inner_radius(ring, diameter * 0.39)
+                if highlights then
+                    local shade=add_pie(self,x,y,diameter+6,diameter+6,vmath.vector4(.019,.037,.060,.86))
+                    gui.set_inner_radius(shade,diameter*.39)
+                    local halo=add_pie(self,x,y,diameter+10,diameter+10,vmath.vector4(.95,.60,.21,.23))
+                    gui.set_inner_radius(halo,diameter*.5+2)
+                    local ring=add_pie(self,x,y,diameter,diameter,COLORS.selected)
+                    gui.set_inner_radius(ring,diameter*.43)
+                    for _,sign in ipairs({-1,1}) do
+                        add_box(self,x+sign*(diameter*.5+2),y,5,1.3,COLORS.selected)
+                        add_box(self,x,y+sign*(diameter*.5+2),1.3,5,COLORS.selected)
+                    end
+                else
+                    local ring=add_pie(self,x,y,diameter,diameter,COLORS.selected)
+                    gui.set_inner_radius(ring,diameter*.39)
+                end
             end
         end
 
@@ -1279,17 +1597,27 @@ local function draw_map(self, g)
         if a.population == b.population then return a.index < b.index end
         return a.population > b.population
     end)
-    -- Keep up to three large settlements visible on the living globe,
-    -- using the same cached skyline and society color as the civilization view.
-    -- Thematic layers still use small dots; close cities remain individually
-    -- inspectable without crowding the default globe.
+    -- Form one hierarchy on the illustrated globe: a focused region,
+    -- up to three settlement emblems, and distinct native animal portraits.
+    -- An emblem must be in the usable part of the view before it gets a
+    -- texture slot. Positions remain exactly those of the simulation map.
     local skyline, skyline_points = {}, {}
+    local emblem=math.max(32,math.min(39,g.cell_x*.93))
     if highlights then
+        local selected=map.regions[self.selected_region]
+        local select_x,select_y
+        if selected then select_x,select_y=region_position(g,selected) end
+        local function visible(x,y)
+            local radius=emblem*.5+4
+            if x<g.margin+55+radius or x>math.min(g.map_end,g.side_left)-radius
+                or y<g.map_near_bottom+radius or y>g.map_near_top-radius then return false end
+            return not select_x or (x-select_x)^2+(y-select_y)^2 >= (emblem*.95+5)^2
+        end
         for index, aggregate in ipairs(cities) do
             local x, y = region_position(g, aggregate.region)
-            local clear = true
+            local clear = visible(x,y)
             for _, point in ipairs(skyline_points) do
-                if (x-point.x)^2 + (y-point.y)^2 < 33^2 then clear = false; break end
+                if (x-point.x)^2 + (y-point.y)^2 < (emblem+8)^2 then clear = false; break end
             end
             if clear and index <= 8 then
                 skyline[index] = true
@@ -1300,7 +1628,7 @@ local function draw_map(self, g)
         local placed, used = skyline_points, {}
         local portrait_slot = 0
         local glyph_colors = { predator = COLORS.disaster, omnivore = COLORS.selected,
-            herbivore = COLORS.consumer, producer = COLORS.producer }
+            herbivore = COLORS.consumer }
         local separation = math.max(34, g.planet_diameter * .105)
         -- Two pass round robin: try each role once before adding second icons.
         for _ = 1, 2 do
@@ -1308,19 +1636,22 @@ local function draw_map(self, g)
                 for _, mark in ipairs(candidates) do
                     if not used[mark.region] and not settlements_by_region[mark.region] then
                         local x, y = region_position(g, map.regions[mark.region])
-                        local near = false
+                        local near = not visible(x,y)
                         for _, point in ipairs(placed) do
                             if (x-point.x)^2 + (y-point.y)^2 < separation^2 then near = true; break end
                         end
                         if not near then
                             local color = glyph_colors[mark.role]
-                            add_pie(self, x, y, 29, 29, vmath.vector4(.025,.075,.105,.87))
-                            local edge = add_pie(self, x, y, 30, 30, vmath.vector4(color.x,color.y,color.z,.8))
-                            gui.set_inner_radius(edge, 13.8)
+                            local diameter=emblem*.91
+                            add_pie(self,x,y,diameter+3,diameter+3,vmath.vector4(.015,.036,.055,.95))
+                            add_pie(self,x,y,diameter-2,diameter-2,
+                                vmath.vector4(color.x*.18,color.y*.20,color.z*.22,.91))
+                            local edge=add_pie(self,x,y,diameter,diameter,vmath.vector4(color.x,color.y,color.z,.87))
+                            gui.set_inner_radius(edge,diameter*.5-1.6)
                             -- The tree and globe are separate views. Share the
                             -- same eight thumbnail slots instead of growing GPU allocations.
                             portrait_slot = portrait_slot + 1
-                            organism_thumbnail(self, mark.species, portrait_slot, x, y, 27, true)
+                            organism_thumbnail(self,mark.species,portrait_slot,x,y,diameter-3,true)
                             placed[#placed+1] = { x = x, y = y }
                             used[mark.region] = true
                             break
@@ -1339,10 +1670,18 @@ local function draw_map(self, g)
         if self.view == "civilization" and index <= 8 then
             draw_city(self, aggregate, index, x, y, size + 26, societies[aggregate.society_id], color, color_index)
         elseif skyline[index] then
-            add_pie(self, x, y, size+13, size+13, vmath.vector4(.57,.34,.12,.25))
-            add_pie(self, x, y, size*.64, size*.64, COLORS.selected)
-            draw_city(self, aggregate, index, x, y, size+18, societies[aggregate.society_id],
-                society_palette[color_index] or COLORS.selected, color_index)
+            -- Gold is a settlement; animal colours indicate roles.
+            -- The icon uses the settlement's real procedural architecture,
+            -- with a quiet mask behind it so it reads against white cloud.
+            local ink=society_palette[color_index] or COLORS.selected
+            add_pie(self,x,y,emblem+6,emblem+6,vmath.vector4(.86,.61,.20,.21))
+            add_pie(self,x,y,emblem+1,emblem+1,vmath.vector4(.040,.034,.023,.97))
+            add_pie(self,x,y,emblem-4,emblem-4,vmath.vector4(.13,.092,.043,.92))
+            local rim=add_pie(self,x,y,emblem,emblem,COLORS.selected)
+            gui.set_inner_radius(rim,emblem*.5-1.65)
+            draw_city(self,aggregate,index,x,y-emblem*.085,emblem*.84,
+                societies[aggregate.society_id],ink,color_index)
+            add_box(self,x,y-emblem*.31,emblem*.40,1.35,vmath.vector4(.82,.59,.22,.92))
         else
             add_pie(self, x, y, size * .92, size * .92, color)
         end
@@ -1419,6 +1758,30 @@ local function draw_map(self, g)
         -- The larger orbital framing deliberately crops the globe at
         -- the navigation strips. The overview keeps both poles selectable.
         add_box(self,g.width*.5,32,g.width,64,COLORS.background)
+        if highlights and not (self.creator_modal and self.world.creator.pending) then
+            -- One inset observatory deck anchors the globe, its controls
+            -- and the colour key. Leave the first status line unobstructed.
+            local left,right=g.margin,g.width-g.margin
+            local width=right-left
+            local center=(left+right)*.5
+            local line=vmath.vector4(.13,.25,.32,.94)
+            local shadow=vmath.vector4(.019,.040,.067,1)
+            local rim=vmath.vector4(.063,.121,.170,1)
+            add_box(self,center,37,width+2,57,line)
+            add_box(self,center,37,width,55,shadow)
+            for i=1,5 do
+                local t=(6-i)/5
+                add_box(self,center,64-(i-.5)*8,width,8,
+                    vmath.vector4(.041+t*.028,.080+t*.037,.113+t*.041,1))
+            end
+            add_box(self,center,63.5,width-12,1,rim)
+            add_box(self,center,11,width-10,1,rim)
+            for _,x in ipairs({left+3,right-3}) do
+                add_box(self,x,37,2,43,rim)
+                add_pie(self,x,59,3.8,3.8,line)
+                add_pie(self,x,15,3.8,3.8,line)
+            end
+        end
     end
     local legend = self.view == "civilization"
         and (trade_visible and "ОБЩЕСТВА: ЦВЕТ   ·   ОБМЕН ЗА 5 ЛЕТ: ГОЛУБЫЕ ТОЧКИ"
@@ -1456,39 +1819,69 @@ end
 
 local FOREST_DETAIL_NAME = "eon_temperate_detail"
 local FOREST_DETAIL_WIDTH, FOREST_DETAIL_HEIGHT = 768, 224
-local HABITAT_WIDTH, HABITAT_HEIGHT = PlanetMap.REGION_WIDTH * 2, 192
+-- The enlarged Planet card can occupy 592 × 349 display pixels in the
+-- 720p landscape layout. Give the generator a native raster, not an
+-- enlarged copy of the previous card. The bounded worker/cache stays shared.
+local HABITAT_WIDTH, HABITAT_HEIGHT = 608, 352
 
--- Keep the existing texture slot. The temporary, small preview is doubled
--- only for upload; a generated full-resolution card replaces these pixels.
+-- The archive gets a quick preview in the same fixed GPU slot. The main
+-- screen never uses this enlargement; it paints directly at the new size.
 local function expand_habitat_preview(pixels)
-    local rows={}
-    local stride=PlanetMap.REGION_WIDTH*4
-    local function double(pixel) return pixel..pixel end
-    for line=0,95 do
-        local row=pixels:sub(line*stride+1,(line+1)*stride):gsub("....",double)
-        rows[line+line+1],rows[line+line+2]=row,row
+    local rows, samples, columns = {}, {}, {}
+    local width,height = PlanetMap.REGION_WIDTH,96
+    for x=0,HABITAT_WIDTH-1 do columns[x+1]=math.floor(x*width/HABITAT_WIDTH)*4 end
+    for y=0,HABITAT_HEIGHT-1 do
+        local line=math.floor(y*height/HABITAT_HEIGHT)
+        if not samples[line] then
+            local row,offset={},line*width*4
+            for x,i in ipairs(columns) do row[x]=pixels:sub(offset+i+1,offset+i+4) end
+            samples[line]=table.concat(row)
+        end
+        rows[y+1]=samples[line]
     end
     return table.concat(rows)
 end
 
-local function show_forest_detail(self, node, key, generate, tag, card)
+local function bind_card_detail(self,node,name,placeholder)
+    gui.set_texture(node,name)
+    gui.set_color(node,vmath.vector4(1,1,1,1))
+    if placeholder then gui.set_enabled(placeholder,false) end
+    if self.android_probe then
+        local mode=self.paused and "PAUSED" or "LIVE"
+        local region=self.world.planet.map.regions[self.selected_region]
+        print(string.format("EON ANDROID HABITAT %s region=%d pixels=%dx%d biome=%s",
+            mode,self.selected_region,HABITAT_WIDTH,HABITAT_HEIGHT,region and region.biome or "unknown"))
+    end
+end
+
+local function show_forest_detail(self, node, key, generate, tag, card, scope, placeholder)
     local name=card and "eon_selected_biome" or FOREST_DETAIL_NAME
     local width,height=card and HABITAT_WIDTH or FOREST_DETAIL_WIDTH,card and HABITAT_HEIGHT or FOREST_DETAIL_HEIGHT
     local state = self.dynamic_textures[name]
     if state and state.revision == key and DynamicTexture.is_ready(state) then
-        gui.set_texture(node, name)
+        if card then
+            self.habitat_detail_scope=scope
+            bind_card_detail(self,node,name,placeholder)
+        else gui.set_texture(node,name) end
         return
     end
     local pixels = self.pixel_cache:get(name .. ":" .. key)
     if pixels and upload_texture(self, name, width, height, pixels, key) then
-        gui.set_texture(node, name)
+        if card then
+            self.habitat_detail_scope=scope
+            bind_card_detail(self,node,name,placeholder)
+        else gui.set_texture(node,name) end
         return
     end
     if self.forest_detail_failed == key then return end
-    self.forest_detail_target = {key=key,node=node,world=self.world}
+    self.forest_detail_target = {key=key,node=node,world=self.world,placeholder=placeholder}
     local job = self.forest_detail_job
     if not job or job.key ~= key or job.world ~= self.world then
-        job = {key=key,world=self.world,slices=0,max_cpu=0,tag=tag,card=card,name=name,width=width,height=height}
+        if not card and self.android_probe then
+            print(string.format("EON ANDROID PANORAMA DETAIL QUEUED region=%d year=%d key=%s previous_slices=%d",
+                self.selected_region,self.world.meta.year,key,job and job.slices or 0))
+        end
+        job = {key=key,world=self.world,slices=0,max_cpu=0,tag=tag,card=card,scope=scope,name=name,width=width,height=height}
         job.worker = coroutine.create(function()
             return generate(function()
                 if socket.gettime() >= job.deadline then coroutine.yield() end
@@ -1504,28 +1897,39 @@ end
 local function advance_forest_detail(self)
     local job, target = self.forest_detail_job, self.forest_detail_target
     if not job then return end
-    if (job.card and (self.view ~= "map" or not self.paused) or not job.card and self.view ~= "region")
+    if (job.card and self.view ~= "map" or not job.card and self.view ~= "region")
         or not target or target.world ~= self.world
         or job.world ~= self.world or target.key ~= job.key then
         self.forest_detail_job = nil
         return
     end
     local started = socket.gettime()
-    job.deadline = started + .003
+    job.deadline = started + (job.card and not self.paused and .002 or .003)
     local ok, pixels = coroutine.resume(job.worker)
     job.slices = job.slices + 1
     job.max_cpu = math.max(job.max_cpu, socket.gettime() - started)
-    if ok and coroutine.status(job.worker) ~= "dead" then return end
+    if ok and coroutine.status(job.worker) ~= "dead" then
+        if self.android_probe and job.slices%120 == 0 then
+            print(string.format("EON ANDROID %s DETAIL PROGRESS region=%d year=%d slices=%d max_cpu_ms=%.2f",
+                job.card and "HABITAT" or "PANORAMA",
+                self.selected_region,self.world.meta.year,job.slices,job.max_cpu*1000))
+        end
+        return
+    end
     self.forest_detail_job = nil
     if ok and upload_texture(self, job.name, job.width, job.height, pixels, job.key) then
         self.pixel_cache:put(job.name .. ":" .. job.key, pixels, #pixels)
-        gui.set_texture(target.node, job.name)
+        if job.card then
+            self.habitat_detail_scope=job.scope
+            bind_card_detail(self,target.node,job.name,target.placeholder)
+        else gui.set_texture(target.node,job.name) end
         if self.android_probe then
             print(string.format("EON ANDROID %s DETAIL region=%d pixels=%dx%d slices=%d max_cpu_ms=%.2f",
                 job.tag, self.selected_region, job.width, job.height, job.slices, job.max_cpu * 1000))
         end
     else
         self.forest_detail_failed = job.key
+        if target.placeholder then gui.set_text(target.placeholder,"Панорама недоступна") end
         print("EON FOREST DETAIL ERROR: " .. (ok and "upload" or tostring(pixels)))
     end
 end
@@ -1542,6 +1946,8 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local light, elevation_band, foreground, forest_moisture
     local climate = self.world.planet.climate
     light = math.floor(((climate and climate.insolation) or .80) * 12 + .5)
+    local density,haze,atmosphere_key=PlanetAtmosphere.rim_profile(self.world.planet.profile)
+    local scene_light=PlanetAtmosphere.scene_light(density,haze,light)
     if region.biome ~= "ocean" then
         elevation_band = math.floor(math.max(0, math.min(1, tonumber(region.elevation) or .55)) * 16 + .5)
         foreground = PanoramaForeground.settings(region)
@@ -1556,9 +1962,17 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local ocean = region.biome == "ocean" and ice == 0 and band == 0
         and OceanIllustration.profile(self.world.planet.map,region.id)
     local layered = ValleyIllustration.supports(region.biome) and band == 0
+    if self.android_probe and panorama and self.view=="region" then
+        local state=table.concat({seed,region.id,region.biome,impact,band},":")
+        if state~=self.panorama_detail_probe_state then
+            self.panorama_detail_probe_state=state
+            print(string.format("EON ANDROID PANORAMA DETAIL SCENE region=%d year=%d biome=%s band=%d layered=%s",
+                region.id,self.world.meta.year,region.biome,band,tostring(layered)))
+        end
+    end
     local arid = layered and region.biome == "desert"
     local close_forest = layered and not panorama and self.view=="map" and region.biome=="temperate_forest"
-    if arid or layered and region.biome=="savanna" then
+    if layered and not forest_moisture then
         forest_moisture = math.floor(math.max(0,math.min(1,
             tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
     end
@@ -1570,54 +1984,77 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     if layered then
         key = table.concat({seed,region.id,region.biome,aspect,light,elevation_band,
             forest_moisture,life_band,climate_band or "-",close_forest and "near-bank" or "wide",
-            region.biome=="temperate_forest" and (close_forest and "ravine-falls-and-ridges-v3" or "basalt-v1") or "-"}, ":")
+            region.biome=="temperate_forest" and (close_forest and "ravine-falls-and-ridges-v3" or "basalt-v1")
+                or region.biome=="alpine" and "alpine-split-ridges-v14" or "-",atmosphere_key,"shared-sky-v1"}, ":")
     end
     local name = panorama and "eon_region_panorama" or "eon_selected_biome"
     local field = panorama and "region_panorama_key" or "landscape_key"
     local factor = panorama and 2 or 1
     local texture_width = PlanetMap.REGION_WIDTH * factor
-    -- The map uses the same scene recipe with a smaller, separately cached raster.
     local texture_height = panorama and PlanetMap.REGION_HEIGHT * factor or 96
-    local card = not panorama and self.view=="map" and layered and self.paused
-    local card_key = card and key..":habitat-detail-v1"
+    local function raster(w,h,checkpoint,sprite_size)
+        if layered then
+            return ValleyIllustration.rasterize(seed, region.id, w, h,
+                aspect, light, elevation_band/16, forest_moisture/8, life_band/8,checkpoint,season,arid,close_forest,region.biome,scene_light)
+        end
+        if ocean then
+            return OceanIllustration.rasterize(seed,region.id,w,h,aspect,light,ocean,checkpoint)
+        end
+        local scene_region = elevation_band and
+            {id = region.id, biome = region.biome, elevation = elevation_band / 16} or region
+        local base = PlanetMap.landscape(scene_region, { r = r / steps, g = g / steps, b = b / steps }, seed,
+            w, h, aspect, light, ice / 8, impact, band, forest_moisture and forest_moisture / 8,checkpoint)
+        return PanoramaForeground.compose(base,w,h,seed,region.id,foreground,light,sprite_size)
+    end
+    if not panorama and self.view=="map" then
+        -- The archive shares this GPU slot, so an old archive key cannot survive.
+        self.landscape_key=nil
+        local id=region.id
+        local card_key=key..":planet-habitat-native-"..HABITAT_WIDTH.."x"..HABITAT_HEIGHT
+        local scope=table.concat({seed,id,region.biome,aspect,light,impact,band,ice},":")
+        local state=self.dynamic_textures[name]
+        local keep=self.habitat_detail_scope==scope and state and DynamicTexture.is_ready(state)
+        local placeholder
+        local node=add_box(self,x,y,width,height,keep and vmath.vector4(1,1,1,1) or COLORS.panel)
+        if keep then
+            if self.paused then gui.set_texture(node,name) else bind_card_detail(self,node,name) end
+        else
+            local unavailable=self.forest_detail_failed==card_key
+            placeholder=add_text(self,x,y,unavailable and "Панорама недоступна" or "Построение панорамы…",.42,COLORS.muted)
+        end
+        local worker=self.forest_detail_job
+        if not self.paused and worker and worker.card and worker.scope==scope then
+            card_key=worker.key
+        end
+        show_forest_detail(self,node,card_key,function(checkpoint)
+            return raster(HABITAT_WIDTH,HABITAT_HEIGHT,checkpoint)
+        end,"HABITAT",true,scope,placeholder)
+        return
+    end
     if self[field] ~= key then
-        local cached_card = card_key and self.pixel_cache:get(name..":"..card_key)
-        local pixels = cached_card or cached_pixels(self, name, key, function()
-            if layered then
-                return ValleyIllustration.rasterize(seed, region.id, texture_width, texture_height,
-                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid,close_forest,region.biome)
-            end
-            if ocean then
-                return OceanIllustration.rasterize(seed,region.id,texture_width,texture_height,aspect,light,ocean)
-            end
-            local scene_region = elevation_band and
-                {id = region.id, biome = region.biome, elevation = elevation_band / 16} or region
-            local base = PlanetMap.landscape(scene_region, { r = r / steps, g = g / steps, b = b / steps }, seed,
-                texture_width, texture_height, aspect, light, ice / 8, impact, band, forest_moisture and forest_moisture / 8)
-            return PanoramaForeground.compose(base, texture_width, texture_height, seed, region.id, foreground, light, not panorama and 40 or nil)
+        local pixels = cached_pixels(self, name, key, function()
+            return raster(texture_width,texture_height,nil,not panorama and 40 or nil)
         end)
-        if not panorama and not cached_card then pixels=expand_habitat_preview(pixels) end
+        if not panorama then pixels=expand_habitat_preview(pixels) end
         local ready=upload_texture(self,name,panorama and texture_width or HABITAT_WIDTH,
-            panorama and texture_height or HABITAT_HEIGHT,pixels,cached_card and card_key or key)
-        if ready then self[field] = key end
+            panorama and texture_height or HABITAT_HEIGHT,pixels,key)
+        if ready then
+            self[field] = key
+            if not panorama then self.habitat_detail_scope=nil end
+        end
     end
     if self[field] == key then
         local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
-        if card then
-            local id=region.id
-            show_forest_detail(self,node,card_key,function(checkpoint)
-                return ValleyIllustration.rasterize(seed,id,HABITAT_WIDTH,HABITAT_HEIGHT,
-                    aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid,close_forest,region.biome)
-            end,"HABITAT",true)
-        elseif layered and panorama and self.view == "region" then
+        gui.set_texture(node,name)
+        if layered and panorama and self.view == "region" then
             local id = region.id
             local detail_key = table.concat({seed,id,region.biome,aspect,light,elevation_band,forest_moisture,life_band,climate_band or "-",
-                region.biome=="temperate_forest" and "basalt-v1" or "-"}, ":")
+                region.biome=="temperate_forest" and "basalt-v1" or region.biome=="alpine" and "alpine-split-ridges-v14" or "-",
+                atmosphere_key,"shared-sky-v1"}, ":")
             show_forest_detail(self,node,detail_key,function(checkpoint)
                 return ValleyIllustration.rasterize(seed,id,FOREST_DETAIL_WIDTH,FOREST_DETAIL_HEIGHT,
-                    aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid,nil,region.biome)
-            end,arid and "DESERT" or region.biome=="savanna" and "SAVANNA" or "FOREST")
+                    aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid,nil,region.biome,scene_light)
+            end,arid and "DESERT" or region.biome=="savanna" and "SAVANNA" or region.biome=="grassland" and "STEPPE" or "FOREST")
         elseif ocean and panorama and self.view == "region" then
             local id=region.id
             local detail_key=table.concat({seed,id,"ocean",aspect,light,ocean.key},":")
@@ -1645,17 +2082,14 @@ end
 local function region_species_index(self)
     local species = self.world.planet.biosphere.species
     local region = self.selected_region
-    local best, largest, fauna, fauna_largest = nil, 0, nil, 0
+    local fauna, largest = nil, .5
     for index, current in ipairs(species) do
-        if not current.extinct then
+        if not current.extinct and current.role ~= "producer" then
             local population = (current.populations or {})[region] or 0
-            if population > largest and population > .5 then best, largest = index, population end
-            if current.role ~= "producer" and population > fauna_largest and population > .5 then
-                fauna, fauna_largest = index, population
-            end
+            if population > largest then fauna, largest = index, population end
         end
     end
-    return fauna or best
+    return fauna
 end
 
 local function nearby_species(self)
@@ -1663,7 +2097,7 @@ local function nearby_species(self)
     local first = region_species_index(self)
     for index, species in ipairs(self.world.planet.biosphere.species) do
         local population = (species.populations or {})[self.selected_region] or 0
-        if not species.extinct and population > .5 then
+        if not species.extinct and species.role ~= "producer" and population > .5 then
             candidates[#candidates+1] = {index=index, species=species, population=population}
         end
     end
@@ -1700,42 +2134,110 @@ local function draw_region_panel(self, g)
     local local_index = automatic and region_species_index(self)
     local species = local_index and self.world.planet.biosphere.species[local_index]
         or not automatic and selected_species(self) or nil
+    if self.layer == "biome" and species and species.role == "producer" then species = nil end
     local summary = Observatory.region_summary(self.world, self.selected_region, species and species.id)
     if not summary then return end
 
     local center = g.side_left + g.side_width * 0.5
-    local top, bottom = g.height-54, 59
+    local biosphere_gallery=self.layer=="biome"
+    local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
+    local has_city=local_city and local_society and not local_society.extinct
+    local nearby = biosphere_gallery and nearby_species(self) or {}
+    -- Use the empty portion of the gallery for art. Keep the existing
+    -- controls and clearance for multi-species and settlement rows.
+    local landscape_extra=0
+    local top, bottom = biosphere_gallery and g.map_near_top-2 or g.height-54, 59
+    local single_fauna=biosphere_gallery and species and #nearby<=1
+        and not has_city and not self.region_species_pinned
+    if biosphere_gallery and not species then
+        landscape_extra=86
+        if not has_city then bottom=math.max(bottom,top-399) end
+    elseif single_fauna then
+        landscape_extra=40
+        bottom=math.max(bottom,79)
+    elseif biosphere_gallery then
+        landscape_extra=-10
+    end
     local scene_width = g.side_width-12
     local left, right = center-scene_width*.5, center+scene_width*.5
     local biome = EON.Biomes[summary.biome]
     local mood = self.biome_colors[summary.biome] or COLORS.accent
-    local edge = vmath.vector4(.15+mood.x*.21,.24+mood.y*.23,.31+mood.z*.22,1)
-    local shell = vmath.vector4(.035,.070,.104,1)
-    local well = vmath.vector4(.028,.053,.079,1)
+    local edge = vmath.vector4(.19+mood.x*.22,.31+mood.y*.22,.42+mood.z*.22,1)
+    local shell = vmath.vector4(.016,.039,.068,1)
+    local well = vmath.vector4(.012,.030,.055,1)
+    local glazing = vmath.vector4(edge.x*.77,edge.y*.89,edge.z,.72)
+    local brass = vmath.vector4(.65,.48,.24,.89)
+    local brass_dark = vmath.vector4(.30,.21,.115,.96)
     local function text_at(x, y, value, scale, color, pivot)
         local node = add_text(self,x,y,value,scale,color)
         gui.set_pivot(node,pivot or gui.PIVOT_W)
         return node
     end
-    -- One coherent habitat card: no gap between the illustration and its
-    -- touchable caption. Keep the centre of the historical panorama action.
-    add_box(self,center,(top+bottom)*.5,g.side_width,top-bottom,edge)
-    add_box(self,center,(top+bottom)*.5,g.side_width-2,top-bottom-2,shell)
-    local action_y=g.height-254
+    -- One coherent habitat card: the illustration and caption both open
+    -- the panorama, including the area gained from the old species cards.
+    local mid=(top+bottom)*.5
+    add_box(self,center,mid-2,g.side_width+6,top-bottom+5,vmath.vector4(0,0,.012,.63))
+    add_box(self,center,mid,g.side_width,top-bottom,edge)
+    add_box(self,center,mid,g.side_width-2,top-bottom-2,shell)
+    -- Separate the metal trim, inset bezel and pane face. Gold is
+    -- reserved for the corner hardware and the region action.
+    add_box(self,center,top-3,g.side_width-8,1,vmath.vector4(edge.x,edge.y,edge.z,.48))
+    add_box(self,center,bottom+3,g.side_width-8,1,vmath.vector4(edge.x,edge.y,edge.z,.36))
+    for _,sign in ipairs({-1,1}) do
+        local x=center+sign*(g.side_width*.5-1.6)
+        add_box(self,x,mid,1,top-bottom-12,vmath.vector4(edge.x*.65,edge.y*.77,edge.z*.84,.65))
+        add_box(self,x-sign*7,top-1.8,15,2.4,brass_dark)
+        add_box(self,x,top-7.5,2.4,12,brass)
+        add_box(self,x-sign*8,top-1.8,9,1,brass)
+        add_box(self,x-sign*6,bottom+2,12,1.8,brass_dark)
+        add_box(self,x,bottom+6,1.7,9,brass_dark)
+    end
+    local action_y=g.height-254-landscape_extra
     local caption_top=action_y+21
     local picture_top=top-6
     local picture_height=picture_top-caption_top
     local picture_y=(picture_top+caption_top)*.5
+    add_box(self,center,picture_y,scene_width+5,picture_height+4,well)
     add_box(self,center,picture_y,scene_width+2,picture_height+2,edge)
     draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false)
+    -- Inset corner catches join the painted scene and its caption without
+    -- overlaying a vignette or a flat tint on the procedural illustration.
+    for _,sign in ipairs({-1,1}) do
+        local x=center+sign*(scene_width*.5-1)
+        add_box(self,x-sign*5,picture_top-1,12,2,glazing)
+        add_box(self,x,picture_top-6,2,12,glazing)
+    end
     local artwork_touch=add_box(self,center,picture_y,scene_width,picture_height,vmath.vector4(0,0,0,0))
     self.buttons[#self.buttons+1]={node=artwork_touch,action="view_region"}
-    local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.051,.117,.148,1))
+    local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.034,.079,.114,1))
     self.buttons[#self.buttons+1]={node=title_band,action="view_region"}
+    for i=1,5 do
+        local t=1-(i-1)/5
+        add_box(self,center,action_y+21-(i-.5)*8.4,scene_width,8.4,
+            vmath.vector4(.064+mood.x*.024,.13+mood.y*.038,.17+mood.z*.035,t*.47))
+    end
     add_box(self,center,action_y-20.5,scene_width,1,edge)
-    text_at(left+10,action_y+9,biome and biome.name or "Неизвестный биом",.60,COLORS.text)
-    text_at(left+10,action_y-8,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
-    text_at(right-9,action_y-8,"ОТКРЫТЬ ›",.39,COLORS.migration,gui.PIVOT_E)
+    add_box(self,left+1,action_y+5,2,20,brass)
+    local scope=add_pie(self,left+15,action_y+7,15,15,brass)
+    gui.set_inner_radius(scope,5.9)
+    add_pie(self,left+15,action_y+7,4.3,4.3,COLORS.selected)
+    text_at(left+27,action_y+9,biome and biome.name or "Неизвестный биом",
+        biosphere_gallery and .68 or .60,COLORS.text)
+    text_at(left+27,action_y-8,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
+    if biosphere_gallery then
+        -- A single opening action for the whole region plaque, with its
+        -- own clear silhouette rather than a tiny second-looking button.
+        local x=right-17
+        add_box(self,x-14,action_y+1,1,27,vmath.vector4(edge.x,edge.y,edge.z,.58))
+        add_pie(self,x,action_y+1,19,19,brass_dark)
+        add_pie(self,x,action_y+1,17,17,vmath.vector4(.077,.059,.042,1))
+        gui.set_rotation(add_box(self,x,action_y+3.1,7,1.8,COLORS.selected),vmath.quat_rotation_z(-.70))
+        gui.set_rotation(add_box(self,x,action_y-1.1,7,1.8,COLORS.selected),vmath.quat_rotation_z(.70))
+    else
+        add_box(self,right-32,action_y-8,54,17,brass_dark)
+        add_box(self,right-32,action_y-8,52,15,vmath.vector4(.096,.072,.036,1))
+        text_at(right-10,action_y-8,"ОТКРЫТЬ ›",.36,COLORS.selected,gui.PIVOT_E)
+    end
     -- Habitat model uses 0–1 indexes. Humidity is a percentage of the
     -- model scale; do not imply that the temperature is a Celsius reading.
     local readings = {
@@ -1744,59 +2246,91 @@ local function draw_region_panel(self, g)
         { "Плодородие", summary.fertility, COLORS.producer },
         { "Биомасса", summary.biomass, COLORS.accent },
     }
-    for i, reading in ipairs(readings) do
-        local y = top-229-(i-1)*17
-        local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
-        add_box(self,center,y-8,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
-        habitat_mark(self,left+12,y,i,reading[3])
-        text_at(left+23,y,reading[1],.46,COLORS.muted)
-        text_at(right-8,y,percent,.51,COLORS.text,gui.PIVOT_E)
-    end
-
     local highlight, event
     if summary.disturbance > 0 then
         highlight, event = COLORS.disaster, "Нарушение среды"
     elseif summary.recovery_active then
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
-    local number_y=top-298
-    text_at(left+8,number_y,event or "Жизнь региона",.44,highlight or COLORS.muted)
-    local value = integer(summary.total_population)
+    local life_count=integer(summary.total_population)
+    local value=life_count
     if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"
     elseif summary.recovery_active then value=integer((summary.recovery_progress or 0)*100).."%" end
-    text_at(right-8,number_y,value,.49,highlight or COLORS.text,gui.PIVOT_E)
-    if event then
-        text_at(right-8,number_y-13,"Жизнь  "..integer(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
+    if biosphere_gallery then
+        -- Keep the four values under the entire title band, with enough
+        -- width for distinct icons, text and values at normal phone scale.
+        -- No meters: each tile presents the same existing model number.
+        local width=(scene_width-18)*.5
+        for i,reading in ipairs(readings) do
+            local x=left+6+((i-1)%2)*(width+6)
+            local y=action_y-37-math.floor((i-1)/2)*28
+            local color=reading[3]
+            local percent=integer(math.max(0,math.min(1,reading[2]))*100).."%"
+            add_box(self,x+width*.5,y,width,24,vmath.vector4(.025,.063,.096,1))
+            add_box(self,x+width*.5,y-11.5,width,1,vmath.vector4(edge.x,edge.y,edge.z,.41))
+            add_pie(self,x+12,y,17,17,vmath.vector4(color.x*.23,color.y*.23,color.z*.23,1))
+            habitat_mark(self,x+12,y,i,color)
+            text_at(x+24,y,reading[1],.49,COLORS.muted)
+            text_at(x+width-6,y,percent,.59,COLORS.text,gui.PIVOT_E)
+        end
+        local y=action_y-92
+        add_box(self,center,y,scene_width-12,21,well)
+        add_box(self,left+7,y,2,15,highlight or COLORS.migration)
+        text_at(left+13,y,event or "Жизнь региона",.46,highlight or COLORS.muted)
+        text_at(right-8,y,event and value.."  ·  Жизнь "..life_count or value,
+            event and .43 or .56,highlight or COLORS.text,gui.PIVOT_E)
+    else
+        for i,reading in ipairs(readings) do
+            local y=top-landscape_extra-229-(i-1)*17
+            local percent=integer(math.max(0,math.min(1,reading[2]))*100).."%"
+            add_box(self,center,y-8,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
+            habitat_mark(self,left+12,y,i,reading[3])
+            text_at(left+23,y,reading[1],.46,COLORS.muted)
+            text_at(right-8,y,percent,.51,COLORS.text,gui.PIVOT_E)
+        end
+        local y=top-landscape_extra-298
+        text_at(left+8,y,event or "Жизнь региона",.44,highlight or COLORS.muted)
+        text_at(right-8,y,value,.49,highlight or COLORS.text,gui.PIVOT_E)
+        if event then
+            text_at(right-8,y-13,"Жизнь  "..life_count,.37,COLORS.muted,gui.PIVOT_E)
+        end
     end
 
-    local card_y = 143
-    add_box(self,center,card_y,scene_width,59,well)
-    add_box(self,center,card_y+29,scene_width,1,edge)
+    local card_y = single_fauna and 113 or (biosphere_gallery and 165 or 143)
+    local card_h = biosphere_gallery and 52 or 59
+    if species or not biosphere_gallery then
+        add_box(self,center,card_y,scene_width,card_h,well)
+        add_box(self,center,card_y+card_h*.5,scene_width,1,edge)
+    end
     if species then
-        local portrait_x, detail_x = left+27, left+54
-        local ring=add_pie(self,portrait_x,card_y,41,41,edge)
-        gui.set_inner_radius(ring,19.5)
-        add_species_portrait(self,species,portrait_x,card_y,43)
+        local portrait_x, detail_x = left+29, left+(biosphere_gallery and 63 or 54)
+        if biosphere_gallery then
+            add_pie(self,portrait_x,card_y,46,46,vmath.vector4(.025+mood.x*.075,.055+mood.y*.095,.075+mood.z*.09,.86))
+            add_species_portrait(self,species,portrait_x,card_y,60,true,
+                self.world.planet.map.regions[self.selected_region])
+        else
+            local ring=add_pie(self,portrait_x,card_y,41,41,edge)
+            gui.set_inner_radius(ring,19.5)
+            add_species_portrait(self,species,portrait_x,card_y,43)
+        end
         local label=(automatic or summary.species_population>.5) and "Местный вид" or "Выбранный вид"
         text_at(detail_x,card_y+17,label,.37,COLORS.accent)
-        text_at(detail_x,card_y+2,compact_species_name(species.name,scene_width-60,.49),.49,COLORS.text)
+        text_at(detail_x,card_y+2,compact_species_name(species.name,right-detail_x-7,.49),.49,COLORS.text)
         if summary.species_population > .5 then
             local stats=integer(summary.species_population).."  ·  +"..number(summary.migration_in).." / −"..number(summary.migration_out)
             text_at(detail_x,card_y-16,stats,.41,COLORS.migration)
         else
             text_at(detail_x,card_y-16,"В регионе не отмечен",.40,COLORS.muted)
         end
-    else
+    elseif not biosphere_gallery then
         text_at(left+8,card_y+9,"Местные виды",.44,COLORS.accent)
         text_at(left+8,card_y-11,"Жизнь пока не обнаружена",.43,COLORS.muted)
     end
 
-    local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
-    if local_city and local_society and not local_society.extinct then
+    if has_city then
         add_button(self, center, 73, scene_width-12, 24,
             "ПОСЕЛЕНИЕ  ·  "..integer(local_city.population).." ЖИТ.", "settlement_local", false)
     end
-    local nearby = self.layer=="biome" and nearby_species(self) or {}
     if #nearby>1 then
         local count = math.min(#nearby,3)
         local tile_width = (scene_width-12)/count
@@ -1804,22 +2338,28 @@ local function draw_region_panel(self, g)
             local item=nearby[n]
             local x=center+(n-(count+1)*.5)*tile_width
             local active=item.species==species
-            local tile=add_box(self,x,101,tile_width-5,28,active and COLORS.accent_dark or COLORS.panel_alt)
+            local title=active and COLORS.selected or COLORS.muted
+            -- A row of specimens, not a row of text buttons. Each creature
+            -- keeps its full-resolution cutout and the entire tile is tappable.
+            local tile=add_box(self,x,112,tile_width-5,49,
+                active and vmath.vector4(.047,.100,.115,1) or vmath.vector4(.020,.050,.078,1))
             self.buttons[#self.buttons+1]={node=tile,action="local_species_"..item.index}
+            add_box(self,x,136,tile_width-8,1,active and brass or edge)
             if active then add_box(self,x,88,tile_width-8,2,COLORS.selected) end
-            add_atlas_image(self,x-tile_width*.25,102,18,18,species_art_role(item.species.role),.25)
-            add_text(self,x+tile_width*.12,106,integer(item.population),.41,active and COLORS.selected or COLORS.text)
-            add_text(self,x+tile_width*.12,96,compact_species_name(item.species.name,tile_width*.63,.31),.31,COLORS.muted)
+            add_pie(self,x,116,34,32,vmath.vector4(.026+mood.x*.042,.060+mood.y*.070,.084+mood.z*.059,.86))
+            organism_thumbnail(self,item.species,8+n,x,116,49,true,true)
+            text_at(x+tile_width*.5-7,130,integer(item.population),.35,title,gui.PIVOT_E)
+            add_text(self,x,94,compact_species_name(item.species.name,tile_width-13,.33),.33,title)
         end
-    else
+    elseif not biosphere_gallery then
         add_button(self, center - g.side_width * .30, 101, 60, 25, "◀ ВИД", "species_prev", false)
         add_button(self, center + g.side_width * .30, 101, 60, 25, "ВИД ▶", "species_next", false)
         if self.layer == "migration" then
             add_button(self, center, 101, g.side_width*.29, 25,
                 self.migration_focus and "ВСЕ" or "РЕГИОН", "migration_toggle_focus", self.migration_focus)
-        elseif self.region_species_pinned and self.layer == "biome" then
-            add_button(self, center, 101, g.side_width*.30, 25, "МЕСТНЫЙ", "species_local", true)
         end
+    elseif self.region_species_pinned and species and #nearby <= 1 then
+        add_button(self, center, 101, g.side_width*.30, 25, "МЕСТНЫЙ", "species_local", true)
     end
 
 end
@@ -1897,7 +2437,7 @@ local function draw_ocean_glints(self, region, center, scene_y, width, height, w
 end
 
 -- A habitat is an observation view, not a new simulation state. Its largest
--- local living animal (or producer) and the counts come from this same region.
+-- local living animal and the counts come from this same region.
 local function draw_region_panorama(self, g)
     local index = region_species_index(self)
     local species = index and self.world.planet.biosphere.species[index]
@@ -1929,7 +2469,7 @@ local function draw_region_panorama(self, g)
         caption(left_edge + 57, 123, "МЕСТНЫЙ ВИД  ·  " .. integer(summary.species_population), .39, COLORS.accent)
         caption(left_edge + 57, 102, compact_species_name(species.name, column - 84, .54), .54, COLORS.text)
     else
-        caption(left_edge, caption_y, "ЖИЗНЬ НЕ ОБНАРУЖЕНА", .50, COLORS.muted)
+        caption(left_edge, caption_y, biome and biome.name or "Неизвестный биом", .50, COLORS.muted)
     end
     caption(right_edge, 124, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .47, COLORS.text)
     local impact, band, impact_name = PlanetMap.landscape_impact(summary)
@@ -3806,11 +4346,12 @@ local function release_hidden_illustrations(self)
         self.forest_detail_job,self.forest_detail_failed=nil,nil
     end
     local modal=self.creator_modal and self.world.creator.pending
-    local good_map=self.view=="map" and self.paused and not modal and
+    local good_map=self.view=="map" and not modal and
         (self.map_layers.map or "biome")=="biome"
     if not good_map then
         release_texture(self,ORBITAL_DETAIL_NAME)
         self.orbital_ready,self.orbital_job,self.orbital_failed=nil,nil,nil
+        self.orbital_scope,self.orbital_year=nil,nil
     end
     if self.creator_art_visible and not modal then
         for name in pairs(self.dynamic_textures) do
@@ -3897,11 +4438,17 @@ local function render(self)
         draw_species_panel(self, g)
     end
 
-    local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or 22,
-        "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
+    local planet_footer=self.view=="map"
+    local status=(self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or "") ..
-        (self.world.meta.recovered_from_backup and "  ·  МИР ВОССТАНОВЛЕН ИЗ РЕЗЕРВНОЙ КОПИИ" or ""),
+        (self.world.meta.recovered_from_backup and "  ·  МИР ВОССТАНОВЛЕН ИЗ РЕЗЕРВНОЙ КОПИИ" or "")
+    local footer = add_text(self, g.margin + (planet_footer and 16 or 6), planet_footer and 12 or 22,
+        (planet_footer and "" or "EON GENESIS CORE 0.2  ·  ")..status,
         0.48, COLORS.muted)
+    if planet_footer then
+        local signal=self.save_blocked and COLORS.disaster or (self.paused and COLORS.selected or COLORS.migration)
+        add_pie(self,g.margin+7,12,6,6,signal)
+    end
     gui.set_pivot(footer, gui.PIVOT_W)
     draw_creator_decision_modal(self,g)
     if profile then
@@ -4008,6 +4555,7 @@ local function set_world(self, world, index, save_blocked)
     self.planet_texture_key, self.planet_surface_scope, self.planet_surface_job = nil, nil, nil
     self.planet_surface_async_failed = false
     self.orbital_job,self.orbital_target,self.orbital_ready,self.orbital_failed=nil,nil,nil,nil
+    self.orbital_scope,self.orbital_year=nil,nil
     if self.orbital_cache_key then
         self.pixel_cache:remove(self.orbital_cache_key)
         self.orbital_cache_key=nil
@@ -4015,6 +4563,7 @@ local function set_world(self, world, index, save_blocked)
     local orbital=self.dynamic_textures[ORBITAL_DETAIL_NAME]
     if orbital then DynamicTexture.invalidate(orbital) end
     self.forest_detail_job, self.forest_detail_target, self.forest_detail_failed = nil, nil, nil
+    self.habitat_detail_scope,self.landscape_key=nil,nil
     self.paused_map_cache:clear()
     local surface = self.dynamic_textures["eon_planet_surface"]
     if surface then DynamicTexture.invalidate(surface) end
@@ -4320,7 +4869,7 @@ local function apply_action(self, action)
         local index=tonumber(string.sub(action,15))
         local species=index and self.world.planet.biosphere.species[index]
         if self.view=="map" and self.layer=="biome" and species and not species.extinct
-            and ((species.populations or {})[self.selected_region] or 0) > .5 then
+            and species.role ~= "producer" and ((species.populations or {})[self.selected_region] or 0) > .5 then
             self.selected_species,self.region_species_pinned=index,true
             if self.android_probe then
                 print("EON ANDROID LOCAL SPECIES region="..self.selected_region.." id="..species.id)
@@ -4504,7 +5053,7 @@ function update(self, dt)
         if self.scene_dirty then render(self) end
         return
     end
-    if self.view ~= "region" and (self.view~="map" or not self.paused) then self.forest_detail_job=nil end
+    if self.view~="region" and self.view~="map" then self.forest_detail_job=nil end
     if not self.cloud_node then self.cloud_job=nil end
     if not self.orbital_target then self.orbital_job=nil end
     if self.view == "worlds" then
@@ -4636,7 +5185,9 @@ function update(self, dt)
     update_migration_particles(self, dt)
     if not self.paused and self.cloud_node then
         self.cloud_angle = (self.cloud_angle + dt * 1.8) % 360
-        gui.set_rotation(self.cloud_node, vmath.vector3(0, 0, self.cloud_angle))
+        local rotation=vmath.vector3(0,0,self.cloud_angle+(self.cloud_roll or 0))
+        gui.set_rotation(self.cloud_node,rotation)
+        if self.cloud_shadow_node then gui.set_rotation(self.cloud_shadow_node,rotation) end
     end
     if not self.paused and self.water_glints then
         self.water_phase = self.water_phase + dt
@@ -4658,9 +5209,16 @@ function update(self, dt)
     -- so rapid seasons cannot starve the bounded visual work.
     advance_biome_refresh(self)
     advance_clouds(self)
-    -- Avoid running the two heavy map illustrations in the same frame.
-    if self.orbital_job then advance_orbital_detail(self)
-    else advance_forest_detail(self) end
+    -- Run at most one expensive raster slice per frame. The selected
+    -- habitat finishes first on pause: the region just opened by the
+    -- player should not compete with the larger background globe.
+    -- In live mode reserve one slice in three for the global view.
+    local orbital, habitat = self.orbital_job, self.forest_detail_job
+    if habitat and (self.paused or not orbital or (orbital.slices + habitat.slices) % 3 ~= 2) then
+        advance_forest_detail(self)
+    elseif orbital then
+        advance_orbital_detail(self)
+    end
 end
 
 function on_input(self, action_id, action)

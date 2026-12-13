@@ -40,6 +40,34 @@ local function material(source,x,y,q)
     if a and a>210 then return r/a,g/a,b/a end
 end
 
+-- Sample only the opaque interior of the existing basalt art. Anchor
+-- the two terrain-space projections to world positions; the skyline and
+-- rock colors are still built from the seed, slopes and climate.
+local function folded(x) return 1-abs(x%2-1) end
+local function stonegrain(source,u,v,x0,y0,w,h)
+    local x=x0+floor(folded(u)*(w-1))
+    local y=y0+floor(folded(v)*(h-1))
+    local q=(y*source.width+x)*4+1
+    local r,g,b,a=source.buffer:byte(q,q+3)
+    if a and a>210 then
+        return (r*.29+g*.58+b*.13)/a
+    end
+    return .248
+end
+
+function M.relief_material(source,x,z,h,face,joint,salt)
+    if not source or source.width<134 or source.height<59 then return 0 end
+    local phase=(salt%151)/151
+    local warp=joint*.47
+    local tilt=z*.73+h*.41
+    local flat=stonegrain(source,x*1.94+tilt+phase,z*4.3+x*.33+warp,12,15,37,44)
+    local steep=stonegrain(source,(x-z*.49)*1.57+phase*1.3+warp,h*3.86+z*.71,40,15,45,38)
+    local cut=stonegrain(source,x*4.33+z*.47+phase*1.68,h*6.4+warp,91,12,42,26)
+    local mix=unit(face*1.55)
+    local a=lerp(flat-.277,steep-.245,mix)
+    return max(-.23,min(.24,a*.82+(cut-.227)*(.18+mix*.22)))
+end
+
 -- Alluvial geometry is shared by the wash and the adjacent banks:
 -- eroded pads give way to a darker core, then split into shallow branches.
 function M.wash(x,y,center,span,top,side,sediment,moisture,phase)
@@ -78,7 +106,19 @@ function M.paint(q,pixel,w,h,side,geology,checkpoint,source,course)
                     local shine=unit(.46+flake*.27-side*bx*.13+small*.21)
                     local skin=.27+shine*.31
                     local a=fall*(.28+flake*.48)*outside*(1-q.depth)
-                    pixel(x,y,skin+geology.oxide*.105,skin*.80,skin*.69+geology.cool*.06,a)
+                    if q.frost then
+                        -- Chalky snow trapped between fragments continues
+                        -- the apron outside the rock's silhouette.
+                        local chalk=unit((q.frost*.89+stone*.51+fall*.14-.62)*2.65)
+                            *(1-flake*.54)
+                        local slate=.17+shine*.31
+                        local snow=.45+shine*.26
+                        pixel(x,y,lerp(slate*.91,snow,chalk),
+                            lerp(slate*.99,snow+.072,chalk),
+                            lerp(slate*1.14,snow+.172,chalk),a*(.78+flake*.16))
+                    else
+                        pixel(x,y,skin+geology.oxide*.105,skin*.80,skin*.69+geology.cool*.06,a)
+                    end
                 end
             end
             checkpoint()
@@ -93,7 +133,11 @@ function M.paint(q,pixel,w,h,side,geology,checkpoint,source,course)
         for x=max(0,floor(bx-shade_w)),min(w-1,floor(bx+shade_w)) do
             local u=(x-bx)/shade_w
             local shadow=unit(1-u*u-v*v)
-            if shadow>0 then pixel(x,y,.10,.079,.077,shadow*shadow*(.46-q.depth*.28)) end
+            if shadow>0 then
+                local density=shadow*shadow*(.46-q.depth*.28)
+                if q.frost then pixel(x,y,.067,.095,.15,density)
+                else pixel(x,y,.10,.079,.077,density) end
+            end
         end
         checkpoint()
     end
@@ -133,6 +177,36 @@ function M.paint(q,pixel,w,h,side,geology,checkpoint,source,course)
                     local beam=.83+light*.58+upper_face*.09
                     r,g,b=lerp(r,mr*beam+iron*.072,mix),lerp(g,mg*beam,mix),
                         lerp(b,mb*beam+geology.cool*.04,mix)
+                end
+                if q.woodland then
+                    -- Weathered, subdued stone merges into the humid bank.
+                    -- Lichen follows upper planes and recessed seam edges,
+                    -- rather than painting arbitrary green stripes.
+                    local moss=q.woodland*unit((sin(u*19-v*11+q.phase)
+                        +sin(u*43+v*29-q.phase)*.38+fleck*.55-.20)*.87)
+                        *unit(upper_face*.87+crack*.38)
+                    local neutral=(r*.29+g*.58+b*.13)
+                    r=lerp(r,neutral*.89,.54);g=lerp(g,neutral*.99,.31)
+                    b=lerp(b,neutral*.96,.48)
+                    r,g,b=lerp(r,.23+light*.14,moss*.66),
+                        lerp(g,.29+light*.22,moss*.66),
+                        lerp(b,.18+light*.13,moss*.66)
+                end
+                if q.frost then
+                    -- Weathered slate remains exposed on steep faces.
+                    -- Snow lodges on ledges higher up and shallow footing,
+                    -- with shadows aligned to the same sun as the stone.
+                    local recess=unit(.34+edge*.62+crack*.27-fissure*.18)
+                    local wind=sin(u*8.6+v*3.1+q.phase)
+                        +sin(u*23.4-v*14.1+q.phase*.56)*.32
+                    local lip=unit(1-(upper-v)*7.9)*unit(.51+wind*.44)
+                    local drift=unit((q.frost*.93+recess*.29+lip*.48+wind*.101-.76)*4.0)
+                    local cool=r*.29+g*.58+b*.13
+                    local day=unit(light*(.76+q.sky*.28)+upper_face*.24)
+                    local snow=.35+day*.48+edge*.044
+                    r=lerp(cool*(.76+day*.17),snow+day*.052,drift)
+                    g=lerp(cool*(.91+day*.10),snow+.057,drift)
+                    b=lerp(cool*(1.09+day*.07)+.014,snow+.145-day*.047,drift)
                 end
                 local fog=q.depth*.56
                 r,g,b=lerp(r,.42,fog),lerp(g,.44,fog),lerp(b,.50,fog)
