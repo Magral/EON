@@ -20,7 +20,7 @@ local function ring(s,x,z)
  end end
  return true
 end
-local function retarget(s)
+local function retarget(s,steering)
  local cx,cz=s.cx,s.cz
  local queue,keep={},{}
  for j=-2,2 do for i=-2,2 do
@@ -36,7 +36,17 @@ local function retarget(s)
  end end
  table.sort(queue,function(a,b) if a.d==b.d then return a.key<b.key end;return a.d<b.d end)
  s.queue=queue
- if s.work and not keep[s.work.p.key] then s.work=nil end
+ if s.work then
+  local p=s.work.p
+  local ahead=queue[1]
+  -- A far tile behind the camera must not delay the strip needed for crossing.
+  -- Keep work on the visible ring or in the new direction.
+  local near=math.abs(p.x-cx)<=1 and math.abs(p.z-cz)<=1
+  local forward=math.abs(p.x-cx-s.dx)<=1 and math.abs(p.z-cz-s.dz)<=1
+  if not keep[p.key] or (steering and ahead and ahead.d<15 and not near and not forward) then
+   s.work=nil
+  end
+ end
  local empty
  for k,c in pairs(s.grid) do
   if not keep[k] then
@@ -114,7 +124,7 @@ function M.follow(s,wantx,wantz,dt)
   return p
  end
  local dx,dz=intent(wantx,x,s.dx),intent(wantz,z,s.dz)
- if s.dx~=dx or s.dz~=dz then s.dx,s.dz=dx,dz;retarget(s) end
+ if s.dx~=dx or s.dz~=dz then s.dx,s.dz=dx,dz;retarget(s,true) end
  local ix,iz=s.cx,s.cz
  local function next_axis(v,c)
   if math.abs(v-c)>size*.56 then return sign(v-c) end

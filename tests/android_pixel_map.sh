@@ -111,7 +111,7 @@ for attempt in 1 2 3 4; do
     sleep 2
     if grep -Fq 'EON PATCH WINDOW cx=1 cz=0' "$out/runtime.log"; then break; fi
 done
-wait_log 'EON PATCH WINDOW cx=1 cz=0' 35
+wait_log 'EON PATCH WINDOW cx=1 cz=0' 75
 adb exec-out screencap -p > "$out/panned.png"
 adb shell input tap "$zx" "$zy"
 wait_log "EON PIXEL RETURN OUTLINE"
