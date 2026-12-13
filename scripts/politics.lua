@@ -157,7 +157,7 @@ function M.initialize(world)
     end
     return p
 end
-function M.step(world,year)
+function M.step(world,year,situations)
     local c=world.civilization
     local p=M.initialize(world)
     if year<=p.last_year then return false end
@@ -165,7 +165,9 @@ function M.step(world,year)
     for _,v in ipairs(c.societies) do if active(v) then set_government(world,v,year) end end
     local relations=ordered_relations(p)
     for _,rel in ipairs(relations) do rel.trade_volume=0 end
+    if situations then situations.before_trade(world,year) end
     trade(world,p,year)
+    if situations then situations.after_trade(world,p,year) end
     for _,rel in ipairs(relations) do
         local a,b=society(c,rel.a_id),society(c,rel.b_id)
         if a and b and active(a) and active(b) then

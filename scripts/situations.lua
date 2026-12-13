@@ -1,4 +1,4 @@
--- Read-only alternatives for a single snapshot. Never called by the simulation.
+-- Direct alternatives for a single snapshot.
 local Politics = require "scripts.politics"
 local M = {}
 
@@ -69,4 +69,5 @@ function M.food_shortage(world, settlement_id)
     return result
 end
 
+M.direct = assess
 return M
