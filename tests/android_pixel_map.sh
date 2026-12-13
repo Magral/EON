@@ -44,7 +44,7 @@ sleep 2
 adb exec-out screencap -p > "$out/orbit.png"
 
 # Same photographed controls as the 20:9 test; scale to screenshot resolution.
-read -r px py rx ry zx zy cx cy < <(python3 - "$out/orbit.png" <<'PY'
+read -r px py rx ry zx zy cx cy from_x to_x drag_y < <(python3 - "$out/orbit.png" <<'PY'
 import struct
 import sys
 with open(sys.argv[1], 'rb') as image:
@@ -53,7 +53,8 @@ assert header[:8] == b'\x89PNG\r\n\x1a\n'
 w, h = struct.unpack('>II', header[16:24])
 assert w * 9 == h * 20, (w, h)
 print(*(round(x*w/2400) if i%2 == 0 else round(x*h/1080)
-        for i, x in enumerate([2200,54,923,536,1543,978,1870,768])))
+        for i, x in enumerate([2200,54,923,536,1543,978,1870,768])),
+      round(1190*w/2400), round(520*w/2400), round(590*h/1080))
 PY
 )
 wait_for_game_focus() {
@@ -102,6 +103,16 @@ wait_log "EON PIXEL GROUND" 150
 wait_log "sector=59 id=settlement_7 pop=" 30
 sleep 2
 adb exec-out screencap -p > "$out/ground.png"
+# Exercise Android's real touch path, moving past the centre chunk instead
+# of merely checking that a stationary camera can return.
+for attempt in 1 2 3 4; do
+    wait_for_game_focus
+    adb shell input swipe "$from_x" "$drag_y" "$to_x" "$drag_y" 900
+    sleep 2
+    if grep -Fq 'EON PATCH WINDOW cx=1 cz=0' "$out/runtime.log"; then break; fi
+done
+wait_log 'EON PATCH WINDOW cx=1 cz=0' 35
+adb exec-out screencap -p > "$out/panned.png"
 adb shell input tap "$zx" "$zy"
 wait_log "EON PIXEL RETURN OUTLINE"
 wait_log "EON PIXEL ORBIT lat="
@@ -125,14 +136,18 @@ log = open(sys.argv[1], encoding='utf-8', errors='replace').read()
 coords = r'lat=(-?\d+\.\d+) lon=(-?\d+\.\d+)'
 down = re.search(r'EON PIXEL APPROACH seed=87867631 year=\d+ sector=59 ' + coords, log)
 up = re.search(r'EON PIXEL ORBIT ' + coords, log)
-assert down and up, "Did not return from the selected sector"
-lat1, lon1 = map(float, down.groups())
-lat2, lon2 = map(float, up.groups())
-assert abs(lat1 - lat2) < .02 and abs((lon1 - lon2 + 180) % 360 - 180) < .02, (down[0], up[0])
+ascend = re.search(r'EON PIXEL ASCEND ' + coords + r' x=(-?\d+\.\d+) z=(-?\d+\.\d+)', log)
+assert down and ascend and up, "Did not return from the panned position"
+start_lat, start_lon = map(float, down.groups())
+final_lat, final_lon, x, z = map(float, ascend.groups())
+lat, lon = map(float, up.groups())
+longitude_delta = lambda a, b: abs((a-b+180)%360-180)
+assert x>50 and abs(z)<5 and longitude_delta(start_lon,final_lon)>1, (down[0],ascend[0])
+assert abs(final_lat-lat)<.02 and longitude_delta(final_lon,lon)<.02, (ascend[0],up[0])
 mature = re.search(r'EON ANDROID MATURE year=222 societies=(\d+) settlements=(\d+)', log)
 assert mature and int(mature[1]) >= 2 and int(mature[2]) >= 2, "Fixture must have several active communities"
 town = re.search(r'EON PIXEL TOWN seed=87867631 year=(\d+) sector=59 id=settlement_7 pop=([\d.]+) modules=(\d+) rooted=true', log)
 assert town and int(town[1]) >= 222 and float(town[2]) > 0 and int(town[3]) > 0, "Surface lacks actual populated settlement"
 assert not re.search(r'(EON PIXEL MAP FALLBACK|ERROR:(SCRIPT|GUI|RESOURCE|RENDER|CRASH))', log)
-print("Opt-in EON map: populated sector 59, same orbit return, mature save reloaded.")
+print("Opt-in EON map: populated sector 59, crossed a chunk by touch, returned over the panned coordinates, mature save reloaded.")
 PY
