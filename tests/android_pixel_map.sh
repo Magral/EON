@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+apk=$(realpath "$1")
+out=$(realpath -m "$2")
+package=com.magral.eon.smoke
+mkdir -p "$out"
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure anr_show_background 0
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell wm size 1080x2400
+adb shell wm density 160
+adb install "$apk"
+activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)
+[[ "$activity" == "$package/"* ]]
+
+adb logcat -c
+adb logcat -v brief > "$out/runtime.log" &
+log_pid=$!
+dump_on_exit() {
+    local rc=$?
+    kill "$log_pid" 2>/dev/null || true
+    if (( rc != 0 )); then
+        adb exec-out screencap -p > "$out/failure.png" || true
+        tail -n 100 "$out/runtime.log" || true
+    fi
+}
+trap dump_on_exit EXIT
+wait_log() {
+    local marker=$1 timeout=${2:-100} until
+    until=$((SECONDS + timeout))
+    until grep -Fq "$marker" "$out/runtime.log"; do
+        if (( SECONDS >= until )); then echo "Missing marker: $marker"; return 1; fi
+        sleep 1
+    done
+}
+# The first API 35 theme update may recreate the game activity.
+sleep 8
+adb shell am start -W -n "$activity"
+wait_log "EON ANDROID LAYOUT 1200x540"
+wait_log "EON PIXEL MAP BAKED seed=87867631" 160
+sleep 2
+adb exec-out screencap -p > "$out/orbit.png"
+
+# Same photographed controls as the 20:9 test; scale to screenshot resolution.
+read -r px py rx ry zx zy < <(python3 - "$out/orbit.png" <<'PY'
+import struct
+import sys
+with open(sys.argv[1], 'rb') as image:
+    header = image.read(24)
+assert header[:8] == b'\x89PNG\r\n\x1a\n'
+w, h = struct.unpack('>II', header[16:24])
+assert w * 9 == h * 20, (w, h)
+print(*(round(x*w/2400) if i%2 == 0 else round(x*h/1080)
+        for i, x in enumerate([2298,54,923,536,1543,978])))
+PY
+)
+adb shell input tap "$px" "$py"
+adb shell input tap "$rx" "$ry"
+wait_log "EON ANDROID REGION index=59" 30
+adb shell input tap "$zx" "$zy"
+wait_log "EON PIXEL APPROACH seed=87867631"
+wait_log "EON PIXEL OVERLAP"
+wait_log "EON PIXEL GROUND" 150
+sleep 2
+adb exec-out screencap -p > "$out/ground.png"
+adb shell input tap "$zx" "$zy"
+wait_log "EON PIXEL RETURN OUTLINE"
+wait_log "EON PIXEL ORBIT lat="
+sleep 2
+adb exec-out screencap -p > "$out/return.png"
+python3 - "$out/runtime.log" <<'PY'
+import re
+import sys
+log = open(sys.argv[1], encoding='utf-8', errors='replace').read()
+coords = r'lat=(-?\d+\.\d+) lon=(-?\d+\.\d+)'
+down = re.search(r'EON PIXEL APPROACH seed=87867631 year=\d+ sector=59 ' + coords, log)
+up = re.search(r'EON PIXEL ORBIT ' + coords, log)
+assert down and up, "Did not return from the selected sector"
+lat1, lon1 = map(float, down.groups())
+lat2, lon2 = map(float, up.groups())
+assert abs(lat1 - lat2) < .02 and abs((lon1 - lon2 + 180) % 360 - 180) < .02, (down[0], up[0])
+assert not re.search(r'(EON PIXEL MAP FALLBACK|ERROR:(SCRIPT|GUI|RESOURCE|RENDER|CRASH))', log)
+print("Opt-in EON map: sector 59 descent and same geographic orbit return.")
+PY
