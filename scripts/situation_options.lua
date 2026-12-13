@@ -6,7 +6,7 @@ local M={}
 
 -- Trust is derived from existing dated records, including after reload.
 local function recent(rel,year)
-    return rel and rel.last_trade_year and year-rel.last_trade_year<=5 or false
+    return rel and rel.last_trade_year and rel.last_trade_year<=year and year-rel.last_trade_year<=5 or false
 end
 
 function M.passage(w,a,b,year)
@@ -48,7 +48,18 @@ local function supply(w,out,ix,t,s,via)
         local second,right=M.passage(w,via,t,out.year)
         if not first or not second then return add(out,a,left or right) end
         if not open and why~="border_tension" then return add(out,a,why) end
-    elseif not open then return add(out,a,why) end
+    elseif not open then
+        add(out,a,why)
+        -- Pay for negotiation now. Reopening does not promise a later shipment.
+        if why=="border_tension" and a.amount then
+            local offer={kind="negotiate",from=s.id,to=t.id,region=s.region_id,
+                reason=why,cost=.2,benefit=rel.tension-.6,risk=rel.tension,score=.05}
+            if rel.attitude<.25 then return add(out,offer,"no_consent") end
+            if t.materials<offer.cost then return add(out,offer,"insufficient_resources") end
+            add(out,offer)
+        end
+        return
+    end
     if not a.amount then return add(out,a,a.reason) end
     local fee=via and .05 or 0
     if a.amount<=fee then return add(out,a,"transport_cost") end
@@ -61,6 +72,8 @@ local function supply(w,out,ix,t,s,via)
         elseif t.materials>=.10 and not a.same_society then
             a.kind,a.payment="exchange",.10
             if s.materials+a.payment>100 then return add(out,a,"storage_full") end
+        elseif not a.same_society and not memory and donor.culture.cooperation<.4 then
+            return add(out,a,"donor_declined")
         end
     end
     add(out,a)
@@ -91,7 +104,9 @@ local function refuge(w,out,ix,t,r,host)
     if a.count<2 or t.materials<a.cost then return add(out,a,"insufficient_resources") end
     a.benefit=a.count
     a.risk=1-fit+land.pollution
-    a.score=(1-t.food_security)*fit-.10*a.cost-.10*a.risk
+    -- Shared material cost per migrant, individual environmental exposure.
+    a.score=(1-t.food_security)*fit-.10*a.cost/a.count-.10*a.risk
+    if a.score<=0 then return add(out,a,"risk_exceeds_gain") end
     a.reason="habitable_refuge"
     add(out,a)
 end

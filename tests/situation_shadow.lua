@@ -16,6 +16,14 @@ local function simulate(mode)
             print(year,match.from.food,match.to.food,match.expected,match.actual,match.reason)
         end
     end
+    local saved
+    sys={save=function(_,s) saved=s return true end,load=function() return {} end}
+    assert(E.Save.save(w))
+    sys=nil
+    print(mode,saved.meta.integrity_checksum,rng:get_state())
+    -- Reference from #263 (e7ca2eb), LuaJIT x86_64.
+    assert(rng:get_state()==384296546)
+    if jit and jit.arch=="x64" then assert(saved.meta.integrity_checksum=="584f6108") end
     return {world=w,rng=rng}
 end
 

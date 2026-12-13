@@ -27,7 +27,14 @@ function M.resolve(world,selection)
     local event={topic="response",action=choice.kind,actor=t.id,region=t.region_id,
         reason=out.fact.hunger and "hunger" or "low_stock",before=out.fact,
         via=choice.via,cost=choice.cost,other_region=choice.region}
-    if choice.count then
+    if choice.kind=="negotiate" then
+        local rel=Politics.relation(world,s.civilization_id,t.civilization_id)
+        event.tension_before=rel.tension
+        t.materials=t.materials-choice.cost
+        rel.tension=.6
+        event.tension_after=rel.tension
+        event.other,event.result=s.id,"passage_reopened"
+    elseif choice.count then
         local v=ix.societies[t.civilization_id]
         local host=ix.by_id[choice.to]
         event.host_before=host and Facts.settlement(host)
@@ -138,8 +145,10 @@ end
 function M.before_trade(world,year)
     local run=sessions[world]
     if not run then return end
+    if run.trade_year==year then return run.mode=="active" and Choices.passage end
+    run.trade_year=year
     run.year=year
-    run.predictions=forecast(world)
+    if run.mode=="shadow" then run.predictions=forecast(world) end
     if run.mode=="active" then
         M.changes.contacts(world,run)
         decide(world,run)
@@ -149,7 +158,7 @@ end
 
 function M.after_trade(world,p,year)
     local run=sessions[world]
-    if not run then return end
+    if not run or run.mode~="shadow" then return end
     for _,route in ipairs(p.trade_routes) do
         if route.year==year and route.food>0 then
             for _,row in ipairs(run.predictions) do
