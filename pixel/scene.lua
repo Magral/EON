@@ -211,13 +211,43 @@ function M.draw(self,g,a)
    end
   end
  end
+ local focus
+ local idle=V(.51,.89,.82,1)
  for _,t in ipairs(towns) do
   local sx,sy=point(t.region_id)
   if sx then
-   local size=math.min(13,5+math.sqrt(t.population)*.42)
-   a.pie(self,sx,sy,size+4,size+4,V(.08,.14,.12,.87))
-   a.pie(self,sx,sy,size,size,gold)
+   local chosen=selected and selected.id==t.region_id
+   local size=math.min(15,8+math.sqrt(t.population)*.46)
+   a.pie(self,sx,sy,size+4,size+4,V(.035,.099,.125,.95))
+   a.pie(self,sx,sy,size,size,chosen and gold or idle)
+   if chosen and (not focus or t.population>focus.t.population) then
+    focus={x=sx,y=sy,t=t}
+   end
   end
+ end
+ if focus then
+  -- One short badge, only for the selected populated sector. Labels
+  -- elsewhere would conceal the live routes and the geography below.
+  local width,height=106,24
+  local left=g.margin+70
+  local right=g.map_end-10
+  local bx=focus.x+70
+  if bx+width*.5>right then bx=focus.x-70 end
+  bx=math.max(left+width*.5,math.min(right-width*.5,bx))
+  local by=math.max(g.layer_y+44,math.min(g.map_near_top-18,focus.y+20))
+  local dx,dy=bx-focus.x,by-focus.y
+  local length=math.sqrt(dx*dx+dy*dy)
+  if length>6 then
+   local line=a.box(self,(bx+focus.x)*.5,(by+focus.y)*.5,length,1.3,V(.97,.77,.41,.8))
+   gui.set_rotation(line,vmath.vector3(0,0,math.atan2(dy,dx)*180/math.pi))
+  end
+  a.box(self,bx,by,width,height,V(.54,.42,.25,.93))
+  a.box(self,bx,by,width-2,height-2,V(.032,.077,.105,.95))
+  local badge=gui.new_text_node(vmath.vector3(bx,by,0),("ПОСЕЛЕНИЕ · %d ЖИТ."):format(math.floor(focus.t.population+.5)))
+  gui.set_font(badge,"planet")
+  gui.set_scale(badge,vmath.vector3(.528,.528,1))
+  gui.set_color(badge,V(.99,.88,.64,1))
+  self.nodes[#self.nodes+1]=badge
  end
  a.modes(self,g,#paint.trails>0 and "ПИЩА В ПУТИ  ·  СДЕЛКИ ЭТОГО ГОДА" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА")
  return true
