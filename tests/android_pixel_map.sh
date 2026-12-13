@@ -43,7 +43,7 @@ sleep 2
 adb exec-out screencap -p > "$out/orbit.png"
 
 # Same photographed controls as the 20:9 test; scale to screenshot resolution.
-read -r px py rx ry zx zy < <(python3 - "$out/orbit.png" <<'PY'
+read -r px py rx ry zx zy cx cy < <(python3 - "$out/orbit.png" <<'PY'
 import struct
 import sys
 with open(sys.argv[1], 'rb') as image:
@@ -52,12 +52,48 @@ assert header[:8] == b'\x89PNG\r\n\x1a\n'
 w, h = struct.unpack('>II', header[16:24])
 assert w * 9 == h * 20, (w, h)
 print(*(round(x*w/2400) if i%2 == 0 else round(x*h/1080)
-        for i, x in enumerate([2298,54,923,536,1543,978])))
+        for i, x in enumerate([2200,54,923,536,1543,978,1870,768])))
 PY
 )
+wait_for_game_focus() {
+    local focus deadline=$((SECONDS + 45))
+    while ((SECONDS < deadline)); do
+        focus=$(adb shell dumpsys window displays | grep -m1 'mCurrentFocus=' || true)
+        case "$focus" in
+            *"$package/"*) return 0 ;;
+            *'Application Not Responding: com.android.launcher3'*) adb shell am force-stop com.android.launcher3 ;;
+            *'Application Not Responding: com.google.android.apps.nexuslauncher'*) adb shell am force-stop com.google.android.apps.nexuslauncher ;;
+            *'Application Not Responding: Quickstep'*) adb shell am force-stop com.android.launcher3 ;;
+        esac
+        sleep 1
+    done
+    echo "Game did not receive focus: ${focus:-unknown}"
+    return 1
+}
+wait_for_game_focus
+adb shell dumpsys window displays | grep 'mCurrentFocus=' > "$out/focus.txt"
+# If the world reached a Creator fork during boot, close the modal using
+# its normal «Не вмешиваться» option before driving the camera.
+if grep -Fq 'EON ANDROID CREATOR MODAL paused=true' "$out/runtime.log"; then
+    adb shell input tap "$cx" "$cy"
+    wait_log 'EON ANDROID CREATOR RESUMED' 20
+fi
 adb shell input tap "$px" "$py"
-adb shell input tap "$rx" "$ry"
-wait_log "EON ANDROID REGION index=59" 30
+sleep 2
+if grep -F 'EON ANDROID CREATOR' "$out/runtime.log" | tail -n 1 | grep -Eq 'MODAL paused|CREATOR SCENE'; then
+    adb shell input tap "$cx" "$cy"
+    wait_log 'EON ANDROID CREATOR RESUMED' 20
+    adb shell input tap "$px" "$py"
+    sleep 2
+fi
+for attempt in 1 2 3; do
+    wait_for_game_focus
+    adb shell input tap "$rx" "$ry"
+    sleep 3
+    if grep -Fq "EON ANDROID REGION index=59" "$out/runtime.log"; then break; fi
+done
+wait_log "EON ANDROID REGION index=59" 10
+adb exec-out screencap -p > "$out/selected.png"
 adb shell input tap "$zx" "$zy"
 wait_log "EON PIXEL APPROACH seed=87867631"
 wait_log "EON PIXEL OVERLAP"
