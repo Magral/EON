@@ -39,6 +39,7 @@ sleep 8
 adb shell am start -W -n "$activity"
 wait_log "EON ANDROID LAYOUT 1200x540"
 wait_log "EON PIXEL MAP BAKED seed=87867631" 160
+wait_log "EON ANDROID MATURE year=222 " 200
 sleep 2
 adb exec-out screencap -p > "$out/orbit.png"
 
@@ -98,6 +99,7 @@ adb shell input tap "$zx" "$zy"
 wait_log "EON PIXEL APPROACH seed=87867631"
 wait_log "EON PIXEL OVERLAP"
 wait_log "EON PIXEL GROUND" 150
+wait_log "sector=59 id=settlement_7 pop=" 30
 sleep 2
 adb exec-out screencap -p > "$out/ground.png"
 adb shell input tap "$zx" "$zy"
@@ -105,6 +107,17 @@ wait_log "EON PIXEL RETURN OUTLINE"
 wait_log "EON PIXEL ORBIT lat="
 sleep 2
 adb exec-out screencap -p > "$out/return.png"
+# Exercise the actual save path of the same installed EON app.
+adb shell am force-stop "$package"
+adb shell am start -W -n "$activity"
+wait_log "EON ANDROID START year=222 loaded=true" 90
+wait_for_game_focus
+reload_deadline=$((SECONDS + 120))
+until [[ $(grep -c 'EON PIXEL MAP BAKED seed=87867631' "$out/runtime.log") -ge 2 ]]; do
+    if (( SECONDS >= reload_deadline )); then echo "Map did not rebake after loading"; exit 1; fi
+    sleep 1
+done
+adb exec-out screencap -p > "$out/reloaded.png"
 python3 - "$out/runtime.log" <<'PY'
 import re
 import sys
@@ -116,6 +129,10 @@ assert down and up, "Did not return from the selected sector"
 lat1, lon1 = map(float, down.groups())
 lat2, lon2 = map(float, up.groups())
 assert abs(lat1 - lat2) < .02 and abs((lon1 - lon2 + 180) % 360 - 180) < .02, (down[0], up[0])
+mature = re.search(r'EON ANDROID MATURE year=222 societies=(\d+) settlements=(\d+)', log)
+assert mature and int(mature[1]) >= 2 and int(mature[2]) >= 2, "Fixture must have several active communities"
+town = re.search(r'EON PIXEL TOWN seed=87867631 year=(\d+) sector=59 id=settlement_7 pop=([\d.]+) modules=(\d+) rooted=true', log)
+assert town and int(town[1]) >= 222 and float(town[2]) > 0 and int(town[3]) > 0, "Surface lacks actual populated settlement"
 assert not re.search(r'(EON PIXEL MAP FALLBACK|ERROR:(SCRIPT|GUI|RESOURCE|RENDER|CRASH))', log)
-print("Opt-in EON map: sector 59 descent and same geographic orbit return.")
+print("Opt-in EON map: populated sector 59, same orbit return, mature save reloaded.")
 PY
