@@ -6,6 +6,22 @@ local function bounded(list,v,limit)
     list[#list+1]=v
     if #list>limit then table.remove(list,1) end
 end
+-- Session-only facts for consumers of the chronicle. Never part of a save.
+function M.confirm(run,event)
+    assert(event.before and event.after and event.region and event.actor)
+    event.year=run.year
+    local line=event.line or event.actor
+    local previous=run.links[line]
+    local signature=table.concat({event.action,event.reason,event.result,event.other or "",event.via or ""},"/")
+    if previous and previous.signature==signature and run.year-previous.year<5 then return end
+    run.sequence=run.sequence+1
+    event.id=run.sequence
+    event.previous=previous and previous.id
+    run.links[line]={year=run.year,id=event.id,signature=signature}
+    bounded(run.events,event,256)
+    local expired=run.events[1].id
+    if previous and previous.id<expired then event.previous=nil end
+end
 local names={planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
     collapse="Крах общества",revival="Возрождение общества",fragmentation="Разделение общества",
     government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",

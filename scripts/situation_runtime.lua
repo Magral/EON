@@ -2,6 +2,91 @@ local Facts = require "scripts.situation_facts"
 local Options = require "scripts.situations"
 local M = {}
 local sessions = setmetatable({}, {__mode="k"})
+local Choices=require "scripts.situation_options"
+local Politics=require "scripts.politics"
+local Civ=require "scripts.civilization"
+local Chronicle=require "scripts.chronicle"
+M.options=Choices.generate
+
+-- A choice is a selector, never authority over quantities or live references.
+function M.resolve(world,selection)
+    local run=sessions[world]
+    if not run or run.mode~="active" or not run.open or selection.year~=run.year then
+        return nil,"outside_trade"
+    end
+    if run.done[selection.target] then return nil,"already_resolved" end
+    local ix=Facts.index(world)
+    local out=Choices.generate(world,selection.target,run.year,ix)
+    local choice
+    for _,a in ipairs(out.actions) do
+        if a.key==selection.key then choice=a break end
+    end
+    if not choice then return nil,"stale" end
+    local t,s=ix.by_id[choice.target],ix.by_id[choice.from]
+    local event={action=choice.kind,actor=t.id,region=t.region_id,
+        reason=out.fact.hunger and "hunger" or "low_stock",before=out.fact,
+        via=choice.via,cost=choice.cost,other_region=choice.region}
+    if choice.count then
+        local v=ix.societies[t.civilization_id]
+        local host=ix.by_id[choice.to]
+        event.host_before=host and Facts.settlement(host)
+        local dest=Civ.resettle(world,run.year,v,t,choice.region,host,choice.count,choice.cost)
+        if not dest then return nil,"settlement_limit" end
+        event.other,event.destination=dest.id,Facts.settlement(dest)
+        event.result,event.moved="moved",choice.count
+    else
+        local rel=not choice.same_society and Politics.relation(world,s.civilization_id,t.civilization_id)
+        event.source_before=Facts.settlement(s)
+        s.food=s.food-choice.cost
+        t.food=t.food+choice.benefit
+        if choice.payment then
+            t.materials=t.materials-choice.payment
+            s.materials=s.materials+choice.payment
+        end
+        Politics.record_trade(world.civilization.politics,run.year,s,t,s,t,
+            choice.benefit,choice.payment or 0,rel)
+        if choice.via then
+            local transit=ix.at[choice.via]
+            local partner=Politics.relation(world,transit.civilization_id,t.civilization_id)
+            if partner and partner~=rel then
+                event.transit_before=partner.attitude
+                partner.attitude=math.min(1,partner.attitude+.006)
+                event.transit_after=partner.attitude
+            end
+        end
+        event.other,event.source_after=s.id,Facts.settlement(s)
+        event.result=t.food>=.65 and "reserve_restored" or "partial"
+        event.delivered=choice.benefit
+    end
+    event.after=Facts.settlement(t)
+    run.done[t.id]=true
+    Chronicle.confirm(run,event)
+    return event
+end
+
+local function decide(world,run)
+    run.open,run.done=true,{}
+    local targets={}
+    for _,s in ipairs(world.civilization.settlements) do
+        if s.population>0 and s.food<.65 then targets[#targets+1]=s.id end
+    end
+    for _,id in ipairs(targets) do
+        local out=Choices.generate(world,id,run.year)
+        local pick=out.actions[1]
+        if pick and run.choose and out.fact.hunger and run.year-(run.last_offer or -10)>=10 then
+            for _,other in ipairs(out.actions) do
+                if (pick.count~=nil)~=(other.count~=nil) then
+                    run.last_offer=run.year
+                    local key=run.choose(out)
+                    for _,a in ipairs(out.actions) do if key==a.key then pick=a end end
+                    break
+                end
+            end
+        end
+        if pick then M.resolve(world,pick) end
+    end
+    run.open=false
+end
 
 function M.configure(world, mode, choose)
     assert(mode=="shadow" or mode=="active" or mode=="off")
@@ -41,6 +126,7 @@ function M.before_trade(world,year)
     if not run then return end
     run.year=year
     run.predictions=forecast(world)
+    if run.mode=="active" then decide(world,run) return true end
 end
 
 function M.after_trade(world,p,year)
