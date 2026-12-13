@@ -369,6 +369,7 @@ PY
     wait_log "EON STORY PAGE"
     capture_landscape "$reports/$phase-story.png"
     tap_and_wait "$history_back_x" "$history_back_y" "EON STORY ACTION story_map"
+    wait_log "EON ANDROID TEXTURE RELEASE eon_story_site"
     capture_landscape "$reports/$phase-story-map.png"
     tap_and_wait "$history_back_x" "$story_return_y" "EON STORY ACTION story_open" 2
     capture_landscape "$reports/$phase-story-return.png"

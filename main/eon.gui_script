@@ -3807,6 +3807,9 @@ local function draw_audio_settings(self, g)
 end
 
 local function release_hidden_illustrations(self)
+    if self.view~="history" or not self.story_open then
+        release_texture(self,"eon_story_site")
+    end
     if self.view~="region" then
         release_texture(self,FOREST_DETAIL_NAME)
         self.forest_detail_job,self.forest_detail_failed=nil,nil
