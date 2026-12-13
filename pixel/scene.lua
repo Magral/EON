@@ -6,6 +6,12 @@ local Flight=require "pixel.flight"
 local socket=require "socket"
 local M={}
 local serial=0
+
+local function fitted_radius(full, orbit, zoom)
+ -- Only the resting globe needs breathing room. Restore the original
+ -- presentation size before the world/ground overlap to keep the close-up.
+ return Flight.mix(orbit,full,Flight.ease(((zoom or 1)-1)/.64))
+end
 function M.enabled()
  return sys.get_config_int("eon.pixel_globe",0)==1
 end
@@ -126,7 +132,14 @@ function M.tick(self,dt)
  if not paint or self.scene_dirty or self.view~="map" or self.layer~="biome" or paint.cam.job.world~=self.world then return end
  local moved,changed=Camera.step(paint.cam,dt)
  if paint.cam.mode=="down" or paint.cam.mode=="ground" then Towns.step(paint.cam,self.world) end
- if moved then request(self,paint.cam,false);show_marker(paint) end
+ if moved then
+  local radius=fitted_radius(paint.full_radius,paint.orbit_radius,paint.cam.zoom)
+  if paint.radius~=radius then
+   paint.radius=radius
+   gui.set_size(self.pixel_map_node,vmath.vector3(radius*2.24,radius*2.24,0))
+  end
+  request(self,paint.cam,false);show_marker(paint)
+ end
  if changed then self.scene_dirty=true end
  if self.paused or paint.cam.mode~="orbit" then return end
  self.pixel_trade_time=((self.pixel_trade_time or 0)+dt)%3.5
@@ -148,14 +161,19 @@ function M.draw(self,g,a)
  if job.failed or not job.done then return false end
  local cam=job.cam
  local x,y=g.map_left+g.grid_width*.5,g.map_bottom+g.grid_height*.5
- local radius=g.planet_diameter*.5
+ local full_radius=g.planet_diameter*.5
+ -- Keep the orbit clear of the header and the row of bottom controls.
+ -- map_near_top reserves the header; the buttons extend 16 above layer_y.
+ local lower=math.max(g.map_near_bottom,g.layer_y+16)
+ local orbit_radius=math.min(full_radius,math.max(1,math.min(g.map_near_top-y,y-lower)-8))
+ local radius=fitted_radius(full_radius,orbit_radius,cam.zoom)
  local node=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(radius*2.24,radius*2.24,0))
  gui.set_material(node,"pixel_present")
  gui.set_color(node,vmath.vector4(1,1,1,1))
  self.nodes[#self.nodes+1]=node
  self.map_position_node=node;self.pixel_map_node=node
  local map=w.planet.map
- local paint={cam=cam,x=x,y=y,radius=radius,yaw=cam.yaw,pitch=cam.pitch,trails={},time=self.pixel_trade_time or 0,marker={},bottom=g.map_near_bottom,top=g.map_near_top}
+ local paint={cam=cam,x=x,y=y,radius=radius,full_radius=full_radius,orbit_radius=orbit_radius,yaw=cam.yaw,pitch=cam.pitch,trails={},time=self.pixel_trade_time or 0,marker={},bottom=g.map_near_bottom,top=g.map_near_top}
  for i=1,8 do
   local edge=gui.new_box_node(vmath.vector3(),vmath.vector3(1,1,0))
   gui.set_enabled(edge,false);self.nodes[#self.nodes+1]=edge;paint.marker[i]=edge
