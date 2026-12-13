@@ -6,6 +6,34 @@ local function bounded(list,v,limit)
     list[#list+1]=v
     if #list>limit then table.remove(list,1) end
 end
+-- Session-only facts for consumers of the chronicle. Never part of a save.
+function M.confirm(run,event)
+    assert(event.before and event.after and event.region and event.actor)
+    event.year=run.year
+    local line=event.line or event.actor
+    local previous=run.links[line]
+    local signature=table.concat({event.action,event.reason,event.result,event.other or "",event.via or ""},"/")
+    local topic=line.."/"..(event.topic or event.action)
+    local repeat_of=run.recent[topic]
+    if repeat_of and repeat_of.signature==signature and run.year-repeat_of.year<5 then return end
+    run.sequence=run.sequence+1
+    event.id=run.sequence
+    event.previous=previous and previous.id
+    run.links[line]={year=run.year,id=event.id,signature=signature}
+    run.recent[topic]=run.links[line]
+    event.line,event.topic=line,topic
+    local discarded=#run.events==256 and run.events[1]
+    bounded(run.events,event,256)
+    if discarded then
+        local link=run.links[discarded.line]
+        if link and link.id==discarded.id then run.links[discarded.line]=nil end
+        local seen=run.recent[discarded.topic]
+        if seen and seen.id==discarded.id then run.recent[discarded.topic]=nil end
+    end
+    local expired=run.events[1].id
+    if previous and previous.id<expired then event.previous=nil end
+    return event.id
+end
 local names={planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
     collapse="Крах общества",revival="Возрождение общества",fragmentation="Разделение общества",
     government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",

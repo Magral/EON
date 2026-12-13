@@ -5,6 +5,8 @@ local Civilization = require "scripts.civilization"
 EON.Civilization = Civilization
 local Politics = require "scripts.politics"
 EON.Politics = Politics
+local Situations = require "scripts.situation_runtime"
+EON.Situations = Situations
 local Creator = require "scripts.creator"
 EON.Creator = Creator
 local Technology = require "scripts.technology"
@@ -900,7 +902,7 @@ end
 
 EON.Disasters = Disasters
 
-function Biosphere.migrate(map, biosphere, scale, accumulate)
+function Biosphere.migrate(map, biosphere, scale, accumulate, observer)
     local moved_total = 0
     scale = clamp(tonumber(scale) or 1, 0, 1)
     if not accumulate then biosphere.last_migration_events = {} end
@@ -960,6 +962,12 @@ function Biosphere.migrate(map, biosphere, scale, accumulate)
                                     season_index = biosphere.current_season_index or 1
                                 }
                             end
+                            if observer and (observer.land[region_index] or observer.land[best_index])
+                                and (not observer.movement or amount>observer.movement.amount) then
+                                observer.movement={species_id=species.id,from=region_index,to=best_index,
+                                    season=biosphere.current_season_index,amount=amount,
+                                    before={source=population,target=species.populations[best_index] or 0}}
+                            end
                             moved_total = moved_total + amount
                         end
                     end
@@ -969,6 +977,10 @@ function Biosphere.migrate(map, biosphere, scale, accumulate)
 
         for region_index = 1, #map.regions do
             species.populations[region_index] = math.max(0, (species.populations[region_index] or 0) + deltas[region_index])
+        end
+        local m=observer and observer.movement
+        if m and m.species_id==species.id and not m.after then
+            m.after={source=species.populations[m.from],target=species.populations[m.to]}
         end
     end
     biosphere.migration_total = accumulate and ((biosphere.migration_total or 0) + moved_total) or moved_total
@@ -1430,6 +1442,8 @@ function Biosphere.season_step(world, rng)
     local year = (world.meta.year or 0) + 1
     rng = rng or RNG.new((world.meta.seed or 1) + year * 4 + season_index)
 
+    local run=Situations.session(world)
+    if run and run.mode=="active" and not run.start then Situations.changes.begin(world,run,year) end
     if season_index == 1 then Climate.begin_year(world, year) end
     Climate.apply_season(world, season_index)
     biosphere.current_season_index = season_index
@@ -1441,7 +1455,7 @@ function Biosphere.season_step(world, rng)
     update_consumers(map, biosphere, by_id, 0.25)
     local migration_scale = 0.25 * (1 + (recovery.active and recovery.intensity or 0) * 0.35)
     Ecology.season(world, 0.25)
-    Biosphere.migrate(map, biosphere, migration_scale, season_index ~= 1)
+    Biosphere.migrate(map, biosphere, migration_scale, season_index ~= 1, run and run.start and run)
 
     climate.season_index = (season_index % 4) + 1
     if climate.season_index ~= 1 then return world, false end
@@ -1465,7 +1479,8 @@ function Biosphere.season_step(world, rng)
     Biosphere.recalculate(map, biosphere)
     Ecology.refresh_diets(world, year)
     Civilization.step(world, year)
-    Politics.step(world, year)
+    if run and run.start then Situations.changes.development(world,run) end
+    Politics.step(world, year, run and Situations)
     Technology.step(world, year)
     Science.step(world, year)
     Creator.step(world, year)
@@ -1480,6 +1495,7 @@ function Biosphere.season_step(world, rng)
         biosphere.civilization_population = world.civilization.population
         Biosphere.recalculate(map, biosphere)
     end
+    if run and run.start then Situations.changes.finish(world,run) end
     Planetary.step(world,year)
     Chronicle.collect(world)
     biosphere.climate_snapshot = {
