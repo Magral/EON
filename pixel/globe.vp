@@ -1,0 +1,20 @@
+#version 140
+in vec4 position;
+
+in vec4 color;
+uniform vertex_constants {
+ mat4 view_proj;
+ mat4 world;
+ vec4 orbit;
+};
+out vec3 v_world;
+out vec3 v_normal;
+out vec4 v_color;
+void main(){
+ vec3 q=normalize(position.xyz);
+ vec4 p = world * vec4(q*mix(100.0,length(position.xyz),orbit.x),1.0);
+ gl_Position = view_proj*p;
+ v_world=p.xyz;
+ v_normal=normalize(p.xyz);
+ v_color=color;
+}

@@ -1,0 +1,5 @@
+material: "/pixel/globe.material"
+vertices: "/pixel/dummy.buffer"
+primitive_type: PRIMITIVE_TRIANGLES
+position_stream: "position"
+

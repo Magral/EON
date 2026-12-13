@@ -28,3 +28,7 @@ layouts {
 layouts {
   name: "WideLandscape"
 }
+materials {
+  name: "pixel_present"
+  material: "/pixel/present.material"
+}
