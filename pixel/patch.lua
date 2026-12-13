@@ -18,6 +18,7 @@ local function basis(d)
 end
 local c_ocean,c_shallow,c_foam={.012,.246,.396},{.031,.733,.654},{.53,.92,.79}
 local c_pine,c_grass,c_dry={.105,.513,.117},{.487,.764,.161},{.863,.568,.249}
+local c_leafshade,c_leaflight,c_duff={.066,.311,.176},{.450,.630,.191},{.468,.383,.169}
 local c_rock,c_snow,c_ice={.493,.446,.379},{.911,.938,.906},{.431,.741,.853}
 M.SIZE=M.N*M.STEP
 function M.context(seed,d,snapshot)
@@ -87,6 +88,10 @@ function M.chunk(ctx,cx,cz)
   if h>0 then
    local green=clamp((m-.30)*1.44+n3*.36,0,1)
    base=color(c_grass,c_pine,green)
+   -- The broad patches belong to the ground, not to the pixel noise. They
+   -- remain in the same place across chunk boundaries and camera flights.
+   local gap=clamp(.24+.27*sin(x*.073+z*.051)+.22*sin(z*.108-x*.022),0,.64)
+   base=color(base,c_duff,gap*clamp((t-.35)*1.5,0,.68))
    base=color(base,c_dry,Surface.aridity(m,t))
    local stone=clamp(crest*.54+chain*crest*.61,0,1)
    base=color(base,c_rock,stone)
@@ -115,7 +120,7 @@ function M.chunk(ctx,cx,cz)
  end
  local function is_tree(a,i,j,x,z)
   return kind=="temperate" and a[1]>2.0 and a[1]<40 and a[8]<.60 and a[4]>.39 and a[5]>.36 and (i+2*j)%4==0
-    and r(i,j,9)< .32+.20*sin(x*.049+z*.039)+.14*sin(z*.079-x*.027)
+    and r(i,j,9)< clamp(.29+.27*sin(x*.049+z*.039)+.18*sin(z*.079-x*.027),.035,.67)
  end
  local function small_detail(a,i,j,x,z)
   if a[1]<=0 or a[8]>.58 then return 0 end
@@ -166,9 +171,9 @@ function M.chunk(ctx,cx,cz)
   local t=.72+r(i,j,29)*.58
   local ht=(1.34+.91*a[6])*t
   local tint=color({.045,.283,.106},{.247,.594,.143},a[6]*.76)
-  top(x-.60,y+.01,z-.36,1.14,.86,shade(a[2],.70))
+  top(x-.28,y+.01,z-.27,.56,.54,shade(a[2],.68))
   for k=0,2 do
-   local radius=(.70-k*.15)*t
+   local radius=(.70-k*.15)*t*(.86+.25*r(i,j,32+k))
    local b=y+k*ht*.33
    local h=b+ht*.77
    local lit=shade(tint,1.04+k*.11)
@@ -179,6 +184,32 @@ function M.chunk(ctx,cx,cz)
    v(x+radius,b,z+radius,mid);v(x-radius,b,z+radius,mid);v(x-.13,h,z-.04,mid)
    local left=shade(lit,.93)
    v(x-radius,b,z+radius,left);v(x-radius,b,z-radius,left);v(x-.13,h,z-.04,left)
+  end
+ end
+ local function broadleaf(x,y,z,a,i,j)
+  local scale=.73+.52*r(i,j,29)
+  local ht=(.91+.59*a[6])*scale
+  local h,leaf=y+ht,y+ht*1.52
+  local w,d=(.48+.38*r(i,j,34))*scale,(.41+.38*r(i,j,35))*scale
+  local ox,oz=(r(i,j,36)-.5)*.51*scale,(r(i,j,37)-.5)*.50*scale
+  local tint=color(c_leafshade,c_leaflight,clamp(a[6]*.67+.12,0,1))
+  local wood={.284,.218,.116}
+  local function trunk(ax,az,bx,bz)
+   v(ax,y,az,wood); v(bx,y,bz,wood); v(bx+ox,h,bz+oz,wood)
+   v(ax,y,az,wood); v(bx+ox,h,bz+oz,wood); v(ax+ox,h,az+oz,wood)
+  end
+  top(x-.29,y+.01,z-.29,.58,.58,shade(a[2],.60))
+  trunk(x-.08,z,x+.08,z)
+  trunk(x,z-.08,x,z+.08)
+  local cx,cz=x+ox,z+oz
+  local ring={{cx-w,cz-.55*d},{cx+.57*w,cz-d},{cx+w,cz+.51*d},{cx-.67*w,cz+d}}
+  local colors={1.12,.84,.68,.96}
+  for edge=1,4 do
+   local p,q=ring[edge],ring[edge%4+1]
+   local c=shade(tint,colors[edge])
+   v(p[1],leaf,p[2],c);v(q[1],leaf,q[2],c);v(cx-.14*scale,leaf+.46*scale,cz-.075,c)
+   c=shade(c,.70)
+   v(q[1],leaf,q[2],c);v(p[1],leaf,p[2],c);v(cx,h-.08,cz,c)
   end
  end
  for j=1,rows do
@@ -224,7 +255,14 @@ function M.chunk(ctx,cx,cz)
      v(px,y,pz+sz,ct);v(px,y+ht,pz,shade(ct,1.21));v(px,y,pz-sz,ct)
     end
    end
-   if is_tree(a,ix+i,iz+j,x,z) then pine(x+dt*.49,y,z+dt*.52,a,ix+i,iz+j) end
+   if canopy[k] then
+    local di,dj=ix+i,iz+j
+    local warm=clamp((a[5]-.46)*2.12,0,.87)
+    local wet=clamp((a[4]-.42)*2.9,0,1)
+    local grove=.72+.27*sin(x*.064-z*.037)
+    local plant=r(di,dj,67)<warm*wet*grove and broadleaf or pine
+    plant(x+dt*.49,y,z+dt*.52,a,di,dj)
+   end
   end
   if j%9==0 then tick() end
  end
