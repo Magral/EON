@@ -31,6 +31,7 @@ function M.toggle(a,world,region)
       world.meta.seed,world.meta.year,r.id,r.biome,h,annual,t,wet,Surface.cover(h,wet,t,annual,p,ridge)))
   end
   a.x,a.z,a.wantx,a.wantz=0,0,0,0
+  a.surface_y=0
   a.t,a.fly=0,nil
   a.from_yaw,a.from_pitch,a.from_zoom=a.yaw,a.pitch,a.zoom
   a.mode="down"
@@ -65,6 +66,7 @@ function M.step(a,dt)
      local f=a.stream.grid["0:0"].facts
      print(("EON PIXEL CLIMATE GROUND h=%.3f cover=%.3f"):format(f.h,f.cover))
     end
+    a.surface_y=Stream.height(a.stream,0,0) or 0
     a.fly=0
    end
   else
@@ -83,12 +85,18 @@ function M.step(a,dt)
     a.blend=1
     a.tilt=smooth((f-1.58)/1.00)
     a.lzoom=optical(Flight.local_zoom(MATCH_DOWN),CLOSE_ZOOM,(f-1.38)/1.20)
-    if f>=2.58 then a.mode="ground";a.logged_down=nil;print("EON PIXEL GROUND");return true,true end
+    if f>=2.58 then
+     a.mode="ground";a.logged_down=nil
+     print(("EON PIXEL GROUND lift=%.3f"):format(a.surface_y or 0))
+     return true,true
+    end
    end
   end
  elseif a.mode=="ground" then
   Stream.step(a.stream)
   a.x,a.z=Stream.follow(a.stream,a.wantx,a.wantz,dt)
+  local height=Stream.height(a.stream,a.x,a.z)
+  if height then a.surface_y=mix(a.surface_y or height,height,1-math.exp(-7*dt)) end
   a.zoom=MATCH_UP
  elseif a.mode=="up" then
   a.t=a.t+dt

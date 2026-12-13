@@ -57,7 +57,7 @@ local function request(self,cam,trace)
  serial=serial+1
  msg.post("@render:","eon_pixel_map_bake",{serial=serial,seed=w.meta.seed,year=w.meta.year,
   yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
-  lzoom=cam.lzoom,tilt=cam.tilt,clock=cam.clock,trace=trace})
+  lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,trace=trace})
 end
 function M.ground(self)
  local paint=self.pixel_paint

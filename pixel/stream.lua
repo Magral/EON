@@ -91,6 +91,20 @@ function M.step(s)
   end
  until socket.gettime()>=deadline
 end
+function M.height(s,x,z)
+ local size=M.SIZE
+ local function at(px,pz)
+  local i=math.floor(px/size+.5)
+  local j=math.floor(pz/size+.5)
+  local tile=s.grid[key(i,j)]
+  return tile and tile.facts.bed(px,pz)
+ end
+ local middle=at(x,z)
+ if middle==nil then return end
+ local d=Patch.STEP*1.25
+ return (middle*2+(at(x-d,z) or middle)+(at(x+d,z) or middle)+
+        (at(x,z-d) or middle)+(at(x,z+d) or middle))/6
+end
 function M.follow(s,wantx,wantz,dt)
  local size=M.SIZE
  local x,z=s.cx*size,s.cz*size

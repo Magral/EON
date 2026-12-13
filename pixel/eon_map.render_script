@@ -191,7 +191,9 @@ local function bake_pixel(self)
     end
     if alpha>.001 then
         local t=q.tilt
-        local target=vmath.vector3(q.x,10*t,q.z)
+        -- In the tilt, look at the streamed ground under the selected point,
+        -- rather than at an arbitrary altitude shared by all planets.
+        local target=vmath.vector3(q.x,((q.surface_y or 0)+1.4)*t,q.z)
         local eye=target+vmath.vector3(-11*t,206-86*t,168*t)
         local up=vmath.normalize(vmath.vector3(0,t,t-1))
         render.set_view(vmath.matrix4_look_at(eye,target,up))
