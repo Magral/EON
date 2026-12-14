@@ -16,7 +16,8 @@ local function basis(d)
  local nx,ny,nz=d.y*rz,d.z*rx-d.x*rz,-d.y*rx
  return rx,rz,nx,ny,nz
 end
-local c_ocean,c_shallow,c_foam={.012,.246,.396},{.031,.733,.654},{.53,.92,.79}
+local c_ocean,c_shallow,c_foam={.012,.246,.396},{.017,.648,.612},{.43,.81,.74}
+local c_shelf,c_sand,c_shingle={.066,.512,.522},{.858,.686,.389},{.381,.391,.349}
 local c_pine,c_grass,c_dry={.105,.513,.117},{.487,.764,.161},{.863,.568,.249}
 local c_leafshade,c_leaflight,c_duff={.066,.311,.176},{.450,.630,.191},{.468,.383,.169}
 local c_rock,c_snow,c_ice={.493,.446,.379},{.911,.938,.906},{.431,.741,.853}
@@ -80,6 +81,9 @@ function M.chunk(ctx,cx,cz)
   local y=h>0 and math.max(.45,floor((relief+.30)*3)/3) or 0
   local var=r(i,j,11)
   local ice=Surface.cover(h,m,t,at(11),n2,chain)
+  local dhx=(ne[1]-nw[1])*(1-v)+(se[1]-sw[1])*v
+  local dhz=(sw[1]-nw[1])*(1-u)+(se[1]-ne[1])*u
+  local grade=clamp(sqrt(dhx*dhx+dhz*dhz)*160,0,1)
   local base
   if kind~="temperate" then
    local rr,gg,bb=Tiles.palette(kind,h,n2,n3,n4,a,b)
@@ -97,14 +101,22 @@ function M.chunk(ctx,cx,cz)
    base=color(base,c_rock,stone)
    local snow=ice
    base=color(base,c_snow,snow)
-   if h<.019 and ice<.28 then base=color(base,c_dry,clamp((.020-h)*27,0,.57)) end
+   if h<.023 and ice<.28 then
+    -- Sand follows broad low shelves; abrupt shores read as dark shingle.
+    local beach=clamp((.023-h)/.023,0,1)*(.73+.20*n3)
+    base=color(base,color(c_sand,c_shingle,grade*.91),beach)
+   end
    return {y,shade(base,.86+.13*var+.09*n4),h,m,t,var,crest,ice}
   end
-  local surf=clamp((h+.058)/.058,0,1)
-  base=color(c_ocean,c_shallow,surf^1.8)
+  -- Displace the *material* only: ledges, wet/dry topology and ice stay put.
+  local width=.041+.027*(1-grade)
+  local surf=clamp(1+h/width,0,1)
+  local shoal=clamp(.24+.27*sin(x*.172+z*.088+n2*4)+.25*sin(z*.213-x*.125),0,.76)
+  local shelf=color(c_shallow,c_shelf,shoal*(1-grade*.57))
+  base=color(c_ocean,shelf,surf^1.42)
   if ice>0 then base=color(base,c_ice,ice*(.88+.12*n4)) end
-  local wave=sin(x*.085-z*.93+n3*7)*.043+sin(x*.146+z*.13)*.028
-  return {0,shade(base,.91+.11*var+wave),h,m,t,var,0,ice}
+  local wave=sin(x*.085-z*.93+n3*7)*.025+sin(x*.146+z*.13)*.017
+  return {0,shade(base,.969+.053*var+wave*(1-ice)),h,m,t,var,grade,ice}
  end
  local grid={}
  for j=0,rows+1 do
@@ -131,7 +143,15 @@ function M.chunk(ctx,cx,cz)
   if kind=="temperate" and a[4]>.31 and a[5]>.32 and v<.135+macro then return 2 end
   return 0
  end
- local heights,canopy={},{}
+ local function lip(a,l,r,n,b,x,z)
+  -- Broken crests on the actual wading shelf, never on a frozen sea.
+  if a[1]~=0 or a[3]>=0 or a[8]>=.16 then return false end
+  local h=a[3]
+  local rise=math.max(abs(l[3]-h),abs(r[3]-h),abs(n[3]-h),abs(b[3]-h))
+  return rise>1e-6 and -h<math.min(.007,rise*2.35)
+    and sin((h/rise)*1.10+x*.095+z*.14)>-.28
+ end
+ local heights,canopy,foam={},{},{}
  local sides,details,trees,pebbles,tufts=0,0,0,0,0
  local stride=cols+2
  for j=1,rows do for i=1,cols do
@@ -142,7 +162,8 @@ function M.chunk(ctx,cx,cz)
   if y>grid[k+1][1] then sides=sides+1 end
   if y>grid[k-stride][1] then sides=sides+1 end
   if y>grid[k+stride][1] then sides=sides+1 end
-  if a[6]>.960 or y==0 and a[3]>-.007 then details=details+1 end
+  if kind=="temperate" and lip(a,grid[k-1],grid[k+1],grid[k-stride],grid[k+stride],x0+i*dt,z0+j*dt) then foam[k]=true end
+  if foam[k] or (y>0 and a[6]>.960) then details=details+1 end
   heights[k]=y
   if is_tree(a,ix+i,iz+j,x0+i*dt,z0+j*dt) then trees=trees+1;canopy[k]=true end
   local small=small_detail(a,ix+i,iz+j,x0+i*dt,z0+j*dt)
@@ -230,9 +251,12 @@ function M.chunk(ctx,cx,cz)
    if y>ri then side(xx,z,xx,zz,ri,y,shade(c,.64-.10*a[7])) end
    if y>lo then side(x,z,xx,z,lo,y,shade(c,.77-.10*a[7])) end
    if y>hi then side(xx,zz,x,zz,hi,y,shade(c,.73-.09*a[7])) end
-   if y==0 and a[3]>-.007 then
-    top(x+.05,.024,z+dt*.43,dt-.07,.072,color(c,c_foam,.46))
-   elseif a[6]>.960 then top(x+dt*.23,y+.035,z+dt*.67,dt*.63,dt*.19,shade(c,1.25)) end
+   if foam[k] then
+    local stripe=color(c,c_foam,.21+.16*a[7]);stripe[4]=a[8]
+    top(x+dt*.12,.024,z+dt*(.20+.47*a[6]),dt*(.42+.35*a[6]),dt*.09,stripe)
+   elseif y>0 and a[6]>.960 then
+    top(x+dt*.23,y+.035,z+dt*.67,dt*.63,dt*.19,shade(c,1.25))
+   end
    local small=small_detail(a,ix+i,iz+j,x,z)
    if small~=0 then
     local di,dj=ix+i,iz+j
