@@ -152,6 +152,13 @@ function M.chunk(ctx,cx,cz)
     and sin((h/rise)*1.10+x*.095+z*.14)>-.28
  end
  local heights,canopy,foam={},{},{}
+ local broad=0
+ local function broad_at(a,i,j,x,z)
+  local warm=clamp((a[5]-.46)*2.12,0,.87)
+  local wet=clamp((a[4]-.42)*2.9,0,1)
+  local grove=.72+.27*sin(x*.064-z*.037)
+  return r(i,j,67)<warm*wet*grove
+ end
  local sides,details,trees,pebbles,tufts=0,0,0,0,0
  local stride=cols+2
  for j=1,rows do for i=1,cols do
@@ -165,11 +172,15 @@ function M.chunk(ctx,cx,cz)
   if kind=="temperate" and lip(a,grid[k-1],grid[k+1],grid[k-stride],grid[k+stride],x0+i*dt,z0+j*dt) then foam[k]=true end
   if foam[k] or (y>0 and a[6]>.960) then details=details+1 end
   heights[k]=y
-  if is_tree(a,ix+i,iz+j,x0+i*dt,z0+j*dt) then trees=trees+1;canopy[k]=true end
+  if is_tree(a,ix+i,iz+j,x0+i*dt,z0+j*dt) then
+   trees=trees+1
+   if broad_at(a,ix+i,iz+j,x0+i*dt,z0+j*dt) then broad=broad+1;canopy[k]=2
+   else canopy[k]=1 end
+  end
   local small=small_detail(a,ix+i,iz+j,x0+i*dt,z0+j*dt)
   if small==1 then pebbles=pebbles+1 elseif small==2 then tufts=tufts+1 end
  end; if j%14==0 then tick() end end
- local count=(cols*rows+sides+details)*6+trees*42+pebbles*24+tufts*12
+ local count=(cols*rows+sides+details)*6+trees*42+broad*12+pebbles*24+tufts*12
  local data=buffer.create(count,{{name=hash("position"),type=buffer.VALUE_TYPE_FLOAT32,count=3},
   {name=hash("color"),type=buffer.VALUE_TYPE_FLOAT32,count=4}})
  local pos,col=buffer.get_stream(data,"position"),buffer.get_stream(data,"color")
@@ -188,32 +199,48 @@ function M.chunk(ctx,cx,cz)
   v(x,b,z,c);v(xx,b,zz,c);v(xx,h,zz,c)
   v(x,b,z,c);v(xx,h,zz,c);v(x,h,z,c)
  end
- local function pine(x,y,z,a,i,j)
-  local t=.72+r(i,j,29)*.58
-  local ht=(1.34+.91*a[6])*t
-  local tint=color({.045,.283,.106},{.247,.594,.143},a[6]*.76)
-  top(x-.28,y+.01,z-.27,.56,.54,shade(a[2],.68))
-  for k=0,2 do
-   local radius=(.70-k*.15)*t*(.86+.25*r(i,j,32+k))
-   local b=y+k*ht*.33
-   local h=b+ht*.77
-   local lit=shade(tint,1.04+k*.11)
-   v(x-radius,b,z-radius,lit);v(x+radius,b,z-radius,lit);v(x-.13,h,z-.04,lit)
-   local dark=shade(lit,.65)
-   v(x+radius,b,z-radius,dark);v(x+radius,b,z+radius,dark);v(x-.13,h,z-.04,dark)
-   local mid=shade(lit,.89)
-   v(x+radius,b,z+radius,mid);v(x-radius,b,z+radius,mid);v(x-.13,h,z-.04,mid)
-   local left=shade(lit,.93)
-   v(x-radius,b,z+radius,left);v(x-radius,b,z-radius,left);v(x-.13,h,z-.04,left)
+ -- Six lobes resolve the outline without making foliage a screen texture.
+ -- Keep each crown rooted to the same sampled tile and vary by world cell.
+ local ring_x={-1,-.60,.55,1,.48,-.58}
+ local ring_z={.04,-.85,-.83,-.02,.86,.81}
+ local ring_light={1.04,1.22,.99,.68,.78,.95}
+ local function crown(x,y,z,w,d,tip,lower,leanx,leanz,tint,i,j,key)
+  for edge=1,6 do
+   local q=edge%6+1
+   local r1=.81+.30*r(i,j,key+edge)
+   local r2=.81+.30*r(i,j,key+q)
+   local px,pz=x+ring_x[edge]*w*r1,z+ring_z[edge]*d*r1
+   local qx,qz=x+ring_x[q]*w*r2,z+ring_z[q]*d*r2
+   local py,qy=y+(r1-.96)*w*.55,y+(r2-.96)*w*.55
+   local c=shade(tint,ring_light[edge])
+   local edge_c=shade(c,.82)
+   v(px,py,pz,edge_c);v(qx,qy,qz,edge_c);v(x+leanx,tip,z+leanz,shade(c,1.13))
+   if lower then
+    c=shade(c,.66)
+    v(qx,qy,qz,c);v(px,py,pz,c);v(x,lower,z,c)
+   end
   end
  end
+ local function pine(x,y,z,a,i,j)
+  local scale=.73+r(i,j,29)*.56
+  local slender=r(i,j,39)
+  local ht=(1.68+.72*slender+.60*a[6])*scale
+  local width=(.78-.24*slender)*scale
+  local leanx,leanz=(r(i,j,36)-.52)*.44*scale,(r(i,j,37)-.50)*.46*scale
+  local tint=color({.063,.294,.154},{.344,.626,.168},a[6]*.76)
+  top(x-.27,y+.012,z-.29,.54,.58,shade(a[2],.63))
+  crown(x,y+.04,z,width,width*.94,y+ht*.72,nil,leanx*.63,leanz*.63,tint,i,j,80)
+  crown(x+leanx*.35,y+ht*.41,z+leanz*.35,width*.61,width*.55,y+ht,nil,leanx,leanz,
+   shade(tint,1.10),i,j,90)
+ end
  local function broadleaf(x,y,z,a,i,j)
-  local scale=.73+.52*r(i,j,29)
-  local ht=(.91+.59*a[6])*scale
-  local h,leaf=y+ht,y+ht*1.52
-  local w,d=(.48+.38*r(i,j,34))*scale,(.41+.38*r(i,j,35))*scale
+  local scale=.72+.58*r(i,j,29)
+  local spread=r(i,j,39)
+  local ht=(.97+.60*a[6]+.28*(1-spread))*scale
+  local h,leaf=y+ht,y+ht*1.43
+  local w,d=(.56+.36*spread)*scale,(.51+.30*r(i,j,35))*scale
   local ox,oz=(r(i,j,36)-.5)*.51*scale,(r(i,j,37)-.5)*.50*scale
-  local tint=color(c_leafshade,c_leaflight,clamp(a[6]*.67+.12,0,1))
+  local tint=color(c_leafshade,c_leaflight,clamp(a[6]*.72+.12,0,1))
   local wood={.284,.218,.116}
   local function trunk(ax,az,bx,bz)
    v(ax,y,az,wood); v(bx,y,bz,wood); v(bx+ox,h,bz+oz,wood)
@@ -222,16 +249,8 @@ function M.chunk(ctx,cx,cz)
   top(x-.29,y+.01,z-.29,.58,.58,shade(a[2],.60))
   trunk(x-.08,z,x+.08,z)
   trunk(x,z-.08,x,z+.08)
-  local cx,cz=x+ox,z+oz
-  local ring={{cx-w,cz-.55*d},{cx+.57*w,cz-d},{cx+w,cz+.51*d},{cx-.67*w,cz+d}}
-  local colors={1.12,.84,.68,.96}
-  for edge=1,4 do
-   local p,q=ring[edge],ring[edge%4+1]
-   local c=shade(tint,colors[edge])
-   v(p[1],leaf,p[2],c);v(q[1],leaf,q[2],c);v(cx-.14*scale,leaf+.46*scale,cz-.075,c)
-   c=shade(c,.70)
-   v(q[1],leaf,q[2],c);v(p[1],leaf,p[2],c);v(cx,h-.08,cz,c)
-  end
+  crown(x+ox,leaf,z+oz,w,d,leaf+(.62-.34*spread)*scale,h-.05,
+   -ox*.70,.14*scale,tint,i,j,100)
  end
  for j=1,rows do
   local z=(iz+j-rows*.5)*dt
@@ -281,10 +300,7 @@ function M.chunk(ctx,cx,cz)
    end
    if canopy[k] then
     local di,dj=ix+i,iz+j
-    local warm=clamp((a[5]-.46)*2.12,0,.87)
-    local wet=clamp((a[4]-.42)*2.9,0,1)
-    local grove=.72+.27*sin(x*.064-z*.037)
-    local plant=r(di,dj,67)<warm*wet*grove and broadleaf or pine
+    local plant=canopy[k]==2 and broadleaf or pine
     plant(x+dt*.49,y,z+dt*.52,a,di,dj)
    end
   end
@@ -298,7 +314,7 @@ function M.chunk(ctx,cx,cz)
   local i,j=floor((x-x0)/dt+1e-8),floor((z-z0)/dt+1e-8)
   if i<1 or i>cols or j<1 or j>rows then return nil end
   local k=j*stride+i+1
-  return heights[k],canopy[k]
+  return heights[k],canopy[k] and true or nil
  end
  return data,{cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi}
 end
