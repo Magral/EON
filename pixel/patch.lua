@@ -6,6 +6,11 @@ local floor,sqrt,sin,abs=math.floor,math.sqrt,math.sin,math.abs
 local function mix(a,b,t)return a+(b-a)*t end
 local function color(a,b,t) return {mix(a[1],b[1],t),mix(a[2],b[2],t),mix(a[3],b[3],t)} end
 local function shade(a,m)return {clamp(a[1]*m,0,1),clamp(a[2]*m,0,1),clamp(a[3]*m,0,1)}end
+local function face(c,base,drop,slope,soften)
+ if not soften then return shade(c,base) end
+ -- Real escarpments retain shadow; tiny quantization steps are not cliffs.
+ return shade(c,mix(1+slope-.065,base,clamp((drop-.30)/1.44,0,1)))
+end
 local function r(i,j,k)
  local x=(i*18679+j*24281+k*971)%65521
  return (x*(x+19783)%65521)/65521
@@ -106,7 +111,19 @@ function M.chunk(ctx,cx,cz)
     local beach=clamp((.023-h)/.023,0,1)*(.73+.20*n3)
     base=color(base,color(c_sand,c_shingle,grade*.91),beach)
    end
-   return {y,shade(base,.86+.13*var+.09*n4),h,m,t,var,crest,ice}
+   local light=.86+.13*var+.09*n4
+   if h>=.027 and ice<.70 then
+    -- Connected swaths of damp understory and clearer, warmer ground.
+    -- World coordinates keep this pattern coherent across streamed chunks.
+    local warp=sin(z*.134+x*.067+n2*4.2)
+    local belt=.55*sin(x*.124-z*.22+1.6*warp)+.45*sin(z*.153+x*.078+n3*4.1)
+    local grass=clamp((1-ice)*(.96-stone)*(1-Surface.aridity(m,t)),0,1)
+    local duff=clamp((belt+.18)*1.12,0,.79)*grass
+    local litter=color({.118,.321,.132},c_duff,clamp((t-.36)*1.38+grade*.26,0,1))
+    base=color(base,litter,duff*.53)
+    light=.943+.034*var+.052*n4+.037*belt*grass
+   end
+   return {y,shade(base,light),h,m,t,var,crest,ice}
   end
   -- Displace the *material* only: ledges, wet/dry topology and ice stay put.
   local width=.041+.027*(1-grade)
@@ -266,10 +283,11 @@ function M.chunk(ctx,cx,cz)
    local surface=shade(c,1+slope)
    if kind=="temperate" and y==0 then surface[4]=a[8] end
    top(x,y,z,xx-x,zz-z,surface)
-   if y>l then side(x,zz,x,z,l,y,shade(c,.82-.10*a[7])) end
-   if y>ri then side(xx,z,xx,zz,ri,y,shade(c,.64-.10*a[7])) end
-   if y>lo then side(x,z,xx,z,lo,y,shade(c,.77-.10*a[7])) end
-   if y>hi then side(xx,zz,x,zz,hi,y,shade(c,.73-.09*a[7])) end
+   local soften=kind=="temperate" and a[3]>=.027 and a[8]<.70
+   if y>l then side(x,zz,x,z,l,y,face(c,.82-.10*a[7],y-l,slope,soften)) end
+   if y>ri then side(xx,z,xx,zz,ri,y,face(c,.64-.10*a[7],y-ri,slope,soften)) end
+   if y>lo then side(x,z,xx,z,lo,y,face(c,.77-.10*a[7],y-lo,slope,soften)) end
+   if y>hi then side(xx,zz,x,zz,hi,y,face(c,.73-.09*a[7],y-hi,slope,soften)) end
    if foam[k] then
     local stripe=color(c,c_foam,.21+.16*a[7]);stripe[4]=a[8]
     top(x+dt*.12,.024,z+dt*(.20+.47*a[6]),dt*(.42+.35*a[6]),dt*.09,stripe)
