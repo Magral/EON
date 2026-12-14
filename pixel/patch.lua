@@ -197,6 +197,33 @@ function M.chunk(ctx,cx,cz)
   local small=small_detail(a,ix+i,iz+j,x0+i*dt,z0+j*dt)
   if small==1 then pebbles=pebbles+1 elseif small==2 then tufts=tufts+1 end
  end; if j%14==0 then tick() end end
+ -- Project the canopy onto neighbouring terrain vertices instead of
+ -- painting isolated square shadows. The padded cells use the same tree
+ -- test so independently generated chunks agree at the join.
+ local canopy_shadow={}
+ if kind=="temperate" then
+  local function spill(k,i,j)
+   canopy_shadow[k]=math.max(canopy_shadow[k] or 0,.19)
+   if i<=cols then canopy_shadow[k+1]=math.max(canopy_shadow[k+1] or 0,.33) end
+   if j<=rows then
+    canopy_shadow[k+stride]=math.max(canopy_shadow[k+stride] or 0,.25)
+    if i<=cols then canopy_shadow[k+stride+1]=math.max(canopy_shadow[k+stride+1] or 0,.44) end
+   end
+  end
+  for k in pairs(canopy) do
+   local j=floor((k-1)/stride)
+   spill(k,k-1-j*stride,j)
+  end
+  for j=0,rows+1 do
+   for i=0,cols+1 do
+    if i==0 or i==cols+1 or j==0 or j==rows+1 then
+     local k=j*stride+i+1
+     if is_tree(grid[k],ix+i,iz+j,x0+i*dt,z0+j*dt) then spill(k,i,j) end
+    end
+   end
+   if j%26==0 then tick() end
+  end
+ end
  local count=(cols*rows+sides+details)*6+trees*42+broad*12+pebbles*24+tufts*12
  local data=buffer.create(count,{{name=hash("position"),type=buffer.VALUE_TYPE_FLOAT32,count=3},
   {name=hash("color"),type=buffer.VALUE_TYPE_FLOAT32,count=4}})
@@ -245,7 +272,7 @@ function M.chunk(ctx,cx,cz)
   local width=(.78-.24*slender)*scale
   local leanx,leanz=(r(i,j,36)-.52)*.44*scale,(r(i,j,37)-.50)*.46*scale
   local tint=color({.063,.294,.154},{.344,.626,.168},a[6]*.76)
-  top(x-.27,y+.012,z-.29,.54,.58,shade(a[2],.63))
+  top(x-.27,y+.012,z-.29,.54,.58,shade(a[2],.82))
   crown(x,y+.04,z,width,width*.94,y+ht*.72,nil,leanx*.63,leanz*.63,tint,i,j,80)
   crown(x+leanx*.35,y+ht*.41,z+leanz*.35,width*.61,width*.55,y+ht,nil,leanx,leanz,
    shade(tint,1.10),i,j,90)
@@ -263,7 +290,7 @@ function M.chunk(ctx,cx,cz)
    v(ax,y,az,wood); v(bx,y,bz,wood); v(bx+ox,h,bz+oz,wood)
    v(ax,y,az,wood); v(bx+ox,h,bz+oz,wood); v(ax+ox,h,az+oz,wood)
   end
-  top(x-.29,y+.01,z-.29,.58,.58,shade(a[2],.60))
+  top(x-.29,y+.01,z-.29,.58,.58,shade(a[2],.79))
   trunk(x-.08,z,x+.08,z)
   trunk(x,z-.08,x,z+.08)
   crown(x+ox,leaf,z+oz,w,d,leaf+(.62-.34*spread)*scale,h-.05,
@@ -282,7 +309,18 @@ function M.chunk(ctx,cx,cz)
    local slope=clamp((hi-lo)*.036+(ri-l)*.025,-.18,.23)
    local surface=shade(c,1+slope)
    if kind=="temperate" and y==0 then surface[4]=a[8] end
-   top(x,y,z,xx-x,zz-z,surface)
+   if kind=="temperate" and y>2 and a[8]<.60 and
+       (canopy_shadow[k] or canopy_shadow[k+1] or canopy_shadow[k+stride] or canopy_shadow[k+stride+1]) then
+    local function dapple(b)
+     local d=(canopy_shadow[b] or 0)*(1-a[8])
+     return {surface[1]*(1-d*.94),surface[2]*(1-d*.83),surface[3]*(1-d*.37)}
+    end
+    local A,B,C,D=dapple(k),dapple(k+1),dapple(k+stride+1),dapple(k+stride)
+    v(x,y,z,A);v(xx,y,z,B);v(xx,y,zz,C)
+    v(x,y,z,A);v(xx,y,zz,C);v(x,y,zz,D)
+   else
+    top(x,y,z,xx-x,zz-z,surface)
+   end
    local soften=kind=="temperate" and a[3]>=.027 and a[8]<.70
    if y>l then side(x,zz,x,z,l,y,face(c,.82-.10*a[7],y-l,slope,soften)) end
    if y>ri then side(xx,z,xx,zz,ri,y,face(c,.64-.10*a[7],y-ri,slope,soften)) end
