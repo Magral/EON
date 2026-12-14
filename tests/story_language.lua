@@ -7,3 +7,7 @@ f.effects={{subject="скорость",verb="снизилась",weight=2},{subj
 _,body,tail=N.describe(f)
 assert(body=="Течение усилилось. Существо свернуло плавники." and tail=="Скорость снизилась.")
 print("PASS story language")
+for biome,form in pairs{desert="была пустыня",grassland="была степь",wetland="были болота",alpine="было высокогорье"} do
+    local _,text=N.describe{acts={{verb="изменился"}},transition={from=biome,to="ocean"}}
+    assert(text=="Прежде здесь "..form..".")
+end

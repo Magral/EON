@@ -22,6 +22,7 @@ local terrain={
     savanna={"в саванне","в саванну","из саванны","саванна","саванну"},
     ocean={"в океане","в океан","из океана","океан","океан"}
 }
+local past={wetland="были",alpine="было",grassland="была",tundra="была",desert="была",savanna="была"}
 local function land(f)
     return terrain[f.biome] or {"здесь","сюда","отсюда","местный ландшафт","прежний ландшафт"}
 end
@@ -101,9 +102,7 @@ local function render(plan)
         local from,to=terrain[f.transition.from],terrain[f.transition.to]
         if from and to then
             title="Смена ландшафта"
-            lead="прежде здесь "..(f.transition.from=="wetland" and "были " or
-                f.transition.from=="alpine" and "было " or
-                (from[4]:match("а$") and "была " or "был "))..from[4]
+            lead="прежде здесь "..(past[f.transition.from] or "был").." "..from[4]
             tail="теперь здесь "..to[4]
         end
     end
@@ -145,7 +144,7 @@ local function render(plan)
         local via=path and path.biome=="alpine" and "через горы" or "от соседей"
         lead="с тех пор как "..via.." доставили припасы, "..lead
         tail="теперь еды хватило на всех, да ещё осталось куда больше, чем тогда прислали соседи"
-    elseif plan.second and plan.head.subject==plan.second.subject then
+    elseif plan.second and plan.head.subject and plan.head.subject==plan.second.subject then
         lead=extra.." и "..word(plan.head.verb,f).." "..word(plan.head.object,f)
         if plan.head.place=="near" then lead=lead.." по соседству" end
         if f.created then title="Два дома" end
