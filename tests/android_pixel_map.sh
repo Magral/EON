@@ -44,7 +44,7 @@ sleep 2
 adb exec-out screencap -p > "$out/orbit.png"
 
 # Same photographed controls as the 20:9 test; scale to screenshot resolution.
-read -r px py rx ry zx zy cx cy from_x to_x drag_y < <(python3 - "$out/orbit.png" <<'PY'
+read -r px py rx ry zx zy cx cy people_x people_y back_x back_y from_x to_x drag_y < <(python3 - "$out/orbit.png" <<'PY'
 import struct
 import sys
 with open(sys.argv[1], 'rb') as image:
@@ -53,7 +53,7 @@ assert header[:8] == b'\x89PNG\r\n\x1a\n'
 w, h = struct.unpack('>II', header[16:24])
 assert w * 9 == h * 20, (w, h)
 print(*(round(x*w/2400) if i%2 == 0 else round(x*h/1080)
-        for i, x in enumerate([2200,54,923,536,1543,978,1870,768])),
+        for i, x in enumerate([2200,54,923,536,1543,978,1870,768,2008,270,184,140])),
       round(1190*w/2400), round(520*w/2400), round(590*h/1080))
 PY
 )
@@ -103,6 +103,18 @@ wait_log "EON PIXEL GROUND" 150
 wait_log "sector=59 id=settlement_7 pop=" 30
 sleep 2
 adb exec-out screencap -p > "$out/ground.png"
+# Open the settlement from the resident portrait, not the existing bottom
+# button, then return to the same grounded map before exercising the swipe.
+adb shell input tap "$people_x" "$people_y"
+wait_log "EON ANDROID SETTLEMENT LOCAL region=59 from=map" 30
+wait_log "EON ANDROID VIEW settlement" 20
+adb exec-out screencap -p > "$out/settlement.png"
+adb shell input tap "$back_x" "$back_y"
+deadline=$((SECONDS + 30))
+until awk '/EON ANDROID VIEW settlement/ {opened=1} opened && /EON ANDROID VIEW map/ {found=1} END {exit !found}' "$out/runtime.log"; do
+    if (( SECONDS >= deadline )); then echo "Did not return from settlement to the map"; exit 1; fi
+    sleep 1
+done
 # Exercise Android's real touch path, moving past the centre chunk instead
 # of merely checking that a stationary camera can return.
 for attempt in 1 2 3 4; do
@@ -149,5 +161,5 @@ assert mature and int(mature[1]) >= 2 and int(mature[2]) >= 2, "Fixture must hav
 town = re.search(r'EON PIXEL TOWN seed=87867631 year=(\d+) sector=59 id=settlement_7 pop=([\d.]+) modules=(\d+) rooted=true', log)
 assert town and int(town[1]) >= 222 and float(town[2]) > 0 and int(town[3]) > 0, "Surface lacks actual populated settlement"
 assert not re.search(r'(EON PIXEL MAP FALLBACK|ERROR:(SCRIPT|GUI|RESOURCE|RENDER|CRASH))', log)
-print("Opt-in EON map: populated sector 59, crossed a chunk by touch, returned over the panned coordinates, mature save reloaded.")
+print("Default EON map: opened and closed sector 59 settlement from the resident portrait, crossed a chunk by touch, returned over the panned coordinates, mature save reloaded.")
 PY
