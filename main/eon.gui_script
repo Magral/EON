@@ -3314,10 +3314,11 @@ local function story_residents(self,c,x,y,w,h,travel)
     -- In a confirmed departure, compose the moving group along the open
     -- foreground and set the home off-centre. The screen direction is
     -- illustrative and never a claim about a real heading or mapped route.
-    local n=travel and math.min(3,math.max(1,math.floor(c.moved)))
+    local n=c.reserve_scene and 1 or travel and math.min(3,math.max(1,math.floor(c.moved)))
         or c.after.population>=3 and 2 or 1
     for i=1,n do
-        local dx=travel and (-.362+(i-1)*.144) or (i==1 and -.22 or .185)
+        local dx=c.reserve_scene and (c.reserve_scene==1 and -.22 or .185)
+            or travel and (-.362+(i-1)*.144) or (i==1 and -.22 or .185)
         local cx=x+w*dx
         local ground_y=travel and y-h*(.41-(i-1)*.053) or y-h*(i==1 and .39 or .32)
         local size=travel and h*(.32-(i-1)*.045) or h*(i==1 and .29 or .225)
@@ -3353,9 +3354,54 @@ end
 Story.ui={field=story_field,residents=story_residents,text=add_text,button=add_button,colors=COLORS,box=add_box,wrap=history_wrap,
     portrait=add_species_portrait,upload=upload_texture}
 
+local function draw_figures_episode(self,g,v)
+    local pages=FiguresReader.episodes(v.line)
+    local page=pages[self.figure_episode]
+    if not page then self.figure_episode=nil; return false end
+    local e=page.event
+    local cx=g.width*.5
+    local width=math.min(1120,g.width-2*g.margin)
+    local top=g.height-78
+    local hero_h=math.min(253,g.height*.475)
+    local cy=top-34-hero_h*.5
+    local low=top-34-hero_h
+    local species=species_by_id(self.world,v.line.species_id)
+    add_text(self,cx,top,page.what,.87,COLORS.selected)
+    add_text(self,cx,top-20,"ГОД "..e.year.."  ·  "..page.who.."  ·  РЕГИОН "..e.region_id,.54,COLORS.accent)
+    add_box(self,cx,cy,width+4,hero_h+4,COLORS.selected)
+    add_box(self,cx,cy,width,hero_h,COLORS.panel)
+    if e.site then
+        local c={land=e.site,id=v.line.id..":reserve:"..self.figure_episode,region=e.region_id,
+            year=e.year,era=e.era,species=species,after={population=e.population,society=v.line.society_id},
+            texture="eon_figure_episode_"..self.figure_episode,raster_w=1440,raster_h=440,
+            reserve_scene=self.figure_episode}
+        local style=e.site.biome=="grassland" and "savanna" or e.site.biome
+        if ValleyIllustration.supports(style) then
+            c.terrain=function(r,seed,w,h,aspect)
+                return ValleyIllustration.rasterize(seed,r.id,w,h,aspect,r.light or 9,r.elevation or .4,
+                    r.climate_mean_moisture or r.moisture or .4,r.biomass or 0,nil,r.temperature,style=="desert",false,style)
+            end
+        end
+        Story.picture(self,Story.ui,c,cx,cy,width,hero_h)
+    else
+        if species then add_species_portrait(self,species,cx,cy,220,true,nil) end
+        add_text(self,cx,low+19,"СОХРАНИЛАСЬ ЗАПИСЬ, НО НЕ ВИД МЕСТА",.46,COLORS.muted)
+    end
+    add_text(self,cx,low-15,page.switch,.55,COLORS.selected)
+    history_wrap(self,cx,low-30,math.min(820,width-30),page.prose,.61,COLORS.text)
+    add_button(self,cx,54,170,34,"К РОДУ","figure_episode_back",true)
+    if self.figure_episode>1 then
+        add_button(self,cx-width*.31,54,236,34,pages[1].event.year.." · К НАЧАЛУ","figure_episode_first",false)
+    elseif pages[2] then
+        add_button(self,cx+width*.31,54,236,34,pages[2].event.year.." · ПРОДОЛЖЕНИЕ","figure_episode_later",false)
+    end
+    return true
+end
+
 local function draw_figures_reader(self,g)
     local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
-    if not v then self.figure_line=nil; return end
+    if not v then self.figure_line,self.figure_episode=nil,nil; return end
+    if self.figure_episode and draw_figures_episode(self,g,v) then return end
     local person,line=v.person,v.line
     local cx=g.width*.5
     local span=math.min(1100,g.width-2*g.margin)
@@ -3365,6 +3411,9 @@ local function draw_figures_reader(self,g)
     local col,detail=span*.43,span*.50
     local gold=COLORS.selected
     add_text(self,cx,heading,"РОД «"..line.name.."»",.80,gold)
+    if #FiguresReader.episodes(line)>0 then
+        add_button(self,rx,heading,166,30,"ДЕЛО РОДА","figure_episode_first",true)
+    end
     add_text(self,lx,heading-33,"ЖИЗНИ РОДА  ·  "..#line.people,.52,COLORS.accent)
     add_text(self,rx,heading-33,tostring(person.name),.73,gold)
     add_box(self,lx,heading-205,col+20,305,COLORS.border)
@@ -4194,6 +4243,10 @@ local function release_hidden_illustrations(self)
     if self.view~="history" or not self.story_open then
         release_texture(self,"eon_story_site")
     end
+    if self.view~="history" or not self.figure_episode then
+        release_texture(self,"eon_figure_episode_1")
+        release_texture(self,"eon_figure_episode_2")
+    end
     if self.view~="region" then
         release_texture(self,FOREST_DETAIL_NAME)
         self.forest_detail_job,self.forest_detail_failed=nil,nil
@@ -4447,7 +4500,7 @@ local function set_world(self, world, index, save_blocked)
     self.species_habitat_owner, self.species_habitat_biome = nil, nil
     self.history_offset, self.history_filter, self.history_event, self.history_colors = nil, nil, nil, nil
     self.founding_notice,self.founding_read,self.founding_species=nil,nil,nil
-    self.figure_line,self.figure_person=nil,nil
+    self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil
     self.technology_selected, self.creator_status = nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
     sync_audio(self, true)
@@ -4581,7 +4634,17 @@ local function apply_action(self, action)
             if self.android_probe then
                 print("EON FIGURES CLOSE year="..self.world.meta.year.." season="..self.world.planet.climate.season_index)
             end
-            self.figure_line,self.figure_person=nil,nil
+            self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil
+        elseif action:sub(1,15)=="figure_episode_" then
+            local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
+            local target=action=="figure_episode_first" and 1 or action=="figure_episode_later" and 2 or nil
+            local pages=v and FiguresReader.episodes(v.line) or {}
+            local page=target and pages[target]
+            self.figure_episode=page and target or nil
+            if self.android_probe and page then
+                print("EON FIGURE EPISODE scene="..page.event.year.." region="..page.event.region_id..
+                    " saved_scene="..tostring(page.event.site~=nil).." world="..self.world.meta.year.." season="..self.world.planet.climate.season_index)
+            end
         else
             local line,person=self.figure_line or 1,self.figure_person or 1
             if action=="figure_next_line" then
@@ -4602,7 +4665,7 @@ local function apply_action(self, action)
         self.scene_dirty=true
         return
     elseif self.figure_line and action:sub(1,5)=="view_" then
-        self.figure_line,self.figure_person=nil,nil
+        self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil
     end
     if action=="founding_open" then
         local e=not self.creator_modal and self.founding_notice and ChronicleView.links(self.world,self.founding_notice)

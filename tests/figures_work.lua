@@ -26,6 +26,15 @@ assert(heir.reserve_taken.from_id==author.id and heir.parent_id==author.id and h
 assert(created.stock_after>0 and approx(created.food_before,created.food_after+created.stock_after))
 assert(used.food_after>used.food_before and approx(used.stock_before-used.stock_after,used.food_after-used.food_before))
 assert(Reader.story(v):find("излишка",1,true))
+local pages=Reader.episodes(v.line)
+assert(#pages==2 and pages[1].event==created and pages[2].event==used)
+assert(created.site.id==used.site.id and created.site.id==23)
+assert(created.site~=world.planet.map.regions[23] and used.site~=world.planet.map.regions[23])
+assert(pages[2].prose:find("всё, что осталось",1,true))
+local region=used.region_id
+used.region_id=region+1
+assert(#Reader.episodes(v.line)==1,"a use from another place must not close the chapter")
+used.region_id=region
 assert(Reader.story(Reader.select(world,1,v.child)):find("Два года спустя",1,true))
 
 -- An unrelated resident with the same name must not take over based on a matching name.

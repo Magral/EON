@@ -73,14 +73,15 @@ local function lerp_rgba(sprite, size, sx, sy, u, v)
         b*p+b1*q+b2*s+b3*t, a*p+a1*q+a2*s+a3*t
 end
 
-function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height, hero_aspect, water_foreground, smooth, view_offset)
+function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height, hero_aspect, water_foreground, smooth, view_offset, scene_scale)
     sprite_size = sprite_size or M.SIZE
     local waterline = sprite_size / 4
     -- Close observation fills the frame without stretching the city on 20:9.
     -- The regular scenes keep their composition and exact previous pixels.
-    local size_x = math.max(1, math.floor(hero_aspect
-        and math.min(width*.88, width*2.15/hero_aspect) or math.min(width, height * 1.65)))
-    local size_y = math.max(1, math.floor(height * (hero_aspect and 1.14 or 0.97)))
+    local scale = scene_scale or 1
+    local size_x = math.max(1, math.floor(scale*(hero_aspect
+        and math.min(width*.88, width*2.15/hero_aspect) or math.min(width, height * 1.65))))
+    local size_y = math.max(1, math.floor(height * (hero_aspect and 1.14 or 0.97)*scale))
     local left = math.floor((width - size_x) * 0.5 + width * (view_offset or 0))
     local bottom = math.floor(height * (foundation_height or .36) - size_y * .25)
     local haze = math.max(0, math.min(1, pollution or 0))

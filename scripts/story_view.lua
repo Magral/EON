@@ -96,10 +96,10 @@ function M.action(s,action,save)
     return true
 end
 
-local function picture(s,ui,c,x,y,w,h)
+function M.picture(s,ui,c,x,y,w,h)
     local r=c.land
     local seed=s.world.meta.seed
-    local name="eon_story_site"
+    local name=c.texture or "eon_story_site"
     local key=seed.."/"..c.id.."/"..r.id.."/"..c.year.."/"..r.biome.."/"..tostring(math.floor(w/h*128+.5))
     local present=c.after.population and c.after.population>0 and c.after.society
     local aquatic=r.biome=="ocean" or r.biome=="wetland"
@@ -110,17 +110,20 @@ local function picture(s,ui,c,x,y,w,h)
     local texture=s.dynamic_textures[name]
     if not texture or texture.revision~=key then
         local color=Identity.planet(s.world).biome_colors[r.biome]
-        local width,height=768,320
-        local pixels=Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture)
+        local width,height=c.raster_w or 768,c.raster_h or 320
+        local pixels=c.terrain and c.terrain(r,seed,width,height,w/h)
+            or Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture)
         local Flora=require "scripts.panorama_foreground"
         local ground=Flora.settings(r)
-        if ground then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,56) end
+        if ground and not c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,56) end
         if present then
             local density=math.min(7,3+math.floor(math.sqrt(c.after.population)*.40))
             local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true)
             pixels=Town.in_landscape(pixels,width,height,sprite,aquatic,r.pollution,Close.HERO_SIZE,
-                not aquatic and .24 or nil,nil,aquatic,true,travel and .14 or nil)
+                not aquatic and (c.reserve_scene and .19 or .24) or nil,nil,aquatic,true,
+                travel and .14 or nil,c.reserve_scene and .77 or nil)
         end
+        if ground and c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,72) end
         if not ui.upload(s,name,width,height,pixels,key) then return end
     end
     gui.set_texture(ui.box(s,x,y,w,h,vmath.vector4(1,1,1,1)),name)
@@ -179,7 +182,7 @@ function M.draw(s,g,u)
     local art_y,art_h=(top+foot+caption)*.5,body_h-caption
     if c.portrait and c.land then
         local w,h=art_w-5,art_h-4
-        if c.land.biome~="ocean" then picture(s,u,c,ix,art_y,w,h) end
+        if c.land.biome~="ocean" then M.picture(s,u,c,ix,art_y,w,h) end
         u.field(s,c.portrait,c.land,ix,art_y,w,h)
         if s.story_diagnose and s.field_probe~=c.id then
             s.field_probe=c.id
@@ -194,7 +197,7 @@ function M.draw(s,g,u)
         u.wrap(s,ix,cy-23,art_w*.84,c.now,.60,C.text)
     else
         local art_y,art_h=(top+foot+caption)*.5,body_h-caption
-        picture(s,u,c,ix,art_y,art_w-5,art_h-4)
+        M.picture(s,u,c,ix,art_y,art_w-5,art_h-4)
     end
     u.box(s,ix,foot+caption*.5,art_w-4,caption-3,deep)
     u.box(s,ix,foot+caption,art_w-4,1,gold)

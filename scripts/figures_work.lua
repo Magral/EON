@@ -23,17 +23,28 @@ local function descends(p,ancestor,by_id)
     return false
 end
 
-local function event(town,p,year,kind,before,after,food_before)
+local function event(world,town,p,year,kind,before,after,food_before)
+    local map=world.planet and world.planet.map
+    local r=map and map.regions[town.region_id]
+    local climate=world.planet and world.planet.climate
+    local site=r and {id=r.id,biome=r.biome,elevation=r.elevation,moisture=r.moisture,
+        biomass=r.biomass,climate_mean_moisture=r.climate_mean_moisture,
+        light=math.floor(((climate and climate.insolation) or .80)*12+.5),
+        pollution=r.pollution,temperature=r.temperature}
+    local era=0
+    for _,s in ipairs(world.civilization.societies or {}) do
+        if s.id==town.civilization_id then era=s.tech_level or 0; break end
+    end
     return {year=year,settlement_id=town.id,region_id=town.region_id,
         kind=kind,person_id=p.id,stock_before=before,stock_after=after,
-        food_before=food_before,food_after=town.food}
+        food_before=food_before,food_after=town.food,population=town.population,site=site,era=era}
 end
 
 local function normal_surplus(town)
     return (town.food_security or 0)>=.96 and math.max(0,(town.food or 0)-town.population*.003) or 0
 end
 
-local function store(line,town,year,by_id)
+local function store(world,line,town,year,by_id)
     local work=line.reserve
     if not work then
         local founder=line.people[1]
@@ -41,7 +52,7 @@ local function store(line,town,year,by_id)
         if not adult(founder,year) or year<founder.first_seen+2 or amount<.035 then return end
         local original=town.food
         town.food=original-amount
-        work={created=event(town,founder,year,"opened_reserve",0,amount,original),
+        work={created=event(world,town,founder,year,"opened_reserve",0,amount,original),
             stock=amount,last_year=year,keeper_id=founder.id}
         line.reserve=work
         founder.reserve_opened=year
@@ -72,7 +83,7 @@ local function store(line,town,year,by_id)
     if used>EPS then
         town.food,work.stock=food+used,before-used
         if not keeper.reserve_first_used then
-            keeper.reserve_first_used=event(town,keeper,year,"released_reserve",before,work.stock,food)
+            keeper.reserve_first_used=event(world,town,keeper,year,"released_reserve",before,work.stock,food)
         end
     else
         local added=math.min(math.max(0,.18-before),normal_surplus(town)*.14)
@@ -93,7 +104,7 @@ function M.step(world,year)
     for _,line in ipairs(figures.lines) do
         local town=towns[line.settlement_id]
         if town and town.population>0 and town.civilization_id==line.society_id and not line.untraced then
-            store(line,town,year,index(line))
+            store(world,line,town,year,index(line))
         end
     end
 end
