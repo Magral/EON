@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'pixel/**'
+      - 'game.project'
       - '.github/workflows/pixel-map-android.yml'
       - 'tests/android_pixel_map.sh'
       - 'tests/android_pixel_map.settings'
@@ -21,7 +22,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Build EON with the opt-in map
+      - name: Build EON with its default map
         run: |
           curl -fsSL --retry 3 -o bob.jar https://github.com/defold/defold/releases/download/1.14.1/bob.jar
           java -jar bob.jar --platform arm64-android --architectures x86_64-android \

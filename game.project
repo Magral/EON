@@ -24,3 +24,6 @@ immersive_mode = 1
 display_cutout = 0
 package = com.magral.eon
 version_code = 2
+
+[eon]
+pixel_globe = 1
