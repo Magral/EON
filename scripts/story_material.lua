@@ -42,7 +42,14 @@ function M.field(world,s)
     local f={id="field/"..s.id,subject=s.id,year=year,where=source,biome=regions[source].biome,
         participants={{id=s.id,species=M.identity(s)}},lens="field",acts={},effects={},
         snapshot={home=home,peak=peak,habitat=regions[home].biome,year=year}}
-    local state={subject="@centre",verb="@here",site=regions[home].biome,source="populations"}
+    local old=s.founder_traits and s.founder_traits.senses
+    local now=s.traits and s.traits.senses
+    if old and now and old~=now and s.role~="producer" then
+        f.before,f.after={senses=old},{senses=now}
+        f.scales={{key="senses",subject="по сравнению с предками чувствительность",
+            up="возросла",down="снизилась",weight=2}}
+    end
+    local state={subject="@centre",verb="@here",site=regions[home].biome,source="populations",weight=4}
     if move then
         local dest=move.to_region
         f.path={from=source,to=dest,scope=s.id,goods="@group"}

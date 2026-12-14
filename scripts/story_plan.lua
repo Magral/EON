@@ -1,4 +1,4 @@
--- No event names, seed, prose, or mutable world references.
+-- Select evidence without consulting a live world or generating prose.
 local Material=require "scripts.story_material"
 local M={}
 local function best(pool,exclude)
@@ -116,12 +116,20 @@ function M.build(f,history)
     end
     plan.edge,plan.pattern=crossing(f,head)
     if plan.edge then
+        local times={[head.season]=true}
+        plan.visits=1
+        for _,e in ipairs(f.nearby) do
+            if e.from==f.path.from and e.to==f.path.to and e.season and not times[e.season] then
+                times[e.season]=true
+                plan.visits=plan.visits+1
+            end
+        end
         plan.mode=plan.pattern=="rhythm" and "habit" or "meeting"
         plan.early,plan.late=head,plan.edge
         if head.season>plan.edge.season then plan.early,plan.late=plan.edge,head end
-        if plan.pattern~="rhythm" then plan.portrait=nil end
+        if plan.pattern~="rhythm" or plan.detail and plan.detail.position=="destination" then plan.portrait=nil end
     end
-    plan.trace={counterpart=plan.counterpart and plan.counterpart.id,reason=f.reason,
+    plan.trace={visits=plan.visits,counterpart=plan.counterpart and plan.counterpart.id,reason=f.reason,
         condition=plan.setting and plan.setting.verb,previous=plan.previous and plan.previous.id,
         via=plan.via and plan.via.id,repeated=plan.repeated and plan.repeated.id,
         pattern=plan.pattern,edge=plan.edge and plan.edge.id,mode=plan.mode,subject=f.subject,where=f.where,year=f.year,

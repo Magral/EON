@@ -12,7 +12,7 @@ local species={
 }
 local terrain={
     grassland={"в степи","в степь","из степи","степь","степь"},
-    temperate_forest={"в лесу","в лес","из леса","умеренный лес","умеренный лес"},
+    temperate_forest={"в умеренном лесу","в умеренный лес","из умеренного леса","умеренный лес","умеренный лес"},
     boreal_forest={"в хвойном лесу","в хвойный лес","из хвойного леса","хвойный лес","хвойный лес"},
     rainforest={"во влажном лесу","во влажный лес","из влажного леса","влажный лес","влажный лес"},
     alpine={"высоко в горах","в горы","с гор","высокогорье","высокогорье"},
@@ -85,7 +85,7 @@ local function clause(f,v)
     if not v then return "" end
     if v.subject=="@diet" then
         local food=names({participants={v.object}})[1]
-        return "в пищу "..names(f)[3].." теперь идут и "..food
+        return "в рационе "..names(f)[2].." появились "..food
     end
     if v.subject=="@centre" then
         local where=land({biome=v.site})[1]
@@ -144,13 +144,21 @@ local function render(plan)
         if plan.pattern=="rhythm" then
             title="Один и тот же путь"
             opening=clause(f,plan.portrait)
-            if plant then
-                lead=when.." "..group[1].." расселялись "..route
-                tail=thenAt.." они снова распространялись в том же направлении"
-            elseif f.snapshot and f.snapshot.home==f.path.to then
+            if plan.detail and plan.detail.position=="destination" then
                 opening="больше всего "..group[2].." сейчас "..finish[1]
                 lead="сюда они перебирались "..start[3].." и "..when..", и "..thenAt
+                if plant then lead="сюда они расселялись "..start[3].." и "..when..", и "..thenAt end
                 tail=""
+            elseif plan.visits==4 then
+                if plant then
+                    lead="весной "..group[1].." расселялись "..route
+                    tail="летом путь повторился. И осенью, и зимой — всё туда же"
+                else
+                    lead="сезон за сезоном, с весны до зимы, "..group[1].." перебирались "..route
+                end
+            elseif plant then
+                lead=when.." "..group[1].." расселялись "..route
+                tail=thenAt.." они снова распространялись в том же направлении"
             elseif a.origin==a.site then
                 lead=when.." часть "..group[2].." перебралась на соседний участок"
                 tail=thenAt.." движение между этими участками повторилось"
@@ -159,27 +167,23 @@ local function render(plan)
             end
         elseif plan.pattern=="confluence" then
             title="Место встречи"
-            opening=finish[2].." "..group[1].." "..moved.." с двух сторон"
+            opening=finish[2].." "..group[1].." "..moved.." с разных сторон"
             lead=when.." — "..start[3]..", "..(same and "тогда же" or thenAt).." — "..land({biome=b.origin})[3]
         else
             title=plan.pattern=="opposite" and "В обе стороны" or "Разные пути"
             opening=when.." "..group[1].." "..moved.." "..(a.origin==a.site and "на соседний участок" or route)
             lead=(same and "в тот же сезон" or thenAt).." "..(plan.pattern=="opposite" and
                 "движение шло и в обратную сторону" or
-                "с того же места "..group[1].." "..moved.." "..land({biome=b.site})[2])
+                "оттуда же — "..land({biome=b.site})[2])
         end
-        if plan.detail and plan.detail.position=="destination" then
+        if plan.pattern~="rhythm" and plan.detail and plan.detail.position=="destination" then
             tail="больше всего "..group[2].." сейчас "..land({biome=plan.head.site})[1]
         end
     elseif plan.mode=="portrait" then
         local outline=clause(f,plan.portrait)
-        if f.lens=="field" and plan.head.origin then
-            title=here[1]
-            title=cap(title)
-            opening=outline
-        elseif f.lens=="field" then
+        if f.lens=="field" then
             title=cap(here[1])
-            tail=outline
+            opening=outline
         else
             opening=sentence(outline)
         end
@@ -303,6 +307,7 @@ local function render(plan)
     if plan.mode=="choice" then
         opening=join("На этот раз в выбор вмешался Создатель.",sentence(opening))
     end
+    if opening==tail or lead==tail then tail="" end
     if f.cause then lead=lead:gsub("%.$","")..", потому что "..clause(f,f.cause) end
     if f.motive then opening=join(sentence(opening),sentence(clause(f,f.motive))) end
     return title,join(sentence(opening),sentence(lead)),tail~="" and sentence(tail) or nil

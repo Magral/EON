@@ -2313,7 +2313,7 @@ local function draw_species_panel(self, g)
         if species.extinct then generation = "ВЫМЕР" end
         local note=Story.species(self.world,species)
         if note then
-            Story.ui.wrap(self,center,g.height-391,w-6,note,.39,COLORS.text)
+            Story.ui.wrap(self,center,g.height-388,w-6,note,#note>285 and .35 or .39,COLORS.text)
         else
             add_text(self, center, g.height - 407, generation, .46, COLORS.muted)
         end
