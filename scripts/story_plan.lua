@@ -1,5 +1,6 @@
 -- Select evidence without consulting a live world or generating prose.
 local Material=require "scripts.story_material"
+local Craft=require "scripts.story_craft"
 local M={}
 local function best(pool,exclude)
     local winner
@@ -129,7 +130,9 @@ function M.build(f,history)
         if head.season>plan.edge.season then plan.early,plan.late=plan.edge,head end
         if plan.pattern~="rhythm" or plan.detail and plan.detail.position=="destination" then plan.portrait=nil end
     end
-    plan.trace={visits=plan.visits,counterpart=plan.counterpart and plan.counterpart.id,reason=f.reason,
+    plan.craft=Craft.select(f,history,head)
+    plan.trace={craft=plan.craft and plan.craft.kind,
+        craft_prior=plan.craft and plan.craft.prior and plan.craft.prior.id,visits=plan.visits,counterpart=plan.counterpart and plan.counterpart.id,reason=f.reason,
         condition=plan.setting and plan.setting.verb,previous=plan.previous and plan.previous.id,
         via=plan.via and plan.via.id,repeated=plan.repeated and plan.repeated.id,
         pattern=plan.pattern,edge=plan.edge and plan.edge.id,mode=plan.mode,subject=f.subject,where=f.where,year=f.year,

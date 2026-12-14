@@ -70,6 +70,13 @@ local function chapter(w,e)
               biomass=r.biomass,moisture=r.moisture,climate_mean_moisture=r.climate_mean_moisture,
               light=math.floor((w.planet.climate.insolation or .8)*12+.5)}}
     c.species,c.era=portrait(w,e)
+    if e.action=="fragmentation" and e.after.society then
+        local heir=find(w.civilization.societies,e.after.society)
+        local old=heir and find(w.civilization.societies,heir.predecessor_id)
+        if old and old.id==e.actor and old.name then
+            c.continuity={id=old.id,name=old.name,holder=heir.id,predecessor=old.id}
+        end
+    end
     return c
 end
 
@@ -139,7 +146,18 @@ function M.scene(book,c)
         if chapter.id==c.id then break end
         if chapter.id<c.id then known[#known+1]=Facts.from_chapter(chapter) end
     end
-    return Planner.build(Facts.from_chapter(c),known)
+    local fact=Facts.from_chapter(c)
+    if fact.continuity and fact.continuity.predecessor then
+        -- A previous chapter whose confirmed society is the predecessor can
+        -- anchor this transition. Do not equate settlements with families.
+        for _,previous in ipairs(known) do
+            local holder=(previous.after or {}).society or (previous.before or {}).society
+            if not previous.continuity and holder==fact.continuity.predecessor then
+                previous.continuity={id=holder,holder=holder,name=fact.continuity.name}
+            end
+        end
+    end
+    return Planner.build(fact,known)
 end
 
 -- Explicit diagnostic switch. Read the same plan that produced the displayed text.
