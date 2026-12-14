@@ -159,19 +159,19 @@ end
 -- own target before the first default-window operation.
 local PIXEL_COLOR=graphics.BUFFER_TYPE_COLOR0_BIT
 local PIXEL_DEPTH=graphics.BUFFER_TYPE_DEPTH_BIT
-local PIXEL_SIZE=1024
+local PIXEL_WIDTH,PIXEL_HEIGHT=1536,1024
 local function bake_pixel(self)
     local q=self.pixel_request
     if not q or q.serial==self.pixel_baked then return end
     if not self.pixel_target then
-        local c={format=graphics.TEXTURE_FORMAT_RGBA,width=PIXEL_SIZE,height=PIXEL_SIZE,
+        local c={format=graphics.TEXTURE_FORMAT_RGBA,width=PIXEL_WIDTH,height=PIXEL_HEIGHT,
             min_filter=graphics.TEXTURE_FILTER_LINEAR,mag_filter=graphics.TEXTURE_FILTER_LINEAR,
             u_wrap=graphics.TEXTURE_WRAP_CLAMP_TO_EDGE,v_wrap=graphics.TEXTURE_WRAP_CLAMP_TO_EDGE}
-        local d={format=graphics.TEXTURE_FORMAT_DEPTH,width=PIXEL_SIZE,height=PIXEL_SIZE}
+        local d={format=graphics.TEXTURE_FORMAT_DEPTH,width=PIXEL_WIDTH,height=PIXEL_HEIGHT}
         self.pixel_target=render.render_target({[PIXEL_COLOR]=c,[PIXEL_DEPTH]=d})
     end
     render.set_render_target(self.pixel_target)
-    render.set_viewport(0,0,PIXEL_SIZE,PIXEL_SIZE)
+    render.set_viewport(0,0,PIXEL_WIDTH,PIXEL_HEIGHT)
     render.set_depth_mask(true)
     render.clear({[PIXEL_COLOR]=vmath.vector4(),[PIXEL_DEPTH]=1})
     render.disable_state(graphics.STATE_BLEND)
@@ -179,12 +179,13 @@ local function bake_pixel(self)
     render.disable_state(graphics.STATE_CULL_FACE)
     render.enable_state(graphics.STATE_DEPTH_TEST)
     local alpha=q.ground or 0
+    local aspect=q.aspect or 1
     if alpha<.999 then
         local y,p=q.yaw,q.pitch
         local aim=vmath.vector3(math.sin(y)*math.cos(p),math.sin(p),math.cos(y)*math.cos(p))
         render.set_view(vmath.matrix4_look_at(aim*300,vmath.vector3(),vmath.vector3(0,1,0)))
         local hh=112/(q.zoom or 1)
-        render.set_projection(vmath.matrix4_orthographic(-hh,hh,-hh,hh,.1,640))
+        render.set_projection(vmath.matrix4_orthographic(-hh*aspect,hh*aspect,-hh,hh,.1,640))
         self.pixel_constants.focus=vmath.vector4(aim.x,aim.y,aim.z,0)
         self.pixel_constants.orbit=vmath.vector4(.060,0,0,0)
         render.draw(self.pixel_pred,{constants=self.pixel_constants})
@@ -198,7 +199,7 @@ local function bake_pixel(self)
         local up=vmath.normalize(vmath.vector3(0,t,t-1))
         render.set_view(vmath.matrix4_look_at(eye,target,up))
         local hh=38/q.lzoom
-        render.set_projection(vmath.matrix4_orthographic(-hh,hh,-hh,hh,.1,640))
+        render.set_projection(vmath.matrix4_orthographic(-hh*aspect,hh*aspect,-hh,hh,.1,640))
         self.pixel_water.flow_time=vmath.vector4(q.clock,q.z,t,alpha)
         local opts={constants=self.pixel_water}
         if alpha<.999 then

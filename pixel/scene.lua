@@ -12,6 +12,11 @@ local function fitted_radius(full, orbit, zoom)
  -- presentation size before the world/ground overlap to keep the close-up.
  return Flight.mix(orbit,full,Flight.ease(((zoom or 1)-1)/.64))
 end
+local function frame_aspect(cam,paint,radius)
+ -- Match the available left panel: leave the controls and sidebar intact.
+ local max_aspect=math.max(1,math.min(1.46,paint.available_width/(radius*2.24)))
+ return Flight.mix(1,max_aspect,Flight.ease(cam.blend))
+end
 function M.enabled()
  return sys.get_config_int("eon.pixel_globe",0)==1
 end
@@ -57,7 +62,7 @@ local function request(self,cam,trace)
  serial=serial+1
  msg.post("@render:","eon_pixel_map_bake",{serial=serial,seed=w.meta.seed,year=w.meta.year,
   yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
-  lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,trace=trace})
+  aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,trace=trace})
 end
 function M.ground(self)
  local paint=self.pixel_paint
@@ -77,7 +82,7 @@ function M.input(self,action_id,action)
  if c.mode~="ground" or (action_id~=hash("touch") and action_id~=nil) then return end
  if not action.screen_x or not action.screen_y then return end
  local m=gui.screen_to_local(self.pixel_map_node,vmath.vector3(action.screen_x,action.screen_y,0))
- if action.pressed and m.y>p.bottom and m.y<p.top and math.abs(m.x-p.x)<p.radius*1.12 and math.abs(m.y-p.y)<p.radius*1.12 then
+ if action.pressed and m.y>p.bottom and m.y<p.top and math.abs(m.x-p.x)<p.radius*1.12*(c.aspect or 1) and math.abs(m.y-p.y)<p.radius*1.12 then
   c.drag={x=m.x,y=m.y};return true
  end
  if c.drag then
@@ -97,12 +102,13 @@ local function show_marker(p)
   for _,n in ipairs(p.marker) do gui.set_enabled(n,false) end
   return
  end
- local x,y,r=Flight.outline(cam.dir,cam.yaw,cam.pitch,cam.zoom,1)
+ local aspect=cam.aspect or 1
+ local x,y,r=Flight.outline(cam.dir,cam.yaw,cam.pitch,cam.zoom,aspect)
  if not x then for _,n in ipairs(p.marker) do gui.set_enabled(n,false) end;return end
  local wh=p.radius*2.24
  local half=math.max(9,math.min(48,r*wh))
  local span=math.max(4,half*.43)
- local cx,cy=p.x+(x-.5)*wh,p.y+(y-.5)*wh
+ local cx,cy=p.x+(x-.5)*wh*aspect,p.y+(y-.5)*wh
  local ink=vmath.vector4(.99,.78,.34,alpha)
  for i,sy in ipairs({-1,1}) do for j,sx in ipairs({-1,1}) do
   local k=(i-1)*4+(j-1)*2
@@ -134,9 +140,11 @@ function M.tick(self,dt)
  if paint.cam.mode=="down" or paint.cam.mode=="ground" then Towns.step(paint.cam,self.world) end
  if moved then
   local radius=fitted_radius(paint.full_radius,paint.orbit_radius,paint.cam.zoom)
-  if paint.radius~=radius then
+  local aspect=frame_aspect(paint.cam,paint,radius)
+  if paint.radius~=radius or paint.cam.aspect~=aspect then
    paint.radius=radius
-   gui.set_size(self.pixel_map_node,vmath.vector3(radius*2.24,radius*2.24,0))
+   paint.cam.aspect=aspect
+   gui.set_size(self.pixel_map_node,vmath.vector3(radius*2.24*aspect,radius*2.24,0))
   end
   request(self,paint.cam,false);show_marker(paint)
  end
@@ -167,13 +175,17 @@ function M.draw(self,g,a)
  local lower=math.max(g.map_near_bottom,g.layer_y+16)
  local orbit_radius=math.min(full_radius,math.max(1,math.min(g.map_near_top-y,y-lower)-8))
  local radius=fitted_radius(full_radius,orbit_radius,cam.zoom)
- local node=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(radius*2.24,radius*2.24,0))
+ local available=2*math.min(x-g.margin-54,g.map_end-16-x)
+ local previous_aspect=cam.aspect or 1
+ cam.aspect=frame_aspect(cam,{available_width=available},radius)
+ if previous_aspect~=cam.aspect then request(self,cam,false) end
+ local node=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(radius*2.24*cam.aspect,radius*2.24,0))
  gui.set_material(node,"pixel_present")
  gui.set_color(node,vmath.vector4(1,1,1,1))
  self.nodes[#self.nodes+1]=node
  self.map_position_node=node;self.pixel_map_node=node
  local map=w.planet.map
- local paint={cam=cam,x=x,y=y,radius=radius,full_radius=full_radius,orbit_radius=orbit_radius,yaw=cam.yaw,pitch=cam.pitch,trails={},time=self.pixel_trade_time or 0,marker={},bottom=g.map_near_bottom,top=g.map_near_top}
+ local paint={cam=cam,x=x,y=y,radius=radius,available_width=available,full_radius=full_radius,orbit_radius=orbit_radius,yaw=cam.yaw,pitch=cam.pitch,trails={},time=self.pixel_trade_time or 0,marker={},bottom=g.map_near_bottom,top=g.map_near_top}
  for i=1,8 do
   local edge=gui.new_box_node(vmath.vector3(),vmath.vector3(1,1,0))
   gui.set_enabled(edge,false);self.nodes[#self.nodes+1]=edge;paint.marker[i]=edge
