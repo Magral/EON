@@ -24,4 +24,17 @@ function M.cover(h,wet,land_temp,mean_temp,pattern,ridge)
  local alpine=clamp((h-.29)*2.60+(ridge-.55)*1.45)*clamp((.54-land_temp)*3)
  return math.max(blanket,alpine)*moisture
 end
+-- An orbit is an annual overview. A descent measures the latest completed
+-- season once and keeps it for the whole streamed visit.
+function M.snapshot(world,seasonal)
+ local src=world.planet.map
+ local map={width=src.width,height=src.height,regions={}}
+ for i,r in ipairs(src.regions) do
+  local t=r.climate_mean_temperature or r.temperature
+  local m=r.climate_mean_moisture or r.moisture
+  map.regions[i]={temperature=seasonal and r.temperature or t,moisture=seasonal and r.moisture or m,
+   elevation=r.elevation,ocean_threshold=r.ocean_threshold,climate_mean_temperature=t}
+ end
+ return {planet={map=map,profile=world.planet.profile,climate={}}}
+end
 return M

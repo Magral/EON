@@ -28,14 +28,16 @@ function M.focus(a,world,region)
  a.x,a.z,a.wantx,a.wantz,a.surface_y=0,0,0,0,0
  a.mark_opacity=0
 end
-function M.toggle(a,world,region)
+function M.toggle(a,world,region,snapshot)
  if a.mode=="orbit" then
   local x,y,z=Observe.xyz(world.planet.map,region)
   local aim=vmath.vector3(x,y,z)
   set_direction(a,aim)
   if a.stream then Stream.clear(a.stream) end
-  a.stream=Stream.new(Patch.context(world.meta.seed,aim,a.job.snapshot))
+  a.stream=Stream.new(Patch.context(world.meta.seed,aim,snapshot or a.job.snapshot))
   if sys.get_config_int("eon.pixel_climate_probe",0)==1 then
+   print(("EON PIXEL SURFACE SEASON year=%d season=%s"):format(world.meta.year,
+      tostring(world.planet.climate.current_season_index)))
    local r=region
    local h,wet,t,_,p,_,_,ridge,_,_,annual=a.stream.ctx.sample(x,y,z)
    print(("EON PIXEL CLIMATE ORBIT seed=%d year=%d sector=%d biome=%s h=%.3f mean=%.3f local=%.3f wet=%.3f cover=%.3f"):format(

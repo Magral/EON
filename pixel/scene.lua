@@ -3,6 +3,7 @@ local Observations=require "pixel.observations"
 local Camera=require "pixel.approach"
 local Towns=require "pixel.towns"
 local Flight=require "pixel.flight"
+local Surface=require "pixel.surface_climate"
 local socket=require "socket"
 local M={}
 local serial=0
@@ -25,15 +26,6 @@ function M.point(self,region)
  if not paint or not self.pixel_map_node then return end
  local dx,dy,z=Observations.project(self.world.planet.map,region,paint.yaw,paint.pitch)
  return paint.x+dx*paint.radius,paint.y+dy*paint.radius,z>.055 and paint.cam.mode=="orbit"
-end
-local function terrain_snapshot(world)
- local src=world.planet.map
- local map={width=src.width,height=src.height,regions={}}
- for i,r in ipairs(src.regions) do
-  map.regions[i]={temperature=r.temperature,moisture=r.moisture,elevation=r.elevation,ocean_threshold=r.ocean_threshold,
-   climate_mean_temperature=r.climate_mean_temperature or r.temperature}
- end
- return {planet={map=map,profile=world.planet.profile,climate={}}}
 end
 function M.pick(self,position)
  local paint=self.pixel_paint
@@ -75,7 +67,10 @@ function M.toggle(self)
  if not self.pixel_map_node or not self.pixel_paint then return false end
  local cam=self.pixel_paint.cam
  local region=self.world.planet.map.regions[self.selected_region or 0]
- if region and Camera.toggle(cam,self.world,region) then self.scene_dirty=true end
+ if region then
+  local snapshot=cam.mode=="orbit" and Surface.snapshot(self.world,true) or nil
+  if Camera.toggle(cam,self.world,region,snapshot) then self.scene_dirty=true end
+ end
  return true
 end
 function M.input(self,action_id,action)
@@ -165,7 +160,7 @@ function M.draw(self,g,a)
  if not M.enabled() or self.view~="map" or self.layer~="biome" then return false end
  local w=self.world
  if not self.pixel_job or self.pixel_job.world~=w then
-  local snapshot=terrain_snapshot(w)
+  local snapshot=Surface.snapshot(w,false)
   self.pixel_job={world=w,snapshot=snapshot,task=coroutine.create(function()return Tiles.generate(w.meta.seed,snapshot)end)}
  end
  local job=self.pixel_job
