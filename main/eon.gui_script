@@ -1502,10 +1502,12 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     -- Steppe cards use the open-land painter with their own climate,
     -- rather than scaling the old low-detail generic terrain.
     local paint_biome=self.view=="tree" and region.biome=="grassland" and "savanna" or region.biome
+    local cold_card = self.view=="tree" and (paint_biome=="tundra" or paint_biome=="alpine")
     local layered = ValleyIllustration.supports(paint_biome) and band == 0
+        and (cold_card or (paint_biome~="tundra" and paint_biome~="alpine"))
     local arid = layered and region.biome == "desert"
     local close_forest = layered and not panorama and self.view=="map" and region.biome=="temperate_forest"
-    if arid or layered and paint_biome=="savanna" then
+    if arid or layered and (paint_biome=="savanna" or cold_card) then
         forest_moisture = math.floor(math.max(0,math.min(1,
             tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
     end
