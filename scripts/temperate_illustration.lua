@@ -60,7 +60,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local pause=checkpoint or no_checkpoint
     local recipe=HabitatRecipe.land(biome or (arid and "desert" or season~=nil and "boreal_forest" or "temperate_forest"),
         season,moisture,elevation,life)
-    local boreal,openland=recipe.boreal,recipe.open
+    local boreal,openland,treeless=recipe.boreal,recipe.open,recipe.treeless
     arid=recipe.arid
     local frost=recipe.frost
     local rng=Random.new((seed+region_id*371)%2147483647):fork(
@@ -263,6 +263,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         lb=.113+light*.22+shelf*.17+strata*.050
                     elseif boreal then
                         local snow=unit((frost*.84+rock*.39+rim*.55-below*2.7-.41)*2.65)
+                        if treeless then
+                            lr=.17+illumination*.45+rock*.19+grain
+                            lg=.20+illumination*.47+rock*.16+grain
+                            lb=.25+illumination*.48+rock*.12+grain
+                            snow=snow*unit(frost*2.7)
+                        end
                         local ice_light=.55+face*.26
                         lr,lg,lb=lr+(ice_light-lr)*snow,lg+(ice_light+.10-lg)*snow,lb+(ice_light+.20-lb)*snow
                     end
@@ -322,8 +328,17 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     lg=.138+slope*.37+mineral*.095+grit
                     lb=.085+slope*.28+mineral*.075+grit
                 elseif boreal then
-                    -- Snow belongs on cold exposed patches, not all surfaces.
+                    -- Match the bare high-country floor to the distant cliffs:
+                    -- talus first, with low growth and snow in separate patches.
+                    if treeless then
+                        local scree=unit(.5+strata*.58+seam*.45)
+                        local low=unit(patch*.74+.36)*recipe.growth
+                        lr=.21+lit*.23+scree*.105+grit*.58
+                        lg=.24+lit*.20+scree*.063+grit*.55+low*.09
+                        lb=.29+lit*.17+scree*.070+grit*.48-low*.052
+                    end
                     local cover=unit((frost*.73+patch*.47+strata*.57-damp*.11-.31)*4.3)
+                    if treeless then cover=cover*unit(frost*2.7) end
                     local ice_light=.48+lit*.31+grit*.77
                     lr,lg,lb=lr+(ice_light-lr)*cover,lg+(ice_light+.085-lg)*cover,lb+(ice_light+.17-lb)*cover
                 end
@@ -413,7 +428,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local cover=unit(fan*1.17)*(.56+plume*.39)
                     r,g,b=r+(lr-r)*cover,g+(lg-g)*cover,b+(lb-b)*cover
                 end
-            elseif y<channel_top then
+            elseif y<channel_top and (not treeless or wet) then
                 local edge=abs(x-open)-w*(1+.11*strata)
                 local channel=unit(.5-edge*width*.85)*unit((channel_top-y)*38)
                 local d=unit((channel_top-y)/channel_top)
@@ -488,9 +503,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local br,bg,bb=cloth[idx]:byte(1,3)
         cloth[idx]=pixel(br/255+(r*gain-br/255)*a,bg/255+(g*gain-bg/255)*a,bb/255+(b*gain-bb/255)*a)
     end
-    if not arid and not openland and trees==nil then trees=load_elements("trees",{"ridgewood","fernwood"}) end
-    if not arid and not openland and undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
-    if boreal and conifers==nil then conifers=load_elements("boreal",{"firs","canopy"}) end
+    if not arid and not openland and not treeless and trees==nil then trees=load_elements("trees",{"ridgewood","fernwood"}) end
+    if not arid and not openland and not treeless and undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
+    if boreal and not treeless and conifers==nil then conifers=load_elements("boreal",{"firs","canopy"}) end
     local botanical=not boreal and not openland and trees
     local function composite_element(q,source,mirror,haze,tint,shadow)
         local sh,sw=source.height,source.width
@@ -585,9 +600,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 end
             end
         end
-    elseif midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
+    elseif not treeless and midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
     local falls_head,falls_foot,falls_window
-    if not arid and not openland and midland then
+    if not arid and not openland and not treeless and midland then
         local placement=rng:fork("valley.landmarks.v1")
         local source=course(channel_top)
         if not boreal and basalt_asset==nil then
@@ -715,7 +730,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         -- scale increase as distance decreases, leaving a gap for the river.
         for band=2,1,-1 do
             local trees_per_bank=2+floor(life*2.7+moisture*.9)
-            if boreal and not conifers then break end
+            if treeless or (boreal and not conifers) then break end
             local ybase=band==2 and .401 or .329
             if ravine_style then ybase=band==2 and .426 or .315 end
             for bank_side=-1,1,2 do
@@ -811,7 +826,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local framed=close and not boreal and not arid and life>.06
     local density=floor(4+life*16)
     -- Far crowns mix with fog; the same valley opens between the closer banks.
-    for layer=(arid and 0 or 3),1,-1 do
+    for layer=((arid or treeless) and 0 or 3),1,-1 do
         local dist=(layer-1)*.34
         local trees={}
         local count=density+layer*5-(framed and layer==1 and 5 or 0)
@@ -945,7 +960,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     -- Frame the valley with nearby botanical shapes, leaving the central
     -- water passage open. Rocks are more frequent on exposed high slopes;
     -- plant clumps expand toward wet ground in biologically rich regions.
-    if undergrowth and not arid and not openland then
+    if undergrowth and not arid and not openland and not treeless then
         local parcels={}
         local layout=rng:fork("undergrowth.parcels.v1")
         local function place(kind,x,y,h,squash)

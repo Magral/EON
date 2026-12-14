@@ -9,7 +9,8 @@ local PlanetMap = require "scripts.planet_map"
 local ValleyIllustration = require "scripts.temperate_illustration"
 local OceanIllustration = require "scripts.ocean_illustration"
 local ProceduralIdentity = require "scripts.procedural_identity"
-local SpeciesPortrait = require "scripts.species_portrait"
+local StoryFauna = require "hybrid.story_fauna"
+local SpeciesFloor = require "hybrid.story_ocean_floor"
 local SettlementArt = require "scripts.settlement_art"
 local SettlementCloseArt = require "scripts.settlement_close_art"
 local DynamicTexture = require "visual_core.dynamic_texture"
@@ -166,40 +167,15 @@ local function species_art_role(role)
     return "herbivore"
 end
 
-local function add_species_portrait(self, species, x, y, diameter, cutout, habitat_region)
-    local seed = self.world.meta.seed
-    local lighting, light_key
-    if habitat_region then
-        local climate=self.world.planet.climate
-        local band=math.floor(((climate and climate.insolation) or .80)*12+.5)
-        local pos, _, dim=PlanetMap.landscape_light(seed,habitat_region.id,band)
-        local palette=ProceduralIdentity.planet(self.world).biome_colors
-        local ambient=palette[habitat_region.biome] or palette.ocean
-        lighting={x=pos,dim=dim,r=ambient.r,g=ambient.g,b=ambient.b}
-        light_key=habitat_region.id..":"..habitat_region.biome..":"..band
-    end
-    local traits = species.traits or {}
-    local key = table.concat({ tostring(seed), tostring(species.id), tostring(species.role),
-        tostring(species.lineage_id or species.parent_lineage_id or ""), tostring(species.mutation_count or 0),
-        tostring(traits.thermal_optimum), tostring(traits.defense),
-        tostring(traits.attack), tostring(traits.senses), tostring(traits.mobility), tostring(traits.resilience),
-        tostring((species.habitats or {}).ocean), tostring(not not cutout), light_key or "-" }, ":")
-    local name = "eon_selected_organism"
-    local size = SpeciesPortrait.SIZE
-    if self.species_portrait_key ~= key then
-        local pixels = cached_pixels(self, "species", key, function()
-            return SpeciesPortrait.rasterize(species, seed, cutout, false, lighting)
-        end)
-        local ready = upload_texture(self, name, size, size, pixels, key)
-        if ready then self.species_portrait_key = key end
-    end
-
-    if self.species_portrait_key == key then
-        local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
+local function add_species_portrait(self, species, x, y, diameter, cutout, habitat_region, options)
+    local opts=options or {portrait=true,max_width=diameter*.99}
+    local node=StoryFauna.draw(species,self.world.meta.seed,x,y,diameter*.92,opts)
+    if node then
+        self.nodes[#self.nodes+1]=node
     else
-        add_atlas_image(self, x, y, diameter, diameter, species_art_role(species.role), .25)
+        node=add_atlas_image(self,x,y,diameter*.74,diameter*.74,species_art_role(species.role),.25)
     end
+    return node
 end
 
 local ROLE_LABELS = {
@@ -521,17 +497,16 @@ end
 local function draw_header(self, g)
     add_box(self, g.width * 0.5, g.height - 24, g.width, 48, COLORS.panel)
     add_box(self, g.width * 0.5, g.height - 48, g.width, 1, COLORS.border)
-    local planet_header = self.view == "map"
-    local title_x = g.margin + (planet_header and 23 or 6)
-    if planet_header then
-        local halo=add_pie(self,g.margin+9,g.height-16,15,15,COLORS.migration)
-        gui.set_inner_radius(halo,6.1)
-        add_pie(self,g.margin+9,g.height-16,8,8,vmath.vector4(.14,.46,.54,1))
-    end
+    local title_x=g.margin+23
+    local px,py=g.margin+9,g.height-16
+    local halo=add_pie(self,px,py,15,15,vmath.vector4(.31,.67,.80,.85))
+    gui.set_inner_radius(halo,6.1)
+    add_pie(self,px,py,8,8,vmath.vector4(.14,.46,.54,1))
+    add_pie(self,px+2,py+2,3,3,vmath.vector4(.62,.85,.85,.92))
     local title = add_text(self, title_x, g.height - 16, "EON", .94, COLORS.text)
     gui.set_pivot(title, gui.PIVOT_W)
-    local descriptor = add_text(self, g.margin + (planet_header and 84 or 68), g.height - 16,
-        "ЖИВАЯ ПЛАНЕТА", planet_header and .45 or .54, COLORS.accent)
+    local descriptor = add_text(self,g.margin+84,g.height-16,
+        "ЖИВАЯ ПЛАНЕТА",.45,COLORS.accent)
     gui.set_pivot(descriptor, gui.PIVOT_W)
     add_button(self, g.margin + 258, g.height - 17, 82, 28,
         "НАСТР.", "view_settings", self.view == "settings")
@@ -564,22 +539,21 @@ local function draw_header(self, g)
         local x = start_x + (index - 0.5) * tab_width
         local active = self.view == item.id or (self.view == "science" and item.id == "technology")
             or ((self.view == "settlement" or self.view == "diplomacy") and item.id == "civilization")
-        if planet_header then
-            local marked=item.id=="creator" and self.world.creator.pending
-            local emphasis=active or marked
-            local hit=add_box(self,x,g.height-28,tab_width-5,30,
-                emphasis and vmath.vector4(.27,.20,.11,.95) or vmath.vector4(0,0,0,0))
-            self.buttons[#self.buttons+1]={node=hit,action=item.action}
-            if emphasis then
-                add_box(self,x,g.height-43,tab_width-7,1.3,COLORS.selected)
-            end
-            local label=item.id=="map" and "ПЛАНЕТА" or
-                (item.id=="technology" and "ЭПОХИ" or (item.id=="history" and "ХРОНИКА" or item.label))
-            add_text(self,x,g.height-28,label,.49,emphasis and COLORS.selected or COLORS.muted)
-        else
-            add_button(self,x,g.height-28,tab_width-5,30,
-                self.view=="map" and item.id=="map" and "ПЛАНЕТА" or item.label,item.action,active)
+        local marked=item.id=="creator" and self.world.creator.pending
+        local emphasis=active or marked
+        local cy=g.height-28
+        local hit=add_box(self,x,cy,tab_width-5,30,vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1]={node=hit,action=item.action}
+        if emphasis then
+            local w=tab_width-7
+            add_box(self,x,cy,w,23,vmath.vector4(.52,.38,.20,.95))
+            add_box(self,x,cy,w-2,21,vmath.vector4(.19,.132,.075,1))
+            add_box(self,x,cy+7,w-7,1,vmath.vector4(.71,.51,.28,.59))
+            add_box(self,x,cy-11,w-9,1.3,COLORS.selected)
         end
+        local label=item.id=="map" and "ПЛАНЕТА" or
+            (item.id=="technology" and "ЭПОХИ" or (item.id=="history" and "ХРОНИКА" or item.label))
+        add_text(self,x,cy,label,.49,emphasis and COLORS.selected or COLORS.muted)
     end
     add_button(self, controls_right - 30, g.height - 28, 54, 30,
         self.paused and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused)
@@ -730,38 +704,8 @@ local function advance_clouds(self)
     end
 end
 
-local function organism_thumbnail(self, species, slot, x, y, size, live_traits)
-    if not slot or slot > 8 then
-        return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
-    end
-    local seed = self.world.meta.seed
-    local traits = (not live_traits and species.founder_traits) or species.traits or {}
-    local lineage = species.lineage_id or species.parent_lineage_id or species.id
-    local founder = tostring(lineage):match("^([^/]+)") or tostring(lineage)
-    local key = table.concat({seed, species.id, species.role, founder,
-        tostring(traits.defense), tostring(traits.attack), tostring(traits.senses),
-        tostring(traits.mobility), tostring(traits.resilience),
-        tostring(traits.thermal_optimum), tostring((species.habitats or {}).ocean)}, ":")
-    self.tree_thumbnail_keys = self.tree_thumbnail_keys or {}
-    local name = "eon_lineage_thumbnail_" .. slot
-    local raster_size = SpeciesPortrait.THUMBNAIL_SIZE
-    if self.tree_thumbnail_keys[slot] ~= key then
-        local pixels = cached_pixels(self, "lineage", key, function()
-            return SpeciesPortrait.rasterize({
-                id = species.id, role = species.role, lineage_id = founder,
-                traits = traits, habitats = species.habitats
-            }, seed, true, true)
-        end)
-        if upload_texture(self, name, raster_size, raster_size, pixels, key) then
-            self.tree_thumbnail_keys[slot] = key
-        end
-    end
-    if self.tree_thumbnail_keys[slot] == key then
-        local node = add_box(self, x, y, size, size, vmath.vector4(1,1,1,1))
-        gui.set_texture(node, name)
-        return node
-    end
-    return add_atlas_image(self, x, y, size, size, species_art_role(species.role), .25)
+local function organism_thumbnail(self, species, slot, x, y, size)
+    return add_species_portrait(self,species,x,y,size,nil,nil,{portrait=true,max_width=size*.97})
 end
 
 local function planet_raster_snapshot(regions)
@@ -1555,10 +1499,15 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local impact, band = PlanetMap.landscape_impact(region)
     local ocean = region.biome == "ocean" and ice == 0 and band == 0
         and OceanIllustration.profile(self.world.planet.map,region.id)
-    local layered = ValleyIllustration.supports(region.biome) and band == 0
+    -- Steppe cards use the open-land painter with their own climate,
+    -- rather than scaling the old low-detail generic terrain.
+    local paint_biome=self.view=="tree" and region.biome=="grassland" and "savanna" or region.biome
+    local cold_card = self.view=="tree" and (paint_biome=="tundra" or paint_biome=="alpine")
+    local layered = ValleyIllustration.supports(paint_biome) and band == 0
+        and (cold_card or (paint_biome~="tundra" and paint_biome~="alpine"))
     local arid = layered and region.biome == "desert"
     local close_forest = layered and not panorama and self.view=="map" and region.biome=="temperate_forest"
-    if arid or layered and region.biome=="savanna" then
+    if arid or layered and (paint_biome=="savanna" or cold_card) then
         forest_moisture = math.floor(math.max(0,math.min(1,
             tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
     end
@@ -1585,7 +1534,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         local pixels = cached_card or cached_pixels(self, name, key, function()
             if layered then
                 return ValleyIllustration.rasterize(seed, region.id, texture_width, texture_height,
-                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid,close_forest,region.biome)
+                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid,close_forest,paint_biome)
             end
             if ocean then
                 return OceanIllustration.rasterize(seed,region.id,texture_width,texture_height,aspect,light,ocean)
@@ -1966,43 +1915,233 @@ local function tree_root(item, species_by_id)
 end
 
 
+-- Shared chrome for the two halves of the living-species screen.
+local function life_frame(self,x,y,w,h,accent)
+    add_box(self,x,y-3,w+5,h+5,vmath.vector4(.008,.025,.040,.76))
+    add_box(self,x,y,w,h,vmath.vector4(.16,.33,.41,.83))
+    add_box(self,x,y,w-2,h-2,vmath.vector4(.030,.083,.117,1))
+    add_box(self,x,y,w-8,h-8,vmath.vector4(.020,.054,.083,1))
+    add_box(self,x,y+h*.5-6,w-20,1,vmath.vector4(.17,.33,.40,.65))
+    for _,sx in ipairs({-1,1}) do
+        for _,sy in ipairs({-1,1}) do
+            local u,v=x+sx*(w*.5-4),y+sy*(h*.5-4)
+            add_box(self,u-sx*8,v,17,1.4,accent)
+            add_box(self,u,v-sy*5,1.4,11,accent)
+        end
+    end
+end
+local LIFE_WIRE_TEXTURE="eon_life_wire"
+local function life_wire_ready(self)
+    local state=self.dynamic_textures[LIFE_WIRE_TEXTURE]
+    if state and DynamicTexture.is_ready(state) then return true end
+    local pixels={}
+    for j=0,31 do
+        local d=math.abs(2*j/31-1)
+        local alpha=math.floor(255*(.26*(1-d)^1.55+.74*math.exp(-44*d*d))+.5)
+        pixels[#pixels+1]=string.rep(string.char(alpha,alpha,alpha,alpha),4)
+    end
+    return upload_texture(self,LIFE_WIRE_TEXTURE,4,32,table.concat(pixels),"soft-wire-v1")
+end
+
+local function life_link(self,ax,ay,bx,by,color,strong,cx,cy,dx,dy)
+    -- Cubic Bézier with vertical ends by default. Atlas callers can open
+    -- their contours around portrait labels without piecing two curves together.
+    local rise=by-ay
+    cx,cy=cx or ax,cy or ay+rise/3
+    dx,dy=dx or bx,dy or by-rise/3
+    local ready=life_wire_ready(self)
+    local span=math.sqrt((bx-ax)^2+rise^2)
+    local samples=math.max(8,math.min(24,math.ceil(span/11)))
+    local px,py=ax,ay
+    local tint=vmath.vector4(color.x,color.y,color.z,strong and .94 or .72)
+    for i=1,samples do
+        local t=i/samples
+        local u=1-t
+        local x=u^3*ax+3*u*u*t*cx+3*u*t*t*dx+t^3*bx
+        local y=u^3*ay+3*u*u*t*cy+3*u*t*t*dy+t^3*by
+        local sx,sy=x-px,y-py
+        local len=math.sqrt(sx*sx+sy*sy)+.32
+        local wire=add_box(self,(x+px)*.5,(y+py)*.5,len,
+            ready and (strong and 9 or 7) or (strong and 1.8 or 1.1),tint)
+        if ready then gui.set_texture(wire,LIFE_WIRE_TEXTURE) end
+        gui.set_rotation(wire,vmath.quat_rotation_z(math.atan2(sy,sx)))
+        px,py=x,y
+    end
+end
+local function life_color(item,active)
+    if active then return COLORS.selected end
+    if item.role=="producer" then return COLORS.producer end
+    if item.role=="predator" then return vmath.vector4(1,.46,.36,1) end
+    if item.role=="herbivore" then return COLORS.consumer end
+    return vmath.vector4(.74,.59,.97,1)
+end
+
+local function draw_life_legend(self,g)
+    local roles={
+        {"ПРОИЗВОДИТЕЛИ","producer"},
+        {"ТРАВОЯДНЫЕ","herbivore"},
+        {"ХИЩНИКИ","predator"},
+        {"ПРОЧИЕ","other"},
+    }
+    local left,right=g.margin+12,g.side_left-16
+    local width=right-left
+    local center=(left+right)*.5
+    add_box(self,center,57,width,30,vmath.vector4(.022,.072,.100,1))
+    add_box(self,center,72,width,1,vmath.vector4(.18,.36,.43,.84))
+    for index,entry in ipairs(roles) do
+        local x=left+(index-.5)*width/#roles
+        local color=life_color({role=entry[2]})
+        local mark=add_pie(self,x-49,57,14,14,color)
+        gui.set_inner_radius(mark,5.6)
+        add_pie(self,x-49,57,4,4,color)
+        local label=add_text(self,x-37,57,entry[1],.41,COLORS.text)
+        gui.set_pivot(label,gui.PIVOT_W)
+    end
+end
 local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index_by_id, selected_root)
-    local counts = {}
+    local counts,last,points={},{},{}
     for _, species in ipairs(all) do
         if not species.extinct then
             local root_id = tree_root(species, by_id).id
             counts[root_id] = (counts[root_id] or 0) + 1
+            last[root_id]=math.max(last[root_id] or 0,species.generation or 0)
         end
     end
-    -- All standard worlds have eight roots. Reserve the existing eight
-    -- portrait slots; imported extra lines use the role atlas fallback.
     local columns = math.min(4, #roots)
     local rows = math.ceil(#roots / columns)
     local cell_w, cell_h = width / columns, (g.height - 310) / rows
-    local portrait_size = math.max(12, math.min(85, cell_w - 22, cell_h - 40))
-    for i, id in ipairs(roots) do
-        local root = by_id[id]
-        local live = counts[id] or 0
-        local col, row = (i - 1) % columns, math.floor((i - 1) / columns)
-        local x = left + (col + .5) * cell_w
-        local y = g.height - 157 - (row + .5) * cell_h
-        local active = id == selected_root
-        local border = active and COLORS.selected or COLORS.border
-        add_box(self,x,y,cell_w-8,cell_h-7,border)
-        add_box(self,x,y,cell_w-10,cell_h-9,COLORS.panel_alt)
-        add_pie(self,x,y+12,portrait_size*.87,portrait_size*.87,
-            active and vmath.vector4(.30,.23,.12,.8) or vmath.vector4(.08,.19,.22,.85))
-        local portrait = organism_thumbnail(self,root,i,x,y+12,portrait_size,false)
-        if live == 0 then gui.set_color(portrait,vmath.vector4(.48,.52,.56,.63)) end
-        local bottom = y - cell_h*.5
-        add_text(self,x,bottom+29,compact_species_name(root.name,cell_w-17,.48),.48,
-            active and COLORS.accent or COLORS.text)
-        add_text(self,x,bottom+14,live == 0 and "ЛИНИЯ ВЫМЕРЛА" or
-            ("ЖИВЫХ ВИДОВ  ·  "..tostring(live)),.36,COLORS.muted)
-        local hit = add_box(self,x,y,cell_w-8,cell_h-7,vmath.vector4(0,0,0,0))
-        self.buttons[#self.buttons+1] = {node=hit,action="tree_species_"..index_by_id[id]}
+    local origin_x,origin_y=left+width*.5,119
+    life_frame(self,origin_x,g.height*.5-34,width+6,g.height-234,vmath.vector4(.33,.56,.63,.87))
+    local bm=vmath.vector4(.26,.55,.69,.08)
+    for i=1,7 do
+        add_box(self,origin_x,origin_y+21+i*35,width-24,1,bm)
     end
-    add_text(self,left+width*.5,105,"КОСНИТЕСЬ ПОРТРЕТА, ЧТОБЫ УВИДЕТЬ ОСНОВАТЕЛЯ В ЕГО СРЕДЕ",.43,COLORS.muted)
+    local diameter=math.max(19,math.min(74,cell_w*.60,cell_h*.57))
+    for i,id in ipairs(roots) do
+        local col,row=(i-1)%columns,math.floor((i-1)/columns)
+        local x=left+(col+.5)*cell_w
+        local y=g.height-154-(row+.47)*cell_h
+        points[i]={x=x,y=y}
+        local root=by_id[id]
+        local active=id==selected_root
+        local color=life_color(root,active)
+        local side=(row%2==0 and 1 or -1)
+        local tx=x+side*diameter*.39
+        local ty=y-diameter*.33
+        local rise=ty-origin_y-6
+        life_link(self,origin_x,origin_y+6,tx,ty,color,active,
+            origin_x+(tx-origin_x)*.54,origin_y+6+rise*.14,
+            tx+side*cell_w*.31,ty-rise*.13)
+    end
+    add_pie(self,origin_x,origin_y,19,19,vmath.vector4(.91,.70,.38,.36))
+    add_pie(self,origin_x,origin_y,10,10,COLORS.selected)
+    add_text(self,origin_x,origin_y-21,"БИОСФЕРА · ОСНОВАТЕЛИ ЛИНИЙ",.46,COLORS.selected)
+    for i,id in ipairs(roots) do
+        local root=by_id[id]
+        local x,y=points[i].x,points[i].y
+        local live,active=counts[id] or 0,id==selected_root
+        local color=life_color(root,active)
+        add_pie(self,x,y,diameter+12,diameter+12,vmath.vector4(color.x,color.y,color.z,active and .27 or .10))
+        add_pie(self,x,y,diameter+3,diameter+3,color)
+        add_pie(self,x,y,diameter-2,diameter-2,vmath.vector4(.027,.073,.110,1))
+        add_pie(self,x-3,y+3,diameter*.76,diameter*.76,vmath.vector4(color.x*.21,color.y*.27,color.z*.30,1))
+        local portrait=organism_thumbnail(self,root,i,x,y,diameter*(active and 1.06 or .99))
+        if live==0 then gui.set_color(portrait,vmath.vector4(.48,.52,.56,.63)) end
+        local label_y=y-diameter*.5-12
+        add_box(self,x,label_y-1,math.min(cell_w-14,142),16,vmath.vector4(.022,.055,.084,.96))
+        add_text(self,x,label_y,compact_species_name(root.name,cell_w-18,.43),.43,
+            active and COLORS.selected or COLORS.text)
+        if live~=1 or (last[id] or 0)>0 then
+            add_text(self,x,label_y-14,live==0 and "ВЫМЕРЛА" or "ВИДОВ · "..tostring(live),.34,COLORS.muted)
+        end
+        local hit=add_box(self,x,y-4,cell_w-8,math.max(46,diameter+29),vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1]={node=hit,action="tree_species_"..index_by_id[id]}
+    end
+end
+
+local function species_habitat(self, species)
+    local options = Observatory.species_habitats(self.world, species)
+    if self.species_habitat_owner == species.id then
+        for i,region in ipairs(options) do
+            if region.biome == self.species_habitat_biome then return options,i end
+        end
+    end
+    return options,1
+end
+
+-- A small viewport of real habitats, not a second taxonomy. The native
+-- large scene and its previous/next controls remain available on the card.
+local function draw_habitat_choices(self,g,species,left,width,gallery)
+    if self.species_details or (self.tree_focus and not gallery) then return end
+    local options,index=species_habitat(self,species)
+    if #options<2 then return end
+    local wide=gallery and left>=93 and g.side_left-left-width>=90
+    local strip_y=g.height-(gallery and 136 or 141)
+    local first=math.floor((index-1)/6)*6+1
+    local right_edge=left+width
+    local page_size=math.min(6,#options-first+1)
+    local step=math.min(72,(width-64)/page_size)
+    if wide then
+        add_text(self,left-41,g.height-140,"СРЕДЫ",.35,COLORS.muted)
+    else
+        local badge=add_text(self,left+5,strip_y,"СРЕДЫ",.34,COLORS.muted)
+        gui.set_pivot(badge,gui.PIVOT_W)
+    end
+    for j=1,page_size do
+        local region=options[first+j-1]
+        local active=first+j-1==index
+        local x,y
+        local diameter=wide and 45 or 21
+        if wide then
+            x=j<=3 and left-41 or right_edge+41
+            y=g.height-178-((j-1)%3)*89
+        else
+            x=left+52+(j-.5)*step
+            y=strip_y
+        end
+        local color=self.biome_colors[region.biome] or self.biome_colors.ocean
+        add_pie(self,x,y,diameter+4,diameter+4,
+            active and COLORS.selected or vmath.vector4(.21,.41,.49,.92))
+        local dim=48
+        local seed=self.world.meta.seed
+        local h=math.floor((region.elevation or 0)*16+.5)
+        local ice=math.floor(PlanetMap.sea_ice_strength(region)*8+.5)
+        local insolation=math.floor(((self.world.planet.climate or {}).insolation or .8)*12+.5)
+        local key=table.concat({seed,region.id,region.biome,h,ice,insolation},":")
+        local name="eon_habitat_choice_"..j
+        local state=self.dynamic_textures[name]
+        if not state or state.revision~=key or not DynamicTexture.is_ready(state) then
+            local pixels=cached_pixels(self,"habitat_choice",key,function()
+                local base=PlanetMap.landscape({id=region.id,biome=region.biome,elevation=h/16},
+                    {r=color.x,g=color.y,b=color.z},seed,dim,dim,1,insolation,ice/8,0,0)
+                local mask={}
+                for row=0,dim-1 do
+                    for col=0,dim-1 do
+                        local offset=(row*dim+col)*4+1
+                        local tx,ty=col+.5-dim*.5,row+.5-dim*.5
+                        local alpha=math.max(0,math.min(1,dim*.5-math.sqrt(tx*tx+ty*ty)))
+                        local r,gg,b=base:byte(offset,offset+2)
+                        mask[#mask+1]=string.char(math.floor(r*alpha+.5),math.floor(gg*alpha+.5),
+                            math.floor(b*alpha+.5),math.floor(alpha*255+.5))
+                    end
+                end
+                return table.concat(mask)
+            end)
+            upload_texture(self,name,dim,dim,pixels,key)
+        end
+        local photo=add_box(self,x,y,diameter,diameter,vmath.vector4(1,1,1,1))
+        if self.dynamic_textures[name] and self.dynamic_textures[name].revision==key then
+            gui.set_texture(photo,name)
+        else
+            gui.set_color(photo,vmath.vector4(1,1,1,0))
+        end
+        local hit=add_box(self,x,y,wide and 67 or 36,wide and 61 or 32,vmath.vector4(1,1,1,0))
+        self.buttons[#self.buttons+1]={node=hit,action="species_habitat_pick_"..region.biome}
+        if wide then
+            local label=EON.Biomes[region.biome] and EON.Biomes[region.biome].name or region.biome
+            add_text(self,x,y-33,compact_species_name(label,77,.33),.33,active and COLORS.selected or COLORS.muted)
+        end
+    end
 end
 
 local function draw_tree(self, g)
@@ -2035,46 +2174,81 @@ local function draw_tree(self, g)
     if gallery == nil then gallery = #root_slots == #all end
     local root_species = tree_root(selected, by_id)
     local selected_root = root_species.id
-    add_text(self, left + width * .5, g.height - 88, gallery and
-        "АТЛАС ЖИЗНИ · ОСНОВАТЕЛИ ЛИНИЙ" or "РОДОСЛОВНОЕ ДРЕВО · ВИДЫ И ЛИНИИ ПРОИСХОЖДЕНИЯ",
-        .60,COLORS.muted)
+    local title=add_text(self,left+12,g.height-83,"ЖИЗНЬ И ЭВОЛЮЦИЯ",.84,COLORS.text)
+    gui.set_pivot(title,gui.PIVOT_W)
+    local subtitle=add_text(self,left+13,g.height-106,gallery and "ОСНОВАТЕЛИ ЛИНИЙ"
+        or "РОДОСЛОВНОЕ ДРЕВО",.42,COLORS.accent)
+    gui.set_pivot(subtitle,gui.PIVOT_W)
     add_button(self,left+width-75,g.height-114,139,28,
         gallery and "К ДРЕВУ" or "АТЛАС ЛИНИЙ",gallery and "tree_show_branches" or "tree_show_atlas",gallery)
+    draw_life_legend(self,g)
     if gallery then
         draw_lineage_atlas(self,g,left,width,root_slots,all,by_id,index_by_id,selected_root)
+        draw_habitat_choices(self,g,selected,left,width,true)
         return
     end
+    -- The genealogy can use the full left pane; the atlas keeps its regular
+    -- cells and the mode controls keep their existing touch positions.
+    local focus_x=left+width*.5
+    local habitat_left,habitat_width=left,width
+    local left,width=g.margin+12,g.side_left-g.margin-28
 
     -- Show the selected lineage and recent branches, while keeping the graph
     -- readable and under the GUI node budget on worlds with long histories.
-    local visible, visible_by_id = {}, {}
-    local node_limit = 14
+    local visible,visible_by_id={},{}
+    local focused=self.tree_focus==true
+    local node_limit=focused and 8 or 14
+    local generation=selected.generation or 0
+    local first_generation=math.max(0,generation-1)
+    local last_generation=first_generation+2
     local function include_lineage(item)
-        local visited = {}
-        while item and #visible < node_limit and not visited[item.id] do
-            visited[item.id] = true
+        local visited={}
+        while item and #visible<node_limit and not visited[item.id] do
+            local level=item.generation or 0
+            if focused and (level<first_generation or level>last_generation) then break end
+            visited[item.id]=true
             if not visible_by_id[item.id] then
-                visible[#visible + 1] = item
-                visible_by_id[item.id] = true
+                visible[#visible+1]=item
+                visible_by_id[item.id]=true
             end
-            item = by_id[item.parent_species_id]
+            item=by_id[item.parent_species_id]
         end
     end
     include_lineage(selected)
-    local focused = self.tree_focus == true
     if focused then
-        for index = #all, 1, -1 do
-            local item = all[index]
-            if tree_root(item, by_id).id == selected_root then include_lineage(item) end
-            if #visible >= node_limit then break end
+        -- At phone scale the closest three generations tell a clearer story
+        -- than the whole family. A tap on an ancestor or descendant moves
+        -- the window; the overview still offers the broad view.
+        local candidates={}
+        for _,item in ipairs(all) do
+            local level=item.generation or 0
+            if level>=first_generation and level<=last_generation and tree_root(item,by_id).id==selected_root then
+                candidates[#candidates+1]=item
+            end
+        end
+        local function rank(item)
+            local distance=math.abs((item.generation or 0)-generation)
+            if item.parent_species_id==selected.id then return 0 end
+            if selected.parent_species_id and item.parent_species_id==selected.parent_species_id then return 1 end
+            return 2+distance
+        end
+        table.sort(candidates,function(a,b)
+            local ar,br=rank(a),rank(b)
+            if ar~=br then return ar<br end
+            if not not a.extinct~=not not b.extinct then return not a.extinct end
+            return tostring(a.id)<tostring(b.id)
+        end)
+        for _,item in ipairs(candidates) do
+            include_lineage(item)
+            if #visible>=node_limit then break end
         end
     else
-        for index = math.max(1, #all - 7), #all do
+        for index=math.max(1,#all-7),#all do
             include_lineage(all[index])
-            if #visible >= node_limit then break end
+            if #visible>=node_limit then break end
         end
     end
-    add_button(self, left + width * .5, g.height - 114, 220, 28,
+    add_button(self, focus_x, g.height - 114, 220, 28,
         focused and "← ВСЕ ЛИНИИ" or "ПОКАЗАТЬ РОДСТВЕННИКОВ", "tree_toggle_focus", focused)
     table.sort(visible, function(a,b)
         local ag,bg = a.generation or 0,b.generation or 0
@@ -2084,12 +2258,6 @@ local function draw_tree(self, g)
         return tostring(a.id) < tostring(b.id)
     end)
 
-    local min_generation, max_generation = math.huge, 0
-    for _, item in ipairs(visible) do
-        local generation = math.max(0, item.generation or 0)
-        min_generation = math.min(min_generation, generation)
-        max_generation = math.max(max_generation, generation)
-    end
     local groups, generations = {}, {}
     for _, item in ipairs(visible) do
         local generation = math.max(0, item.generation or 0)
@@ -2115,79 +2283,49 @@ local function draw_tree(self, g)
         end)
     end
 
-    local top_y, bottom_y = g.height - 155, 145
+    local top_y,bottom_y=g.height-178,156
     local board_y=(top_y+bottom_y+7)*.5
-    add_box(self,left+width*.5,board_y,width+2,top_y-bottom_y+43,COLORS.border)
-    add_box(self,left+width*.5,board_y,width,top_y-bottom_y+41,vmath.vector4(.023,.055,.077,1))
-    local lineage_color=({
-        producer=COLORS.producer, herbivore=COLORS.selected,
-        predator=COLORS.disaster, omnivore=COLORS.consumer,
-    })[root_species.role] or COLORS.accent
-    local generation_span=max_generation-min_generation
-    -- Give short families more room without sacrificing the dense overview.
-    -- The same diameter drives the medallion, branch endpoint and target.
-    local sparse=focused and #visible<=6 and generation_span<=5
-    local inset=sparse and math.max(64,math.min(151,width/(#generations*2))) or 34
-    local graph_width=math.max(50,width-(sparse and 2*inset or 139))
-    local column_spacing=generation_span>0 and graph_width/generation_span or width
-    local function generation_x(generation)
-        if focused and generation_span==0 then return left+width*.5 end
-        local progress=generation_span>0 and (generation-min_generation)/generation_span or 0
-        return left+inset+graph_width*progress
-    end
-    local positions = {}
-    local largest=0
-    for _, generation in ipairs(generations) do
-        local group = groups[generation]
-        if group then
-            local node_x=generation_x(generation)
-            local gap=(top_y-bottom_y)/(#group+1)
-            local show_label=gap>=37
-            for index,item in ipairs(group) do
-                local active=item.id==selected.id
-                local cap=sparse and (active and 104 or 92) or (active and 72 or focused and 62 or 47)
-                local diameter=math.min(cap,gap-(show_label and 19 or 8),math.max(14,column_spacing-8))
-                local node_y=top_y-index*gap
-                positions[item.id]={x=node_x,y=node_y,diameter=diameter,show_label=show_label}
-                largest=math.max(largest,diameter)
-            end
+    life_frame(self,left+width*.5,board_y,width+2,top_y-bottom_y+88,vmath.vector4(.33,.56,.63,.87))
+    local rail=44
+    local inner_left,inner_w=left+rail,width-rail-12
+    local sparse=focused and #generations<=3
+    local inner_height=top_y-bottom_y-(focused and 30 or 0)
+    local step=math.min(sparse and 107 or 88,inner_height/math.max(1,#generations-1))
+    local first_y=board_y-step*(#generations-1)*.5+(focused and 8 or 0)
+    local positions,largest={},0
+    for row,generation in ipairs(generations) do
+        local group=groups[generation]
+        local node_y=first_y+(row-1)*step
+        local gap=math.min(inner_w/#group,sparse and 166 or 120)
+        local show_label=(#generations==1 or step>=43) and gap>=52
+        local rail_text=add_text(self,left+9,node_y,"П. "..tostring(generation),.36,COLORS.muted)
+        gui.set_pivot(rail_text,gui.PIVOT_W)
+        for index,item in ipairs(group) do
+            local active=item.id==selected.id
+            local cap=sparse and (active and 104 or 92) or (active and 76 or 62)
+            local limit=#generations==1 and cap or (step-(show_label and 21 or 7))
+            local diameter=math.max(14,math.min(cap,gap-12,limit))
+            local node_x=inner_left+inner_w*.5+(index-(#group+1)*.5)*gap
+            positions[item.id]={x=node_x,y=node_y,diameter=diameter,
+                show_label=show_label,max_label=math.min(gap-7,146)}
+            largest=math.max(largest,diameter)
         end
     end
 
-    -- The branches have horizontal tangents at each portrait. The same
-    -- bounded set of visible species drives the curves and the touch targets.
-    for pass = 1, 2 do
-        for _, item in ipairs(visible) do
-            local child = positions[item.id]
-            local parent = item.parent_species_id and positions[item.parent_species_id]
-            local highlighted = family_slot[item.id] == family_slot[selected.id]
-            if parent and child.x > parent.x and highlighted == (pass == 2) then
-                local living=not item.extinct
-                local lit=highlighted and living
-                local color=lit and vmath.vector4(lineage_color.x*.70+.30,lineage_color.y*.70+.30,
-                    lineage_color.z*.70+.30,.96) or vmath.vector4(.27,.44,.47,living and .69 or .44)
-                local halo=lit and vmath.vector4(lineage_color.x,lineage_color.y,lineage_color.z,.18)
-                local distance=child.x-parent.x
-                local margin=math.min(8,distance*.17)
-                local ax=parent.x+(sparse and math.min(parent.diameter*.5+2,distance*.42) or margin)
-                local bx=child.x-(sparse and math.min(child.diameter*.5+2,distance*.42) or margin)
-                local px, py = ax, parent.y
-                for i = 1, 6 do
-                    local t = i / 6
-                    local x = ax + (bx - ax) * t
-                    local y = parent.y + (child.y - parent.y) * t * t * (3 - 2 * t)
-                    local dx, dy = x - px, y - py
-                    local cx,cy=(x+px)*.5,(y+py)*.5
-                    local length=math.sqrt(dx*dx+dy*dy)+1
-                    local rotation=vmath.quat_rotation_z(math.atan2(dy,dx))
-                    if halo then
-                        local outer=add_box(self,cx,cy,length+1,7,halo)
-                        gui.set_rotation(outer,rotation)
-                    end
-                    local line=add_box(self,cx,cy,length,lit and 2.4 or 1.7,color)
-                    gui.set_rotation(line,rotation)
-                    px, py = x, y
-                end
+    -- Older generations sit below their descendants. Only actual parent IDs
+    -- carry a connection; unrelated founders have no shared origin node.
+    for pass=1,2 do
+        for _,item in ipairs(visible) do
+            local child=positions[item.id]
+            local parent=item.parent_species_id and positions[item.parent_species_id]
+            local highlighted=family_slot[item.id]==family_slot[selected.id]
+            if parent and child.y>parent.y and highlighted==(pass==2) then
+                local lit=highlighted and not item.extinct
+                local color=item.extinct and COLORS.muted or life_color(item,lit)
+                local distance=child.y-parent.y
+                local ay=parent.y+math.min(parent.diameter*.5+1,distance*.36)
+                local by=child.y-math.min(child.diameter*.5+1,distance*.36)
+                life_link(self,parent.x,ay,child.x,by,color,lit)
             end
         end
     end
@@ -2234,10 +2372,7 @@ local function draw_tree(self, g)
 
     for _, item in ipairs(visible) do
         local point = positions[item.id]
-        local role_color = item.extinct and COLORS.muted or
-            (item.role == "producer" and COLORS.producer or
-            (item.role == "predator" and COLORS.disaster or
-            (item.role == "herbivore" and COLORS.selected or COLORS.consumer)))
+        local role_color = item.extinct and COLORS.muted or life_color(item,false)
         local show_label,diameter=point.show_label,point.diameter
         local active=item.id==selected.id
         if active then
@@ -2255,25 +2390,23 @@ local function draw_tree(self, g)
         self.buttons[#self.buttons+1] = {node=hit, action="tree_species_"..index_by_id[item.id]}
         if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
         local label_scale=sparse and .44 or .39
-        local max_label=math.min(sparse and 210 or 144,width)
-        if generation_span>0 then max_label=math.min(max_label,column_spacing-8) end
+        local max_label=point.max_label
         if show_label and max_label >= 36 then
             local label_x = math.max(left + max_label * .5,
                 math.min(left + width - max_label * .5, point.x))
-            add_text(self, label_x, point.y - diameter * .5 - 8,
-                compact_species_name(item.name,max_label,label_scale),label_scale,
+            local label=compact_species_name(item.name,max_label,label_scale)
+            local label_y=point.y-diameter*.5-8
+            -- Contour-sized shadow instead of an opaque plaque cutting the line.
+            add_text(self,label_x+.7,label_y-1,label,label_scale,vmath.vector4(.010,.027,.039,.92))
+            add_text(self,label_x,label_y,label,label_scale,
                 item.id == selected.id and COLORS.accent or
                     (item.extinct and COLORS.muted or COLORS.text))
         end
     end
 
-    for _, generation in ipairs(generations) do
-        if groups[generation] then
-            add_text(self,generation_x(generation),top_y+20,"ПОК. "..tostring(generation),.39,COLORS.muted)
-        end
-    end
+    draw_habitat_choices(self,g,selected,habitat_left,habitat_width,false)
     add_text(self, left + width * 0.5, 110,
-        focused and "ТОЛЬКО РОДСТВЕННЫЕ ВИДЫ · ТУСКЛЫЕ ВИДЫ ВЫМЕРЛИ"
+        focused and "БЛИЖНИЕ ПОКОЛЕНИЯ · ВЫБЕРИТЕ ВИД, ЧТОБЫ СМЕСТИТЬ ФОКУС"
             or "ВЫБЕРИТЕ ВИД · ТУСКЛЫЕ ВЕТВИ ВЫМЕРЛИ",
         .39, COLORS.muted)
     add_text(self, left + width * 0.5, 90,
@@ -2281,42 +2414,172 @@ local function draw_tree(self, g)
         "   ·   ВЫБРАН ВИД: " .. tostring(selected.name or "безымянный вид"), .46, COLORS.accent)
 end
 
+-- Close scenery uses painted pieces, positioned from this region's climate
+-- and seed. The portrait stands on the same foreground shelf as the props.
+local bank_ratio={a_grasses=330/138, a_stones=330/106, d_stones=330/118, d_succulent=330/137, f_birch=322/330, f_fern=330/210, slate=330/134}
+local species_shadow_pixels
+local function species_contact_shadow(self,x,y,w,h,opacity)
+    local name,width,height="eon_species_contact_shadow",96,24
+    local texture=self.dynamic_textures[name]
+    if not texture or not DynamicTexture.is_ready(texture) then
+        if not species_shadow_pixels then
+            local pixels={}
+            for j=0,height-1 do
+                local v=(j/(height-1))*2-1
+                for i=0,width-1 do
+                    local u=(i/(width-1))*2-1
+                    local falloff=math.max(0,1-u*u-v*v)
+                    -- Zero opacity at every border; the dense centre leaves
+                    -- ground detail visible and gives way to a broad penumbra.
+                    local alpha=math.floor(255*falloff*falloff*(.54+.46*falloff)+.5)
+                    pixels[#pixels+1]=string.char(0,0,0,alpha)
+                end
+            end
+            species_shadow_pixels=table.concat(pixels)
+        end
+        if not upload_texture(self,name,width,height,species_shadow_pixels,"contact-v1") then return end
+    end
+    local node=add_box(self,x,y,w,h,vmath.vector4(1,1,1,opacity))
+    gui.set_texture(node,name)
+    return node
+end
+
+local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
+    local seed=self.world.meta.seed
+    local climate=self.world.planet.climate or {}
+    local wet=math.max(0,math.min(1,region.climate_mean_moisture or region.moisture or .45))
+    local biome=region.biome
+    local cold=biome=="tundra" or biome=="alpine" or biome=="boreal_forest"
+    local arid=not cold and (biome=="desert" or biome=="volcanic" or wet<.26)
+    local fern=(biome=="rainforest" or biome=="temperate_forest") and not cold
+    local light=math.max(.68,math.min(1.05,.74+(climate.insolation or .8)*.25))
+    local jitter=(seed%941+(region.id or 0)*31)%37/37
+    local floor_y=cy-h*.5+36
+    local function spr(name,u,y,height,shade,opacity)
+        local width=height*bank_ratio[name]
+        local node=add_box(self,cx+u*w,y,width,height,vmath.vector4(shade,shade,shade,opacity or 1))
+        gui.set_texture(node,"species_bank")
+        gui.play_flipbook(node,name)
+        return node
+    end
+    local stone=arid and "d_stones" or (cold and "a_stones" or "slate")
+    local plant=arid and "d_succulent" or (fern and "f_fern" or "a_grasses")
+    local foliage=biome~="volcanic" and (not cold or wet>.32)
+    local plant_scale=cold and .58 or (biome=="desert" and .73 or 1)
+    spr(stone,-.31,floor_y+9,23+10*jitter,light*.76)
+    spr(stone,.31,floor_y+7,27-8*jitter,light*.84)
+    if fern then spr("f_birch",.30,floor_y+40,68,light*.69,.93) end
+    -- A pair of overlapping slabs forms a continuous near bank beneath the
+    -- body. The generator's river stays behind it rather than under the feet.
+    spr(stone,-.13,floor_y-11,49,light*.65)
+    spr(stone,.13,floor_y-10,52,light*.73)
+    local _,ratio=StoryFauna.shape(species,seed)
+    local span=math.min(w*.67,diameter*.92*(ratio or 1))
+    species_contact_shadow(self,cx,floor_y+1,span*.93,cold and 19 or 22,cold and .50 or .58)
+    add_species_portrait(self,species,cx,floor_y,diameter,true,region,
+        {portrait=false,anchored=true,max_width=span,shade=light})
+    if foliage then
+        spr(plant,-.34,floor_y+2,(25+9*wet)*plant_scale,light)
+        spr(plant,.34,floor_y+4,(23+8*wet)*plant_scale,light*.92)
+    end
+end
+
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
-    add_box(self, center, g.height * 0.467, g.side_width, g.height * 0.735, COLORS.panel)
-    add_text(self, center, g.height - 88, self.species_details and "АДАПТАЦИИ ВИДА" or "ВИД И ЕГО СРЕДА",
-        0.62, COLORS.accent)
+    life_frame(self,center,g.height*.480,g.side_width,g.height*.766,COLORS.accent)
+    add_text(self,center,g.height-86,self.species_details and "АДАПТАЦИИ ВИДА" or "ВИД И ЕГО СРЕДА",
+        .51,COLORS.accent)
     if species and not self.species_details then
-        local region = Observatory.species_home(self.world, species)
+        local habitats, habitat_index = species_habitat(self, species)
+        local region = habitats[habitat_index]
         local biome = region and EON.Biomes[region.biome]
-        local w = g.side_width - 18
-        local scene_y,scene_h = g.height - 229,197
+        -- Keep the headline fixed and let the scene, rather than the
+        -- readout tiles, fill most of the dossier.
+        local w = g.side_width - 12
+        local scene_y,scene_h = g.height - 259,258
+        life_frame(self,center,scene_y,w+2,scene_h+3,COLORS.migration)
         add_box(self,center,scene_y,w,scene_h,COLORS.border)
         add_box(self,center,scene_y,w-2,scene_h-2,COLORS.panel_alt)
-        if region then draw_region_landscape(self,region,center,scene_y,w-2,scene_h-2,true) end
-        add_box(self,center,scene_y,w-2,scene_h-2,vmath.vector4(.023,.055,.085,.29))
-        local role_color = species.role == "producer" and COLORS.producer or
-            (species.role == "predator" and COLORS.disaster or COLORS.consumer)
-        local portrait_size = math.min(202,w*.90)
-        add_species_portrait(self,species,center,scene_y+6,portrait_size,true,region)
+        local role_color = life_color(species,false)
+        local seed=self.world.meta.seed
+        local portrait_size=math.min(207,w*.90)
+        if region and region.biome=="ocean" then
+            local floor=SpeciesFloor.mount(region,seed,center,scene_y,w-2,scene_h-2)
+            for _,node in ipairs(floor.nodes) do self.nodes[#self.nodes+1]=node end
+            local at=.50
+            local anchored=species.role=="producer"
+            local max_width=w*(anchored and .65 or .73)
+            local _,ratio=StoryFauna.shape(species,seed)
+            local draw_width=math.min(portrait_size*.92*(ratio or 1),max_width)
+            local bottom=scene_y-(scene_h-2)*.5
+            local fy=anchored and floor.support(at,draw_width/(w-2)) or floor.swim(at,.31)
+            local yy=bottom+(scene_h-2)*fy
+            if anchored then
+                local shadow=species_contact_shadow(self,center,yy+1,draw_width*.92,scene_h*.07,.57)
+                if shadow then gui.set_parent(shadow,floor.panel,true) end
+            end
+            local organism=add_species_portrait(self,species,center,yy,portrait_size,true,region,
+                {portrait=not anchored,anchored=anchored,max_width=max_width,shade=anchored and .86 or .95})
+            gui.set_parent(organism,floor.panel,true)
+        else
+            if region then draw_region_landscape(self,region,center,scene_y,w-2,scene_h-2,true) end
+            add_box(self,center,scene_y,w-2,scene_h-2,vmath.vector4(.023,.055,.085,.17))
+            if region then
+                draw_species_bank(self,species,region,center,scene_y,w-2,scene_h-2,portrait_size)
+            else
+                add_species_portrait(self,species,center,scene_y+6,portrait_size,true,region)
+            end
+        end
         local caption_y=scene_y-scene_h*.5+14
         add_box(self,center,caption_y,w-2,27,vmath.vector4(.019,.046,.066,.89))
         local habitat = biome and biome.name or (species.extinct and "Вымерший вид" or "Среда пока не освоена")
-        add_text(self, center, caption_y, compact_species_name(habitat, w - 12, .43), .43, COLORS.accent)
-        add_text(self, center, g.height - 111, compact_species_name(species.name, w - 8, .53), .53, COLORS.text)
-        add_text(self, center, g.height - 335, string.upper(species_label_role(species.role)), .43, role_color)
-        add_text(self, center, g.height - 357, integer(species.total_population), 1.13, COLORS.text)
-        add_text(self, center, g.height - 378, "ЧИСЛЕННОСТЬ ВИДА", .38, COLORS.muted)
-        local generation = "ПОКОЛЕНИЕ " .. tostring(species.generation or 0)
-        if species.extinct then generation = "ВЫМЕР" end
-        add_text(self, center, g.height - 407, generation, .46, COLORS.muted)
+        if #habitats > 1 then
+            add_button(self,center-w*.5+19,caption_y,36,26,"<","species_habitat_prev",false)
+            add_button(self,center+w*.5-19,caption_y,36,26,">","species_habitat_next",false)
+            local label=habitat.."  "..habitat_index.."/"..#habitats
+            add_text(self,center,caption_y,compact_species_name(label,w-86,.43),.43,COLORS.accent)
+        else
+            add_text(self,center,caption_y,compact_species_name(habitat,w-12,.43),.43,COLORS.accent)
+        end
+        add_text(self,center,g.height-112,compact_species_name(species.name,w-10,.65),.65,COLORS.text)
+        local left=center-w*.5
+        local band_y=g.height-396
+        add_box(self,center,band_y,w-2,19,vmath.vector4(.069,.139,.174,1))
+        add_box(self,left+2,band_y,3,18,role_color)
+        local role=species.extinct and "ВЫМЕРШИЙ ВИД" or string.upper(species_label_role(species.role))
+        local badge=add_text(self,left+13,band_y,role,.43,role_color)
+        gui.set_pivot(badge,gui.PIVOT_W)
+        local generation="ПОКОЛЕНИЕ "..tostring(species.generation or 0)
+        local stage=add_text(self,left+w-10,band_y,generation,.35,COLORS.muted)
+        gui.set_pivot(stage,gui.PIVOT_E)
+        local occupied=0
+        if not species.extinct then
+            for _,population in ipairs(species.populations or {}) do
+                if population>.5 then occupied=occupied+1 end
+            end
+        end
+        local function readout(x,label,value,tint,columns)
+            local cy=g.height-428
+            local tile_w=w/columns-4
+            add_box(self,x,cy,tile_w,31,vmath.vector4(.036,.090,.120,1))
+            add_box(self,x,cy+15,tile_w,1,vmath.vector4(tint.x,tint.y,tint.z,.59))
+            add_text(self,x,cy+5,value,.66,COLORS.text)
+            add_text(self,x,cy-8,label,.33,COLORS.muted)
+        end
+        local local_population=region and (species.populations or {})[region.id]
+        local columns=local_population and 3 or 2
+        readout(center-w*(columns==3 and 1/3 or 1/4),"ВСЕГО ОСОБЕЙ",integer(species.total_population),role_color,columns)
+        if local_population then
+            local amount=local_population>0 and local_population<1 and "<1" or integer(local_population)
+            readout(center,"В ЭТОЙ ОБЛАСТИ",amount,COLORS.selected,columns)
+        end
+        readout(center+w*(columns==3 and 1/3 or 1/4),"ЗАНЯТО ОБЛАСТЕЙ",tostring(occupied),COLORS.migration,columns)
     elseif species then
         local portrait_x = center - g.side_width * 0.31
         local portrait_y = g.height - 202
         local portrait_size = math.min(96, g.side_width * 0.29)
-        local role_color = species.role == "producer" and COLORS.producer or
-            (species.role == "predator" and COLORS.disaster or COLORS.consumer)
+        local role_color = life_color(species,false)
         add_pie(self, portrait_x, portrait_y, portrait_size + 12, portrait_size + 12,
             vmath.vector4(role_color.x, role_color.y, role_color.z, 0.27))
         add_pie(self, portrait_x, portrait_y, portrait_size + 4, portrait_size + 4,
@@ -3801,6 +4064,9 @@ local function draw_audio_settings(self, g)
 end
 
 local function release_hidden_illustrations(self)
+    if self.view~="tree" or self.species_details then
+        for j=1,6 do release_texture(self,"eon_habitat_choice_"..j) end
+    end
     if self.view~="region" then
         release_texture(self,FOREST_DETAIL_NAME)
         self.forest_detail_job,self.forest_detail_failed=nil,nil
@@ -4031,6 +4297,7 @@ local function set_world(self, world, index, save_blocked)
     self.map_layers = {}
     self.civ_map_open,self.civ_scene_probe=false,nil
     self.selected_region, self.selected_species = 1, 1
+    self.species_habitat_owner, self.species_habitat_biome = nil, nil
     self.history_offset, self.history_filter, self.history_event, self.history_colors = nil, nil, nil, nil
     self.technology_selected, self.creator_status = nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
@@ -4311,6 +4578,27 @@ local function apply_action(self, action)
             self.species_details=false
             if self.android_probe then
                 print("EON ANDROID TREE PICK id="..tostring(self.world.planet.biosphere.species[index].id))
+            end
+        end
+    elseif action == "species_habitat_prev" or action == "species_habitat_next"
+        or action:match("^species_habitat_pick_") then
+        local species=selected_species(self)
+        if self.view=="tree" and species and not self.species_details then
+            local options,index=species_habitat(self,species)
+            if #options>1 then
+                local step=action=="species_habitat_prev" and -1 or 1
+                local biome=action:match("^species_habitat_pick_(.+)$")
+                local region=not biome and options[(index-1+step)%#options+1] or nil
+                if biome then
+                    for _,option in ipairs(options) do
+                        if option.biome==biome then region=option; break end
+                    end
+                end
+                if not region then return end
+                self.species_habitat_owner,self.species_habitat_biome=species.id,region.biome
+                if self.android_probe then
+                    print("EON ANDROID SPECIES HABITAT id="..species.id.." region="..region.id.." biome="..region.biome)
+                end
             end
         end
     elseif action == "species_details" then

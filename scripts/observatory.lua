@@ -226,6 +226,32 @@ function M.species_home(world, species)
     return best_region
 end
 
+-- One representative per occupied biome, ranked by local population.
+-- Keep the home region available even for a sparse remnant below the UI threshold.
+function M.species_habitats(world, species)
+    local home = M.species_home(world, species)
+    if not home then return {} end
+    local regions = world.planet.map.regions
+    local by_biome = { [home.biome] = home }
+    local populations = species.populations
+    for index, population in ipairs(populations) do
+        local region = regions[index]
+        if population > .5 and region and region.biome then
+            local prior = by_biome[region.biome]
+            if not prior or population > populations[prior.id] then
+                by_biome[region.biome] = region
+            end
+        end
+    end
+    local result = {}
+    for _, region in pairs(by_biome) do result[#result+1] = region end
+    table.sort(result, function(a,b)
+        local pa,pb = populations[a.id],populations[b.id]
+        return pa > pb or (pa == pb and a.id < b.id)
+    end)
+    return result
+end
+
 function M.population_series(world, species_id, limit)
     local result = {}
     if not world or not world.planet or not world.planet.biosphere then return result end
