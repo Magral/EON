@@ -5,6 +5,7 @@ local Map=require "scripts.planet_map"
 local Close=require "scripts.settlement_close_art"
 local Town=require "scripts.settlement_art"
 local Identity=require "scripts.procedural_identity"
+local Observations=require "scripts.story_observations"
 local M={}
 
 function M.connect(s,enabled)
@@ -42,6 +43,7 @@ local function open(s)
     Navigation.show(s,"history")
     s.story_open,s.story_map=true,false
     s.story_lines=N.threads(s.world.chronicle.book or {chapters={}})
+    if s.story_run then Observations.append(s.world,s.story_lines) end
     s.story_line=math.min(s.story_line,math.max(1,#s.story_lines))
     local line=s.story_lines[s.story_line]
     s.story_page=math.min(s.story_page,line and #line.pages or 1)
@@ -74,7 +76,7 @@ function M.action(s,action,save)
         s.story_line=(s.story_line-1+(action=="story_branch" and 1 or -1))%#s.story_lines+1
         s.story_page=1
     elseif action=="story_map" then
-        s.selected_region=s.story_lines[s.story_line].pages[s.story_page].region
+        s.selected_region=s.story_lines[s.story_line].pages[s.story_page].region or s.selected_region
         s.region_species_pinned=false
         s.story_map,s.story_open=true,false
         Navigation.show(s,"map")
@@ -137,10 +139,17 @@ function M.draw(s,g,u)
     local ix,tx=cx-w*.267,cx+w*.221
     button(s,cx-182,y,58,30,"<","story_back",false)
     button(s,cx+182,y,58,30,">","story_branch",false)
-    text(s,cx,y,(line.species and "ВИД" or "ПОСЕЛЕНИЕ").."  ·  СЕКТОР "..c.region.."  ·  "..s.story_line.." / "..#s.story_lines,.53,C.accent)
+    text(s,cx,y,(line.label or (line.species and "ВИД" or "ПОСЕЛЕНИЕ"))..(c.region and "  ·  СЕКТОР "..c.region or "  ·  ПЛАНЕТА").."  ·  "..s.story_line.." / "..#s.story_lines,.53,C.accent)
     u.box(s,cx,y-196,w,314,C.panel)
     u.box(s,cx,y-39,w,2,C.accent)
-    picture(s,u,c,ix,y-144,w*.435,183)
+    if c.observation then
+        text(s,ix,y-92,"БЫЛО",.53,C.accent)
+        u.wrap(s,ix,y-125,w*.41,c.was,.52,C.text)
+        text(s,ix,y-208,"СТАЛО",.53,C.accent)
+        u.wrap(s,ix,y-241,w*.41,c.now,.52,C.text)
+    else
+        picture(s,u,c,ix,y-144,w*.435,183)
+    end
     if c.species then
         u.portrait(s,c.species,ix-w*.17,y-290,75,true,c.land)
         u.wrap(s,ix+w*.048,y-263,w*.30,c.species.name,.56,C.accent)
@@ -176,7 +185,7 @@ function M.draw(s,g,u)
         button(s,cx-191,62,155,35,"НАЗАД","story_prev",false)
         button(s,cx+191,62,155,35,"ДАЛЬШЕ","story_next",false)
     end
-    button(s,cx,62,196,35,"НА КАРТЕ · "..c.region,"story_map",true)
+    button(s,cx,62,196,35,c.region and "НА КАРТЕ · "..c.region or "КАРТА","story_map",true)
 end
 
 local function option(a)

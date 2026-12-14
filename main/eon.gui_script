@@ -4181,7 +4181,7 @@ local function apply_action(self, action)
             print("EON STORY ACTION "..action)
             if self.story_open and self.story_lines[self.story_line] then
                 local c=self.story_lines[self.story_line].pages[self.story_page]
-                print("EON STORY PAGE "..c.id.." year="..c.year.." region="..c.region)
+                print("EON STORY PAGE "..c.id.." year="..c.year.." region="..tostring(c.region))
             end
         end
         return
@@ -4561,7 +4561,8 @@ function update(self, dt)
             assert(save_world(self))
             Story.action(self,"story_open")
             for i,line in ipairs(self.story_lines) do
-                if line.region==probe.region and not line.species then self.story_line=i break end
+                if line.source and line.source==sys.get_config_string("eon.story_source","") or
+                    not line.source and line.region==probe.region and not line.species then self.story_line=i break end
             end
             local line=self.story_lines[self.story_line]
             self.story_page=math.max(1,math.min(probe.page,line and #line.pages or 1))
