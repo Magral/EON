@@ -2349,6 +2349,16 @@ local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
     end
 end
 
+local function species_habitat(self, species)
+    local options = Observatory.species_habitats(self.world, species)
+    if self.species_habitat_owner == species.id then
+        for i,region in ipairs(options) do
+            if region.biome == self.species_habitat_biome then return options,i end
+        end
+    end
+    return options,1
+end
+
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
@@ -2356,7 +2366,8 @@ local function draw_species_panel(self, g)
     add_text(self,center,g.height-86,self.species_details and "АДАПТАЦИИ ВИДА" or "ВИД И ЕГО СРЕДА",
         .51,COLORS.accent)
     if species and not self.species_details then
-        local region = Observatory.species_home(self.world, species)
+        local habitats, habitat_index = species_habitat(self, species)
+        local region = habitats[habitat_index]
         local biome = region and EON.Biomes[region.biome]
         local w = g.side_width - 18
         local scene_y,scene_h = g.height - 245,230
@@ -2396,7 +2407,14 @@ local function draw_species_panel(self, g)
         local caption_y=scene_y-scene_h*.5+14
         add_box(self,center,caption_y,w-2,27,vmath.vector4(.019,.046,.066,.89))
         local habitat = biome and biome.name or (species.extinct and "Вымерший вид" or "Среда пока не освоена")
-        add_text(self, center, caption_y, compact_species_name(habitat, w - 12, .43), .43, COLORS.accent)
+        if #habitats > 1 then
+            add_button(self,center-w*.5+19,caption_y,36,26,"<","species_habitat_prev",false)
+            add_button(self,center+w*.5-19,caption_y,36,26,">","species_habitat_next",false)
+            local label=habitat.."  "..habitat_index.."/"..#habitats
+            add_text(self,center,caption_y,compact_species_name(label,w-86,.43),.43,COLORS.accent)
+        else
+            add_text(self,center,caption_y,compact_species_name(habitat,w-12,.43),.43,COLORS.accent)
+        end
         add_text(self,center,g.height-112,compact_species_name(species.name,w-10,.65),.65,COLORS.text)
         local left=center-w*.5
         local band_y=g.height-370
@@ -4143,6 +4161,7 @@ local function set_world(self, world, index, save_blocked)
     self.map_layers = {}
     self.civ_map_open,self.civ_scene_probe=false,nil
     self.selected_region, self.selected_species = 1, 1
+    self.species_habitat_owner, self.species_habitat_biome = nil, nil
     self.history_offset, self.history_filter, self.history_event, self.history_colors = nil, nil, nil, nil
     self.technology_selected, self.creator_status = nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
@@ -4423,6 +4442,19 @@ local function apply_action(self, action)
             self.species_details=false
             if self.android_probe then
                 print("EON ANDROID TREE PICK id="..tostring(self.world.planet.biosphere.species[index].id))
+            end
+        end
+    elseif action == "species_habitat_prev" or action == "species_habitat_next" then
+        local species=selected_species(self)
+        if self.view=="tree" and species and not self.species_details then
+            local options,index=species_habitat(self,species)
+            if #options>1 then
+                local step=action=="species_habitat_prev" and -1 or 1
+                local region=options[(index-1+step)%#options+1]
+                self.species_habitat_owner,self.species_habitat_biome=species.id,region.biome
+                if self.android_probe then
+                    print("EON ANDROID SPECIES HABITAT id="..species.id.." region="..region.id.." biome="..region.biome)
+                end
             end
         end
     elseif action == "species_details" then

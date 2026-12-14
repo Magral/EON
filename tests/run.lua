@@ -24,6 +24,23 @@ local function test(name, callback)
     end
 end
 
+test("вид: местообитания включают только области с реальной популяцией", function()
+    local world=EON.WorldGen.generate(7600193)
+    local species
+    for _, item in ipairs(world.planet.biosphere.species) do
+        if item.id=="apex" then species=item; break end
+    end
+    local habitats=Observatory.species_habitats(world,species)
+    local seen={}
+    check(#habitats>1 and habitats[1]==Observatory.species_home(world,species))
+    for _,region in ipairs(habitats) do
+        check(not seen[region.biome] and species.populations[region.id]>.5)
+        seen[region.biome]=region.id
+    end
+    check(seen.tundra==9 and seen.alpine==27)
+    check(#Observatory.species_habitats(world,{extinct=true,populations=species.populations})==0)
+end)
+
 local function near(a, b, epsilon)
     return math.abs(a - b) <= (epsilon or 0.0000001)
 end

@@ -600,9 +600,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 end
             end
         end
-    elseif midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
+    elseif not treeless and midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
     local falls_head,falls_foot,falls_window
-    if not arid and not openland and midland then
+    if not arid and not openland and not treeless and midland then
         local placement=rng:fork("valley.landmarks.v1")
         local source=course(channel_top)
         if not boreal and basalt_asset==nil then
