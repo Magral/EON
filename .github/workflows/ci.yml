@@ -8,6 +8,20 @@ on:
   workflow_dispatch:
 
 jobs:
+  situations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.1 luajit
+      - run: lua5.1 tests/situation_edges.lua
+      - run: luajit tests/situation_shadow.lua
+      - run: luajit tests/situation_worlds.lua
+      - run: luajit tests/narrator.lua
+      - run: luajit tests/story_language.lua
+      - run: luajit tests/story_stability.lua
+      - run: luajit tests/narrator_evidence.lua > /tmp/prose.md && diff -u docs/evidence/narrator/PROSE.md /tmp/prose.md
+
   lua-tests:
     name: Lua 5.1 tests and syntax
     runs-on: ubuntu-latest
