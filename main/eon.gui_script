@@ -2083,31 +2083,57 @@ local function draw_tree(self, g)
 
     -- Show the selected lineage and recent branches, while keeping the graph
     -- readable and under the GUI node budget on worlds with long histories.
-    local visible, visible_by_id = {}, {}
-    local node_limit = 14
+    local visible,visible_by_id={},{}
+    local focused=self.tree_focus==true
+    local node_limit=focused and 8 or 14
+    local generation=selected.generation or 0
+    local first_generation=math.max(0,generation-1)
+    local last_generation=first_generation+2
     local function include_lineage(item)
-        local visited = {}
-        while item and #visible < node_limit and not visited[item.id] do
-            visited[item.id] = true
+        local visited={}
+        while item and #visible<node_limit and not visited[item.id] do
+            local level=item.generation or 0
+            if focused and (level<first_generation or level>last_generation) then break end
+            visited[item.id]=true
             if not visible_by_id[item.id] then
-                visible[#visible + 1] = item
-                visible_by_id[item.id] = true
+                visible[#visible+1]=item
+                visible_by_id[item.id]=true
             end
-            item = by_id[item.parent_species_id]
+            item=by_id[item.parent_species_id]
         end
     end
     include_lineage(selected)
-    local focused = self.tree_focus == true
     if focused then
-        for index = #all, 1, -1 do
-            local item = all[index]
-            if tree_root(item, by_id).id == selected_root then include_lineage(item) end
-            if #visible >= node_limit then break end
+        -- At phone scale the closest three generations tell a clearer story
+        -- than the whole family. A tap on an ancestor or descendant moves
+        -- the window; the overview still offers the broad view.
+        local candidates={}
+        for _,item in ipairs(all) do
+            local level=item.generation or 0
+            if level>=first_generation and level<=last_generation and tree_root(item,by_id).id==selected_root then
+                candidates[#candidates+1]=item
+            end
+        end
+        local function rank(item)
+            local distance=math.abs((item.generation or 0)-generation)
+            if item.parent_species_id==selected.id then return 0 end
+            if selected.parent_species_id and item.parent_species_id==selected.parent_species_id then return 1 end
+            return 2+distance
+        end
+        table.sort(candidates,function(a,b)
+            local ar,br=rank(a),rank(b)
+            if ar~=br then return ar<br end
+            if not not a.extinct~=not not b.extinct then return not a.extinct end
+            return tostring(a.id)<tostring(b.id)
+        end)
+        for _,item in ipairs(candidates) do
+            include_lineage(item)
+            if #visible>=node_limit then break end
         end
     else
-        for index = math.max(1, #all - 7), #all do
+        for index=math.max(1,#all-7),#all do
             include_lineage(all[index])
-            if #visible >= node_limit then break end
+            if #visible>=node_limit then break end
         end
     end
     add_button(self, focus_x, g.height - 114, 220, 28,
@@ -2150,9 +2176,10 @@ local function draw_tree(self, g)
     life_frame(self,left+width*.5,board_y,width+2,top_y-bottom_y+88,vmath.vector4(.33,.56,.63,.87))
     local rail=44
     local inner_left,inner_w=left+rail,width-rail-12
-    local sparse=focused and #visible<=6 and #generations<=5
-    local step=math.min(sparse and 107 or 88,(top_y-bottom_y)/math.max(1,#generations-1))
-    local first_y=board_y-step*(#generations-1)*.5
+    local sparse=focused and #generations<=3
+    local inner_height=top_y-bottom_y-(focused and 30 or 0)
+    local step=math.min(sparse and 107 or 88,inner_height/math.max(1,#generations-1))
+    local first_y=board_y-step*(#generations-1)*.5+(focused and 8 or 0)
     local positions,largest={},0
     for row,generation in ipairs(generations) do
         local group=groups[generation]
@@ -2266,7 +2293,7 @@ local function draw_tree(self, g)
     end
 
     add_text(self, left + width * 0.5, 110,
-        focused and "ТОЛЬКО РОДСТВЕННЫЕ ВИДЫ · ТУСКЛЫЕ ВИДЫ ВЫМЕРЛИ"
+        focused and "БЛИЖНИЕ ПОКОЛЕНИЯ · ВЫБЕРИТЕ ВИД, ЧТОБЫ СМЕСТИТЬ ФОКУС"
             or "ВЫБЕРИТЕ ВИД · ТУСКЛЫЕ ВЕТВИ ВЫМЕРЛИ",
         .39, COLORS.muted)
     add_text(self, left + width * 0.5, 90,
