@@ -3097,6 +3097,19 @@ test("manual release check reads metadata only", function()
     dofile("tests/release_check.lua")
 end)
 
+test("prologue accelerates ordinary seasons without bypassing a warning or repeating after founding", function()
+    local pace=require "scripts.prologue_pace"
+    local normal=.65
+    local world={civilization={societies={}}}
+    check(pace.interval(world,normal,true,false)==normal/6)
+    check(pace.interval(world,normal,true,true)==normal)
+    check(pace.interval(world,normal,false,false)==normal)
+    world.civilization.societies[1]={extinct=true,population=0}
+    check(pace.interval(world,normal,true,false)==normal)
+    world.civilization={societies={},legacy_population=5}
+    check(pace.interval(world,normal,true,false)==normal)
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)

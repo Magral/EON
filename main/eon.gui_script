@@ -2492,6 +2492,7 @@ local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
 end
 
 local Story=require "scripts.story_view"
+local Prologue=require "scripts.prologue_pace"
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
@@ -4226,7 +4227,9 @@ local function render(self)
 
     local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or 22,
         "EON GENESIS CORE 0.2  ·  " .. ((self.paused or self.story_open or self.story_map) and "ПАУЗА" or
-            Story.slow(self) and "ВРЕМЯ ЗАМЕДЛЕНО" or "СИМУЛЯЦИЯ АКТИВНА") ..
+            Story.slow(self) and "ВРЕМЯ ЗАМЕДЛЕНО" or
+            Prologue.interval(self.world,self.season_duration,self.prologue_pace,false)<self.season_duration
+                and "ПРОЛОГ · БЫСТРЫЙ ХОД" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or "") ..
         (self.world.meta.recovered_from_backup and "  ·  МИР ВОССТАНОВЛЕН ИЗ РЕЗЕРВНОЙ КОПИИ" or ""),
         0.48, COLORS.muted)
@@ -4775,6 +4778,10 @@ function init(self)
         print("EON ANDROID AUDIO INITIAL enabled=" .. tostring(self.audio_settings.enabled))
     end
     self.season_duration = smoke and 0.01 or 0.65
+    -- Keep explicit runtime fixtures at their original speed; pair real UI runs with 1/2.
+    self.prologue_probe = sys.get_engine_info().is_debug and sys.get_config_int("eon.prologue_probe",0) or 0
+    self.prologue_pace = self.prologue_probe==1 or
+        (self.prologue_probe==0 and not (smoke or slots_smoke or self.android_probe or self.story_debug))
     self.nodes, self.buttons, self.migration_particles = {}, {}, {}
     self.dynamic_textures = {}
     self.pixel_cache = TextureCache.new(96, 4 * 1024 * 1024)
@@ -4980,8 +4987,12 @@ function update(self, dt)
         return
     end
     if not self.paused and not (self.view=="history" and self.story_open) and not self.story_map then
-        self.season_accumulator = self.season_accumulator + dt*(Story.slow(self) and .45 or 1)
-        while self.season_accumulator >= self.season_duration do
+        local warning = Story.slow(self)
+        local interval = Prologue.interval(self.world,self.season_duration,self.prologue_pace,warning)
+        local fast = interval < self.season_duration
+        self.season_accumulator = self.season_accumulator + dt*(warning and .45 or 1)
+        while self.season_accumulator >= interval do
+            local watch_founding = (fast or self.prologue_probe>0) and not Prologue.started_societies(self.world)
             local previous_year = self.story_previous_year or self.world.meta.year
             self.story_previous_year=nil
             local creator_was_pending = self.world.creator and self.world.creator.pending ~= nil
@@ -4993,6 +5004,11 @@ function update(self, dt)
                 return
             end
             self.world.rng_states.biosphere = self.rng:get_state()
+            local founded = watch_founding and Prologue.started_societies(self.world)
+            if founded and self.prologue_probe>0 then
+                local society=self.world.civilization.societies[1]
+                print("EON PROLOGUE FOUNDING year="..self.world.meta.year.." species="..society.species_id.." fast="..tostring(fast))
+            end
             if not self.story_run and not creator_was_pending and self.world.creator and self.world.creator.pending then
                 if (self.smoke_year or 0)>0 or (self.android_probe and (self.android_mature_year or 0)>0) then
                     -- Keep unattended runtime smoke deterministic when a real
@@ -5046,7 +5062,7 @@ function update(self, dt)
                 break
             end
             self.scene_dirty = true
-            self.season_accumulator = self.season_accumulator - self.season_duration
+            self.season_accumulator = self.season_accumulator - interval
             sync_audio(self)
             if self.world.planetary.outcome and not self.world.planetary.observing then
                 self.paused=true
@@ -5069,6 +5085,14 @@ function update(self, dt)
                     sys.exit(0)
                     return
                 end
+            end
+            -- Do not catch up through a newly important moment after a slow frame.
+            if founded or (fast and Story.slow(self)) then
+                self.season_accumulator=0
+                break
+            elseif fast then
+                self.season_accumulator=math.min(self.season_accumulator,interval)
+                break
             end
         end
     end
