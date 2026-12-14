@@ -35,11 +35,12 @@ function M.toggle(a,world,region,snapshot)
   set_direction(a,aim)
   if a.stream then Stream.clear(a.stream) end
   a.stream=Stream.new(Patch.context(world.meta.seed,aim,snapshot or a.job.snapshot))
+  local h,wet,t,_,p,_,_,ridge,_,_,annual=a.stream.ctx.sample(x,y,z)
+  a.air_moisture,a.air_temperature=wet,t
   if sys.get_config_int("eon.pixel_climate_probe",0)==1 then
    print(("EON PIXEL SURFACE SEASON year=%d season=%s"):format(world.meta.year,
       tostring(world.planet.climate.current_season_index)))
    local r=region
-   local h,wet,t,_,p,_,_,ridge,_,_,annual=a.stream.ctx.sample(x,y,z)
    print(("EON PIXEL CLIMATE ORBIT seed=%d year=%d sector=%d biome=%s h=%.3f mean=%.3f local=%.3f wet=%.3f cover=%.3f"):format(
       world.meta.seed,world.meta.year,r.id,r.biome,h,annual,t,wet,Surface.cover(h,wet,t,annual,p,ridge)))
   end
@@ -62,9 +63,9 @@ function M.toggle(a,world,region,snapshot)
  end
  return false
 end
-function M.step(a,dt)
+function M.step(a,dt,paused)
  dt=math.min(dt,.065)
- a.clock=a.clock+dt
+ if not paused then a.clock=a.clock+dt end
  if a.mode=="down" then
   if not a.stream.ready then Stream.step(a.stream) end
   a.t=a.t+dt

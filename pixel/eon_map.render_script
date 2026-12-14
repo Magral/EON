@@ -201,6 +201,7 @@ local function bake_pixel(self)
         local hh=38/q.lzoom
         render.set_projection(vmath.matrix4_orthographic(-hh*aspect,hh*aspect,-hh,hh,.1,640))
         self.pixel_water.flow_time=vmath.vector4(q.clock,q.z,t,alpha)
+        self.pixel_water.surface_air=vmath.vector4(q.wet or .5,q.temp or .5,q.surface_y or 0,0)
         local opts={constants=self.pixel_water}
         if alpha<.999 then
             render.clear({[PIXEL_DEPTH]=1})

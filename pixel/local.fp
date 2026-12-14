@@ -1,7 +1,7 @@
 #version 140
 in vec4 v_color;
 in vec3 v_world;
-uniform constants { vec4 flow_time; };
+uniform constants { vec4 flow_time; vec4 surface_air; };
 out vec4 fragColor;
 float grain(vec2 p){return fract(sin(dot(p,vec2(23.17,71.94)))*43758.54);}
 void main(){
@@ -27,7 +27,15 @@ void main(){
  col+=bank*(1.0-water)*vec3(.005,.023,-.006);
  float light=sin(p.x*.025+p.y*.018)*.035+1.01;
  col*=light;
- float depth=max(0.0,flow_time.y-p.y-24.0);
- float haze=smoothstep(0.0,99.0,depth)*(.18+.05*sin(p.x*.035+p.y*.038+time*.10));
- fragColor=vec4(clamp(mix(col,vec3(.47,.68,.74),haze*flow_time.z),0.0,1.0),flow_time.w);
+ float humid=smoothstep(.35,.76,surface_air.x);
+ float warmth=smoothstep(.47,.80,surface_air.y);
+ float depth=max(0.0,flow_time.y-p.y);
+ float distant=smoothstep(17.0,63.0,depth);
+ float ribbons=.5+.5*sin(p.x*.095+p.y*.074-time*.27+sin(p.y*.056)*1.3);
+ float low=1.0-smoothstep(0.3,9.0,v_world.y-surface_air.z);
+ float haze=distant*mix(.10,.24,humid)
+     +smoothstep(27.0,54.0,depth)*low*humid*(.018+ribbons*.095);
+ vec3 dust=mix(vec3(.58,.65,.71),vec3(.76,.67,.53),warmth);
+ vec3 mist=mix(dust,vec3(.48,.69,.74),humid);
+ fragColor=vec4(clamp(mix(col,mist,haze*flow_time.z),0.0,1.0),flow_time.w);
 }

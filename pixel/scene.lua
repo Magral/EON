@@ -54,7 +54,7 @@ local function request(self,cam,trace)
  serial=serial+1
  msg.post("@render:","eon_pixel_map_bake",{serial=serial,seed=w.meta.seed,year=w.meta.year,
   yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
-  aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,trace=trace})
+  aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace})
 end
 function M.ground(self)
  local paint=self.pixel_paint
@@ -134,7 +134,7 @@ function M.tick(self,dt)
  end
  local paint=self.pixel_paint
  if not paint or self.scene_dirty or self.view~="map" or self.layer~="biome" or paint.cam.job.world~=self.world then return end
- local moved,changed=Camera.step(paint.cam,dt)
+ local moved,changed=Camera.step(paint.cam,dt,self.paused)
  if paint.cam.mode=="down" or paint.cam.mode=="ground" then Towns.step(paint.cam,self.world) end
  if moved then
   local radius=fitted_radius(paint.full_radius,paint.orbit_radius,paint.cam.zoom)
