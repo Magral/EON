@@ -2493,6 +2493,7 @@ end
 
 local Story=require "scripts.story_view"
 local Prologue=require "scripts.prologue_pace"
+local FiguresReader=require "scripts.figures_reader"
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
@@ -3352,7 +3353,65 @@ end
 Story.ui={field=story_field,residents=story_residents,text=add_text,button=add_button,colors=COLORS,box=add_box,wrap=history_wrap,
     portrait=add_species_portrait,upload=upload_texture}
 
+local function draw_figures_reader(self,g)
+    local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
+    if not v then self.figure_line=nil; return end
+    local person,line=v.person,v.line
+    local cx=g.width*.5
+    local span=math.min(1100,g.width-2*g.margin)
+    local left=cx-span*.5
+    local lx,rx=left+span*.235,left+span*.753
+    local heading=g.height-78
+    local col,detail=span*.43,span*.50
+    local gold=COLORS.selected
+    add_text(self,cx,heading,"РОД «"..line.name.."»",.80,gold)
+    add_text(self,lx,heading-33,"ЖИЗНИ РОДА  ·  "..#line.people,.52,COLORS.accent)
+    add_text(self,rx,heading-33,tostring(person.name),.73,gold)
+    add_box(self,lx,heading-205,col+20,305,COLORS.border)
+    add_box(self,lx,heading-205,col+17,302,COLORS.panel)
+    add_box(self,rx,heading-205,detail,305,COLORS.border)
+    add_box(self,rx,heading-205,detail-3,302,COLORS.panel)
+    for i=v.page_first,math.min(#line.people,v.page_first+FiguresReader.PAGE_SIZE-1) do
+        local p=line.people[i]
+        local y=heading-89-(i-v.page_first)*49
+        add_box(self,lx,y,col,1,COLORS.border)
+        local period=p.birth_year and (p.birth_year..(p.death_year and " — "..p.death_year or "")) or
+            ("С "..p.first_seen.."-ГО")
+        local who=add_text(self,lx-col*.46,y+6,p.name,.66,i==v.person_index and gold or COLORS.text)
+        gui.set_pivot(who,gui.PIVOT_W)
+        local when=add_text(self,lx+col*.46,y+6,period,.51,COLORS.muted)
+        gui.set_pivot(when,gui.PIVOT_E)
+        local hit=add_box(self,lx,y+6,col,42,vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1]={node=hit,action="figure_member_"..i}
+        if i==v.person_index then add_box(self,lx-col*.49,y+7,2,34,gold) end
+    end
+    local species=species_by_id(self.world,line.species_id)
+    if species then
+        add_species_portrait(self,species,rx,heading-127,math.min(166,detail*.46),true,nil)
+        add_text(self,rx,heading-207,"ВИД РОДА · "..species.name,.48,COLORS.muted)
+    end
+    local note=FiguresReader.story(v)
+    history_wrap(self,rx,heading-226,detail-35,note,.53,COLORS.text)
+    if v.parent then
+        add_button(self,rx-detail*.24,heading-327,detail*.44,30,
+            "РОДИТЕЛЬ · "..line.people[v.parent].name,"figure_member_"..v.parent,false)
+    end
+    if v.child then
+        add_button(self,rx+detail*.24,heading-327,detail*.44,30,
+            "ПОТОМОК · "..line.people[v.child].name,"figure_member_"..v.child,false)
+    end
+    if v.page_first>1 then add_button(self,lx-col*.24,heading-330,col*.44,26,"◀ РАНЬШЕ",
+        "figure_member_"..(v.page_first-FiguresReader.PAGE_SIZE),false) end
+    if v.page_first+FiguresReader.PAGE_SIZE<=#line.people then add_button(self,lx+col*.24,heading-330,col*.44,26,"ПОЗЖЕ ▶",
+        "figure_member_"..(v.page_first+FiguresReader.PAGE_SIZE),false) end
+    if v.line_count>1 then
+        add_button(self,lx,59,col*.66,32,"ДРУГОЙ РОД  ·  "..v.line_index.."/"..v.line_count,"figure_next_line",false)
+    end
+    add_button(self,rx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","figure_close",true)
+end
+
 local function draw_history(self, g)
+    if self.figure_line then return draw_figures_reader(self,g) end
     if self.story_open then return Story.draw(self,g,Story.ui) end
     local center, heading_y = g.width * .5, g.height - 78
     local width = g.width - 2 * g.margin
@@ -3374,7 +3433,9 @@ local function draw_history(self, g)
         self.history_offset = offset
         entries, total, era = EON.Chronicle.page(self.world, offset, filter, HISTORY_PAGE_SIZE)
     end
+    local has_figures=#FiguresReader.lines(self.world)>0
     add_button(self,center,heading_y,158,29,"ИСТОРИИ","story_open",self.story_run~=nil)
+    if has_figures then add_button(self,center+150,heading_y,116,29,"РОДЫ","figure_open",false) end
     local title=add_text(self,g.margin+9,heading_y,"ПЛАНЕТАРНАЯ ХРОНИКА",.70,COLORS.accent)
     gui.set_pivot(title,gui.PIVOT_W)
     local epoch=add_text(self,g.width-g.margin-9,heading_y,era,.51,COLORS.muted)
@@ -4239,7 +4300,7 @@ local function render(self)
             "ПЕРВОЕ ОБЩЕСТВО · ОТКРЫТЬ ЗАПИСЬ","founding_open",true)
     end
     local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or 22,
-        "EON GENESIS CORE 0.2  ·  " .. ((self.paused or self.story_open or self.story_map or self.founding_read) and "ПАУЗА" or
+        "EON GENESIS CORE 0.2  ·  " .. ((self.paused or self.story_open or self.story_map or self.founding_read or self.figure_line) and "ПАУЗА" or
             Story.slow(self) and "ВРЕМЯ ЗАМЕДЛЕНО" or
             Prologue.interval(self.world,self.season_duration,self.prologue_pace,false)<self.season_duration
                 and "ПРОЛОГ · БЫСТРЫЙ ХОД" or "СИМУЛЯЦИЯ АКТИВНА") ..
@@ -4383,6 +4444,7 @@ local function set_world(self, world, index, save_blocked)
     self.species_habitat_owner, self.species_habitat_biome = nil, nil
     self.history_offset, self.history_filter, self.history_event, self.history_colors = nil, nil, nil, nil
     self.founding_notice,self.founding_read,self.founding_species=nil,nil,nil
+    self.figure_line,self.figure_person=nil,nil
     self.technology_selected, self.creator_status = nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
     sync_audio(self, true)
@@ -4510,6 +4572,34 @@ end
 
 local function apply_action(self, action)
     if self.creator_modal and action=="creator_modal_block" then return end
+    if action=="figure_open" or (self.figure_line and action:sub(1,7)=="figure_") then
+        if self.creator_modal then return end
+        if action=="figure_close" then
+            if self.android_probe then
+                print("EON FIGURES CLOSE year="..self.world.meta.year.." season="..self.world.planet.climate.season_index)
+            end
+            self.figure_line,self.figure_person=nil,nil
+        else
+            local line,person=self.figure_line or 1,self.figure_person or 1
+            if action=="figure_next_line" then
+                line,person=line%math.max(1,#FiguresReader.lines(self.world))+1,1
+            elseif action:sub(1,14)=="figure_member_" then
+                person=tonumber(action:sub(15)) or person
+            end
+            local v=FiguresReader.select(self.world,line,person)
+            if v then
+                self.figure_line,self.figure_person=v.line_index,v.person_index
+                if self.android_probe then
+                    print("EON FIGURES PAGE year="..self.world.meta.year.." season="..self.world.planet.climate.season_index..
+                        " person="..v.person.id.." parent="..tostring(v.person.parent_id).." status="..v.person.status)
+                end
+            end
+        end
+        self.scene_dirty=true
+        return
+    elseif self.figure_line and action:sub(1,5)=="view_" then
+        self.figure_line,self.figure_person=nil,nil
+    end
     if action=="founding_open" then
         local e=not self.creator_modal and self.founding_notice and ChronicleView.links(self.world,self.founding_notice)
         self.founding_notice=nil
@@ -5024,7 +5114,7 @@ function update(self, dt)
         end
         return
     end
-    if not self.paused and not (self.view=="history" and self.story_open) and not self.story_map and not self.founding_read then
+    if not self.paused and not (self.view=="history" and self.story_open) and not self.story_map and not self.founding_read and not self.figure_line then
         local warning = Story.slow(self)
         local interval = Prologue.interval(self.world,self.season_duration,self.prologue_pace,warning)
         local fast = interval < self.season_duration

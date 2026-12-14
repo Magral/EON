@@ -78,4 +78,16 @@ for _,p in ipairs(collapse.people) do
     if p.status=="untraced" then unknown=unknown+1; assert(not p.death_year) end
 end
 assert(unknown>0,"loss of a settlement should not fabricate a death record")
+local Reader=require "scripts.figures_reader"
+local ancestor=assert(Reader.select(world,1,1))
+assert(ancestor.person.id==root.id and ancestor.child and not ancestor.parent)
+local child=assert(Reader.select(world,1,ancestor.child))
+assert(child.parent==1 and child.person.parent_id==root.id)
+assert(Reader.story(ancestor):find(tostring(root.death_year),1,true))
+assert(not Reader.select(E.WorldGen.generate(1)))
+assert(Reader.select(world,1,1000).person_index==#world.civilization.figures.lines[1].people)
+-- A repeated name and numeric position are not genealogical evidence.
+child.person.relation=nil
+assert(not Reader.select(world,1,child.person_index).parent)
+assert(not Reader.story({person={name="Тал",first_seen=6,status="untraced"}}):find("умер",1,true))
 print("Figures: ancestry, death vs lost contact, deterministic reload, unchanged world")
