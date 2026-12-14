@@ -1691,6 +1691,8 @@ local function draw_region_panel(self, g)
     local picture_y=(picture_top+caption_top)*.5
     add_box(self,center,picture_y,scene_width+2,picture_height+2,edge)
     local open_action=resident and "settlement_local" or "view_region"
+    local artwork_touch=add_box(self,center,picture_y,scene_width,picture_height,vmath.vector4(0,0,0,0))
+    self.buttons[#self.buttons+1]={node=artwork_touch,action=open_action}
     if resident then
         -- The surface already shows the landscape. Identify who actually
         -- inhabits these buildings instead of repeating an unrelated panorama.
@@ -1709,11 +1711,18 @@ local function draw_region_panel(self, g)
             local action=supply.received and "Получили пищу" or "Отправили пищу"
             local label=action.."  ·  "..supply.year.." г."
             if supply.region then
-                label=label..(supply.received and "  ·  из сектора " or "  ·  в сектор ")..supply.region
+                label=(supply.received and "Пища из сектора " or "Пища в сектор ")..
+                    supply.region.."  ·  "..supply.year.." г."
             end
-            add_box(self,center,picture_y-picture_height*.5+12,scene_width-12,21,shell)
-            text_at(left+11,picture_y-picture_height*.5+12,
-                compact_species_name(label,scene_width-25,.43),.43,COLORS.text)
+            local line_y=picture_y-picture_height*.5+12
+            local linked=supply.region and self.world.planet.map.regions[supply.region]
+                and supply.region~=summary.id
+            add_box(self,center,line_y,scene_width-12,21,shell)
+            text_at(left+11,line_y,compact_species_name(label,scene_width-(linked and 89 or 25),.42),
+                .42,COLORS.text)
+            if linked then
+                add_button(self,right-36,line_y,59,19,"КАРТА","supply_map",false)
+            end
             if self.android_probe then
                 local trace=local_city.id..":"..tostring(supply.year)..":"..tostring(supply.region)
                 if self.surface_supply_trace~=trace then
@@ -1725,8 +1734,6 @@ local function draw_region_panel(self, g)
     else
         draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false)
     end
-    local artwork_touch=add_box(self,center,picture_y,scene_width,picture_height,vmath.vector4(0,0,0,0))
-    self.buttons[#self.buttons+1]={node=artwork_touch,action=open_action}
     local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.051,.117,.148,1))
     self.buttons[#self.buttons+1]={node=title_band,action=open_action}
     add_box(self,center,action_y-20.5,scene_width,1,edge)
@@ -4769,6 +4776,15 @@ local function apply_action(self, action)
         if not require("pixel.scene").toggle(self) then self.planet_overview=not self.planet_overview end
         if self.android_probe then
             print("EON ANDROID PLANET OVERVIEW "..tostring(self.planet_overview))
+        end
+    elseif action == "supply_map" and require("pixel.scene").ground(self) then
+        local town=EON.Civilization.region(self.world,self.selected_region)
+        local supply=town and require("pixel.observations").latest_food(self.world,town.id)
+        if supply and supply.region~=self.selected_region and self.world.planet.map.regions[supply.region or 0] then
+            self.selected_region=supply.region
+            self.region_species_pinned=false
+            require("pixel.scene").focus(self,supply.region,"SUPPLY")
+            sync_audio(self)
         end
     elseif action == "view_region" and self.view == "map" then
         Navigation.show(self, "region")

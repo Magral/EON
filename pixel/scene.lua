@@ -68,8 +68,8 @@ function M.ground(self)
  local paint=self.pixel_paint
  return self.view=="map" and self.layer=="biome" and paint~=nil and paint.cam.mode=="ground"
 end
-function M.focus(self,id)
- if M.enabled() then self.pixel_focus_region=id end
+function M.focus(self,id,kind)
+ if M.enabled() then self.pixel_focus_region,self.pixel_focus_kind=id,kind end
 end
 function M.toggle(self)
  if not self.pixel_map_node or not self.pixel_paint then return false end
@@ -173,11 +173,12 @@ function M.draw(self,g,a)
  local cam=job.cam
  local region=w.planet.map.regions[self.pixel_focus_region or 0]
  if region then
-  self.pixel_focus_region=nil
+  local kind=self.pixel_focus_kind or "CHAPTER"
+  self.pixel_focus_region,self.pixel_focus_kind=nil,nil
   Camera.focus(cam,w,region)
   request(self,cam,true)
   if self.android_probe then
-   print(("EON PIXEL CHAPTER FOCUS sector=%d lat=%.3f lon=%.3f"):format(region.id,cam.pitch*180/math.pi,cam.yaw*180/math.pi))
+   print(("EON PIXEL %s FOCUS sector=%d lat=%.3f lon=%.3f"):format(kind,region.id,cam.pitch*180/math.pi,cam.yaw*180/math.pi))
   end
  end
  local x,y=g.map_left+g.grid_width*.5,g.map_bottom+g.grid_height*.5
