@@ -1499,10 +1499,13 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local impact, band = PlanetMap.landscape_impact(region)
     local ocean = region.biome == "ocean" and ice == 0 and band == 0
         and OceanIllustration.profile(self.world.planet.map,region.id)
-    local layered = ValleyIllustration.supports(region.biome) and band == 0
+    -- Steppe cards use the open-land painter with their own climate,
+    -- rather than scaling the old low-detail generic terrain.
+    local paint_biome=self.view=="tree" and region.biome=="grassland" and "savanna" or region.biome
+    local layered = ValleyIllustration.supports(paint_biome) and band == 0
     local arid = layered and region.biome == "desert"
     local close_forest = layered and not panorama and self.view=="map" and region.biome=="temperate_forest"
-    if arid or layered and region.biome=="savanna" then
+    if arid or layered and paint_biome=="savanna" then
         forest_moisture = math.floor(math.max(0,math.min(1,
             tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
     end
@@ -1529,7 +1532,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         local pixels = cached_card or cached_pixels(self, name, key, function()
             if layered then
                 return ValleyIllustration.rasterize(seed, region.id, texture_width, texture_height,
-                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid,close_forest,region.biome)
+                    aspect, light, elevation_band/16, forest_moisture/8, life_band/8,nil,season,arid,close_forest,paint_biome)
             end
             if ocean then
                 return OceanIllustration.rasterize(seed,region.id,texture_width,texture_height,aspect,light,ocean)
@@ -2308,9 +2311,10 @@ local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
     local seed=self.world.meta.seed
     local climate=self.world.planet.climate or {}
     local wet=math.max(0,math.min(1,region.climate_mean_moisture or region.moisture or .45))
-    local cold=(region.temperature or .5)<.29
-    local arid=region.biome=="desert" or region.biome=="volcanic" or wet<.26
-    local fern=(region.biome=="rainforest" or region.biome=="temperate_forest") and not cold
+    local biome=region.biome
+    local cold=biome=="tundra" or biome=="alpine" or biome=="boreal_forest"
+    local arid=not cold and (biome=="desert" or biome=="volcanic" or wet<.26)
+    local fern=(biome=="rainforest" or biome=="temperate_forest") and not cold
     local light=math.max(.68,math.min(1.05,.74+(climate.insolation or .8)*.25))
     local jitter=(seed%941+(region.id or 0)*31)%37/37
     local floor_y=cy-h*.5+36
@@ -2323,7 +2327,8 @@ local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
     end
     local stone=arid and "d_stones" or (cold and "a_stones" or "slate")
     local plant=arid and "d_succulent" or (fern and "f_fern" or "a_grasses")
-    local foliage=not arid or region.biome=="desert"
+    local foliage=biome~="volcanic" and (not cold or wet>.32)
+    local plant_scale=cold and .58 or (biome=="desert" and .73 or 1)
     spr(stone,-.31,floor_y+9,23+10*jitter,light*.76)
     spr(stone,.31,floor_y+7,27-8*jitter,light*.84)
     if fern then spr("f_birch",.30,floor_y+40,68,light*.69,.93) end
@@ -2337,8 +2342,8 @@ local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
     add_species_portrait(self,species,cx,floor_y,diameter,true,region,
         {portrait=false,anchored=true,max_width=span,shade=light})
     if foliage then
-        spr(plant,-.34,floor_y+2,25+9*wet,light)
-        spr(plant,.34,floor_y+4,23+8*wet,light*.92)
+        spr(plant,-.34,floor_y+2,(25+9*wet)*plant_scale,light)
+        spr(plant,.34,floor_y+4,(23+8*wet)*plant_scale,light*.92)
     end
 end
 
