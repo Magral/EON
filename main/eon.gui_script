@@ -2309,6 +2309,33 @@ end
 -- Close scenery uses painted pieces, positioned from this region's climate
 -- and seed. The portrait stands on the same foreground shelf as the props.
 local bank_ratio={a_grasses=330/138, a_stones=330/106, d_stones=330/118, d_succulent=330/137, f_birch=322/330, f_fern=330/210, slate=330/134}
+local species_shadow_pixels
+local function species_contact_shadow(self,x,y,w,h,opacity)
+    local name,width,height="eon_species_contact_shadow",96,24
+    local texture=self.dynamic_textures[name]
+    if not texture or not DynamicTexture.is_ready(texture) then
+        if not species_shadow_pixels then
+            local pixels={}
+            for j=0,height-1 do
+                local v=(j/(height-1))*2-1
+                for i=0,width-1 do
+                    local u=(i/(width-1))*2-1
+                    local falloff=math.max(0,1-u*u-v*v)
+                    -- Zero opacity at every border; the dense centre leaves
+                    -- ground detail visible and gives way to a broad penumbra.
+                    local alpha=math.floor(255*falloff*falloff*(.54+.46*falloff)+.5)
+                    pixels[#pixels+1]=string.char(0,0,0,alpha)
+                end
+            end
+            species_shadow_pixels=table.concat(pixels)
+        end
+        if not upload_texture(self,name,width,height,species_shadow_pixels,"contact-v1") then return end
+    end
+    local node=add_box(self,x,y,w,h,vmath.vector4(1,1,1,opacity))
+    gui.set_texture(node,name)
+    return node
+end
+
 local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
     local seed=self.world.meta.seed
     local climate=self.world.planet.climate or {}
@@ -2340,7 +2367,7 @@ local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
     spr(stone,.13,floor_y-10,52,light*.73)
     local _,ratio=StoryFauna.shape(species,seed)
     local span=math.min(w*.67,diameter*.92*(ratio or 1))
-    add_pie(self,cx,floor_y+2,span*.78,12,vmath.vector4(.023,.037,.039,.47))
+    species_contact_shadow(self,cx,floor_y+1,span*.93,cold and 19 or 22,cold and .50 or .58)
     add_species_portrait(self,species,cx,floor_y,diameter,true,region,
         {portrait=false,anchored=true,max_width=span,shade=light})
     if foliage then
@@ -2389,8 +2416,8 @@ local function draw_species_panel(self, g)
             local fy=anchored and floor.support(at,draw_width/(w-2)) or floor.swim(at,.31)
             local yy=bottom+(scene_h-2)*fy
             if anchored then
-                local shadow=add_pie(self,center,yy+1,draw_width*.82,scene_h*.043,vmath.vector4(.025,.065,.060,.55))
-                gui.set_parent(shadow,floor.panel,true)
+                local shadow=species_contact_shadow(self,center,yy+1,draw_width*.92,scene_h*.07,.57)
+                if shadow then gui.set_parent(shadow,floor.panel,true) end
             end
             local organism=add_species_portrait(self,species,center,yy,portrait_size,true,region,
                 {portrait=not anchored,anchored=anchored,max_width=max_width,shade=anchored and .86 or .95})
