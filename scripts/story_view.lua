@@ -1,0 +1,261 @@
+local N=require "scripts.narrator"
+local Navigation=require "scripts.ui_navigation"
+local E=require "scripts.eon"
+local Map=require "scripts.planet_map"
+local Close=require "scripts.settlement_close_art"
+local Town=require "scripts.settlement_art"
+local Identity=require "scripts.procedural_identity"
+local Observations=require "scripts.story_observations"
+local Material=require "scripts.story_material"
+local M={}
+
+function M.species(world,species)
+    local f=Material.field(world,species)
+    if f then
+        local _,body,tail=N.describe(f)
+        return body..(tail and " "..tail or "")
+    end
+end
+
+function M.connect(s,enabled)
+    s.story_run=N.attach(s.world,enabled,function(out)
+        return coroutine.yield(out)
+    end)
+    s.story_line,s.story_page,s.story_open,s.story_map=1,1,false,false
+    s.story_wait,s.story_step,s.story_reply=nil,nil,nil
+end
+
+-- Suspend only the active Lua step. No GUI calls or saves inside the coroutine.
+function M.advance(s)
+    if not s.story_run then E.Biosphere.season_step(s.world,s.rng) return true end
+    s.story_step=s.story_step or coroutine.create(function()
+        local _,annual=E.Biosphere.season_step(s.world,s.rng)
+        if annual then N.collect(s.world,s.story_run) end
+    end)
+    local ok,offer=coroutine.resume(s.story_step,s.story_reply)
+    assert(ok,offer)
+    s.story_reply=nil
+    if offer then
+        s.story_wait,s.story_seconds,s.story_first=offer,15,1
+        return false
+    end
+    s.story_step=nil
+    return true
+end
+
+function M.slow(s)
+    local book=s.world.chronicle.book
+    return s.story_run and book.warning and book.warning==s.world.meta.year
+end
+
+local function open(s)
+    Navigation.show(s,"history")
+    s.story_open,s.story_map=true,false
+    s.story_lines=N.threads(s.world.chronicle.book or {chapters={}})
+    if s.story_run then Observations.append(s.world,s.story_lines) end
+    s.story_line=math.min(s.story_line,math.max(1,#s.story_lines))
+    local line=s.story_lines[s.story_line]
+    s.story_page=math.min(s.story_page,line and #line.pages or 1)
+end
+
+function M.action(s,action,save)
+    if s.story_wait then
+        local i=tonumber(action:match("^story_pick_(%d+)$"))
+        if action=="story_skip" or i then
+            s.story_reply=i and s.story_wait.actions[i].key or nil
+            s.story_wait=nil
+            s.season_accumulator=s.season_duration
+        elseif action=="story_more" then
+            s.story_first=s.story_first+3
+            if s.story_first>#s.story_wait.actions then s.story_first=1 end
+        end
+        return true
+    end
+    if action=="story_open" or action=="view_history" and s.story_map then open(s)
+    elseif action=="story_enable" or action=="story_disable" then
+        M.connect(s,action=="story_enable")
+        if s.story_run then open(s) end
+        local ok,reason=save(s)
+        if not ok then print("EON STORY SAVE ERROR "..tostring(reason)) end
+    elseif action=="story_list" then s.story_open=false
+    elseif action=="story_next" or action=="story_prev" then
+        local line=s.story_lines[s.story_line]
+        s.story_page=(s.story_page-1+(action=="story_next" and 1 or -1))%#line.pages+1
+    elseif action=="story_branch" or action=="story_back" then
+        s.story_line=(s.story_line-1+(action=="story_branch" and 1 or -1))%#s.story_lines+1
+        s.story_page=1
+    elseif action=="story_map" then
+        s.selected_region=s.story_lines[s.story_line].pages[s.story_page].region or s.selected_region
+        s.region_species_pinned=false
+        s.story_map,s.story_open=true,false
+        Navigation.show(s,"map")
+    else
+        if action:match("^view_") then s.story_open,s.story_map=false,false end
+        return false
+    end
+    return true
+end
+
+local function picture(s,ui,c,x,y,w,h)
+    local r=c.land
+    local seed=s.world.meta.seed
+    local name="eon_story_site"
+    local key=seed.."/"..c.id.."/"..r.id.."/"..c.year.."/"..r.biome.."/"..tostring(math.floor(w/h*128+.5))
+    local present=c.after.population and c.after.population>0 and c.after.society
+    local aquatic=r.biome=="ocean" or r.biome=="wetland"
+    local residents=present and not aquatic and c.species
+    local travel=residents and (c.action=="resettle" or c.action=="receive")
+        and c.result=="moved" and c.moved and c.moved>0
+        and type(c.other_region)=="number" and c.other_region~=c.region
+    local texture=s.dynamic_textures[name]
+    if not texture or texture.revision~=key then
+        local color=Identity.planet(s.world).biome_colors[r.biome]
+        local width,height=768,320
+        local pixels=Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture)
+        local Flora=require "scripts.panorama_foreground"
+        local ground=Flora.settings(r)
+        if ground then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,56) end
+        if present then
+            local density=math.min(7,3+math.floor(math.sqrt(c.after.population)*.40))
+            local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true)
+            pixels=Town.in_landscape(pixels,width,height,sprite,aquatic,r.pollution,Close.HERO_SIZE,
+                not aquatic and .24 or nil,nil,aquatic,true,travel and .14 or nil)
+        end
+        if not ui.upload(s,name,width,height,pixels,key) then return end
+    end
+    gui.set_texture(ui.box(s,x,y,w,h,vmath.vector4(1,1,1,1)),name)
+    if residents then
+        ui.residents(s,c,x,y,w,h,travel)
+    end
+    if travel and s.story_diagnose and s.picture_probe~=key then
+        s.picture_probe=key
+        print("EON STORY SCENE "..c.region.." -> "..c.other_region.." moved="..c.moved)
+    end
+end
+
+local function value(n)
+    return (string.format("%.3f",n):gsub("%.",","))
+end
+function M.draw(s,g,u)
+    local cx,y=g.width/2,g.height-80
+    local w=math.min(g.width-2*g.margin,1160)
+    local C=u.colors
+    local text,button=u.text,u.button
+    button(s,cx-w/2+74,y,148,30,"К ХРОНИКЕ","story_list",false)
+    if not s.story_run then
+        text(s,cx,y-78,"ИСТОРИИ ПЛАНЕТЫ",.88,C.accent)
+        u.wrap(s,cx,y-122,560,"Поселения смогут искать обходные пути, помогать соседям и переселяться. Хроника сохранит их истории. Это изменит дальнейший ход мира.",.63,C.text)
+        if not s.save_blocked then button(s,cx,150,224,40,"ВКЛЮЧИТЬ ИСТОРИИ","story_enable",true) end
+        return
+    end
+    button(s,cx+w/2-78,y,156,30,"ОТКЛЮЧИТЬ","story_disable",false)
+    local line=s.story_lines[s.story_line]
+    if not line then
+        text(s,cx,y-130,"Истории появятся вместе с первыми поселениями.",.64,C.text)
+        text(s,cx,y-167,"Вернитесь на карту, чтобы продолжить наблюдение.",.53,C.muted)
+        return
+    end
+    local c=line.pages[s.story_page]
+    local title,body,ending=N.read(s.world.chronicle.book,c,s.story_diagnose)
+    local left=cx-w*.5
+    local art_w,text_w=w*.549,w*.428
+    local ix=left+art_w*.5
+    local tx=left+w-text_w*.5
+    local top,foot=y-25,89
+    local cy,body_h=(top+foot)*.5,top-foot
+    local gold=vmath.vector4(.76,.55,.23,1)
+    local blue=vmath.vector4(.19,.36,.45,1)
+    local deep=vmath.vector4(.027,.073,.105,1)
+    button(s,cx-182,y,54,30,"<","story_back",false)
+    button(s,cx+182,y,54,30,">","story_branch",false)
+    text(s,cx,y,(line.label or (line.species and "ВИД" or "ПОСЕЛЕНИЕ"))
+        ..(c.region and "  ·  СЕКТОР "..c.region or "  ·  ПЛАНЕТА")
+        .."  ·  "..s.story_line.." / "..#s.story_lines,.50,C.accent)
+
+    -- The open page, not the surrounding controls, owns the phone screen.
+    u.box(s,ix,cy,art_w+2,body_h+2,gold)
+    u.box(s,ix,cy,art_w-2,body_h-2,deep)
+    local caption=49
+    local art_y,art_h=(top+foot+caption)*.5,body_h-caption
+    if c.portrait and c.land then
+        local w,h=art_w-5,art_h-4
+        if c.land.biome~="ocean" then picture(s,u,c,ix,art_y,w,h) end
+        u.field(s,c.portrait,c.land,ix,art_y,w,h)
+        if s.story_diagnose and s.field_probe~=c.id then
+            s.field_probe=c.id
+            print("EON STORY FIELD "..c.portrait.id.." habitat="..c.land.biome.." region="..c.land.id)
+        end
+    elseif c.portrait then
+        u.portrait(s,c.portrait,ix,cy+18,238,true,s.world.planet.map.regions[c.region])
+    elseif c.observation then
+        text(s,ix,top-39,"БЫЛО",.58,C.accent)
+        u.wrap(s,ix,top-55,art_w*.84,c.was,.60,C.text)
+        text(s,ix,cy-5,"СТАЛО",.58,C.accent)
+        u.wrap(s,ix,cy-23,art_w*.84,c.now,.60,C.text)
+    else
+        local art_y,art_h=(top+foot+caption)*.5,body_h-caption
+        picture(s,u,c,ix,art_y,art_w-5,art_h-4)
+    end
+    u.box(s,ix,foot+caption*.5,art_w-4,caption-3,deep)
+    u.box(s,ix,foot+caption,art_w-4,1,gold)
+    if c.species then
+        u.portrait(s,c.species,left+48,foot+caption*.50,55,true,c.land)
+        u.wrap(s,ix+16,foot+35,art_w-144,c.species.name,.53,C.text)
+    end
+    if c.portrait and c.land then
+        local biome=E.Biomes[c.land.biome]
+        u.wrap(s,ix,foot+38,art_w-36,c.portrait.name,.56,C.text)
+        text(s,ix,foot+14,(biome and biome.name or "").."  ·  Где вид встречается сейчас  ·  Регион "..c.land.id,.46,C.accent)
+    end
+    local before,after=c.before,c.after
+    local change
+    if c.delivered then change="Запас пищи   "..value(before.food).." → "..value(after.food)
+    elseif before.population and after.population then change="Население   "..math.ceil(before.population).." → "..math.ceil(after.population)
+    elseif after.population then change="Население   "..math.ceil(after.population)
+    elseif after.source and before.source then change="Популяция   "..value(before.source).." → "..value(after.source) end
+    if change then text(s,ix+16,foot+12,change,.40,C.accent) end
+    u.box(s,tx,cy,text_w+2,body_h+2,blue)
+    u.box(s,tx,cy,text_w-2,body_h-2,C.panel)
+    text(s,tx,top-20,"ГОД "..c.year.."   ·   ГЛАВА "..s.story_page.." ИЗ "..#line.pages,.52,C.selected)
+    u.wrap(s,tx,top-39,text_w-28,title,#title>55 and .66 or .79,C.text)
+    u.box(s,tx,top-82,text_w-46,1,gold)
+    local prose=ending and (body.."\n\n"..ending) or body
+    local letters=0
+    for _ in prose:gmatch("[^\128-\191]") do letters=letters+1 end
+    u.wrap(s,tx,top-99,text_w-34,prose,letters>385 and .53 or .61,C.text)
+    local facts=N.card(c)
+    if facts~="" then
+        u.box(s,tx,foot+57,text_w-34,1,C.border)
+        u.wrap(s,tx,foot+48,text_w-30,facts,.44,C.accent)
+    end
+    if c.decision then
+        text(s,tx,foot+13,c.decision=="observe" and "Без вмешательства" or "Вариант выбрал Создатель",.46,C.selected)
+    end
+    if #line.pages>1 then
+        button(s,cx-165,57,128,31,"НАЗАД","story_prev",false)
+        button(s,cx+165,57,128,31,"ДАЛЬШЕ","story_next",false)
+    end
+    button(s,cx,57,166,31,c.region and "НА КАРТЕ · "..c.region or "КАРТА","story_map",true)
+end
+
+local function option(a)
+    if a.count then
+        return (a.kind=="receive" and "Перейти в сектор " or "Основать поселение в секторе ")..a.region..
+            "   ·   "..a.count.." жителей   ·   "..value(a.cost).." материалов"
+    elseif a.kind=="negotiate" then return "Открыть проход в сектор "..a.region.." за 0,2 материала" end
+    return "Пища из сектора "..a.region..(a.via and " через "..a.via or "").."   ·   +"..value(a.benefit)..
+        (a.payment and " за 0,1 материала" or "")
+end
+function M.offer(s,g,u)
+    local o,cx=s.story_wait,g.width/2
+    u.box(s,cx,265,730,393,u.colors.panel)
+    u.box(s,cx,461,730,2,u.colors.accent)
+    u.text(s,cx,430,"ГОД "..o.year.."  ·  СЕКТОР "..o.fact.region,.65,u.colors.accent)
+    u.text(s,cx,387,"Еды не хватает. Как поступить?",.83,u.colors.text)
+    for i=s.story_first,math.min(s.story_first+2,#o.actions) do
+        u.button(s,cx,325-(i-s.story_first)*54,680,43,option(o.actions[i]),"story_pick_"..i,false)
+    end
+    if #o.actions>3 then u.button(s,cx,162,210,35,"ЕЩЁ ВАРИАНТЫ","story_more",false) end
+    u.button(s,cx,102,340,43,"НЕ ВМЕШИВАТЬСЯ  ·  "..math.ceil(s.story_seconds).." с","story_skip",true)
+end
+return M

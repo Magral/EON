@@ -1,0 +1,173 @@
+local Facts = require "scripts.situation_facts"
+local Options = require "scripts.situations"
+local M = {}
+local sessions = setmetatable({}, {__mode="k"})
+local Choices=require "scripts.situation_options"
+local Politics=require "scripts.politics"
+local Civ=require "scripts.civilization"
+local Chronicle=require "scripts.chronicle"
+M.options=Choices.generate
+M.changes=require "scripts.situation_changes"
+
+-- A choice is a selector, never authority over quantities or live references.
+function M.resolve(world,selection)
+    local run=sessions[world]
+    if not run or run.mode~="active" or not run.open or selection.year~=run.year then
+        return nil,"outside_trade"
+    end
+    if run.done[selection.target] then return nil,"already_resolved" end
+    local ix=Facts.index(world)
+    local out=Choices.generate(world,selection.target,run.year,ix)
+    local choice
+    for _,a in ipairs(out.actions) do
+        if a.key==selection.key then choice=a break end
+    end
+    if not choice then return nil,"stale" end
+    local t,s=ix.by_id[choice.target],ix.by_id[choice.from]
+    local event={topic="response",action=choice.kind,actor=t.id,region=t.region_id,
+        reason=out.fact.hunger and "hunger" or "low_stock",before=out.fact,
+        via=choice.via,cost=choice.cost,other_region=choice.region}
+    if choice.kind=="negotiate" then
+        local rel=Politics.relation(world,s.civilization_id,t.civilization_id)
+        event.tension_before=rel.tension
+        t.materials=t.materials-choice.cost
+        rel.tension=.6
+        event.tension_after=rel.tension
+        event.other,event.result=s.id,"passage_reopened"
+    elseif choice.count then
+        local v=ix.societies[t.civilization_id]
+        local host=ix.by_id[choice.to]
+        event.host_before=host and Facts.settlement(host)
+        local dest=Civ.resettle(world,run.year,v,t,choice.region,host,choice.count,choice.cost)
+        if not dest then return nil,"settlement_limit" end
+        event.other,event.destination=dest.id,Facts.settlement(dest)
+        event.result,event.moved="moved",choice.count
+    else
+        local rel=not choice.same_society and Politics.relation(world,s.civilization_id,t.civilization_id)
+        event.source_before=Facts.settlement(s)
+        s.food=s.food-choice.cost
+        t.food=t.food+choice.benefit
+        if choice.payment then
+            t.materials=t.materials-choice.payment
+            s.materials=s.materials+choice.payment
+        end
+        Politics.record_trade(world.civilization.politics,run.year,s,t,s,t,
+            choice.benefit,choice.payment or 0,rel)
+        if choice.via then
+            local transit=ix.at[choice.via]
+            local partner=Politics.relation(world,transit.civilization_id,t.civilization_id)
+            if partner and partner~=rel then
+                event.transit_before=partner.attitude
+                partner.attitude=math.min(1,partner.attitude+.006)
+                event.transit_after=partner.attitude
+            end
+        end
+        event.other,event.source_after=s.id,Facts.settlement(s)
+        local origin=run.founded[choice.via or s.region_id]
+        if origin and origin.settlement==(choice.transit or s.id) then event.enabled_by=origin.id end
+        event.result=t.food>=.65 and "reserve_restored" or "partial"
+        event.delivered=choice.benefit
+    end
+    event.after=Facts.settlement(t)
+    run.done[t.id]=true
+    local id=Chronicle.confirm(run,event)
+    if choice.kind=="resettle" and id then
+        run.founded[choice.region]={settlement=event.other,id=id}
+    end
+    return event
+end
+
+local function decide(world,run)
+    run.open,run.done=true,{}
+    local targets={}
+    for _,s in ipairs(world.civilization.settlements) do
+        if s.population>0 and s.food<.65 then targets[#targets+1]=s.id end
+    end
+    for _,id in ipairs(targets) do
+        local out=Choices.generate(world,id,run.year)
+        local pick=out.actions[1]
+        if pick and run.choose and out.fact.hunger and run.year-(run.last_offer or -10)>=10 then
+            for _,other in ipairs(out.actions) do
+                if (pick.count~=nil)~=(other.count~=nil) then
+                    run.last_offer=run.year
+                    local key=run.choose(out)
+                    for _,a in ipairs(out.actions) do if key==a.key then pick=a end end
+                    break
+                end
+            end
+        end
+        if pick then
+            M.resolve(world,pick)
+        elseif out.fact and out.fact.hunger and out.fact.low then
+            local reasons={}
+            for _,a in ipairs(out.rejected) do reasons[a.reason]=true end
+            Chronicle.confirm(run,{actor=id,region=out.fact.region,topic="response",action="isolation",
+                reason="no_feasible_option",result="unserved",blockers=reasons,
+                before=out.fact,after=Facts.settlement(Facts.index(world).by_id[id])})
+        end
+    end
+    run.open=false
+end
+
+function M.configure(world, mode, choose)
+    assert(mode=="shadow" or mode=="active" or mode=="off")
+    sessions[world]=nil
+    if mode=="off" then return end
+    local run={mode=mode, choose=choose, events={}, sequence=0, links={}, recent={}, founded={}}
+    sessions[world]=run
+    return run
+end
+
+function M.session(world)
+    return sessions[world]
+end
+
+-- Independent forecast against the exact pre-trade state, including negatives.
+local function forecast(world)
+    local ix=Facts.index(world)
+    local rows={}
+    for _,target in ipairs(world.civilization.settlements) do
+        if ix.by_id[target.id] then
+            for _,r in ipairs(world.planet.map.regions[target.region_id].neighbors) do
+                local source=ix.at[r]
+                if source and source.food>target.food then
+                    local a=Options.direct(world,source,target,true)
+                    rows[#rows+1]={from=Facts.settlement(source),to=Facts.settlement(target),
+                        expected=target.food<.65 and a.amount or 0, actual=0,
+                        reason=target.food>=.65 and "adequate_stock" or a.reason}
+                end
+            end
+        end
+    end
+    return rows
+end
+
+function M.before_trade(world,year)
+    local run=sessions[world]
+    if not run then return end
+    if run.trade_year==year then return run.mode=="active" and Choices.passage end
+    run.trade_year=year
+    run.year=year
+    if run.mode=="shadow" then run.predictions=forecast(world) end
+    if run.mode=="active" then
+        M.changes.contacts(world,run)
+        decide(world,run)
+        return Choices.passage
+    end
+end
+
+function M.after_trade(world,p,year)
+    local run=sessions[world]
+    if not run or run.mode~="shadow" then return end
+    for _,route in ipairs(p.trade_routes) do
+        if route.year==year and route.food>0 then
+            for _,row in ipairs(run.predictions) do
+                if row.from.id==route.from and row.to.id==route.to then
+                    row.actual=row.actual+route.food
+                end
+            end
+        end
+    end
+end
+
+return M

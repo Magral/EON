@@ -467,6 +467,25 @@ local function develop(world,v,year)
         event(world,"settlement",year,v,best,"expansion")
     end
 end
+-- Called only after the situation resolver rechecks the site and resources.
+M.local_food=local_food
+function M.resettle(world,year,v,parent,region,host,count,cost)
+    local c=world.civilization
+    if not host and not room(c) then return end
+    parent.population=parent.population-count
+    parent.materials=parent.materials-cost
+    if host then
+        host.population=host.population+count
+    else
+        local supplies=parent.food*count/(parent.population+count)
+        parent.food=parent.food-supplies
+        host=new_settlement(c,v,region,count,supplies,0)
+        event(world,"settlement",year,v,region,"resettlement")
+    end
+    aggregate(c)
+    return host
+end
+
 function M.step(world,year)
     local c=world.civilization
     if year<=c.last_year then return false end

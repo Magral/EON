@@ -1595,16 +1595,18 @@ local function region_species_index(self)
     local species = self.world.planet.biosphere.species
     local region = self.selected_region
     local best, largest, fauna, fauna_largest = nil, 0, nil, 0
+    local present = false
     for index, current in ipairs(species) do
         if not current.extinct then
             local population = (current.populations or {})[region] or 0
+            if population > 0 then present = true end
             if population > largest and population > .5 then best, largest = index, population end
             if current.role ~= "producer" and population > fauna_largest and population > .5 then
                 fauna, fauna_largest = index, population
             end
         end
     end
-    return fauna or best
+    return fauna or best, present
 end
 
 local function nearby_species(self)
@@ -1646,7 +1648,8 @@ end
 
 local function draw_region_panel(self, g)
     local automatic = self.layer == "biome" and not self.region_species_pinned
-    local local_index = automatic and region_species_index(self)
+    local local_index, present
+    if automatic then local_index, present = region_species_index(self) end
     local species = local_index and self.world.planet.biosphere.species[local_index]
         or not automatic and selected_species(self) or nil
     local summary = Observatory.region_summary(self.world, self.selected_region, species and species.id)
@@ -1708,14 +1711,16 @@ local function draw_region_panel(self, g)
     elseif summary.recovery_active then
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
+    local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
+    local inhabited=local_city and local_society and not local_society.extinct
     local number_y=top-298
-    text_at(left+8,number_y,event or "Жизнь региона",.44,highlight or COLORS.muted)
+    text_at(left+8,number_y,event or (inhabited and "Численность в природе" or "Жизнь региона"),.44,highlight or COLORS.muted)
     local value = integer(summary.total_population)
     if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"
     elseif summary.recovery_active then value=integer((summary.recovery_progress or 0)*100).."%" end
     text_at(right-8,number_y,value,.49,highlight or COLORS.text,gui.PIVOT_E)
     if event then
-        text_at(right-8,number_y-13,"Жизнь  "..integer(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
+        text_at(right-8,number_y-13,(inhabited and "В природе  " or "Жизнь  ")..integer(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
     end
 
     local card_y = 143
@@ -1736,12 +1741,14 @@ local function draw_region_panel(self, g)
             text_at(detail_x,card_y-16,"В регионе не отмечен",.40,COLORS.muted)
         end
     else
+        -- A missing portrait is not evidence that the sector is lifeless.
+        local note = present and "Популяции ниже порога показа"
+            or inhabited and "Дикие виды пока не отмечены" or "Жизнь пока не обнаружена"
         text_at(left+8,card_y+9,"Местные виды",.44,COLORS.accent)
-        text_at(left+8,card_y-11,"Жизнь пока не обнаружена",.43,COLORS.muted)
+        text_at(left+8,card_y-11,note,.43,COLORS.muted)
     end
 
-    local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
-    if local_city and local_society and not local_society.extinct then
+    if inhabited then
         add_button(self, center, 73, scene_width-12, 24,
             "ПОСЕЛЕНИЕ  ·  "..integer(local_city.population).." ЖИТ.", "settlement_local", false)
     end
@@ -2484,6 +2491,7 @@ local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
     end
 end
 
+local Story=require "scripts.story_view"
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
@@ -3291,7 +3299,51 @@ local function draw_history_event(self, g, event, cause, effect, era)
     add_button(self,cx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
 end
 
+local function story_residents(self,c,x,y,w,h,travel)
+    -- In a confirmed departure, compose the moving group along the open
+    -- foreground and set the home off-centre. The screen direction is
+    -- illustrative and never a claim about a real heading or mapped route.
+    local n=travel and math.min(3,math.max(1,math.floor(c.moved)))
+        or c.after.population>=3 and 2 or 1
+    for i=1,n do
+        local dx=travel and (-.362+(i-1)*.144) or (i==1 and -.22 or .185)
+        local cx=x+w*dx
+        local ground_y=travel and y-h*(.41-(i-1)*.053) or y-h*(i==1 and .39 or .32)
+        local size=travel and h*(.32-(i-1)*.045) or h*(i==1 and .29 or .225)
+        species_contact_shadow(self,cx,ground_y+1,size*.95,size*.24,.72)
+        add_species_portrait(self,c.species,cx,ground_y,size,true,c.land,
+            {portrait=false,anchored=true,max_width=size*1.14,shade=.75})
+    end
+end
+
+local function story_field(self,species,region,x,y,w,h)
+    if region.biome~="ocean" then
+        draw_species_bank(self,species,region,x,y,w,h,math.min(w*.70,h*.60))
+        return
+    end
+    local seed=self.world.meta.seed
+    local floor=SpeciesFloor.mount(region,seed,x,y,w,h)
+    for _,node in ipairs(floor.nodes) do self.nodes[#self.nodes+1]=node end
+    local anchored=species.role=="producer"
+    local diameter=h*(anchored and .57 or .61)
+    local _,ratio=StoryFauna.shape(species,seed)
+    local visual=math.min(diameter*.92*(ratio or 1),w*.62)
+    local ny=anchored and floor.support(.50,visual/w) or floor.swim(.50,.32)
+    local py=y+h*(ny-.5)
+    if anchored then
+        local shadow=species_contact_shadow(self,x,py+1,visual*.91,h*.051,.78)
+        gui.set_parent(shadow,floor.panel,true)
+    end
+    local organism=add_species_portrait(self,species,x,py,diameter,true,region,
+        {portrait=not anchored,anchored=anchored,max_width=w*.62,shade=anchored and .86 or .95})
+    gui.set_parent(organism,floor.panel,true)
+end
+
+Story.ui={field=story_field,residents=story_residents,text=add_text,button=add_button,colors=COLORS,box=add_box,wrap=history_wrap,
+    portrait=add_species_portrait,upload=upload_texture}
+
 local function draw_history(self, g)
+    if self.story_open then return Story.draw(self,g,Story.ui) end
     local center, heading_y = g.width * .5, g.height - 78
     local width = g.width - 2 * g.margin
     local filters = {
@@ -3312,6 +3364,7 @@ local function draw_history(self, g)
         self.history_offset = offset
         entries, total, era = EON.Chronicle.page(self.world, offset, filter, HISTORY_PAGE_SIZE)
     end
+    add_button(self,center,heading_y,158,29,"ИСТОРИИ","story_open",self.story_run~=nil)
     local title=add_text(self,g.margin+9,heading_y,"ПЛАНЕТАРНАЯ ХРОНИКА",.70,COLORS.accent)
     gui.set_pivot(title,gui.PIVOT_W)
     local epoch=add_text(self,g.width-g.margin-9,heading_y,era,.51,COLORS.muted)
@@ -4067,6 +4120,9 @@ local function release_hidden_illustrations(self)
     if self.view~="tree" or self.species_details then
         for j=1,6 do release_texture(self,"eon_habitat_choice_"..j) end
     end
+    if self.view~="history" or not self.story_open then
+        release_texture(self,"eon_story_site")
+    end
     if self.view~="region" then
         release_texture(self,FOREST_DETAIL_NAME)
         self.forest_detail_job,self.forest_detail_failed=nil,nil
@@ -4103,6 +4159,11 @@ local function render(self)
     self.scene_width, self.scene_height = g.width, g.height
     self.scene_dirty = false
     add_box(self, g.width * 0.5, g.height * 0.5, g.width, g.height, COLORS.background)
+    if self.story_wait then
+        clear_planet_controls(self)
+        clear_particles(self)
+        return Story.offer(self,g,Story.ui)
+    end
     if self.view == "worlds" then
         clear_particles(self)
         draw_worlds(self, g)
@@ -4164,11 +4225,15 @@ local function render(self)
     end
 
     local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or 22,
-        "EON GENESIS CORE 0.2  ·  " .. (self.paused and "ПАУЗА" or "СИМУЛЯЦИЯ АКТИВНА") ..
+        "EON GENESIS CORE 0.2  ·  " .. ((self.paused or self.story_open or self.story_map) and "ПАУЗА" or
+            Story.slow(self) and "ВРЕМЯ ЗАМЕДЛЕНО" or "СИМУЛЯЦИЯ АКТИВНА") ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or "") ..
         (self.world.meta.recovered_from_backup and "  ·  МИР ВОССТАНОВЛЕН ИЗ РЕЗЕРВНОЙ КОПИИ" or ""),
         0.48, COLORS.muted)
     gui.set_pivot(footer, gui.PIVOT_W)
+    if self.story_map and self.view=="map" then
+        add_button(self,g.width*.5,94,194,33,"ВЕРНУТЬСЯ К ГЛАВЕ","story_open",true)
+    end
     draw_creator_decision_modal(self,g)
     if profile then
         profile.gui_calls = profile.gui_calls + 1
@@ -4293,6 +4358,8 @@ local function set_world(self, world, index, save_blocked)
     self.rng = EON.RNG.for_biosphere(world)
     self.season_accumulator, self.refresh_accumulator = 0, 0
     Navigation.reset(self,world)
+    Story.connect(self,self.story_debug and true or nil)
+    if self.story_run and self.creator_modal then Navigation.close_creator(self,world) end
     self.layer, self.layer_label = "biome", "БИОМЫ"
     self.map_layers = {}
     self.civ_map_open,self.civ_scene_probe=false,nil
@@ -4422,6 +4489,17 @@ end
 
 local function apply_action(self, action)
     if self.creator_modal and action=="creator_modal_block" then return end
+    if Story.action(self,action,save_world) then
+        self.scene_dirty=true
+        if self.android_probe then
+            print("EON STORY ACTION "..action)
+            if self.story_open and self.story_lines[self.story_line] then
+                local c=self.story_lines[self.story_line].pages[self.story_page]
+                print("EON STORY PAGE "..c.id.." year="..c.year.." region="..tostring(c.region))
+            end
+        end
+        return
+    end
     local previous_slot = self.world_index
     if action == "view_worlds" or self.view == "worlds" then
         apply_world_action(self, action)
@@ -4667,6 +4745,19 @@ function init(self)
     if save_blocked then print("EON SAVE BLOCKED: " .. tostring(reason)) end
     local slots_smoke
     if sys.get_engine_info().is_debug then
+        local goal=sys.get_config_int("eon.story_year",0)
+        if goal>0 then
+            if sys.get_config_int("eon.story_trace",0)==1 then
+                self.story_diagnose=function(trace,f)
+                    local parts={}
+                    for key,v in pairs(trace) do parts[#parts+1]=key.."="..tostring(v) end
+                    table.sort(parts)
+                    print("EON STORY TRACE "..f.id.." "..table.concat(parts," "))
+                end
+            end
+            self.story_debug={goal=goal,region=sys.get_config_int("eon.story_region",0),
+                page=sys.get_config_int("eon.story_page",1)}
+        end
         self.smoke_year = sys.get_config_int("eon.smoke_year", 0)
         self.android_probe = sys.get_config_int("eon.android_probe", 0) == 1
         self.android_mature_year = sys.get_config_int("eon.android_mature_year", 0)
@@ -4686,8 +4777,12 @@ function init(self)
     self.paused_map_cache = TextureCache.new(3, 720 * 1024)
     local world_seed = smoke and 104729 or (self.android_probe and
         sys.get_config_int("eon.android_seed", 104729) or os.time())
+    if self.story_debug then world_seed=sys.get_config_int("eon.story_seed",world_seed) end
     local world = loaded or EON.WorldGen.generate(world_seed)
     set_world(self, world, index, save_blocked)
+    if self.android_probe and self.world_index==1 and sys.get_config_int("eon.story_android",0)==1 then
+        Story.connect(self,true)
+    end
     if self.android_probe and self.android_mature_year > self.world.meta.year then
         self.android_mature_target = self.android_mature_year
         self.season_duration = 0.01
@@ -4787,6 +4882,54 @@ local function update_profile(self)
 end
 
 function update(self, dt)
+    if self.story_debug then
+        local probe=self.story_debug
+        if self.world.meta.year<probe.goal or self.story_step then
+            for i=1,8 do
+                if not Story.advance(self) then
+                    if self.world.meta.year==probe.goal then
+                        self.story_debug=nil
+                        self.story_previous_year=probe.goal-1
+                        render(self)
+                        print("EON STORY READY offer "..probe.goal)
+                        return
+                    end
+                    Story.action(self,"story_skip")
+                end
+                self.world.rng_states.biosphere=self.rng:get_state()
+                if self.world.meta.year>=probe.goal and not self.story_step then break end
+            end
+        end
+        if self.world.meta.year>=probe.goal and not self.story_step then
+            assert(save_world(self))
+            Story.action(self,"story_open")
+            for i,line in ipairs(self.story_lines) do
+                if line.source and line.source==sys.get_config_string("eon.story_source","") or
+                    not line.source and line.region==probe.region and not line.species then self.story_line=i break end
+            end
+            local line=self.story_lines[self.story_line]
+            self.story_page=math.max(1,math.min(probe.page,line and #line.pages or 1))
+            if sys.get_config_string("eon.story_source","")=="profile" then
+                self.story_open=false
+                self.view="tree"
+                self.selected_species=probe.page
+            end
+            self.story_debug=nil
+            self.paused=true
+            render(self)
+            print("EON STORY READY "..self.world.meta.year.." "..self.story_line.." "..self.story_page)
+        end
+        return
+    end
+    if self.story_wait then
+        local seconds=math.ceil(self.story_seconds)
+        self.story_seconds=self.story_seconds-dt
+        if self.story_seconds<=0 then Story.action(self,"story_skip")
+        else
+            if self.scene_dirty or seconds~=math.ceil(self.story_seconds) then render(self) end
+            return
+        end
+    end
     if self.smoke_slots then
         smoke_slots_step(self)
         if self.scene_dirty then render(self) end
@@ -4832,16 +4975,21 @@ function update(self, dt)
         end
         return
     end
-    if not self.paused then
-        self.season_accumulator = self.season_accumulator + dt
+    if not self.paused and not (self.view=="history" and self.story_open) and not self.story_map then
+        self.season_accumulator = self.season_accumulator + dt*(Story.slow(self) and .45 or 1)
         while self.season_accumulator >= self.season_duration do
-            local previous_year = self.world.meta.year
+            local previous_year = self.story_previous_year or self.world.meta.year
+            self.story_previous_year=nil
             local creator_was_pending = self.world.creator and self.world.creator.pending ~= nil
             local profile = self.profile
             local started = profile and socket.gettime()
-            EON.Biosphere.season_step(self.world, self.rng)
+            if not Story.advance(self) then
+                self.story_previous_year=previous_year
+                render(self)
+                return
+            end
             self.world.rng_states.biosphere = self.rng:get_state()
-            if not creator_was_pending and self.world.creator and self.world.creator.pending then
+            if not self.story_run and not creator_was_pending and self.world.creator and self.world.creator.pending then
                 if (self.smoke_year or 0)>0 or (self.android_probe and (self.android_mature_year or 0)>0) then
                     -- Keep unattended runtime smoke deterministic when a real
                     -- Creator event interrupts accelerated simulation.
@@ -4954,7 +5102,7 @@ end
 function on_input(self, action_id, action)
     if action_id == hash("touch") and action.pressed then
         -- Defold releases deleted GUI nodes after the frame. Rebuild once in update.
-        if self.scene_dirty then return true end
+        if self.story_debug or self.scene_dirty or self.story_step and not self.story_wait then return true end
         for index = #self.buttons, 1, -1 do
             local button = self.buttons[index]
             if gui.pick_node(button.node, action.x, action.y) then
@@ -4963,6 +5111,7 @@ function on_input(self, action_id, action)
             end
         end
 
+        if self.story_wait then return true end
         if self.map_position_node and action.screen_x and action.screen_y then
             -- action.x/y are normalized to the project resolution, not the
             -- active display profile. Reuse an unanchored box in the map's
