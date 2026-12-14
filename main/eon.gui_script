@@ -2494,14 +2494,16 @@ local function draw_species_panel(self, g)
         local habitats, habitat_index = species_habitat(self, species)
         local region = habitats[habitat_index]
         local biome = region and EON.Biomes[region.biome]
-        local w = g.side_width - 18
-        local scene_y,scene_h = g.height - 245,230
+        -- Keep the headline fixed and let the scene, rather than the
+        -- readout tiles, fill most of the dossier.
+        local w = g.side_width - 12
+        local scene_y,scene_h = g.height - 259,258
         life_frame(self,center,scene_y,w+2,scene_h+3,COLORS.migration)
         add_box(self,center,scene_y,w,scene_h,COLORS.border)
         add_box(self,center,scene_y,w-2,scene_h-2,COLORS.panel_alt)
         local role_color = life_color(species,false)
         local seed=self.world.meta.seed
-        local portrait_size=math.min(198,w*.90)
+        local portrait_size=math.min(207,w*.90)
         if region and region.biome=="ocean" then
             local floor=SpeciesFloor.mount(region,seed,center,scene_y,w-2,scene_h-2)
             for _,node in ipairs(floor.nodes) do self.nodes[#self.nodes+1]=node end
@@ -2522,7 +2524,7 @@ local function draw_species_panel(self, g)
             gui.set_parent(organism,floor.panel,true)
         else
             if region then draw_region_landscape(self,region,center,scene_y,w-2,scene_h-2,true) end
-            add_box(self,center,scene_y,w-2,scene_h-2,vmath.vector4(.023,.055,.085,.29))
+            add_box(self,center,scene_y,w-2,scene_h-2,vmath.vector4(.023,.055,.085,.17))
             if region then
                 draw_species_bank(self,species,region,center,scene_y,w-2,scene_h-2,portrait_size)
             else
@@ -2542,9 +2544,9 @@ local function draw_species_panel(self, g)
         end
         add_text(self,center,g.height-112,compact_species_name(species.name,w-10,.65),.65,COLORS.text)
         local left=center-w*.5
-        local band_y=g.height-370
-        add_box(self,center,band_y,w-2,24,vmath.vector4(.069,.139,.174,1))
-        add_box(self,left+2,band_y,3,23,role_color)
+        local band_y=g.height-396
+        add_box(self,center,band_y,w-2,19,vmath.vector4(.069,.139,.174,1))
+        add_box(self,left+2,band_y,3,18,role_color)
         local role=species.extinct and "ВЫМЕРШИЙ ВИД" or string.upper(species_label_role(species.role))
         local badge=add_text(self,left+13,band_y,role,.43,role_color)
         gui.set_pivot(badge,gui.PIVOT_W)
@@ -2557,16 +2559,22 @@ local function draw_species_panel(self, g)
                 if population>.5 then occupied=occupied+1 end
             end
         end
-        local function readout(x,label,value,tint)
-            local cy=g.height-410
-            local tile_w=w*.48
-            add_box(self,x,cy,tile_w,43,vmath.vector4(.036,.090,.120,1))
-            add_box(self,x,cy+21,tile_w,1,vmath.vector4(tint.x,tint.y,tint.z,.59))
-            add_text(self,x,cy+6,value,.76,COLORS.text)
-            add_text(self,x,cy-12,label,.34,COLORS.muted)
+        local function readout(x,label,value,tint,columns)
+            local cy=g.height-428
+            local tile_w=w/columns-4
+            add_box(self,x,cy,tile_w,31,vmath.vector4(.036,.090,.120,1))
+            add_box(self,x,cy+15,tile_w,1,vmath.vector4(tint.x,tint.y,tint.z,.59))
+            add_text(self,x,cy+5,value,.66,COLORS.text)
+            add_text(self,x,cy-8,label,.33,COLORS.muted)
         end
-        readout(center-w*.25,"ЧИСЛЕННОСТЬ",integer(species.total_population),role_color)
-        readout(center+w*.25,"ОСВОЕНО ОБЛАСТЕЙ",tostring(occupied),COLORS.migration)
+        local local_population=region and (species.populations or {})[region.id]
+        local columns=local_population and 3 or 2
+        readout(center-w*(columns==3 and 1/3 or 1/4),"ВСЕГО ОСОБЕЙ",integer(species.total_population),role_color,columns)
+        if local_population then
+            local amount=local_population>0 and local_population<1 and "<1" or integer(local_population)
+            readout(center,"В ЭТОЙ ОБЛАСТИ",amount,COLORS.selected,columns)
+        end
+        readout(center+w*(columns==3 and 1/3 or 1/4),"ЗАНЯТО ОБЛАСТЕЙ",tostring(occupied),COLORS.migration,columns)
     elseif species then
         local portrait_x = center - g.side_width * 0.31
         local portrait_y = g.height - 202
