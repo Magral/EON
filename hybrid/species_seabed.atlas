@@ -1,0 +1,8 @@
+images { image: "/hybrid/assets/slate.png" }
+images { image: "/hybrid/assets/shale.png" }
+images { image: "/hybrid/assets/boulder.png" }
+images { image: "/hybrid/assets/seagrape.png" }
+images { image: "/hybrid/assets/reeds.png" }
+images { image: "/hybrid/assets/shadow.png" }
+extrude_borders: 2
+inner_padding: 2

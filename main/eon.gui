@@ -28,3 +28,20 @@ layouts {
 layouts {
   name: "WideLandscape"
 }
+
+textures {
+  name: "species_bank"
+  texture: "/hybrid/bank.atlas"
+}
+textures {
+  name: "story_fauna"
+  texture: "/hybrid/story_fauna.atlas"
+}
+textures {
+  name: "ocean_sprites"
+  texture: "/hybrid/species_seabed.atlas"
+}
+materials {
+  name: "story_ocean_floor"
+  material: "/hybrid/story_ocean_floor.material"
+}

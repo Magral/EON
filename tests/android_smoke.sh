@@ -181,7 +181,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y story_open_y story_return_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -250,7 +250,7 @@ print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(map_left + map_width / 2 - 7.5 * full_diameter / 16 * (1-(7/8)**2)**.5),
       gui_y(overview_y_center + 7 * full_diameter / 16),
       x(map_left + map_width / 2 + 2.5 * civ_diameter / 16 * (1-(1/8)**2)**.5),
-      gui_y(civ_planet_y - civ_diameter / 16))
+      gui_y(civ_planet_y - civ_diameter / 16), y(80), gui_y(94))
 PY
 )
     # Exercise the actual settings controls in both layouts and persistence across app restart.
@@ -364,6 +364,15 @@ PY
     tap_and_wait "$history_card_x" "$history_card_y" "EON ANDROID HISTORY EVENT "
     adb exec-out screencap -p > "$reports/$phase-history-event.png"
     tap_and_wait "$history_back_x" "$history_back_y" "EON ANDROID HISTORY LIST"
+    # Same debug build, active book on both sides of the process restart.
+    tap_and_wait "$history_back_x" "$story_open_y" "EON STORY ACTION story_open"
+    wait_log "EON STORY PAGE"
+    capture_landscape "$reports/$phase-story.png"
+    tap_and_wait "$history_back_x" "$history_back_y" "EON STORY ACTION story_map"
+    wait_log "EON ANDROID TEXTURE RELEASE eon_story_site"
+    capture_landscape "$reports/$phase-story-map.png"
+    tap_and_wait "$history_back_x" "$story_return_y" "EON STORY ACTION story_open" 2
+    capture_landscape "$reports/$phase-story-return.png"
     tap_and_wait "$outcome_x" "$y" "EON ANDROID VIEW outcome" 1
     wait_log "EON ANDROID OUTCOME PORTRAIT seed="
     adb exec-out screencap -p > "$reports/$phase-outcome.png"
@@ -377,8 +386,23 @@ PY
     if [[ "$loaded" == "true" ]]; then
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
     fi
-    tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
-    wait_log "EON ANDROID CREATOR SCENE region=1 biome="
+    # Resuming a saved world can open a real pending decision before the
+    # fixture tap. The illustration must match whichever decision opened.
+    local expected=0 event_id event_region
+    if [[ "$loaded" == "true" ]]; then
+        # The resumed game may already have opened the real event. Never tap
+        # through or replace it just to force the synthetic region.
+        capture
+        expected=$(grep -Fc "EON ANDROID CREATOR EXPECTED id=" "$reports/$phase.log" || true)
+    fi
+    if (( expected == 0 )); then
+        tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
+    fi
+    wait_log "EON ANDROID CREATOR EXPECTED id="
+    read -r event_id event_region < <(sed -nE 's/.*CREATOR EXPECTED id=([0-9]+) region=([0-9]+).*/\1 \2/p' "$reports/$phase.log" | tail -n 1)
+    [[ "$event_id" =~ ^[0-9]+$ && "$event_region" =~ ^[0-9]+$ ]]
+    wait_log "EON ANDROID CREATOR SCENE region=$event_region biome="
+    grep -Eq "CREATOR SCENE region=$event_region biome=.* id=$event_id([[:space:]]|$)" "$reports/$phase.log"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-creator.png"
     if [[ "$loaded" == "true" ]]; then

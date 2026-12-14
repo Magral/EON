@@ -1,0 +1,96 @@
+images {
+  image: "/hybrid/story_fauna/grazer_a.png"
+}
+images {
+  image: "/hybrid/story_fauna/grazer_b.png"
+}
+images {
+  image: "/hybrid/story_fauna/filter_a.png"
+}
+images {
+  image: "/hybrid/story_fauna/filter_b.png"
+}
+images {
+  image: "/hybrid/story_fauna/mats.png"
+}
+images {
+  image: "/hybrid/story_fauna/plant.png"
+}
+images {
+  image: "/hybrid/story_fauna/burrow.png"
+}
+images {
+  image: "/hybrid/story_fauna/stalker.png"
+}
+images {
+  image: "/hybrid/story_fauna/scavenger.png"
+}
+images {
+  image: "/hybrid/story_fauna/apex.png"
+}
+margin: 2
+extrude_borders: 3
+inner_padding: 1
+images {
+  image: "/hybrid/story_fauna/alpine_fern.png"
+}
+images {
+  image: "/hybrid/story_fauna/warm_burrow.png"
+}
+images {
+  image: "/hybrid/story_fauna/morph_frond.png"
+}
+images {
+  image: "/hybrid/story_fauna/morph_crown.png"
+}
+images {
+  image: "/hybrid/story_fauna/morph_blank.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/burrow_tail.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/burrow_torso.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/burrow_head.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/burrow_fore.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/burrow_rear.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/burrow_ridge.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/filter_morph_body.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/filter_morph_comb.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/filter_morph_ribbon.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/filter_morph_fin.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/filter_morph_sense.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/filter_morph_fan.png"
+}

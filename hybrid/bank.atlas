@@ -1,0 +1,9 @@
+images { image: "/hybrid/bank/a_grasses.png" }
+images { image: "/hybrid/bank/a_stones.png" }
+images { image: "/hybrid/bank/d_stones.png" }
+images { image: "/hybrid/bank/d_succulent.png" }
+images { image: "/hybrid/bank/f_birch.png" }
+images { image: "/hybrid/bank/f_fern.png" }
+images { image: "/hybrid/bank/slate.png" }
+extrude_borders: 2
+inner_padding: 2

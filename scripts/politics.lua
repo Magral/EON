@@ -49,7 +49,18 @@ local function set_government(world,v,year)
     v.tax_rate=government=="Городская республика" and .055 or (government=="Наследственная монархия" and .09 or .04)
     v.treasury=positive(v.treasury)+positive(v.population)*v.tax_rate*.002
 end
-local function trade(world,p,year)
+function M.record_trade(p,year,a,b,food_from,food_to,food,materials,rel)
+    local route={year=year,from=food_from.id,to=food_to.id,food=food,materials=materials,
+        a_civilization_id=a.civilization_id,b_civilization_id=b.civilization_id}
+    p.trade_routes[#p.trade_routes+1]=route
+    if #p.trade_routes>128 then table.remove(p.trade_routes,1) end
+    if rel then
+        rel.trade_volume=(rel.trade_volume or 0)+food+materials
+        rel.last_trade_year=year
+        rel.attitude=clamp((rel.attitude or 0)+.012, -1,1)
+    end
+end
+local function trade(world,p,year,managed)
     local c,map=world.civilization,world.planet.map
     local settlements=c.settlements
     for i=1,#settlements do
@@ -62,10 +73,10 @@ local function trade(world,p,year)
                     local va,vb=society(c,a.civilization_id),society(c,b.civilization_id)
                     local rel=not same and va and vb and pair_relation(p,va,vb) or nil
                     local allowed=same or (rel and rel.treaty~="war" and (rel.attitude or 0)>-.55)
-                    if allowed then
+                    if allowed and (not managed or managed(world,a,b,year)) then
                         local food_from,food_to,food= nil,nil,0
                         if a.food>b.food then food_from,food_to=a,b else food_from,food_to=b,a end
-                        if food_from.food>1.25 and food_to.food<.65 then
+                        if not managed and food_from.food>1.25 and food_to.food<.65 then
                             food=math.min(.35,food_from.food-1.25,1-food_to.food)
                             food_from.food=food_from.food-food
                             food_to.food=food_to.food+food
@@ -78,15 +89,7 @@ local function trade(world,p,year)
                             material_to.materials=material_to.materials+materials
                         end
                         if food+materials>0 then
-                            local route={year=year,from=food_from.id,to=food_to.id,food=food,materials=materials,
-                                a_civilization_id=a.civilization_id,b_civilization_id=b.civilization_id}
-                            p.trade_routes[#p.trade_routes+1]=route
-                            if #p.trade_routes>128 then table.remove(p.trade_routes,1) end
-                            if rel then
-                                rel.trade_volume=(rel.trade_volume or 0)+food+materials
-                                rel.last_trade_year=year
-                                rel.attitude=clamp((rel.attitude or 0)+.012, -1,1)
-                            end
+                            M.record_trade(p,year,a,b,food_from,food_to,food,materials,rel)
                         end
                     end
                 end
@@ -157,7 +160,7 @@ function M.initialize(world)
     end
     return p
 end
-function M.step(world,year)
+function M.step(world,year,situations)
     local c=world.civilization
     local p=M.initialize(world)
     if year<=p.last_year then return false end
@@ -165,7 +168,9 @@ function M.step(world,year)
     for _,v in ipairs(c.societies) do if active(v) then set_government(world,v,year) end end
     local relations=ordered_relations(p)
     for _,rel in ipairs(relations) do rel.trade_volume=0 end
-    trade(world,p,year)
+    local managed=situations and situations.before_trade(world,year)
+    trade(world,p,year,managed)
+    if situations then situations.after_trade(world,p,year) end
     for _,rel in ipairs(relations) do
         local a,b=society(c,rel.a_id),society(c,rel.b_id)
         if a and b and active(a) and active(b) then
