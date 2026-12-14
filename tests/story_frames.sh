@@ -20,7 +20,7 @@ frame() {
     local seed=$1 year=$2 region=$3 page=$4 file="$out/$5"
     export DM_SAVE_HOME="$home/$seed"
     mkdir -p "$DM_SAVE_HOME"
-    "$game" --config=eon.story_source="${source_log:-book}" --config=eon.story_seed="$seed" --config=eon.story_year="$year" \
+    "$game" --config=eon.story_trace=1 --config=eon.story_source="${source_log:-book}" --config=eon.story_seed="$seed" --config=eon.story_year="$year" \
         --config=eon.story_region="$region" --config=eon.story_page="$page" >"$file.log" 2>&1 &
     pid=$!
     for _ in {1..300}; do
@@ -56,3 +56,16 @@ source_log=biome
 frame 213856618 3 0 1 213856618-1
 source_log=trait
 frame 213961347 8 0 1 213961347-1
+source_log=field
+frame 7600193 7 0 1 7600193-1
+frame 7600193 7 0 1 colony-reloaded
+compare -metric AE "$out/7600193-1.png" "$out/colony-reloaded.png" null:
+frame 7600193 7 0 8 7600193-8
+frame 32800187 7 0 6 32800187-6
+frame 32800187 7 0 7 32800187-7
+source_log=origin
+frame 7600199 19 0 1 7600199-1
+frame 7600199 19 0 1 origin-reloaded
+compare -metric AE "$out/7600199-1.png" "$out/origin-reloaded.png" null:
+source_log=profile
+frame 7600193 7 0 1 profile

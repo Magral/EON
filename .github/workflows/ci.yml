@@ -19,6 +19,7 @@ jobs:
       - run: luajit tests/situation_worlds.lua
       - run: luajit tests/narrator.lua
       - run: luajit tests/story_language.lua
+      - run: luajit tests/story_stability.lua
       - run: luajit tests/narrator_evidence.lua > /tmp/prose.md && diff -u docs/evidence/narrator/PROSE.md /tmp/prose.md
 
   lua-tests:
