@@ -1912,43 +1912,105 @@ local function tree_root(item, species_by_id)
 end
 
 
+-- Shared chrome for the two halves of the living-species screen.
+local function life_frame(self,x,y,w,h,accent)
+    add_box(self,x,y-3,w+5,h+5,vmath.vector4(.008,.025,.040,.76))
+    add_box(self,x,y,w,h,vmath.vector4(.16,.33,.41,.83))
+    add_box(self,x,y,w-2,h-2,vmath.vector4(.030,.083,.117,1))
+    add_box(self,x,y,w-8,h-8,vmath.vector4(.020,.054,.083,1))
+    add_box(self,x,y+h*.5-6,w-20,1,vmath.vector4(.17,.33,.40,.65))
+    for _,sx in ipairs({-1,1}) do
+        for _,sy in ipairs({-1,1}) do
+            local u,v=x+sx*(w*.5-4),y+sy*(h*.5-4)
+            add_box(self,u-sx*8,v,17,1.4,accent)
+            add_box(self,u,v-sy*5,1.4,11,accent)
+        end
+    end
+end
+local function life_link(self,ax,ay,bx,by,color,strong)
+    local px,py=ax,ay
+    for i=1,7 do
+        local t=i/7
+        local x=ax+(bx-ax)*t*t*(3-2*t)
+        local y=ay+(by-ay)*t
+        local dx,dy=x-px,y-py
+        local len=math.sqrt(dx*dx+dy*dy)+.7
+        local rot=vmath.quat_rotation_z(math.atan2(dy,dx))
+        local glow=add_box(self,(x+px)*.5,(y+py)*.5,len+2,strong and 6 or 4,
+            vmath.vector4(color.x,color.y,color.z,strong and .17 or .10))
+        gui.set_rotation(glow,rot)
+        local wire=add_box(self,(x+px)*.5,(y+py)*.5,len,strong and 1.75 or 1.16,
+            vmath.vector4(color.x,color.y,color.z,strong and .83 or .55))
+        gui.set_rotation(wire,rot)
+        px,py=x,y
+    end
+end
+local function life_color(item,active)
+    if active then return COLORS.selected end
+    if item.role=="producer" then return COLORS.producer end
+    if item.role=="predator" then return vmath.vector4(1,.46,.36,1) end
+    if item.role=="herbivore" then return COLORS.migration end
+    return vmath.vector4(.74,.59,.97,1)
+end
 local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index_by_id, selected_root)
-    local counts = {}
+    local counts,last,points={},{},{}
     for _, species in ipairs(all) do
         if not species.extinct then
             local root_id = tree_root(species, by_id).id
             counts[root_id] = (counts[root_id] or 0) + 1
+            last[root_id]=math.max(last[root_id] or 0,species.generation or 0)
         end
     end
-    -- All standard worlds have eight roots. Reserve the existing eight
-    -- portrait slots; imported extra lines use the role atlas fallback.
     local columns = math.min(4, #roots)
     local rows = math.ceil(#roots / columns)
     local cell_w, cell_h = width / columns, (g.height - 310) / rows
-    local portrait_size = math.max(12, math.min(85, cell_w - 22, cell_h - 40))
-    for i, id in ipairs(roots) do
-        local root = by_id[id]
-        local live = counts[id] or 0
-        local col, row = (i - 1) % columns, math.floor((i - 1) / columns)
-        local x = left + (col + .5) * cell_w
-        local y = g.height - 157 - (row + .5) * cell_h
-        local active = id == selected_root
-        local border = active and COLORS.selected or COLORS.border
-        add_box(self,x,y,cell_w-8,cell_h-7,border)
-        add_box(self,x,y,cell_w-10,cell_h-9,COLORS.panel_alt)
-        add_pie(self,x,y+12,portrait_size*.87,portrait_size*.87,
-            active and vmath.vector4(.30,.23,.12,.8) or vmath.vector4(.08,.19,.22,.85))
-        local portrait = organism_thumbnail(self,root,i,x,y+12,portrait_size,false)
-        if live == 0 then gui.set_color(portrait,vmath.vector4(.48,.52,.56,.63)) end
-        local bottom = y - cell_h*.5
-        add_text(self,x,bottom+29,compact_species_name(root.name,cell_w-17,.48),.48,
-            active and COLORS.accent or COLORS.text)
-        add_text(self,x,bottom+14,live == 0 and "ЛИНИЯ ВЫМЕРЛА" or
-            ("ЖИВЫХ ВИДОВ  ·  "..tostring(live)),.36,COLORS.muted)
-        local hit = add_box(self,x,y,cell_w-8,cell_h-7,vmath.vector4(0,0,0,0))
-        self.buttons[#self.buttons+1] = {node=hit,action="tree_species_"..index_by_id[id]}
+    local origin_x,origin_y=left+width*.5,119
+    life_frame(self,origin_x,g.height*.5-34,width+6,g.height-234,vmath.vector4(.33,.56,.63,.87))
+    local bm=vmath.vector4(.26,.55,.69,.08)
+    for i=1,7 do
+        add_box(self,origin_x,origin_y+21+i*35,width-24,1,bm)
     end
-    add_text(self,left+width*.5,105,"КОСНИТЕСЬ ПОРТРЕТА, ЧТОБЫ УВИДЕТЬ ОСНОВАТЕЛЯ В ЕГО СРЕДЕ",.43,COLORS.muted)
+    local diameter=math.max(19,math.min(74,cell_w*.60,cell_h*.57))
+    for i,id in ipairs(roots) do
+        local col,row=(i-1)%columns,math.floor((i-1)/columns)
+        local x=left+(col+.5)*cell_w
+        local y=g.height-154-(row+.47)*cell_h
+        points[i]={x=x,y=y}
+        local root=by_id[id]
+        local active=id==selected_root
+        local color=life_color(root,active)
+        local side=(row%2==0 and 1 or -1)
+        local tx=x+side*diameter*.39
+        local ty=y-diameter*.33
+        local px=x+side*cell_w*.37
+        local py=y-diameter*.46
+        life_link(self,origin_x,origin_y+6,px,py,color,active)
+        life_link(self,px,py,tx,ty,color,active)
+    end
+    add_pie(self,origin_x,origin_y,19,19,vmath.vector4(.91,.70,.38,.36))
+    add_pie(self,origin_x,origin_y,10,10,COLORS.selected)
+    add_text(self,origin_x,origin_y-21,"БИОСФЕРА · ОСНОВАТЕЛИ ЛИНИЙ",.46,COLORS.selected)
+    for i,id in ipairs(roots) do
+        local root=by_id[id]
+        local x,y=points[i].x,points[i].y
+        local live,active=counts[id] or 0,id==selected_root
+        local color=life_color(root,active)
+        add_pie(self,x,y,diameter+12,diameter+12,vmath.vector4(color.x,color.y,color.z,active and .27 or .10))
+        add_pie(self,x,y,diameter+3,diameter+3,color)
+        add_pie(self,x,y,diameter-2,diameter-2,vmath.vector4(.027,.073,.110,1))
+        add_pie(self,x-3,y+3,diameter*.76,diameter*.76,vmath.vector4(color.x*.21,color.y*.27,color.z*.30,1))
+        local portrait=organism_thumbnail(self,root,i,x,y,diameter*(active and 1.06 or .99))
+        if live==0 then gui.set_color(portrait,vmath.vector4(.48,.52,.56,.63)) end
+        local label_y=y-diameter*.5-12
+        add_box(self,x,label_y-1,math.min(cell_w-14,142),16,vmath.vector4(.022,.055,.084,.96))
+        add_text(self,x,label_y,compact_species_name(root.name,cell_w-18,.43),.43,
+            active and COLORS.selected or COLORS.text)
+        if live~=1 or (last[id] or 0)>0 then
+            add_text(self,x,label_y-14,live==0 and "ВЫМЕРЛА" or "ВИДОВ · "..tostring(live),.34,COLORS.muted)
+        end
+        local hit=add_box(self,x,y-4,cell_w-8,math.max(46,diameter+29),vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1]={node=hit,action="tree_species_"..index_by_id[id]}
+    end
 end
 
 local function draw_tree(self, g)
@@ -1981,9 +2043,11 @@ local function draw_tree(self, g)
     if gallery == nil then gallery = #root_slots == #all end
     local root_species = tree_root(selected, by_id)
     local selected_root = root_species.id
-    add_text(self, left + width * .5, g.height - 88, gallery and
-        "АТЛАС ЖИЗНИ · ОСНОВАТЕЛИ ЛИНИЙ" or "РОДОСЛОВНОЕ ДРЕВО · ВИДЫ И ЛИНИИ ПРОИСХОЖДЕНИЯ",
-        .60,COLORS.muted)
+    local title=add_text(self,left+12,g.height-83,"ЖИЗНЬ И ЭВОЛЮЦИЯ",.84,COLORS.text)
+    gui.set_pivot(title,gui.PIVOT_W)
+    local subtitle=add_text(self,left+13,g.height-106,gallery and "ОСНОВАТЕЛИ ЛИНИЙ"
+        or "РОДОСЛОВНОЕ ДРЕВО",.42,COLORS.accent)
+    gui.set_pivot(subtitle,gui.PIVOT_W)
     add_button(self,left+width-75,g.height-114,139,28,
         gallery and "К ДРЕВУ" or "АТЛАС ЛИНИЙ",gallery and "tree_show_branches" or "tree_show_atlas",gallery)
     if gallery then
@@ -2063,8 +2127,7 @@ local function draw_tree(self, g)
 
     local top_y, bottom_y = g.height - 155, 145
     local board_y=(top_y+bottom_y+7)*.5
-    add_box(self,left+width*.5,board_y,width+2,top_y-bottom_y+43,COLORS.border)
-    add_box(self,left+width*.5,board_y,width,top_y-bottom_y+41,vmath.vector4(.023,.055,.077,1))
+    life_frame(self,left+width*.5,board_y,width+2,top_y-bottom_y+43,vmath.vector4(.33,.56,.63,.87))
     local lineage_color=({
         producer=COLORS.producer, herbivore=COLORS.selected,
         predator=COLORS.disaster, omnivore=COLORS.consumer,
@@ -2230,14 +2293,15 @@ end
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
-    add_box(self, center, g.height * 0.467, g.side_width, g.height * 0.735, COLORS.panel)
-    add_text(self, center, g.height - 88, self.species_details and "АДАПТАЦИИ ВИДА" or "ВИД И ЕГО СРЕДА",
-        0.62, COLORS.accent)
+    life_frame(self,center,g.height*.480,g.side_width,g.height*.766,COLORS.accent)
+    add_text(self,center,g.height-86,self.species_details and "АДАПТАЦИИ ВИДА" or "ВИД И ЕГО СРЕДА",
+        .51,COLORS.accent)
     if species and not self.species_details then
         local region = Observatory.species_home(self.world, species)
         local biome = region and EON.Biomes[region.biome]
         local w = g.side_width - 18
-        local scene_y,scene_h = g.height - 229,197
+        local scene_y,scene_h = g.height - 232,205
+        life_frame(self,center,scene_y,w+2,scene_h+3,COLORS.migration)
         add_box(self,center,scene_y,w,scene_h,COLORS.border)
         add_box(self,center,scene_y,w-2,scene_h-2,COLORS.panel_alt)
         local role_color = species.role == "producer" and COLORS.producer or
@@ -2271,10 +2335,11 @@ local function draw_species_panel(self, g)
         add_box(self,center,caption_y,w-2,27,vmath.vector4(.019,.046,.066,.89))
         local habitat = biome and biome.name or (species.extinct and "Вымерший вид" or "Среда пока не освоена")
         add_text(self, center, caption_y, compact_species_name(habitat, w - 12, .43), .43, COLORS.accent)
-        add_text(self, center, g.height - 111, compact_species_name(species.name, w - 8, .53), .53, COLORS.text)
-        add_text(self, center, g.height - 335, string.upper(species_label_role(species.role)), .43, role_color)
-        add_text(self, center, g.height - 357, integer(species.total_population), 1.13, COLORS.text)
-        add_text(self, center, g.height - 378, "ЧИСЛЕННОСТЬ ВИДА", .38, COLORS.muted)
+        add_text(self,center,g.height-112,compact_species_name(species.name,w-10,.65),.65,COLORS.text)
+        add_box(self,center,g.height-342,w-14,1,vmath.vector4(.17,.33,.40,.85))
+        add_text(self,center,g.height-352,string.upper(species_label_role(species.role)),.37,role_color)
+        add_text(self,center,g.height-368,integer(species.total_population),.91,COLORS.text)
+        add_text(self,center,g.height-383,"ЧИСЛЕННОСТЬ ВИДА",.33,COLORS.muted)
         local generation = "ПОКОЛЕНИЕ " .. tostring(species.generation or 0)
         if species.extinct then generation = "ВЫМЕР" end
         add_text(self, center, g.height - 407, generation, .46, COLORS.muted)
