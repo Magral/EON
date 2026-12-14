@@ -2261,14 +2261,14 @@ local function draw_species_panel(self, g)
         local region = Observatory.species_home(self.world, species)
         local biome = region and EON.Biomes[region.biome]
         local w = g.side_width - 18
-        local scene_y,scene_h = g.height - 232,205
+        local scene_y,scene_h = g.height - 245,230
         life_frame(self,center,scene_y,w+2,scene_h+3,COLORS.migration)
         add_box(self,center,scene_y,w,scene_h,COLORS.border)
         add_box(self,center,scene_y,w-2,scene_h-2,COLORS.panel_alt)
         local role_color = species.role == "producer" and COLORS.producer or
             (species.role == "predator" and COLORS.disaster or COLORS.consumer)
         local seed=self.world.meta.seed
-        local portrait_size=math.min(180,w*.90)
+        local portrait_size=math.min(198,w*.90)
         if region and region.biome=="ocean" then
             local floor=SpeciesFloor.mount(region,seed,center,scene_y,w-2,scene_h-2)
             for _,node in ipairs(floor.nodes) do self.nodes[#self.nodes+1]=node end
@@ -2297,13 +2297,32 @@ local function draw_species_panel(self, g)
         local habitat = biome and biome.name or (species.extinct and "Вымерший вид" or "Среда пока не освоена")
         add_text(self, center, caption_y, compact_species_name(habitat, w - 12, .43), .43, COLORS.accent)
         add_text(self,center,g.height-112,compact_species_name(species.name,w-10,.65),.65,COLORS.text)
-        add_box(self,center,g.height-342,w-14,1,vmath.vector4(.17,.33,.40,.85))
-        add_text(self,center,g.height-352,string.upper(species_label_role(species.role)),.37,role_color)
-        add_text(self,center,g.height-368,integer(species.total_population),.91,COLORS.text)
-        add_text(self,center,g.height-383,"ЧИСЛЕННОСТЬ ВИДА",.33,COLORS.muted)
-        local generation = "ПОКОЛЕНИЕ " .. tostring(species.generation or 0)
-        if species.extinct then generation = "ВЫМЕР" end
-        add_text(self, center, g.height - 407, generation, .46, COLORS.muted)
+        local left=center-w*.5
+        local band_y=g.height-370
+        add_box(self,center,band_y,w-2,24,vmath.vector4(.069,.139,.174,1))
+        add_box(self,left+2,band_y,3,23,role_color)
+        local role=species.extinct and "ВЫМЕРШИЙ ВИД" or string.upper(species_label_role(species.role))
+        local badge=add_text(self,left+13,band_y,role,.43,role_color)
+        gui.set_pivot(badge,gui.PIVOT_W)
+        local generation="ПОКОЛЕНИЕ "..tostring(species.generation or 0)
+        local stage=add_text(self,left+w-10,band_y,generation,.35,COLORS.muted)
+        gui.set_pivot(stage,gui.PIVOT_E)
+        local occupied=0
+        if not species.extinct then
+            for _,population in ipairs(species.populations or {}) do
+                if population>.5 then occupied=occupied+1 end
+            end
+        end
+        local function readout(x,label,value,tint)
+            local cy=g.height-410
+            local tile_w=w*.48
+            add_box(self,x,cy,tile_w,43,vmath.vector4(.036,.090,.120,1))
+            add_box(self,x,cy+21,tile_w,1,vmath.vector4(tint.x,tint.y,tint.z,.59))
+            add_text(self,x,cy+6,value,.76,COLORS.text)
+            add_text(self,x,cy-12,label,.34,COLORS.muted)
+        end
+        readout(center-w*.25,"ЧИСЛЕННОСТЬ",integer(species.total_population),role_color)
+        readout(center+w*.25,"ОСВОЕНО ОБЛАСТЕЙ",tostring(occupied),COLORS.migration)
     elseif species then
         local portrait_x = center - g.side_width * 0.31
         local portrait_y = g.height - 202
