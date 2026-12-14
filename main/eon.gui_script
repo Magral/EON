@@ -3953,7 +3953,7 @@ local function creator_region_banner(self, event, x, y, w, h)
     if self.android_probe and self.creator_banner_probe~=event then
         self.creator_banner_probe=event
         print("EON ANDROID CREATOR SCENE region="..region.id.." biome="..region.biome
-            .." kind="..event.kind.." year="..integer(event.year))
+            .." kind="..event.kind.." year="..integer(event.year).." id="..event.id)
     end
     return true
 end
@@ -4470,9 +4470,13 @@ local function apply_world_action(self, action)
 end
 
 local function open_creator_modal(self)
-    if not (self.world.creator and self.world.creator.pending) then return false end
+    local event=self.world.creator and self.world.creator.pending
+    if not event then return false end
     Navigation.open_creator(self)
     self.season_accumulator=0
+    if self.android_probe then
+        print("EON ANDROID CREATOR EXPECTED id="..event.id.." region="..event.region_id)
+    end
     return true
 end
 
