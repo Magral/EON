@@ -21,6 +21,13 @@ function M.from_chapter(c)
         subject=c.actor,participants={{id=c.actor,role="local",species=c.species}},
         links={previous=c.previous or c.prior,origin=c.enabled_by,via=c.transit},
         decision=c.decision,reason=c.reason,result=c.result,conditions={},acts={},effects={},before=b,after=z}
+    f.continuity=c.continuity
+    -- A road is the same only with the same pair of settlements at this site.
+    if (a=="open_passage" or a=="close_passage") and c.other then
+        f.motif={id="passage/"..c.actor.."/"..c.other,site=c.region,state=a,label="Дорога к соседям"}
+    elseif (a=="shortfall" or a=="recovery") and b.hunger~=z.hunger then
+        f.motif={id="food/"..c.actor,site=c.region,state=a,label="Что осталось в запасе"}
+    end
     if c.other_region then f.participants[2]={id=c.other,role="partner",region=c.other_region} end
     if c.decision and c.decision~="observe" then
         f.participants[#f.participants+1]={id="creator",role="chooser"}

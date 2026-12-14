@@ -64,7 +64,37 @@ local function check(seed,year,r,actions)
     return restored
 end
 check(87867631,255,59,{"settlement","detour","growth"})
-local s=check(3874973,194,101,{"shortfall","resettle","receive","send_food"})
+local s=check(3874973,194,101,{"resettle","receive","recovery","send_food"})
+-- Exercise the pages that can be reached after reload, not just the raw log.
+local book=s.world.chronicle.book
+local pages=s.story_lines[s.story_line].pages
+local origin,arrival,turn,shipment=unpack(pages)
+assert(origin.year==175 and arrival.year==191 and turn.year==192 and shipment.year==194)
+assert(turn.before.hunger and turn.after.hunger==false and shipment.before.hunger==false)
+assert(shipment.previous==turn.id and shipment.enabled_by==origin.id)
+assert(N.scene(book,turn).craft.prior.id==origin.previous)
+local seen={}
+for _,page in ipairs(pages) do
+    assert(not seen[page.id])
+    seen[page.id]=true
+end
+-- A still-hungry settlement or a different supplier must keep the original
+-- four anchors. Only change a copy of the book, never the running world.
+local function unchanged(edit)
+    local test=copy(book)
+    for _,c in ipairs(test.chapters) do if c.id==shipment.id then edit(c) end end
+    for _,line in ipairs(N.threads(test)) do
+        if line.actor==origin.actor then
+            local a,b,c,d=unpack(line.pages)
+            assert(#line.pages==4 and a.id==origin.previous and b.id==origin.id
+                and c.id==arrival.id and d.id==shipment.id)
+            return
+        end
+    end
+    error("missing resettlement thread")
+end
+unchanged(function(c) c.before.hunger=true end)
+unchanged(function(c) c.other="another_supplier" end)
 local function choice(state,intervene)
     View.action(state,"story_list")
     assert(not advance(state,195))

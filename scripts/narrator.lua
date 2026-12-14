@@ -70,6 +70,13 @@ local function chapter(w,e)
               biomass=r.biomass,moisture=r.moisture,climate_mean_moisture=r.climate_mean_moisture,
               light=math.floor((w.planet.climate.insolation or .8)*12+.5)}}
     c.species,c.era=portrait(w,e)
+    if e.action=="fragmentation" and e.after.society then
+        local heir=find(w.civilization.societies,e.after.society)
+        local old=heir and find(w.civilization.societies,heir.predecessor_id)
+        if old and old.id==e.actor and old.name then
+            c.continuity={id=old.id,name=old.name,holder=heir.id,predecessor=old.id}
+        end
+    end
     return c
 end
 
@@ -139,7 +146,18 @@ function M.scene(book,c)
         if chapter.id==c.id then break end
         if chapter.id<c.id then known[#known+1]=Facts.from_chapter(chapter) end
     end
-    return Planner.build(Facts.from_chapter(c),known)
+    local fact=Facts.from_chapter(c)
+    if fact.continuity and fact.continuity.predecessor then
+        -- A previous chapter whose confirmed society is the predecessor can
+        -- anchor this transition. Do not equate settlements with families.
+        for _,previous in ipairs(known) do
+            local holder=(previous.after or {}).society or (previous.before or {}).society
+            if not previous.continuity and holder==fact.continuity.predecessor then
+                previous.continuity={id=holder,holder=holder,name=fact.continuity.name}
+            end
+        end
+    end
+    return Planner.build(fact,known)
 end
 
 -- Explicit diagnostic switch. Read the same plan that produced the displayed text.
@@ -198,7 +216,24 @@ function M.threads(book)
             end
             if arrival then
                 local start=find(book.chapters,origin.previous)
-                p=start and {start,origin,arrival} or {origin,arrival}
+                -- If consumption recovered before the return shipment, show that
+                -- turn instead of retelling the opening shortage twice. The
+                -- resettlement and recovery pages still recall it from the book.
+                local turn=p[#p]
+                if start and start.action=="shortfall" and start.actor==c.actor
+                    and start.region==c.region and start.year==origin.year
+                    and c.delivered and c.delivered>0 and origin.action=="resettle"
+                    and origin.actor==c.actor and origin.other and origin.other==c.other
+                    and origin.region==c.region and arrival.region==c.region
+                    and turn.id==c.previous and turn.action=="recovery"
+                    and turn.actor==c.actor and turn.region==c.region
+                    and turn.before.hunger and turn.after.hunger==false and c.before.hunger==false
+                    and origin.id<arrival.id and arrival.id<turn.id and turn.id<c.id
+                    and origin.year<=arrival.year and arrival.year<=turn.year and turn.year<c.year then
+                    p={origin,arrival,turn}
+                else
+                    p=start and {start,origin,arrival} or {origin,arrival}
+                end
                 line.pages=p
             end
         end

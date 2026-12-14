@@ -1,3 +1,4 @@
+local Voice=require "scripts.story_voice"
 -- Russian realization. Slots can hold a noun/verb in the required form, or a
 -- token from the shared lexicon. No lookup by event type, actor ID or seed.
 local species={
@@ -129,6 +130,12 @@ local function render(plan)
     local lead=clause(f,plan.head)
     local opening=clause(f,plan.setting)
     local tail=clause(f,plan.detail)
+    if plan.journey=="greater" then
+        tail="на дорогу ушло больше припасов, чем дошло до посёлка"
+    elseif plan.journey then
+        local qualifier=plan.journey=="near" and "почти столько же" or "столько же"
+        tail="на дорогу ушло "..qualifier.." припасов, сколько дошло до посёлка"
+    end
     local extra=clause(f,plan.second)
     local span=plan.elapsed or 0
     local here=land(f)
@@ -310,6 +317,10 @@ local function render(plan)
     if opening==tail or lead==tail then tail="" end
     if f.cause then lead=lead:gsub("%.$","")..", потому что "..clause(f,f.cause) end
     if f.motive then opening=join(sentence(opening),sentence(clause(f,f.motive))) end
+    if plan.craft or f.scene_beat then
+        local parts=Voice.shape(plan,{title=title,opening=opening,lead=lead,tail=tail},clause,sentence)
+        title,opening,lead,tail=parts.title,parts.opening,parts.lead,parts.tail
+    end
     return title,join(sentence(opening),sentence(lead)),tail~="" and sentence(tail) or nil
 end
 return {render=render}

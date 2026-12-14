@@ -1646,16 +1646,18 @@ local function region_species_index(self)
     local species = self.world.planet.biosphere.species
     local region = self.selected_region
     local best, largest, fauna, fauna_largest = nil, 0, nil, 0
+    local present = false
     for index, current in ipairs(species) do
         if not current.extinct then
             local population = (current.populations or {})[region] or 0
+            if population > 0 then present = true end
             if population > largest and population > .5 then best, largest = index, population end
             if current.role ~= "producer" and population > fauna_largest and population > .5 then
                 fauna, fauna_largest = index, population
             end
         end
     end
-    return fauna or best
+    return fauna or best, present
 end
 
 local function nearby_species(self)
@@ -1697,7 +1699,8 @@ end
 
 local function draw_region_panel(self, g)
     local automatic = self.layer == "biome" and not self.region_species_pinned
-    local local_index = automatic and region_species_index(self)
+    local local_index, present
+    if automatic then local_index, present = region_species_index(self) end
     local species = local_index and self.world.planet.biosphere.species[local_index]
         or not automatic and selected_species(self) or nil
     local summary = Observatory.region_summary(self.world, self.selected_region, species and species.id)
@@ -1759,14 +1762,16 @@ local function draw_region_panel(self, g)
     elseif summary.recovery_active then
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
+    local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
+    local inhabited=local_city and local_society and not local_society.extinct
     local number_y=top-298
-    text_at(left+8,number_y,event or "Жизнь региона",.44,highlight or COLORS.muted)
+    text_at(left+8,number_y,event or (inhabited and "Численность в природе" or "Жизнь региона"),.44,highlight or COLORS.muted)
     local value = integer(summary.total_population)
     if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"
     elseif summary.recovery_active then value=integer((summary.recovery_progress or 0)*100).."%" end
     text_at(right-8,number_y,value,.49,highlight or COLORS.text,gui.PIVOT_E)
     if event then
-        text_at(right-8,number_y-13,"Жизнь  "..integer(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
+        text_at(right-8,number_y-13,(inhabited and "В природе  " or "Жизнь  ")..integer(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
     end
 
     local card_y = 143
@@ -1787,12 +1792,14 @@ local function draw_region_panel(self, g)
             text_at(detail_x,card_y-16,"В регионе не отмечен",.40,COLORS.muted)
         end
     else
+        -- A missing portrait is not evidence that the sector is lifeless.
+        local note = present and "Популяции ниже порога показа"
+            or inhabited and "Дикие виды пока не отмечены" or "Жизнь пока не обнаружена"
         text_at(left+8,card_y+9,"Местные виды",.44,COLORS.accent)
-        text_at(left+8,card_y-11,"Жизнь пока не обнаружена",.43,COLORS.muted)
+        text_at(left+8,card_y-11,note,.43,COLORS.muted)
     end
 
-    local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
-    if local_city and local_society and not local_society.extinct then
+    if inhabited then
         add_button(self, center, 73, scene_width-12, 24,
             "ПОСЕЛЕНИЕ  ·  "..integer(local_city.population).." ЖИТ.", "settlement_local", false)
     end
