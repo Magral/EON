@@ -1,0 +1,51 @@
+name: EON Pixel Map Android
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'pixel/**'
+      - '.github/workflows/pixel-map-android.yml'
+      - 'tests/android_pixel_map.sh'
+      - 'tests/android_pixel_map.settings'
+
+permissions:
+  contents: read
+
+jobs:
+  pixel-map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build EON with the opt-in map
+        run: |
+          curl -fsSL --retry 3 -o bob.jar https://github.com/defold/defold/releases/download/1.14.1/bob.jar
+          java -jar bob.jar --platform arm64-android --architectures x86_64-android \
+            --variant debug --settings tests/android_pixel_map.settings --archive \
+            --bundle-format apk --bundle-output "$RUNNER_TEMP/eon-android-map" resolve build bundle
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Open EON, descend and return to orbit
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/android_pixel_map.sh "$RUNNER_TEMP/eon-android-map/EON/EON.apk" build/android-pixel-map
+      - name: Upload screenshots and logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eon-android-pixel-map-proof
+          path: build/android-pixel-map/
+          if-no-files-found: ignore

@@ -306,6 +306,7 @@ local function get_geometry(self)
     local planet_center_y = (globe_min_y + globe_max_y) * .5
     local planet_diameter
     local close_frame = planet_stage and not self.planet_overview
+        and not require("pixel.scene").enabled()
         and (self.map_layers and self.map_layers.map or "biome") == "biome"
     if planet_stage then
         -- Frame the planet behind the chrome, not in a small circle within
@@ -975,11 +976,12 @@ local function create_planet_controls(self,g)
     if self.layer=="biome" then
         local x=g.map_end-55
         on_layer(add_button(self,x,g.layer_y,102,32,nil,"planet_framing",not g.close_frame),"planet_controls")
-        on_layer(add_text(self,x,g.layer_y,g.close_frame and "ВЕСЬ ГЛОБУС" or "ПРИБЛИЗИТЬ",
+        local ground=require("pixel.scene").ground(self)
+        on_layer(add_text(self,x,g.layer_y,ground and "НА ОРБИТУ" or g.close_frame and "ВЕСЬ ГЛОБУС" or "ПРИБЛИЗИТЬ",
             .46,g.close_frame and COLORS.migration or COLORS.selected),"planet_controls_text")
     end
     local cached={nodes={},buttons={},layer=self.layer,width=g.width,height=g.height,title=title,
-        close_frame=g.close_frame}
+        close_frame=g.close_frame,pixel_ground=require("pixel.scene").ground(self)}
     for i=button_start+1,#self.buttons do
         cached.buttons[#cached.buttons+1]=self.buttons[i]
     end
@@ -996,7 +998,7 @@ local function draw_planet_modes(self,g,legend)
     local modal=self.creator_modal and self.world.creator.pending
     if not modal then
         local cached=self.planet_controls
-        if not cached or cached.width~=g.width or cached.height~=g.height or cached.layer~=self.layer or cached.close_frame~=g.close_frame then
+        if not cached or cached.width~=g.width or cached.height~=g.height or cached.layer~=self.layer or cached.close_frame~=g.close_frame or cached.pixel_ground~=require("pixel.scene").ground(self) then
             clear_planet_controls(self)
             cached=create_planet_controls(self,g)
         else
@@ -1013,6 +1015,7 @@ local function draw_map(self, g)
     local species = selected_species(self)
     local map = self.world.planet.map
     self.map_geometry = g
+    if require("pixel.scene").draw(self,g,{pie=add_pie,box=add_box,modes=draw_planet_modes}) then clear_particles(self); return end
     local identity = ProceduralIdentity.planet(self.world)
     local biome_colors = vector_palette(identity.biome_colors)
     self.biome_colors = biome_colors
@@ -4272,6 +4275,7 @@ local function render(self)
     local profile = self.profile
     local started = profile and socket.gettime()
     clear_scene(self)
+    self.pixel_map_node=nil;self.pixel_paint=nil
     if self.view~="map" or self.creator_modal and self.world.creator.pending then
         clear_planet_controls(self)
     end
@@ -4481,6 +4485,7 @@ local function set_world(self, world, index, save_blocked)
     if surface then DynamicTexture.invalidate(surface) end
     self.outcome_portrait_world, self.archive_portrait_job = nil, nil
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
+    self.pixel_focus_region=nil
     if self.android_probe and sys.get_config_int("eon.figures_work_probe",0)==1 then
         EON.FiguresWork.enable(world)
     end
@@ -4692,6 +4697,10 @@ local function apply_action(self, action)
         self.founding_read=nil
     end
     if Story.action(self,action,save_world) then
+        if action=="story_map" and require("pixel.scene").enabled() then
+            self.map_layers.map="biome"
+            require("pixel.scene").focus(self,self.selected_region)
+        end
         self.scene_dirty=true
         if self.android_probe then
             print("EON STORY ACTION "..action)
@@ -4717,7 +4726,7 @@ local function apply_action(self, action)
     elseif action == "view_map" then
         Navigation.show(self, "map")
     elseif action == "planet_framing" and self.view == "map" and self.layer == "biome" then
-        self.planet_overview=not self.planet_overview
+        if not require("pixel.scene").toggle(self) then self.planet_overview=not self.planet_overview end
         if self.android_probe then
             print("EON ANDROID PLANET OVERVIEW "..tostring(self.planet_overview))
         end
@@ -5136,6 +5145,8 @@ function update(self, dt)
             return
         end
     end
+
+    require("pixel.scene").tick(self,dt)
     if self.smoke_slots then
         smoke_slots_step(self)
         if self.scene_dirty then render(self) end
@@ -5334,6 +5345,7 @@ function update(self, dt)
 end
 
 function on_input(self, action_id, action)
+    if not action.pressed and require("pixel.scene").input(self,action_id,action) then return true end
     if action_id == hash("touch") and action.pressed then
         -- Defold releases deleted GUI nodes after the frame. Rebuild once in update.
         if self.story_debug or self.scene_dirty or self.story_step and not self.story_wait then return true end
@@ -5345,14 +5357,16 @@ function on_input(self, action_id, action)
             end
         end
 
-        if self.story_wait then return true end
+        if self.story_wait or require("pixel.scene").input(self,action_id,action) then return true end
         if self.map_position_node and action.screen_x and action.screen_y then
             -- action.x/y are normalized to the project resolution, not the
             -- active display profile. Reuse an unanchored box in the map's
             -- adjustment mode to invert the actual screen transform.
             local position = gui.screen_to_local(self.map_position_node,
                 vmath.vector3(action.screen_x, action.screen_y, 0))
-            local index = pick_region(self.map_geometry, self.world.planet.map.regions, position.x, position.y)
+            local index
+            if self.pixel_map_node then index=require("pixel.scene").pick(self,position)
+            else index=pick_region(self.map_geometry,self.world.planet.map.regions,position.x,position.y) end
             if index then
                 self.selected_region = index
                 self.region_species_pinned = false

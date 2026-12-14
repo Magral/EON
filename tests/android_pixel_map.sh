@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+apk=$(realpath "$1")
+out=$(realpath -m "$2")
+package=com.magral.eon.smoke
+mkdir -p "$out"
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure anr_show_background 0
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell wm size 1080x2400
+adb shell wm density 160
+adb install "$apk"
+activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)
+[[ "$activity" == "$package/"* ]]
+
+adb logcat -c
+adb logcat -v brief > "$out/runtime.log" &
+log_pid=$!
+dump_on_exit() {
+    local rc=$?
+    kill "$log_pid" 2>/dev/null || true
+    if (( rc != 0 )); then
+        adb exec-out screencap -p > "$out/failure.png" || true
+        tail -n 100 "$out/runtime.log" || true
+    fi
+}
+trap dump_on_exit EXIT
+wait_log() {
+    local marker=$1 timeout=${2:-100} until
+    until=$((SECONDS + timeout))
+    until grep -Fq "$marker" "$out/runtime.log"; do
+        if (( SECONDS >= until )); then echo "Missing marker: $marker"; return 1; fi
+        sleep 1
+    done
+}
+# The first API 35 theme update may recreate the game activity.
+sleep 8
+adb shell am start -W -n "$activity"
+wait_log "EON ANDROID LAYOUT 1200x540"
+wait_log "EON PIXEL MAP BAKED seed=87867631" 160
+wait_log "EON ANDROID MATURE year=222 " 200
+sleep 2
+adb exec-out screencap -p > "$out/orbit.png"
+
+# Same photographed controls as the 20:9 test; scale to screenshot resolution.
+read -r px py rx ry zx zy cx cy from_x to_x drag_y < <(python3 - "$out/orbit.png" <<'PY'
+import struct
+import sys
+with open(sys.argv[1], 'rb') as image:
+    header = image.read(24)
+assert header[:8] == b'\x89PNG\r\n\x1a\n'
+w, h = struct.unpack('>II', header[16:24])
+assert w * 9 == h * 20, (w, h)
+print(*(round(x*w/2400) if i%2 == 0 else round(x*h/1080)
+        for i, x in enumerate([2200,54,923,536,1543,978,1870,768])),
+      round(1190*w/2400), round(520*w/2400), round(590*h/1080))
+PY
+)
+wait_for_game_focus() {
+    local focus deadline=$((SECONDS + 45))
+    while ((SECONDS < deadline)); do
+        focus=$(adb shell dumpsys window displays | grep -m1 'mCurrentFocus=' || true)
+        case "$focus" in
+            *"$package/"*) return 0 ;;
+            *'Application Not Responding: com.android.launcher3'*) adb shell am force-stop com.android.launcher3 ;;
+            *'Application Not Responding: com.google.android.apps.nexuslauncher'*) adb shell am force-stop com.google.android.apps.nexuslauncher ;;
+            *'Application Not Responding: Quickstep'*) adb shell am force-stop com.android.launcher3 ;;
+        esac
+        sleep 1
+    done
+    echo "Game did not receive focus: ${focus:-unknown}"
+    return 1
+}
+wait_for_game_focus
+adb shell dumpsys window displays | grep 'mCurrentFocus=' > "$out/focus.txt"
+# If the world reached a Creator fork during boot, close the modal using
+# its normal «Не вмешиваться» option before driving the camera.
+if grep -Fq 'EON ANDROID CREATOR MODAL paused=true' "$out/runtime.log"; then
+    adb shell input tap "$cx" "$cy"
+    wait_log 'EON ANDROID CREATOR RESUMED' 20
+fi
+adb shell input tap "$px" "$py"
+sleep 2
+if grep -F 'EON ANDROID CREATOR' "$out/runtime.log" | tail -n 1 | grep -Eq 'MODAL paused|CREATOR SCENE'; then
+    adb shell input tap "$cx" "$cy"
+    wait_log 'EON ANDROID CREATOR RESUMED' 20
+    adb shell input tap "$px" "$py"
+    sleep 2
+fi
+for attempt in 1 2 3; do
+    wait_for_game_focus
+    adb shell input tap "$rx" "$ry"
+    sleep 3
+    if grep -Fq "EON ANDROID REGION index=59" "$out/runtime.log"; then break; fi
+done
+wait_log "EON ANDROID REGION index=59" 10
+adb exec-out screencap -p > "$out/selected.png"
+adb shell input tap "$zx" "$zy"
+wait_log "EON PIXEL APPROACH seed=87867631"
+wait_log "EON PIXEL OVERLAP"
+wait_log "EON PIXEL GROUND" 150
+wait_log "sector=59 id=settlement_7 pop=" 30
+sleep 2
+adb exec-out screencap -p > "$out/ground.png"
+# Exercise Android's real touch path, moving past the centre chunk instead
+# of merely checking that a stationary camera can return.
+for attempt in 1 2 3 4; do
+    wait_for_game_focus
+    adb shell input swipe "$from_x" "$drag_y" "$to_x" "$drag_y" 900
+    sleep 2
+    if grep -Fq 'EON PATCH WINDOW cx=1 cz=0' "$out/runtime.log"; then break; fi
+done
+wait_log 'EON PATCH WINDOW cx=1 cz=0' 75
+adb exec-out screencap -p > "$out/panned.png"
+adb shell input tap "$zx" "$zy"
+wait_log "EON PIXEL RETURN OUTLINE"
+wait_log "EON PIXEL ORBIT lat="
+sleep 2
+adb exec-out screencap -p > "$out/return.png"
+# Exercise the actual save path of the same installed EON app.
+adb shell am force-stop "$package"
+adb shell am start -W -n "$activity"
+wait_log "EON ANDROID START year=222 loaded=true" 90
+wait_for_game_focus
+reload_deadline=$((SECONDS + 120))
+until [[ $(grep -c 'EON PIXEL MAP BAKED seed=87867631' "$out/runtime.log") -ge 2 ]]; do
+    if (( SECONDS >= reload_deadline )); then echo "Map did not rebake after loading"; exit 1; fi
+    sleep 1
+done
+adb exec-out screencap -p > "$out/reloaded.png"
+python3 - "$out/runtime.log" <<'PY'
+import re
+import sys
+log = open(sys.argv[1], encoding='utf-8', errors='replace').read()
+coords = r'lat=(-?\d+\.\d+) lon=(-?\d+\.\d+)'
+down = re.search(r'EON PIXEL APPROACH seed=87867631 year=\d+ sector=59 ' + coords, log)
+up = re.search(r'EON PIXEL ORBIT ' + coords, log)
+ascend = re.search(r'EON PIXEL ASCEND ' + coords + r' x=(-?\d+\.\d+) z=(-?\d+\.\d+)', log)
+assert down and ascend and up, "Did not return from the panned position"
+start_lat, start_lon = map(float, down.groups())
+final_lat, final_lon, x, z = map(float, ascend.groups())
+lat, lon = map(float, up.groups())
+longitude_delta = lambda a, b: abs((a-b+180)%360-180)
+assert x>50 and abs(z)<5 and longitude_delta(start_lon,final_lon)>1, (down[0],ascend[0])
+assert abs(final_lat-lat)<.02 and longitude_delta(final_lon,lon)<.02, (ascend[0],up[0])
+mature = re.search(r'EON ANDROID MATURE year=222 societies=(\d+) settlements=(\d+)', log)
+assert mature and int(mature[1]) >= 2 and int(mature[2]) >= 2, "Fixture must have several active communities"
+town = re.search(r'EON PIXEL TOWN seed=87867631 year=(\d+) sector=59 id=settlement_7 pop=([\d.]+) modules=(\d+) rooted=true', log)
+assert town and int(town[1]) >= 222 and float(town[2]) > 0 and int(town[3]) > 0, "Surface lacks actual populated settlement"
+assert not re.search(r'(EON PIXEL MAP FALLBACK|ERROR:(SCRIPT|GUI|RESOURCE|RENDER|CRASH))', log)
+print("Opt-in EON map: populated sector 59, crossed a chunk by touch, returned over the panned coordinates, mature save reloaded.")
+PY

@@ -1,0 +1,5 @@
+material: "/pixel/local.material"
+vertices: "/pixel/chunk18.buffer"
+primitive_type: PRIMITIVE_TRIANGLES
+position_stream: "position"
+

@@ -45,3 +45,8 @@ materials {
   name: "story_ocean_floor"
   material: "/hybrid/story_ocean_floor.material"
 }
+
+materials {
+  name: "pixel_present"
+  material: "/pixel/present.material"
+}

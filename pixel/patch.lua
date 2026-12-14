@@ -1,0 +1,339 @@
+local Tiles=require "pixel.tiles"
+local Surface=require "pixel.surface_climate"
+local M={STEP=.648,SCALE=.00120,N=145}
+local clamp=function(x,a,b)return math.max(a,math.min(b,x))end
+local floor,sqrt,sin,abs=math.floor,math.sqrt,math.sin,math.abs
+local function mix(a,b,t)return a+(b-a)*t end
+local function color(a,b,t) return {mix(a[1],b[1],t),mix(a[2],b[2],t),mix(a[3],b[3],t)} end
+local function shade(a,m)return {clamp(a[1]*m,0,1),clamp(a[2]*m,0,1),clamp(a[3]*m,0,1)}end
+local function face(c,base,drop,slope,soften)
+ if not soften then return shade(c,base) end
+ -- Real escarpments retain shadow; tiny quantization steps are not cliffs.
+ return shade(c,mix(1+slope-.065,base,clamp((drop-.30)/1.44,0,1)))
+end
+local function r(i,j,k)
+ local x=(i*18679+j*24281+k*971)%65521
+ return (x*(x+19783)%65521)/65521
+end
+local function unit(x,y,z)local t=1/sqrt(x*x+y*y+z*z);return x*t,y*t,z*t end
+local function basis(d)
+ local rx,_,rz=unit(d.z,0,-d.x)
+ local nx,ny,nz=d.y*rz,d.z*rx-d.x*rz,-d.y*rx
+ return rx,rz,nx,ny,nz
+end
+local c_ocean,c_shallow,c_foam={.012,.246,.396},{.017,.648,.612},{.43,.81,.74}
+local c_shelf,c_sand,c_shingle={.066,.512,.522},{.858,.686,.389},{.381,.391,.349}
+local c_pine,c_grass,c_dry={.105,.513,.117},{.487,.764,.161},{.863,.568,.249}
+local c_leafshade,c_leaflight,c_duff={.066,.311,.176},{.450,.630,.191},{.468,.383,.169}
+local c_rock,c_snow,c_ice={.493,.446,.379},{.911,.938,.906},{.431,.741,.853}
+M.SIZE=M.N*M.STEP
+function M.context(seed,d,snapshot)
+ local _,sample=Tiles.field(seed,snapshot)
+ return {seed=seed,kind=snapshot and "temperate" or Tiles.kind(seed),dir=d,sample=sample,cache={},cached=0}
+end
+function M.direction(ctx,x,z)
+ local d=ctx.dir
+ local rx,rz,nx,ny,nz=basis(d)
+ local t=M.SCALE
+ local a,b,c=unit(d.x+(x*rx-z*nx)*t,d.y-z*ny*t,d.z+(x*rz-z*nz)*t)
+ return vmath.vector3(a,b,c)
+end
+function M.coordinates(ctx,x,y,z)
+ local d=ctx.dir
+ local dot=x*d.x+y*d.y+z*d.z
+ if dot<=.001 then return nil end
+ local rx,rz,nx,ny,nz=basis(d)
+ return (x*rx+z*rz)/(dot*M.SCALE),-(x*nx+y*ny+z*nz)/(dot*M.SCALE)
+end
+function M.chunk(ctx,cx,cz)
+ local seed,d,sample,kind=ctx.seed,ctx.dir,ctx.sample,ctx.kind
+ local rx,rz,nx,ny,nz=basis(d)
+ local cool,wet,land,forest=0,0,0,0
+ local dt=M.STEP
+ local cols,rows=M.N,M.N
+ local ix,iz=cx*cols,cz*rows
+ local x0,z0=(ix-cols*.5)*dt,(iz-rows*.5)*dt
+ local function tick() if coroutine.running() then coroutine.yield() end end
+ local function angular(x,z)
+  local scale=M.SCALE
+  return unit(d.x+(x*rx-z*nx)*scale,d.y-z*ny*scale,d.z+(x*rz-z*nz)*scale)
+ end
+ if ctx.cached>14000 then ctx.cache={};ctx.cached=0 end
+ local pitch=4
+ local function coarse(i,j)
+  local k=i..":"..j
+  local c=ctx.cache[k]
+  if not c then
+   local a,b,z=angular((i*pitch-cols*.5)*dt,(j*pitch-rows*.5)*dt)
+   c={sample(a,b,z)}
+   ctx.cache[k]=c;ctx.cached=ctx.cached+1
+  end
+  return c
+ end
+ local function measure(x,z,i,j)
+  local a,b,c=angular(x,z)
+  local bi,bj=floor(i/pitch),floor(j/pitch)
+  local u,v=i/pitch-bi,j/pitch-bj
+  local nw,ne,sw,se=coarse(bi,bj),coarse(bi+1,bj),coarse(bi,bj+1),coarse(bi+1,bj+1)
+  local U,V,W,Z=(1-u)*(1-v),u*(1-v),(1-u)*v,u*v
+  local function at(k)return nw[k]*U+ne[k]*V+sw[k]*W+se[k]*Z end
+  local h,m,t,n1,n2,n3,n4,chain=at(1),at(2),at(3),at(4),at(5),at(6),at(7),at(8)
+  local fine=r(i,j,7)-.5
+  local grain=(r(floor(i*.3),floor(j*.3),8)-.5)*.49
+  local crest=clamp((h-.095)*3.1,0,1)
+  local peak=(h*79+chain*23*crest)
+  local relief=peak+(fine*.22+grain*.44)*clamp(h*25,0,1)
+  local y=h>0 and math.max(.45,floor((relief+.30)*3)/3) or 0
+  local var=r(i,j,11)
+  local ice=Surface.cover(h,m,t,at(11),n2,chain)
+  local dhx=(ne[1]-nw[1])*(1-v)+(se[1]-sw[1])*v
+  local dhz=(sw[1]-nw[1])*(1-u)+(se[1]-ne[1])*u
+  local grade=clamp(sqrt(dhx*dhx+dhz*dhz)*160,0,1)
+  local base
+  if kind~="temperate" then
+   local rr,gg,bb=Tiles.palette(kind,h,n2,n3,n4,a,b)
+   return {y,shade({rr,gg,bb},.90+.15*var),h,m,t,var,crest,ice}
+  end
+  if h>0 then
+   local green=clamp((m-.30)*1.44+n3*.36,0,1)
+   base=color(c_grass,c_pine,green)
+   -- The broad patches belong to the ground, not to the pixel noise. They
+   -- remain in the same place across chunk boundaries and camera flights.
+   local gap=clamp(.24+.27*sin(x*.073+z*.051)+.22*sin(z*.108-x*.022),0,.64)
+   base=color(base,c_duff,gap*clamp((t-.35)*1.5,0,.68))
+   base=color(base,c_dry,Surface.aridity(m,t))
+   local stone=clamp(crest*.54+chain*crest*.61,0,1)
+   base=color(base,c_rock,stone)
+   local snow=ice
+   base=color(base,c_snow,snow)
+   if h<.023 and ice<.28 then
+    -- Sand follows broad low shelves; abrupt shores read as dark shingle.
+    local beach=clamp((.023-h)/.023,0,1)*(.73+.20*n3)
+    base=color(base,color(c_sand,c_shingle,grade*.91),beach)
+   end
+   local light=.86+.13*var+.09*n4
+   if h>=.027 and ice<.70 then
+    -- Connected swaths of damp understory and clearer, warmer ground.
+    -- World coordinates keep this pattern coherent across streamed chunks.
+    local warp=sin(z*.134+x*.067+n2*4.2)
+    local belt=.55*sin(x*.124-z*.22+1.6*warp)+.45*sin(z*.153+x*.078+n3*4.1)
+    local grass=clamp((1-ice)*(.96-stone)*(1-Surface.aridity(m,t)),0,1)
+    local duff=clamp((belt+.18)*1.12,0,.79)*grass
+    local litter=color({.118,.321,.132},c_duff,clamp((t-.36)*1.38+grade*.26,0,1))
+    base=color(base,litter,duff*.53)
+    light=.943+.034*var+.052*n4+.037*belt*grass
+   end
+   return {y,shade(base,light),h,m,t,var,crest,ice}
+  end
+  -- Displace the *material* only: ledges, wet/dry topology and ice stay put.
+  local width=.041+.027*(1-grade)
+  local surf=clamp(1+h/width,0,1)
+  local shoal=clamp(.24+.27*sin(x*.172+z*.088+n2*4)+.25*sin(z*.213-x*.125),0,.76)
+  local shelf=color(c_shallow,c_shelf,shoal*(1-grade*.57))
+  base=color(c_ocean,shelf,surf^1.42)
+  if ice>0 then base=color(base,c_ice,ice*(.88+.12*n4)) end
+  local wave=sin(x*.085-z*.93+n3*7)*.025+sin(x*.146+z*.13)*.017
+  return {0,shade(base,.969+.053*var+wave*(1-ice)),h,m,t,var,grade,ice}
+ end
+ local grid={}
+ for j=0,rows+1 do
+  for i=0,cols+1 do
+   local a=measure((ix+i-cols*.5)*dt,(iz+j-rows*.5)*dt,ix+i,iz+j)
+   grid[j*(cols+2)+i+1]=a
+   if i>=1 and i<=cols and j>=1 and j<=rows then
+    cool,wet=cool+a[5],wet+a[4]
+    if a[3]>0 then land=land+1 end
+   end
+  end
+  if j%9==0 then tick() end
+ end
+ local function is_tree(a,i,j,x,z)
+  return kind=="temperate" and a[1]>2.0 and a[1]<40 and a[8]<.60 and a[4]>.39 and a[5]>.36 and (i+2*j)%4==0
+    and r(i,j,9)< clamp(.29+.27*sin(x*.049+z*.039)+.18*sin(z*.079-x*.027),.035,.67)
+ end
+ local function small_detail(a,i,j,x,z)
+  if a[1]<=0 or a[8]>.58 then return 0 end
+  local h=a[3]
+  local macro=(sin(x*.38+z*.52)+sin(x*.19-z*.20))* .065
+  local v=r(i,j,47)
+  if (h<.027 and v<.066) or (a[7]>.36 and v<.078) then return 1 end
+  if kind=="temperate" and a[4]>.31 and a[5]>.32 and v<.135+macro then return 2 end
+  return 0
+ end
+ local function lip(a,l,r,n,b,x,z)
+  -- Broken crests on the actual wading shelf, never on a frozen sea.
+  if a[1]~=0 or a[3]>=0 or a[8]>=.16 then return false end
+  local h=a[3]
+  local rise=math.max(abs(l[3]-h),abs(r[3]-h),abs(n[3]-h),abs(b[3]-h))
+  return rise>1e-6 and -h<math.min(.007,rise*2.35)
+    and sin((h/rise)*1.10+x*.095+z*.14)>-.28
+ end
+ local heights,canopy,foam={},{},{}
+ local broad=0
+ local function broad_at(a,i,j,x,z)
+  local warm=clamp((a[5]-.46)*2.12,0,.87)
+  local wet=clamp((a[4]-.42)*2.9,0,1)
+  local grove=.72+.27*sin(x*.064-z*.037)
+  return r(i,j,67)<warm*wet*grove
+ end
+ local sides,details,trees,pebbles,tufts=0,0,0,0,0
+ local stride=cols+2
+ for j=1,rows do for i=1,cols do
+  local k=j*stride+i+1
+  local a=grid[k]
+  local y=a[1]
+  if y>grid[k-1][1] then sides=sides+1 end
+  if y>grid[k+1][1] then sides=sides+1 end
+  if y>grid[k-stride][1] then sides=sides+1 end
+  if y>grid[k+stride][1] then sides=sides+1 end
+  if kind=="temperate" and lip(a,grid[k-1],grid[k+1],grid[k-stride],grid[k+stride],x0+i*dt,z0+j*dt) then foam[k]=true end
+  if foam[k] or (y>0 and a[6]>.960) then details=details+1 end
+  heights[k]=y
+  if is_tree(a,ix+i,iz+j,x0+i*dt,z0+j*dt) then
+   trees=trees+1
+   if broad_at(a,ix+i,iz+j,x0+i*dt,z0+j*dt) then broad=broad+1;canopy[k]=2
+   else canopy[k]=1 end
+  end
+  local small=small_detail(a,ix+i,iz+j,x0+i*dt,z0+j*dt)
+  if small==1 then pebbles=pebbles+1 elseif small==2 then tufts=tufts+1 end
+ end; if j%14==0 then tick() end end
+ local count=(cols*rows+sides+details)*6+trees*42+broad*12+pebbles*24+tufts*12
+ local data=buffer.create(count,{{name=hash("position"),type=buffer.VALUE_TYPE_FLOAT32,count=3},
+  {name=hash("color"),type=buffer.VALUE_TYPE_FLOAT32,count=4}})
+ local pos,col=buffer.get_stream(data,"position"),buffer.get_stream(data,"color")
+ local index=0
+ local function v(x,y,z,c)
+  local p,q=index*3,index*4
+  pos[p+1],pos[p+2],pos[p+3]=x,y,z
+  col[q+1],col[q+2],col[q+3],col[q+4]=c[1],c[2],c[3],c[4] or 1
+  index=index+1
+ end
+ local function top(x,y,z,w,d,c)
+  v(x,y,z,c);v(x+w,y,z,c);v(x+w,y,z+d,c)
+  v(x,y,z,c);v(x+w,y,z+d,c);v(x,y,z+d,c)
+ end
+ local function side(x,z,xx,zz,b,h,c)
+  v(x,b,z,c);v(xx,b,zz,c);v(xx,h,zz,c)
+  v(x,b,z,c);v(xx,h,zz,c);v(x,h,z,c)
+ end
+ -- Six lobes resolve the outline without making foliage a screen texture.
+ -- Keep each crown rooted to the same sampled tile and vary by world cell.
+ local ring_x={-1,-.60,.55,1,.48,-.58}
+ local ring_z={.04,-.85,-.83,-.02,.86,.81}
+ local ring_light={1.04,1.22,.99,.68,.78,.95}
+ local function crown(x,y,z,w,d,tip,lower,leanx,leanz,tint,i,j,key)
+  for edge=1,6 do
+   local q=edge%6+1
+   local r1=.81+.30*r(i,j,key+edge)
+   local r2=.81+.30*r(i,j,key+q)
+   local px,pz=x+ring_x[edge]*w*r1,z+ring_z[edge]*d*r1
+   local qx,qz=x+ring_x[q]*w*r2,z+ring_z[q]*d*r2
+   local py,qy=y+(r1-.96)*w*.55,y+(r2-.96)*w*.55
+   local c=shade(tint,ring_light[edge])
+   local edge_c=shade(c,.82)
+   v(px,py,pz,edge_c);v(qx,qy,qz,edge_c);v(x+leanx,tip,z+leanz,shade(c,1.13))
+   if lower then
+    c=shade(c,.66)
+    v(qx,qy,qz,c);v(px,py,pz,c);v(x,lower,z,c)
+   end
+  end
+ end
+ local function pine(x,y,z,a,i,j)
+  local scale=.73+r(i,j,29)*.56
+  local slender=r(i,j,39)
+  local ht=(1.68+.72*slender+.60*a[6])*scale
+  local width=(.78-.24*slender)*scale
+  local leanx,leanz=(r(i,j,36)-.52)*.44*scale,(r(i,j,37)-.50)*.46*scale
+  local tint=color({.063,.294,.154},{.344,.626,.168},a[6]*.76)
+  top(x-.27,y+.012,z-.29,.54,.58,shade(a[2],.63))
+  crown(x,y+.04,z,width,width*.94,y+ht*.72,nil,leanx*.63,leanz*.63,tint,i,j,80)
+  crown(x+leanx*.35,y+ht*.41,z+leanz*.35,width*.61,width*.55,y+ht,nil,leanx,leanz,
+   shade(tint,1.10),i,j,90)
+ end
+ local function broadleaf(x,y,z,a,i,j)
+  local scale=.72+.58*r(i,j,29)
+  local spread=r(i,j,39)
+  local ht=(.97+.60*a[6]+.28*(1-spread))*scale
+  local h,leaf=y+ht,y+ht*1.43
+  local w,d=(.56+.36*spread)*scale,(.51+.30*r(i,j,35))*scale
+  local ox,oz=(r(i,j,36)-.5)*.51*scale,(r(i,j,37)-.5)*.50*scale
+  local tint=color(c_leafshade,c_leaflight,clamp(a[6]*.72+.12,0,1))
+  local wood={.284,.218,.116}
+  local function trunk(ax,az,bx,bz)
+   v(ax,y,az,wood); v(bx,y,bz,wood); v(bx+ox,h,bz+oz,wood)
+   v(ax,y,az,wood); v(bx+ox,h,bz+oz,wood); v(ax+ox,h,az+oz,wood)
+  end
+  top(x-.29,y+.01,z-.29,.58,.58,shade(a[2],.60))
+  trunk(x-.08,z,x+.08,z)
+  trunk(x,z-.08,x,z+.08)
+  crown(x+ox,leaf,z+oz,w,d,leaf+(.62-.34*spread)*scale,h-.05,
+   -ox*.70,.14*scale,tint,i,j,100)
+ end
+ for j=1,rows do
+  local z=(iz+j-rows*.5)*dt
+  local zz=(iz+j+1-rows*.5)*dt
+  for i=1,cols do
+   local x=(ix+i-cols*.5)*dt
+   local xx=(ix+i+1-cols*.5)*dt
+   local k=j*stride+i+1
+   local a=grid[k]
+   local y,c=a[1],a[2]
+   local l,ri,lo,hi=grid[k-1][1],grid[k+1][1],grid[k-stride][1],grid[k+stride][1]
+   local slope=clamp((hi-lo)*.036+(ri-l)*.025,-.18,.23)
+   local surface=shade(c,1+slope)
+   if kind=="temperate" and y==0 then surface[4]=a[8] end
+   top(x,y,z,xx-x,zz-z,surface)
+   local soften=kind=="temperate" and a[3]>=.027 and a[8]<.70
+   if y>l then side(x,zz,x,z,l,y,face(c,.82-.10*a[7],y-l,slope,soften)) end
+   if y>ri then side(xx,z,xx,zz,ri,y,face(c,.64-.10*a[7],y-ri,slope,soften)) end
+   if y>lo then side(x,z,xx,z,lo,y,face(c,.77-.10*a[7],y-lo,slope,soften)) end
+   if y>hi then side(xx,zz,x,zz,hi,y,face(c,.73-.09*a[7],y-hi,slope,soften)) end
+   if foam[k] then
+    local stripe=color(c,c_foam,.21+.16*a[7]);stripe[4]=a[8]
+    top(x+dt*.12,.024,z+dt*(.20+.47*a[6]),dt*(.42+.35*a[6]),dt*.09,stripe)
+   elseif y>0 and a[6]>.960 then
+    top(x+dt*.23,y+.035,z+dt*.67,dt*.63,dt*.19,shade(c,1.25))
+   end
+   local small=small_detail(a,ix+i,iz+j,x,z)
+   if small~=0 then
+    local di,dj=ix+i,iz+j
+    local px,pz=x+.12+r(di,dj,41)*.29,z+.13+r(di,dj,44)*.29
+    if small==1 then
+     local sz=.10+r(di,dj,49)*.13
+     local h=.07+r(di,dj,52)*.14
+     local ct=color(c,c_rock,.55)
+     top(px,y+h,pz,sz,sz*.79,shade(ct,1.17))
+     side(px,pz,px+sz,pz,y,y+h,shade(ct,.99))
+     side(px+sz,pz,px+sz,pz+sz*.79,y,y+h,shade(ct,.70))
+     side(px+sz,pz+sz*.79,px,pz+sz*.79,y,y+h,shade(ct,.82))
+    else
+     local sz=.08+r(di,dj,49)*.10
+     local ht=.13+r(di,dj,52)*.20
+     local ct=color(c,c_pine,.45)
+     v(px-sz,y,pz,ct);v(px,y+ht,pz,shade(ct,1.21));v(px+sz,y,pz,ct)
+     v(px+sz,y,pz,ct);v(px,y+ht,pz,shade(ct,1.21));v(px-sz,y,pz,ct)
+     v(px,y,pz-sz,ct);v(px,y+ht,pz,shade(ct,1.21));v(px,y,pz+sz,ct)
+     v(px,y,pz+sz,ct);v(px,y+ht,pz,shade(ct,1.21));v(px,y,pz-sz,ct)
+    end
+   end
+   if canopy[k] then
+    local di,dj=ix+i,iz+j
+    local plant=canopy[k]==2 and broadleaf or pine
+    plant(x+dt*.49,y,z+dt*.52,a,di,dj)
+   end
+  end
+  if j%9==0 then tick() end
+ end
+ assert(index==count,("%d != %d"):format(index,count))
+ local ix_center=math.floor(cols*.5)
+ local iz_center=math.floor(rows*.5)
+ local center=grid[iz_center*stride+ix_center+1]
+ local function bed(x,z)
+  local i,j=floor((x-x0)/dt+1e-8),floor((z-z0)/dt+1e-8)
+  if i<1 or i>cols or j<1 or j>rows then return nil end
+  local k=j*stride+i+1
+  return heights[k],canopy[k] and true or nil
+ end
+ return data,{cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi}
+end
+return M
