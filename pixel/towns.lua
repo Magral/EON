@@ -33,13 +33,22 @@ function M.step(cam,world)
   quad(A,B,C,E,top);quad(a,b,B,A,paint(side,.85));quad(b,c,C,B,paint(side,.69))
   quad(c,e,E,C,side);quad(e,a,A,E,paint(side,1.08))
  end
- local function vault(x,z,y,w,d,h,ink,kind)
-  local bark={.55,.38,.235}
-  local top=kind and {.38,.47,.23} or paint(ink,1.04)
-  local width=.33*w
-  local entry_h=.56*h
+ local function vault(x,z,y,w,d,h,ink,profile)
+  local bark=profile==1 and {.505,.369,.223} or profile==2 and {.445,.337,.227}
+     or profile==3 and {.567,.405,.261} or {.55,.38,.235}
+  local top=profile==1 and {.44,.52,.245} or profile==2 and {.29,.43,.207}
+     or profile==3 and {.45,.46,.29} or paint(ink,1.04)
+  local width=(profile==1 and .45 or profile==2 and .29 or .33)*w
+  local entry_h=(profile==1 and .61 or profile==3 and .49 or .56)*h
   local front=z+d+.018
-  local function at(a,q) return {x+w*cos(a),y+h*sin(a),z+q*d} end
+  local crown=profile==1 and .72 or profile==3 and 1.24 or 1
+  local function at(a,q)
+   local s=math.max(0,sin(a))
+   local c=cos(a)
+   local r=profile==2 and (1-.12*q*s) or 1
+   local drift=profile==2 and (.16+.12*q)*s or 0
+   return {x+w*(c*r+drift),y+h*s^crown*(1+(profile==2 and .09*q or 0)),z+q*d}
+  end
   -- Solid rear cut and a recessed, readable opening on the sunlit face.
   for i=0,11 do
    local a,b=i*math.pi/12,(i+1)*math.pi/12
@@ -67,7 +76,8 @@ function M.step(cam,world)
   for _,q in ipairs({-.86,.69}) do
    for i=0,7 do
     local a,b=i*math.pi/8,(i+1)*math.pi/8
-    local p1,p2,p3,p4=at(a,q-.07),at(b,q-.07),at(b,q+.07),at(a,q+.07)
+    local band=profile==2 and .042 or .07
+    local p1,p2,p3,p4=at(a,q-band),at(b,q-band),at(b,q+band),at(a,q+band)
     for _,p in ipairs({p1,p2,p3,p4}) do p[2]=p[2]+.07 end
     quad(p1,p2,p3,p4,paint(ink,1.18))
    end
@@ -76,7 +86,9 @@ function M.step(cam,world)
   for _,side in ipairs({-1,1}) do
    slab(x+side*width,z+d+.045,y,.077,.085,entry_h*.92,paint(ink,1.07),paint(ink,.71))
    local wx=x+side*w*.58
-   slab(wx,z+d+.055,y+h*.35,.105,.043,.19,{.90,.74,.34},{.67,.43,.20})
+   local k=profile==1 and .16 or .105
+   local light=profile==2 and {.75,.79,.43} or {.90,.74,.34}
+   slab(wx,z+d+.055,y+h*.35,k,.043,profile==3 and .28 or .19,light,{.67,.43,.20})
   end
  end
  local function footway(from,to)
@@ -148,7 +160,12 @@ function M.step(cam,world)
        {.46,.34,.19},{.33,.25,.16})
      local y=p.hi+.15
      local h=i==1 and 2.92 or 1.94+(i%4)*.26
-     if rooted then vault(p.x,p.z,y,p.w,p.d,h,ink,true)
+     if rooted then
+      -- A dominant wide arch and two smaller silhouettes from the same
+      -- rooted lineage. Growth retains earlier profiles and plot positions.
+      local profile=i==1 and 1 or 2+(i+t.region_id+world.meta.seed)%2
+      local rise=profile==2 and h*1.14 or profile==3 and h*.75 or h
+      vault(p.x,p.z,y,p.w,p.d,rise,ink,profile)
      else
       slab(p.x,p.z,y,p.w,p.d,h*.62,ink,{.67,.53,.35})
       vault(p.x,p.z,y+h*.61,p.w*1.04,p.d*1.03,h*.47,{.73,.40,.23})
