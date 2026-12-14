@@ -4428,6 +4428,9 @@ local function set_world(self, world, index, save_blocked)
     if surface then DynamicTexture.invalidate(surface) end
     self.outcome_portrait_world, self.archive_portrait_job = nil, nil
     self.world, self.world_index, self.save_blocked = world, index, save_blocked
+    if self.android_probe and sys.get_config_int("eon.figures_work_probe",0)==1 then
+        EON.FiguresWork.enable(world)
+    end
     self.cloud_job,self.cloud_target,self.cloud_failed=nil,nil,nil
     self.cloud_angle = (world.meta.seed or 0) % 360
     self.water_phase = (world.meta.seed or 0) % 97 * .17
@@ -4591,7 +4594,8 @@ local function apply_action(self, action)
                 self.figure_line,self.figure_person=v.line_index,v.person_index
                 if self.android_probe then
                     print("EON FIGURES PAGE year="..self.world.meta.year.." season="..self.world.planet.climate.season_index..
-                        " person="..v.person.id.." parent="..tostring(v.person.parent_id).." status="..v.person.status)
+                        " person="..v.person.id.." parent="..tostring(v.person.parent_id).." status="..v.person.status..
+                        " opened="..tostring(v.person.reserve_opened).." used="..tostring(v.person.reserve_first_used and v.person.reserve_first_used.year))
                 end
             end
         end
@@ -5153,8 +5157,10 @@ function update(self, dt)
                     local event = self.world.creator.pending
                     local options = EON.Creator.options(self.world)
                     local selected
+                    local observe_probe=self.android_probe and sys.get_config_int("eon.figures_work_probe",0)==1
                     for _, option in ipairs(options) do
-                        if option.cost == 0 or self.world.creator.influence >= option.cost then
+                        if (not observe_probe or option.id=="observe") and
+                            (option.cost == 0 or self.world.creator.influence >= option.cost) then
                             selected = option
                             break
                         end

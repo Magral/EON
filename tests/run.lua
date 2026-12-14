@@ -3134,6 +3134,10 @@ test("named figures are saved, without a change in aggregate history", function(
     dofile("tests/figures.lua")
 end)
 
+test("a descendant continues an actual reserve without creating food", function()
+    dofile("tests/figures_work.lua")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)

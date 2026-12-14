@@ -33,6 +33,22 @@ end
 
 function M.story(v)
     local p=v.person
+    local work=v.line and v.line.reserve
+    if work and p.reserve_opened and work.created.person_id==p.id then
+        local closing=p.death_year and (" Жизнь заканчивается в "..p.death_year.."-м году.") or ""
+        return "В "..p.reserve_opened.."-м году "..p.name.." отделяет часть излишка на случай нехватки еды. Первые припасы берутся из общего запаса."..closing
+    elseif work and p.reserve_taken then
+        local joined="В "..p.reserve_taken.year.."-м году "..p.name.." берёт на себя запас рода."
+        if p.reserve_first_used and p.reserve_first_used.settlement_id==p.reserve_taken.settlement_id then
+            local use=p.reserve_first_used
+            local elapsed=use.year-p.reserve_taken.year
+            local when=elapsed==0 and "В том же году" or elapsed==1 and "Год спустя" or
+                elapsed==2 and "Два года спустя" or "В "..use.year.."-м году"
+            return joined.." "..when.." поселению не хватает еды, и "..p.name..
+                " возвращает часть отложенных припасов в общий запас."
+        end
+        return joined
+    end
     local open
     if p.birth_year then
         open=p.birth_year.."-й год. В роду «"..v.line.name.."» появляется "..p.name.."."

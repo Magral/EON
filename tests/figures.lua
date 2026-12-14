@@ -1,4 +1,7 @@
 local E=require "scripts.eon"
+-- Isolate the demographic tracker from the separate, deliberate stock transfers.
+local original_work=E.FiguresWork.step
+E.FiguresWork.step=function() end
 
 local function clone(x)
     if type(x)~="table" then return x end
@@ -91,3 +94,5 @@ child.person.relation=nil
 assert(not Reader.select(world,1,child.person_index).parent)
 assert(not Reader.story({person={name="Тал",first_seen=6,status="untraced"}}):find("умер",1,true))
 print("Figures: ancestry, death vs lost contact, deterministic reload, unchanged world")
+
+E.FiguresWork.step=original_work
