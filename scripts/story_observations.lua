@@ -1,3 +1,4 @@
+local Lineages=require "scripts.story_lineages"
 -- Projections of bounded EON logs, rebuilt only when opening the book.
 local E=require "scripts.eon"
 
@@ -95,5 +96,6 @@ function M.append(world,lines)
         end
     end
     append(lines,"В ПОЛЕ","field",notes)
+    append(lines,"ВЕТВЛЕНИЕ","origin",Lineages.pages(bio,profiles))
 end
 return M
