@@ -133,7 +133,7 @@ function M.draw(s,g,u)
         return
     end
     local c=line.pages[s.story_page]
-    local title,body,link=N.read(s.world.chronicle.book,c)
+    local title,body,ending=N.read(s.world.chronicle.book,c)
     local ix,tx=cx-w*.267,cx+w*.221
     button(s,cx-182,y,58,30,"<","story_back",false)
     button(s,cx+182,y,58,30,">","story_branch",false)
@@ -147,7 +147,7 @@ function M.draw(s,g,u)
     end
     local a,b=c.before,c.after
     local change
-    if c.delivered then change="Запас пищи   "..value(a.food).."  →  "..value(b.food)
+    if c.delivered then change="Пища, ед.   "..value(a.food).."  →  "..value(b.food)
     elseif a.population and b.population then change="Население   "..math.ceil(a.population).."  →  "..math.ceil(b.population)
     elseif b.population then change="Население   "..math.ceil(b.population)
     elseif b.source then change="Популяция   "..value(a.source).."  →  "..value(b.source) end
@@ -163,9 +163,14 @@ function M.draw(s,g,u)
     text(s,tx,y-71,"ГОД "..c.year.."    /    ГЛАВА "..s.story_page.." ИЗ "..#line.pages,.52,C.accent)
     u.wrap(s,tx,y-96,w*.50,title,.79,C.text)
     u.wrap(s,tx,y-147,w*.49,body,.61,C.text)
-    if link then u.wrap(s,tx,y-255,w*.49,link,.49,C.muted) end
+    if ending then u.wrap(s,tx,y-230,w*.49,ending,.57,C.text) end
+    local facts=N.card(c)
+    if facts~="" then
+        u.box(s,tx,y-297,w*.47,1,C.border)
+        text(s,tx,y-318,facts,.44,C.accent)
+    end
     if c.decision then
-        text(s,tx,y-327,c.decision=="observe" and "Без вмешательства" or "Вариант выбрал Создатель",.46,C.selected)
+        text(s,tx,y-340,c.decision=="observe" and "Без вмешательства" or "Вариант выбрал Создатель",.46,C.selected)
     end
     if #line.pages>1 then
         button(s,cx-191,62,155,35,"НАЗАД","story_prev",false)

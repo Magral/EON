@@ -38,6 +38,7 @@ local function read(s,region,actions)
     for j,c in ipairs(l.pages) do
         assert(s.story_page==j and c.action==actions[j] and c.species.name and c.land.id==region)
         local title,body,link=N.read(w.chronicle.book,c)
+        assert(not (title..body..(link or "")):find("[%d%%]") and not body:find("сектор") and #N.card(c)>0)
         if j>1 then assert(link) end
         text[j]=table.concat({c.id,c.year,title,body,link or "",c.land.biome,c.species.name},"/")
         View.action(s,"story_map")

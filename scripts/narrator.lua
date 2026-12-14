@@ -122,107 +122,58 @@ function M.collect(w,run)
     book.founded,book.links,book.recent,book.contacts=run.founded,run.links,run.recent,run.contacts
 end
 
-local function number(n)
-    return (string.format("%.3f",n):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
-end
-local function people(n)
-    local a,b=n%10,n%100
-    return n..(a==1 and b~=11 and " житель" or
-        a>=2 and a<=4 and (b<12 or b>14) and " жителя" or " жителей")
-end
-local function direction(c)
-    return "Из сектора "..c.region.." в сектор "..c.other_region
-end
-local function delivery(c)
-    if c.action=="detour" then
-        return "Путь через сектор "..c.via,
-            "Соседи из сектора "..c.other_region.." отправили "..number(c.cost).." ед. пищи. Через сектор "..c.via..
-            " дошло "..number(c.delivered)..". В секторе "..c.region.." запас вырос с "..number(c.before.food).." до "..number(c.after.food).."."
-    end
-    local title=c.action=="exchange" and "Пища в обмен на материалы" or "Поставка из сектора "..c.other_region
-    if c.enabled_by then title="Обратный путь" end
-    local body="Из сектора "..c.other_region.." в сектор "..c.region.." поступило "..number(c.delivered).." ед. пищи."
-    if c.action=="exchange" then body=body.." За них отдали 0,1 ед. материалов." end
-    return title,body..(c.after.low and " Запас всё ещё мал." or " Запас вышел из зоны нехватки.")
+local Facts=require "scripts.story_facts"
+local Planner=require "scripts.story_plan"
+local Russian=require "scripts.story_ru"
+
+-- Public entry point for observations from any source. No save or RNG access.
+function M.describe(fact,known)
+    local plan=Planner.build(fact,known)
+    return Russian.render(plan)
 end
 
-local function scene(c)
-    local a,b,z=c.action,c.before,c.after
-    if c.delivered then return delivery(c) end
-    if a=="settlement" then
-        return "Первые запасы","В секторе "..c.region.." возникло поселение. Здесь живут "..people(math.floor(z.population))..
-            ". В общем запасе "..(z.low and "всего " or "")..number(z.food).." ед. пищи."
-    elseif a=="growth" then
-        return "Поселение растёт","В секторе "..c.region.." теперь "..people(math.ceil(z.population))..
-            ". В запасе осталось "..number(z.food).." ед. пищи."
-    elseif a=="shortfall" then
-        return "Пища на исходе","В секторе "..c.region.." удалось покрыть лишь "..math.floor(z.security*100)..
-            "% потребности в пище. В поселении осталось около "..math.ceil(z.population).." жителей."
-    elseif a=="resettle" then
-        return "Новый дом в секторе "..c.other_region,direction(c).." переселились "..people(c.moved)..
-            ". Они основали поселение. На прежнем месте осталось около "..math.ceil(z.population).." жителей."
-    elseif a=="receive" then
-        return "Приём в секторе "..c.other_region,"В секторе "..c.region.." еды не хватило. Соседи из сектора "..
-            c.other_region.." приняли переселенцев. На новое место перебрались "..people(c.moved).."."
-    elseif a=="migration" then
-        return "За пределы сектора "..c.region,"Часть популяции переместилась из сектора "..c.region.." в сектор "..c.other..
-            ". За сезон её численность на прежнем участке изменилась с "..number(b.source).." до "..number(z.source).."."
-    elseif a=="habitat_change" then
-        if b.biome~=z.biome then
-            local biomes=require("scripts.eon").Biomes
-            return "Смена биома","Сектор "..c.region..". Прежний биом — "..biomes[b.biome].name..
-                ". Теперь здесь другой биом — "..biomes[z.biome].name.."."
-        end
-        return "Перемены в среде","В секторе "..c.region.." биомасса продуцентов изменилась с "..number(b.producers).." до "..number(z.producers).."."
-    elseif a=="recovery" then
-        return "Еды снова хватает","В секторе "..c.region.." за год удалось полностью покрыть потребность в пище."
-    elseif a=="decline" or a=="abandoned" then
-        return a=="decline" and "Поселение редеет" or "Последний год поселения",
-            "В секторе "..c.region.." численность сократилась с "..math.ceil(b.population).." до "..math.ceil(z.population).."."
-    elseif a=="isolation" then
-        return "Без поддержки","В секторе "..c.region.." не хватает еды. В этом году не нашлось ни поставщика, ни доступного места для переселения."
-    elseif a=="collapse" then
-        return "Распад общества","Общество потеряло всё население. В его владения входил сектор "..c.region.."."
-    elseif a=="fragmentation" then
-        return "Разделение","В секторе "..c.region.." часть прежнего общества образовала самостоятельное сообщество."
-    elseif a=="negotiate" then
-        return "Проход снова открыт","На переговоры с сектором "..c.other_region.." ушло "..number(c.cost).." ед. материалов. Поставка пока не подтверждена."
+function M.scene(book,c)
+    if c.observation then return Planner.build(c.observation,c.known or {}) end
+    local known={}
+    for _,chapter in ipairs(book.chapters) do
+        if chapter.id==c.id then break end
+        if chapter.id<c.id then known[#known+1]=Facts.from_chapter(chapter) end
     end
-    local status=({war="началась война",peace="заключён мир",alliance="заключён союз",trade="началась торговля"})[c.result]
-    return "Соседи на границе","Между секторами "..c.region.." и "..c.other_region.." "..
-        (a=="open_passage" and "открылся проход" or a=="close_passage" and "закрылся проход" or status or "изменились отношения").."."
+    return Planner.build(Facts.from_chapter(c),known)
 end
 
 function M.read(book,c)
-    local title,body=scene(c)
-    local prior=find(book.chapters,c.enabled_by) or find(book.chapters,c.previous) or find(book.chapters,c.prior)
-    local link
-    local transit=find(book.chapters,c.transit)
-    if transit then
-        link="В "..transit.year.." году в секторе "..transit.region.." появилось поселение. Теперь через него проходит поставка."
+    return Russian.render(M.scene(book,c))
+end
+
+-- Keep measurements and coordinates separate from both paragraphs.
+local function decimal(n)
+    return (string.format("%.3f",n):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
+end
+function M.card(c)
+    if c.observation then return c.measurements or "" end
+    local b,z=c.before,c.after
+    local items={}
+    local function add(label) items[#items+1]=label end
+    if c.delivered then
+        local route=c.other_region..(c.via and " → "..c.via or "").." → "..c.region
+        add("Путь "..route)
+        if c.via then add("Отправлено "..decimal(c.cost)) end
+        add("Получено "..decimal(c.delivered).." ед. пищи")
+    elseif c.moved then
+        add("Переезд "..c.region.." → "..c.other_region)
+        add("Переселились "..c.moved)
+    elseif c.action=="migration" then
+        add("Путь "..c.region.." → "..c.other)
+        add("Миграция "..decimal(c.amount))
+    elseif c.other_region then
+        add("Соседи "..c.region.." и "..c.other_region)
+        if c.cost then add("Материалы "..decimal(c.cost)) end
     end
-    if c.action=="growth" and prior and prior.delivered then
-        body="Когда в "..prior.year.." году из сектора "..prior.other_region.." пришла пища, здесь было около "..
-            math.ceil(prior.after.population).." жителей. Теперь их "..math.ceil(c.after.population)..". Запас пищи — "..number(c.after.food).." ед."
-    end
-    if c.delivered and c.enabled_by and prior and prior.other==c.other and prior.actor==c.actor then
-        body="В секторе "..c.other_region.." появился излишек пищи. В родное поселение переселенцев отправили "..
-            number(c.delivered).." ед."..(c.after.low and " Даже с этой помощью запас остаётся мал." or " Запас пополнен.")
-    end
-    if c.action=="receive" then
-        for _,past in ipairs(book.chapters) do
-            if past.action=="resettle" and past.other==c.other and past.actor==c.actor and past.id<c.id then prior=past end
-        end
-    end
-    if prior and not link then
-        if prior.action=="resettle" and prior.other_region==c.other_region then
-            link="Год "..prior.year..". Выходцы из сектора "..prior.region.." основали поселение в секторе "..prior.other_region.."."
-        else
-            link="Ранее в этой истории · "..prior.year.." · "..scene(prior)
-        end
-        if prior.repeated and prior.through<=c.year then link=link.." Повторы до "..prior.through.." г." end
-    end
-    return title,body,link
+    if z.hunger then add("Питание "..math.floor(z.security*100).."%") end
+    if z.food and not c.delivered then add("Запас "..decimal(z.food).." ед. пищи") end
+    if z.producers then add("Биомасса "..decimal(b.producers).." → "..decimal(z.producers)) end
+    return table.concat(items,"    ·    ")
 end
 
 -- Keep separate settlement and species threads. An outpost can anchor its own branch.
