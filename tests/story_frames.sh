@@ -20,7 +20,7 @@ frame() {
     local seed=$1 year=$2 region=$3 page=$4 file="$out/$5"
     export DM_SAVE_HOME="$home/$seed"
     mkdir -p "$DM_SAVE_HOME"
-    "$game" --config=eon.story_seed="$seed" --config=eon.story_year="$year" \
+    "$game" --config=eon.story_source="${source_log:-book}" --config=eon.story_seed="$seed" --config=eon.story_year="$year" \
         --config=eon.story_region="$region" --config=eon.story_page="$page" >"$file.log" 2>&1 &
     pid=$!
     for _ in {1..300}; do
@@ -49,3 +49,10 @@ story 87867631 255 59 3
 story 3874973 194 101 4
 frame 3874973 195 93 1 fork
 grep -q 'READY offer 195' "$out/fork.log"
+story 210086374 143 40 2
+source_log=diet
+frame 213751889 5 0 2 213751889-2
+source_log=biome
+frame 213856618 3 0 1 213856618-1
+source_log=trait
+frame 213961347 8 0 1 213961347-1

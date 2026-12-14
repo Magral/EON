@@ -51,5 +51,26 @@ function M.append(world,lines)
     end
     append(lines,"РАЦИОН","diet",diets)
     append(lines,"СРЕДА","biome",sites)
+
+    -- One largest recorded change in a single trait. No inference about its cause.
+    local peak,amount
+    local traits={immunity="иммунитет",attack="сила атаки",defense="защита"}
+    local events=(bio.interactions or {}).events or {}
+    for i,e in ipairs(events) do
+        if e.kind=="coevolution" and names[e.species_id] and traits[e.trait] then
+            local delta=math.abs(e.to-e.from)
+            if delta>(amount or 0) then peak,amount=i,delta end
+        end
+    end
+    if peak then
+        local e=events[peak]
+        local male=e.trait=="immunity"
+        local verb=e.to>e.from and (male and "усилился" or "возросла") or (male and "ослаб" or "снизилась")
+        local f={subject=e.species_id,participants={{id=e.species_id}},
+            acts={{subject="у вида «"..names[e.species_id].."»",verb=verb,object=traits[e.trait]}}}
+        local c=page("trait",peak,e,f,names[e.species_id])
+        c.was,c.now=string.format("%.4f",e.from),string.format("%.4f",e.to)
+        append(lines,"ПРИЗНАК","trait",{c})
+    end
 end
 return M
