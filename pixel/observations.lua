@@ -27,4 +27,20 @@ function M.live(world)
  end
  return towns,routes
 end
+-- Only food has an unambiguous direction in the historical trade record.
+-- A former delivery is not evidence that a route is still open.
+function M.latest_food(world,town_id)
+ local c=world.civilization
+ local best
+ for _,r in ipairs(c.politics and c.politics.trade_routes or {}) do
+  if type(r.year)=="number" and r.year<=world.meta.year and (r.food or 0)>0 and r.from~=r.to and
+      (r.from==town_id or r.to==town_id) and (not best or r.year>=best.year) then best=r end
+ end
+ if not best then return nil end
+ local received=best.to==town_id
+ local other=received and best.from or best.to
+ local region
+ for _,t in ipairs(c.settlements or {}) do if t.id==other then region=t.region_id;break end end
+ return {year=best.year,received=received,food=best.food,region=region}
+end
 return M

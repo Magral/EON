@@ -1701,9 +1701,27 @@ local function draw_region_panel(self, g)
         add_pie(self,pos,picture_y,disc,disc,shell)
         add_species_portrait(self,resident,pos,picture_y,disc-4)
         local tx=left+picture_height*.84
-        text_at(tx,picture_y+25,"ЖИТЕЛИ",.40,COLORS.migration)
-        text_at(tx,picture_y+3,compact_species_name(resident.name,right-tx-8,.49),.49,COLORS.text)
-        text_at(tx,picture_y-20,integer(local_city.population).." в поселении",.41,COLORS.muted)
+        text_at(tx,picture_y+32,"ЖИТЕЛИ",.40,COLORS.migration)
+        text_at(tx,picture_y+12,compact_species_name(resident.name,right-tx-8,.49),.49,COLORS.text)
+        text_at(tx,picture_y-7,integer(local_city.population).." в поселении",.41,COLORS.muted)
+        local supply=require("pixel.observations").latest_food(self.world,local_city.id)
+        if supply then
+            local action=supply.received and "Получили пищу" or "Отправили пищу"
+            local label=action.."  ·  "..supply.year.." г."
+            if supply.region then
+                label=label..(supply.received and "  ·  из сектора " or "  ·  в сектор ")..supply.region
+            end
+            add_box(self,center,picture_y-picture_height*.5+12,scene_width-12,21,shell)
+            text_at(left+11,picture_y-picture_height*.5+12,
+                compact_species_name(label,scene_width-25,.43),.43,COLORS.text)
+            if self.android_probe then
+                local trace=local_city.id..":"..tostring(supply.year)..":"..tostring(supply.region)
+                if self.surface_supply_trace~=trace then
+                    self.surface_supply_trace=trace
+                    print("EON PIXEL TOWN FOOD "..trace.." "..(supply.received and "received" or "sent"))
+                end
+            end
+        end
     else
         draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false)
     end
