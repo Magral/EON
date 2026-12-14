@@ -1947,8 +1947,31 @@ local function life_color(item,active)
     if active then return COLORS.selected end
     if item.role=="producer" then return COLORS.producer end
     if item.role=="predator" then return vmath.vector4(1,.46,.36,1) end
-    if item.role=="herbivore" then return COLORS.migration end
+    if item.role=="herbivore" then return COLORS.consumer end
     return vmath.vector4(.74,.59,.97,1)
+end
+
+local function draw_life_legend(self,g)
+    local roles={
+        {"ПРОИЗВОДИТЕЛИ","producer"},
+        {"ТРАВОЯДНЫЕ","herbivore"},
+        {"ХИЩНИКИ","predator"},
+        {"ПРОЧИЕ","other"},
+    }
+    local left,right=g.margin+12,g.side_left-16
+    local width=right-left
+    local center=(left+right)*.5
+    add_box(self,center,57,width,30,vmath.vector4(.022,.072,.100,1))
+    add_box(self,center,72,width,1,vmath.vector4(.18,.36,.43,.84))
+    for index,entry in ipairs(roles) do
+        local x=left+(index-.5)*width/#roles
+        local color=life_color({role=entry[2]})
+        local mark=add_pie(self,x-49,57,14,14,color)
+        gui.set_inner_radius(mark,5.6)
+        add_pie(self,x-49,57,4,4,color)
+        local label=add_text(self,x-37,57,entry[1],.41,COLORS.text)
+        gui.set_pivot(label,gui.PIVOT_W)
+    end
 end
 local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index_by_id, selected_root)
     local counts,last,points={},{},{}
@@ -2048,10 +2071,15 @@ local function draw_tree(self, g)
     gui.set_pivot(subtitle,gui.PIVOT_W)
     add_button(self,left+width-75,g.height-114,139,28,
         gallery and "К ДРЕВУ" or "АТЛАС ЛИНИЙ",gallery and "tree_show_branches" or "tree_show_atlas",gallery)
+    draw_life_legend(self,g)
     if gallery then
         draw_lineage_atlas(self,g,left,width,root_slots,all,by_id,index_by_id,selected_root)
         return
     end
+    -- The genealogy can use the full left pane; the atlas keeps its regular
+    -- cells and the mode controls keep their existing touch positions.
+    local focus_x=left+width*.5
+    local left,width=g.margin+12,g.side_left-g.margin-28
 
     -- Show the selected lineage and recent branches, while keeping the graph
     -- readable and under the GUI node budget on worlds with long histories.
@@ -2082,7 +2110,7 @@ local function draw_tree(self, g)
             if #visible >= node_limit then break end
         end
     end
-    add_button(self, left + width * .5, g.height - 114, 220, 28,
+    add_button(self, focus_x, g.height - 114, 220, 28,
         focused and "← ВСЕ ЛИНИИ" or "ПОКАЗАТЬ РОДСТВЕННИКОВ", "tree_toggle_focus", focused)
     table.sort(visible, function(a,b)
         local ag,bg = a.generation or 0,b.generation or 0
@@ -2205,10 +2233,7 @@ local function draw_tree(self, g)
 
     for _, item in ipairs(visible) do
         local point = positions[item.id]
-        local role_color = item.extinct and COLORS.muted or
-            (item.role == "producer" and COLORS.producer or
-            (item.role == "predator" and COLORS.disaster or
-            (item.role == "herbivore" and COLORS.selected or COLORS.consumer)))
+        local role_color = item.extinct and COLORS.muted or life_color(item,false)
         local show_label,diameter=point.show_label,point.diameter
         local active=item.id==selected.id
         if active then
@@ -2263,8 +2288,7 @@ local function draw_species_panel(self, g)
         life_frame(self,center,scene_y,w+2,scene_h+3,COLORS.migration)
         add_box(self,center,scene_y,w,scene_h,COLORS.border)
         add_box(self,center,scene_y,w-2,scene_h-2,COLORS.panel_alt)
-        local role_color = species.role == "producer" and COLORS.producer or
-            (species.role == "predator" and COLORS.disaster or COLORS.consumer)
+        local role_color = life_color(species,false)
         local seed=self.world.meta.seed
         local portrait_size=math.min(198,w*.90)
         if region and region.biome=="ocean" then
@@ -2325,8 +2349,7 @@ local function draw_species_panel(self, g)
         local portrait_x = center - g.side_width * 0.31
         local portrait_y = g.height - 202
         local portrait_size = math.min(96, g.side_width * 0.29)
-        local role_color = species.role == "producer" and COLORS.producer or
-            (species.role == "predator" and COLORS.disaster or COLORS.consumer)
+        local role_color = life_color(species,false)
         add_pie(self, portrait_x, portrait_y, portrait_size + 12, portrait_size + 12,
             vmath.vector4(role_color.x, role_color.y, role_color.z, 0.27))
         add_pie(self, portrait_x, portrait_y, portrait_size + 4, portrait_size + 4,
