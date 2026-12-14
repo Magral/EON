@@ -28,10 +28,10 @@ local k={id="k",year=19,where=9,acts={{subject="соседи",verb="переда
 local _,scene=N.describe(k,{})
 assert(scene:find("оставили корзину",1,true) and scene:find("передали припасы",1,true))
 oldest.legacy={id="lens/1"}
-newest.legacy={id="lens/1",source="a",detail={subject="преемники",verb="взяли карту с собой на орбиту"}}
+newest.legacy={id="lens/1",source="a",detail={subject="преемники",verb="воспользовались картой в новом поселении"}}
 local _,_,inheritance=N.describe(newest,{oldest,unrelated})
-assert(inheritance and inheritance:find("карту",1,true))
+assert(inheritance and inheritance:find("картой",1,true))
 newest.legacy.source="x"
 local _,_,no_legacy=N.describe(newest,{oldest,unrelated})
-assert(not no_legacy or not no_legacy:find("карту",1,true))
+assert(not no_legacy or not no_legacy:find("картой",1,true))
 print("Приёмы рассказчика: преемник, возвращение места, обычай в действии; вымысел не добавляется.")
