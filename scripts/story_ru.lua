@@ -1,3 +1,4 @@
+local Voice=require "scripts.story_voice"
 -- Russian realization. Slots can hold a noun/verb in the required form, or a
 -- token from the shared lexicon. No lookup by event type, actor ID or seed.
 local species={
@@ -310,37 +311,9 @@ local function render(plan)
     if opening==tail or lead==tail then tail="" end
     if f.cause then lead=lead:gsub("%.$","")..", потому что "..clause(f,f.cause) end
     if f.motive then opening=join(sentence(opening),sentence(clause(f,f.motive))) end
-    local craft=plan.craft
-    if craft and craft.kind=="return" and not plan.edge and plan.mode~="choice" then
-        title=f.motif.label or "На прежнем месте"
-        local previous=clause(craft.prior,craft.recall)
-        if craft.prior.motif.state=="shortfall" and f.motif.state=="recovery"
-            and craft.prior.after and craft.prior.after.food==0 then
-            opening="в голодный год в поселении кончились запасы"
-            lead=(craft.years>1 and "спустя годы" or "на следующий год").." еды здесь снова хватило на всех"
-        else
-            opening=join(sentence("прежде "..previous),sentence(opening))
-            lead="теперь "..lead
-        end
-    elseif craft and craft.kind=="custom" and not plan.edge then
-        if craft.detail then
-            opening=join(sentence(clause(f,craft.detail)),sentence(opening))
-        elseif not plan.memory and craft.prior then
-            opening=join("Так уже делали прежде.",sentence(opening))
-        end
-    elseif craft and craft.kind=="legacy" then
-        title=f.continuity.name or title
-        opening=join(sentence("когда-то "..clause(craft.prior,craft.recall)),sentence(opening))
-        tail=join(sentence(tail),sentence(clause(f,craft.detail)))
-    elseif craft and craft.kind=="succession" then
-        title=f.continuity.name
-        local earlier=clause(craft.prior,craft.recall)
-        opening=join(sentence("когда-то "..earlier),sentence(opening))
-        local turn=craft.years>=100 and "столетие спустя" or craft.years>=2 and "спустя годы" or "на следующий год"
-        if craft.years>100 then turn="больше века спустя" end
-        lead=turn.." "..lead
-    elseif craft and craft.kind=="identity" and not f.title then
-        title=craft.name
+    if plan.craft or f.scene_beat then
+        local parts=Voice.shape(plan,{title=title,opening=opening,lead=lead,tail=tail},clause,sentence)
+        title,opening,lead,tail=parts.title,parts.opening,parts.lead,parts.tail
     end
     return title,join(sentence(opening),sentence(lead)),tail~="" and sentence(tail) or nil
 end

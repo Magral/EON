@@ -21,6 +21,7 @@ for _,seed in ipairs(seeds) do
                     assert(m.prior.motif.id==scene.fact.motif.id and m.prior.motif.site==scene.fact.motif.site)
                     assert(m.prior.year<c.year and m.prior.motif.state~=scene.fact.motif.state)
                     print(seed,c.year,c.region,c.actor,c.other,m.prior.year,m.prior.motif.state,c.action)
+                    assert(b:find("Семнадцать лет спустя",1,true))
                     print(t..": "..b)
                     found=true
                     break

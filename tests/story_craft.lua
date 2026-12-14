@@ -34,4 +34,14 @@ assert(inheritance and inheritance:find("картой",1,true))
 newest.legacy.source="x"
 local _,_,no_legacy=N.describe(newest,{oldest,unrelated})
 assert(not no_legacy or not no_legacy:find("картой",1,true))
+local action={id="d",year=94,acts={{subject="посёлки",verb="возобновили обмен"}},
+    scene_beat={source="witness/21",kind="gesture",act={subject="старейшина",verb="развязала первую корзину"}}}
+local _,gesture=N.describe(action,{})
+assert(gesture=="Старейшина развязала первую корзину. Посёлки возобновили обмен.")
+action.scene_beat.kind="trace"
+local _,lead,trace=N.describe(action,{})
+assert(lead=="Посёлки возобновили обмен." and trace=="Старейшина развязала первую корзину.")
+action.scene_beat.source=nil
+local _,clean,no_trace=N.describe(action,{})
+assert(clean==lead and not no_trace)
 print("Приёмы рассказчика: преемник, возвращение места, обычай в действии; вымысел не добавляется.")
