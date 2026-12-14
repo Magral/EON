@@ -2281,6 +2281,7 @@ local function draw_tree(self, g)
         "   ·   ВЫБРАН ВИД: " .. tostring(selected.name or "безымянный вид"), .46, COLORS.accent)
 end
 
+local Story=require "scripts.story_view"
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
@@ -2310,7 +2311,12 @@ local function draw_species_panel(self, g)
         add_text(self, center, g.height - 378, "ЧИСЛЕННОСТЬ ВИДА", .38, COLORS.muted)
         local generation = "ПОКОЛЕНИЕ " .. tostring(species.generation or 0)
         if species.extinct then generation = "ВЫМЕР" end
-        add_text(self, center, g.height - 407, generation, .46, COLORS.muted)
+        local note=Story.species(self.world,species)
+        if note then
+            Story.ui.wrap(self,center,g.height-391,w-6,note,.39,COLORS.text)
+        else
+            add_text(self, center, g.height - 407, generation, .46, COLORS.muted)
+        end
     elseif species then
         local portrait_x = center - g.side_width * 0.31
         local portrait_y = g.height - 202
@@ -3028,7 +3034,6 @@ local function draw_history_event(self, g, event, cause, effect, era)
     add_button(self,cx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
 end
 
-local Story=require "scripts.story_view"
 Story.ui={text=add_text,button=add_button,colors=COLORS,box=add_box,wrap=history_wrap,
     portrait=add_species_portrait,upload=upload_texture}
 
@@ -4412,6 +4417,14 @@ function init(self)
     if sys.get_engine_info().is_debug then
         local goal=sys.get_config_int("eon.story_year",0)
         if goal>0 then
+            if sys.get_config_int("eon.story_trace",0)==1 then
+                self.story_diagnose=function(trace,f)
+                    local parts={}
+                    for key,v in pairs(trace) do parts[#parts+1]=key.."="..tostring(v) end
+                    table.sort(parts)
+                    print("EON STORY TRACE "..f.id.." "..table.concat(parts," "))
+                end
+            end
             self.story_debug={goal=goal,region=sys.get_config_int("eon.story_region",0),
                 page=sys.get_config_int("eon.story_page",1)}
         end
@@ -4566,6 +4579,11 @@ function update(self, dt)
             end
             local line=self.story_lines[self.story_line]
             self.story_page=math.max(1,math.min(probe.page,line and #line.pages or 1))
+            if sys.get_config_string("eon.story_source","")=="profile" then
+                self.story_open=false
+                self.view="tree"
+                self.selected_species=probe.page
+            end
             self.story_debug=nil
             self.paused=true
             render(self)

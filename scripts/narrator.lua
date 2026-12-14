@@ -142,8 +142,11 @@ function M.scene(book,c)
     return Planner.build(Facts.from_chapter(c),known)
 end
 
-function M.read(book,c)
-    return Russian.render(M.scene(book,c))
+-- Explicit diagnostic switch. Read the same plan that produced the displayed text.
+function M.read(book,c,diagnose)
+    local plan=M.scene(book,c)
+    if diagnose then diagnose(plan.trace,plan.fact,plan) end
+    return Russian.render(plan)
 end
 
 -- Keep measurements and coordinates separate from both paragraphs.

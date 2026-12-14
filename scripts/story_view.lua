@@ -6,7 +6,16 @@ local Close=require "scripts.settlement_close_art"
 local Town=require "scripts.settlement_art"
 local Identity=require "scripts.procedural_identity"
 local Observations=require "scripts.story_observations"
+local Material=require "scripts.story_material"
 local M={}
+
+function M.species(world,species)
+    local f=Material.field(world,species)
+    if f then
+        local _,body,tail=N.describe(f)
+        return body..(tail and " "..tail or "")
+    end
+end
 
 function M.connect(s,enabled)
     s.story_run=N.attach(s.world,enabled,function(out)
@@ -135,14 +144,16 @@ function M.draw(s,g,u)
         return
     end
     local c=line.pages[s.story_page]
-    local title,body,ending=N.read(s.world.chronicle.book,c)
+    local title,body,ending=N.read(s.world.chronicle.book,c,s.story_diagnose)
     local ix,tx=cx-w*.267,cx+w*.221
     button(s,cx-182,y,58,30,"<","story_back",false)
     button(s,cx+182,y,58,30,">","story_branch",false)
     text(s,cx,y,(line.label or (line.species and "ВИД" or "ПОСЕЛЕНИЕ"))..(c.region and "  ·  СЕКТОР "..c.region or "  ·  ПЛАНЕТА").."  ·  "..s.story_line.." / "..#s.story_lines,.53,C.accent)
     u.box(s,cx,y-196,w,314,C.panel)
     u.box(s,cx,y-39,w,2,C.accent)
-    if c.observation then
+    if c.portrait then
+        u.portrait(s,c.portrait,ix,y-185,190,true,s.world.planet.map.regions[c.region])
+    elseif c.observation then
         text(s,ix,y-92,"БЫЛО",.53,C.accent)
         u.wrap(s,ix,y-125,w*.41,c.was,.52,C.text)
         text(s,ix,y-208,"СТАЛО",.53,C.accent)

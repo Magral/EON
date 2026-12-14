@@ -20,7 +20,7 @@ function M.from_chapter(c)
     local f={id=c.id,year=c.year,where=c.region,biome=c.land.biome,
         subject=c.actor,participants={{id=c.actor,role="local",species=c.species}},
         links={previous=c.previous or c.prior,origin=c.enabled_by,via=c.transit},
-        decision=c.decision,conditions={},acts={},effects={},before=b,after=z}
+        decision=c.decision,reason=c.reason,result=c.result,conditions={},acts={},effects={},before=b,after=z}
     if c.other_region then f.participants[2]={id=c.other,role="partner",region=c.other_region} end
     if c.decision and c.decision~="observe" then
         f.participants[#f.participants+1]={id="creator",role="chooser"}
@@ -39,7 +39,7 @@ function M.from_chapter(c)
         act("@neighbors","@send","@food",8,"to")
         if c.cost>c.delivered then effect("@part","@spent","@journey",5) end
         if a=="exchange" then act("@locals","@give","@materials",6) end
-        if z.food>b.food then effect("@stock","@increase",nil,3) end
+        f.scales={{key="food",subject="@stock",up="@increase",weight=3}}
     elseif c.moved then
         f.path={from=c.actor,to=c.other,goods="@people",count=c.moved}
         act("@some","@leave","@home",6)
@@ -51,7 +51,8 @@ function M.from_chapter(c)
     elseif a=="migration" then
         act("@group","@move","@nearby",7)
         f.path={from=c.region,to=c.other,goods="@group",scope=c.actor}
-        if z.source<b.source then effect("@group","@decrease",nil,5,"in") end
+        f.scales={{key="source",subject="@group",down="@decrease",weight=5},
+            {key="target",subject="на новом месте их",up="стало больше",weight=4}}
     elseif b.biome and z.biome and b.biome~=z.biome then
         f.transition={from=b.biome,to=z.biome}
         act("@terrain","@change",nil,7)
@@ -65,8 +66,8 @@ function M.from_chapter(c)
         if b.present==false then f.created=c.actor end
     end
     if a=="growth" and not z.hunger then effect("@locals","@have","@enough",2) end
-    if b.population and z.population and b.population>z.population and not c.moved then
-        effect("@community","@shrink",nil,2)
+    if b.population and z.population and not c.moved and not f.scales then
+        f.scales={{key="population",subject="@community",down="@shrink",weight=2}}
     end
     if not f.acts[1] then return nil end
     return f

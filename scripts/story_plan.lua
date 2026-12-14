@@ -1,4 +1,5 @@
 -- No event names, seed, prose, or mutable world references.
+local Material=require "scripts.story_material"
 local M={}
 local function best(pool,exclude)
     local winner
@@ -23,10 +24,29 @@ local function relation(f,p)
     if p.subject and p.subject==f.subject then
         if links.previous and links.previous==p.id then return 50,"continuation" end
         if p.transfer then return 30,"continuation" end
+        if f.axis and p.axis==f.axis then return 58,"parallel" end
+        if f.where and f.where==p.where then return 20,"place" end
     end
     return 0
 end
+local function crossing(f,head)
+    if not (f.path and f.nearby and head.season) then return end
+    local candidate,kind,score
+    for _,edge in ipairs(f.nearby) do
+        local k,w
+        if edge.from==f.path.to and edge.to==f.path.from then k,w="opposite",8
+        elseif edge.from==f.path.from and edge.to==f.path.to then k,w="rhythm",2
+        elseif edge.to==f.path.to and edge.origin~=head.origin then k,w="confluence",5
+        elseif edge.from==f.path.from and edge.site~=head.site then k,w="branch",6 end
+        if k and edge.season then
+            w=w+math.abs(head.season-edge.season)/4
+            if not score or w>score then candidate,kind,score=edge,k,w end
+        end
+    end
+    return candidate,kind
+end
 function M.build(f,history)
+    f=Material.enrich(f)
     local head=best(f.acts)
     assert(head and head.verb,"a confirmed predicate is required")
     local plan={fact=f,focus=head.subject,head=head,setting=best(f.conditions,head),
@@ -37,6 +57,12 @@ function M.build(f,history)
             if f.links and f.links.previous and f.links.previous==p.id and p.subject==f.subject then plan.previous=p end
             if f.path and p.path and f.path.from and f.path.from==p.path.from and f.path.to==p.path.to
                 and f.path.goods==p.path.goods and f.path.scope==p.path.scope then plan.repeated=p end
+            if p.subject and p.subject==f.subject then
+                plan.last=p
+                if f.axis and f.axis==p.axis then plan.echo=p end
+            end
+            if f.path and p.path and f.path.from and f.path.to and f.path.scope==p.path.scope
+                and f.path.from==p.path.to and f.path.to==p.path.from then plan.counterpart=p end
             local weight,connection=relation(f,p)
             if weight>0 and weight>=score then
                 score,plan.memory,plan.connection=weight,p,connection
@@ -71,9 +97,37 @@ function M.build(f,history)
         local before=f.before[f.transfer.metric]
         plan.equal=f.transfer.metric=="food" and before and before>0 and math.abs(f.transfer.received-before)<1e-8
     end
-    if f.decision or plan.setting and plan.second then plan.mode="choice"
+    -- Each lens selects different evidence, not a random wording.
+    if plan.echo and not plan.setting and plan.echo.acts and best(plan.echo.acts) then
+        plan.recall=best(plan.echo.acts)
+        plan.mode="echo"
+    elseif f.decision and f.decision~="observe" then plan.mode="choice"
+    elseif plan.connection=="relay" or plan.connection=="reverse" then plan.mode="meeting"
+    elseif f.outline and (f.lens or f.axis or not f.id) and not plan.setting
+            and (not plan.last or plan.last.lens~=f.lens) then
+        plan.portrait=f.outline
+        plan.mode="portrait"
+    elseif f.created and f.path then plan.mode="fork"
     elseif plan.comparison or plan.connection=="reverse" or f.transition then plan.mode="contrast"
     elseif plan.detail then plan.mode="consequence" end
+    if plan.last and plan.last.acts then
+        local last=best(plan.last.acts)
+        plan.sameOpening=last and last.subject==head.subject
+    end
+    plan.edge,plan.pattern=crossing(f,head)
+    if plan.edge then
+        plan.mode=plan.pattern=="rhythm" and "habit" or "meeting"
+        plan.early,plan.late=head,plan.edge
+        if head.season>plan.edge.season then plan.early,plan.late=plan.edge,head end
+        if plan.pattern~="rhythm" then plan.portrait=nil end
+    end
+    plan.trace={counterpart=plan.counterpart and plan.counterpart.id,reason=f.reason,
+        condition=plan.setting and plan.setting.verb,previous=plan.previous and plan.previous.id,
+        via=plan.via and plan.via.id,repeated=plan.repeated and plan.repeated.id,
+        pattern=plan.pattern,edge=plan.edge and plan.edge.id,mode=plan.mode,subject=f.subject,where=f.where,year=f.year,
+        head=head.source or head.verb,detail=plan.detail and (plan.detail.source or plan.detail.verb),
+        outline=plan.portrait and plan.portrait.source,prior=plan.memory and plan.memory.id,
+        relation=plan.connection,choice=f.decision}
     return plan
 end
 return M

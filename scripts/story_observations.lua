@@ -1,5 +1,7 @@
 -- Projections of bounded EON logs, rebuilt only when opening the book.
 local E=require "scripts.eon"
+
+local Material=require "scripts.story_material"
 local M={}
 local function append(lines,label,source,pages)
     if #pages==0 then return end
@@ -18,24 +20,32 @@ end
 function M.append(world,lines)
     local planet=world.planet
     local bio=planet.biosphere
-    local names={}
-    for _,s in ipairs(bio.species) do names[s.id]=s.name:match("^[^·]+"):gsub("%s+$","") end
+    local names,profiles={},{}
+    for _,s in ipairs(bio.species) do profiles[s.id]=Material.identity(s) names[s.id]=s.name:match("^[^·]+"):gsub("%s+$","") end
     local function food(list)
         local labels={}
         for id in list:gmatch("[^,]+") do labels[#labels+1]=names[id] or id end
         return table.concat(labels,", ")
     end
     local diets,sites={},{}
+    local prior={}
+    local function remember(c,key)
+        local p=prior[key]
+        c.observation.axis=key
+        if p then c.known={p.observation} end
+        prior[key]=c
+    end
     for i,e in ipairs((bio.interactions or {}).events or {}) do
         if e.kind=="diet" and names[e.species_id] then
             local old=ids(e.before)
             for id in e.after:gmatch("[^,]+") do
                 if not old[id] and names[id] then
-                    local f={subject=e.species_id,participants={{id=e.species_id},{id=id}},
-                        acts={{subject="В рацион вида «"..names[e.species_id].."»",
-                            verb="вошёл",object="вид «"..names[id].."»"}}}
+                    local prey={id=id,species=profiles[id]}
+                    local f={subject=e.species_id,participants={{id=e.species_id,species=profiles[e.species_id]},prey},
+                        acts={{subject="@diet",verb="вошли",object=prey}}}
                     local c=page("diet",i,e,f,names[e.species_id])
                     c.was,c.now=food(e.before),food(e.after)
+                    remember(c,"food/"..e.species_id)
                     diets[#diets+1]=c
                     break
                 end
@@ -47,6 +57,7 @@ function M.append(world,lines)
             acts={{subject="ландшафт",verb="изменился"}}}
         local c=page("biome",i,e,f,string.format("Температура %.2f   ·   Влажность %.2f",e.temperature,e.moisture))
         c.was,c.now=E.Biomes[e.from].name,E.Biomes[e.to].name
+        remember(c,"land/"..e.region_id)
         sites[#sites+1]=c
     end
     append(lines,"РАЦИОН","diet",diets)
@@ -72,5 +83,17 @@ function M.append(world,lines)
         c.was,c.now=string.format("%.4f",e.from),string.format("%.4f",e.to)
         append(lines,"ПРИЗНАК","trait",{c})
     end
+    local notes={}
+    for _,s in ipairs(bio.species) do
+        local f=Material.field(world,s)
+        if f then
+            local raw=f.snapshot
+            local c={year=f.year,id=f.id,region=f.where,observation=f,measurements=s.name,
+                raw=raw,before={},after={},portrait=s}
+            if raw.to then c.measurements=c.measurements.."   ·   "..f.where.." → "..raw.to end
+            notes[#notes+1]=c
+        end
+    end
+    append(lines,"В ПОЛЕ","field",notes)
 end
 return M
