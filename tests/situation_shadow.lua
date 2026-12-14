@@ -19,12 +19,25 @@ local function simulate(mode)
     local saved
     sys={save=function(_,s) saved=s return true end,load=function() return {} end}
     assert(E.Save.save(w))
+    local actual_checksum=saved.meta.integrity_checksum
+    local figures=assert(w.civilization.figures,"fixture should contain named figures")
+    assert(saved.civilization.figures and saved.civilization.figures.sequence==figures.sequence,
+        "save lost the figures registry")
+
+    -- The #263 checksum predates named figures. Compare the same projection
+    -- without mutating the world or dropping any old simulation/save fields.
+    local legacy_world={}
+    for k,v in pairs(w) do legacy_world[k]=v end
+    legacy_world.civilization={}
+    for k,v in pairs(w.civilization) do
+        if k~="figures" then legacy_world.civilization[k]=v end
+    end
+    assert(E.Save.save(legacy_world))
     sys=nil
-    print(mode,saved.meta.integrity_checksum,rng:get_state())
-    -- Reference from #263 (e7ca2eb), LuaJIT x86_64.
+    print(mode,actual_checksum,saved.meta.integrity_checksum,rng:get_state())
     assert(rng:get_state()==384296546)
     if jit and jit.arch=="x64" then assert(saved.meta.integrity_checksum=="584f6108") end
-    return {world=w,rng=rng}
+    return {world=w,rng=rng,checksum=actual_checksum}
 end
 
 local function equal(a,b,path)
