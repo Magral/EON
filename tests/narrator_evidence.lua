@@ -34,7 +34,7 @@ local function raw(c)
         " before={"..fields(c.before).."} after={"..fields(c.after).."}"
 end
 local shapes={}
-local function replay(seed,year,target,first,last)
+local function replay(seed,year,target,first,last,unpictured)
     local w=E.WorldGen.generate(seed)
     local s={world=w,rng=E.RNG.for_biosphere(w),season_duration=.65}
     V.connect(s,true)
@@ -73,8 +73,8 @@ local function replay(seed,year,target,first,last)
                     shapes[shape],shapes[masked]=true,true
                 end
                 local used={}
-                for _,key in ipairs{"memory","previous","via","repeated","counterpart"} do
-                    local p=plan[key]
+                for _,key in ipairs{"memory","previous","via","repeated","counterpart","craft_prior"} do
+                    local p=key=="craft_prior" and plan.craft and plan.craft.prior or plan[key]
                     if p and p.id and not used[p.id] then
                         used[p.id]=true
                         for _,q in ipairs(book.chapters) do
@@ -82,8 +82,11 @@ local function replay(seed,year,target,first,last)
                         end
                     end
                 end
-                print(data.." | **"..c.year.." · "..title.."**<br>"..body..(tail and "<br><br>"..tail or "").."<br>!"..
-                    "[Кадр]("..seed.."-"..j..".png)<br>"..plan.mode.." · "..(plan.connection or "—"))
+                -- Never link a frame from another page after editorial reordering.
+                local frame=unpictured and unpictured[j] and "Новый кадр ещё не снят" or
+                    ("![Кадр]("..seed.."-"..j..".png)")
+                print(data.." | **"..c.year.." · "..title.."**<br>"..body..(tail and "<br><br>"..tail or "").."<br>"..
+                    frame.."<br>"..plan.mode.." · "..(plan.connection or "—"))
             end
             assert(w.meta.year==year and s.rng:get_state()==rng)
             if target~="origin" then print() end
@@ -93,7 +96,7 @@ local function replay(seed,year,target,first,last)
     error("missing branch "..target)
 end
 print("# Проверка глав по записям EON\n\nАвтоматическая выгрузка tests/narrator_evidence.lua. Числа округлены до шести значащих цифр.\n")
-replay(3874973,194,101,1,4)
+replay(3874973,194,101,1,4,{true,true,true})
 replay(87867631,255,59,1,3)
 replay(213751889,5,"diet",2,2)
 replay(213856618,3,"biome",1,1)

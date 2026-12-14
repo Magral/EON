@@ -216,7 +216,24 @@ function M.threads(book)
             end
             if arrival then
                 local start=find(book.chapters,origin.previous)
-                p=start and {start,origin,arrival} or {origin,arrival}
+                -- If consumption recovered before the return shipment, show that
+                -- turn instead of retelling the opening shortage twice. The
+                -- resettlement and recovery pages still recall it from the book.
+                local turn=p[#p]
+                if start and start.action=="shortfall" and start.actor==c.actor
+                    and start.region==c.region and start.year==origin.year
+                    and c.delivered and c.delivered>0 and origin.action=="resettle"
+                    and origin.actor==c.actor and origin.other and origin.other==c.other
+                    and origin.region==c.region and arrival.region==c.region
+                    and turn.id==c.previous and turn.action=="recovery"
+                    and turn.actor==c.actor and turn.region==c.region
+                    and turn.before.hunger and turn.after.hunger==false and c.before.hunger==false
+                    and origin.id<arrival.id and arrival.id<turn.id and turn.id<c.id
+                    and origin.year<=arrival.year and arrival.year<=turn.year and turn.year<c.year then
+                    p={origin,arrival,turn}
+                else
+                    p=start and {start,origin,arrival} or {origin,arrival}
+                end
                 line.pages=p
             end
         end
