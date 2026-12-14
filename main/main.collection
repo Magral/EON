@@ -46,3 +46,10 @@ embedded_instances {
   rotation { x: 0.0 y: 0.0 z: 0.0 w: 1.0 }
   scale3 { x: 1.0 y: 1.0 z: 1.0 }
 }
+instances {
+ id: "eon_pixel_globe"
+ prototype: "/pixel/orbit.go"
+ position { x: 0.0 y: 0.0 z: 0.0 }
+ rotation { x: 0.0 y: 0.0 z: 0.0 w: 1.0 }
+ scale3 { x: 1.0 y: 1.0 z: 1.0 }
+}
