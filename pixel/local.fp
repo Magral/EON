@@ -13,13 +13,17 @@ void main(){
  float rough=grain(floor(pix*4.65))-.5;
  float bank=smoothstep(.29,.57,v_color.g)*(1.0-smoothstep(.19,.41,v_color.r));
  float time=flow_time.x;
- float bend=sin(p.x*.28+p.y*.17)*1.3+sin(p.x*.83-p.y*.428)*.62;
- float wave=sin(p.y*3.4+p.x*.73-time*1.47+bend);
- float second=sin(p.y*1.77-p.x*.47-time*.91+sin(p.x*.307));
- float spread=smoothstep(.24,.91,.53+.26*sin(p.x*.49+p.y*.72-time*.30)+.11*second);
- float crest=smoothstep(.77,1.0,wave)*spread*(.43+.50*grain(floor(p*1.85)));
+ // Two wave directions break the crests into short glints rather than lines
+ // spanning the bay. World coordinates keep the pattern continuous at seams.
+ float bend=sin(p.x*.41+p.y*.19)*1.15+sin(p.x*.83-p.y*.428)*.58;
+ float wave=sin(p.y*2.85+p.x*.78-time*1.24+bend);
+ float second=sin(p.y*1.77-p.x*.47-time*.81+sin(p.x*.307));
+ float cross_wave=sin(p.x*1.07+p.y*.57+second*.94+time*.23);
+ float envelope=smoothstep(.19,.89,cross_wave)*smoothstep(-.30,.71,second);
+ float aaw=1.0-smoothstep(.12,.31,max(fwidth(p.x),fwidth(p.y)));
+ float crest=smoothstep(.78,.97,wave)*envelope*aaw;
  vec3 col=v_color.rgb*(1.025+.17*g+.10*rough);
- col+=water*(crest*.158+wave*.010)*vec3(.62,1.0,1.09);
+ col+=water*(crest*.117+(wave*.006+second*.005)*aaw)*vec3(.66,1.0,1.10);
  col+=bank*(1.0-water)*vec3(.005,.023,-.006);
  float light=sin(p.x*.025+p.y*.018)*.035+1.01;
  col*=light;
