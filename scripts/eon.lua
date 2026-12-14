@@ -3,6 +3,8 @@ local Ecology = require "scripts.ecology"
 EON.Ecology = Ecology
 local Civilization = require "scripts.civilization"
 EON.Civilization = Civilization
+local Figures = require "scripts.figures"
+EON.Figures = Figures
 local Politics = require "scripts.politics"
 EON.Politics = Politics
 local Situations = require "scripts.situation_runtime"
@@ -1497,6 +1499,7 @@ function Biosphere.season_step(world, rng)
     end
     if run and run.start then Situations.changes.finish(world,run) end
     Planetary.step(world,year)
+    Figures.step(world,year)
     Chronicle.collect(world)
     biosphere.climate_snapshot = {
         temperature = climate.global_temperature_anomaly or 0,

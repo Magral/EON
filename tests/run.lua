@@ -3130,6 +3130,10 @@ test("first society handoff resolves the original Chronicle record in a real wor
     check(pace.founding_entry(world)==nil,"expansion cannot substitute for founding")
 end)
 
+test("named figures are saved, without a change in aggregate history", function()
+    dofile("tests/figures.lua")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
