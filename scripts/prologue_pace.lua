@@ -12,4 +12,17 @@ function M.interval(world,normal,enabled,warning)
     return normal
 end
 
+-- The transition uses a real Chronicle event, never a candidate or a later settlement.
+function M.founding_entry(world)
+    local first=world.civilization and world.civilization.societies and world.civilization.societies[1]
+    if not first or first.predecessor_id then return end
+    for _,e in ipairs(world.chronicle and world.chronicle.entries or {}) do
+        if e.id and e.source=="civilization" and e.kind=="founding" and
+            e.society_id==first.id and e.year==first.origin_year and (e.region_id or 0)>0 then
+            -- Existing civilization logs identify the society; its founder species is on that society.
+            return e,first.species_id
+        end
+    end
+end
+
 return M

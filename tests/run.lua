@@ -3110,6 +3110,26 @@ test("prologue accelerates ordinary seasons without bypassing a warning or repea
     check(pace.interval(world,normal,true,false)==normal)
 end)
 
+test("first society handoff resolves the original Chronicle record in a real world", function()
+    local pace=require "scripts.prologue_pace"
+    local world=EON.WorldGen.generate(3874973)
+    local rng=EON.RNG.for_biosphere(world)
+    local last_offer
+    while world.meta.year<90 and not pace.started_societies(world) do
+        EON.Biosphere.season_step(world,rng)
+        local offer=world.creator.pending
+        if offer then
+            last_offer=offer.year
+            check(EON.Creator.choose(world,offer.id,"observe"))
+        end
+    end
+    local entry,species=pace.founding_entry(world)
+    check(entry and entry.year==88 and entry.region_id==97 and species=="filter_feeder")
+    check(last_offer==86 and entry.society_id==world.civilization.societies[1].id)
+    entry.kind="expansion"
+    check(pace.founding_entry(world)==nil,"expansion cannot substitute for founding")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
