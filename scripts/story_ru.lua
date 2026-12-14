@@ -111,8 +111,18 @@ local function render(plan)
         local kin=family(f) and family(f)==family(p)
         title="Через соседей"
         local new=plan.previous and plan.previous.created==f.subject and plan.previous.year==f.year
-        opening=land(p)[1]..(kin and (new and " уже жили сородичи новосёлов" or " жили их сородичи") or " уже было поселение")
+        opening=land(p)[1]..(kin and (new and " уже жили сородичи новосёлов" or " обосновались "..names(p)[1]) or " уже было поселение")
         lead="дальние соседи отправили "..word(plan.head.object,f).." "..here[2]..(kin and " через их поселение" or " через это поселение")
+        if plan.repeated and plan.repeated.path.via==f.path.via then
+            title="Знакомая дорога"
+            opening="припасы для "..names(f)[2].." уже шли этим путём"
+            lead="теперь те же соседи снова отправили еду "..here[2]
+            if plan.repeated.transfer and f.transfer then
+                local delta=f.transfer.received-plan.repeated.transfer.received
+                tail="до жителей дошло "..(math.abs(delta)<1e-8 and "столько же припасов, сколько" or
+                    delta>0 and "больше припасов, чем" or "меньше припасов, чем").." в прошлый раз"
+            end
+        end
     elseif plan.connection=="reverse" and f.path.goods=="@food" and p.path.goods=="@people" and p.created==f.path.from then
         title="Обратный путь"
         opening="когда-то часть "..names(f)[2].." ушла "..here[3].." и основала поселение по соседству"

@@ -35,6 +35,8 @@ function M.build(f,history)
     for _,p in ipairs(history or {}) do
         if p~=f and (not p.id or p.id~=f.id) and (not p.year or not f.year or p.year<=f.year) then
             if f.links and f.links.previous and f.links.previous==p.id and p.subject==f.subject then plan.previous=p end
+            if f.path and p.path and f.path.from and f.path.from==p.path.from and f.path.to==p.path.to
+                and f.path.goods==p.path.goods and f.path.scope==p.path.scope then plan.repeated=p end
             local weight,connection=relation(f,p)
             if weight>0 and weight>=score then
                 score,plan.memory,plan.connection=weight,p,connection
