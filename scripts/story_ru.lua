@@ -130,6 +130,12 @@ local function render(plan)
     local lead=clause(f,plan.head)
     local opening=clause(f,plan.setting)
     local tail=clause(f,plan.detail)
+    if plan.journey=="greater" then
+        tail="на дорогу ушло больше припасов, чем дошло до посёлка"
+    elseif plan.journey then
+        local qualifier=plan.journey=="near" and "почти столько же" or "столько же"
+        tail="на дорогу ушло "..qualifier.." припасов, сколько дошло до посёлка"
+    end
     local extra=clause(f,plan.second)
     local span=plan.elapsed or 0
     local here=land(f)

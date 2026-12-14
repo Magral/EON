@@ -45,3 +45,30 @@ action.scene_beat.source=nil
 local _,clean,no_trace=N.describe(action,{})
 assert(clean==lead and not no_trace)
 print("Приёмы рассказчика: преемник, возвращение места, обычай в действии; вымысел не добавляется.")
+
+-- A travel contrast needs both measurements and an explicit recorded expense.
+local trip={acts={{subject="@neighbors",verb="@send",object="@food"}},
+    effects={{subject="@part",verb="@spent",object="@journey"}},
+    path={from="A",to="B",goods="@food"},after={id="B",society="host"},
+    transfer={metric="food",sent=20,received=10}}
+local function contrast()
+    return N.scene({chapters={}},{observation=trip}).trace.journey
+end
+assert(contrast()=="equal" and select(3,N.describe(trip)):find("ушло столько же",1,true))
+trip.transfer.sent=21
+assert(contrast()=="greater" and select(3,N.describe(trip)):find("ушло больше",1,true))
+trip.transfer.sent=19
+assert(contrast()=="near")
+trip.transfer.sent=18
+assert(not contrast())
+trip.transfer.sent=nil
+assert(not contrast())
+trip.transfer.sent=20
+trip.transfer.metric="materials"
+assert(not contrast())
+trip.transfer.metric="food"
+trip.after.id="another_place"
+assert(not contrast())
+trip.after.id="B"
+trip.effects={}
+assert(not contrast() and not select(3,N.describe(trip)))

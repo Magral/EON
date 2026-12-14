@@ -46,6 +46,22 @@ local function crossing(f,head)
     end
     return candidate,kind
 end
+-- Compare two parts of one transfer, not the shipment with the recipient's
+-- whole store. A numeric difference alone is not evidence of travel costs.
+local function journey_balance(f,detail)
+    local t=f.transfer
+    if not (detail and detail.subject=="@part" and detail.verb=="@spent"
+        and detail.object=="@journey" and f.path and f.path.goods=="@food"
+        and f.path.to and f.after and f.after.id==f.path.to and f.after.society
+        and t and t.metric=="food" and type(t.sent)=="number"
+        and type(t.received)=="number" and t.received>0
+        and t.sent>t.received and t.sent<math.huge) then return end
+    local ratio=(t.sent-t.received)/t.received
+    if math.abs(ratio-1)<1e-8 then return "equal" end
+    if ratio>1 then return "greater" end
+    -- «Почти столько же» only within a tenth of the delivered quantity.
+    if ratio>=.90 then return "near" end
+end
 function M.build(f,history)
     f=Material.enrich(f)
     local head=best(f.acts)
@@ -131,7 +147,11 @@ function M.build(f,history)
         if plan.pattern~="rhythm" or plan.detail and plan.detail.position=="destination" then plan.portrait=nil end
     end
     plan.craft=Craft.select(f,history,head)
-    plan.trace={craft=plan.craft and plan.craft.kind,
+    -- On a repeated journey the comparison with the previous delivery wins.
+    if not plan.repeated and not plan.equal then
+        plan.journey=journey_balance(f,plan.detail)
+    end
+    plan.trace={craft=plan.craft and plan.craft.kind,journey=plan.journey,
         craft_prior=plan.craft and plan.craft.prior and plan.craft.prior.id,visits=plan.visits,counterpart=plan.counterpart and plan.counterpart.id,reason=f.reason,
         condition=plan.setting and plan.setting.verb,previous=plan.previous and plan.previous.id,
         via=plan.via and plan.via.id,repeated=plan.repeated and plan.repeated.id,

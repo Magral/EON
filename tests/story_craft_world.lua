@@ -33,3 +33,31 @@ for _,seed in ipairs(seeds) do
     if found then break end
 end
 assert(found,"no confirmed change of a recurring detail in real-world fixtures")
+
+-- A real pair of journeys: the cost first competes with the amount delivered;
+-- on the next visit the book should compare the two deliveries instead.
+local world=E.WorldGen.generate(210086374)
+local session={world=world,rng=E.RNG.for_biosphere(world),season_duration=.65}
+V.connect(session,true)
+while world.meta.year<143 do
+    if not V.advance(session) then V.action(session,"story_skip") end
+end
+V.action(session,"story_open")
+local line
+for _,l in ipairs(session.story_lines) do
+    if not l.species and l.region==40 then line=l break end
+end
+assert(line and #line.pages==2)
+local book=world.chronicle.book
+local first,next_trip=line.pages[1],line.pages[2]
+assert(first.year==142 and next_trip.year==143)
+local spent=first.cost-first.delivered
+assert(spent<first.delivered and spent>=first.delivered*.90)
+assert(N.scene(book,first).trace.journey=="near")
+local _,_,closing=N.read(book,first)
+assert(closing:find("почти столько же",1,true))
+local again=N.scene(book,next_trip)
+assert(again.repeated.id==first.id and not again.trace.journey)
+assert(next_trip.delivered>first.delivered)
+assert(select(3,N.read(book,next_trip)):find("больше припасов, чем в прошлый раз",1,true))
+print("PASS",first.year,closing)
