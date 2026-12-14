@@ -30,6 +30,10 @@ layouts {
 }
 
 textures {
+  name: "species_bank"
+  texture: "/hybrid/bank.atlas"
+}
+textures {
   name: "story_fauna"
   texture: "/hybrid/story_fauna.atlas"
 }

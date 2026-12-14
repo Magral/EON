@@ -2274,6 +2274,47 @@ local function draw_tree(self, g)
         "   ·   ВЫБРАН ВИД: " .. tostring(selected.name or "безымянный вид"), .46, COLORS.accent)
 end
 
+-- Close scenery uses painted pieces, positioned from this region's climate
+-- and seed. The portrait stands on the same foreground shelf as the props.
+local bank_ratio={a_grasses=330/138, a_stones=330/106, d_stones=330/118, d_succulent=330/137, f_birch=322/330, f_fern=330/210, slate=330/134}
+local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
+    local seed=self.world.meta.seed
+    local climate=self.world.planet.climate or {}
+    local wet=math.max(0,math.min(1,region.climate_mean_moisture or region.moisture or .45))
+    local cold=(region.temperature or .5)<.29
+    local arid=region.biome=="desert" or region.biome=="volcanic" or wet<.26
+    local fern=(region.biome=="rainforest" or region.biome=="temperate_forest") and not cold
+    local light=math.max(.68,math.min(1.05,.74+(climate.insolation or .8)*.25))
+    local jitter=(seed%941+(region.id or 0)*31)%37/37
+    local floor_y=cy-h*.5+36
+    local function spr(name,u,y,height,shade,opacity)
+        local width=height*bank_ratio[name]
+        local node=add_box(self,cx+u*w,y,width,height,vmath.vector4(shade,shade,shade,opacity or 1))
+        gui.set_texture(node,"species_bank")
+        gui.play_flipbook(node,name)
+        return node
+    end
+    local stone=arid and "d_stones" or (cold and "a_stones" or "slate")
+    local plant=arid and "d_succulent" or (fern and "f_fern" or "a_grasses")
+    local foliage=not arid or region.biome=="desert"
+    spr(stone,-.31,floor_y+9,23+10*jitter,light*.76)
+    spr(stone,.31,floor_y+7,27-8*jitter,light*.84)
+    if fern then spr("f_birch",.30,floor_y+40,68,light*.69,.93) end
+    -- A pair of overlapping slabs forms a continuous near bank beneath the
+    -- body. The generator's river stays behind it rather than under the feet.
+    spr(stone,-.13,floor_y-11,49,light*.65)
+    spr(stone,.13,floor_y-10,52,light*.73)
+    local _,ratio=StoryFauna.shape(species,seed)
+    local span=math.min(w*.67,diameter*.92*(ratio or 1))
+    add_pie(self,cx,floor_y+2,span*.78,12,vmath.vector4(.023,.037,.039,.47))
+    add_species_portrait(self,species,cx,floor_y,diameter,true,region,
+        {portrait=false,anchored=true,max_width=span,shade=light})
+    if foliage then
+        spr(plant,-.34,floor_y+2,25+9*wet,light)
+        spr(plant,.34,floor_y+4,23+8*wet,light*.92)
+    end
+end
+
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
@@ -2312,7 +2353,11 @@ local function draw_species_panel(self, g)
         else
             if region then draw_region_landscape(self,region,center,scene_y,w-2,scene_h-2,true) end
             add_box(self,center,scene_y,w-2,scene_h-2,vmath.vector4(.023,.055,.085,.29))
-            add_species_portrait(self,species,center,scene_y+6,portrait_size,true,region)
+            if region then
+                draw_species_bank(self,species,region,center,scene_y,w-2,scene_h-2,portrait_size)
+            else
+                add_species_portrait(self,species,center,scene_y+6,portrait_size,true,region)
+            end
         end
         local caption_y=scene_y-scene_h*.5+14
         add_box(self,center,caption_y,w-2,27,vmath.vector4(.019,.046,.066,.89))
