@@ -1,0 +1,48 @@
+local Slots=require "scripts.world_slots"
+local E=require "scripts.eon"
+local Timeline=require "tests.homeworld_timeline"
+local function test()
+    local scratch=assert(os.getenv("EON_NATIVE_SLOT_PROBE"))
+    local old_path=sys.get_save_file
+    sys.get_save_file=function(app,slot)
+        assert(app=="eon")
+        return scratch.."/"..slot
+    end
+    local old=E.WorldGen.generate(99257)
+    assert(Slots.save(1,old))
+    assert(sys.save(sys.get_save_file("eon","active_world"),{index=1}))
+    local key=sys.load(sys.get_save_file("eon","eon_world")).meta.integrity_checksum
+    old.meta.year=99 -- represents progress not written by the ordinary save action
+    local function prepare(seed,kind)
+        return Slots.preview_new_world(seed,function(s,map)
+            return Timeline.inspect_map(s,map)[kind]~=nil
+        end)
+    end
+    local first,card=prepare(1152019,"tidal")
+    assert(first and card.seed==1152019)
+    assert(not io.open(sys.get_save_file("eon","eon_world_2"),"rb"))
+    local world,reason=Slots.create_from_preview(2,first)
+    assert(world,reason)
+    assert(world.meta.seed==card.seed and world.planet.map.regions[12].elevation==card.preview.regions[12].elevation)
+    assert(not Slots.create_from_preview(2,first))
+    local backup=sys.get_save_file("eon","eon_world_3_backup")
+    assert(sys.save(backup,{}))
+    local second=assert(prepare(15050,"subglacial"))
+    local _,err=Slots.create_from_preview(3,second)
+    assert(err=="new_world_slot_not_empty",err)
+    assert(not io.open(sys.get_save_file("eon","eon_world_3"),"rb"))
+    assert(os.remove(backup))
+    local third=assert(prepare(15050,"subglacial"))
+    local ice,err2=Slots.create_from_preview(3,third)
+    assert(ice and ice.meta.seed==15050,err2)
+    assert(Slots.active()==1 and old.meta.year==99 and Slots.load(1).meta.year==0)
+    assert(sys.load(sys.get_save_file("eon","eon_world")).meta.integrity_checksum==key)
+    sys.get_save_file=old_path
+    print("EON K2 NATIVE SLOT PASS seeds=1152019,15050 active_unchanged=true physical_empty_backup_refused=true")
+    os.exit(0)
+end
+
+function init(self)
+    local ok,err=xpcall(test,debug.traceback)
+    if not ok then print("EON K2 NATIVE SLOT FAIL "..tostring(err)); os.exit(1) end
+end
