@@ -61,7 +61,7 @@ end
 function M.notes(lines)
     local result,by_source={},{}
     for _,line in ipairs(lines) do by_source[line.source]=line end
-    for _,source in ipairs{"field","origin","biome","diet","trait"} do
+    for _,source in ipairs{"field","institution","origin","biome","diet","trait"} do
         local line=by_source[source]
         if line then
             local sample={}
@@ -75,6 +75,17 @@ function M.notes(lines)
                         if #sample==2 then break end
                     end
                 end
+            end
+            if source=="institution" then
+                -- Keep the verified school with the featured university.
+                local last=line.pages[#line.pages]
+                local evidence=last and last.observation.institution
+                if evidence and evidence.school then
+                    for _,c in ipairs(line.pages) do
+                        if c.id==evidence.school.id then sample[1]=c break end
+                    end
+                end
+                if last then sample[#sample+1]=last end
             end
             if #sample==0 then sample[1]=line.pages[#line.pages] end
             if #sample>0 then

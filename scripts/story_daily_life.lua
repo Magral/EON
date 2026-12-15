@@ -1,3 +1,4 @@
+local SpeciesNames=require "scripts.species_names"
 -- The book can widen its view to a meal only when the simulation recorded
 -- something the residents actually took. A wild species diet is not a town's
 -- harvest. "senses" has no sensory modality in the simulation.
@@ -61,10 +62,11 @@ local materials={
     cyanobacteria={name="Сине-зелёные маты",accusative="сине-зелёные маты"},
     spore_fern={name="Споровый папоротник",accusative="споровый папоротник"}
 }
-function M.render(e)
+function M.render(e,seed)
     if not e then return end
     local known=materials[e.source]
-    local source=known and known.name==e.name and known.accusative or "«"..e.name.."»"
+    local source=seed~=nil and "«"..SpeciesNames.display(seed,e.source).."»"
+        or known and known.name==e.name and known.accusative or "«"..e.name.."»"
     local what
     if e.dominance=="almost_all" then
         what="Почти вся местная добыча пришлась на "..source.."."

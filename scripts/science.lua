@@ -16,9 +16,10 @@ local function noise(seed,i,k)
     x=(x*48271)%2147483647
     return (x-1)/2147483646
 end
-local function log(world,year,kind,v,region,detail)
+local function log(world,year,kind,v,region,detail,institution)
     local c=world.civilization
-    local e={domain="science",kind=kind,year=year,civilization_id=v.id,region_id=region or 0,detail=detail}
+    local e={domain="science",kind=kind,year=year,civilization_id=v.id,region_id=region or 0,
+        detail=detail,institution=institution}
     for _,list in ipairs({c.science.events,c.events}) do
         local copy={}
         for k,value in pairs(e) do copy[k]=value end
@@ -194,15 +195,16 @@ function M.step(world,year)
         local r=world.planet.map.regions[town.region_id]
         local security=unit(town.food_security,1)
         local conservation=unit(v.culture.conservation)
+        local institution
         if v.tech_level>=2 and q.institute==0 and town.population>=35 and t.literacy>=.12
             and security>=.75 and town.materials>=.8 then
-            spend(town,.8); q.institute=1
+            local paid=spend(town,.8); q.institute=1
             q.focus=focus(v,s,r)
-            log(world,year,"school",v,town.region_id,"Открыта научная школа")
+            institution={settlement=town.id,from=0,to=1,paid=paid}
         elseif q.institute==1 and t.era>=1 and town.population>=80 and t.literacy>=.32
             and security>=.8 and town.materials>=2 then
-            spend(town,2); q.institute=2
-            log(world,year,"university",v,town.region_id,"Основан университет")
+            local paid=spend(town,2); q.institute=2
+            institution={settlement=town.id,from=1,to=2,paid=paid}
         end
         if q.institute>=1 then s.schools=s.schools+1 end
         if q.institute==2 then s.universities=s.universities+1 end
@@ -214,9 +216,20 @@ function M.step(world,year)
             if s.discoveries[q.focus] or (q.focus=="information" and t.era<2 and s.progress.information>=2.3) then q.focus=focus(v,s,r) end
             local gain=(.012+.035*t.literacy+.025*unit(v.culture.curiosity))*
                 q.institute*security*funding*(.5+.5*s.energy_coverage)
+            local before=q.knowledge
             q.knowledge=math.min(12,q.knowledge+gain)
+            if institution and q.knowledge>before then
+                -- Measure the institution's own work before inter-town copying.
+                institution.work=q.knowledge-before
+                institution.field=q.focus
+            end
             local list=contributions[v.id]
             list[q.focus]=n(list[q.focus])+gain
+        end
+        if institution then
+            local school=institution.to==1
+            log(world,year,school and "school" or "university",v,town.region_id,
+                school and "Открыта научная школа" or "Основан университет",institution)
         end
         local target=clamp(t.infrastructure*.48+t.industry*.32+math.min(1,town.population/400)*.20,0,1)
         local urban_spend=spend(town,math.min(.06,math.max(0,target-q.urban)*.10)*security)

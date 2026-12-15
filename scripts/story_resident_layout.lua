@@ -1,3 +1,4 @@
+local SpeciesNames=require "scripts.species_names"
 -- Normalized ground anchors for illustrative inhabitants on the painted bank.
 -- These are not individual records, real positions, or simulated actions.
 local M={}
@@ -14,7 +15,12 @@ function M.forest(c,shore)
     return subjects
 end
 
-function M.caption(c)
+function M.caption(c,seed)
+    if seed~=nil and c.species then
+        local name=SpeciesNames.display(seed,c.species)
+        local label=("%s · %s"):format(name,SpeciesNames.role(c.species))
+        return c.after.society and c.after.population and c.after.population>0 and "Жители: "..label or label
+    end
     if c.species and c.after.society and c.after.population and c.after.population>0 then
         return "Жители: "..c.species.name
     end

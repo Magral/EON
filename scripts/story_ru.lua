@@ -1,6 +1,8 @@
+local SpeciesNames=require "scripts.species_names"
 local Voice=require "scripts.story_voice"
 local Routes=require "scripts.story_route_evidence"
 local Daily=require "scripts.story_daily_life"
+local Institutions=require "scripts.story_institutions"
 -- Russian realization. Slots can hold a noun/verb in the required form, or a
 -- token from the shared lexicon. No lookup by event type, actor ID or seed.
 local species={
@@ -36,9 +38,13 @@ local function family(f)
     return type(id)=="string" and id:match("^[^/]+")
 end
 local function names(f)
+    local actor=f.participants and f.participants[1]
+    if f.name_seed~=nil and actor and actor.species and actor.species.id then
+        local generated=SpeciesNames.forms(f.name_seed,actor.species)
+        if generated then return generated end
+    end
     local known=species[family(f)]
     if known then return known end
-    local actor=f.participants and f.participants[1]
     if actor and actor.forms then return actor.forms end
     local name=actor and actor.species and actor.species.name
     if name then
@@ -74,7 +80,7 @@ local function word(x,f)
     if type(x)=="table" then
         local actor=assert(f.participants[x.actor],"unknown participant")
         if actor.forms then return actor.forms[x.case or 1] end
-        if actor.species then return names({participants={actor}})[x.case or 1] end
+        if actor.species then return names({participants={actor},name_seed=f.name_seed})[x.case or 1] end
         return assert(actor.name,"missing actor name")
     end
     if x:sub(1,1)~="@" then return x end
@@ -87,7 +93,7 @@ local seasons={"весной","летом","осенью","зимой"}
 local function clause(f,v)
     if not v then return "" end
     if v.subject=="@diet" then
-        local food=names({participants={v.object}})[1]
+        local food=names({participants={v.object},name_seed=f.name_seed})[1]
         return "в рационе "..names(f)[2].." появились "..food
     end
     if v.subject=="@centre" then
@@ -128,6 +134,7 @@ end
 local titles={portrait="Приметы",habit="Привычный путь",meeting="На пересечении путей",echo="След прошлого",fork="Два пути",choice="Разные пути",contrast="Перемены",consequence="Что изменилось",observation="Наблюдение"}
 local function render(plan)
     local f,p=plan.fact,plan.memory
+    if f.institution then return Institutions.render(f.institution) end
     local title=f.title or titles[plan.mode]
     local lead=clause(f,plan.head)
     local opening=clause(f,plan.setting)
@@ -199,20 +206,25 @@ local function render(plan)
     end
     if f.diet_swap then
         local swap=f.diet_swap
-        local former=names({participants={swap.from}})
-        local present=names({participants={swap.to}})
+        local former=names({participants={swap.from},name_seed=f.name_seed})
+        local present=names({participants={swap.to},name_seed=f.name_seed})
         title="Смена рациона"
         if swap.same_family then
-            opening="в рационе "..names(f)[2].." по-прежнему "..present[1]
-            lead="но одна разновидность сменила другую"
+            if f.name_seed~=nil and former[1]~=present[1] then
+                opening="в рационе "..names(f)[2].." одна разновидность сменила другую"
+                lead="раньше в него входили "..former[1]..", теперь — "..present[1]
+            else
+                opening="в рационе "..names(f)[2].." по-прежнему "..present[1]
+                lead="но одна разновидность сменила другую"
+            end
         else
             opening="прежде в рацион "..names(f)[2].." входили "..former[1]
             lead="теперь их место в рационе заняли "..present[1]
         end
         tail=""
     elseif plan.mode=="echo" and plan.head.subject=="@diet" and plan.recall.subject=="@diet" then
-        opening="когда-то в рационе "..names(f)[2].." появились "..names({participants={plan.recall.object}})[1]
-        lead="теперь в нём "..(plan.recall.object.id==plan.head.object.id and "снова " or "ещё и ")..names({participants={plan.head.object}})[1]
+        opening="когда-то в рационе "..names(f)[2].." появились "..names({participants={plan.recall.object},name_seed=f.name_seed})[1]
+        lead="теперь в нём "..(plan.recall.object.id==plan.head.object.id and "снова " or "ещё и ")..names({participants={plan.head.object},name_seed=f.name_seed})[1]
     elseif plan.mode=="echo" and not f.transition then
         local earlier=clause(plan.echo,plan.recall)
         if plan.echo.year and f.year and plan.echo.year<f.year then
@@ -452,7 +464,7 @@ local function render(plan)
         local waypoint=Routes.render(route)
         if waypoint then tail=join(sentence(tail),waypoint) end
     end
-    local everyday=Daily.render(plan.daily)
+    local everyday=Daily.render(plan.daily,f.name_seed)
     if everyday then
         if plan.daily.position=="before_action" then
             opening=join(everyday,sentence(opening))

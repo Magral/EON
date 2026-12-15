@@ -144,20 +144,31 @@ local Planner=require "scripts.story_plan"
 local Russian=require "scripts.story_ru"
 
 -- Public entry point for observations from any source. No save or RNG access.
-function M.describe(fact,known)
-    local plan=Planner.build(fact,known)
-    return Russian.render(plan)
+local function name_fact(fact,seed)
+    if seed==nil or not fact then return fact end
+    local display={}
+    for k,v in pairs(fact) do display[k]=v end
+    display.name_seed=seed
+    return display
 end
 
-function M.scene(book,c)
-    if c.observation then return Planner.build(c.observation,c.known or {}) end
-    local fact=Facts.from_chapter(c)
+function M.describe(fact,known,seed)
+    return Russian.render(Planner.build(name_fact(fact,seed),known))
+end
+
+function M.scene(book,c,seed)
+    if c.observation then
+        local known={}
+        for i,past in ipairs(c.known or {}) do known[i]=name_fact(past,seed) end
+        return Planner.build(name_fact(c.observation,seed),known)
+    end
+    local fact=name_fact(Facts.from_chapter(c),seed)
     local selected=fact.daily and Editor.select(book)
     local known,daily_history={},{}
     for _,chapter in ipairs(book.chapters) do
         if chapter.id==c.id then break end
         if chapter.id<c.id then
-            local earlier=Facts.from_chapter(chapter)
+            local earlier=name_fact(Facts.from_chapter(chapter),seed)
             known[#known+1]=earlier
             if selected and selected[chapter] and earlier.daily then
                 daily_history[#daily_history+1]=earlier
@@ -178,8 +189,8 @@ function M.scene(book,c)
 end
 
 -- Explicit diagnostic switch. Read the same plan that produced the displayed text.
-function M.read(book,c,diagnose)
-    local plan=M.scene(book,c)
+function M.read(book,c,diagnose,seed)
+    local plan=M.scene(book,c,seed)
     if diagnose then diagnose(plan.trace,plan.fact,plan) end
     return Russian.render(plan)
 end

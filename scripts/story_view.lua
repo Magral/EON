@@ -1,3 +1,4 @@
+local SpeciesNames=require "scripts.species_names"
 local N=require "scripts.narrator"
 local Editor=require "scripts.story_editor"
 local Navigation=require "scripts.ui_navigation"
@@ -12,10 +13,10 @@ local ResidentLayout=require "scripts.story_resident_layout"
 local OceanResidents=require "scripts.story_ocean_residents"
 local M={}
 
-function M.species(world,species)
+function M.species(world,species,named)
     local f=Material.field(world,species)
     if f then
-        local _,body,tail=N.describe(f)
+        local _,body,tail=N.describe(f,nil,named and world.meta.seed or nil)
         return body..(tail and " "..tail or "")
     end
 end
@@ -62,7 +63,7 @@ local function open(s)
         local selected=not s.story_raw and Editor.select(book) or nil
         s.story_lines=N.threads(book,selected)
     end
-    if s.story_run and (s.story_notes_mode or s.story_raw) then Observations.append(s.world,s.story_lines) end
+    if s.story_run and (s.story_notes_mode or s.story_raw) then Observations.append(s.world,s.story_lines,s.story_named and s.world.meta.seed or nil) end
     if s.story_notes_mode and not s.story_raw then s.story_lines=Editor.notes(s.story_lines) end
     s.story_line=math.min(s.story_line,math.max(1,#s.story_lines))
     local line=s.story_lines[s.story_line]
@@ -329,7 +330,8 @@ function M.draw(s,g,u)
         return
     end
     local c=line.pages[s.story_page]
-    local title,body,ending=N.read(s.world.chronicle.book,c,s.story_diagnose)
+    local name_seed=s.story_named and s.world.meta.seed or nil
+    local title,body,ending=N.read(s.world.chronicle.book,c,s.story_diagnose,name_seed)
     local reading=s.story_reading==true
     -- Extra width belongs to the scene, without squeezing ordinary prose.
     local text_w=reading and math.min(w,746) or math.max(322,w*.326)
@@ -395,10 +397,10 @@ function M.draw(s,g,u)
         local caption_left=left+16
         if c.species then
             if featured then
-                chapter_copy(s,u,caption_left,foot+caption-6,art_w-34,20,ResidentLayout.caption(c),.56,.43,1,C.text)
+                chapter_copy(s,u,caption_left,foot+caption-6,art_w-34,20,ResidentLayout.caption(c,name_seed),.56,.43,1,C.text)
             else
                 u.portrait(s,c.species,left+35,foot+caption*.50,packed and 35 or 45,true,c.land)
-                chapter_copy(s,u,caption_left+49,foot+caption-6,art_w-81,20,ResidentLayout.caption(c),.56,.43,1,C.text)
+                chapter_copy(s,u,caption_left+49,foot+caption-6,art_w-81,20,ResidentLayout.caption(c,name_seed),.56,.43,1,C.text)
             end
             if s.android_probe and packed then
                 local mode=featured and "in_scene" or "portrait"
@@ -411,7 +413,7 @@ function M.draw(s,g,u)
         end
         if c.portrait and c.land then
             local biome=E.Biomes[c.land.biome]
-            u.wrap(s,ix,foot+38,art_w-36,c.portrait.name,.56,C.text)
+            u.wrap(s,ix,foot+38,art_w-36,name_seed and SpeciesNames.display(name_seed,c.portrait) or c.portrait.name,.56,C.text)
             text(s,ix,foot+14,(biome and biome.name or "").."  ·  Где вид встречается сейчас  ·  Регион "..c.land.id,.46,C.accent)
         end
         if change then

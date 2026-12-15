@@ -3161,6 +3161,10 @@ test("the Chronicle keeps a witnessed trading path", function()
     dofile("tests/story_route_evidence.lua")
 end)
 
+test("the Chronicle connects a real school and university without inventing legacy links", function()
+    dofile("tests/story_institutions.lua")
+end)
+
 test("the Chronicle records actual local food production", function()
     dofile("tests/story_daily_life.lua")
 end)
@@ -3179,6 +3183,10 @@ end)
 
 test("historical ocean settlements show only their recorded aquatic residents", function()
     dofile("tests/story_ocean_residents.lua")
+end)
+
+test("species nomenclature agrees across retained chapters, cards and populations", function()
+    dofile("tests/species_names.lua")
 end)
 
 if failed > 0 then

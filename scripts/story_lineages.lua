@@ -1,3 +1,4 @@
+local SpeciesNames=require "scripts.species_names"
 -- Read immutable origin records, not the current, possibly mutated traits.
 local M={}
 local function index(log)
@@ -20,7 +21,7 @@ local comparisons={
         down="лучше подходит более сухая среда",weight=2}
 }
 
-function M.pages(bio,profiles)
+function M.pages(bio,profiles,seed)
     local records=index(bio.mutation_log)
     local pages={}
     for _,e in ipairs(bio.speciation_log or {}) do
@@ -33,7 +34,8 @@ function M.pages(bio,profiles)
                 acts={{subject="@group",verb="дала",object="начало новому виду",source="speciation_log"}},
                 before=context,after=e,scales=comparisons,reason=e.reason}
             pages[#pages+1]={id=f.id,region=f.where,year=e.year,raw=e,observation=f,
-                before={},after={},was=parent.name,now=child.name,
+                before={},after={},was=seed~=nil and SpeciesNames.display(seed,parent) or parent.name,
+                now=seed~=nil and SpeciesNames.display(seed,child) or child.name,
                 measurements="Область возникновения   ·   "..table.concat(e.region_ids,", ")}
         end
     end

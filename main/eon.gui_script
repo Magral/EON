@@ -10,6 +10,7 @@ local ValleyIllustration = require "scripts.temperate_illustration"
 local OceanIllustration = require "scripts.ocean_illustration"
 local ProceduralIdentity = require "scripts.procedural_identity"
 local StoryFauna = require "hybrid.story_fauna"
+local Story=require "scripts.story_view"
 local SpeciesFloor = require "hybrid.story_ocean_floor"
 local SettlementArt = require "scripts.settlement_art"
 local SettlementCloseArt = require "scripts.settlement_close_art"
@@ -1708,28 +1709,19 @@ local function draw_region_panel(self, g)
         local tx=left+disc+23
         local name_width=right-tx-8
         text_at(tx,picture_y+53,"ЖИТЕЛИ ПОСЕЛЕНИЯ",.35,COLORS.migration)
-        local name=resident.name or "Безымянный вид"
-        -- Generated names may carry several inherited ecotype suffixes.
-        -- Keep the readable species name and the exact latest designation.
-        local ecotype=name:match(" · экотип (%d+)$")
-        if ecotype then name=name:match("^(.-) · экотип ") or name end
+        local name=Story.names.display(self.world.meta.seed,resident)
         local line=compact_species_name(name,name_width,.53)
-        local next_line
         if line~=name then
-            local prefix=line:match("^(.*) ")
-            if prefix and #prefix>0 then
-                line=prefix
-                next_line=compact_species_name(name:sub(#prefix+2),name_width,.53)
+            local form=Story.names.form(self.world.meta.seed,resident)
+            if form and form.short~=form.genus then
+                line=compact_species_name(form.short,name_width,.53)
+                text_at(tx,picture_y+18,compact_species_name(form.genus,name_width,.46),.46,COLORS.text)
             end
         end
         text_at(tx,picture_y+33,line,.53,COLORS.text)
-        if next_line then text_at(tx,picture_y+18,next_line,.53,COLORS.text) end
         local people_y=picture_y-11
         text_at(tx,people_y,integer(local_city.population).." жит.",.75,COLORS.selected)
-        local identity
-        if ecotype and scene_width<270 then identity="Экотип "..ecotype
-        else identity=(ecotype and "Экотип "..ecotype.."  ·  " or "").."Сектор "..tostring(summary.id) end
-        text_at(tx,people_y-19,compact_species_name(identity,name_width,.38),.38,COLORS.muted)
+        text_at(tx,people_y-19,compact_species_name(Story.names.role(resident),name_width,.38),.38,COLORS.muted)
         local supply=require("pixel.observations").latest_food(self.world,local_city.id)
         if supply then
             local action=supply.received and "Получили пищу" or "Отправили пищу"
@@ -1825,7 +1817,7 @@ local function draw_region_panel(self, g)
         add_species_portrait(self,species,portrait_x,card_y,43)
         local label=(automatic or summary.species_population>.5) and "Местный вид" or "Выбранный вид"
         text_at(detail_x,card_y+17,label,.37,COLORS.accent)
-        text_at(detail_x,card_y+2,compact_species_name(species.name,scene_width-60,.49),.49,COLORS.text)
+        text_at(detail_x,card_y+2,compact_species_name(Story.names.display(self.world.meta.seed,species),scene_width-60,.49),.49,COLORS.text)
         if summary.species_population > .5 then
             local stats=integer(summary.species_population).."  ·  +"..number(summary.migration_in).." / −"..number(summary.migration_out)
             text_at(detail_x,card_y-16,stats,.41,COLORS.migration)
@@ -1857,7 +1849,7 @@ local function draw_region_panel(self, g)
             if active then add_box(self,x,88,tile_width-8,2,COLORS.selected) end
             add_atlas_image(self,x-tile_width*.25,102,18,18,species_art_role(item.species.role),.25)
             add_text(self,x+tile_width*.12,106,integer(item.population),.41,active and COLORS.selected or COLORS.text)
-            add_text(self,x+tile_width*.12,96,compact_species_name(item.species.name,tile_width*.63,.31),.31,COLORS.muted)
+            add_text(self,x+tile_width*.12,96,compact_species_name(Story.names.display(self.world.meta.seed,item.species),tile_width*.63,.31),.31,COLORS.muted)
         end
     else
         add_button(self, center - g.side_width * .30, 101, 60, 25, "◀ ВИД", "species_prev", false)
@@ -1975,7 +1967,7 @@ local function draw_region_panorama(self, g)
     if species then
         add_species_portrait(self, species, left_edge + 24, caption_y, 48)
         caption(left_edge + 57, 123, "МЕСТНЫЙ ВИД  ·  " .. integer(summary.species_population), .39, COLORS.accent)
-        caption(left_edge + 57, 102, compact_species_name(species.name, column - 84, .54), .54, COLORS.text)
+        caption(left_edge + 57, 102, compact_species_name(Story.names.display(self.world.meta.seed,species), column - 84, .54), .54, COLORS.text)
     else
         caption(left_edge, caption_y, "ЖИЗНЬ НЕ ОБНАРУЖЕНА", .50, COLORS.muted)
     end
@@ -2148,7 +2140,7 @@ local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index
         if live==0 then gui.set_color(portrait,vmath.vector4(.48,.52,.56,.63)) end
         local label_y=y-diameter*.5-12
         add_box(self,x,label_y-1,math.min(cell_w-14,142),16,vmath.vector4(.022,.055,.084,.96))
-        add_text(self,x,label_y,compact_species_name(root.name,cell_w-18,.43),.43,
+        add_text(self,x,label_y,compact_species_name(Story.names.display(self.world.meta.seed,root),cell_w-18,.43),.43,
             active and COLORS.selected or COLORS.text)
         if live~=1 or (last[id] or 0)>0 then
             add_text(self,x,label_y-14,live==0 and "ВЫМЕРЛА" or "ВИДОВ · "..tostring(live),.34,COLORS.muted)
@@ -2493,7 +2485,9 @@ local function draw_tree(self, g)
         if show_label and max_label >= 36 then
             local label_x = math.max(left + max_label * .5,
                 math.min(left + width - max_label * .5, point.x))
-            local label=compact_species_name(item.name,max_label,label_scale)
+            local form=Story.names.form(self.world.meta.seed,item)
+            local label=compact_species_name(form and form.label,max_label,label_scale)
+            if form and label~=form.label then label=compact_species_name(form.short,max_label,label_scale) end
             local label_y=point.y-diameter*.5-8
             -- Contour-sized shadow instead of an opaque plaque cutting the line.
             add_text(self,label_x+.7,label_y-1,label,label_scale,vmath.vector4(.010,.027,.039,.92))
@@ -2510,7 +2504,7 @@ local function draw_tree(self, g)
         .39, COLORS.muted)
     add_text(self, left + width * 0.5, 90,
         "ВИДОВ " .. tostring(#all) .. "   ·   В ДРЕВЕ " .. tostring(#visible) ..
-        "   ·   ВЫБРАН ВИД: " .. tostring(selected.name or "безымянный вид"), .46, COLORS.accent)
+        "   ·   ВЫБРАН ВИД: " .. Story.names.display(self.world.meta.seed,selected), .46, COLORS.accent)
 end
 
 -- Close scenery uses painted pieces, positioned from this region's climate
@@ -2583,7 +2577,6 @@ local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
     end
 end
 
-local Story=require "scripts.story_view"
 local Prologue=require "scripts.prologue_pace"
 local FiguresReader=require "scripts.figures_reader"
 local function draw_species_panel(self, g)
@@ -2644,12 +2637,12 @@ local function draw_species_panel(self, g)
         else
             add_text(self,center,caption_y,compact_species_name(habitat,w-12,.43),.43,COLORS.accent)
         end
-        add_text(self,center,g.height-112,compact_species_name(species.name,w-10,.65),.65,COLORS.text)
+        add_text(self,center,g.height-112,compact_species_name(Story.names.display(self.world.meta.seed,species),w-10,.65),.65,COLORS.text)
         local left=center-w*.5
         local band_y=g.height-396
         add_box(self,center,band_y,w-2,19,vmath.vector4(.069,.139,.174,1))
         add_box(self,left+2,band_y,3,18,role_color)
-        local role=species.extinct and "ВЫМЕРШИЙ ВИД" or string.upper(species_label_role(species.role))
+        local role=species.extinct and "ВЫМЕРШИЙ ВИД" or compact_species_name(Story.names.role(species),w-122,.43)
         local badge=add_text(self,left+13,band_y,role,.43,role_color)
         gui.set_pivot(badge,gui.PIVOT_W)
         local generation="ПОКОЛЕНИЕ "..tostring(species.generation or 0)
@@ -2695,7 +2688,7 @@ local function draw_species_panel(self, g)
             gui.set_size(node, vmath.vector3(g.side_width * .47 / scale, 20, 0))
             return node
         end
-        detail(compact_species_name(species.name, g.side_width * .46, .54),
+        detail(compact_species_name(Story.names.display(self.world.meta.seed,species), g.side_width * .46, .54),
             g.height - 129, 0.54, COLORS.text)
         detail(string.upper(species_label_role(species.role)), g.height - 153, 0.39, COLORS.accent)
         detail("ПОПУЛЯЦИЯ  " .. integer(species.total_population), g.height - 178, 0.43, COLORS.text)
@@ -2896,7 +2889,7 @@ local function draw_civilization_panel(self,g,c,living,settlement,scene_region,s
         end
         local left=species and icon_x+24 or g.side_left+19
         local name=add_text(self,left,yy+9,compact_species_name(
-            species and species.name or society.name or "Неизвестный вид",panel_w-103,.46),.46,COLORS.text)
+            species and Story.names.display(self.world.meta.seed,species) or Story.names.society(self.world,society) or "Неизвестный вид",panel_w-103,.46),.46,COLORS.text)
         gui.set_pivot(name,gui.PIVOT_W)
         local subsistence=select(1,EON.Civilization.subsistence_summary(society))
         local detail=add_text(self,left,yy-8,compact_species_name(subsistence,panel_w-84,.39),.39,COLORS.muted)
@@ -2947,7 +2940,7 @@ local function draw_diplomacy(self, g)
         add_box(self, cx, scene_y - 19, card_w + 2, scene_h + 40, COLORS.panel_alt)
         draw_settlement_scene(self, map[home.region_id], home, society, cx, scene_y,
             card_w, scene_h, true, name)
-        local label = society.name or "Общество"
+        local label = Story.names.society(self.world,society) or "Общество"
         add_text(self, cx, scene_y - scene_h * .5 - 10,
             compact_species_name(label, card_w - 12, .48), .48, COLORS.text)
         add_text(self, cx, scene_y - scene_h * .5 - 27,
@@ -3012,10 +3005,10 @@ local function draw_settlement_close(self, g)
         .52,COLORS.accent)
 
     local species = self.world.planet.biosphere.species or {}
-    local founder_name,founder_index = society.name or "Неизвестный вид",nil
+    local founder_name,founder_index = Story.names.society(self.world,society) or "Неизвестный вид",nil
     for index,item in ipairs(species) do
         if item.id == society.species_id then
-            founder_name,founder_index=item.name or founder_name,index
+            founder_name,founder_index=Story.names.display(self.world.meta.seed,item),index
             break
         end
     end
@@ -3100,7 +3093,7 @@ local function draw_technology_panel(self,g)
             local item=species[index]
             local sx=x+(index-2)*w*.30
             add_atlas_image(self,sx,y-310,44,44,species_art_role(item.role),.25)
-            local node=add_text(self,sx,y-340,item.name or item.id,.43,COLORS.text)
+            local node=add_text(self,sx,y-340,Story.names.display(self.world.meta.seed,item),.43,COLORS.text)
             gui.set_size(node,vmath.vector3(w*.28/.43,18,0))
             add_text(self,sx,y-360,(roles[item.role] or string.upper(item.role or "ВИД"))..
                 " · "..integer(item.total_population),.38,COLORS.muted)
@@ -3177,7 +3170,7 @@ local function draw_technology_panel(self,g)
     local info_h,info_y=156,139
     local subsistence,early_technology=EON.Civilization.subsistence_summary(v)
     add_box(self,x_right,info_y,info_w,info_h,COLORS.panel)
-    add_text(self,x_right,info_y+info_h*.5-7,compact_species_name(v.name,info_w-24,.46),.46,COLORS.selected)
+    add_text(self,x_right,info_y+info_h*.5-7,compact_species_name(Story.names.society(self.world,v),info_w-24,.46),.46,COLORS.selected)
     local card_gap=6
     local stat_w=(info_w-24-card_gap*3)/4
     local stat_y=info_y+39
@@ -3250,7 +3243,7 @@ local function draw_science_panel(self,g)
     local v=active[self.technology_selected]
     add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
     local info=EON.Science.summary(self.world,v.id)
-    add_text(self,x,y-38,compact_species_name(v.name,w*.80,.60),.60,COLORS.selected)
+    add_text(self,x,y-38,compact_species_name(Story.names.society(self.world,v),w*.80,.60),.60,COLORS.selected)
     if not info then
         add_text(self,x,y-85,"Научная статистика появится после годового цикла.",.53,COLORS.muted)
         return
@@ -3384,8 +3377,8 @@ local function draw_history_event(self, g, event, cause, effect, era)
     local tw=w-image_width-46
     local place=first and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
     add_text(self,tx,heading-62,"ГОД "..event.year.."  ·  "..place,.53,COLORS.accent)
-    history_wrap(self,tx,heading-83,tw,founder and founder.name or event.title,.74,COLORS.selected)
-    local description=first and "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества." or ChronicleView.detail(event)
+    history_wrap(self,tx,heading-83,tw,founder and Story.names.display(self.world.meta.seed,founder) or event.title,.74,COLORS.selected)
+    local description=first and "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества." or ChronicleView.detail(event,self.world)
     history_wrap(self,tx,heading-133,tw,description,.59,COLORS.text)
 
     local function draw_link(y,label,target)
@@ -3484,6 +3477,7 @@ local function story_field(self,species,region,x,y,w,h)
     gui.set_parent(organism,floor.panel,true)
 end
 
+Story.names=require "scripts.species_names"
 Story.ui={field=story_field,residents=story_residents,water_residents=story_water_residents,text=add_text,button=add_button,colors=COLORS,box=add_box,wrap=history_wrap,
     portrait=add_species_portrait,upload=upload_texture}
 
@@ -3570,7 +3564,7 @@ local function draw_figures_reader(self,g)
     local species=species_by_id(self.world,line.species_id)
     if species then
         add_species_portrait(self,species,rx,heading-127,math.min(166,detail*.46),true,nil)
-        add_text(self,rx,heading-207,"ВИД РОДА · "..species.name,.48,COLORS.muted)
+        add_text(self,rx,heading-207,"ВИД РОДА · "..Story.names.display(self.world.meta.seed,species),.48,COLORS.muted)
     end
     local note=FiguresReader.story(v)
     history_wrap(self,rx,heading-226,detail-35,note,.53,COLORS.text)
@@ -3960,7 +3954,7 @@ local function draw_creator(self,g)
     if e then
         add_text(self,x,y-67,e.title.."   ·   ГОД "..e.year,.72,COLORS.selected)
         -- Wrap long Russian context with Defold's native line-break box.
-        local context=add_text(self,x,y-101,e.context,.55,COLORS.text)
+        local context=add_text(self,x,y-101,Story.names.context(self.world,e),.55,COLORS.text)
         gui.set_size(context,vmath.vector3(w/.55-32,70,0))
         gui.set_line_break(context,true)
         add_text(self,x,y-135,"РЕШЕНИЕ ДО ГОДА "..e.expires_year,.49,COLORS.muted)
@@ -4263,7 +4257,7 @@ local function draw_creator_decision_modal(self,g)
     end
 
     add_box(self,x,y-13,banner_w,31,vmath.vector4(.035,.075,.095,.98))
-    local context=add_text(self,x,y-13,event.context,.49,COLORS.muted)
+    local context=add_text(self,x,y-13,Story.names.context(self.world,event),.49,COLORS.muted)
     gui.set_size(context,vmath.vector3((banner_w-30)/.49,58,0))
     gui.set_line_break(context,true)
 
@@ -5093,6 +5087,7 @@ local function apply_action(self, action)
 end
 
 function init(self)
+    self.story_named=true
     self.android = sys.get_sys_info().system_name == "Android"
     msg.post(".", "acquire_input_focus")
     local index = WorldSlots.active()

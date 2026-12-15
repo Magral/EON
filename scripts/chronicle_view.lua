@@ -1,3 +1,4 @@
+local SpeciesNames=require "scripts.species_names"
 -- Read-only presentation of the retained causal log, including old saves.
 local M={}
 local category={
@@ -50,9 +51,9 @@ function M.category(event)
     return category[event.source] or "Событие мира"
 end
 local civilization_detail={
-    expansion="Освоена новая территория", ["population collapse"]="Численность населения резко сократилась"
+    expansion="Освоена новая территория", resettlement="Переселение", ["population collapse"]="Численность населения резко сократилась"
 }
-function M.detail(event)
+function M.detail(event,world)
     local detail=event.detail or ""
     if event.source=="creator" then
         if creator_effect(event) then return creator_choice[detail] or detail end
@@ -60,6 +61,35 @@ function M.detail(event)
     end
     if event.source=="civilization" then detail=civilization_detail[detail] or detail end
     local subject=event.subject_name or ""
+    if world then
+        local seed=world.meta.seed
+        if event.source=="extinction" and event.species_id and event.species_id~="" then
+            return SpeciesNames.display(seed,event.species_id)
+        elseif event.source=="speciation" and event.species_id and event.species_id~="" then
+            local child=SpeciesNames.find(world,event.species_id)
+            local parent=child and child.parent_species_id or event.species_id:match("^(.-)_s%d+$")
+            if parent then
+                local reason=detail:match("^.* · (.*)$")
+                return SpeciesNames.display(seed,parent).." → "..SpeciesNames.display(seed,event.species_id)
+                    ..(reason and " · "..reason or "")
+            end
+        elseif event.society_id and event.society_id~="" then
+            for _,society in ipairs(world.civilization.societies or {}) do
+                if society.id==event.society_id and society.name==subject then
+                    local name=SpeciesNames.society(world,society)
+                    local taxon=event.kind=="founding" and SpeciesNames.find(world,society.species_id)
+                    if taxon and detail==taxon.name then
+                        detail=SpeciesNames.role(taxon)
+                    else
+                        local a,b=detail:find(subject,1,true)
+                        if a and name and name~=subject then detail=detail:sub(1,a-1)..name..detail:sub(b+1) end
+                    end
+                    subject=name or subject
+                    break
+                end
+            end
+        end
+    end
     if detail=="" then return subject end
     if subject~="" and not detail:find(subject,1,true) then return subject.." · "..detail end
     return detail

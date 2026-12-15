@@ -1,3 +1,4 @@
+local SpeciesNames=require "scripts.species_names"
 local M = {}
 local Civilization = require "scripts.civilization"
 local Politics = require "scripts.politics"
@@ -191,7 +192,7 @@ function M.region_summary(world, region_index, species_id)
         capacity = region.capacity or 0,
         total_population = sum_population(biosphere, region_index),
         species_id = species and species.id or nil,
-        species_name = species and species.name or nil,
+        species_name = species and SpeciesNames.display(world.meta.seed,species) or nil,
         species_population = species and (species.populations[region_index] or 0) or 0,
         migration_in = species and species.migration_in and (species.migration_in[region_index] or 0) or 0,
         migration_out = species and species.migration_out and (species.migration_out[region_index] or 0) or 0,
@@ -297,7 +298,7 @@ function M.evolution_tree(world, species_id, limit)
                 lineage_id = species.lineage_id or species.id,
                 generation = species.generation or 0,
                 year = species.origin_year or 0,
-                label = species.name or species.id
+                label = SpeciesNames.display(world.meta.seed,species)
             }
         end
     end
@@ -320,7 +321,7 @@ function M.evolution_tree(world, species_id, limit)
                 trait = event.trait or "unknown",
                 from = event.from or 0,
                 to = event.to or 0,
-                label = (species.name or species.id) .. " · " .. tostring(event.trait or "признак")
+                label = SpeciesNames.display(world.meta.seed,species) .. " · " .. tostring(event.trait or "признак")
             }
         end
     end
@@ -340,7 +341,7 @@ function M.evolution_tree(world, species_id, limit)
                 year = event.year or 0,
                 transferred_population = event.transferred_population or 0,
                 reason = event.reason or "разделение линии",
-                label = child and child.name or tostring(event.child_species_id)
+                label = SpeciesNames.display(world.meta.seed,child or event.child_species_id)
             }
         end
     end
