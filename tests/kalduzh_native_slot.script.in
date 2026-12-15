@@ -1,6 +1,5 @@
 local Slots=require "scripts.world_slots"
 local E=require "scripts.eon"
-local Timeline=require "tests.homeworld_timeline"
 local function test()
     local scratch=assert(os.getenv("EON_NATIVE_SLOT_PROBE"))
     local old_path=sys.get_save_file
@@ -13,17 +12,17 @@ local function test()
     assert(sys.save(sys.get_save_file("eon","active_world"),{index=1}))
     local key=sys.load(sys.get_save_file("eon","eon_world")).meta.integrity_checksum
     old.meta.year=99 -- represents progress not written by the ordinary save action
-    local function prepare(seed,kind)
-        return Slots.preview_new_world(seed,function(s,map)
-            return Timeline.inspect_map(s,map)[kind]~=nil
-        end)
-    end
+    local function prepare(seed,kind) return Slots.preview_kalduzh_world(seed,kind) end
     local first,card=prepare(1152019,"tidal")
-    assert(first and card.seed==1152019)
+    assert(first and card.seed==1152019 and card.preview.kalduzh_origin.kind=="tidal")
+    card.preview.kalduzh_origin.site=99
     assert(not io.open(sys.get_save_file("eon","eon_world_2"),"rb"))
     local world,reason=Slots.create_from_preview(2,first)
     assert(world,reason)
     assert(world.meta.seed==card.seed and world.planet.map.regions[12].elevation==card.preview.regions[12].elevation)
+    local shore=Slots.load(2).planet.kalduzh_origin
+    assert(shore.version==1 and shore.kind=="tidal" and shore.site==12 and shore.shelter==11)
+    assert(shore.witness.outbound[1].node==12 and shore.witness.inbound[#shore.witness.inbound].node==12)
     assert(not Slots.create_from_preview(2,first))
     local backup=sys.get_save_file("eon","eon_world_3_backup")
     assert(sys.save(backup,{}))
@@ -35,14 +34,24 @@ local function test()
     local third=assert(prepare(15050,"subglacial"))
     local ice,err2=Slots.create_from_preview(3,third)
     assert(ice and ice.meta.seed==15050,err2)
+    assert(ice.planet.kalduzh_origin.kind=="subglacial")
+    assert(ice.planet.kalduzh_origin.site==2 and ice.planet.kalduzh_origin.shelter==3)
+    local cards=Slots.list(1,old,false)
+    assert(not cards[1].preview.kalduzh_origin)
+    assert(cards[2].preview.kalduzh_origin.kind=="tidal")
+    assert(cards[3].preview.kalduzh_origin.kind=="subglacial")
+    local a,b=Slots.preview_kalduzh_world(15050,"tidal")
+    assert(a and b.preview.kalduzh_origin.site==19 and b.preview.kalduzh_origin.shelter==18)
+    local invalid,why=Slots.preview_kalduzh_world(15050,"no_such_kind")
+    assert(not invalid and why=="new_world_origin_invalid")
     assert(Slots.active()==1 and old.meta.year==99 and Slots.load(1).meta.year==0)
     assert(sys.load(sys.get_save_file("eon","eon_world")).meta.integrity_checksum==key)
     sys.get_save_file=old_path
-    print("EON K2 NATIVE SLOT PASS seeds=1152019,15050 active_unchanged=true physical_empty_backup_refused=true")
-    os.exit(0)
+    print("EON K2 NATIVE SLOT PASS seeds=1152019,15050 active_unchanged=true physical_empty_backup_refused=true origin_preserved=true")
+    msg.post("@system:","exit",{code=0})
 end
 
 function init(self)
     local ok,err=xpcall(test,debug.traceback)
-    if not ok then print("EON K2 NATIVE SLOT FAIL "..tostring(err)); os.exit(1) end
+    if not ok then print("EON K2 NATIVE SLOT FAIL "..tostring(err)); msg.post("@system:","exit",{code=1}) end
 end

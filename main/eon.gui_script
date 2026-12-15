@@ -4,7 +4,6 @@ local AudioDirector = require "scripts.audio_director"
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
-local KalduzhHomeworld = require "scripts.kalduzh_homeworld_timeline"
 local Navigation = require "scripts.ui_navigation"
 local PlanetMap = require "scripts.planet_map"
 local ValleyIllustration = require "scripts.temperate_illustration"
@@ -4140,7 +4139,11 @@ local function draw_worlds(self, g)
             local preview=entry.preview
             local status,tone=archive_outcome(preview,entry.year)
             add_text(self,x,detail_y,"ГОД "..integer(entry.year),.67,COLORS.text)
-            add_text(self,x,detail_y-21,"СИД "..entry.seed,.43,COLORS.muted)
+            local origin=preview.kalduzh_origin
+            local seed_label="СИД "..entry.seed
+            if origin then seed_label=seed_label..(origin.kind=="tidal" and " · ПРИЛИВЫ" or " · ПОДО ЛЬДОМ") end
+            add_text(self,x,detail_y-21,compact_species_name(seed_label,card_width-15,.43),.43,
+                origin and COLORS.accent or COLORS.muted)
             add_text(self,x,detail_y-42,compact_species_name(status,card_width-15,.46),.46,tone)
             if preview.outcome_year then
                 add_text(self,x,detail_y-61,"ПЕРВЫЙ ИТОГ · "..integer(preview.outcome_year),.40,COLORS.muted)
@@ -4718,19 +4721,21 @@ local function apply_world_action(self, action)
             self.world_status="Неизвестный тип родины. Проверьте настройки запуска."
             return
         end
-        local route
-        local ticket,card=WorldSlots.preview_new_world(seed,function(s,map)
-            if type(map.regions)~="table" or #map.regions~=128 then return false end
-            if not mode then return true end
-            route=KalduzhHomeworld.inspect_map(s,map)[mode]
-            return route~=nil
-        end)
+        local ticket,card
+        if mode then
+            ticket,card=WorldSlots.preview_kalduzh_world(seed,mode)
+        else
+            ticket,card=WorldSlots.preview_new_world(seed,function(_,map)
+                return type(map.regions)=="table" and #map.regions==128
+            end)
+        end
         if not ticket then
             self.world_status=mode and card=="new_world_not_eligible" and
                 "Для этой ниши не найден путь к укрытию. Попробуйте другой сид." or "Не удалось подготовить карту."
             if mode then print("EON ARCHIVE ORIGIN REJECT seed="..seed.." mode="..mode.." reason="..tostring(card)) end
             return
         end
+        local route=card.preview.kalduzh_origin
         self.archive_preview_draft={ticket=ticket,card=card,slot=self.seed_slot,origin=mode,route=route}
         self.world_status=nil
         if route then

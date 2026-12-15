@@ -68,3 +68,23 @@ assert(mismatch=="new_world_readback_mismatch" and #writes==2)
 assert(writes[2]==path("eon_world_3") and Slots.active()==1)
 assert(files[path("eon_world")].meta.integrity_checksum==old)
 print("PASS K2 same world from preview, empty inactive slot only, actual checksum, mismatch and old save protected")
+
+-- With the evidence stored, the first year still plays exactly like an ordinary world.
+wrong_readback=false
+files[path("eon_world_3")]=nil
+local origin_ticket,origin_card=Slots.preview_kalduzh_world(15050,"subglacial")
+assert(origin_ticket and origin_card.preview.kalduzh_origin.site==2)
+local tagged=assert(Slots.create_from_preview(3,origin_ticket))
+local normal=E.WorldGen.generate(15050)
+E.Biosphere.step(tagged)
+E.Biosphere.step(normal)
+assert(tagged.meta.year==normal.meta.year and tagged.planet.kalduzh_origin.kind=="subglacial")
+tagged.planet.kalduzh_origin=nil
+local function equal(a,b,path)
+    assert(type(a)==type(b),path)
+    if type(a)~="table" then assert(a==b,path); return end
+    for k,v in pairs(a) do equal(v,b[k],path.."."..tostring(k)) end
+    for k in pairs(b) do assert(a[k]~=nil,path.."."..tostring(k)) end
+end
+equal(tagged,normal,"world")
+print("PASS goal seed 15050: first year unchanged except for the stored origin")

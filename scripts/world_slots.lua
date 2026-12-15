@@ -1,4 +1,5 @@
 local EON = require "scripts.eon"
+local KalduzhHomeworld = require "scripts.kalduzh_homeworld_timeline"
 
 local M = {}
 local SLOTS = { "eon_world", "eon_world_2", "eon_world_3" }
@@ -35,6 +36,13 @@ function M.save(index, world)
     return EON.Save.save(world, SLOTS[index])
 end
 
+local function origin_summary(world)
+    local origin=world.planet.kalduzh_origin
+    if type(origin)~="table" or origin.version~=1 or
+       (origin.kind~="tidal" and origin.kind~="subglacial") then return nil end
+    return {kind=origin.kind,site=origin.site,shelter=origin.shelter}
+end
+
 local function archive_entry(world, reason, active)
     local preview
     if world then
@@ -61,7 +69,8 @@ local function archive_entry(world, reason, active)
             living_societies = world.civilization.living_societies or 0,
             outcome = outcome and outcome.kind or nil,
             outcome_year = outcome and outcome.year or nil,
-            stopped = outcome ~= nil and not world.planetary.observing
+            stopped = outcome ~= nil and not world.planetary.observing,
+            kalduzh_origin = origin_summary(world)
         }
     end
     return {
@@ -108,18 +117,39 @@ local function copy(value)
     return result
 end
 
-function M.preview_new_world(value, check)
+local function prepare_world(value, check, origin_kind)
     prepared = setmetatable({}, { __mode = "k" })
     local seed, reason = M.parse_seed(value)
     if not seed then return nil, reason end
-    if type(check) ~= "function" then return nil, "new_world_check_required" end
+    if origin_kind and origin_kind~="tidal" and origin_kind~="subglacial" then
+        return nil,"new_world_origin_invalid"
+    end
+    if not origin_kind and type(check) ~= "function" then return nil, "new_world_check_required" end
     local world = EON.WorldGen.generate(seed)
-    local ok, eligible = pcall(check, seed, copy(world.planet.map))
-    if not ok then return nil, "new_world_check_failed" end
-    if eligible ~= true then return nil, "new_world_not_eligible" end
+    local map=copy(world.planet.map)
+    if origin_kind then
+        local ok, result=pcall(KalduzhHomeworld.inspect_map,seed,map)
+        if not ok then return nil,"new_world_check_failed" end
+        local route=result[origin_kind]
+        if not route then return nil,"new_world_not_eligible" end
+        world.planet.kalduzh_origin={version=1,model="k2:experimental-timeline-v1",kind=origin_kind,site=route.site,
+            shelter=route.shelter,witness=route.witness}
+    else
+        local ok, eligible=pcall(check,seed,map)
+        if not ok then return nil,"new_world_check_failed" end
+        if eligible~=true then return nil,"new_world_not_eligible" end
+    end
     local ticket={}
     prepared[ticket]=world
     return ticket, copy(archive_entry(world,nil,false))
+end
+
+function M.preview_new_world(value, check)
+    return prepare_world(value,check)
+end
+
+function M.preview_kalduzh_world(value, kind)
+    return prepare_world(value,nil,kind or "invalid")
 end
 
 function M.create_from_preview(index, ticket)
