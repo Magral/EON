@@ -8,6 +8,7 @@ local Identity=require "scripts.procedural_identity"
 local Observations=require "scripts.story_observations"
 local Material=require "scripts.story_material"
 local ResidentLayout=require "scripts.story_resident_layout"
+local OceanResidents=require "scripts.story_ocean_residents"
 local M={}
 
 function M.species(world,species)
@@ -140,6 +141,7 @@ function M.picture(s,ui,c,x,y,w,h)
     local key=seed.."/"..c.id.."/"..r.id.."/"..c.year.."/"..r.biome.."/"..tostring(math.floor(w/h*128+.5))
     local present=c.after.population and c.after.population>0 and c.after.society
     local aquatic=r.biome=="ocean" or r.biome=="wetland"
+    local subwater=ui.water_residents and OceanResidents.layout(c,seed)
     local residents=present and not aquatic and c.species
     local travel=residents and (c.action=="resettle" or c.action=="receive")
         and c.result=="moved" and c.moved and c.moved>0
@@ -179,10 +181,15 @@ function M.picture(s,ui,c,x,y,w,h)
         if not pixels then
             pixels=c.terrain and c.terrain(r,seed,width,height,w/h)
                 or Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture,shore)
-            local Flora=require "scripts.panorama_foreground"
-            local ground=Flora.settings(r)
-            if ground and not c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,56) end
+            if not aquatic then
+                local Flora=require "scripts.panorama_foreground"
+                local ground=Flora.settings(r)
+                if ground and not c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,56) end
+            end
         end
+        -- Paint through the water first; the quay and its submerged feet
+        -- remain in front rather than being dimmed by the cross section.
+        if subwater then pixels=OceanResidents.section(pixels,width,height,subwater.phase) end
         if present then
             local density=math.min(7,3+math.floor(math.sqrt(c.after.population)*.40))
             -- Family reserve scenes have their own composition. In ordinary
@@ -206,6 +213,7 @@ function M.picture(s,ui,c,x,y,w,h)
     end
     gui.set_texture(ui.box(s,x,y,w,h,vmath.vector4(1,1,1,1)),name)
     local residents_featured
+    if subwater then ui.water_residents(s,c,x,y,w,h,subwater) end
     if residents then
         residents_featured=ui.residents(s,c,x,y,w,h,travel,shore)
     end

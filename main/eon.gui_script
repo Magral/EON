@@ -3448,6 +3448,19 @@ local function story_residents(self,c,x,y,w,h,travel,shore)
     end
 end
 
+local function story_water_residents(self,c,x,y,w,h,layout)
+    for i=#layout.nodes,1,-1 do
+        local q=layout.nodes[i]
+        add_species_portrait(self,c.species,x+w*(q.x-.5),y+h*(q.y-.5),h*q.size,true,c.land,
+            {portrait=false,anchored=false,max_width=w*q.span,shade=q.shade,alpha=q.alpha})
+    end
+    if self.android_probe and self.story_water_probe~=c then
+        self.story_water_probe=c
+        print("EON STORY SUBWATER chapter="..c.id.." region="..c.land.id.." species="..c.species.id
+            .." sprite="..layout.file.." illustrations="..#layout.nodes)
+    end
+end
+
 local function story_field(self,species,region,x,y,w,h)
     if region.biome~="ocean" then
         draw_species_bank(self,species,region,x,y,w,h,math.min(w*.70,h*.60))
@@ -3471,7 +3484,7 @@ local function story_field(self,species,region,x,y,w,h)
     gui.set_parent(organism,floor.panel,true)
 end
 
-Story.ui={field=story_field,residents=story_residents,text=add_text,button=add_button,colors=COLORS,box=add_box,wrap=history_wrap,
+Story.ui={field=story_field,residents=story_residents,water_residents=story_water_residents,text=add_text,button=add_button,colors=COLORS,box=add_box,wrap=history_wrap,
     portrait=add_species_portrait,upload=upload_texture}
 
 local function draw_figures_episode(self,g,v)

@@ -3161,6 +3161,10 @@ test("a descendant continues an actual reserve without creating food", function(
     dofile("tests/figures_work.lua")
 end)
 
+test("historical ocean settlements show only their recorded aquatic residents", function()
+    dofile("tests/story_ocean_residents.lua")
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
