@@ -1973,6 +1973,47 @@ function Save.load(slot)
     return nil, primary_reason or backup_reason or "save_read_failed"
 end
 
+-- Strict, non-repairing path for a new world only. sys.load can represent
+-- both a missing file and illegible data as {}, so do not use it as an
+-- absence probe. Check the fallback locations used by raw_save_load too.
+local function path_absent(path)
+    local file, _, code = io.open(path, "rb")
+    if file then file:close(); return false end
+    return code == 2 -- ENOENT; fail closed on permissions or unknown errors
+end
+
+function Save.write_new(world, slot)
+    if type(slot) ~= "string" or not has_current_world(world) then return nil, "invalid_new_world" end
+    if not sys or not sys.load or not sys.save or not io or not io.open then
+        return nil, "new_world_storage_unavailable"
+    end
+    for _, name in ipairs({slot, save_backup_slot(slot)}) do
+        local ok, path = pcall(save_path, name)
+        if not ok or not path_absent(path) or (path ~= name and not path_absent(name)) then
+            return nil, "new_world_slot_not_empty"
+        end
+        local existing, reason = raw_save_load(name)
+        if existing or reason ~= "save_not_found" then return nil, "new_world_slot_not_empty" end
+    end
+    local saved, failure = Save.save(world, slot)
+    if not saved then return nil, failure end
+    local ok, raw = pcall(function() return sys.load(save_path(slot)) end)
+    if not ok or not raw or not has_current_world(raw) or raw.meta.save_revision ~= 2 then
+        return nil, "new_world_readback_failed"
+    end
+    local loaded = safe_validate_saved_world(raw)
+    if not loaded then return nil, "new_world_readback_failed" end
+    local function equal(a,b)
+        if type(a) ~= type(b) then return false end
+        if type(a) ~= "table" then return a == b end
+        for key,value in pairs(a) do if not equal(value,b[key]) then return false end end
+        for key in pairs(b) do if a[key] == nil then return false end end
+        return true
+    end
+    if not equal(world,loaded) then return nil, "new_world_readback_mismatch" end
+    return loaded
+end
+
 EON.Save = Save
 
 return EON

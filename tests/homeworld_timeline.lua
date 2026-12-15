@@ -27,8 +27,7 @@ local function adjacency(a,b)
     return false
 end
 
-function M.inspect(seed, override)
-    local map=E.WorldGen.map_for_seed(seed)
+function M.inspect_map(seed, map, override)
     local by_id=map_for(map.regions)
     local profile=override or Model.profile(seed)
     local out={}
@@ -89,6 +88,10 @@ function M.inspect(seed, override)
         out[kind]=search()
     end
     return out
+end
+
+function M.inspect(seed, override)
+    return M.inspect_map(seed,E.WorldGen.map_for_seed(seed),override)
 end
 
 return M

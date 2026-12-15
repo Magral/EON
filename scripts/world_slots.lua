@@ -96,6 +96,41 @@ function M.list(active, current, save_blocked, previews)
     return entries
 end
 
+-- The preview owns a single fresh generated world. Neither the checker nor
+-- the UI receives a reference to it. Commit writes an inactive slot only;
+-- normal archive navigation can open it later without losing the live world.
+local prepared = setmetatable({}, { __mode = "k" })
+
+local function copy(value)
+    if type(value) ~= "table" then return value end
+    local result={}
+    for k,v in pairs(value) do result[k]=copy(v) end
+    return result
+end
+
+function M.preview_new_world(value, check)
+    prepared = setmetatable({}, { __mode = "k" })
+    local seed, reason = M.parse_seed(value)
+    if not seed then return nil, reason end
+    if type(check) ~= "function" then return nil, "new_world_check_required" end
+    local world = EON.WorldGen.generate(seed)
+    local ok, eligible = pcall(check, seed, copy(world.planet.map))
+    if not ok then return nil, "new_world_check_failed" end
+    if eligible ~= true then return nil, "new_world_not_eligible" end
+    local ticket={}
+    prepared[ticket]=world
+    return ticket, copy(archive_entry(world,nil,false))
+end
+
+function M.create_from_preview(index, ticket)
+    if not SLOTS[index] then return nil, "invalid_world_slot" end
+    if M.active() == index then return nil, "new_world_slot_active" end
+    local world=prepared[ticket]
+    if not world then return nil, "new_world_preview_expired" end
+    prepared[ticket]=nil -- single use, even on storage failure
+    return EON.Save.write_new(world,SLOTS[index])
+end
+
 function M.open(index, options)
     if not SLOTS[index] then return nil, "invalid_world_slot" end
     local requested_seed
