@@ -293,6 +293,35 @@ local function render(plan)
         end
     elseif plan.connection=="repeat" and f.path.goods=="@people" and p.path.goods=="@people" and p.created==f.path.to then
         title="К своим"
+    elseif plan.shortage_repeat and plan.mode~="choice" and not plan.edge and not plan.second then
+        local beat=plan.shortage_repeat
+        local earlier=plan.repeated.year and "в "..plan.repeated.year.." году" or "в прежней записи"
+        if beat=="new" then
+            title="Когда кончились запасы"
+            opening="при прежней поставке "..names(f)[3].." хватало еды на всех. К новой поставке запасы уже иссякли"
+            lead="припасы снова пришли от тех же соседей"
+        elseif beat=="deeper" then
+            title="Нехватка усилилась"
+            opening="к новой поставке нехватка еды стала острее, чем "..earlier
+            local known=plan.repeated.before
+            if known.population and f.before.population and f.before.population<known.population*.95 then
+                opening="в поселении стало меньше жителей. И всё же нехватка еды стала острее, чем "..earlier
+            end
+            lead="соседи снова прислали припасы"
+        elseif beat=="slight" then
+            title="Ещё немного ближе"
+            opening="к новой поставке еды недоставало чуть меньше, чем "..earlier
+            lead="припасы снова пришли от тех же соседей"
+        elseif beat=="lasting" then
+            title="Всё ещё впритык"
+            opening="прошли годы, а к приходу нового груза нехватка еды была почти такой же, как "..earlier
+            lead="соседи по-прежнему присылали припасы"
+        else
+            title="Уже не так голодно"
+            opening="к приходу припасов нехватка уже была меньше, чем "..earlier
+            lead="еда снова пришла от тех же соседей"
+        end
+        tail="запас пополнился, но еды на всех по-прежнему не хватало"
     elseif plan.recovery_delivery and plan.mode~="choice" and not plan.edge and not plan.second then
         title="Еда на сегодня"
         opening=here[1].." "..names(f)[3].." уже хватало еды на всех"

@@ -301,3 +301,43 @@ end
 assert(Close.rasterize(seed,early.land,0,6,9,true,60,false,true)==
     Close.rasterize(seed,early.land,0,6,9,true,60,false,false))
 print("PASS ocean posts",dock_early.id,dock_late.id)
+
+-- Several deliveries on the same road, with the same amount, during a
+-- worsening and then easing shortage. None of them ended the shortage.
+local ocean_repeats={}
+for _,page in ipairs(forest_book.chapters) do
+    if page.region==97 and page.delivered then ocean_repeats[page.id]=page end
+end
+local prior
+for _,pair in ipairs{{119,115,"new","уже иссякли"},{128,119,"deeper","стала острее"},{139,128,"easing","уже была меньше"}} do
+    local page=assert(ocean_repeats[pair[1]])
+    local plan=N.scene(forest_book,page)
+    assert(plan.trace.repeated==pair[2] and plan.trace.shortage_repeat==pair[3])
+    assert(page.before.hunger and page.after.hunger and page.before.security==page.after.security)
+    local title,body,ending=N.read(forest_book,page)
+    assert(title~=prior and body:find(pair[4],1,true) and ending:find("по-прежнему не хватало",1,true))
+    prior=title
+    print("PASS repeat",page.id,title,body,ending)
+end
+
+-- A second world has a slow recovery that stalls below enough food. It must
+-- not receive three identical "easing" chapters or claim eventual recovery.
+local reef_world=E.WorldGen.generate(1466206)
+local reef_session={world=reef_world,rng=E.RNG.for_biosphere(reef_world),season_duration=.65}
+V.connect(reef_session,true)
+while reef_world.meta.year<300 do
+    if not V.advance(reef_session) then V.action(reef_session,"story_skip") end
+end
+local reef_book=reef_world.chronicle.book
+local expected={[61]="new",[67]="easing",[71]="slight",[76]="lasting"}
+local verified=0
+for _,page in ipairs(reef_book.chapters) do
+    if page.region==75 and expected[page.id] then
+        local plan=N.scene(reef_book,page)
+        assert(plan.trace.shortage_repeat==expected[page.id])
+        assert(page.after.hunger and page.after.security==page.before.security)
+        print("PASS second repeat",page.id,N.read(reef_book,page))
+        verified=verified+1
+    end
+end
+assert(verified==4)

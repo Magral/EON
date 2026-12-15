@@ -102,6 +102,32 @@ function M.build(f,history)
         and transfer.received>before.food and before.food>0 and after.food>before.food then
         plan.recovery_delivery=previous.id
     end
+    -- Compare the recipient's condition before recorded arrivals, not
+    -- shipment totals or the effect of intervening years. Repeated entries
+    -- retain the first shipment's snapshots even when the log folds later ones.
+    local previous_delivery=plan.repeated
+    if previous_delivery and f.path.goods=="@food" and f.path.via==previous_delivery.path.via
+        and previous_delivery.subject==f.subject and previous_delivery.where==f.where
+        and before and after and before.hunger==true and after.hunger==true
+        and type(before.food)=="number" and type(after.food)=="number" and after.food>before.food
+        and before.id and before.id==after.id and previous_delivery.before
+        and previous_delivery.before.id==before.id
+        and type(before.security)=="number" and type(previous_delivery.before.security)=="number" then
+        local earlier=previous_delivery.before
+        local delta=before.security-earlier.security
+        if earlier.hunger==false and before.food==0 then
+            plan.shortage_repeat="new"
+        elseif earlier.hunger==true and delta<=-.04 then
+            plan.shortage_repeat="deeper"
+        elseif earlier.hunger==true and delta>=.04 then
+            plan.shortage_repeat="easing"
+        elseif earlier.hunger==true and delta>=.01 and earlier.security>=.90 then
+            plan.shortage_repeat="slight"
+        elseif earlier.hunger==true and math.abs(delta)<.01 and f.year and previous_delivery.year
+            and f.year-previous_delivery.year>=5 then
+            plan.shortage_repeat="lasting"
+        end
+    end
     local past=plan.memory
     if plan.setting and plan.previous and plan.previous.acts then
         for _,act in ipairs(plan.previous.acts) do
@@ -169,7 +195,7 @@ function M.build(f,history)
     end
     plan.trace={craft=plan.craft and plan.craft.kind,journey=plan.journey,
         craft_prior=plan.craft and plan.craft.prior and plan.craft.prior.id,visits=plan.visits,counterpart=plan.counterpart and plan.counterpart.id,reason=f.reason,
-        recovery_delivery=plan.recovery_delivery,condition=plan.setting and plan.setting.verb,previous=plan.previous and plan.previous.id,
+        shortage_repeat=plan.shortage_repeat,recovery_delivery=plan.recovery_delivery,condition=plan.setting and plan.setting.verb,previous=plan.previous and plan.previous.id,
         via=plan.via and plan.via.id,repeated=plan.repeated and plan.repeated.id,
         pattern=plan.pattern,edge=plan.edge and plan.edge.id,mode=plan.mode,subject=f.subject,where=f.where,year=f.year,
         head=head.source or head.verb,detail=plan.detail and (plan.detail.source or plan.detail.verb),
