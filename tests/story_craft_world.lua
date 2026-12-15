@@ -61,3 +61,43 @@ assert(again.repeated.id==first.id and not again.trace.journey)
 assert(next_trip.delivered>first.delivered)
 assert(select(3,N.read(book,next_trip)):find("больше припасов, чем в прошлый раз",1,true))
 print("PASS",first.year,closing)
+
+-- Continue the same generated world: successive reverse deliveries can
+-- leave a hungry town, mere subsistence or a proper reserve. The delivery
+-- recorded after recovery must not take credit for ending the shortage.
+while world.meta.year<250 do
+    if not V.advance(session) then V.action(session,"story_skip") end
+end
+V.action(session,"story_open")
+local visits,diet={}
+book=world.chronicle.book
+for _,l in ipairs(session.story_lines) do
+    if l.region==41 and not l.species then
+        for _,c in ipairs(l.pages) do visits[c.id]=c end
+    elseif l.source=="diet" then
+        for _,c in ipairs(l.pages) do if c.id=="diet37" then diet=c end end
+    end
+end
+local f113,f119,f120,f126=assert(visits[113]),assert(visits[119]),assert(visits[120]),assert(visits[126])
+assert(f113.year==237 and f119.year==243 and f120.year==243 and f126.year==249)
+local a,b,c=N.scene(book,f113),N.scene(book,f120),N.scene(book,f126)
+assert(a.connection=="reverse" and b.connection=="reverse" and c.connection=="reverse")
+assert(a.fact.before.food==0 and a.fact.after.hunger)
+assert(b.previous.id==f119.id and not b.fact.before.hunger and b.fact.after.low)
+assert(c.repeated.id==f120.id and c.fact.before.low and not c.fact.after.low and not c.fact.after.hunger)
+assert(c.fact.before.food>c.fact.transfer.received and c.repeated.transfer.received==c.fact.transfer.received)
+local text1=table.concat({N.read(book,f113)}," ")
+local text2=table.concat({N.read(book,f120)}," ")
+local text3=table.concat({N.read(book,f126)}," ")
+assert(text1~=text2 and text2~=text3 and text1~=text3)
+assert(text1:find("по-прежнему не хватало",1,true))
+assert(text2:find("уже хватало еды",1,true))
+assert(text3:find("столько же",1,true) and text3:find("запас уже не был скудным",1,true))
+assert(not text3:find("голод",1,true))
+assert(diet and diet.year==210 and diet.observation.diet_swap.same_family)
+assert(diet.observation.diet_swap.from.id=="cyanobacteria_s15")
+assert(diet.observation.diet_swap.to.id=="cyanobacteria_s9_s17")
+assert(diet.was:find("Сине-зелёные маты · экотип 15",1,true))
+assert(diet.now:find("Сине-зелёные маты · экотип 17",1,true))
+assert(select(2,N.read(book,diet)):find("одна разновидность сменила другую",1,true))
+print("PASS",text1,text2,text3)

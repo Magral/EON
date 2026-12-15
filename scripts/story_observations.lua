@@ -18,15 +18,25 @@ local function ids(s)
     for id in s:gmatch("[^,]+") do result[id]=true end
     return result
 end
+local function lineage(p)
+    return (p.lineage_id or p.id):match("^[^/]+")
+end
 function M.append(world,lines)
     local planet=world.planet
     local bio=planet.biosphere
-    local names,profiles={},{}
-    for _,s in ipairs(bio.species) do profiles[s.id]=Material.identity(s) names[s.id]=s.name:match("^[^·]+"):gsub("%s+$","") end
+    local names,labels,profiles={},{},{}
+    for _,s in ipairs(bio.species) do
+        profiles[s.id]=Material.identity(s)
+        local separator=s.name:find(" · ",1,true)
+        local base=separator and s.name:sub(1,separator-1) or s.name
+        local ecotype=s.name:match(" · экотип (%d+)$")
+        names[s.id]=base
+        labels[s.id]=ecotype and base.." · экотип "..ecotype or s.name
+    end
     local function food(list)
-        local labels={}
-        for id in list:gmatch("[^,]+") do labels[#labels+1]=names[id] or id end
-        return table.concat(labels,", ")
+        local result={}
+        for id in list:gmatch("[^,]+") do result[#result+1]=labels[id] or id end
+        return table.concat(result,", ")
     end
     local diets,sites={},{}
     local prior={}
@@ -38,12 +48,22 @@ function M.append(world,lines)
     end
     for i,e in ipairs((bio.interactions or {}).events or {}) do
         if e.kind=="diet" and names[e.species_id] then
-            local old=ids(e.before)
+            local old,new=ids(e.before),ids(e.after)
+            local added,removed=0,0
+            local out
+            for id in pairs(new) do if not old[id] then added=added+1 end end
+            for id in pairs(old) do
+                if not new[id] then removed=removed+1; out=id end
+            end
             for id in e.after:gmatch("[^,]+") do
                 if not old[id] and names[id] then
                     local prey={id=id,species=profiles[id]}
                     local f={subject=e.species_id,participants={{id=e.species_id,species=profiles[e.species_id]},prey},
                         acts={{subject="@diet",verb="вошли",object=prey}}}
+                    if added==1 and removed==1 and profiles[out] then
+                        f.diet_swap={from={id=out,species=profiles[out]},to=prey,
+                            same_family=lineage(profiles[out])==lineage(profiles[id]) and names[out]==names[id]}
+                    end
                     local c=page("diet",i,e,f,names[e.species_id])
                     c.was,c.now=food(e.before),food(e.after)
                     remember(c,"food/"..e.species_id)

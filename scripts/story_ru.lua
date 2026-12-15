@@ -195,7 +195,20 @@ local function render(plan)
             opening=sentence(outline)
         end
     end
-    if plan.mode=="echo" and plan.head.subject=="@diet" and plan.recall.subject=="@diet" then
+    if f.diet_swap then
+        local swap=f.diet_swap
+        local former=names({participants={swap.from}})
+        local present=names({participants={swap.to}})
+        title="Смена рациона"
+        if swap.same_family then
+            opening="в рационе "..names(f)[2].." по-прежнему "..present[1]
+            lead="но одна разновидность сменила другую"
+        else
+            opening="прежде в рацион "..names(f)[2].." входили "..former[1]
+            lead="теперь их место в рационе заняли "..present[1]
+        end
+        tail=""
+    elseif plan.mode=="echo" and plan.head.subject=="@diet" and plan.recall.subject=="@diet" then
         opening="когда-то в рационе "..names(f)[2].." появились "..names({participants={plan.recall.object}})[1]
         lead="теперь в нём "..(plan.recall.object.id==plan.head.object.id and "снова " or "ещё и ")..names({participants={plan.head.object}})[1]
     elseif plan.mode=="echo" and not f.transition then
@@ -240,18 +253,42 @@ local function render(plan)
             end
         end
     elseif plan.connection=="reverse" and f.path.goods=="@food" and p.path.goods=="@people" and p.created==f.path.from then
-        title="Обратный путь"
-        opening="когда-то часть "..names(f)[2].." ушла "..here[3].." и основала поселение по соседству"
-        if plan.counterpart and plan.counterpart~=p and plan.counterpart.path.goods=="@people" and plan.counterpart.year and p.year and plan.counterpart.year>p.year+1 then
-            opening="по этому пути "..here[3].." ушли сначала основатели нового поселения, а годы спустя — их земляки"
-        end
-        lead="теперь из нового поселения в старое отправили еду"
-
-        if plan.previous and plan.previous.after and plan.previous.before and plan.previous.before.hunger
-            and not plan.previous.after.hunger and f.before and not f.before.hunger and plan.detail and plan.detail.verb=="@small" then
-            tail="к тому времени "..here[1].." уже не голодали"
-            if f.transfer.received>f.before.food then
-                tail=tail..". Прислали больше, чем у "..names(f)[2].." было в запасе. И всё же еды осталось в обрез"
+        local prior=plan.repeated
+        local arrives=f.transfer and f.transfer.received
+        local already_recovered=plan.previous and plan.previous.after and plan.previous.before
+            and plan.previous.before.hunger and not plan.previous.after.hunger and f.before and not f.before.hunger
+        if prior and prior.path.via==f.path.via and prior.transfer and arrives and f.before and f.after then
+            local delta=arrives-prior.transfer.received
+            title="Снова тем же путём"
+            opening="из нового поселения снова пришла еда"
+            lead="прислали "..(math.abs(delta)<1e-8 and "столько же, сколько" or delta>0 and "больше, чем" or "меньше, чем").." в прошлый раз"
+            if f.before.hunger and f.after.hunger then
+                title="Припасы, но не передышка"
+                if f.before.food==0 then opening="к приходу нового груза старые запасы иссякли" end
+                tail="запас пополнился, но еды на всех по-прежнему не хватало"
+            elseif already_recovered then
+                title="После голода"
+                opening="в старом поселении уже хватало еды на всех, когда пришла новая поставка"
+                if f.after.low then tail="даже с этой поставкой в запасе ещё было немного еды" end
+            elseif f.before.low and not f.after.low and not f.after.hunger then
+                title="Больше не впритык"
+                if f.before.food and f.before.food>arrives then
+                    opening="в этот раз в старом поселении уже было больше припасов, чем привезли соседи"
+                end
+                tail="после поставки запас уже не был скудным"
+            end
+        else
+            title="Обратный путь"
+            opening="когда-то часть "..names(f)[2].." ушла "..here[3].." и основала поселение по соседству"
+            if plan.counterpart and plan.counterpart~=p and plan.counterpart.path.goods=="@people" and plan.counterpart.year and p.year and plan.counterpart.year>p.year+1 then
+                opening="по этому пути "..here[3].." ушли сначала основатели нового поселения, а годы спустя — их земляки"
+            end
+            lead="теперь из нового поселения в старое отправили еду"
+            if already_recovered and plan.detail and plan.detail.verb=="@small" then
+                tail="к тому времени "..here[1].." уже не голодали"
+                if arrives and arrives>f.before.food then
+                    tail=tail..". Прислали больше, чем у "..names(f)[2].." было в запасе. И всё же еды осталось в обрез"
+                end
             end
         end
     elseif plan.connection=="repeat" and f.path.goods=="@people" and p.path.goods=="@people" and p.created==f.path.to then
