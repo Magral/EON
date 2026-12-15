@@ -201,6 +201,25 @@ local before_bank=assert(V.chapter_shore(habitat,3874973,768,320))
 local after_bank=assert(V.chapter_shore(delivery,3874973,768,320))
 assert(before_bank.center==after_bank.center and before_bank.channel==after_bank.channel)
 
+-- Residents stay on the same side of the water as their actual
+-- settlement. Producers remain recognizable producers; no walkers are added.
+local Residents=require "scripts.story_resident_layout"
+local fern=assert(Residents.forest(late,same_bank))
+assert(late.species.id=="spore_fern_s12" and late.species.role=="producer")
+assert(#fern==2 and fern[1].size>fern[2].size)
+assert(Residents.caption(late):find("Жители: Споровый папоротник",1,true))
+local animal=assert(Residents.forest(delivery,after_bank))
+assert(delivery.species.id:match("^grazer") and late.species.id~=delivery.species.id)
+assert(not Residents.forest(habitat,before_bank))
+for _,pair in ipairs{{fern,same_bank},{animal,after_bank}} do
+    local points,frame=pair[1],pair[2]
+    for _,q in ipairs(points) do
+        assert(q.x-q.span*.5>.0 and q.x+q.span*.5<1 and q.y>0)
+        assert(math.abs(q.x-frame.channel)>q.span*.5+.145)
+    end
+end
+print("PASS residents",late.species.id,delivery.species.id)
+
 -- A finished slice never advances the world; leaving the reader drops
 -- an unfinished worker instead of allowing an old page to alter the view.
 local s={view="history",story_open=true,world=land_world}

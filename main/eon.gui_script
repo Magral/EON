@@ -3403,6 +3403,29 @@ local function draw_history_event(self, g, event, cause, effect, era)
 end
 
 local function story_residents(self,c,x,y,w,h,travel,shore)
+    if not travel then
+        local layout=require("scripts.story_resident_layout").forest(c,shore)
+        local file,ratio=StoryFauna.shape(c.species,self.world.meta.seed)
+        if layout and file then
+            -- Paint one readable foreground subject and a smaller one near
+            -- the houses, on the same bank. All marks are illustrative.
+            for i=#layout,1,-1 do
+                local q=layout[i]
+                local cx,ground=x+w*(q.x-.5),y+h*(q.y-.5)
+                local diameter,span=h*q.size,w*q.span
+                local width=math.min(diameter*.92*ratio,span)
+                species_contact_shadow(self,cx,ground+1,width*.90,h*(i==1 and .041 or .024),.56)
+                add_species_portrait(self,c.species,cx,ground,diameter,true,c.land,
+                    {portrait=false,anchored=true,max_width=span,shade=q.shade})
+            end
+            if self.android_probe and self.story_resident_probe~=c then
+                self.story_resident_probe=c
+                print("EON STORY RESIDENTS chapter="..c.id.." region="..c.land.id.." species="..c.species.id
+                    .." sprite="..file.." illustrations="..#layout)
+            end
+            return
+        end
+    end
     -- In a confirmed departure, compose the moving group along the open
     -- foreground and set the home off-centre. The screen direction is
     -- illustrative and never a claim about a real heading or mapped route.

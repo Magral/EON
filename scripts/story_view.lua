@@ -7,6 +7,7 @@ local Town=require "scripts.settlement_art"
 local Identity=require "scripts.procedural_identity"
 local Observations=require "scripts.story_observations"
 local Material=require "scripts.story_material"
+local ResidentLayout=require "scripts.story_resident_layout"
 local M={}
 
 function M.species(world,species)
@@ -275,7 +276,7 @@ function M.draw(s,g,u)
     u.box(s,ix,foot+caption,art_w-4,1,gold)
     if c.species then
         u.portrait(s,c.species,left+48,foot+caption*.50,55,true,c.land)
-        u.wrap(s,ix+16,foot+35,art_w-144,c.species.name,.53,C.text)
+        u.wrap(s,ix+16,foot+35,art_w-144,ResidentLayout.caption(c),.53,C.text)
     end
     if c.portrait and c.land then
         local biome=E.Biomes[c.land.biome]
