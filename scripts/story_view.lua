@@ -204,13 +204,15 @@ function M.picture(s,ui,c,x,y,w,h)
         end
     end
     gui.set_texture(ui.box(s,x,y,w,h,vmath.vector4(1,1,1,1)),name)
+    local residents_featured
     if residents then
-        ui.residents(s,c,x,y,w,h,travel,shore)
+        residents_featured=ui.residents(s,c,x,y,w,h,travel,shore)
     end
     if travel and s.story_diagnose and s.picture_probe~=key then
         s.picture_probe=key
         print("EON STORY SCENE "..c.region.." -> "..c.other_region.." moved="..c.moved)
     end
+    return residents_featured==true
 end
 
 local function value(n)
@@ -261,7 +263,10 @@ function M.draw(s,g,u)
         -- The open page, not the surrounding controls, owns the phone screen.
         u.box(s,ix,cy,art_w+2,body_h+2,gold)
         u.box(s,ix,cy,art_w-2,body_h-2,deep)
-        local caption=49
+        local packed=c.land and c.land.biome=="temperate_forest" and not c.observation and not c.portrait
+            and not c.terrain and not c.reserve_scene
+        local caption=packed and 43 or 49
+        local featured
         local art_y,art_h=(top+foot+caption)*.5,body_h-caption
         if c.portrait and c.land then
             local w,h=art_w-5,art_h-4
@@ -280,13 +285,27 @@ function M.draw(s,g,u)
             u.wrap(s,ix,cy-23,art_w*.84,c.now,.60,C.text)
         else
             local art_y,art_h=(top+foot+caption)*.5,body_h-caption
-            M.picture(s,u,c,ix,art_y,art_w-5,art_h-4)
+            featured=M.picture(s,u,c,ix,art_y,art_w-5,art_h-4)
         end
         u.box(s,ix,foot+caption*.5,art_w-4,caption-3,deep)
         u.box(s,ix,foot+caption,art_w-4,1,gold)
+        local caption_left=left+22
         if c.species then
-            u.portrait(s,c.species,left+48,foot+caption*.50,55,true,c.land)
-            u.wrap(s,ix+16,foot+35,art_w-144,ResidentLayout.caption(c),.53,C.text)
+            if featured then
+                local label=u.wrap(s,caption_left,foot+caption-6,art_w-46,ResidentLayout.caption(c),.49,C.text)
+                gui.set_pivot(label,gui.PIVOT_NW)
+            else
+                u.portrait(s,c.species,left+48,foot+caption*.50,packed and 36 or 55,true,c.land)
+                u.wrap(s,ix+16,foot+35,art_w-144,ResidentLayout.caption(c),.53,C.text)
+            end
+            if s.android_probe and packed then
+                local mode=featured and "in_scene" or "portrait"
+                local key=tostring(c.id)..":"..mode
+                if s.story_caption_probe~=key then
+                    s.story_caption_probe=key
+                    print("EON STORY CAPTION chapter="..c.id.." mode="..mode)
+                end
+            end
         end
         if c.portrait and c.land then
             local biome=E.Biomes[c.land.biome]
@@ -299,7 +318,14 @@ function M.draw(s,g,u)
         elseif before.population and after.population then change="Население   "..math.ceil(before.population).." → "..math.ceil(after.population)
         elseif after.population then change="Население   "..math.ceil(after.population)
         elseif after.source and before.source then change="Популяция   "..value(before.source).." → "..value(after.source) end
-        if change then text(s,ix+16,foot+12,change,.40,C.accent) end
+        if change then
+            if featured then
+                local metric=text(s,caption_left,foot+11,change,.42,C.accent)
+                gui.set_pivot(metric,gui.PIVOT_W)
+            else
+                text(s,ix+16,foot+12,change,.40,C.accent)
+            end
+        end
     end
     u.box(s,tx,cy,text_w+2,body_h+2,blue)
     u.box(s,tx,cy,text_w-2,body_h-2,C.panel)

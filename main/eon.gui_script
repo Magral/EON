@@ -3423,7 +3423,7 @@ local function story_residents(self,c,x,y,w,h,travel,shore)
                 print("EON STORY RESIDENTS chapter="..c.id.." region="..c.land.id.." species="..c.species.id
                     .." sprite="..file.." illustrations="..#layout)
             end
-            return
+            return true
         end
     end
     -- In a confirmed departure, compose the moving group along the open
