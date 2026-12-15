@@ -1,5 +1,6 @@
 local EON = require "scripts.eon"
 local DarkMats = require "scripts.kalduzh_dark_mats"
+local FoodView = require "scripts.kalduzh_food_view"
 local KalduzhHomeworld = require "scripts.kalduzh_homeworld_timeline"
 
 local M = {}
@@ -44,7 +45,7 @@ local function origin_summary(world)
     return {kind=origin.kind,site=origin.site,shelter=origin.shelter}
 end
 
-local function archive_entry(world, reason, active)
+local function archive_entry(world, reason, active, preparing)
     local preview
     if world then
         local population = 0
@@ -71,7 +72,9 @@ local function archive_entry(world, reason, active)
             outcome = outcome and outcome.kind or nil,
             outcome_year = outcome and outcome.year or nil,
             stopped = outcome ~= nil and not world.planetary.observing,
-            kalduzh_origin = origin_summary(world)
+            kalduzh_origin = origin_summary(world),
+            -- Never relabel a mature world's current stock as its initial model.
+            kalduzh_initial_food = preparing and FoodView.read(world.planet) or nil
         }
     end
     return {
@@ -149,7 +152,7 @@ local function prepare_world(value, check, origin_kind)
     end
     local ticket={}
     prepared[ticket]=world
-    return ticket, copy(archive_entry(world,nil,false))
+    return ticket, copy(archive_entry(world,nil,false,true))
 end
 
 function M.preview_new_world(value, check)

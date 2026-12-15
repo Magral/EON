@@ -58,12 +58,17 @@ local function test()
     assert(ice.planet.kalduzh_origin.kind=="subglacial" and #ice.planet.biosphere.species==8)
     assert(ice.planet.kalduzh_origin.site==2 and ice.planet.kalduzh_origin.shelter==3)
     local mats=assert(ice.planet.kalduzh_origin.dark_mats)
+    local deep=assert(ice.planet.kalduzh_origin.deep_precursor)
+    assert(deep.region_id==2 and deep.population==.12 and deep.last_consumed==0)
+    equal(deep,assert(Slots.load(3)).planet.kalduzh_origin.deep_precursor)
     assert(mats.region_id==2 and mats.stock>0 and mats.current_flux>=.30)
     equal(mats,assert(Slots.load(3)).planet.kalduzh_origin.dark_mats)
     local initial=mats.stock
     local ice_rng=E.RNG.for_biosphere(ice)
     E.Biosphere.step(ice,ice_rng)
     assert(mats.stock>initial and mats.stock<mats.capacity)
+    assert(deep.population>.12 and deep.last_consumed>0)
+    local fed_population=deep.population
     mats.current_flux=0
     local charged=mats.stock
     E.Biosphere.step(ice,ice_rng)
@@ -72,6 +77,12 @@ local function test()
     equal(ice,assert(Slots.load(3)))
     print(("EON K2 DARK MATS PASS site=%d start=%.5f fed=%.5f cutoff=%.5f"):format(
         mats.region_id,initial,charged,mats.stock))
+    for _=1,24 do E.Biosphere.step(ice,ice_rng) end
+    assert(deep.population<.12)
+    assert(Slots.save(3,ice))
+    equal(ice,assert(Slots.load(3)))
+    print(("EON K2 DEEP PRECURSOR PASS site=%d start=0.12000 fed=%.5f cutoff=%.5f"):format(
+        deep.region_id,fed_population,deep.population))
     local cards=Slots.list(1,old,false)
     assert(not cards[1].preview.kalduzh_origin)
     assert(cards[2].preview.kalduzh_origin.kind=="tidal")

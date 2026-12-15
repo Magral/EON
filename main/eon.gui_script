@@ -3942,6 +3942,16 @@ local function draw_outcome(self, g)
     end
 end
 
+local function draw_origin_food(self,x,y,w,food,initial)
+    local width=math.min(w,356)
+    life_frame(self,x,y,width,58,COLORS.migration)
+    add_text(self,x,y+16,"ПИЩЕВАЯ БАЗА · ТЁМНЫЕ МАТЫ",.52,COLORS.text)
+    local context=initial and "СТАРТОВАЯ МОДЕЛЬ" or "ТЕКУЩЕЕ СОСТОЯНИЕ"
+    add_text(self,x,y+1,context.." · РЕГИОН "..food.region_id,.43,COLORS.accent)
+    local value=string.format("Запас %.3f / %.3f усл. ед.",food.stock,food.capacity):gsub("%.",",",2)
+    add_text(self,x,y-15,value,.47,COLORS.muted)
+end
+
 local function draw_creator(self,g)
     local c=self.world.creator
     local x=g.width*.5
@@ -3973,6 +3983,9 @@ local function draw_creator(self,g)
             add_button(self,x,y-177,240,32,"ОСТАВИТЬ БЕЗ НАБЛЮДЕНИЯ","origin_survey_defer",false)
         end
         add_button(self,x,y-229,155,32,"НАЗАД","origin_survey_close",false)
+        -- Keep live food on its own card, outside the stored survey snapshot.
+        local food=require("scripts.kalduzh_food_view").read(self.world.planet)
+        if food then draw_origin_food(self,x,y-281,w,food,false) end
         if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
         return
     elseif survey then
@@ -4098,10 +4111,13 @@ local function draw_worlds(self, g)
             if draft.route then
                 add_text(self,center,g.height*.74,"СИД "..draft.card.seed.."  ·  ПУТЬ К УКРЫТИЮ ПРОВЕРЕН",.49,COLORS.accent)
             end
-            draw_world_preview(self,draft.card,draft.slot,center,g.height*.55,math.min(192,g.height*.31))
-            add_text(self,center,g.height*.34,"ТЕКУЩАЯ ПЛАНЕТА ОСТАНЕТСЯ АКТИВНОЙ",.49,COLORS.muted)
-            add_button(self,center-104,g.height*.23,170,44,"К ВВОДУ СИДА","seed_preview_back",false)
-            add_button(self,center+104,g.height*.23,170,44,"В АРХИВ","seed_preview_commit",true)
+            local food=draft.card.preview.kalduzh_initial_food
+            draw_world_preview(self,draft.card,draft.slot,center,g.height*(food and .56 or .55),math.min(192,g.height*.31))
+            if food then draw_origin_food(self,center,g.height*.342,width,food,true) end
+            add_text(self,center,g.height*(food and .26 or .34),"ТЕКУЩАЯ ПЛАНЕТА ОСТАНЕТСЯ АКТИВНОЙ",.49,COLORS.muted)
+            local button_y=g.height*(food and .184 or .23)
+            add_button(self,center-104,button_y,170,44,"К ВВОДУ СИДА","seed_preview_back",false)
+            add_button(self,center+104,button_y,170,44,"В АРХИВ","seed_preview_commit",true)
             return
         end
         local origin=can_preview_archive(self) and archive_origin_label(self.archive_origin_mode)

@@ -77,58 +77,101 @@ local origin_ticket,origin_card=Slots.preview_kalduzh_world(15050,"subglacial")
 assert(origin_ticket and origin_card.preview.kalduzh_origin.site==2)
 local tagged=assert(Slots.create_from_preview(3,origin_ticket))
 local normal=E.WorldGen.generate(15050)
-local mats=assert(tagged.planet.kalduzh_origin.dark_mats)
-assert(mats.region_id==2 and tagged.planet.kalduzh_origin.shelter==3)
+local origin=tagged.planet.kalduzh_origin
+local mats,precursor=assert(origin.dark_mats),assert(origin.deep_precursor)
+assert(mats.region_id==2 and precursor.region_id==2 and origin.shelter==3)
+assert(precursor.id=="kalduzh_deep_precursor" and precursor.population==.12 and precursor.last_consumed==0)
 assert(mats.current_flux>=.30 and mats.source.salts>=.24 and mats.source.salts<=.66)
 assert(mats.current_flux==mats.source.deep_heat*mats.source.substrate)
 assert(mats.stock>0 and mats.stock<mats.capacity and mats.capacity<=3)
-assert(#tagged.planet.biosphere.species==8 and not tagged.civilization.societies[1])
+assert(#tagged.planet.biosphere.species==8 and not tagged.civilization.societies[1]
+    and not tagged.creator.pending)
 local function equal(a,b,path)
     assert(type(a)==type(b),path)
     if type(a)~="table" then assert(a==b,path); return end
     for k,v in pairs(a) do equal(v,b[k],path.."."..tostring(k)) end
     for k in pairs(b) do assert(a[k]~=nil,path.."."..tostring(k)) end
 end
-local dormant,bare=copy(tagged),copy(tagged)
+local dormant,bare,mats_only=copy(tagged),copy(tagged),copy(tagged)
 dormant.planet.kalduzh_origin.dark_mats.current_flux=0
+mats_only.planet.kalduzh_origin.deep_precursor=nil
 bare.planet.kalduzh_origin.dark_mats=nil
+bare.planet.kalduzh_origin.deep_precursor=nil
 assert(E.Save.save(bare,"legacy_ice_marker"))
 bare=assert(E.Save.load("legacy_ice_marker"))
-local initial=mats.stock
-local rng_a,rng_b,rng_c,rng_d=E.RNG.for_biosphere(tagged),E.RNG.for_biosphere(dormant),
-    E.RNG.for_biosphere(bare),E.RNG.for_biosphere(normal)
-for _=1,8 do
-    E.Biosphere.step(tagged,rng_a)
-    E.Biosphere.step(dormant,rng_b)
-    E.Biosphere.step(bare,rng_c)
-    E.Biosphere.step(normal,rng_d)
+assert(E.Save.save(mats_only,"legacy_mats_only"))
+mats_only=assert(E.Save.load("legacy_mats_only"))
+local function step(w,season)
+    local r=E.RNG.for_biosphere(w)
+    if season then E.Biosphere.season_step(w,r) else E.Biosphere.step(w,r) end
+    w.rng_states.biosphere=r:get_state()
 end
-assert(mats.stock>initial and mats.stock<mats.capacity)
+
+-- Compare the same season with and without grazing. There are no other
+-- differences to the local mats stock, so the exact debit is observable.
+local grazed,ungrazed=copy(tagged),copy(mats_only)
+step(grazed,true); step(ungrazed,true)
+local fed=grazed.planet.kalduzh_origin
+local alone=ungrazed.planet.kalduzh_origin
+assert(fed.deep_precursor.last_consumed>0)
+assert(math.abs((alone.dark_mats.stock-fed.dark_mats.stock)-fed.deep_precursor.last_consumed)<1e-12)
+assert(fed.deep_precursor.population-precursor.population<=.54*fed.deep_precursor.last_consumed)
+
+local initial,p_initial=mats.stock,precursor.population
+for _=1,8 do
+    step(tagged); step(dormant); step(bare); step(mats_only); step(normal)
+end
+assert(mats.stock>initial and mats.stock<mats.capacity and precursor.population>p_initial)
 assert(dormant.planet.kalduzh_origin.dark_mats.stock<initial)
-assert(not bare.planet.kalduzh_origin.dark_mats)
-assert(rng_a:get_state()==rng_b:get_state() and rng_a:get_state()==rng_c:get_state()
-    and rng_a:get_state()==rng_d:get_state())
-local saved_a=copy(tagged)
-saved_a.planet.kalduzh_origin=nil
-equal(saved_a,normal,"surface unchanged")
-bare.planet.kalduzh_origin=nil
-equal(bare,normal,"old marker unchanged")
-local fed_after_eight=mats.stock
+assert(not bare.planet.kalduzh_origin.dark_mats and not bare.planet.kalduzh_origin.deep_precursor)
+assert(mats_only.planet.kalduzh_origin.dark_mats.stock>mats.stock
+    and not mats_only.planet.kalduzh_origin.deep_precursor)
+for _,state in ipairs({tagged,dormant,bare,mats_only}) do
+    local surface=copy(state)
+    surface.planet.kalduzh_origin=nil
+    equal(surface,normal,"ordinary biosphere, societies, Creator and RNG unchanged")
+end
+local fed_after_eight,p_fed_eight=mats.stock,precursor.population
+local cutoff_after_eight=dormant.planet.kalduzh_origin.dark_mats.stock
 assert(Slots.save(3,tagged))
 local reloaded=assert(Slots.load(3))
 equal(tagged,reloaded,"native-format initial readback")
-local function next_year(w)
-    local r=E.RNG.for_biosphere(w)
-    E.Biosphere.step(w,r)
-    w.rng_states.biosphere=r:get_state()
-end
-next_year(tagged); next_year(reloaded)
+step(tagged); step(reloaded)
 equal(tagged,reloaded,"reloaded next year")
 local lit,dark=copy(tagged),copy(tagged)
 dark.planet.climate.orbit=nil
 dark.planet.climate.insolation=0
-next_year(lit); next_year(dark)
-equal(lit.planet.kalduzh_origin.dark_mats,dark.planet.kalduzh_origin.dark_mats,"stock grows independently of light")
+step(lit); step(dark)
+equal(lit.planet.kalduzh_origin,dark.planet.kalduzh_origin,"dark food chain independent of light")
+for _=9,25 do step(dormant) end
+local depleted=dormant.planet.kalduzh_origin
+local p_cutoff_25=depleted.deep_precursor.population
+assert(p_cutoff_25<p_initial,"isolated population survives briefly on residual mats, then declines")
+for _=26,200 do step(dormant) end
+assert(depleted.deep_precursor.population==0 and depleted.deep_precursor.last_consumed==0)
+depleted.dark_mats.current_flux=depleted.dark_mats.source.initial_flux
+step(dormant)
+assert(depleted.deep_precursor.population==0 and depleted.deep_precursor.last_consumed==0,"no spontaneous respawn")
+
+-- Separate blank in-memory slots for two independently screened seeds.
+local function new_subglacial(seed)
+    files[path("eon_world_3")],files[path("eon_world_3_backup")]=nil,nil
+    local ticket,card=Slots.preview_kalduzh_world(seed,"subglacial")
+    assert(ticket,card)
+    return assert(Slots.create_from_preview(3,ticket))
+end
+local other=new_subglacial(15159)
+assert(other.planet.kalduzh_origin.deep_precursor.region_id==10)
+local p_other=other.planet.kalduzh_origin.deep_precursor.population
+step(other)
+assert(other.planet.kalduzh_origin.deep_precursor.population>p_other)
+local weak=new_subglacial(15299)
+assert(weak.planet.kalduzh_origin.site==3 and weak.planet.kalduzh_origin.dark_mats.stock<.25)
+assert(not weak.planet.kalduzh_origin.deep_precursor)
+for _=1,8 do step(weak) end
+assert(weak.planet.kalduzh_origin.dark_mats.stock>.25 and not weak.planet.kalduzh_origin.deep_precursor)
+print("PASS independently screened seed 15159 grows; marginal 15299 gets mats only and no late spawn")
+
 local Model=require "scripts.kalduzh_homeworld_scenario"
 local fresh_map=E.WorldGen.generate(15050).planet.map
 local source=Model.profile(15050)
@@ -154,4 +197,6 @@ equal(with,without,"loss of substrate alone blocks the route")
 assert(not Slots.preview_kalduzh_world(1152019,"subglacial"))
 assert(Slots.active()==1 and files[path("eon_world")].meta.integrity_checksum==old)
 print(("PASS dark mats, site=2 stock %.5f -> %.5f; cutoff %.5f, save/reload; unchanged surface"):format(
-    initial,fed_after_eight,dormant.planet.kalduzh_origin.dark_mats.stock))
+    initial,fed_after_eight,cutoff_after_eight))
+print(("PASS deep precursor site 2, %.5f -> %.5f at year 8; cutoff %.5f at year 25; no return from extinction"):format(
+    p_initial,p_fed_eight,p_cutoff_25))
