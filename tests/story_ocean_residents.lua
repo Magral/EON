@@ -78,17 +78,18 @@ local function equal(a,b)
     for k in pairs(b) do if a[k]==nil then return false end end
     return true
 end
-local previous_sys,previous_gui,previous_vmath=sys,gui,vmath
+local previous_sys,previous_gui,previous_vmath,previous_socket=sys,gui,vmath,socket
 local saves={}
 sys={load=function(path) return clone(saves[path] or {}) end,
     save=function(path,record) saves[path]=clone(record); return true end}
 gui={set_texture=function() end}
 vmath={vector4=function() return {} end}
+socket={gettime=function() return 0 end}
 
 local rendered,marked=0,0
 local function render(chapter,water)
     local pixels
-    local ui={box=function() end,upload=function(_,name,width,height,p)
+    local ui={box=function() end,text=function() end,colors={},upload=function(_,name,width,height,p)
         assert(#p==width*height*4)
         pixels=p
         rendered=rendered+1
@@ -100,7 +101,13 @@ local function render(chapter,water)
             marked=marked+1
         end
     end
-    V.picture({world=world,dynamic_textures={}},ui,chapter,0,0,506,296)
+    local session={world=world,dynamic_textures={},view="history",story_open=true}
+    V.picture(session,ui,chapter,0,0,506,296)
+    if session.story_scenery_job then
+        assert(not pixels,"a partly painted image must not be uploaded")
+        V.tick_art(session,socket.gettime)
+        V.picture(session,ui,chapter,0,0,506,296)
+    end
     return pixels
 end
 assert(E.Save.save(world,"story_ocean"))
@@ -110,7 +117,7 @@ local underwater=render(departure,true)
 local no_residents=render(empty,true)
 saves={} -- Compare independent snapshots, not the extra backup file.
 assert(E.Save.save(world,"story_ocean"))
-gui,vmath,sys=previous_gui,previous_vmath,previous_sys
+gui,vmath,sys,socket=previous_gui,previous_vmath,previous_sys,previous_socket
 assert(equal(old,saves),"showing a chapter changes the save")
 assert(normal~=underwater and no_residents and rendered==3 and marked==1)
 local first_surface=math.ceil(.298*(320-1))*768*4+1
@@ -142,3 +149,25 @@ other=clone(archive)
 other.light=13
 assert(art~=paint(other))
 print("Story ocean light: seeded banks, surface bands, historical moisture and biomass")
+
+-- Real ocean page bytes are unaffected by suspending and resuming its painter.
+local view=require "scripts.story_view"
+local steps=0
+local job={key="real ocean",worker=coroutine.create(function()
+    return Sea.rasterize(archive,3874973,187,94,506/296,function()
+        steps=steps+1
+        coroutine.yield()
+    end)
+end)}
+local state={view="history",story_open=true,story_scenery_job=job}
+local function time() return 0 end
+for i=1,23 do
+    view.tick_art(state,time)
+    assert(steps==i and state.story_scenery_job==job and not state.story_scenery)
+end
+view.tick_art(state,time)
+assert(state.story_scenery.pixels==art and state.scene_dirty and not state.story_scenery_job)
+local stale={view="planet",story_open=true,story_scenery_job={worker=coroutine.create(function() error("stale render") end)}}
+view.tick_art(stale,time)
+assert(not stale.story_scenery_job and not stale.story_scenery and not stale.scene_dirty)
+print("Story ocean light: interrupted background is byte-exact and leaving cancels pending work")

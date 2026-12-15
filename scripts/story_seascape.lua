@@ -23,7 +23,7 @@ local function field(x,y,k)
     return mix(mix(lattice[p],lattice[p+1],s),mix(lattice[p+127],lattice[p+128],s),t)
 end
 
-function M.rasterize(r,seed,w,h,aspect)
+function M.rasterize(r,seed,w,h,aspect,checkpoint)
     local sun,sy,_,k=Map.landscape_light(seed,r.id,r.light)
     local energy=unit(((r.light or 9)-3)/10)
     k=k%16001
@@ -107,6 +107,7 @@ function M.rasterize(r,seed,w,h,aspect)
             row[i+1]=string.char(byte(r0*light),byte(g0*light),byte(b0*(.79+.21*light)),255)
         end
         rows[j+1]=table.concat(row)
+        if checkpoint and j%4==3 then checkpoint() end
     end
     return table.concat(rows)
 end

@@ -134,6 +134,19 @@ function M.tick_art(s,now)
     end
 end
 
+local function scenery_pixels(s,key,rasterize)
+    local scenery=s.story_scenery
+    if scenery and scenery.key==key then return true,scenery.pixels end
+    if not s.story_scenery_job or s.story_scenery_job.key~=key then
+        local job={key=key}
+        job.worker=coroutine.create(function()
+            return rasterize(function() if socket.gettime()>=job.deadline then coroutine.yield() end end)
+        end)
+        s.story_scenery_job=job
+    end
+    return false
+end
+
 function M.picture(s,ui,c,x,y,w,h)
     local r=c.land
     local seed=s.world.meta.seed
@@ -152,36 +165,34 @@ function M.picture(s,ui,c,x,y,w,h)
     if not texture or texture.revision~=key then
         local color=Identity.planet(s.world).biome_colors[r.biome]
         local painted=shore and r.biome=="temperate_forest"
-        local pixels
+        local ocean=r.biome=="ocean" and not c.terrain and not c.observation and not c.reserve_scene and not c.portrait
+        local ready,pixels=true,nil
         if painted then
             local Valley=require "scripts.temperate_illustration"
             local elevation,moisture,life=r.elevation or .4,r.moisture or r.climate_mean_moisture or .4,r.biomass or 0
             local site_key=table.concat({seed,r.id,r.biome,width,height,w/h,r.light or 9,elevation,moisture,life},"/")
-            local scenery=s.story_scenery
-            if scenery and scenery.key==site_key then
-                pixels=scenery.pixels
-            else
-                if not s.story_scenery_job or s.story_scenery_job.key~=site_key then
-                    local job={key=site_key}
-                    job.worker=coroutine.create(function()
-                        return Valley.rasterize(seed,r.id,width,height,w/h,r.light or 9,elevation,moisture,life,
-                            function() if socket.gettime()>=job.deadline then coroutine.yield() end end,
-                            nil,false,false,r.biome,shore)
-                    end)
-                    s.story_scenery_job=job
-                end
-                ui.box(s,x,y,w,h,vmath.vector4(.034,.083,.086,1))
-                ui.text(s,x,y,"ГОТОВИТСЯ ИЛЛЮСТРАЦИЯ",.47,ui.colors.muted)
-                return
-            end
+            ready,pixels=scenery_pixels(s,site_key,function(checkpoint)
+                return Valley.rasterize(seed,r.id,width,height,w/h,r.light or 9,elevation,moisture,life,
+                    checkpoint,nil,false,false,r.biome,shore)
+            end)
+        elseif ocean then
+            local Sea=require "scripts.story_seascape"
+            local site_key=table.concat({seed,r.id,r.biome,width,height,w/h,r.light or 9,
+                r.moisture or r.climate_mean_moisture or .5,r.pollution or 0,r.biomass or 0},"/")
+            ready,pixels=scenery_pixels(s,site_key,function(checkpoint)
+                return Sea.rasterize(r,seed,width,height,w/h,checkpoint)
+            end)
         else
             s.story_scenery_job=nil
+        end
+        if not ready then
+            ui.box(s,x,y,w,h,vmath.vector4(.034,.083,.086,1))
+            ui.text(s,x,y,"ГОТОВИТСЯ ИЛЛЮСТРАЦИЯ",.47,ui.colors.muted)
+            return
         end
         local forest_ground=painted and type(pixels)=="string"
         if not pixels then
             pixels=c.terrain and c.terrain(r,seed,width,height,w/h)
-                or (r.biome=="ocean" and not c.terrain and not c.observation and not c.reserve_scene and not c.portrait
-                    and require("scripts.story_seascape").rasterize(r,seed,width,height,w/h))
                 or Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture,shore)
             if not aquatic then
                 local Flora=require "scripts.panorama_foreground"
