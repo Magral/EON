@@ -370,6 +370,22 @@ local function render(plan)
         end
         tail="а в прежнем доме осталось большинство жителей"
         if f.after.hunger then tail=tail..", и еды на всех по-прежнему не хватало" end
+        if f.biome=="ocean" then
+            -- Leaving a settlement is not necessarily leaving the ocean.
+            local empty=f.before and f.before.food==0 and f.after.food==0 and f.after.hunger
+            local prior=plan.previous
+            local same_shortage=empty and prior and prior.where==f.where and prior.year==f.year
+                and prior.after and prior.after.id==f.before.id and prior.after.food==0
+                and prior.before and prior.before.hunger==false and prior.after.hunger==true
+            opening=same_shortage and "в тот же год, когда кончились запасы, часть "..names(f)[2].." покинула поселение"
+                or empty and "когда кончились запасы, часть "..names(f)[2].." покинула поселение"
+                or "часть "..names(f)[2].." покинула прежнее поселение"
+            lead=f.arrival and f.arrival.biome=="ocean" and "новое поселение они основали неподалёку, в тех же водах"
+                or "неподалёку они основали новое поселение"
+            if f.arrival and f.arrival.food==0 and empty then
+                tail="у новосёлов ещё не было припасов. А в прежнем поселении осталось большинство жителей, и запасы там тоже были пусты"
+            end
+        end
     end
     if plan.connection=="repeat" and p.created==f.path.to and f.path.goods=="@people" and p.path.goods=="@people" then
         opening="там, где обосновались первые переселенцы, приняли "..(f.path.count==2 and "ещё двоих" or "новых переселенцев")

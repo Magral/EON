@@ -341,3 +341,18 @@ for _,page in ipairs(reef_book.chapters) do
     end
 end
 assert(verified==4)
+
+-- Both the departure and the destination remained in the ocean; a new
+-- settlement is not a departure from the biome, even in old saves.
+assert(dock_late.arrival and dock_late.arrival.id==dock_late.other)
+assert(dock_late.arrival.biome=="ocean" and dock_late.arrival.region==76)
+assert(dock_late.arrival.food==0 and dock_late.before.food==0 and dock_late.after.food==0)
+local old_dock={}
+for k,v in pairs(dock_late) do if k~="arrival" then old_dock[k]=v end end
+local _,draft,after=N.read(forest_book,dock_late)
+assert(draft:find("в тех же водах",1,true) and not draft:find("из океана",1,true))
+assert(after:find("у новосёлов ещё не было припасов",1,true) or after:find("У новосёлов ещё не было припасов",1,true))
+local _,legacy,detail=N.read(forest_book,old_dock)
+assert(not legacy:find("в тех же водах",1,true) and not legacy:find("из океана",1,true))
+assert(not detail:find("новосёлов ещё не было припасов",1,true))
+print("PASS ocean movement",draft,after)

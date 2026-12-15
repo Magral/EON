@@ -51,6 +51,9 @@ function M.from_chapter(c)
         f.path={from=c.actor,to=c.other,goods="@people",count=c.moved}
         act("@some","@leave","@home",6)
         if a=="resettle" then
+            local arrival=c.arrival
+            if arrival and arrival.id==c.other and arrival.region==c.other_region
+                and arrival.region~=c.region then f.arrival=arrival end
             f.created=c.other
             act("@some","@establish","@secondHome",8,"near")
         else act("@neighbors","@welcome","@migrants",8) end

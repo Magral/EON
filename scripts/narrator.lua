@@ -69,6 +69,14 @@ local function chapter(w,e)
         land={id=r.id,biome=r.biome,elevation=r.elevation,pollution=r.pollution,
               biomass=r.biomass,moisture=r.moisture,climate_mean_moisture=r.climate_mean_moisture,
               light=math.floor((w.planet.climate.insolation or .8)*12+.5)}}
+    if e.action=="resettle" and e.moved and e.moved>0 and e.destination
+        and e.destination.id==e.other and e.destination.region==e.other_region then
+        local target=w.planet.map.regions[e.other_region]
+        if target then
+            c.arrival={id=e.destination.id,region=e.destination.region,biome=target.biome,
+                food=e.destination.food}
+        end
+    end
     c.species,c.era=portrait(w,e)
     if e.action=="fragmentation" and e.after.society then
         local heir=find(w.civilization.societies,e.after.society)
