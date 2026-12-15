@@ -1,5 +1,6 @@
 -- Immutable-by-value measurements. A shortfall in consumption survives a delivery.
 local M = {}
+local Civ=require "scripts.civilization"
 
 function M.settlement(s)
     return {
@@ -7,7 +8,7 @@ function M.settlement(s)
         population=s.population, food=s.food, materials=s.materials,
         security=s.food_security, low=s.food < .65,
         hunger=s.food_security ~= nil and s.food_security < 1,
-        harvest=s.harvest
+        harvest=s.harvest, harvest_note=Civ.harvest_note(s)
     }
 end
 

@@ -341,18 +341,35 @@ local function emerge(world,year)
     end
     if best then M.found(world,best.id,site,year) end
 end
+-- Annual harvest evidence lives only until the next sample. The live
+-- town/physics/save fields are untouched; a confirmed chronicle entry
+-- may copy this value into its archival snapshot.
+local harvest_notes=setmetatable({}, {__mode="k"})
+function M.harvest_note(s)
+    local h=harvest_notes[s]
+    if h and h.settlement==s.id and h.region==s.region_id and h.society==s.civilization_id then
+        local copy={}
+        for k,v in pairs(h) do copy[k]=v end
+        return copy
+    end
+end
 local function harvest(world,r,amount)
+    local best_source,best_name,best_taken
     local total=local_food(world,r)
     local taken=math.min(total*.12,positive(amount))
     if total>0 then
         for _,s in ipairs(world.planet.biosphere.species) do
             if s.role=="producer" and not s.extinct then
                 local n=positive(s.populations[r])
-                s.populations[r]=math.max(0,n-taken*n/total)
+                local removed=taken*n/total
+                s.populations[r]=math.max(0,n-removed)
+                if removed>0 and (not best_taken or removed>best_taken) then
+                    best_source,best_name,best_taken=s.id,s.name,removed
+                end
             end
         end
     end
-    return taken
+    return taken,best_source,best_name,best_taken,total*.12
 end
 local TECHS={
     {id="tools",name="Ранние орудия",knowledge=1.5,materials=.3},
@@ -376,8 +393,10 @@ local function develop(world,v,year)
             local target=demand*(1.2+.18*v.tech_level)
             local discoveries=v.science and v.science.discoveries or {}
             local efficiency=(1+.35*v.tech_level)*(discoveries.biology and 1.15 or 1)
-            local reserve=2
+            local baseline=efficiency
+            local reserve,method=2,nil
             if specialized and profile.biomes[r.biome] then
+                method=profile.innovation
                 if v.subsistence=="aquatic" then
                     -- Managed filtration improves yield while drawing from the existing biomass.
                     efficiency=efficiency*(1+.22*unit(source and source.traits.efficiency))
@@ -387,8 +406,18 @@ local function develop(world,v,year)
                     reserve=3
                 end
             end
-            s.harvest=harvest(world,s.region_id,target/efficiency)
+            local collected,food_id,food_name,food_taken,limit=harvest(world,s.region_id,target/efficiency)
+            s.harvest=collected
             local production=s.harvest*efficiency
+            -- Name a method only when it increased realized production,
+            -- not when the unmodified output already met the target.
+            local method_gain=method and production-math.min(limit,target/baseline)*baseline
+            if method_gain and method_gain<1e-8 then method,method_gain=nil,nil end
+            if food_id then
+                harvest_notes[s]={year=year,settlement=s.id,society=v.id,species=v.species_id,
+                    region=s.region_id,biome=r.biome,source=food_id,name=food_name,
+                    amount=math.min(food_taken,collected),total=collected,food=production,demand=demand,method=method,method_gain=method_gain}
+            else harvest_notes[s]=nil end
             local available=s.food+production
             local consumed=math.min(demand,available)
             s.food_security=clamp(consumed/math.max(.001,demand),0,1)

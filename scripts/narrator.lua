@@ -137,6 +137,7 @@ function M.collect(w,run)
     book.founded,book.links,book.recent,book.contacts=run.founded,run.links,run.recent,run.contacts
 end
 
+local Editor=require "scripts.story_editor"
 local Facts=require "scripts.story_facts"
 local Planner=require "scripts.story_plan"
 local Russian=require "scripts.story_ru"
@@ -149,12 +150,19 @@ end
 
 function M.scene(book,c)
     if c.observation then return Planner.build(c.observation,c.known or {}) end
-    local known={}
+    local fact=Facts.from_chapter(c)
+    local selected=fact.daily and Editor.select(book)
+    local known,daily_history={},{}
     for _,chapter in ipairs(book.chapters) do
         if chapter.id==c.id then break end
-        if chapter.id<c.id then known[#known+1]=Facts.from_chapter(chapter) end
+        if chapter.id<c.id then
+            local earlier=Facts.from_chapter(chapter)
+            known[#known+1]=earlier
+            if selected and selected[chapter] and earlier.daily then
+                daily_history[#daily_history+1]=earlier
+            end
+        end
     end
-    local fact=Facts.from_chapter(c)
     if fact.continuity and fact.continuity.predecessor then
         -- A previous chapter whose confirmed society is the predecessor can
         -- anchor this transition. Do not equate settlements with families.
@@ -165,7 +173,7 @@ function M.scene(book,c)
             end
         end
     end
-    return Planner.build(fact,known)
+    return Planner.build(fact,known,daily_history)
 end
 
 -- Explicit diagnostic switch. Read the same plan that produced the displayed text.

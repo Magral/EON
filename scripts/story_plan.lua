@@ -1,6 +1,7 @@
 -- Select evidence without consulting a live world or generating prose.
 local Material=require "scripts.story_material"
 local Craft=require "scripts.story_craft"
+local Daily=require "scripts.story_daily_life"
 local M={}
 local function best(pool,exclude)
     local winner
@@ -99,7 +100,7 @@ local function settlement_growth(f,history,head)
         return {kind="near_double",prior=founded,founder=founded}
     end
 end
-function M.build(f,history)
+function M.build(f,history,daily_history)
     f=Material.enrich(f)
     local head=best(f.acts)
     assert(head and head.verb,"a confirmed predicate is required")
@@ -227,6 +228,7 @@ function M.build(f,history)
     end
     if not plan.comparison then plan.growth=settlement_growth(f,history,head) end
     plan.craft=Craft.select(f,history,head)
+    plan.daily=Daily.select(f,daily_history or history)
     -- On a repeated journey the comparison with the previous delivery wins.
     if not plan.repeated and not plan.equal then
         plan.journey=journey_balance(f,plan.detail)

@@ -1,4 +1,5 @@
 local Voice=require "scripts.story_voice"
+local Daily=require "scripts.story_daily_life"
 -- Russian realization. Slots can hold a noun/verb in the required form, or a
 -- token from the shared lexicon. No lookup by event type, actor ID or seed.
 local species={
@@ -434,6 +435,18 @@ local function render(plan)
     if plan.craft or f.scene_beat then
         local parts=Voice.shape(plan,{title=title,opening=opening,lead=lead,tail=tail},clause,sentence)
         title,opening,lead,tail=parts.title,parts.opening,parts.lead,parts.tail
+    end
+    local everyday=Daily.render(plan.daily)
+    if everyday then
+        if plan.daily.position=="before_action" then
+            opening=join(everyday,sentence(opening))
+        elseif plan.daily.action=="shortfall" and plan.daily.problem and plan.daily.method and not plan.craft then
+            -- The concrete food shortage carries the beat already.
+            if (f.after or {}).food==0 then title="Когда опустели запасы" end
+            lead=everyday
+        else
+            lead=join(sentence(lead),everyday)
+        end
     end
     return title,join(sentence(opening),sentence(lead)),tail~="" and sentence(tail) or nil
 end
