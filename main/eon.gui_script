@@ -1697,22 +1697,47 @@ local function draw_region_panel(self, g)
         -- The surface already shows the landscape. Identify who actually
         -- inhabits these buildings instead of repeating an unrelated panorama.
         add_box(self,center,picture_y,scene_width,picture_height,well)
-        local pos=left+picture_height*.42
-        local disc=picture_height*.67
-        add_pie(self,pos,picture_y,disc+4,disc+4,edge)
-        add_pie(self,pos,picture_y,disc,disc,shell)
-        add_species_portrait(self,resident,pos,picture_y,disc-4)
-        local tx=left+picture_height*.84
-        text_at(tx,picture_y+32,"ЖИТЕЛИ",.40,COLORS.migration)
-        text_at(tx,picture_y+12,compact_species_name(resident.name,right-tx-8,.49),.49,COLORS.text)
-        text_at(tx,picture_y-7,integer(local_city.population).." в поселении",.41,COLORS.muted)
+        local disc=math.min(picture_height*.70,scene_width*.37)
+        local pos=left+12+disc*.5
+        local hero_y=picture_y+8
+        add_pie(self,pos,hero_y,disc+12,disc+12,vmath.vector4(edge.x,edge.y,edge.z,.41))
+        add_pie(self,pos,hero_y,disc+4,disc+4,edge)
+        add_pie(self,pos,hero_y,disc,disc,shell)
+        add_species_portrait(self,resident,pos,hero_y,disc-4)
+        local tx=left+disc+23
+        local name_width=right-tx-8
+        text_at(tx,picture_y+53,"ЖИТЕЛИ ПОСЕЛЕНИЯ",.35,COLORS.migration)
+        local name=resident.name or "Безымянный вид"
+        -- Generated names may carry several inherited ecotype suffixes.
+        -- Keep the readable species name and the exact latest designation.
+        local ecotype=name:match(" · экотип (%d+)$")
+        if ecotype then name=name:match("^(.-) · экотип ") or name end
+        local line=compact_species_name(name,name_width,.53)
+        local next_line
+        if line~=name then
+            local prefix=line:match("^(.*) ")
+            if prefix and #prefix>0 then
+                line=prefix
+                next_line=compact_species_name(name:sub(#prefix+2),name_width,.53)
+            end
+        end
+        text_at(tx,picture_y+33,line,.53,COLORS.text)
+        if next_line then text_at(tx,picture_y+18,next_line,.53,COLORS.text) end
+        local people_y=picture_y-11
+        text_at(tx,people_y,integer(local_city.population).." жит.",.75,COLORS.selected)
+        local identity
+        if ecotype and scene_width<270 then identity="Экотип "..ecotype
+        else identity=(ecotype and "Экотип "..ecotype.."  ·  " or "").."Сектор "..tostring(summary.id) end
+        text_at(tx,people_y-19,compact_species_name(identity,name_width,.38),.38,COLORS.muted)
         local supply=require("pixel.observations").latest_food(self.world,local_city.id)
         if supply then
             local action=supply.received and "Получили пищу" or "Отправили пищу"
             local label=action.."  ·  "..supply.year.." г."
             if supply.region then
-                label=(supply.received and "Пища из сектора " or "Пища в сектор ")..
-                    supply.region.."  ·  "..supply.year.." г."
+                local direction=supply.received and "из сектора " or "в сектор "
+                local prefix=scene_width<270 and (supply.received and "Из сектора " or "В сектор ")
+                    or "Пища "..direction
+                label=prefix..supply.region.." · "..supply.year.." г."
             end
             local line_y=picture_y-picture_height*.5+12
             local linked=supply.region and self.world.planet.map.regions[supply.region]
@@ -1737,8 +1762,10 @@ local function draw_region_panel(self, g)
     local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.051,.117,.148,1))
     self.buttons[#self.buttons+1]={node=title_band,action=open_action}
     add_box(self,center,action_y-20.5,scene_width,1,edge)
-    text_at(left+10,action_y+9,resident and "Поселение" or biome and biome.name or "Неизвестный биом",.60,COLORS.text)
-    text_at(left+10,action_y-8,"Регион "..tostring(summary.id).."  ·  "..summary.season,.40,COLORS.muted)
+    local habitat_title=biome and biome.name or "Неизвестный биом"
+    text_at(left+10,action_y+9,resident and "О поселении" or habitat_title,.60,COLORS.text)
+    local place=resident and habitat_title or "Регион "..tostring(summary.id)
+    text_at(left+10,action_y-8,compact_species_name(place.."  ·  "..summary.season,scene_width-91,.40),.40,COLORS.muted)
     text_at(right-9,action_y-8,"ОТКРЫТЬ ›",.39,COLORS.migration,gui.PIVOT_E)
     -- Habitat model uses 0–1 indexes. Humidity is a percentage of the
     -- model scale; do not imply that the temperature is a Celsius reading.
@@ -1748,13 +1775,27 @@ local function draw_region_panel(self, g)
         { "Плодородие", summary.fertility, COLORS.producer },
         { "Биомасса", summary.biomass, COLORS.accent },
     }
-    for i, reading in ipairs(readings) do
-        local y = top-229-(i-1)*17
-        local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
-        add_box(self,center,y-8,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
-        habitat_mark(self,left+12,y,i,reading[3])
-        text_at(left+23,y,reading[1],.46,COLORS.muted)
-        text_at(right-8,y,percent,.51,COLORS.text,gui.PIVOT_E)
+    if resident then
+        text_at(left+10,top-229,"УСЛОВИЯ СРЕДЫ",.35,COLORS.muted)
+        local column_width=(scene_width-8)*.5
+        for i,reading in ipairs(readings) do
+            local x=left+4+(i-1)%2*column_width
+            local y=top-248-math.floor((i-1)/2)*17
+            local percent=integer(math.max(0,math.min(1,reading[2]))*100).."%"
+            habitat_mark(self,x+9,y,i,reading[3])
+            text_at(x+18,y,reading[1],.39,COLORS.muted)
+            text_at(x+column_width-5,y,percent,.42,COLORS.text,gui.PIVOT_E)
+        end
+        add_box(self,center,top-276,scene_width-14,1,vmath.vector4(edge.x,edge.y,edge.z,.39))
+    else
+        for i, reading in ipairs(readings) do
+            local y = top-229-(i-1)*17
+            local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
+            add_box(self,center,y-8,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
+            habitat_mark(self,left+12,y,i,reading[3])
+            text_at(left+23,y,reading[1],.46,COLORS.muted)
+            text_at(right-8,y,percent,.51,COLORS.text,gui.PIVOT_E)
+        end
     end
 
     local highlight, event
