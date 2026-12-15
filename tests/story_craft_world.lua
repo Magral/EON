@@ -273,34 +273,91 @@ assert(V.action(reading,"story_reading") and reading.story_reading)
 assert(V.action(reading,"story_list") and not reading.story_reading and not reading.story_open)
 assert(forest_world.meta.year==current_year)
 
--- A historical dock should connect the tall rear dwellings to the quay.
--- The two census pages keep the same site, but lose one front-row home.
+-- Only occupied lots gain a module; redraw the same settlement at two
+-- recorded sizes, without relocating or stretching a single surviving pier.
+local function compare_quays(seed,smaller,larger,a_count,b_count)
+    assert(smaller.land.biome=="ocean" and larger.land.biome=="ocean")
+    assert(smaller.region==larger.region and smaller.era==larger.era)
+    assert(smaller.after.population<larger.after.population)
+    local A,B=smaller.after.population,larger.after.population
+    local site,era,light=smaller.land,smaller.era,smaller.land.light
+    local old=Close.story_sites(seed,site,era,A)
+    local new=Close.story_sites(seed,site,era,B)
+    local low=Close.story_quays(seed,site,era,A)
+    local high=Close.story_quays(seed,site,era,B)
+    assert(#old==a_count and #new==b_count and #low==#old and #high==#new)
+    local sparse=Close.rasterize(seed,site,era,6,light,true,A,false,true)
+    local dense=Close.rasterize(seed,site,era,6,light,true,B,false,true)
+    assert(sparse~=dense)
+    local lanes={{},{}}
+    for _,c in ipairs(new) do
+        lanes[c.row][#lanes[c.row]+1]=high[c.id]
+        local q=high[c.id]
+        assert(q.post_left>q.left and q.post_right<q.right and q.post_left<c.x and q.post_right>c.x)
+        for t=.10,.94,.13 do
+            local yy=q.top+(c.base-q.top)*t
+            assert(alpha(q.post_left,yy,dense)>220 and alpha(q.post_right,yy,dense)>220,
+                "both house posts must reach the deck")
+        end
+        if c.id<=#old then
+            for k,v in pairs(c) do assert(old[c.id][k]==v,"remaining house moved") end
+            for k,v in pairs(q) do assert(low[c.id][k]==v,"remaining quay moved") end
+            if c.row==2 then
+                -- Front-row modules cannot occlude one another. Keep the
+                -- surface plank pixels identical on every surviving deck.
+                local function rgba_at(pixels)
+                    local n=Close.HERO_SIZE
+                    local i=(math.floor((q.top-.25)*n/96)*n+math.floor(c.x*n/96))*4+1
+                    return pixels:sub(i,i+3)
+                end
+                assert(rgba_at(sparse)==rgba_at(dense),"existing deck changed pixels")
+            end
+        else
+            local added=0
+            for xx=q.left+.33,q.right-.33,.34 do
+                for yy=q.top-q.fascia,q.top+.34,.34 do
+                    if alpha(xx,yy,sparse)<60 and alpha(xx,yy,dense)>220 then added=added+1 end
+                end
+            end
+            assert(added>28,"the added deck must appear in formerly open water")
+        end
+    end
+    for _,lane in ipairs(lanes) do
+        table.sort(lane,function(a,b) return a.left<b.left end)
+        for i=2,#lane do assert(lane[i].left-lane[i-1].right>=1.8,"quay bridged the water gap") end
+    end
+    local water=0
+    for x=4,92,.5 do
+        if alpha(x,21,dense)<60 then water=water+1 end
+    end
+    assert(water>40,"the artificial continuous hull returned")
+end
+
 local dock_early,dock_late
 for _,entry in ipairs(forest_book.chapters) do
     if entry.id==149 then dock_early=entry
     elseif entry.id==151 then dock_late=entry end
 end
-assert(dock_early.region==75 and dock_late.region==75 and dock_late.land.biome=="ocean")
-local function dock_pixels(entry,raised)
-    return Close.rasterize(3874973,entry.land,entry.era,6,entry.land.light,true,
-        entry.after.population,false,raised)
-end
-local floating=dock_pixels(dock_late,false)
-local supported=dock_pixels(dock_late,true)
-local higher=dock_pixels(dock_early,true)
-assert(alpha(72.5,33.17,floating)==0)
-for y=24.6,40.5,.20 do
-    assert(alpha(72.5,y,supported)>220, "floating support at "..y)
-    assert(alpha(72.5,y,supported)==alpha(72.5,y,higher))
-end
-assert(alpha(75.3,32,supported)<60,"the fill between posts must remain open")
-for _,site in ipairs(Close.story_sites(3874973,dock_late.land,0,dock_late.after.population)) do
-    local old=Close.story_sites(3874973,dock_early.land,0,dock_early.after.population)[site.id]
-    for k,v in pairs(site) do assert(old[k]==v,"remaining house moved") end
-end
+assert(dock_early.region==75 and dock_late.region==75 and dock_late.action=="resettle")
+compare_quays(3874973,dock_late,dock_early,7,8)
 assert(Close.rasterize(seed,early.land,0,6,9,true,60,false,true)==
     Close.rasterize(seed,early.land,0,6,9,true,60,false,false))
 print("PASS ocean posts",dock_early.id,dock_late.id)
+
+local growth_world=E.WorldGen.generate(1466206)
+local growth_view={world=growth_world,rng=E.RNG.for_biosphere(growth_world),season_duration=.65}
+V.connect(growth_view,true)
+while growth_world.meta.year<194 do
+    if not V.advance(growth_view) then V.action(growth_view,"story_skip") end
+end
+local small,large
+for _,page in ipairs(growth_world.chronicle.book.chapters) do
+    if page.id==1 then small=page
+    elseif page.id==30 then large=page end
+end
+assert(small.year==81 and small.region==75 and large.year==169 and large.region==75 and large.action=="growth")
+compare_quays(1466206,small,large,7,9)
+print("PASS modular ocean growth",small.id,large.id,small.after.population,large.after.population)
 
 -- Several deliveries on the same road, with the same amount, during a
 -- worsening and then easing shortage. None of them ended the shortage.

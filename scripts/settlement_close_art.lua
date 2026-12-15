@@ -63,6 +63,76 @@ function M.story_sites(seed,region,era,population)
     return result
 end
 
+-- The frame has two staggered rows. Reserve the same clear spans between
+-- lots even when the neighbouring lot hasn't been built yet.
+function M.story_quays(seed,region,era,population)
+    local planned=M.story_sites(seed,region,era,(#lots/.94+1)^2)
+    local quays={}
+    for _,c in ipairs(M.story_sites(seed,region,era,population)) do
+        local reach=c.w*.92+1.3
+        local left,right=max(1,c.x-reach),min(95,c.x+reach)
+        local neighbor_gap=.96
+        for _,n in ipairs(planned) do
+            if n.row==c.row and n.id~=c.id then
+                local mid=(c.x+n.x)*.5
+                if n.x<c.x then left=max(left,mid+neighbor_gap)
+                else right=min(right,mid-neighbor_gap) end
+            end
+        end
+        local front=c.row==2
+        local top=c.base-(front and 3.3 or 6.1)
+        quays[c.id]={left=left,right=right,top=top,foot=16.5+(c.id%4)*.43,
+            fascia=front and 2.55 or 1.72,
+            post_left=max(left+.57,c.x-c.w*.60),post_right=min(right-.57,c.x+c.w*.60),
+            dock=front and left+(right-left)*(.32+(c.id%3)*.17) or nil}
+    end
+    return quays
+end
+
+local function quay_pixel(c,q,x,y,grain)
+    local v=(x-c.x)/c.w
+    local h=y-q.top
+    local span=min(x-q.left,q.right-x)
+    if span<0 or y<q.foot then return end
+    local near=c.row==1 and .75 or 1
+    local post=min(abs(x-q.post_left),abs(x-q.post_right))/c.w
+    if y<=q.top+.38 then
+        if post<.11 and y<=q.top then
+            local l=(post<.044 and .94 or .74)+grain
+            return .15*l*near,.31*l*near,.30*l*near,.98
+        end
+        if q.dock and h<=0 and h>=-6.1 then
+            local t=unit(-h/6.1)
+            local lean=(q.dock-c.x)*.18
+            local dx=x-q.dock-lean*t
+            local paddle=1.16+.56*t
+            if abs(dx)<paddle then
+                local plank=(h+c.id*.23)%1.16<.20 and .58 or .88
+                local facing=.89-abs(dx)/paddle*.15+grain
+                if abs(dx)>.80*paddle then facing=facing-.24 end
+                return .53*plank*facing,.69*plank*facing,.54*plank*facing,.97
+            end
+        end
+        -- Thin, capped fascia. The clear seam remains actual water, not
+        -- a dark line painted across a continuous platform.
+        if h>=-q.fascia then
+            local seam=(x+c.id*.31)%1.9<.20 and .76 or 1
+            local l=(.75+grain)*near*seam
+            if span<.51 then l=l*.66 end
+            if h>-.48 then return .52*l,.72*l,.60*l,.98 end
+            return .26*l,.51*l,.49*l,.98
+        end
+        return
+    end
+    if y>c.base+.22 then return end
+    if post<.10 or c.base-y<.55 and abs(v)<.79
+        or c.row==1 and abs(v)<.62 and abs(y-q.top-1.6-v*.9)<.19 then
+        local l=(v<0 and .95 or .78)*near+grain
+        if post<.046 then l=l+.13 end
+        return .15*l,.32*l,.31*l,.98
+    end
+end
+
 function M.rasterize(seed, region, era, density, light, hero, story_population, forest_ground, story_quay)
     local raised_quay=story_quay and story_population and region.biome=="ocean"
     local grounded=forest_ground and story_population and region.biome=="temperate_forest"
@@ -115,9 +185,10 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
         -- population and era instead of adding new fictional settlements.
     end
 
+    local quays=raised_quay and M.story_quays(seed,region,era,story_population)
     local approaches={}
     -- No shared slab or routes over the painted slope.
-    if not grounded and story_population then
+    if not grounded and not raised_quay and story_population then
         local by_id={}
         for _,c in ipairs(town) do by_id[c.id]=c end
         for _,i in ipairs({1,4,5}) do
@@ -128,7 +199,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                     top=24+sin(x*.07+region.id)*1.4,base=7+(c.id%3)*1.3,width=2.1+era*.17}
             end
         end
-    elseif not grounded then
+    elseif not grounded and not raised_quay then
         for i=1,density>=6 and 3 or 2 do
             local c=town[#town-density+floor((i-.5)*density/(density>=6 and 3 or 2))+1]
             local x=c.x-.08*c.w
@@ -142,8 +213,9 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
         local column,foundations={},{}
         for _,c in ipairs(town) do
             local v=(x-c.x)/c.w
-            if abs(v)<=1 then
-                local roof_shape=mount(v,kind)
+            local q=quays and quays[c.id]
+            if abs(v)<=1 or q and x>=q.left and x<=q.right then
+                local roof_shape=abs(v)<=1 and mount(v,kind) or 0
                 if c.hull==0 then
                     roof_shape=unit(1.19-abs(v)*1.32)
                 elseif c.hull==2 then
@@ -160,7 +232,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                         roof_shape=(1-abs(v*.92))^1.36
                     end
                 end
-                column[#column+1]={house=c,v=v,roof=c.roof*roof_shape,form=form}
+                column[#column+1]={house=c,v=v,roof=c.roof*roof_shape,form=form,quay=q}
             end
             if kind~="shell" and abs(v)<=1.58 then foundations[#foundations+1]={house=c,v=v} end
         end
@@ -173,7 +245,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
             local r,g,b,a=0,0,0,0
             local u=(x-48)/44
             local q=u*u+((y-24)/10.5)^2
-            if not grounded and q<1 then
+            if not grounded and not raised_quay and q<1 then
                 local moss=unit(sin(x*.35+y*.22)*.42+.47)
                 local floor_light=.28+(.46-.21*sin(x*.21))*unit(1-q*2.7)
                 r,g,b=low[1]*floor_light+high[1]*moss*.18,low[2]*floor_light+high[2]*moss*.18,
@@ -181,14 +253,12 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                 a=unit((1-q)*4)*.85
             end
             local path_y=24+sin(x*.07+region.id)*1.4
-            local quay_crest,quay_foot,quay_span
-            if kind=="shell" then
+            if kind=="shell" and not raised_quay then
                 -- A low, curved quay supports the front row rather than
                 -- floating the settlement on a single thin horizontal line.
                 local span=(x-48)/42
                 local crest=path_y+3.1-abs(span)^2*2.9
                 local foot=17.6+1.5*span*span
-                quay_crest,quay_foot,quay_span=crest,foot,span
                 local panel=(x+region.id*.31)%5.1
                 if abs(span)<1 and y>=foot and y<=crest then
                     local facet=.95+.17*sin(x*.13)+.05*sin(x*.94+y*.31)
@@ -240,7 +310,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                 end
             end
             -- Parallel docks in wetlands/ocean, terraces or roads on land.
-            if not grounded and abs(x-48)<39 and abs(y-path_y)<1.9 then
+            if not grounded and not raised_quay and abs(x-48)<39 and abs(y-path_y)<1.9 then
                 local seam=(x+region.id)%4<.65 and .70 or 1
                 local t=y-path_y>.4 and .55 or .34
                 if kind=="shell" then
@@ -286,25 +356,13 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
             for _,slice in ipairs(columns[px]) do
                 local c,v,roof=slice.house,slice.v,slice.roof
                 local h=y-c.base
-                if kind=="shell" and h<0 then
-                    if raised_quay and c.base>quay_crest then
-                        -- Continue both narrow piles to the same curved deck
-                        -- painted underneath; leave water between the legs.
-                        local bottom=abs(quay_span)<1 and quay_crest-.65 or quay_foot-1
-                        local leg=abs(abs(v)-.63)
-                        local join=c.base-bottom
-                        if y>=bottom and (leg<.15 or h>-.90
-                            or (join>7 and abs(v)<.69 and abs(y-(bottom+join*.37))<.32)) then
-                            local reflection=unit((y-bottom)/max(.6,join))
-                            local facet=(v<0 and 1 or .84)+grain+(leg<.05 and .09 or 0)
-                            r,g,b,a=(.13+reflection*.14)*facet,(.24+reflection*.16)*facet,
-                                (.24+reflection*.11)*facet,.98
-                        end
-                    elseif not raised_quay and h>=-6 and (abs(v)>.49 and abs(v)<.8 or h>-1) then
-                        r,g,b,a=.103,.21,.23,.90
-                    end
+                if slice.quay then
+                    local qr,qg,qb,qa=quay_pixel(c,slice.quay,x,y,grain)
+                    if qa then r,g,b,a=qr,qg,qb,qa end
+                elseif kind=="shell" and h<0 and h>=-6 and (abs(v)>.49 and abs(v)<.8 or h>-1) then
+                    r,g,b,a=.103,.21,.23,.90
                 end
-                if h>=0 and h<=c.h+roof then
+                if abs(v)<=1 and h>=0 and h<=c.h+roof then
                     local shade=.27+(1-v)*.20+unit(h/(c.h+c.roof))*.38+grain
                     local seam=(h>=c.h and ((x-c.x)*.91+h*.53)%2.9<.47)
                         or (h<c.h and (h+floor(x*.31)*.62)%2.7<.27)
@@ -389,7 +447,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                     a=1
                 end
                 -- Only the actual era determines the shared landmark silhouette.
-                if c.hub then
+                if c.hub and abs(v)<=1 then
                     local crown=h-c.h-c.roof
                     if era==1 and abs(v-.43)<.16 and h>c.h-2 and crown<4 then
                         r,g,b,a=.36,.26,.23,1
