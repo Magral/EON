@@ -372,6 +372,14 @@ PY
     wait_log "EON ANDROID TEXTURE RELEASE eon_story_site"
     capture_landscape "$reports/$phase-story-map.png"
     tap_and_wait "$history_back_x" "$story_return_y" "EON STORY ACTION story_open" 2
+    wait_log "EON STORY PAGE" 2
+    python3 - "$reports/$phase.log" <<'PY2'
+import re
+import sys
+log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+pages = re.findall(r"EON STORY PAGE (.+? year=\d+ region=(?:\d+|nil) world_year=\d+ season=\d+)", log)
+assert len(pages) >= 2 and pages[-1] == pages[-2], pages
+PY2
     capture_landscape "$reports/$phase-story-return.png"
     tap_and_wait "$outcome_x" "$y" "EON ANDROID VIEW outcome" 1
     wait_log "EON ANDROID OUTCOME PORTRAIT seed="

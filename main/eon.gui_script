@@ -4413,7 +4413,15 @@ local function render(self)
         0.48, COLORS.muted)
     gui.set_pivot(footer, gui.PIVOT_W)
     if self.story_map and self.view=="map" then
-        add_button(self,g.width*.5,94,194,33,"ВЕРНУТЬСЯ К ГЛАВЕ","story_open",true)
+        local center=g.width*.5
+        local line=self.story_lines and self.story_lines[self.story_line]
+        local chapter=line and line.pages[self.story_page]
+        if chapter and chapter.region then
+            add_box(self,center,124,226,24,COLORS.panel)
+            add_text(self,center,124,("ГЛАВА: %d ГОД  ·  СЕЙЧАС: %d"):format(chapter.year,self.world.meta.year),
+                .62,COLORS.text)
+        end
+        add_button(self,center,94,194,33,"ВЕРНУТЬСЯ К ГЛАВЕ","story_open",true)
     end
     draw_creator_decision_modal(self,g)
     if profile then
@@ -4751,9 +4759,14 @@ local function apply_action(self, action)
         self.scene_dirty=true
         if self.android_probe then
             print("EON STORY ACTION "..action)
+            if action=="story_map" then
+                print("EON STORY VISIT region="..self.selected_region.." world_year="..self.world.meta.year
+                    .." season="..self.world.planet.climate.season_index)
+            end
             if self.story_open and self.story_lines[self.story_line] then
                 local c=self.story_lines[self.story_line].pages[self.story_page]
-                print("EON STORY PAGE "..c.id.." year="..c.year.." region="..tostring(c.region))
+                print("EON STORY PAGE "..c.id.." year="..c.year.." region="..tostring(c.region)
+                    .." world_year="..self.world.meta.year.." season="..self.world.planet.climate.season_index)
             end
         end
         return
