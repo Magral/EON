@@ -4039,6 +4039,13 @@ local function draw_archive_dossier(self,entry,x,bottom,width,height)
         "world_open_"..self.world_index,true)
 end
 
+local function can_preview_archive(self)
+    local idx = self.seed_slot
+    local entry = idx and self.world_slots and self.world_slots[idx]
+    return self.archive_preview_enabled and idx ~= self.world_index and not self.seed_replace
+        and entry and not entry.seed and not entry.failed
+end
+
 local function draw_worlds(self, g)
     self.archive_dossier=nil
     local center = g.width * .5
@@ -4047,6 +4054,15 @@ local function draw_worlds(self, g)
     local heading=add_text(self,modal and center or g.margin*2,g.height-47,"АРХИВ МИРОВ",.85,COLORS.accent)
     if not modal then gui.set_pivot(heading,gui.PIVOT_W) end
     if self.seed_slot then
+        local draft=self.archive_preview_draft
+        if can_preview_archive(self) and draft then
+            add_text(self,center,g.height*.80,"ПРЕДПРОСМОТР · СИД "..draft.card.seed,.75,COLORS.text)
+            draw_world_preview(self,draft.card,draft.slot,center,g.height*.55,math.min(192,g.height*.31))
+            add_text(self,center,g.height*.34,"ТЕКУЩАЯ ПЛАНЕТА ОСТАНЕТСЯ АКТИВНОЙ",.49,COLORS.muted)
+            add_button(self,center-104,g.height*.23,170,44,"К ВВОДУ СИДА","seed_preview_back",false)
+            add_button(self,center+104,g.height*.23,170,44,"В АРХИВ","seed_preview_commit",true)
+            return
+        end
         add_text(self, center, g.height * .70, "СИД МИРА · СЛОТ " .. self.seed_slot, .82, COLORS.text)
         add_text(self, center, g.height * .62, self.seed_entry or "", .9, COLORS.selected)
         local key_width = math.min(96, g.width * .14)
@@ -4060,7 +4076,9 @@ local function draw_worlds(self, g)
         end
         add_button(self, center - 145, g.height * .29, 120, key_height, "УДАЛИТЬ", "seed_backspace", false)
         add_button(self, center, g.height * .29, 130, key_height, "ОТМЕНА", "seed_cancel", false)
-        add_button(self, center + 145, g.height * .29, 150, key_height, "СОЗДАТЬ", "seed_create", false)
+        local preview=can_preview_archive(self)
+        add_button(self, center + 145, g.height * .29, 150, key_height,
+            preview and "ПРЕДПРОСМОТР" or "СОЗДАТЬ", preview and "seed_preview" or "seed_create", false)
         if self.world_status then add_text(self, center, g.height * .20, self.world_status, .50, COLORS.disaster) end
         return
     end
@@ -4141,7 +4159,8 @@ local function draw_worlds(self, g)
         draw_archive_dossier(self,current,center+width*.5-dossier_width*.5,bottom,dossier_width,card_height)
     end
     if self.world_status then
-        add_text(self, center, 38, self.world_status, .55, COLORS.disaster)
+        add_text(self, center, 38, self.world_status, .55,
+            self.archive_preview_saved and COLORS.accent or COLORS.disaster)
     end
 end
 
@@ -4648,6 +4667,7 @@ local WORLD_ERRORS = {
 }
 
 local function open_seed_editor(self, index, replace)
+    self.archive_preview_draft=nil
     self.seed_slot = index
     self.seed_replace = replace == true
     local current_seed = WorldSlots.parse_seed(self.world.meta.seed)
@@ -4656,21 +4676,61 @@ local function open_seed_editor(self, index, replace)
 end
 
 local function apply_world_action(self, action)
+    if self.archive_preview_saved then
+        self.archive_preview_saved,self.world_status=nil,nil
+    end
     if action == "view_worlds" then
+        self.archive_preview_draft=nil
         Navigation.enter_worlds(self)
         self.confirm_slot, self.world_status = nil, nil
         self.archive_previews = self.archive_previews or {}
         self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked, self.archive_previews)
     elseif action == "world_close" then
+        self.archive_preview_draft=nil
         Navigation.close_worlds(self)
     elseif action == "world_cancel" then
         self.confirm_slot = nil
     elseif action == "seed_cancel" then
+        self.archive_preview_draft=nil
         self.seed_slot, self.seed_replace, self.seed_entry = nil, nil, nil
         self.world_status = nil
     elseif action == "seed_backspace" then
+        self.archive_preview_draft=nil
         self.seed_entry = (self.seed_entry or ""):sub(1, -2)
+    elseif action == "seed_preview" then
+        if not can_preview_archive(self) then return end
+        self.archive_preview_draft=nil
+        local seed=WorldSlots.parse_seed(self.seed_entry)
+        if not seed then self.world_status=WORLD_ERRORS.invalid_seed; return end
+        local ticket,card=WorldSlots.preview_new_world(seed,function(_,map)
+            return type(map.regions)=="table" and #map.regions==128
+        end)
+        if not ticket then self.world_status="Не удалось подготовить карту."; return end
+        self.archive_preview_draft={ticket=ticket,card=card,slot=self.seed_slot}
+        self.world_status=nil
+        print("EON ARCHIVE PREVIEW seed="..seed.." slot="..self.seed_slot)
+    elseif action == "seed_preview_back" then
+        self.archive_preview_draft=nil
+    elseif action == "seed_preview_commit" then
+        local draft=self.archive_preview_draft
+        self.archive_preview_draft=nil
+        if not can_preview_archive(self) or not draft or draft.slot~=self.seed_slot
+            or draft.card.seed~=WorldSlots.parse_seed(self.seed_entry) then return end
+        local world,reason=WorldSlots.create_from_preview(draft.slot,draft.ticket)
+        if not world then
+            self.world_status=reason=="new_world_slot_not_empty" and "Слот уже недоступен." or
+                "Мир не подтверждён. Проверьте слот в архиве."
+            return
+        end
+        self.world_slots[draft.slot]=draft.card
+        self.archive_previews[draft.slot]=draft.card
+        self.seed_slot,self.seed_replace,self.seed_entry=nil,nil,nil
+        self.archive_preview_saved=true
+        self.world_status="Мир сохранён. Текущая планета не изменилась."
+        print("EON ARCHIVE PREVIEW SAVED seed="..world.meta.seed.." slot="..draft.slot..
+            " active="..self.world_index)
     elseif action == "seed_create" then
+        if can_preview_archive(self) then return end
         local index = self.seed_slot
         local seed = WorldSlots.parse_seed(self.seed_entry)
         if not seed then
@@ -4694,6 +4754,7 @@ local function apply_world_action(self, action)
     else
         local entered_digit = tonumber(action:match("^seed_digit_(%d)$"))
         if entered_digit ~= nil then
+            self.archive_preview_draft=nil
             if #(self.seed_entry or "") < 10 then self.seed_entry = (self.seed_entry or "") .. tostring(entered_digit) end
             return
         end
@@ -5117,6 +5178,7 @@ function init(self)
         self.android_mature_year = sys.get_config_int("eon.android_mature_year", 0)
         self.creator_modal_probe = sys.get_config_int("eon.creator_modal_probe", 0) == 1
         slots_smoke = sys.get_config_int("eon.world_slots_smoke", 0) == 1
+        self.archive_preview_enabled = sys.get_config_int("eon.archive_preview",0)==1 and not slots_smoke
     end
     local smoke = self.smoke_year and self.smoke_year > 0
     self.audio_settings = AudioSettings.load()
