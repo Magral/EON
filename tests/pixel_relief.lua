@@ -19,6 +19,8 @@ function M.run()
   local _,bottom=Patch.chunk(ctx,0,1)
   local _,center=Patch.chunk(ctx,0,0)
   local _,wet=Patch.chunk(context(.69),0,0)
+  assert(center.outcrops>0 and center.outcrops<center.tile_count*.055,"limit the dry rock geometry budget")
+  assert(wet.outcrops==0,"dry rock bands don't replace wet ground cover")
   local boundary=(Patch.N*.5+1)*Patch.STEP
   local epsilon=1e-6
   assert(Patch.chunk_at(boundary-epsilon)==0 and Patch.chunk_at(boundary)==1,"mesh edge lookup")

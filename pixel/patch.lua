@@ -161,6 +161,14 @@ function M.chunk(ctx,cx,cz)
   local h=a[3]
   local macro=(sin(x*.38+z*.52)+sin(x*.19-z*.20))* .065
   local v=r(i,j,47)
+  if kind=="temperate" and h>.095 and a[4]<.36 and a[8]<.25 then
+   -- Tendrils of broken strata, not uniformly scattered individual cubes.
+   local bend=sin(z*.049+x*.055)
+   local seam=sin(x*.106-z*.151+1.6*bend+a[1]*.134)
+   local patch=sin(x*.068+z*.088-.8*bend)
+   local density=clamp((seam-.42)*1.48,0,1)*clamp((patch+.33)*1.22,0,1)
+   if v<density*.12 then return 3 end
+  end
   if (h<.027 and v<.066) or (a[7]>.36 and v<.078) then return 1 end
   if kind=="temperate" and a[4]>.31 and a[5]>.32 and v<.135+macro then return 2 end
   return 0
@@ -188,7 +196,7 @@ function M.chunk(ctx,cx,cz)
  local function eligible(a)
   return a[3]>.075 and a[8]<.25 and a[4]<.36
  end
- local sides,details,trees,pebbles,tufts=0,0,0,0,0
+ local sides,details,trees,pebbles,tufts,outcrops=0,0,0,0,0,0
  local stride=cols+2
  for j=1,rows do for i=1,cols do
   local k=j*stride+i+1
@@ -207,7 +215,8 @@ function M.chunk(ctx,cx,cz)
    else canopy[k]=1 end
   end
   local small=small_detail(a,ix+i,iz+j,x0+i*dt,z0+j*dt)
-  if small==1 then pebbles=pebbles+1 elseif small==2 then tufts=tufts+1 end
+  if small==1 then pebbles=pebbles+1 elseif small==2 then tufts=tufts+1
+  elseif small==3 then outcrops=outcrops+1 end
  end; if j%14==0 then tick() end end
  if kind=="temperate" then
   for j=1,rows+1 do
@@ -256,7 +265,7 @@ function M.chunk(ctx,cx,cz)
    if j%26==0 then tick() end
   end
  end
- local count=(cols*rows+sides+details)*6+trees*42+broad*12+pebbles*24+tufts*12
+ local count=(cols*rows+sides+details)*6+trees*42+broad*12+pebbles*24+tufts*12+outcrops*54
  local data=buffer.create(count,{{name=hash("position"),type=buffer.VALUE_TYPE_FLOAT32,count=3},
   {name=hash("color"),type=buffer.VALUE_TYPE_FLOAT32,count=4}})
  local pos,col=buffer.get_stream(data,"position"),buffer.get_stream(data,"color")
@@ -332,6 +341,40 @@ function M.chunk(ctx,cx,cz)
   crown(x+ox,leaf,z+oz,w,d,leaf+(.62-.34*spread)*scale,h-.05,
    -ox*.70,.14*scale,tint,i,j,100)
  end
+ local function outcrop(k,y,x,z,di,dj,c)
+  local base,lip={},{}
+  local rx=.22+.20*r(di,dj,63)
+  local rz=.14+.15*r(di,dj,64)
+  local tall=.21+.38*r(di,dj,65)
+  if r(di,dj,86)<.17 then
+   -- Keep a few larger ledges among the scree so groups read at phone scale.
+   rx,rz,tall=rx*1.60,rz*1.36,tall*1.48
+  end
+  local skew=.22*(r(di,dj,66)-.5)
+  local cx,cz=x+.49*dt,z+.50*dt
+  local tint=color(c,{.46,.337,.245},.69)
+  local face_light={.92,.76,.62,.77,1.02,1.13}
+  local function at(nx,nz)
+   return ground(k,y,clamp((nx-x)/dt,0,1),clamp((nz-z)/dt,0,1))
+  end
+  for n=1,6 do
+   local bx=cx+rx*ring_x[n]*(.80+.35*r(di,dj,64+n))
+   local bz=cz+rz*ring_z[n]+(bx-cx)*skew
+   base[n]={bx,at(bx,bz)-.33,bz}
+   local px,pz=mix(cx,bx,.57)+skew*.30,mix(cz,bz,.63)
+   lip[n]={px,at(px,pz)+tall*(.41+.30*r(di,dj,71+n)),pz}
+  end
+  local peak={cx+skew*.47,at(cx+skew*.47,cz)+tall,cz-.08}
+  for n=1,6 do
+   local j=n%6+1
+   local a,b,c1,d=base[n],base[j],lip[j],lip[n]
+   local face=shade(tint,face_light[n])
+   v(a[1],a[2],a[3],face);v(b[1],b[2],b[3],face);v(c1[1],c1[2],c1[3],face)
+   v(a[1],a[2],a[3],face);v(c1[1],c1[2],c1[3],face);v(d[1],d[2],d[3],face)
+   local light=shade(tint,face_light[n]*.34+.84)
+   v(d[1],d[2],d[3],light);v(c1[1],c1[2],c1[3],light);v(peak[1],peak[2],peak[3],light)
+  end
+ end
  for j=1,rows do
   local z=(iz+j-rows*.5)*dt
   local zz=(iz+j+1-rows*.5)*dt
@@ -381,7 +424,9 @@ function M.chunk(ctx,cx,cz)
     local di,dj=ix+i,iz+j
     local px,pz=x+.12+r(di,dj,41)*.29,z+.13+r(di,dj,44)*.29
     local y=ground(k,y,(px-x)/dt,(pz-z)/dt)
-    if small==1 then
+    if small==3 then
+     outcrop(k,a[1],x,z,di,dj,c)
+    elseif small==1 then
      local sz=.10+r(di,dj,49)*.13
      local h=.07+r(di,dj,52)*.14
      local ct=color(c,c_rock,.55)
@@ -417,6 +462,6 @@ function M.chunk(ctx,cx,cz)
   local k=j*stride+i+1
   return ground(k,heights[k],(x-x0)/dt-i,(z-z0)/dt-j),canopy[k] and true or nil,heights[k],grid[k][2]
  end
- return data,{cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi}
+ return data,{cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,outcrops=outcrops,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi}
 end
 return M
