@@ -28,3 +28,25 @@ past.year=6
 assert(Planner.build(drift,{past}).mode=="observation")
 local sparse={acts={{subject="тень",verb="исчезла"}}}
 assert(select(2,N.describe(sparse))=="Тень исчезла.")
+
+local Voice=require "scripts.story_voice"
+local function time_jump(years)
+    local f={motif={state="recovery"}}
+    return Voice.shape({fact=f,craft={kind="return",years=years,
+        prior={motif={state="shortfall"},after={food=0}}}},
+        {opening="",lead="",tail=""},function() error("unexpected extra action") end,function(s) return s end).lead
+end
+local known={[1]="на следующий год",[11]="одиннадцать лет спустя",[20]="двадцать лет спустя",
+    [21]="двадцать один год спустя",[32]="тридцать два года спустя",
+    [40]="сорок лет спустя",[50]="пятьдесят лет спустя",[60]="шестьдесят лет спустя",
+    [70]="семьдесят лет спустя",[80]="восемьдесят лет спустя",[89]="восемьдесят девять лет спустя",
+    [90]="девяносто лет спустя",[99]="девяносто девять лет спустя",
+    [100]="век спустя",[101]="больше века спустя"}
+for years=1,130 do
+    local actual=time_jump(years)
+    if known[years] then
+        assert(actual==known[years].." в том же поселении снова хватило еды на всех",actual)
+    end
+end
+print("PASS story time jumps")
+
