@@ -183,7 +183,9 @@ function M.draw(self,g,a)
  local lower=math.max(g.map_near_bottom,g.layer_y+16)
  local orbit_radius=math.min(full_radius,math.max(1,math.min(g.map_near_top-y,y-lower)-8))
  local radius=fitted_radius(full_radius,orbit_radius,cam.zoom)
- local available=2*math.min(x-g.margin-54,g.map_end-16-x)
+ -- Let the terrain meet the tools and the region card instead of floating
+ -- between two empty rails. The width cap still matches the render target.
+ local available=2*math.min(x-g.margin-17,g.map_end+12-x)
  local previous_aspect=cam.aspect or 1
  cam.aspect=frame_aspect(cam,{available_width=available},radius)
  if previous_aspect~=cam.aspect then request(self,cam,false) end

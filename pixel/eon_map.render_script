@@ -195,7 +195,8 @@ local function bake_pixel(self)
         -- In the tilt, look at the streamed ground under the selected point,
         -- rather than at an arbitrary altitude shared by all planets.
         local target=vmath.vector3(q.x,((q.surface_y or 0)+1.4)*t,q.z)
-        local eye=target+vmath.vector3(-11*t,206-86*t,168*t)
+        -- Lower the surface camera without changing the orbital overlap (t=0).
+        local eye=target+vmath.vector3(-11*t,206-113*t,189*t)
         local up=vmath.normalize(vmath.vector3(0,t,t-1))
         render.set_view(vmath.matrix4_look_at(eye,target,up))
         local hh=38/q.lzoom
