@@ -103,12 +103,21 @@ function M.step(cam,world)
    local s,e=j/steps,(j+1)/steps
    local x,z=ax+dx*s,az+dz*s
    local xx,zz=ax+dx*e,az+dz*e
-   local y=bed(cam.stream,(x+xx)*.5,(z+zz)*.5)
-   local yl=bed(cam.stream,(x+xx)*.5+ox,(z+zz)*.5+oz)
-   local yr=bed(cam.stream,(x+xx)*.5-ox,(z+zz)*.5-oz)
-   if y and yl and yr and y>0 and yl==y and yr==y then
-    quad({x+ox,y+.028,z+oz},{xx+ox,y+.028,zz+oz},{xx-ox,y+.028,zz-oz},{x-ox,y+.028,z-oz},
-     paint({.60,.50,.29},.88+.037*(j%4)))
+   local y,_,level=bed(cam.stream,(x+xx)*.5,(z+zz)*.5)
+   local yl,_,left=bed(cam.stream,(x+xx)*.5+ox,(z+zz)*.5+oz)
+   local yr,_,right=bed(cam.stream,(x+xx)*.5-ox,(z+zz)*.5-oz)
+   if y and yl and yr and y>0 and (left or yl)==(level or y) and (right or yr)==(level or y) then
+    local h1,h2,h3,h4=y,y,y,y
+    local offset=.028
+    if (level and y~=level) or (left and yl~=left) or (right and yr~=right) then
+     offset=.038
+     h1=bed(cam.stream,x+ox,z+oz) or y
+     h2=bed(cam.stream,xx+ox,zz+oz) or y
+     h3=bed(cam.stream,xx-ox,zz-oz) or y
+     h4=bed(cam.stream,x-ox,z-oz) or y
+    end
+    if math.max(h1,h2,h3,h4)-math.min(h1,h2,h3,h4)<=.96 then quad({x+ox,h1+offset,z+oz},{xx+ox,h2+offset,zz+oz},{xx-ox,h3+offset,zz-oz},{x-ox,h4+offset,z-oz},
+     paint({.60,.50,.29},.88+.037*(j%4))) end
    end
   end
  end
@@ -137,9 +146,13 @@ function M.step(cam,world)
      local sx,sz=px+rr*cos(j*2.39996323),pz+rr*sin(j*2.39996323)
      local w,d=i==1 and 2.05 or 1.14+(i%3)*.14,i==1 and 1.88 or 1.27+(i%2)*.24
      local lo,hi,trees=math.huge,-math.huge,0
+     local surface_lo,surface_hi=math.huge,-math.huge
      for _,dx in ipairs({-w,0,w}) do for _,dz in ipairs({-d,0,d}) do
-      local y,tree=bed(s,sx+dx,sz+dz)
-      if y and y>0 then lo,hi=math.min(lo,y),math.max(hi,y)
+      local y,tree,level=bed(s,sx+dx,sz+dz)
+      if y and y>0 then
+       level=level or y
+       lo,hi=math.min(lo,level),math.max(hi,level)
+       surface_lo,surface_hi=math.min(surface_lo,y),math.max(surface_hi,y)
       else lo,hi=-1,99 end
       if tree then trees=trees+1 end
      end end
@@ -149,7 +162,7 @@ function M.step(cam,world)
      end
      local cost=(hi-lo)*2+trees*3+rr*.45
      if fits and (not best or cost<best.cost) then
-      best={x=sx,z=sz,w=w,d=d,lo=lo,hi=hi,cost=cost}
+      best={x=sx,z=sz,w=w,d=d,lo=surface_lo,hi=surface_hi,cost=cost}
      end
     end
     if best then

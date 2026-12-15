@@ -176,6 +176,13 @@ function M.chunk(ctx,cx,cz)
   local grove=.72+.27*sin(x*.064-z*.037)
   return r(i,j,67)<warm*wet*grove
  end
+ -- Each corner is shared by the same four world cells, including the
+ -- padding at chunk joins. Ease small risers on exposed, dry inland rock.
+ -- Keep real ledges, wet meadows and the coastline terraced.
+ local corners={}
+ local function eligible(a)
+  return a[3]>.075 and a[8]<.25 and a[4]<.36
+ end
  local sides,details,trees,pebbles,tufts=0,0,0,0,0
  local stride=cols+2
  for j=1,rows do for i=1,cols do
@@ -197,6 +204,26 @@ function M.chunk(ctx,cx,cz)
   local small=small_detail(a,ix+i,iz+j,x0+i*dt,z0+j*dt)
   if small==1 then pebbles=pebbles+1 elseif small==2 then tufts=tufts+1 end
  end; if j%14==0 then tick() end end
+ if kind=="temperate" then
+  for j=1,rows+1 do
+   for i=1,cols+1 do
+    local k=j*stride+i+1
+    local a,b,c,d=grid[k],grid[k-1],grid[k-stride],grid[k-stride-1]
+    if eligible(a) and eligible(b) and eligible(c) and eligible(d) then
+     local A,B,C,D=a[1],b[1],c[1],d[1]
+     if math.max(A,B,C,D)-math.min(A,B,C,D)<=1.35 then
+      corners[k]=(A+B+C+D)*.25
+     end
+    end
+   end
+   if j%14==0 then tick() end
+  end
+ end
+ local function ground(k,y,u,v)
+  local A,B,C,D=corners[k] or y,corners[k+1] or y,corners[k+stride+1] or y,corners[k+stride] or y
+  if u>=v then return A+(B-A)*u+(C-B)*v end
+  return A+(C-D)*u+(D-A)*v
+ end
  -- Project the canopy onto neighbouring terrain vertices instead of
  -- painting isolated square shadows. The padded cells use the same tree
  -- test so independently generated chunks agree at the join.
@@ -248,6 +275,10 @@ function M.chunk(ctx,cx,cz)
  local ring_x={-1,-.60,.55,1,.48,-.58}
  local ring_z={.04,-.85,-.83,-.02,.86,.81}
  local ring_light={1.04,1.22,.99,.68,.78,.95}
+ local function edge(x,z,xx,zz,b,h,y0,y1,c)
+  v(x,y0 or b,z,c);v(xx,y1 or b,zz,c);v(xx,y1 or h,zz,c)
+  v(x,y0 or b,z,c);v(xx,y1 or h,zz,c);v(x,y0 or h,z,c)
+ end
  local function crown(x,y,z,w,d,tip,lower,leanx,leanz,tint,i,j,key)
   for edge=1,6 do
    local q=edge%6+1
@@ -309,7 +340,11 @@ function M.chunk(ctx,cx,cz)
    local slope=clamp((hi-lo)*.036+(ri-l)*.025,-.18,.23)
    local surface=shade(c,1+slope)
    if kind=="temperate" and y==0 then surface[4]=a[8] end
-   if kind=="temperate" and y>2 and a[8]<.60 and
+   local a0,a1,a2,a3=corners[k],corners[k+1],corners[k+stride+1],corners[k+stride]
+   if a0 or a1 or a2 or a3 then
+    v(x,a0 or y,z,surface);v(xx,a1 or y,z,surface);v(xx,a2 or y,zz,surface)
+    v(x,a0 or y,z,surface);v(xx,a2 or y,zz,surface);v(x,a3 or y,zz,surface)
+   elseif kind=="temperate" and y>2 and a[8]<.60 and
        (canopy_shadow[k] or canopy_shadow[k+1] or canopy_shadow[k+stride] or canopy_shadow[k+stride+1]) then
     local function dapple(b)
      local d=(canopy_shadow[b] or 0)*(1-a[8])
@@ -322,20 +357,25 @@ function M.chunk(ctx,cx,cz)
     top(x,y,z,xx-x,zz-z,surface)
    end
    local soften=kind=="temperate" and a[3]>=.027 and a[8]<.70
-   if y>l then side(x,zz,x,z,l,y,face(c,.82-.10*a[7],y-l,slope,soften)) end
-   if y>ri then side(xx,z,xx,zz,ri,y,face(c,.64-.10*a[7],y-ri,slope,soften)) end
-   if y>lo then side(x,z,xx,z,lo,y,face(c,.77-.10*a[7],y-lo,slope,soften)) end
-   if y>hi then side(xx,zz,x,zz,hi,y,face(c,.73-.09*a[7],y-hi,slope,soften)) end
+   if y>l then edge(x,zz,x,z,l,y,a3,a0,face(c,.82-.10*a[7],y-l,slope,soften)) end
+   if y>ri then edge(xx,z,xx,zz,ri,y,a1,a2,face(c,.64-.10*a[7],y-ri,slope,soften)) end
+   if y>lo then edge(x,z,xx,z,lo,y,a0,a1,face(c,.77-.10*a[7],y-lo,slope,soften)) end
+   if y>hi then edge(xx,zz,x,zz,hi,y,a2,a3,face(c,.73-.09*a[7],y-hi,slope,soften)) end
    if foam[k] then
     local stripe=color(c,c_foam,.21+.16*a[7]);stripe[4]=a[8]
     top(x+dt*.12,.024,z+dt*(.20+.47*a[6]),dt*(.42+.35*a[6]),dt*.09,stripe)
    elseif y>0 and a[6]>.960 then
-    top(x+dt*.23,y+.035,z+dt*.67,dt*.63,dt*.19,shade(c,1.25))
+    local tint=shade(c,(a0 or a1 or a2 or a3) and 1.08 or 1.25)
+    local A,B,C,D=ground(k,y,.23,.67),ground(k,y,.86,.67),ground(k,y,.86,.86),ground(k,y,.23,.86)
+    local u,w,p,q=x+dt*.23,x+dt*.86,z+dt*.67,z+dt*.86
+    v(u,A+.035,p,tint);v(w,B+.035,p,tint);v(w,C+.035,q,tint)
+    v(u,A+.035,p,tint);v(w,C+.035,q,tint);v(u,D+.035,q,tint)
    end
    local small=small_detail(a,ix+i,iz+j,x,z)
    if small~=0 then
     local di,dj=ix+i,iz+j
     local px,pz=x+.12+r(di,dj,41)*.29,z+.13+r(di,dj,44)*.29
+    local y=ground(k,y,(px-x)/dt,(pz-z)/dt)
     if small==1 then
      local sz=.10+r(di,dj,49)*.13
      local h=.07+r(di,dj,52)*.14
@@ -357,7 +397,7 @@ function M.chunk(ctx,cx,cz)
    if canopy[k] then
     local di,dj=ix+i,iz+j
     local plant=canopy[k]==2 and broadleaf or pine
-    plant(x+dt*.49,y,z+dt*.52,a,di,dj)
+    plant(x+dt*.49,ground(k,y,.49,.52),z+dt*.52,a,di,dj)
    end
   end
   if j%9==0 then tick() end
@@ -370,7 +410,7 @@ function M.chunk(ctx,cx,cz)
   local i,j=floor((x-x0)/dt+1e-8),floor((z-z0)/dt+1e-8)
   if i<1 or i>cols or j<1 or j>rows then return nil end
   local k=j*stride+i+1
-  return heights[k],canopy[k] and true or nil
+  return ground(k,heights[k],(x-x0)/dt-i,(z-z0)/dt-j),canopy[k] and true or nil,heights[k]
  end
  return data,{cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi}
 end

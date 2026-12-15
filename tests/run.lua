@@ -24,6 +24,8 @@ local function test(name, callback)
     end
 end
 
+test("dry inland relief has seamless joins and preserves wet terraces", require("tests.pixel_relief").run)
+
 test("вид: местообитания включают только области с реальной популяцией", function()
     local world=EON.WorldGen.generate(7600193)
     local species
