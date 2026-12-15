@@ -1,6 +1,8 @@
 local M={}
 function M.run()
  local previous_hash,previous_buffer=_G.hash,_G.buffer
+ local previous_socket=package.loaded.socket
+ if not previous_socket then package.loaded.socket={} end
  _G.hash=function(s)return s end
  _G.buffer={
   create=function(n)return {size=n,position={},color={}} end,
@@ -19,6 +21,17 @@ function M.run()
   local _,wet=Patch.chunk(context(.69),0,0)
   local boundary=(Patch.N*.5+1)*Patch.STEP
   local epsilon=1e-6
+  assert(Patch.chunk_at(boundary-epsilon)==0 and Patch.chunk_at(boundary)==1,"mesh edge lookup")
+  assert(Patch.chunk_at(boundary-Patch.SIZE-epsilon)==-1 and Patch.chunk_at(boundary-Patch.SIZE)==0,"negative edge lookup")
+  -- Exercise the same lookup the camera uses when crossing the join.
+  local Stream=require "pixel.stream"
+  local grid={["0:0"]={facts=center},["1:0"]={facts=right},["0:1"]={facts=bottom}}
+  local camera={grid=grid}
+  for i=0,12 do
+   local p=boundary-Patch.STEP+i*Patch.STEP/6
+   assert(Stream.height(camera,p,6),"camera height across east join")
+   assert(Stream.height(camera,6,p),"camera height across south join")
+  end
   local moved=0
   for i=0,100 do
    local p=i*.32
@@ -35,6 +48,8 @@ function M.run()
   assert(moved>50,"probe must exercise slope blending")
  end)
  _G.hash,_G.buffer=previous_hash,previous_buffer
+ package.loaded.socket=previous_socket
+ if not previous_socket then package.loaded["pixel.stream"]=nil end
  assert(ok,err)
 end
 return M

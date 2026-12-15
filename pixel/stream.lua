@@ -102,10 +102,8 @@ function M.step(s)
  until socket.gettime()>=deadline
 end
 function M.height(s,x,z)
- local size=M.SIZE
  local function at(px,pz)
-  local i=math.floor(px/size+.5)
-  local j=math.floor(pz/size+.5)
+  local i,j=Patch.chunk_at(px),Patch.chunk_at(pz)
   local tile=s.grid[key(i,j)]
   return tile and tile.facts.bed(px,pz)
  end

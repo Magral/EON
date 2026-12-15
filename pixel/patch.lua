@@ -27,6 +27,11 @@ local c_pine,c_grass,c_dry={.105,.513,.117},{.487,.764,.161},{.863,.568,.249}
 local c_leafshade,c_leaflight,c_duff={.066,.311,.176},{.450,.630,.191},{.468,.383,.169}
 local c_rock,c_snow,c_ice={.493,.446,.379},{.911,.938,.906},{.431,.741,.853}
 M.SIZE=M.N*M.STEP
+-- Mesh cells start one step past the symmetric logical window boundary.
+-- Use the actual footprint for height lookup; keep the window centered.
+function M.chunk_at(x)
+ return floor((x-M.STEP+M.STEP*1e-8)/M.SIZE+.5)
+end
 function M.context(seed,d,snapshot)
  local _,sample=Tiles.field(seed,snapshot)
  return {seed=seed,kind=snapshot and "temperate" or Tiles.kind(seed),dir=d,sample=sample,cache={},cached=0}
