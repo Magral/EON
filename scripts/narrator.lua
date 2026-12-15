@@ -77,6 +77,7 @@ local function chapter(w,e)
                 food=e.destination.food}
         end
     end
+    if e.route then c.route=copy(e.route) end
     c.species,c.era=portrait(w,e)
     if e.action=="fragmentation" and e.after.society then
         local heir=find(w.civilization.societies,e.after.society)

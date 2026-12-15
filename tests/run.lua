@@ -3157,6 +3157,10 @@ test("named figures are saved, without a change in aggregate history", function(
     dofile("tests/figures.lua")
 end)
 
+test("the Chronicle keeps a witnessed trading path", function()
+    dofile("tests/story_route_evidence.lua")
+end)
+
 test("the Chronicle records actual local food production", function()
     dofile("tests/story_daily_life.lua")
 end)

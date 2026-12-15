@@ -3,6 +3,7 @@ local Options = require "scripts.situations"
 local M = {}
 local sessions = setmetatable({}, {__mode="k"})
 local Choices=require "scripts.situation_options"
+local Routes=require "scripts.story_route_evidence"
 local Politics=require "scripts.politics"
 local Civ=require "scripts.civilization"
 local Chronicle=require "scripts.chronicle"
@@ -55,6 +56,7 @@ function M.resolve(world,selection)
             choice.benefit,choice.payment or 0,rel)
         if choice.via then
             local transit=ix.at[choice.via]
+            event.route=Routes.capture(world,choice,s,transit,t,run.year)
             local partner=Politics.relation(world,transit.civilization_id,t.civilization_id)
             if partner and partner~=rel then
                 event.transit_before=partner.attitude

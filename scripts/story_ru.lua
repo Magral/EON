@@ -1,4 +1,5 @@
 local Voice=require "scripts.story_voice"
+local Routes=require "scripts.story_route_evidence"
 local Daily=require "scripts.story_daily_life"
 -- Russian realization. Slots can hold a noun/verb in the required form, or a
 -- token from the shared lexicon. No lookup by event type, actor ID or seed.
@@ -435,6 +436,21 @@ local function render(plan)
     if plan.craft or f.scene_beat then
         local parts=Voice.shape(plan,{title=title,opening=opening,lead=lead,tail=tail},clause,sentence)
         title,opening,lead,tail=parts.title,parts.opening,parts.lead,parts.tail
+    end
+    local route=plan.route
+    if route and route.kind=="new_stop" then
+        title="Теперь через новых соседей"
+        opening="прежде дальние соседи отправляли сюда припасы через другой посёлок"
+        lead="часть жителей ушла отсюда и основала свой посёлок"
+        tail="когда еду прислали снова, её передали через поселение тех самых переселенцев"
+    elseif route and route.kind=="from_the_stop" then
+        title="Из нового дома в старый"
+        opening="прежде припасы от дальних соседей прошли через посёлок переселенцев"
+        lead="на этот раз еду отправили сами новосёлы"
+        tail="груз пошёл туда, откуда они когда-то ушли"
+    elseif route and route.kind=="mountain_stop" then
+        local waypoint=Routes.render(route)
+        if waypoint then tail=join(sentence(tail),waypoint) end
     end
     local everyday=Daily.render(plan.daily)
     if everyday then

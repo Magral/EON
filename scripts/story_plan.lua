@@ -1,6 +1,7 @@
 -- Select evidence without consulting a live world or generating prose.
 local Material=require "scripts.story_material"
 local Craft=require "scripts.story_craft"
+local Routes=require "scripts.story_route_evidence"
 local Daily=require "scripts.story_daily_life"
 local M={}
 local function best(pool,exclude)
@@ -229,11 +230,12 @@ function M.build(f,history,daily_history)
     if not plan.comparison then plan.growth=settlement_growth(f,history,head) end
     plan.craft=Craft.select(f,history,head)
     plan.daily=Daily.select(f,daily_history or history)
+    plan.route=Routes.select(f,history)
     -- On a repeated journey the comparison with the previous delivery wins.
     if not plan.repeated and not plan.equal then
         plan.journey=journey_balance(f,plan.detail)
     end
-    plan.trace={growth=plan.growth and plan.growth.kind,
+    plan.trace={route=plan.route and plan.route.kind,growth=plan.growth and plan.growth.kind,
         growth_prior=plan.growth and plan.growth.prior.id,craft=plan.craft and plan.craft.kind,journey=plan.journey,
         craft_prior=plan.craft and plan.craft.prior and plan.craft.prior.id,visits=plan.visits,counterpart=plan.counterpart and plan.counterpart.id,reason=f.reason,
         shortage_repeat=plan.shortage_repeat,recovery_delivery=plan.recovery_delivery,condition=plan.setting and plan.setting.verb,previous=plan.previous and plan.previous.id,
