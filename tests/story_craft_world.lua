@@ -133,6 +133,18 @@ end
 local same=Close.rasterize(seed,early.land,early.era,7,early.land.light,true,early.after.population)
 local grown=Close.rasterize(seed,early.land,early.era,7,early.land.light,true,late.after.population)
 assert(#same==#grown and same~=grown,"historical population must change the visible silhouette")
+-- A rear house used to project a solid artificial foundation down to
+-- the shared lane. The next front lot appears only as the real town grows.
+local function alpha(px,py,pixels)
+    local n=Close.HERO_SIZE
+    return pixels:byte((math.floor(py*n/96)*n+math.floor(px*n/96))*4+4)
+end
+local rooted=Close.rasterize(seed,early.land,early.era,7,early.land.light,true,early.after.population,true)
+local rooted_later=Close.rasterize(seed,late.land,late.era,7,late.land.light,true,late.after.population,true)
+assert(alpha(23,31,same)>220 and alpha(23,31,rooted)<20)
+assert(alpha(18,30,rooted)<20 and alpha(18,30,rooted_later)>220)
+local ocean={id=59,biome="ocean"}
+assert(Close.rasterize(seed,ocean,0,5,9,true,60)==Close.rasterize(seed,ocean,0,5,9,true,60,true))
 print("PASS settlement illustration",early.year,late.year,#initial,#expanded)
 
 -- The book's camera composition reserves the same bank at both dates. Its

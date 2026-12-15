@@ -63,7 +63,8 @@ function M.story_sites(seed,region,era,population)
     return result
 end
 
-function M.rasterize(seed, region, era, density, light, hero, story_population)
+function M.rasterize(seed, region, era, density, light, hero, story_population, forest_ground)
+    local grounded=forest_ground and story_population and region.biome=="temperate_forest"
     local size=hero and M.HERO_SIZE or M.SIZE
     era=max(0,min(4,floor(era)))
     density=max(3,min(7,floor(density)))
@@ -114,7 +115,8 @@ function M.rasterize(seed, region, era, density, light, hero, story_population)
     end
 
     local approaches={}
-    if story_population then
+    -- No shared slab or routes over the painted slope.
+    if not grounded and story_population then
         local by_id={}
         for _,c in ipairs(town) do by_id[c.id]=c end
         for _,i in ipairs({1,4,5}) do
@@ -125,7 +127,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population)
                     top=24+sin(x*.07+region.id)*1.4,base=7+(c.id%3)*1.3,width=2.1+era*.17}
             end
         end
-    else
+    elseif not grounded then
         for i=1,density>=6 and 3 or 2 do
             local c=town[#town-density+floor((i-.5)*density/(density>=6 and 3 or 2))+1]
             local x=c.x-.08*c.w
@@ -146,7 +148,18 @@ function M.rasterize(seed, region, era, density, light, hero, story_population)
                 elseif c.hull==2 then
                     roof_shape=unit(1-abs(v+.22)^.72)
                 end
-                column[#column+1]={house=c,v=v,roof=c.roof*roof_shape}
+                local form
+                if grounded then
+                    form=(seed+region.id*17+c.id*5)%3
+                    if form==0 then
+                        roof_shape=.62*sqrt(max(0,1-v*v))
+                    elseif form==1 then
+                        roof_shape=unit(1.09-abs(v+.23)*1.02)^.85
+                    else
+                        roof_shape=(1-abs(v*.92))^1.36
+                    end
+                end
+                column[#column+1]={house=c,v=v,roof=c.roof*roof_shape,form=form}
             end
             if kind~="shell" and abs(v)<=1.58 then foundations[#foundations+1]={house=c,v=v} end
         end
@@ -159,7 +172,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population)
             local r,g,b,a=0,0,0,0
             local u=(x-48)/44
             local q=u*u+((y-24)/10.5)^2
-            if q<1 then
+            if not grounded and q<1 then
                 local moss=unit(sin(x*.35+y*.22)*.42+.47)
                 local floor_light=.28+(.46-.21*sin(x*.21))*unit(1-q*2.7)
                 r,g,b=low[1]*floor_light+high[1]*moss*.18,low[2]*floor_light+high[2]*moss*.18,
@@ -224,7 +237,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population)
                 end
             end
             -- Parallel docks in wetlands/ocean, terraces or roads on land.
-            if abs(x-48)<39 and abs(y-path_y)<1.9 then
+            if not grounded and abs(x-48)<39 and abs(y-path_y)<1.9 then
                 local seam=(x+region.id)%4<.65 and .70 or 1
                 local t=y-path_y>.4 and .55 or .34
                 if kind=="shell" then
@@ -238,7 +251,21 @@ function M.rasterize(seed, region, era, density, light, hero, story_population)
             -- Rear dwellings sit above the lane. Continue the terrain under
             -- their thresholds with battered terraces before painting roofs.
             -- Front foundations bridge the smaller gap to the same lane.
-            if kind~="shell" and y>=path_y-2 then
+            if grounded then
+                for _,slice in ipairs(columns[px+size]) do
+                    local c,v=slice.house,slice.v
+                    local down=y-c.base
+                    local shade=1-((v-.14)/1.44)^2-((down+.8)/2.65)^2
+                    if shade>0 and shade*.62>a then
+                        r,g,b,a=.09,.12,.08,shade*.62
+                    end
+                    local edge=1.08+sin(v*10+c.id)*.055
+                    if down<.35 and down>-1.45+abs(v)*.40 and abs(v)<edge then
+                        local stone=.68+grain+(sin(x*2.9+c.id)>.25 and -.12 or .05)
+                        r,g,b,a=.35*stone,.31*stone,.22*stone,.96
+                    end
+                end
+            elseif kind~="shell" and y>=path_y-2 then
                 for _,slice in ipairs(columns[px+size]) do
                     local c,v=slice.house,slice.v
                     local t=unit((y-path_y+2)/(c.base-path_y+3))
@@ -276,6 +303,24 @@ function M.rasterize(seed, region, era, density, light, hero, story_population)
                     if c.row==1 then shade=shade*.74 end
                     shade=unit(shade)
                     r,g,b=low[1]+(high[1]-low[1])*shade,low[2]+(high[2]-low[2])*shade,low[3]+(high[3]-low[3])*shade
+                    if grounded then
+                        local grain2=sin(h*4+x*2.7)*.038+grain*.38
+                        local side=v>.45 and .77 or 1
+                        if h>=c.h then
+                            local eave=h-c.h
+                            local rib=(v*5.2+eave*.68+c.id*.39)%1<.18 and -.065 or .021
+                            local sun=unit(shade+rib+grain2)
+                            if slice.form==0 then r,g,b=.29+sun*.34,.25+sun*.27,.17+sun*.19
+                            elseif slice.form==1 then r,g,b=.32+sun*.35,.19+sun*.29,.12+sun*.18
+                            else r,g,b=.21+sun*.29,.28+sun*.25,.19+sun*.19 end
+                        else
+                            local timber=.44+shade*.37+grain2
+                            local trim=h>c.h-.85 or h<1.10 or (abs(v)>.80 and abs(v)<.88)
+                            local factor=trim and .63 or 1
+                            r,g,b=(.22+timber*.39)*side*factor,(.17+timber*.32)*side*factor,
+                                (.10+timber*.24)*side*factor
+                        end
+                    end
                     if abs(v+.08)<.16 and h>0 and h<min(4,c.h) then
                         r,g,b=r*.43,g*.49,b*.54
                     elseif h>=2 and h<c.h-1 and (era>0 and (h+c.id)%4.8<1.46 and (x-c.x+20)%4.4<1.37

@@ -170,6 +170,7 @@ function M.picture(s,ui,c,x,y,w,h)
         else
             s.story_scenery_job=nil
         end
+        local forest_ground=painted and type(pixels)=="string"
         if not pixels then
             pixels=c.terrain and c.terrain(r,seed,width,height,w/h)
                 or Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture,shore)
@@ -182,7 +183,7 @@ function M.picture(s,ui,c,x,y,w,h)
             -- Family reserve scenes have their own composition. In ordinary
             -- chapters replay the population recorded at the date of the page.
             local historical=not c.reserve_scene and c.after.population or nil
-            local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true,historical)
+            local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true,historical,forest_ground)
             pixels=Town.in_landscape(pixels,width,height,sprite,aquatic,r.pollution,Close.HERO_SIZE,
                 not aquatic and (shore and shore.foundation or c.reserve_scene and .19 or .24) or nil,nil,aquatic,true,
                 shore and shore.center-.50 or travel and .14 or nil,shore and shore.scale or c.reserve_scene and .77 or nil)
