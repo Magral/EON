@@ -63,7 +63,8 @@ function M.story_sites(seed,region,era,population)
     return result
 end
 
-function M.rasterize(seed, region, era, density, light, hero, story_population, forest_ground)
+function M.rasterize(seed, region, era, density, light, hero, story_population, forest_ground, story_quay)
+    local raised_quay=story_quay and story_population and region.biome=="ocean"
     local grounded=forest_ground and story_population and region.biome=="temperate_forest"
     local size=hero and M.HERO_SIZE or M.SIZE
     era=max(0,min(4,floor(era)))
@@ -180,12 +181,14 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                 a=unit((1-q)*4)*.85
             end
             local path_y=24+sin(x*.07+region.id)*1.4
+            local quay_crest,quay_foot,quay_span
             if kind=="shell" then
                 -- A low, curved quay supports the front row rather than
                 -- floating the settlement on a single thin horizontal line.
                 local span=(x-48)/42
                 local crest=path_y+3.1-abs(span)^2*2.9
                 local foot=17.6+1.5*span*span
+                quay_crest,quay_foot,quay_span=crest,foot,span
                 local panel=(x+region.id*.31)%5.1
                 if abs(span)<1 and y>=foot and y<=crest then
                     local facet=.95+.17*sin(x*.13)+.05*sin(x*.94+y*.31)
@@ -283,8 +286,23 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
             for _,slice in ipairs(columns[px]) do
                 local c,v,roof=slice.house,slice.v,slice.roof
                 local h=y-c.base
-                if kind=="shell" and h<0 and h>=-6 and (abs(v)>.49 and abs(v)<.8 or h>-1) then
-                    r,g,b,a=.103,.21,.23,.90
+                if kind=="shell" and h<0 then
+                    if raised_quay and c.base>quay_crest then
+                        -- Continue both narrow piles to the same curved deck
+                        -- painted underneath; leave water between the legs.
+                        local bottom=abs(quay_span)<1 and quay_crest-.65 or quay_foot-1
+                        local leg=abs(abs(v)-.63)
+                        local join=c.base-bottom
+                        if y>=bottom and (leg<.15 or h>-.90
+                            or (join>7 and abs(v)<.69 and abs(y-(bottom+join*.37))<.32)) then
+                            local reflection=unit((y-bottom)/max(.6,join))
+                            local facet=(v<0 and 1 or .84)+grain+(leg<.05 and .09 or 0)
+                            r,g,b,a=(.13+reflection*.14)*facet,(.24+reflection*.16)*facet,
+                                (.24+reflection*.11)*facet,.98
+                        end
+                    elseif not raised_quay and h>=-6 and (abs(v)>.49 and abs(v)<.8 or h>-1) then
+                        r,g,b,a=.103,.21,.23,.90
+                    end
                 end
                 if h>=0 and h<=c.h+roof then
                     local shade=.27+(1-v)*.20+unit(h/(c.h+c.roof))*.38+grain

@@ -272,3 +272,32 @@ reading.story_wait=nil
 assert(V.action(reading,"story_reading") and reading.story_reading)
 assert(V.action(reading,"story_list") and not reading.story_reading and not reading.story_open)
 assert(forest_world.meta.year==current_year)
+
+-- A historical dock should connect the tall rear dwellings to the quay.
+-- The two census pages keep the same site, but lose one front-row home.
+local dock_early,dock_late
+for _,entry in ipairs(forest_book.chapters) do
+    if entry.id==149 then dock_early=entry
+    elseif entry.id==151 then dock_late=entry end
+end
+assert(dock_early.region==75 and dock_late.region==75 and dock_late.land.biome=="ocean")
+local function dock_pixels(entry,raised)
+    return Close.rasterize(3874973,entry.land,entry.era,6,entry.land.light,true,
+        entry.after.population,false,raised)
+end
+local floating=dock_pixels(dock_late,false)
+local supported=dock_pixels(dock_late,true)
+local higher=dock_pixels(dock_early,true)
+assert(alpha(72.5,33.17,floating)==0)
+for y=24.6,40.5,.20 do
+    assert(alpha(72.5,y,supported)>220, "floating support at "..y)
+    assert(alpha(72.5,y,supported)==alpha(72.5,y,higher))
+end
+assert(alpha(75.3,32,supported)<60,"the fill between posts must remain open")
+for _,site in ipairs(Close.story_sites(3874973,dock_late.land,0,dock_late.after.population)) do
+    local old=Close.story_sites(3874973,dock_early.land,0,dock_early.after.population)[site.id]
+    for k,v in pairs(site) do assert(old[k]==v,"remaining house moved") end
+end
+assert(Close.rasterize(seed,early.land,0,6,9,true,60,false,true)==
+    Close.rasterize(seed,early.land,0,6,9,true,60,false,false))
+print("PASS ocean posts",dock_early.id,dock_late.id)

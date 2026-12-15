@@ -188,7 +188,8 @@ function M.picture(s,ui,c,x,y,w,h)
             -- Family reserve scenes have their own composition. In ordinary
             -- chapters replay the population recorded at the date of the page.
             local historical=not c.reserve_scene and c.after.population or nil
-            local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true,historical,forest_ground)
+            local ocean_quay=not c.terrain and r.biome=="ocean"
+            local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true,historical,forest_ground,ocean_quay)
             pixels=Town.in_landscape(pixels,width,height,sprite,aquatic,r.pollution,Close.HERO_SIZE,
                 not aquatic and (shore and shore.foundation or c.reserve_scene and .19 or .24) or nil,nil,aquatic,true,
                 shore and shore.center-.50 or travel and .14 or nil,shore and shore.scale or c.reserve_scene and .77 or nil)
