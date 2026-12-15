@@ -62,6 +62,43 @@ local function journey_balance(f,detail)
     -- «Почти столько же» only within a tenth of the delivered quantity.
     if ratio>=.90 then return "near" end
 end
+-- Follow a confirmed census, not the general history of a region.
+local function settlement_growth(f,history,head)
+    local z,b=f.after,f.before
+    if head.subject~="@community" or head.verb~="@expand" or f.path
+        or not (b and z and z.id and z.id==f.subject and b.id==z.id
+            and z.society and b.society==z.society and type(b.population)=="number"
+            and type(z.population)=="number" and z.population>b.population and b.population>0) then return end
+    local founded,decline
+    local function more_recent(p,prior)
+        return not prior or p.year>prior.year or p.year==prior.year and p.id>prior.id
+    end
+    for _,p in ipairs(history or {}) do
+        local old,now=p.before,p.after
+        if p.subject==f.subject and p.where==f.where and type(p.id)=="number"
+            and type(f.id)=="number" and p.id<f.id and type(p.year)=="number"
+            and type(f.year)=="number" and p.year<f.year
+            and now and now.id==z.id and now.society==z.society and old
+            and type(now.population)=="number" and now.population>0 then
+            local act=best(p.acts)
+            if p.created==z.id and old.present==false and act and act.verb=="@found"
+                and more_recent(p,founded) then
+                founded=p
+            elseif old.id==z.id and old.society==z.society and act and act.verb=="@shrink"
+                and type(old.population)=="number" and old.population>now.population
+                and more_recent(p,decline) then
+                decline=p
+            end
+        end
+    end
+    if decline and (not founded or decline.id>founded.id) and z.population>decline.before.population then
+        return {kind="beyond_decline",prior=decline,founder=founded}
+    end
+    local ratio=founded and z.population/founded.after.population
+    if not decline and ratio and ratio>=1.8 and ratio<2 then
+        return {kind="near_double",prior=founded,founder=founded}
+    end
+end
 function M.build(f,history)
     f=Material.enrich(f)
     local head=best(f.acts)
@@ -188,12 +225,14 @@ function M.build(f,history)
         if head.season>plan.edge.season then plan.early,plan.late=plan.edge,head end
         if plan.pattern~="rhythm" or plan.detail and plan.detail.position=="destination" then plan.portrait=nil end
     end
+    if not plan.comparison then plan.growth=settlement_growth(f,history,head) end
     plan.craft=Craft.select(f,history,head)
     -- On a repeated journey the comparison with the previous delivery wins.
     if not plan.repeated and not plan.equal then
         plan.journey=journey_balance(f,plan.detail)
     end
-    plan.trace={craft=plan.craft and plan.craft.kind,journey=plan.journey,
+    plan.trace={growth=plan.growth and plan.growth.kind,
+        growth_prior=plan.growth and plan.growth.prior.id,craft=plan.craft and plan.craft.kind,journey=plan.journey,
         craft_prior=plan.craft and plan.craft.prior and plan.craft.prior.id,visits=plan.visits,counterpart=plan.counterpart and plan.counterpart.id,reason=f.reason,
         shortage_repeat=plan.shortage_repeat,recovery_delivery=plan.recovery_delivery,condition=plan.setting and plan.setting.verb,previous=plan.previous and plan.previous.id,
         via=plan.via and plan.via.id,repeated=plan.repeated and plan.repeated.id,

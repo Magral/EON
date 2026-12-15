@@ -359,6 +359,28 @@ assert(small.year==81 and small.region==75 and large.year==169 and large.region=
 compare_quays(1466206,small,large,7,9)
 print("PASS modular ocean growth",small.id,large.id,small.after.population,large.after.population)
 
+-- A population rebound recalls the same society before its recorded decline.
+local own_decline
+for _,page in ipairs(growth_world.chronicle.book.chapters) do
+    if page.id==9 then own_decline=page end
+end
+local arc=N.scene(growth_world.chronicle.book,large)
+assert(arc.trace.growth=="beyond_decline" and arc.trace.growth_prior==9)
+assert(own_decline.before.population>own_decline.after.population
+    and large.after.population>own_decline.before.population)
+local arc_title,arc_text,arc_end=N.read(growth_world.chronicle.book,large)
+assert(arc_title=="Больше, чем прежде" and arc_text:find("своих припасов у них было в обрез",1,true))
+assert(arc_end:find("до той убыли",1,true))
+local other={}
+for k,v in pairs(own_decline) do other[k]=v end
+other.region=76
+local other_arc=N.scene({chapters={small,other,large}},large)
+assert(other_arc.trace.growth=="near_double" and other_arc.trace.growth_prior==small.id)
+local other_title,other_text,other_end=N.read({chapters={small,other,large}},large)
+assert(other_title=="Со дня основания" and other_text:find("почти вдвое",1,true) and not other_end)
+assert(N.scene({chapters={other,large}},large).trace.growth==nil)
+print("PASS settlement memory",arc_title,arc_text,arc_end)
+
 -- Several deliveries on the same road, with the same amount, during a
 -- worsening and then easing shortage. None of them ended the shortage.
 local ocean_repeats={}

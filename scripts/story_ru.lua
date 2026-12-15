@@ -342,6 +342,20 @@ local function render(plan)
         local via=path and path.biome=="alpine" and "через горы" or "от соседей"
         lead="с тех пор как "..via.." доставили припасы, "..lead
         tail="теперь еды хватило на всех, да ещё осталось куда больше, чем тогда прислали соседи"
+    elseif plan.growth then
+        local arc=plan.growth
+        title=arc.kind=="beyond_decline" and "Больше, чем прежде" or "Со дня основания"
+        opening=""
+        if arc.founder and arc.founder.after.low==true and arc.founder.after.hunger==false then
+            opening="когда "..names(arc.founder)[1].." основали здесь поселение, своих припасов у них было в обрез"
+        end
+        if arc.kind=="beyond_decline" then
+            lead="однажды поселение поредело"
+            tail="теперь здесь больше жителей, чем было до той убыли"
+        else
+            lead="теперь в поселении почти вдвое больше жителей, чем при основании"
+            tail=""
+        end
     elseif plan.second and plan.head.subject and plan.head.subject==plan.second.subject then
         lead=extra.." и "..word(plan.head.verb,f).." "..word(plan.head.object,f)
         if plan.head.place=="near" then lead=lead.." по соседству" end
