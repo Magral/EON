@@ -33,23 +33,56 @@ function M.draw(x,z,count,seed,sector,water,quad)
   return {p.x+cos(t)*r,h,p.z+sin(t)*r}
  end
  local function tint(rgb,f) return {rgb[1]*f,rgb[2]*f,rgb[3]*f} end
- local coral,light,lower={.64,.35,.23},{.94,.72,.44},{.29,.34,.28}
- -- Inner pools keep the water visible. Sloped shell walls, broken canopy ribs,
- -- and mosaic rim panels are distinct from a village on dry land.
+ local light={.94,.72,.44}
+ local palettes={
+  {{.306,.504,.451},{.49,.73,.60},{.60,.48,.33}},
+  {{.287,.426,.534},{.43,.67,.77},{.62,.49,.33}},
+  {{.557,.294,.206},{.79,.477,.31},{.58,.44,.28}}
+ }
+ local footing={.243,.328,.315}
+ -- Doors and bays occupy only the old ring. A low curved roof covers
+ -- part of the outer walk, leaving the inner pool open and links below.
  for _,p in ipairs(nodes) do
+  local variants=palettes[1+(seed%7+sector%9+p.i*2)%3]
+  local outer,lit,stone=variants[1],variants[2],variants[3]
+  local start=1+(p.i*3+sector)%6
+  local n=p.i==1 and 5 or 3+(p.i%2)
+  local shell_h=p.i==1 and .61 or .39+.05*(p.i%3)
+  local rise=p.i==1 and .27 or .15
+  local function q(t,u,h) return at(p,t,u*p.r,h) end
+  local function roof(t)
+   local f=math.max(0,math.min(1,(t-start)/n))
+   local s=math.max(0,sin(math.pi*f))
+   local crest=s^.83*shell_h*(1.16-f*.26)
+   local lip=.52+rise+s*.73
+   return lip,lip+.19+crest
+  end
   for j=0,11 do
    local a,b=p.angle+j*math.pi/6,p.angle+(j+1)*math.pi/6
-   local tone=.89+.16*cos(a+.66)+.06*((p.i+j)%3)
-   local r=p.r
-   quad(at(p,a,r,-.09),at(p,b,r,-.09),at(p,b,r*.92,.29),at(p,a,r*.92,.29),tint(lower,tone))
-   quad(at(p,a,r*.92,.29),at(p,b,r*.92,.29),at(p,b,r*.70,.56),at(p,a,r*.70,.56),tint(light,tone))
-   quad(at(p,a,r*.70,.56),at(p,b,r*.70,.56),at(p,b,r*.62,.11),at(p,a,r*.62,.11),tint(coral,tone))
-   if (j+p.i)%4<2 then
-    local ridge=.95+(p.i==1 and .39 or .14)+.13*sin(j+1)
-    quad(at(p,a+.06,r*.87,.31),at(p,b-.06,r*.87,.31),
-         at(p,b-.09,r*.66,ridge),at(p,a+.09,r*.66,ridge),tint(coral,tone*1.14))
-    quad(at(p,a+.09,r*.66,ridge),at(p,b-.09,r*.66,ridge),
-         at(p,b-.09,r*.52,.70),at(p,a+.09,r*.52,.70),tint(light,tone))
+   local k=.92+.19*cos((a+b)*.5+.66)+.043*((p.i+j)%3)
+   -- The base is almost submerged, not a row of floating yellow marks.
+   quad(q(a,1,-.09),q(b,1,-.09),q(b,.953,.235),q(a,.953,.235),tint(footing,k))
+   local overhang=j>=start and j<start+n
+   local lip=overhang and .46 or .38+.029*sin(j+p.i)
+   quad(q(a,.953,.235),q(b,.953,.235),q(b,.696,lip),q(a,.696,lip),
+    tint(stone,k*(overhang and .86 or 1.27)))
+   quad(q(a,.696,lip),q(b,.696,lip),q(b,.620,.10),q(a,.620,.10),tint(footing,k*.78))
+   if overhang then
+    local h1,m1=roof(j)
+    local h2,m2=roof(j+1)
+    local from,to=a+.016,b-.016
+    -- Recessed material breaks up the outside wall below the lip,
+    -- rather than turning the shell into a fin with no lower volume.
+    quad(q(from,.914,.275),q(to,.914,.275),q(to,.914,h2-.072),q(from,.914,h1-.072),
+     tint(stone,k*((j==start or j==start+n-1) and .88 or .65)))
+    quad(q(a,1,h1),q(b,1,h2),q(b,.778,m2),q(a,.778,m1),tint(lit,k*(j%3==0 and 1.08 or .95)))
+    quad(q(a,.778,m1),q(b,.778,m2),q(b,.511,h2-.058),q(a,.511,h1-.058),tint(outer,k))
+    if j==start or j==start+n-1 then
+     local endt,tall,crest=a,h1,m1
+     if j>start then endt,tall,crest=b,h2,m2 end
+     quad(q(endt,.914,.275),q(endt,.620,.10),q(endt,.511,tall-.058),q(endt,.778,crest),
+      tint(stone,k*.78))
+    end
    end
   end
  end

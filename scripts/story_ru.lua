@@ -1,6 +1,7 @@
 local SpeciesNames=require "scripts.species_names"
 local Voice=require "scripts.story_voice"
 local Routes=require "scripts.story_route_evidence"
+local Refuge=require "scripts.story_refuge_evidence"
 local Daily=require "scripts.story_daily_life"
 local Institutions=require "scripts.story_institutions"
 -- Russian realization. Slots can hold a noun/verb in the required form, or a
@@ -464,6 +465,8 @@ local function render(plan)
         local waypoint=Routes.render(route)
         if waypoint then tail=join(sentence(tail),waypoint) end
     end
+    local alternative=Refuge.render(f.refuge_alternative)
+    if alternative then opening=join(sentence(opening),alternative) end
     local everyday=Daily.render(plan.daily,f.name_seed)
     if everyday then
         if plan.daily.position=="before_action" then

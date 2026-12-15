@@ -3165,6 +3165,10 @@ test("the Chronicle connects a real school and university without inventing lega
     dofile("tests/story_institutions.lua")
 end)
 
+test("the Chronicle preserves one rejected resettlement option", function()
+    dofile("tests/story_refuge_evidence.lua")
+end)
+
 test("the Chronicle records actual local food production", function()
     dofile("tests/story_daily_life.lua")
 end)

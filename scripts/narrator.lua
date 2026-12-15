@@ -78,6 +78,7 @@ local function chapter(w,e)
         end
     end
     if e.route then c.route=copy(e.route) end
+    if e.refuge_alternative then c.refuge_alternative=copy(e.refuge_alternative) end
     c.species,c.era=portrait(w,e)
     if e.action=="fragmentation" and e.after.society then
         local heir=find(w.civilization.societies,e.after.society)

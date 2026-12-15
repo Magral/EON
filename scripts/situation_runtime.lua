@@ -4,6 +4,7 @@ local M = {}
 local sessions = setmetatable({}, {__mode="k"})
 local Choices=require "scripts.situation_options"
 local Routes=require "scripts.story_route_evidence"
+local Refuge=require "scripts.story_refuge_evidence"
 local Politics=require "scripts.politics"
 local Civ=require "scripts.civilization"
 local Chronicle=require "scripts.chronicle"
@@ -39,6 +40,7 @@ function M.resolve(world,selection)
         local v=ix.societies[t.civilization_id]
         local host=ix.by_id[choice.to]
         event.host_before=host and Facts.settlement(host)
+        event.refuge_alternative=Refuge.capture(out,choice,t,ix.by_id)
         local dest=Civ.resettle(world,run.year,v,t,choice.region,host,choice.count,choice.cost)
         if not dest then return nil,"settlement_limit" end
         event.other,event.destination=dest.id,Facts.settlement(dest)

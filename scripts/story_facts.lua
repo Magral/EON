@@ -2,6 +2,7 @@
 -- External observations may provide the same structure with inflected lexical forms.
 local Routes=require "scripts.story_route_evidence"
 local Daily=require "scripts.story_daily_life"
+local Refuge=require "scripts.story_refuge_evidence"
 local M={}
 local function atom(subject,verb,object,weight,place)
     return {subject=subject,verb=verb,object=object,weight=weight,place=place}
@@ -26,6 +27,7 @@ function M.from_chapter(c)
     f.continuity=c.continuity
     f.daily=Daily.from_chapter(c)
     f.route=Routes.from_chapter(c)
+    f.refuge_alternative=Refuge.from_chapter(c)
     -- A road is the same only with the same pair of settlements at this site.
     if (a=="open_passage" or a=="close_passage") and c.other then
         f.motif={id="passage/"..c.actor.."/"..c.other,site=c.region,state=a,label="Дорога к соседям"}
