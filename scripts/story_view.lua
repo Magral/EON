@@ -118,7 +118,10 @@ function M.picture(s,ui,c,x,y,w,h)
         if ground and not c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,56) end
         if present then
             local density=math.min(7,3+math.floor(math.sqrt(c.after.population)*.40))
-            local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true)
+            -- Family reserve scenes have their own composition. In ordinary
+            -- chapters replay the population recorded at the date of the page.
+            local historical=not c.reserve_scene and c.after.population or nil
+            local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true,historical)
             pixels=Town.in_landscape(pixels,width,height,sprite,aquatic,r.pollution,Close.HERO_SIZE,
                 not aquatic and (c.reserve_scene and .19 or .24) or nil,nil,aquatic,true,
                 travel and .14 or nil,c.reserve_scene and .77 or nil)

@@ -29,7 +29,41 @@ local function mount(u,kind)
     return max(0,1-abs(u+.12)*1.02)
 end
 
-function M.rasterize(seed, region, era, density, light, hero)
+-- A stable sequence of lots in one fixed view. Population chooses how
+-- many are painted; it must not change the seed or relocate earlier lots.
+local lots={{48,2},{40,1},{58,1},{33,2},{65,2},{23,1},
+    {75,1},{18,2},{81,2},{9,1},{88,1},{7,2}}
+function M.story_sites(seed,region,era,population)
+    local result={}
+    if not population or population<=0 then return result end
+    era=max(0,min(4,floor(era)))
+    local target=min(#lots,max(1,floor(sqrt(population)*.94)))
+    local kind=style(region.biome)[3]
+    local state=(seed+region.id*8837)%65521
+    local function random()
+        state=(state*25173+13849)%65521
+        return state/65521
+    end
+    for i=1,target do
+        local x,row=lots[i][1],lots[i][2]
+        x=x+(random()-.5)*2.1
+        local base=(row==1 and 38 or 25)+random()*3.4
+        local w=3.55+random()*1.75+(i==1 and .40 or 0)
+        local h=5.5+random()*5+era*(2.45+random()*2.2)
+        local roof=4.2+random()*4.8+(kind=="spine" and 3.2 or 0)
+        local hub=i==1 and era>0
+        if hub then h=h+era*1.6 end
+        local hull=kind=="shell" and state%3 or nil
+        if hull==0 then w=w*1.12; roof=roof*.73 elseif hull==1 then roof=roof*1.22 end
+        if region.biome=="wetland" then roof=roof*.84 end
+        local crown=hub and (era>=3 and 11 or 7) or 1
+        result[i]={x=x,base=base,w=w,h=min(h,95-base-roof-crown),
+            roof=roof,row=row,id=i,hub=hub,hull=hull}
+    end
+    return result
+end
+
+function M.rasterize(seed, region, era, density, light, hero, story_population)
     local size=hero and M.HERO_SIZE or M.SIZE
     era=max(0,min(4,floor(era)))
     density=max(3,min(7,floor(density)))
@@ -43,38 +77,61 @@ function M.rasterize(seed, region, era, density, light, hero)
         return state/65521
     end
     local town={}
-    -- Distant roofs and nearer, wider dwellings with a shared threshold.
-    for row=1,2 do
-        local n=row==1 and max(2,density-2) or density
-        for i=1,n do
-            local x=9+(i-.5)*79/n+(random()-.5)*6
-            local base=37-(row-1)*11+random()*5+(kind=="terrace" and i%2*4 or 0)
-            local w=3.5+random()*4.6+(era==0 and 1.2 or 0)
-            local height=5+random()*(era==0 and 5 or 8)+era*(2.5+random()*3.2)
-            local roof=4+random()*6+(kind=="spine" and 4 or 0)
-            local hub=row==1 and i==floor((n+1)/2) and era>0
-            if hub then height=height+era*2; w=w+era*.75 end
-            -- A marine settlement uses three hull forms instead of copying
-            -- one dome. Reuse the seeded span/roof samples so land is identical.
-            local hull=kind=="shell" and (state+i+row*2)%3 or nil
-            if hull==0 then w=w*1.12; roof=roof*.73
-            elseif hull==1 then roof=roof*1.22 end
-            if marsh then roof=roof*.84 end
-            local crown=hub and (era>=3 and 11 or 7) or 1
-            height=min(height,95-base-roof-crown)
-            town[#town+1]={x=x,base=base,w=w,h=height,roof=roof,row=row,id=i,hub=hub,hull=hull}
+    if story_population then
+        local lots_in_scene=M.story_sites(seed,region,era,story_population)
+        for row=1,2 do
+            for _,site in ipairs(lots_in_scene) do
+                if site.row==row then town[#town+1]=site end
+            end
         end
+    else
+        -- Distant roofs and nearer, wider dwellings with a shared threshold.
+        for row=1,2 do
+            local n=row==1 and max(2,density-2) or density
+            for i=1,n do
+                local x=9+(i-.5)*79/n+(random()-.5)*6
+                local base=37-(row-1)*11+random()*5+(kind=="terrace" and i%2*4 or 0)
+                local w=3.5+random()*4.6+(era==0 and 1.2 or 0)
+                local height=5+random()*(era==0 and 5 or 8)+era*(2.5+random()*3.2)
+                local roof=4+random()*6+(kind=="spine" and 4 or 0)
+                local hub=row==1 and i==floor((n+1)/2) and era>0
+                if hub then height=height+era*2; w=w+era*.75 end
+                -- A marine settlement uses three hull forms instead of copying
+                -- one dome. Reuse the seeded span/roof samples so land is identical.
+                local hull=kind=="shell" and (state+i+row*2)%3 or nil
+                if hull==0 then w=w*1.12; roof=roof*.73
+                elseif hull==1 then roof=roof*1.22 end
+                if marsh then roof=roof*.84 end
+                local crown=hub and (era>=3 and 11 or 7) or 1
+                height=min(height,95-base-roof-crown)
+                town[#town+1]={x=x,base=base,w=w,h=height,roof=roof,row=row,id=i,hub=hub,hull=hull}
+            end
+        end
+
+        -- Two or three routes lead from near ground to the existing main lane.
+        -- The front row determines the points they serve; composition still follows
+        -- population and era instead of adding new fictional settlements.
     end
 
-    -- Two or three routes lead from near ground to the existing main lane.
-    -- The front row determines the points they serve; composition still follows
-    -- population and era instead of adding new fictional settlements.
     local approaches={}
-    for i=1,density>=6 and 3 or 2 do
-        local c=town[#town-density+floor((i-.5)*density/(density>=6 and 3 or 2))+1]
-        local x=c.x-.08*c.w
-        approaches[i]={x=x, lean=(x-48)*.24, top=24+sin(x*.07+region.id)*1.4,
-            base=7+(c.id%3)*1.3, width=2.1+era*.17}
+    if story_population then
+        local by_id={}
+        for _,c in ipairs(town) do by_id[c.id]=c end
+        for _,i in ipairs({1,4,5}) do
+            local c=by_id[i]
+            if c then
+                local x=c.x-.08*c.w
+                approaches[#approaches+1]={x=x,lean=(x-48)*.24,
+                    top=24+sin(x*.07+region.id)*1.4,base=7+(c.id%3)*1.3,width=2.1+era*.17}
+            end
+        end
+    else
+        for i=1,density>=6 and 3 or 2 do
+            local c=town[#town-density+floor((i-.5)*density/(density>=6 and 3 or 2))+1]
+            local x=c.x-.08*c.w
+            approaches[i]={x=x, lean=(x-48)*.24, top=24+sin(x*.07+region.id)*1.4,
+                base=7+(c.id%3)*1.3, width=2.1+era*.17}
+        end
     end
     local columns,pixels={},{}
     for px=0,size-1 do

@@ -101,3 +101,36 @@ assert(diet.was:find("Сине-зелёные маты · экотип 15",1,tru
 assert(diet.now:find("Сине-зелёные маты · экотип 17",1,true))
 assert(select(2,N.read(book,diet)):find("одна разновидность сменила другую",1,true))
 print("PASS",text1,text2,text3)
+
+-- Grow a real settlement in the Chronicle without re-rolling houses already
+-- visible in chapter 35. A later census may occupy more of the same view.
+local Close=require "scripts.settlement_close_art"
+local seed=87867631
+local land_world=E.WorldGen.generate(seed)
+local land_session={world=land_world,rng=E.RNG.for_biosphere(land_world),season_duration=.65}
+V.connect(land_session,true)
+while land_world.meta.year<255 do
+    if not V.advance(land_session) then V.action(land_session,"story_skip") end
+end
+V.action(land_session,"story_open")
+local early,late
+for _,l in ipairs(land_session.story_lines) do
+    if l.region==59 and not l.species then
+        for _,c in ipairs(l.pages) do
+            if c.id==35 then early=c elseif c.id==46 then late=c end
+        end
+    end
+end
+assert(early and late and early.year==222 and late.year==255)
+assert(early.actor==late.actor and early.era==late.era and early.land.id==late.land.id)
+assert(early.after.population==60 and late.after.population>111 and late.after.population<112)
+local initial=Close.story_sites(seed,early.land,early.era,early.after.population)
+local expanded=Close.story_sites(seed,late.land,late.era,late.after.population)
+assert(#initial==7 and #expanded==9 and #Close.story_sites(seed,late.land,late.era,0)==0)
+for i,p in ipairs(initial) do
+    for field,v in pairs(p) do assert(expanded[i][field]==v,"growth relocated "..field) end
+end
+local same=Close.rasterize(seed,early.land,early.era,7,early.land.light,true,early.after.population)
+local grown=Close.rasterize(seed,early.land,early.era,7,early.land.light,true,late.after.population)
+assert(#same==#grown and same~=grown,"historical population must change the visible silhouette")
+print("PASS settlement illustration",early.year,late.year,#initial,#expanded)
