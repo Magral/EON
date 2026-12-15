@@ -68,16 +68,19 @@ assert(a.food==seen[2].food and a.security==seen[2].security and a.year==seen[2]
 assert(math.abs(a.food-.42250522151911)<1e-8 and a.security==1)
 assert(N.scene(book,c).fact.refuge_alternative==a)
 local _,body=N.read(book,c,nil,3874973)
-local note="В соседнем посёлке запасов было слишком мало, чтобы принять переселенцев."
+local note="В соседнем посёлке было слишком мало припасов, чтобы принять переселенцев."
 assert(body:find(note,1,true) and not body:find("даже своим",1,true))
 assert(body:find(note,1,true)<body:find("основала",1,true))
 local time,rng=world.meta.year,state.rng:get_state()
 V.action(state,"story_open")
 local visible
 for _,line in ipairs(state.story_lines) do
-    for _,p in ipairs(line.pages) do if p==c then visible=true end end
+    for _,p in ipairs(line.pages) do if p==c then visible=line end end
 end
-assert(visible and time==world.meta.year and rng==state.rng:get_state())
+assert(visible and #visible.pages==3 and visible.pages[3]==c)
+state.story_named=true
+local _,visible_prose=V.read_page(state,visible,c)
+assert(visible_prose==body and time==world.meta.year and rng==state.rng:get_state())
 
 local capture=R.capture
 R.capture=function() end
@@ -132,6 +135,66 @@ assert(E.Save.save(restored,"projected"))
 local checksum=files.before_refuge.meta.integrity_checksum
 assert(checksum==files.projected.meta.integrity_checksum)
 assert(checksum~=files.refuge.meta.integrity_checksum)
+
+-- Three consecutive real moves chose different sites, unavailable same host.
+local repeated_world=E.WorldGen.generate(210086374)
+local r={world=repeated_world,rng=E.RNG.for_biosphere(repeated_world),season_duration=.65,story_named=true}
+V.connect(r,true)
+while repeated_world.meta.year<130 do
+    if not V.advance(r) then V.action(r,"story_skip") end
+end
+local before_read=copy(repeated_world.chronicle.book)
+local function repeated_line(s)
+    V.action(s,"story_open")
+    for i,line in ipairs(s.story_lines) do
+        if line.region==41 and not line.species then
+            s.story_line=i
+            local first,second,third=line.pages[3],line.pages[4],line.pages[5]
+            assert(#line.pages==5 and first.id==8 and second.id==9 and third.id==10)
+            assert(first.year==128 and second.year==129 and third.year==130)
+            for _,p in ipairs{first,second,third} do
+                local option=assert(R.from_chapter(p))
+                assert(option.host=="settlement_2" and option.region==25 and option.food<1 and option.security==1)
+            end
+            return line
+        end
+    end
+    error("missing resettlement line")
+end
+local line=repeated_line(r)
+local function view_read(s,line,c)
+    return select(2,V.read_page(s,line,c))
+end
+r.story_page=5
+local newest=view_read(r,line,line.pages[r.story_page])
+V.action(r,"story_prev")
+local middle=view_read(r,line,line.pages[r.story_page])
+V.action(r,"story_prev")
+local first=view_read(r,line,line.pages[r.story_page])
+V.action(r,"story_next")
+V.action(r,"story_next")
+assert(view_read(r,line,line.pages[r.story_page])==newest and first:find(note,1,true))
+assert(not newest:find(note,1,true) and not middle:find(note,1,true))
+
+-- A branch not containing an earlier offer must still explain this one.
+local last=line.pages[5]
+assert(view_read(r,{pages={last}},last):find(note,1,true))
+local altered=copy(line.pages[4])
+altered.refuge_alternative.food,altered.refuge_alternative.security=1,.7
+assert(view_read(r,{pages={altered,last}},last):find(note,1,true))
+altered=copy(line.pages[4]); altered.refuge_alternative.host="different_host"
+assert(view_read(r,{pages={altered,last}},last):find(note,1,true))
+altered=copy(line.pages[4]); altered.refuge_alternative=nil
+assert(view_read(r,{pages={altered,last}},last):find(note,1,true))
+equal(before_read,repeated_world.chronicle.book,"reading cannot edit the archive")
+assert(repeated_world.meta.year==130 and E.Save.save(repeated_world,"refuge_repeats"))
+local read_again={world=assert(E.Save.load("refuge_repeats")),story_named=true}
+V.connect(read_again,true)
+local line_again=repeated_line(read_again)
+assert(view_read(read_again,line_again,line_again.pages[5])==newest)
+assert(view_read(read_again,line_again,line_again.pages[3])==first)
+print("PASS curated refuge reminders once, hidden previous and changed reason, navigation/save preserved #8/#9/#10")
+
 sys=sys_previous
 print("PASS witnessed refuge",c.id,c.year,c.region,a.region,c.other_region,c.moved,a.food,a.security,checksum,rng)
 print(body)

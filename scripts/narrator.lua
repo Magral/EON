@@ -1,5 +1,6 @@
 -- Reader of confirmed facts. The book is optional and belongs to the world.
 local Runtime=require "scripts.situation_runtime"
+local Refuge=require "scripts.story_refuge_evidence"
 local M={}
 local function copy(t)
     if type(t)~="table" then return t end
@@ -157,7 +158,7 @@ function M.describe(fact,known,seed)
     return Russian.render(Planner.build(name_fact(fact,seed),known))
 end
 
-function M.scene(book,c,seed)
+function M.scene(book,c,seed,curated_pages)
     if c.observation then
         local known={}
         for i,past in ipairs(c.known or {}) do known[i]=name_fact(past,seed) end
@@ -186,12 +187,14 @@ function M.scene(book,c,seed)
             end
         end
     end
-    return Planner.build(fact,known,daily_history)
+    local plan=Planner.build(fact,known,daily_history)
+    plan.refuge_alternative=Refuge.select(c,fact.refuge_alternative,curated_pages)
+    return plan
 end
 
 -- Explicit diagnostic switch. Read the same plan that produced the displayed text.
-function M.read(book,c,diagnose,seed)
-    local plan=M.scene(book,c,seed)
+function M.read(book,c,diagnose,seed,curated_pages)
+    local plan=M.scene(book,c,seed,curated_pages)
     if diagnose then diagnose(plan.trace,plan.fact,plan) end
     return Russian.render(plan)
 end

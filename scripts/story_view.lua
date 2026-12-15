@@ -308,6 +308,11 @@ local function chapter_copy(s,u,x,y,width,room,content,desired,lower,leading,col
     return node,height
 end
 
+function M.read_page(s,line,c)
+    local seed=s.story_named and s.world.meta.seed or nil
+    return N.read(s.world.chronicle.book,c,s.story_diagnose,seed,not s.story_raw and line.pages)
+end
+
 function M.draw(s,g,u)
     local cx,y=g.width/2,g.height-76
     local w=math.min(g.width-2*g.margin,1160)
@@ -331,7 +336,7 @@ function M.draw(s,g,u)
     end
     local c=line.pages[s.story_page]
     local name_seed=s.story_named and s.world.meta.seed or nil
-    local title,body,ending=N.read(s.world.chronicle.book,c,s.story_diagnose,name_seed)
+    local title,body,ending=M.read_page(s,line,c)
     local reading=s.story_reading==true
     -- Extra width belongs to the scene, without squeezing ordinary prose.
     local text_w=reading and math.min(w,746) or math.max(322,w*.326)

@@ -465,7 +465,7 @@ local function render(plan)
         local waypoint=Routes.render(route)
         if waypoint then tail=join(sentence(tail),waypoint) end
     end
-    local alternative=Refuge.render(f.refuge_alternative)
+    local alternative=Refuge.render(plan.refuge_alternative)
     if alternative then opening=join(sentence(opening),alternative) end
     local everyday=Daily.render(plan.daily,f.name_seed)
     if everyday then

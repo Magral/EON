@@ -48,10 +48,31 @@ function M.from_chapter(c)
     return a
 end
 
+-- Compare the preceding resettlement on this displayed line, not all entries
+-- in the archive and not the pages the player happens to have opened.
+function M.select(c,a,pages)
+    if not (a and pages and type(c.id)=="number") then return a end
+    local previous
+    for _,p in ipairs(pages) do
+        if p.id==c.id then
+            local earlier=previous and M.from_chapter(previous)
+            if earlier and a.year-earlier.year<=5 and previous.result==c.result
+                and earlier.host==a.host and earlier.region==a.region and earlier.reason==a.reason
+                and (earlier.food<1)==(a.food<1) then return end
+            return a
+        elseif type(p.id)=="number" and p.id<c.id and type(p.year)=="number" and p.year<=c.year
+            and p.actor==c.actor and p.region==c.region
+            and (p.action=="resettle" or p.action=="receive") then
+            previous=p
+        end
+    end
+    return a
+end
+
 function M.render(a)
     if type(a)~="table" or a.reason~="host_shortage" or not shortage(a.food,a.security) then return end
     if a.food<1 then
-        return "В соседнем посёлке запасов было слишком мало, чтобы принять переселенцев."
+        return "В соседнем посёлке было слишком мало припасов, чтобы принять переселенцев."
     end
     return "В соседнем посёлке еды не хватало даже своим."
 end
