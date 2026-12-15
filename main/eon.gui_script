@@ -4480,7 +4480,7 @@ local function render(self)
         add_button(self,g.margin+(g.map_end-g.margin)*.5,g.height-66,296,31,
             "ПЕРВОЕ ОБЩЕСТВО · ОТКРЫТЬ ЗАПИСЬ","founding_open",true)
     end
-    local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or 22,
+    local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or self.story_open and 11 or 22,
         "EON GENESIS CORE 0.2  ·  " .. ((self.paused or self.story_open or self.story_map or self.founding_read or self.figure_line) and "ПАУЗА" or
             Story.slow(self) and "ВРЕМЯ ЗАМЕДЛЕНО" or
             Prologue.interval(self.world,self.season_duration,self.prologue_pace,false)<self.season_duration

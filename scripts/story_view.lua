@@ -240,19 +240,46 @@ end
 local function value(n)
     return (string.format("%.3f",n):gsub("%.",","))
 end
+-- Reuse the proportional Cyrillic font already shipped for the planet UI.
+local function face(s,u,x,y,content,scale,color)
+    local node=u.text(s,x,y,content,scale,color)
+    gui.set_font(node,"planet")
+    return node
+end
+
+local function chapter_copy(s,u,x,y,width,room,content,desired,lower,leading,color)
+    local font=gui.get_font_resource("planet")
+    local scale=desired
+    local metrics,height
+    -- Measure using the exact same font, wrapping and spacing as the node.
+    while true do
+        metrics=resource.get_text_metrics(font,content,{width=width/(scale*1.3),line_break=true,leading=leading})
+        height=math.ceil(metrics.height*scale*1.3)
+        if height<=room or scale<=lower then break end
+        scale=math.max(lower,scale-.035)
+    end
+    local node=face(s,u,x,y,content,scale,color)
+    gui.set_size(node,vmath.vector3(width/(scale*1.3),room/(scale*1.3),0))
+    gui.set_pivot(node,gui.PIVOT_NW)
+    gui.set_line_break(node,true)
+    gui.set_leading(node,leading)
+    return node,height
+end
+
 function M.draw(s,g,u)
-    local cx,y=g.width/2,g.height-80
+    local cx,y=g.width/2,g.height-76
     local w=math.min(g.width-2*g.margin,1160)
+    local left=cx-w*.5
     local C=u.colors
     local text,button=u.text,u.button
-    button(s,cx-w/2+74,y,148,30,"К ХРОНИКЕ","story_list",false)
+    button(s,left+67,y,134,30,"К ХРОНИКЕ","story_list",false)
     if not s.story_run then
         text(s,cx,y-78,"ИСТОРИИ ПЛАНЕТЫ",.88,C.accent)
         u.wrap(s,cx,y-122,560,"Поселения смогут искать обходные пути, помогать соседям и переселяться. Хроника сохранит их истории. Это изменит дальнейший ход мира.",.63,C.text)
         if not s.save_blocked then button(s,cx,150,224,40,"ВКЛЮЧИТЬ ИСТОРИИ","story_enable",true) end
         return
     end
-    button(s,cx+w/2-78,y,156,30,"ОТКЛЮЧИТЬ","story_disable",false)
+    button(s,left+w-63,y,126,30,"ОТКЛЮЧИТЬ","story_disable",false)
     local line=s.story_lines[s.story_line]
     if not line then
         text(s,cx,y-130,"Истории появятся вместе с первыми поселениями.",.64,C.text)
@@ -261,33 +288,43 @@ function M.draw(s,g,u)
     end
     local c=line.pages[s.story_page]
     local title,body,ending=N.read(s.world.chronicle.book,c,s.story_diagnose)
-    local left=cx-w*.5
     local reading=s.story_reading==true
-    -- Only widescreen has enough spare width for a larger illustration
-    -- without squeezing ordinary prose in 16:9.
-    local art_fraction=g.width>=1100 and .59 or .549
-    local art_w=w*art_fraction
-    local text_w=reading and math.min(w-20,680) or w*(.977-art_fraction)
+    -- Extra width belongs to the scene, without squeezing ordinary prose.
+    local text_w=reading and math.min(w,746) or math.max(322,w*.326)
+    local art_w=w-text_w-14
     local ix=left+art_w*.5
     local tx=reading and cx or left+w-text_w*.5
-    local top,foot=y-25,89
+    local top,foot=y-23,65
     local cy,body_h=(top+foot)*.5,top-foot
-    local gold=vmath.vector4(.76,.55,.23,1)
-    local blue=vmath.vector4(.19,.36,.45,1)
-    local deep=vmath.vector4(.027,.073,.105,1)
-    button(s,cx-182,y,54,30,"<","story_back",false)
-    button(s,cx+182,y,54,30,">","story_branch",false)
-    text(s,cx,y,(line.label or (line.species and "ВИД" or "ПОСЕЛЕНИЕ"))
+    local gold=vmath.vector4(.78,.57,.27,1)
+    local gold_dim=vmath.vector4(.43,.34,.20,1)
+    local blue=vmath.vector4(.16,.33,.41,1)
+    local deep=vmath.vector4(.032,.077,.099,1)
+    local panel=vmath.vector4(.050,.101,.135,1)
+    local paper=vmath.vector4(.91,.935,.91,1)
+
+    u.box(s,cx,y,338,28,deep)
+    if #s.story_lines>1 then
+        button(s,cx-186,y,40,30,"<","story_back",false)
+        button(s,cx+186,y,40,30,">","story_branch",false)
+    end
+    local place=(line.label or (line.species and "ВИД" or "ПОСЕЛЕНИЕ"))
         ..(c.region and "  ·  СЕКТОР "..c.region or "  ·  ПЛАНЕТА")
-        .."  ·  "..s.story_line.." / "..#s.story_lines,.50,C.accent)
+        .."  ·  "..s.story_line.." / "..#s.story_lines
+    face(s,u,cx,y,place,.56,C.accent)
 
     if not reading then
-        -- The open page, not the surrounding controls, owns the phone screen.
-        u.box(s,ix,cy,art_w+2,body_h+2,gold)
-        u.box(s,ix,cy,art_w-2,body_h-2,deep)
+        u.box(s,ix,cy,art_w+2,body_h+2,gold_dim)
+        u.box(s,ix,cy,art_w,body_h,deep)
         local packed=c.land and c.land.biome=="temperate_forest" and not c.observation and not c.portrait
             and not c.terrain and not c.reserve_scene
-        local caption=packed and 43 or 49
+        local before,after=c.before,c.after
+        local change
+        if c.delivered then change="Запас пищи   "..value(before.food).." → "..value(after.food)
+        elseif before.population and after.population then change="Население   "..math.ceil(before.population).." → "..math.ceil(after.population)
+        elseif after.population then change="Население   "..math.ceil(after.population)
+        elseif after.source and before.source then change="Популяция   "..value(before.source).." → "..value(after.source) end
+        local caption=(c.species or c.portrait or change) and (packed and 41 or 46) or 0
         local featured
         local art_y,art_h=(top+foot+caption)*.5,body_h-caption
         if c.portrait and c.land then
@@ -309,16 +346,17 @@ function M.draw(s,g,u)
             local art_y,art_h=(top+foot+caption)*.5,body_h-caption
             featured=M.picture(s,u,c,ix,art_y,art_w-5,art_h-4)
         end
-        u.box(s,ix,foot+caption*.5,art_w-4,caption-3,deep)
-        u.box(s,ix,foot+caption,art_w-4,1,gold)
-        local caption_left=left+22
+        if caption>0 then
+            u.box(s,ix,foot+caption*.5,art_w-3,caption-2,deep)
+            u.box(s,ix,foot+caption,art_w-3,1,gold_dim)
+        end
+        local caption_left=left+16
         if c.species then
             if featured then
-                local label=u.wrap(s,caption_left,foot+caption-6,art_w-46,ResidentLayout.caption(c),.49,C.text)
-                gui.set_pivot(label,gui.PIVOT_NW)
+                chapter_copy(s,u,caption_left,foot+caption-6,art_w-34,20,ResidentLayout.caption(c),.56,.43,1,C.text)
             else
-                u.portrait(s,c.species,left+48,foot+caption*.50,packed and 36 or 55,true,c.land)
-                u.wrap(s,ix+16,foot+35,art_w-144,ResidentLayout.caption(c),.53,C.text)
+                u.portrait(s,c.species,left+35,foot+caption*.50,packed and 35 or 45,true,c.land)
+                chapter_copy(s,u,caption_left+49,foot+caption-6,art_w-81,20,ResidentLayout.caption(c),.56,.43,1,C.text)
             end
             if s.android_probe and packed then
                 local mode=featured and "in_scene" or "portrait"
@@ -334,49 +372,57 @@ function M.draw(s,g,u)
             u.wrap(s,ix,foot+38,art_w-36,c.portrait.name,.56,C.text)
             text(s,ix,foot+14,(biome and biome.name or "").."  ·  Где вид встречается сейчас  ·  Регион "..c.land.id,.46,C.accent)
         end
-        local before,after=c.before,c.after
-        local change
-        if c.delivered then change="Запас пищи   "..value(before.food).." → "..value(after.food)
-        elseif before.population and after.population then change="Население   "..math.ceil(before.population).." → "..math.ceil(after.population)
-        elseif after.population then change="Население   "..math.ceil(after.population)
-        elseif after.source and before.source then change="Популяция   "..value(before.source).." → "..value(after.source) end
         if change then
-            if featured then
-                local metric=text(s,caption_left,foot+11,change,.42,C.accent)
-                gui.set_pivot(metric,gui.PIVOT_W)
-            else
-                text(s,ix+16,foot+12,change,.40,C.accent)
-            end
+            local metric=face(s,u,caption_left+(c.species and not featured and 49 or 0),foot+10,change,.47,C.accent)
+            gui.set_pivot(metric,gui.PIVOT_W)
         end
     end
+
     u.box(s,tx,cy,text_w+2,body_h+2,blue)
-    u.box(s,tx,cy,text_w-2,body_h-2,C.panel)
-    text(s,tx,top-20,"ГОД "..c.year.."   ·   ГЛАВА "..s.story_page.." ИЗ "..#line.pages,.52,C.selected)
-    u.wrap(s,tx,top-39,text_w-28,title,#title>55 and .66 or .79,C.text)
-    u.box(s,tx,top-82,text_w-46,1,gold)
-    local prose=ending and (body.."\n\n"..ending) or body
-    local letters=0
-    for _ in prose:gmatch("[^\128-\191]") do letters=letters+1 end
-    local scale=reading and .70 or (letters>385 and .53 or .61)
-    -- Same measured line length, but paragraphs start at the inside margin
-    -- instead of re-centering every line as if it were a caption.
-    local measure=math.min(text_w-44,reading and 568 or text_w)
-    local prose_node=u.wrap(s,tx-measure*.5,top-99,measure,prose,scale,C.text)
-    gui.set_pivot(prose_node,gui.PIVOT_NW)
+    u.box(s,tx,cy,text_w,body_h,panel)
+    u.box(s,tx,top,text_w,1,gold_dim)
+    local measure=reading and math.min(text_w-72,604) or text_w-38
+    local copy_left=tx-measure*.5
+    local time=face(s,u,copy_left,top-23,"ГОД "..c.year,.55,C.selected)
+    gui.set_pivot(time,gui.PIVOT_W)
+    local index=face(s,u,copy_left+measure,top-23,("ГЛАВА %d / %d"):format(s.story_page,#line.pages),.49,C.accent)
+    gui.set_pivot(index,gui.PIVOT_E)
+    local _,headline=chapter_copy(s,u,copy_left,top-41,measure,65,title,
+        reading and 1.22 or 1.02,.68,1,paper)
+    local rule_y=top-53-headline
+    u.box(s,copy_left+21,rule_y,42,2,gold)
+    u.box(s,copy_left+42+(measure-42)*.5,rule_y,measure-42,1,C.border)
+
     local facts=N.card(c)
+    local details_y=foot+(c.decision and 20 or 0)
+    local floor=details_y+12
     if facts~="" then
-        u.box(s,tx,foot+57,text_w-34,1,C.border)
-        u.wrap(s,tx,foot+48,text_w-30,facts,.44,C.accent)
+        local fact_node,facts_h=chapter_copy(s,u,copy_left,details_y+48,measure,43,facts,.51,.43,1.08,C.accent)
+        local divider=details_y+18+facts_h
+        gui.set_position(fact_node,vmath.vector3(copy_left,divider-6,0))
+        u.box(s,tx,divider,measure,1,C.border)
+        floor=divider+9
     end
     if c.decision then
-        text(s,tx,foot+13,c.decision=="observe" and "Без вмешательства" or "Вариант выбрал Создатель",.46,C.selected)
+        local mark=face(s,u,copy_left,foot+13,c.decision=="observe" and "Без вмешательства" or "Вариант выбрал Создатель",.50,C.selected)
+        gui.set_pivot(mark,gui.PIVOT_W)
     end
-    button(s,cx+w*.5-61,57,112,31,reading and "К СЦЕНЕ" or "ЧИТАТЬ","story_reading",false)
+    local prose=ending and (body.."\n\n"..ending) or body
+    local room=math.max(24,rule_y-14-floor)
+    local _,used=chapter_copy(s,u,copy_left,rule_y-14,measure,room,prose,
+        reading and .85 or .75,reading and .57 or .50,reading and 1.22 or 1.17,paper)
+    if s.android_probe and used>room then
+        print("EON STORY COPY OVERFLOW chapter="..c.id.." reading="..tostring(reading).." "..used.."/"..room)
+    end
+
+    local rail=39
+    button(s,left+76,rail,152,34,c.region and "НА КАРТЕ · "..c.region or "КАРТА","story_map",false)
+    button(s,left+w-66,rail,132,34,reading and "К СЦЕНЕ" or "ЧИТАТЬ","story_reading",true)
     if #line.pages>1 then
-        button(s,cx-165,57,128,31,"НАЗАД","story_prev",false)
-        button(s,cx+165,57,128,31,"ДАЛЬШЕ","story_next",false)
+        button(s,cx-111,rail,110,34,"<  НАЗАД","story_prev",false)
+        face(s,u,cx,rail,tostring(s.story_page).." / "..#line.pages,.59,C.accent)
+        button(s,cx+111,rail,110,34,"ДАЛЬШЕ  >","story_next",false)
     end
-    button(s,cx,57,166,31,c.region and "НА КАРТЕ · "..c.region or "КАРТА","story_map",true)
 end
 
 local function option(a)

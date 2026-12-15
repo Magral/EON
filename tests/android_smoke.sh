@@ -181,7 +181,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y story_open_y story_return_y story_text_x story_text_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y story_open_y story_return_y story_text_x story_text_y story_map_x story_map_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -251,7 +251,8 @@ print(y(28), x(right - 30), x(tabs - 61), y(28),
       gui_y(overview_y_center + 7 * full_diameter / 16),
       x(map_left + map_width / 2 + 2.5 * civ_diameter / 16 * (1-(1/8)**2)**.5),
       gui_y(civ_planet_y - civ_diameter / 16), y(80), gui_y(94),
-      x(logical_width/2 + min(logical_width - 2*margin, 1160)/2 - 61), gui_y(57))
+      x(logical_width/2 + min(logical_width - 2*margin, 1160)/2 - 66), gui_y(39),
+      x(logical_width/2 - min(logical_width - 2*margin, 1160)/2 + 76), gui_y(39))
 PY
 )
     # Exercise the actual settings controls in both layouts and persistence across app restart.
@@ -369,7 +370,7 @@ PY
     tap_and_wait "$history_back_x" "$story_open_y" "EON STORY ACTION story_open"
     wait_log "EON STORY PAGE"
     capture_landscape "$reports/$phase-story.png"
-    tap_and_wait "$history_back_x" "$history_back_y" "EON STORY ACTION story_map"
+    tap_and_wait "$story_map_x" "$story_map_y" "EON STORY ACTION story_map"
     wait_log "EON ANDROID TEXTURE RELEASE eon_story_site"
     capture_landscape "$reports/$phase-story-map.png"
     tap_and_wait "$history_back_x" "$story_return_y" "EON STORY ACTION story_open" 2
@@ -385,6 +386,7 @@ import sys
 log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 pages = re.findall(r"EON STORY PAGE (.+? year=\d+ region=(?:\d+|nil) world_year=\d+ season=\d+)", log)
 assert len(pages) >= 4 and len(set(pages[-4:])) == 1, pages
+assert "EON STORY COPY OVERFLOW" not in log, log.split("EON STORY COPY OVERFLOW", 1)[-1].splitlines()[0:1]
 PY2
     capture_landscape "$reports/$phase-story-return.png"
     tap_and_wait "$outcome_x" "$y" "EON ANDROID VIEW outcome" 1
