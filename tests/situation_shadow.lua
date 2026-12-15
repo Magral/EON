@@ -1,4 +1,40 @@
 local E=require "scripts.eon"
+
+local expected_schools={
+    [147]={id="settlement_1",region=95,society="civilization_1",field="information",work=.033694849602282},
+    [162]={id="settlement_2",region=111,society="civilization_1",field="information",work=.036866357974764},
+    [207]={id="settlement_4",region=44,society="civilization_2",field="biology",work=.033903867870072},
+}
+local institution_keys={settlement=true,from=true,to=true,paid=true,field=true,work=true}
+
+local function shallow(source)
+    local result={}
+    for k,v in pairs(source) do result[k]=v end
+    return result
+end
+
+-- This exact legacy fixture predates archived institution evidence. Validate
+-- the additions on the actual saved logs, then copy only those records.
+local function before_institution_evidence(log)
+    local projection,seen=shallow(log),{}
+    for index,e in ipairs(log) do
+        local i=e.institution
+        if i then
+            local known=assert(expected_schools[e.year],"unexpected institution evidence in shadow fixture")
+            assert(not seen[e.year] and e.domain=="science" and e.kind=="school")
+            assert(e.region_id==known.region and e.civilization_id==known.society and i.settlement==known.id)
+            assert(i.from==0 and i.to==1 and i.paid==.8 and i.field==known.field and math.abs(i.work-known.work)<1e-10)
+            for k in pairs(i) do assert(institution_keys[k],"unexpected institution field: "..tostring(k)) end
+            seen[e.year]=true
+            local older=shallow(e)
+            older.institution=nil
+            projection[index]=older
+        end
+    end
+    for year in pairs(expected_schools) do assert(seen[year],"save lost institution evidence in "..year) end
+    return projection
+end
+
 local function simulate(mode)
     local w=E.WorldGen.generate(87867631)
     local run=E.Situations.configure(w,mode)
@@ -17,6 +53,7 @@ local function simulate(mode)
         end
     end
     local saved
+    local previous_sys=sys
     sys={save=function(_,s) saved=s return true end,load=function() return {} end}
     assert(E.Save.save(w))
     local actual_checksum=saved.meta.integrity_checksum
@@ -24,19 +61,26 @@ local function simulate(mode)
     assert(saved.civilization.figures and saved.civilization.figures.sequence==figures.sequence,
         "save lost the figures registry")
 
-    -- The #263 checksum predates named figures. Compare the same projection
-    -- without mutating the world or dropping any old simulation/save fields.
-    local legacy_world={}
-    for k,v in pairs(w) do legacy_world[k]=v end
-    legacy_world.civilization={}
-    for k,v in pairs(w.civilization) do
-        if k~="figures" then legacy_world.civilization[k]=v end
-    end
+    -- Preserve the precise pre-institution save while keeping named figures.
+    -- The #263 projection then also predates the figures registry.
+    local legacy_world=shallow(w)
+    legacy_world.civilization=shallow(w.civilization)
+    local old_civ=legacy_world.civilization
+    old_civ.science=shallow(w.civilization.science)
+    old_civ.events=before_institution_evidence(saved.civilization.events)
+    old_civ.science.events=before_institution_evidence(saved.civilization.science.events)
     assert(E.Save.save(legacy_world))
-    sys=nil
-    print(mode,actual_checksum,saved.meta.integrity_checksum,rng:get_state())
+    local before_institutions=saved.meta.integrity_checksum
+    old_civ.figures=nil
+    assert(E.Save.save(legacy_world))
+    sys=previous_sys
+    print(mode,actual_checksum,before_institutions,saved.meta.integrity_checksum,rng:get_state())
     assert(rng:get_state()==384296546)
-    if jit and jit.arch=="x64" then assert(saved.meta.integrity_checksum=="584f6108") end
+    if jit and jit.arch=="x64" then
+        assert(actual_checksum=="04a4f3ca","complete modern save changed")
+        assert(before_institutions=="376b204b","the change is not limited to institution evidence")
+        assert(saved.meta.integrity_checksum=="584f6108","immutable legacy save changed")
+    end
     return {world=w,rng=rng,checksum=actual_checksum}
 end
 
@@ -47,3 +91,4 @@ local function equal(a,b,path)
     for k in pairs(b) do assert(a[k]~=nil,path.."."..k) end
 end
 equal(simulate("off"),simulate("shadow"),"run")
+print("Shadow parity: complete state, RNG and institution evidence match off; legacy checksums unchanged")
