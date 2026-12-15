@@ -32,7 +32,7 @@ function M.inspect_map(seed, map, override)
     local profile=override or Model.profile(seed)
     local out={}
     for _,kind in ipairs({"tidal","subglacial"}) do
-        local live, work, refuge, edges={},{},{},{}
+        local live, work, refuge, edges, source={},{},{},{},{}
         for _,r in ipairs(map.regions) do live[r.id]={};work[r.id]={};refuge[r.id]={};edges[r.id]={} end
         for t=0,LAST do
             local k=strength[t]
@@ -42,6 +42,7 @@ function M.inspect_map(seed, map, override)
                 local facts=r[kind]
                 if facts then
                     local id=r.region_id
+                    if t==0 and kind=="subglacial" then source[id]=r.dark_source end
                     local habitat=positive(facts,"liquid") and positive(facts,"chemistry") and
                         (kind~="subglacial" or positive(facts,"ice_overhead"))
                     if habitat then
@@ -78,7 +79,7 @@ function M.inspect_map(seed, map, override)
                             nodes[a.id]=work[a.id]
                             local witness=Access.prove(nodes,edges,a.id,b.id,0,LOW,RETURN,LAST)
                             if witness then
-                                return {site=a.id,shelter=b.id,witness=witness}
+                                return {site=a.id,shelter=b.id,witness=witness,dark_source=source[a.id]}
                             end
                         end
                     end

@@ -57,6 +57,21 @@ local function test()
     assert(ice and ice.meta.seed==15050,err2)
     assert(ice.planet.kalduzh_origin.kind=="subglacial" and #ice.planet.biosphere.species==8)
     assert(ice.planet.kalduzh_origin.site==2 and ice.planet.kalduzh_origin.shelter==3)
+    local mats=assert(ice.planet.kalduzh_origin.dark_mats)
+    assert(mats.region_id==2 and mats.stock>0 and mats.current_flux>=.30)
+    equal(mats,assert(Slots.load(3)).planet.kalduzh_origin.dark_mats)
+    local initial=mats.stock
+    local ice_rng=E.RNG.for_biosphere(ice)
+    E.Biosphere.step(ice,ice_rng)
+    assert(mats.stock>initial and mats.stock<mats.capacity)
+    mats.current_flux=0
+    local charged=mats.stock
+    E.Biosphere.step(ice,ice_rng)
+    assert(mats.stock<charged and mats.stock>0)
+    assert(Slots.save(3,ice))
+    equal(ice,assert(Slots.load(3)))
+    print(("EON K2 DARK MATS PASS site=%d start=%.5f fed=%.5f cutoff=%.5f"):format(
+        mats.region_id,initial,charged,mats.stock))
     local cards=Slots.list(1,old,false)
     assert(not cards[1].preview.kalduzh_origin)
     assert(cards[2].preview.kalduzh_origin.kind=="tidal")

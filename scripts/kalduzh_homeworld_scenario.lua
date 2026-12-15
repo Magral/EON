@@ -64,6 +64,8 @@ function M.project(map, profile, window)
                 refuge = coastal and ocean_edges >= 1 and surface_exchange <= .72,
             })}
         sites[#sites + 1] = {region_id = region.id, niche_id = "deep-basin", window_id = window_id,
+            dark_source={region_id=region.id,window_id=window_id,deep_heat=profile.deep_heat,
+                substrate=profile.substrate,salts=deep_salts,flux=deep_energy},
             subglacial = make_facts("k2:test-scenario-v1", {
                 ice_overhead = deep and surface <= .34,
                 liquid = deep and sub_liquid,

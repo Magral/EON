@@ -1,4 +1,5 @@
 local EON = require "scripts.eon"
+local DarkMats = require "scripts.kalduzh_dark_mats"
 local KalduzhHomeworld = require "scripts.kalduzh_homeworld_timeline"
 
 local M = {}
@@ -136,6 +137,9 @@ local function prepare_world(value, check, origin_kind)
             shelter=route.shelter,witness=route.witness}
         if origin_kind=="tidal" then
             local seeded,reason=EON.Biosphere.seed_kalduzh_precursor(world)
+            if not seeded then return nil,reason end
+        else
+            local seeded,reason=DarkMats.seed(world,route.dark_source)
             if not seeded then return nil,reason end
         end
     else

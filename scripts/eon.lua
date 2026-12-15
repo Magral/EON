@@ -1,4 +1,5 @@
 local EON = {}
+local DarkMats = require "scripts.kalduzh_dark_mats"
 local Ecology = require "scripts.ecology"
 EON.Ecology = Ecology
 local Civilization = require "scripts.civilization"
@@ -1450,6 +1451,7 @@ function Biosphere.season_step(world, rng)
     if run and run.mode=="active" and not run.start then Situations.changes.begin(world,run,year) end
     if season_index == 1 then Climate.begin_year(world, year) end
     Climate.apply_season(world, season_index)
+    DarkMats.season(world)
     biosphere.current_season_index = season_index
 
     local by_id = species_by_id(biosphere)
