@@ -415,7 +415,7 @@ function M.chunk(ctx,cx,cz)
   local i,j=floor((x-x0)/dt+1e-8),floor((z-z0)/dt+1e-8)
   if i<1 or i>cols or j<1 or j>rows then return nil end
   local k=j*stride+i+1
-  return ground(k,heights[k],(x-x0)/dt-i,(z-z0)/dt-j),canopy[k] and true or nil,heights[k]
+  return ground(k,heights[k],(x-x0)/dt-i,(z-z0)/dt-j),canopy[k] and true or nil,heights[k],grid[k][2]
  end
  return data,{cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi}
 end

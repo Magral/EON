@@ -91,6 +91,73 @@ function M.step(cam,world)
    slab(wx,z+d+.055,y+h*.35,k,.043,profile==3 and .28 or .19,light,{.67,.43,.20})
   end
  end
+ local function platform(p)
+  local _,_,_,ground=bed(s,p.x,p.z)
+  ground=ground or {.52,.40,.25}
+  local stone={ground[1]*.70+.14,ground[2]*.74+.10,ground[3]*.71+.078}
+  local y=p.hi+.09
+  local border={{-1,-1},{1,-1},{1,1},{-1,1}}
+  for j,pt in ipairs(border) do
+   local nxt=border[j%4+1]
+   for i=0,3 do
+    local function point(f)
+     local x=p.x+(pt[1]+(nxt[1]-pt[1])*f)*p.w
+     local z=p.z+(pt[2]+(nxt[2]-pt[2])*f)*p.d
+     local h=bed(s,x,z) or p.lo
+     return {x,math.min(y-.03,h-.09),z},{x,y,z}
+    end
+    local a,b=point(i/4)
+    local c,d=point((i+1)/4)
+    quad(a,c,d,b,paint(stone,({.72,.59,.85,.96})[j]*(.89+.10*((i+j)%3))))
+   end
+  end
+  local x,z,w,d=p.x,p.z,p.w,p.d
+  quad({x-w,y,z-d},{x+w,y,z-d},{x+w,y,z+d},{x-w,y,z+d},stone)
+  return y,stone
+ end
+ local function dwelling(p,y,stone,h,i)
+  local x,z,w,d=p.x,p.z,p.w,p.d
+  w,d=w*.90,d*.91
+  local lintel=y+h*.68
+  local rise=h*(.28+(i%3)*.035)
+  local ridge=x+w*((i%3)-1)*.12
+  local front=z+d
+  local door=w*.25
+  local entrance=y+h*.41
+  local plaster={.79,.65,.44}
+  local side=paint(plaster,.71)
+  local function frontwall(lo,hi,B,T,ink)
+   if hi>lo then quad({lo,B,front},{hi,B,front},{hi,T,front},{lo,T,front},ink) end
+  end
+  frontwall(x-w,x-door,y,lintel,plaster)
+  frontwall(x+door,x+w,y,lintel,plaster)
+  frontwall(x-door,x+door,entrance,lintel,plaster)
+  quad({x-door,y,front-.05},{x+door,y,front-.05},{x+door,entrance,front-.05},{x-door,entrance,front-.05},{.159,.113,.075})
+  quad({x-w,y,z-d},{x+w,y,z-d},{x+w,lintel,z-d},{x-w,lintel,z-d},side)
+  quad({x-w,y,z-d},{x-w,y,front},{x-w,lintel,front},{x-w,lintel,z-d},paint(plaster,.82))
+  quad({x+w,y,front},{x+w,y,z-d},{x+w,lintel,z-d},{x+w,lintel,front},paint(plaster,.68))
+  local cap=lintel+rise
+  for _,zz in ipairs({z-d,front}) do
+   tri({x-w,lintel,zz},{x+w,lintel,zz},{ridge,cap,zz},paint(plaster,.79))
+  end
+  local roof=i%3==0 and {.56,.324,.183} or i%3==1 and {.65,.358,.196} or {.56,.413,.244}
+  for edge=-1,1,2 do
+   local far=x+edge*w*1.14
+   for j=0,5 do
+    local a=z-d-.15+(2*d+.30)*j/6
+    local b=z-d-.15+(2*d+.30)*(j+1)/6
+    local tint=paint(roof,(edge==-1 and .85 or 1.07)*(.94+.05*((j+i)%3)))
+    quad({ridge,cap+.07,a},{far,lintel-.07,a},{far,lintel-.07,b},{ridge,cap+.07,b},tint)
+   end
+  end
+  local wx0,wx1,wz=x-w*.76,x-w*.49,front+.013
+  quad({wx0,y+h*.32,wz},{wx1,y+h*.32,wz},{wx1,y+h*.44,wz},{wx0,y+h*.44,wz},paint(stone,.55))
+  local dx=door+.085
+  local z1=front+.39
+  local z2=front+.10
+  local lo=math.max(y-.52,math.min(y-.045,bed(s,x,z1) or p.lo))
+  slab(x,(z1+z2)*.5,lo-.07,dx,(z1-z2)*.5,y-lo+.06,stone,paint(stone,.80))
+ end
  local function footway(from,to)
   local ax,az=from.x,from.z+from.d+.38
   local bx,bz=to.x,to.z+to.d+.38
@@ -169,9 +236,7 @@ function M.step(cam,world)
      local p=best
      placed[#placed+1]=p
      local ink=rooted and paint({.67,.45,.245},.89+.08*(i%3)) or {.80,.68,.44}
-     slab(p.x,p.z,p.lo-.12,p.w*.96,p.d*.97,p.hi-p.lo+.29,
-       {.46,.34,.19},{.33,.25,.16})
-     local y=p.hi+.15
+     local y,stone=platform(p)
      local h=i==1 and 2.92 or 1.94+(i%4)*.26
      if rooted then
       -- A dominant wide arch and two smaller silhouettes from the same
@@ -180,8 +245,7 @@ function M.step(cam,world)
       local rise=profile==2 and h*1.14 or profile==3 and h*.75 or h
       vault(p.x,p.z,y,p.w,p.d,rise,ink,profile)
      else
-      slab(p.x,p.z,y,p.w,p.d,h*.62,ink,{.67,.53,.35})
-      vault(p.x,p.z,y+h*.61,p.w*1.04,p.d*1.03,h*.47,{.73,.40,.23})
+      dwelling(p,y,stone,h,i)
      end
     end
    end
