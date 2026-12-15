@@ -396,7 +396,7 @@ PY2
     fi
     # Resuming a saved world can open a real pending decision before the
     # fixture tap. The illustration must match whichever decision opened.
-    local expected=0 event_id event_region
+    local expected=0 event_id event_region event_kind
     if [[ "$loaded" == "true" ]]; then
         # The resumed game may already have opened the real event. Never tap
         # through or replace it just to force the synthetic region.
@@ -407,10 +407,15 @@ PY2
         tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
     fi
     wait_log "EON ANDROID CREATOR EXPECTED id="
-    read -r event_id event_region < <(sed -nE 's/.*CREATOR EXPECTED id=([0-9]+) region=([0-9]+).*/\1 \2/p' "$reports/$phase.log" | tail -n 1)
-    [[ "$event_id" =~ ^[0-9]+$ && "$event_region" =~ ^[0-9]+$ ]]
-    wait_log "EON ANDROID CREATOR SCENE region=$event_region biome="
-    grep -Eq "CREATOR SCENE region=$event_region biome=.* id=$event_id([[:space:]]|$)" "$reports/$phase.log"
+    read -r event_id event_region event_kind < <(sed -nE 's/.*CREATOR EXPECTED id=([0-9]+) region=([0-9]+|none) kind=([a-z_]+).*/\1 \2 \3/p' "$reports/$phase.log" | tail -n 1)
+    [[ "$event_id" =~ ^[0-9]+$ && "$event_kind" =~ ^[a-z_]+$ ]]
+    if [[ "$event_region" == "none" ]]; then
+        wait_log "EON ANDROID CREATOR FALLBACK id=$event_id kind=$event_kind atlas=$event_kind"
+    else
+        [[ "$event_region" =~ ^[0-9]+$ ]]
+        wait_log "EON ANDROID CREATOR SCENE region=$event_region biome="
+        grep -Eq "CREATOR SCENE region=$event_region biome=[^ ]+ kind=$event_kind year=[0-9]+ id=$event_id([[:space:]]|$)" "$reports/$phase.log"
+    fi
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-creator.png"
     if [[ "$loaded" == "true" ]]; then

@@ -1974,6 +1974,26 @@ test("creator consequences survive save and finish exactly once",function()
     check(loaded.creator.log[#loaded.creator.log].kind=="effect_complete","completion missing")
 end)
 
+test("creator scenery uses the real region or a scope-appropriate fallback",function()
+    local Context=require "scripts.creator_scene_context"
+    local w=EON.WorldGen.generate(1466206)
+    w.civilization.settlements={
+        {civilization_id="s",region_id=9,population=20},
+        {civilization_id="s",region_id=7,population=20},
+        {civilization_id="s",region_id=8,population=19},
+        {civilization_id="other",region_id=2,population=200},
+        {civilization_id="s",region_id=4,population=0},
+    }
+    local insight={kind="insight",society_id="s"}
+    check(Context.region(w,insight).id==7)
+    check(insight.region_id==nil)
+    check(Context.region(w,{kind="war",society_id="s"})==nil)
+    check(Context.region(w,{kind="insight",society_id="absent"})==nil)
+    check(Context.region(w,{kind="recovery",region_id=8}).id==8)
+    check(Context.region(w,{kind="insight",region_id=9,society_id="s"}).id==9)
+    check(Context.region(w,{kind="war",region_id=999})==nil)
+end)
+
 test("unattended creator events expire without stopping world or spending influence",function()
     local w=EON.WorldGen.generate(9403)
     local c=w.creator
