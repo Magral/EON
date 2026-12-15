@@ -75,6 +75,22 @@ function M.chunk(ctx,cx,cz)
   end
   return c
  end
+ local function relief_height(c)
+  return c[1]*79+c[8]*23*clamp((c[1]-.095)*3.1,0,1)
+ end
+ local slopes={}
+ local function slope_at(i,j,c)
+  local v=slopes[c]
+  if not v then
+   -- Central differences, then interpolate vertex normals; a derivative
+   -- taken within just one coarse quad turns its edges into hard stripes.
+   local factor=.5/(dt*pitch)
+   v={(relief_height(coarse(i+1,j))-relief_height(coarse(i-1,j)))*factor,
+      (relief_height(coarse(i,j+1))-relief_height(coarse(i,j-1)))*factor}
+   slopes[c]=v
+  end
+  return v
+ end
  local function measure(x,z,i,j)
   local a,b,c=angular(x,z)
   local bi,bj=floor(i/pitch),floor(j/pitch)
@@ -127,6 +143,20 @@ function M.chunk(ctx,cx,cz)
     local litter=color({.118,.321,.132},c_duff,clamp((t-.36)*1.38+grade*.26,0,1))
     base=color(base,litter,duff*.53)
     light=.943+.034*var+.052*n4+.037*belt*grass
+   end
+   local dry=clamp((.36-m)*8,0,.92)*clamp((h-.095)*7,0,1)*(1-clamp(ice*2.7,0,1))
+   if dry>0 then
+    local sl0,sl1,sl2,sl3=slope_at(bi,bj,nw),slope_at(bi+1,bj,ne),
+      slope_at(bi,bj+1,sw),slope_at(bi+1,bj+1,se)
+    local gx=sl0[1]*U+sl1[1]*V+sl2[1]*W+sl3[1]*Z
+    local gz=sl0[2]*U+sl1[2]*V+sl2[2]*W+sl3[2]*Z
+    local norm=1/sqrt(1+gx*gx+gz*gz)
+    local sun=clamp((.72+gx*.53-gz*.44)*norm,0,1)
+    local exposure=clamp((1-norm)*1.62,0,.72)
+    local vein=sin(x*.039-z*.055+n3*3.7)
+    local mineral=color({.461,.376,.326},{.724,.532,.338},clamp(.24+sun*.62+vein*.12,0,1))
+    base=color(base,mineral,dry*(.23+exposure*.68))
+    light=mix(light,.60+sun*.48+var*.023,dry)
    end
    return {y,shade(base,light),h,m,t,var,crest,ice}
   end
