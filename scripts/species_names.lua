@@ -63,6 +63,10 @@ function M.form(seed,value)
     local id=type(value)=="table" and value.id or value
     local family_id=M.root(id)
     if not family_id then return end
+    if id=="kalduzh_precursor" then
+        return {label="Минеральные колонии",genus="Минеральная колония",short="Кальдужи",
+            nominative="минеральные колонии",genitive="минеральных колоний",dative="минеральным колониям"}
+    end
     local family=families[family_id]
     local stem=hash(seed,family_id)
     local coda=family and family.ending or "ур"

@@ -1690,6 +1690,48 @@ function WorldGen.generate(seed, requested_generator_version)
     return world
 end
 
+-- Explicit fresh-world initializer for the tidal K2 experiment only.
+-- Neither loading nor observing a location creates or moves its population.
+function Biosphere.seed_kalduzh_precursor(world)
+    local p=world.planet
+    local o=p.kalduzh_origin
+    local b=p.biosphere
+    if world.meta.year~=0 or type(o)~="table" or o.version~=1 or
+       o.model~="k2:experimental-timeline-v1" or o.kind~="tidal" then return false,"invalid_precursor_origin" end
+    local site=p.map.regions[o.site or 0]
+    if not site or site.biome~="ocean" then return false,"invalid_precursor_site" end
+    local id="kalduzh_precursor"
+    local food=0
+    for _,other in ipairs(b.species) do
+        if other.id==id then return false,"precursor_exists" end
+        if other.id=="cyanobacteria" and not other.extinct then food=other.populations[site.id] or 0 end
+    end
+    if food<1 then return false,"precursor_food_missing" end
+    local traits={
+        thermal_optimum=site.climate_mean_temperature,moisture_optimum=site.climate_mean_moisture,
+        tolerance=.66,resilience=.68,efficiency=.63,mobility=0,communication=.12,memory=.22,
+        learning=.14,sociality=.44,manipulation=.09,senses=.39,attack=.30,defense=.70,immunity=.58
+    }
+    local sp={id=id,name="Минеральные колонии",lineage_id=id,role="herbivore",trophic_level=2,
+        diet={"cyanobacteria"},habitats={ocean=.95},base_growth=.092,base_mortality=.023,mutation_rate=0,
+        traits=traits,founder_traits=clone(traits),origin_year=0,generation=0,mutation_count=0,
+        adaptation_count=0,speciation_count=0,speciation_cooldown=0,competition_index=0,
+        extinct=false,mean_fitness=0,populations={},migration_in={},migration_out={}}
+    for i=1,#p.map.regions do
+        sp.populations[i]=i==site.id and .8 or 0
+        sp.migration_in[i],sp.migration_out[i]=0,0
+    end
+    Ecology.init_species(sp,#p.map.regions,true)
+    b.species[#b.species+1]=sp
+    b.species_sequence=math.max(b.species_sequence or 0,#b.species)
+    b.initial_species_count=#b.species
+    Biosphere.recalculate(p.map,b)
+    p.ecology.biomass=b.biomass_index
+    p.ecology.biodiversity=b.living_species/#b.species
+    record_statistics(p.map,b)
+    return true
+end
+
 EON.WorldGen = WorldGen
 
 local Save = {}

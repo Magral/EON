@@ -10,7 +10,8 @@ end
 -- Same distinctions as species_portrait.morphology. These describe silhouettes,
 -- not imagined uses of appendages or individual behaviour.
 function M.outline(s)
-    if not s or not s.role or not s.habitats then return end
+    if not s or not s.role or not s.habitats or s.id=="kalduzh_precursor" or
+       s.lineage_id=="kalduzh_precursor" then return end
     local water=(s.habitats.ocean or 0)>=.8
     if s.role=="producer" then
         if water then return {subject="округлые подушечки",verb="сходятся",object="в плоскую колонию",source="colony"} end

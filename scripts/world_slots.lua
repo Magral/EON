@@ -134,6 +134,10 @@ local function prepare_world(value, check, origin_kind)
         if not route then return nil,"new_world_not_eligible" end
         world.planet.kalduzh_origin={version=1,model="k2:experimental-timeline-v1",kind=origin_kind,site=route.site,
             shelter=route.shelter,witness=route.witness}
+        if origin_kind=="tidal" then
+            local seeded,reason=EON.Biosphere.seed_kalduzh_precursor(world)
+            if not seeded then return nil,reason end
+        end
     else
         local ok, eligible=pcall(check,seed,map)
         if not ok then return nil,"new_world_check_failed" end

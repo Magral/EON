@@ -23,6 +23,27 @@ local function test()
     local shore=Slots.load(2).planet.kalduzh_origin
     assert(shore.version==1 and shore.kind=="tidal" and shore.site==12 and shore.shelter==11)
     assert(shore.witness.outbound[1].node==12 and shore.witness.inbound[#shore.witness.inbound].node==12)
+    local ordinary=E.WorldGen.generate(1152019)
+    local species=world.planet.biosphere.species
+    local precursor=species[9]
+    assert(precursor and precursor.id=="kalduzh_precursor" and precursor.total_population==.8)
+    assert(precursor.populations[12]==.8 and precursor.populations[11]==0)
+    assert(#ordinary.planet.biosphere.species==8 and world.civilization.living_societies==0)
+    local function equal(a,b)
+        assert(type(a)==type(b))
+        if type(a)~="table" then assert(a==b); return end
+        for k,v in pairs(a) do equal(v,b[k]) end
+        for k in pairs(b) do assert(a[k]~=nil) end
+    end
+    for i=1,8 do equal(species[i],ordinary.planet.biosphere.species[i]) end
+    local rng=E.RNG.for_biosphere(world)
+    for _=1,25 do E.Biosphere.step(world,rng) end
+    assert(not precursor.extinct and precursor.populations[12]>.8 and precursor.populations[11]==0)
+    for _,v in ipairs(world.civilization.societies) do assert(v.species_id~=precursor.id) end
+    assert(Slots.save(2,world))
+    local reread=assert(Slots.load(2))
+    equal(reread,world)
+    print(("EON K2 PRECURSOR PASS year=%d site=12 %.3f"):format(world.meta.year,precursor.populations[12]))
     assert(not Slots.create_from_preview(2,first))
     local backup=sys.get_save_file("eon","eon_world_3_backup")
     assert(sys.save(backup,{}))
@@ -34,7 +55,7 @@ local function test()
     local third=assert(prepare(15050,"subglacial"))
     local ice,err2=Slots.create_from_preview(3,third)
     assert(ice and ice.meta.seed==15050,err2)
-    assert(ice.planet.kalduzh_origin.kind=="subglacial")
+    assert(ice.planet.kalduzh_origin.kind=="subglacial" and #ice.planet.biosphere.species==8)
     assert(ice.planet.kalduzh_origin.site==2 and ice.planet.kalduzh_origin.shelter==3)
     local cards=Slots.list(1,old,false)
     assert(not cards[1].preview.kalduzh_origin)
@@ -44,6 +65,11 @@ local function test()
     assert(a and b.preview.kalduzh_origin.site==19 and b.preview.kalduzh_origin.shelter==18)
     local invalid,why=Slots.preview_kalduzh_world(15050,"no_such_kind")
     assert(not invalid and why=="new_world_origin_invalid")
+    local legacy=E.WorldGen.generate(1152019)
+    legacy.planet.kalduzh_origin=shore
+    assert(E.Save.save(legacy,"legacy_marker"))
+    local legacy_loaded=assert(E.Save.load("legacy_marker"))
+    assert(#legacy_loaded.planet.biosphere.species==8 and legacy_loaded.planet.kalduzh_origin.kind=="tidal")
     assert(Slots.active()==1 and old.meta.year==99 and Slots.load(1).meta.year==0)
     assert(sys.load(sys.get_save_file("eon","eon_world")).meta.integrity_checksum==key)
     sys.get_save_file=old_path
