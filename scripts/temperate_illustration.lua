@@ -56,7 +56,14 @@ function M.supports(biome)
     return HabitatRecipe.supports(biome)
 end
 
-function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid, close, biome)
+-- Keep the depicted channel inside one bank envelope independently of
+-- settlement population; this is framing, not new geographic data.
+function M.story_channel(frame,side,curve,phase,y,depth,width,wet)
+    local bend=side*curve*.32+sin(phase+y*18)*(.003+depth*.020)
+    return frame.channel+bend,min(.079,width*(wet and .83 or .34))
+end
+
+function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid, close, biome, story_frame)
     local pause=checkpoint or no_checkpoint
     local recipe=HabitatRecipe.land(biome or (arid and "desert" or season~=nil and "boreal_forest" or "temperate_forest"),
         season,moisture,elevation,life)
@@ -95,6 +102,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local width=boreal and (.006+.093*d^1.42) or (.006+.129*d^1.57)
         if close then width=width*(.72+.28*d) end
         local x=.48+side*curve+sin(phase+y*18)*(.005+d*.081)
+        if story_frame then
+            return M.story_channel(story_frame,side,curve,phase,y,d,width,wet)
+        end
         if arid then
             return x+side*.048*d, (.006+.149*d*d)*(.72+salt_dry*.22)
         end
@@ -848,6 +858,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local clearing=hero and layer==1 and abs(x-hero.x)<.115 and abs(y-hero.y)<.105
             clearing=clearing or (falls_head and y+yr*1.52>.34 and
                 abs(x-(falls_foot+falls_head)*.5)<falls_window+yr*.11)
+            clearing=clearing or (story_frame and layer<3 and abs(x-story_frame.center)<.245)
             if not clearing and abs(x-open)>w+.045+yr/aspect*.25 then
                 trees[#trees+1]={x=x*width,y=y*height,h=yr*height,v=rng:float(.7,1.38)}
             end
@@ -855,6 +866,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         table.sort(trees,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
         local placement=rng:fork("detailed.specimens."..layer)
         for _,q in ipairs(trees) do
+            if story_frame then pause() end
             if boreal and conifers then
                 composite_element({x=q.x,y=q.y,h=q.h*(layer==1 and 1.57 or 1.18),v=q.v},
                     conifers[layer==1 and 1 or 2],side==1,dist*.72,

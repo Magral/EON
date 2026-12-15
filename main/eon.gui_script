@@ -5455,6 +5455,7 @@ function update(self, dt)
     advance_biome_refresh(self)
     advance_clouds(self)
     -- Avoid running the two heavy map illustrations in the same frame.
+    Story.tick_art(self,socket.gettime)
     if self.orbital_job then advance_orbital_detail(self)
     else advance_forest_detail(self) end
 end

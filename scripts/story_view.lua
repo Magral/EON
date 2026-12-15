@@ -112,6 +112,22 @@ function M.chapter_shore(c,seed,width,height)
     return M.shore_frame(c.land,seed,width,height)
 end
 
+-- Paint in slices so the chapter can be read and turned while scenery
+-- is being prepared. Only the currently requested page can commit pixels.
+function M.tick_art(s,now)
+    local job=s.story_scenery_job
+    if not job then return end
+    if s.view~="history" or not s.story_open then s.story_scenery_job=nil; return end
+    job.deadline=now()+.004
+    local ok,pixels=coroutine.resume(job.worker)
+    if not ok or pixels then
+        s.story_scenery_job=nil
+        s.story_scenery={key=job.key,pixels=ok and pixels or false}
+        if not ok then print("EON STORY ART FALLBACK "..tostring(pixels)) end
+        s.scene_dirty=true
+    end
+end
+
 function M.picture(s,ui,c,x,y,w,h)
     local r=c.land
     local seed=s.world.meta.seed
@@ -128,11 +144,39 @@ function M.picture(s,ui,c,x,y,w,h)
     local texture=s.dynamic_textures[name]
     if not texture or texture.revision~=key then
         local color=Identity.planet(s.world).biome_colors[r.biome]
-        local pixels=c.terrain and c.terrain(r,seed,width,height,w/h)
-            or Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture,shore)
-        local Flora=require "scripts.panorama_foreground"
-        local ground=Flora.settings(r)
-        if ground and not c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,56) end
+        local painted=shore and r.biome=="temperate_forest"
+        local pixels
+        if painted then
+            local Valley=require "scripts.temperate_illustration"
+            local elevation,moisture,life=r.elevation or .4,r.moisture or r.climate_mean_moisture or .4,r.biomass or 0
+            local site_key=table.concat({seed,r.id,r.biome,width,height,w/h,r.light or 9,elevation,moisture,life},"/")
+            local scenery=s.story_scenery
+            if scenery and scenery.key==site_key then
+                pixels=scenery.pixels
+            else
+                if not s.story_scenery_job or s.story_scenery_job.key~=site_key then
+                    local job={key=site_key}
+                    job.worker=coroutine.create(function()
+                        return Valley.rasterize(seed,r.id,width,height,w/h,r.light or 9,elevation,moisture,life,
+                            function() if socket.gettime()>=job.deadline then coroutine.yield() end end,
+                            nil,false,false,r.biome,shore)
+                    end)
+                    s.story_scenery_job=job
+                end
+                ui.box(s,x,y,w,h,vmath.vector4(.034,.083,.086,1))
+                ui.text(s,x,y,"ГОТОВИТСЯ ИЛЛЮСТРАЦИЯ",.47,ui.colors.muted)
+                return
+            end
+        else
+            s.story_scenery_job=nil
+        end
+        if not pixels then
+            pixels=c.terrain and c.terrain(r,seed,width,height,w/h)
+                or Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture,shore)
+            local Flora=require "scripts.panorama_foreground"
+            local ground=Flora.settings(r)
+            if ground and not c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,56) end
+        end
         if present then
             local density=math.min(7,3+math.floor(math.sqrt(c.after.population)*.40))
             -- Family reserve scenes have their own composition. In ordinary
@@ -143,8 +187,15 @@ function M.picture(s,ui,c,x,y,w,h)
                 not aquatic and (shore and shore.foundation or c.reserve_scene and .19 or .24) or nil,nil,aquatic,true,
                 shore and shore.center-.50 or travel and .14 or nil,shore and shore.scale or c.reserve_scene and .77 or nil)
         end
-        if ground and c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,72) end
+        if c.reserve_scene then
+            local Flora=require "scripts.panorama_foreground"
+            local ground=Flora.settings(r)
+            if ground then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,72) end
+        end
         if not ui.upload(s,name,width,height,pixels,key) then return end
+        if painted and s.android_probe then
+            print(string.format("EON STORY ART region=%s chapter=%s year=%s",r.id,c.id,c.year))
+        end
     end
     gui.set_texture(ui.box(s,x,y,w,h,vmath.vector4(1,1,1,1)),name)
     if residents then

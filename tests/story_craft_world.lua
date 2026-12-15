@@ -188,3 +188,21 @@ assert(habitat.action=="habitat_change" and not habitat.after.population and del
 local before_bank=assert(V.chapter_shore(habitat,3874973,768,320))
 local after_bank=assert(V.chapter_shore(delivery,3874973,768,320))
 assert(before_bank.center==after_bank.center and before_bank.channel==after_bank.channel)
+
+-- A finished slice never advances the world; leaving the reader drops
+-- an unfinished worker instead of allowing an old page to alter the view.
+local s={view="history",story_open=true,world=land_world}
+local year=land_world.meta.year
+local function now() return 1 end
+s.story_scenery_job={key="earlier",worker=coroutine.create(function()
+    coroutine.yield()
+    return "pixels"
+end)}
+V.tick_art(s,now)
+assert(s.story_scenery_job and not s.scene_dirty)
+V.tick_art(s,now)
+assert(not s.story_scenery_job and s.scene_dirty and s.story_scenery.pixels=="pixels")
+s.story_scenery_job={worker=coroutine.create(function() error("stale worker ran") end)}
+s.view,s.scene_dirty="map",false
+V.tick_art(s,now)
+assert(not s.story_scenery_job and not s.scene_dirty and land_world.meta.year==year)
