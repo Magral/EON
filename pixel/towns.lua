@@ -1,6 +1,7 @@
 -- Only draws visible settlements. The module never changes the world or its RNG.
 local Patch=require "pixel.patch"
 local Observe=require "pixel.observations"
+local Reef=require "pixel.reef"
 local function rooted_lineage(species,region)
  local lineage=species and (species.lineage_id or species.id)
  return species and species.role=="producer" and lineage and lineage:match("^[^/]+")=="spore_fern"
@@ -198,7 +199,18 @@ function M.step(cam,world)
   local X,Y,Z=Observe.xyz(map,region)
   local x,z=Patch.coordinates(s.ctx,X,Y,Z)
   local resident= societies[t.civilization_id]
-  if x and bed(s,x,z) and region.biome~="ocean" then
+  if x and bed(s,x,z) and region.biome=="ocean" then
+   local function water(px,pz)
+    local y,_,_,_,ice=bed(s,px,pz)
+    return y==0 and (ice or 0)<.35
+   end
+   local count=math.max(1,floor(math.sqrt(t.population)*.93+.01))
+   local modules,links=Reef.draw(x,z,count,world.meta.seed,t.region_id,water,quad)
+   if s.town_logged_year~=world.meta.year then
+    print(("EON PIXEL REEF seed=%d year=%d sector=%d id=%s pop=%.3f modules=%d links=%d"):format(
+      world.meta.seed,world.meta.year,t.region_id,t.id,t.population,modules,links))
+   end
+  elseif x and bed(s,x,z) then
    local rooted=rooted_lineage(resident and species[resident.species_id],region)
    local count=math.min(24,math.max(1,floor(math.sqrt(t.population)*.93+.01)))
    local placed={}
