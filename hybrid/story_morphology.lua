@@ -12,6 +12,30 @@ local function key(seed,id)
     for i=1,#id do n=(n*31+id:byte(i))%65521 end
     return n
 end
+-- Tidal K2 has no mobile anatomy. Seed poses the mineral plates, while
+-- founder traits hold its silhouette steady as the population changes.
+function M.mineral_colony(sp,seed)
+    local k=key(seed,sp.id)
+    local t=sp.founder_traits or sp.traits or {}
+    local function rand()
+        k=(k*25173+13849)%65521
+        return k/65521
+    end
+    local ratio=1.48+rand()*.19
+    local plates=clip(number(t.defense,.70),0,1)
+    local parts={}
+    local function add(sprite,x,y,w,h,ang,shade)
+        parts[#parts+1]={sprite=sprite,x=x,y=y,w=w,h=h,angle=ang,shade=shade,pivot="center"}
+    end
+    add("k2_foot",0,.155,.98,.31,0,1)
+    -- Low, asymmetric crest: all plates visibly emerge from the same foot.
+    add("k2_sail",-.25,.358,.25,.49,20+rand()*9,.84)
+    add("k2_sail", .24,.380+rand()*.028,.235,.51,-21-rand()*11,.91)
+    add("k2_sail",-.052,.487,.311,.66+plates*.054,7+rand()*9,1)
+    add("k2_sail", .139,.339,.195,.38,-9-rand()*12,.97)
+    return {ratio=ratio,kind="mineral_colony",parts=parts}
+end
+
 function M.plan(sp,seed)
     if not sp or not sp.story_origin then return nil end
     local root=(sp.lineage_id or sp.id):match("^[^/]+")
@@ -68,7 +92,7 @@ function M.mount(plan,x,y,w,h,color,opts)
     gui.set_color(root,vmath.vector4(1,1,1,color[4]))
     local animal=plan.kind=="burrow_compact" or plan.kind=="burrow_broad"
     local swimmer=plan.kind=="filter_swimmer"
-    local base=opts.portrait and not swimmer and -h*(animal and .5 or .30) or 0
+    local base=opts.portrait and not swimmer and -h*(animal and .50 or plan.kind=="mineral_colony" and .43 or .30) or 0
     if (animal or swimmer) and opts.facing and opts.facing<0 then gui.set_scale(root,vmath.vector3(-1,1,1)) end
     for _,p in ipairs(plan.parts) do
         local node=gui.new_box_node(vmath.vector3(p.x*w,p.y*h+base,0),vmath.vector3(p.w*w,p.h*h,0))

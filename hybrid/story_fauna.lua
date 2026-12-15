@@ -15,9 +15,17 @@ local function hash(seed,key)
     for i=1,#key do n=(n*31+key:byte(i))%65521 end
     return n
 end
+local K2="kalduzh_precursor"
+function M.is_mineral_colony(species)
+    return type(species)=="table" and (species.id==K2 or species.lineage_id==K2)
+end
 local function shape(species,seed)
     if type(species)~="table" or type(species.id)~="string" then return end
     local id=species.id
+    if M.is_mineral_colony(species) then
+        local plan=Morphology.mineral_colony(species,seed)
+        return "k2_foot",plan.ratio,{1,1,1},false,plan
+    end
     local lineage=type(species.lineage_id)=="string" and species.lineage_id or id
     local root=(lineage:match("^[^/]+") or id):gsub("_s%d.*$","")
     local family=name_by_root[root] or name_by_root[id:gsub("_s%d.*$","")]

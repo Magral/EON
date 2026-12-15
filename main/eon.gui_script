@@ -170,13 +170,6 @@ local function species_art_role(role)
 end
 
 local function add_species_portrait(self, species, x, y, diameter, cutout, habitat_region, options)
-    -- K2 has no accepted in-game illustration yet. Never show a legacy
-    -- animal as its body; landscape composers can still parent this node.
-    if species.id=="kalduzh_precursor" or species.lineage_id=="kalduzh_precursor" then
-        local placeholder=add_box(self,x,y,1,1,vmath.vector4(0,0,0,0))
-        gui.set_enabled(placeholder,false)
-        return placeholder
-    end
     local opts=options or {portrait=true,max_width=diameter*.99}
     local node=StoryFauna.draw(species,self.world.meta.seed,x,y,diameter*.92,opts)
     if node then
@@ -2610,7 +2603,7 @@ local function draw_species_panel(self, g)
             local floor=SpeciesFloor.mount(region,seed,center,scene_y,w-2,scene_h-2)
             for _,node in ipairs(floor.nodes) do self.nodes[#self.nodes+1]=node end
             local at=.50
-            local anchored=species.role=="producer"
+            local anchored=species.role=="producer" or StoryFauna.is_mineral_colony(species)
             local max_width=w*(anchored and .65 or .73)
             local _,ratio=StoryFauna.shape(species,seed)
             local draw_width=math.min(portrait_size*.92*(ratio or 1),max_width)

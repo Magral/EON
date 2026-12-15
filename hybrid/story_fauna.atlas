@@ -94,3 +94,11 @@ images {
 images {
   image: "/hybrid/story_fauna/filter_morph_fan.png"
 }
+
+images {
+  image: "/hybrid/story_fauna/k2_foot.png"
+}
+
+images {
+  image: "/hybrid/story_fauna/k2_sail.png"
+}
