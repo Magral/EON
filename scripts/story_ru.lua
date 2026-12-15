@@ -293,6 +293,20 @@ local function render(plan)
         end
     elseif plan.connection=="repeat" and f.path.goods=="@people" and p.path.goods=="@people" and p.created==f.path.to then
         title="К своим"
+    elseif plan.recovery_delivery and plan.mode~="choice" and not plan.edge and not plan.second then
+        title="Еда на сегодня"
+        opening=here[1].." "..names(f)[3].." уже хватало еды на всех"
+        lead="когда пришла поставка от соседей, в ней оказалось больше, чем было в запасе у самого поселения"
+        tail="и всё же запас оставался скудным"
+        local prior=plan.repeated
+        if prior and prior.where==f.where and prior.year and prior.year<f.year
+            and terrain[prior.biome] and terrain[f.biome] and prior.biome~=f.biome
+            and prior.after and prior.after.hunger then
+            title="На том же месте"
+            opening="когда соседи прежде присылали еду "..land(prior)[2]..", её всё равно не хватало на всех"
+            lead="теперь на том же месте "..here[4]..", и от тех же соседей снова пришла еда"
+            tail=names(f)[3].." уже хватало еды на всех к приходу припасов. Но запас всё ещё был скудным"
+        end
     elseif plan.comparison then
         title=span>=10 and "Много лет спустя" or title
         local path=p.path and p.path.via and plan.via

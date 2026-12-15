@@ -86,6 +86,22 @@ function M.build(f,history)
             end
         end
     end
+    -- A delivery can follow recovery without causing it. Require the exact
+    -- linked recipient snapshot; another settlement or a gap is not proof.
+    local previous=plan.previous
+    local before,after=f.before,f.after
+    local transfer=f.transfer
+    if previous and previous.where==f.where and previous.year==f.year
+        and previous.before and previous.before.hunger==true and previous.after
+        and previous.after.hunger==false and before and after
+        and previous.after.id and previous.after.id==before.id and before.id==after.id
+        and previous.after.food==before.food and previous.after.security==before.security
+        and before.hunger==false and after.hunger==false and before.low and after.low
+        and transfer and transfer.metric=="food" and type(transfer.received)=="number"
+        and type(before.food)=="number" and type(after.food)=="number"
+        and transfer.received>before.food and before.food>0 and after.food>before.food then
+        plan.recovery_delivery=previous.id
+    end
     local past=plan.memory
     if plan.setting and plan.previous and plan.previous.acts then
         for _,act in ipairs(plan.previous.acts) do
@@ -153,7 +169,7 @@ function M.build(f,history)
     end
     plan.trace={craft=plan.craft and plan.craft.kind,journey=plan.journey,
         craft_prior=plan.craft and plan.craft.prior and plan.craft.prior.id,visits=plan.visits,counterpart=plan.counterpart and plan.counterpart.id,reason=f.reason,
-        condition=plan.setting and plan.setting.verb,previous=plan.previous and plan.previous.id,
+        recovery_delivery=plan.recovery_delivery,condition=plan.setting and plan.setting.verb,previous=plan.previous and plan.previous.id,
         via=plan.via and plan.via.id,repeated=plan.repeated and plan.repeated.id,
         pattern=plan.pattern,edge=plan.edge and plan.edge.id,mode=plan.mode,subject=f.subject,where=f.where,year=f.year,
         head=head.source or head.verb,detail=plan.detail and (plan.detail.source or plan.detail.verb),

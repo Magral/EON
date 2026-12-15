@@ -190,13 +190,33 @@ while forest_world.meta.year<300 do
     if not V.advance(forest_session) then V.action(forest_session,"story_skip") end
 end
 V.action(forest_session,"story_open")
-local habitat,delivery
+local habitat,recovery,delivery
 for _,c in ipairs(forest_world.chronicle.book.chapters) do
     if c.region==93 and c.id==120 then habitat=c
+    elseif c.region==93 and c.id==121 then recovery=c
     elseif c.region==93 and c.id==123 then delivery=c end
 end
 assert(habitat and delivery and habitat.year==281 and habitat.year==delivery.year)
 assert(habitat.action=="habitat_change" and not habitat.after.population and delivery.after.population>0)
+assert(recovery and recovery.year==delivery.year and delivery.previous==recovery.id)
+assert(recovery.before.hunger and not recovery.after.hunger)
+assert(delivery.before.food==recovery.after.food and delivery.delivered>delivery.before.food)
+local forest_book=forest_world.chronicle.book
+local prose=N.scene(forest_book,delivery)
+assert(prose.trace.recovery_delivery==recovery.id)
+local title,body,last=N.read(forest_book,delivery)
+assert(prose.repeated.id==109 and prose.repeated.biome=="grassland")
+assert(title=="На том же месте" and body:find("присылали еду в степь",1,true))
+assert(body:find("на том же месте умеренный лес",1,true) and body:find("от тех же соседей",1,true) and not body:find("столько же",1,true))
+assert(last:find("Пастбищникам уже хватало еды",1,true) and last:find("запас всё ещё был скудным",1,true))
+-- A link alone is insufficient if the recipient snapshot no longer matches.
+local missing={}
+for k,v in pairs(delivery) do missing[k]=v end
+missing.before={}
+for k,v in pairs(delivery.before) do missing.before[k]=v end
+missing.before.food=missing.before.food+.001
+assert(not N.scene(forest_book,missing).trace.recovery_delivery)
+print("PASS",title,body,last)
 local before_bank=assert(V.chapter_shore(habitat,3874973,768,320))
 local after_bank=assert(V.chapter_shore(delivery,3874973,768,320))
 assert(before_bank.center==after_bank.center and before_bank.channel==after_bank.channel)
