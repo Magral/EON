@@ -23,11 +23,13 @@ function M.profile(seed)
 end
 
 -- Returns a projection only; geometry and incoming parameters are not changed.
-function M.project(map, profile)
+function M.project(map, profile, window)
     for _, key in ipairs({"water","tide_strength","surface_warmth","deep_heat","salts","substrate"}) do
         local v = profile[key]
         assert(type(v) == "number" and v >= 0 and v <= 1, "invalid scenario parameter " .. key)
     end
+    window = window or {}
+    local window_id = window.id or "model:annual"
     local sites = {}
     for _, region in ipairs(map.regions) do
         local is_ocean = region.biome == "ocean"
@@ -38,7 +40,8 @@ function M.project(map, profile)
         end
         local temperature = region.climate_mean_temperature or region.base_temperature
         assert(type(temperature) == "number", "initial climate required")
-        local surface = .70 * temperature + .30 * profile.surface_warmth
+        local surface = math.max(0, math.min(1, .70 * temperature + .30 * profile.surface_warmth +
+            (window.surface_delta or 0)))
         local coastal = is_ocean and land_edges > 0
         local deep = is_ocean and ocean_edges >= 2 and region.elevation < .40
         -- Independent controls are combined before screening, not rolled as
@@ -46,12 +49,12 @@ function M.project(map, profile)
         local deep_warmth = .75 * profile.deep_heat + .25 * surface
         local coast_wet = profile.water >= .32 and surface >= .32 and surface <= .78
         local sub_liquid = profile.water >= .46 and deep_warmth >= .47
-        local surface_exchange = profile.tide_strength * (.58 + .14 * ocean_edges)
+        local surface_exchange = profile.tide_strength * (.58 + .14 * ocean_edges) * (window.exchange_scale or 1)
         local coast_salts = profile.salts * (.83 + .05 * land_edges)
         local deep_salts = profile.salts * (.93 + .04 * ocean_edges)
         local coast_energy = surface_exchange * (.54 + .46 * profile.substrate)
         local deep_energy = profile.deep_heat * profile.substrate
-        sites[#sites + 1] = {region_id = region.id, niche_id = "tidal-margin", window_id = "model:annual",
+        sites[#sites + 1] = {region_id = region.id, niche_id = "tidal-margin", window_id = window_id,
             tidal = make_facts("k2:test-scenario-v1", {
                 coast = coastal,
                 tidal_cycle = coastal and surface_exchange >= .38,
@@ -60,7 +63,7 @@ function M.project(map, profile)
                 energy = coastal and coast_energy >= .29,
                 refuge = coastal and ocean_edges >= 1 and surface_exchange <= .72,
             })}
-        sites[#sites + 1] = {region_id = region.id, niche_id = "deep-basin", window_id = "model:annual",
+        sites[#sites + 1] = {region_id = region.id, niche_id = "deep-basin", window_id = window_id,
             subglacial = make_facts("k2:test-scenario-v1", {
                 ice_overhead = deep and surface <= .34,
                 liquid = deep and sub_liquid,
