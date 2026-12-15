@@ -369,7 +369,7 @@ local function render(plan)
         opening=join("Прошли годы.",sentence(opening))
     end
     if f.created and f.created==f.subject and plan.detail and plan.detail.subject=="@stock" then
-        tail="своих припасов у новосёлов было в обрез. Откуда сюда могла прийти помощь?"
+        tail="своих припасов у новосёлов было в обрез"
     end
     if plan.equal and not plan.repeated then
         tail=join(sentence(tail),"С этой поставкой запас еды удвоился.")
@@ -397,7 +397,11 @@ local function render(plan)
             lead=f.arrival and f.arrival.biome=="ocean" and "новое поселение они основали неподалёку, в тех же водах"
                 or "неподалёку они основали новое поселение"
             if f.arrival and f.arrival.food==0 and empty then
-                tail="у новосёлов ещё не было припасов. А в прежнем поселении осталось большинство жителей, и запасы там тоже были пусты"
+                opening=same_shortage and "в тот год у "..names(f)[2].." иссякли запасы"
+                    or "в поселении уже не осталось припасов"
+                lead=f.arrival.biome=="ocean" and "часть жителей ушла и основала свой посёлок в тех же водах"
+                    or "часть жителей ушла и основала свой посёлок неподалёку"
+                tail="большинство осталось дома. Посёлков теперь два, а припасов нет ни в одном"
             end
         end
     end

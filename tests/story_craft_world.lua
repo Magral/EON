@@ -357,6 +357,8 @@ for _,page in ipairs(growth_world.chronicle.book.chapters) do
 end
 assert(small.year==81 and small.region==75 and large.year==169 and large.region==75 and large.action=="growth")
 compare_quays(1466206,small,large,7,9)
+local _,_,founder_ending=N.read(growth_world.chronicle.book,small)
+assert(founder_ending=="Своих припасов у новосёлов было в обрез.")
 print("PASS modular ocean growth",small.id,large.id,small.after.population,large.after.population)
 
 -- A population rebound recalls the same society before its recorded decline.
@@ -430,8 +432,8 @@ local old_dock={}
 for k,v in pairs(dock_late) do if k~="arrival" then old_dock[k]=v end end
 local _,draft,after=N.read(forest_book,dock_late)
 assert(draft:find("в тех же водах",1,true) and not draft:find("из океана",1,true))
-assert(after:find("у новосёлов ещё не было припасов",1,true) or after:find("У новосёлов ещё не было припасов",1,true))
+assert(after:find("припасов нет ни в одном",1,true))
 local _,legacy,detail=N.read(forest_book,old_dock)
 assert(not legacy:find("в тех же водах",1,true) and not legacy:find("из океана",1,true))
-assert(not detail:find("новосёлов ещё не было припасов",1,true))
+assert(not detail:find("припасов нет ни в одном",1,true))
 print("PASS ocean movement",draft,after)
