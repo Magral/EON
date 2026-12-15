@@ -3946,6 +3946,35 @@ local function draw_creator(self,g)
     local y=g.height-72
     add_box(self,x,g.height*.48,w,g.height-110,COLORS.panel)
     add_text(self,x,y,"СОЗДАТЕЛЬ   /   ЭХО "..number(c.influence).." / 100",.77,COLORS.accent)
+    local survey=self.archive_preview_enabled and EON.Creator.origin_survey(self.world)
+    if survey and self.origin_survey_open then
+        local title=survey.kind=="tidal" and "ПРИЛИВНАЯ НИША" or "ПОДЛЁДНАЯ НИША"
+        add_text(self,x,y-46,title,.78,COLORS.selected)
+        local saved=survey.receipt
+        if saved and saved.region_id then
+            local location=saved.choice=="site" and "ПЛОЩАДКА" or "УКРЫТИЕ"
+            add_text(self,x,y-84,location.." · ГОД "..saved.year.." · "..EON.Climate.season_name(saved.season),.65,COLORS.text)
+            add_text(self,x,y-120,"Тепло "..integer(saved.temperature*100).."  ·  Влага "..
+                integer(saved.moisture*100).."  ·  Нарушение среды "..integer(saved.disturbance*100),.55,COLORS.muted)
+            add_button(self,x,y-170,232,34,"К УЧАСТКУ НА ПЛАНЕТЕ","origin_survey_map",true)
+        elseif saved then
+            add_text(self,x,y-90,"Участки оставлены без наблюдения.",.60,COLORS.text)
+        else
+            add_text(self,x,y-84,"Выберите один участок. Снимок можно открыть позже.",.55,COLORS.text)
+            if c.influence>=survey.cost then
+                add_button(self,x-133,y-131,246,36,"ПЛОЩАДКА · "..survey.cost.." ЭХО","origin_survey_site",false)
+                add_button(self,x+133,y-131,246,36,"УКРЫТИЕ · "..survey.cost.." ЭХО","origin_survey_shelter",false)
+            else
+                add_text(self,x,y-131,"Нужно "..survey.cost.." Эхо.",.59,COLORS.muted)
+            end
+            add_button(self,x,y-177,240,32,"ОСТАВИТЬ БЕЗ НАБЛЮДЕНИЯ","origin_survey_defer",false)
+        end
+        add_button(self,x,y-229,155,32,"НАЗАД","origin_survey_close",false)
+        if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
+        return
+    elseif survey then
+        add_button(self,x,75,218,30,"НАБЛЮДЕНИЕ ЗА НИШЕЙ","origin_survey_open",false)
+    end
     local modes={{"low","РЕДКО"},{"medium","СРЕДНЕ"},{"high","ЧАСТО"}}
     for i,m in ipairs(modes) do
         add_button(self,x+(i-2)*118,y-32,112,24,m[2],"creator_level_"..m[1],c.intervention_level==m[1])
@@ -4667,7 +4696,7 @@ local function set_world(self, world, index, save_blocked)
     self.history_offset, self.history_filter, self.history_event, self.history_colors = nil, nil, nil, nil
     self.founding_notice,self.founding_read,self.founding_species=nil,nil,nil
     self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil
-    self.technology_selected, self.creator_status = nil, nil
+    self.technology_selected, self.creator_status, self.origin_survey_open = nil, nil, nil
     self.outcome_live, self.outcome_achievements = nil, nil
     sync_audio(self, true)
 end
@@ -5046,6 +5075,27 @@ local function apply_action(self, action)
             if self.android_probe then print("EON ANDROID CREATOR MODAL paused=true") end
         else
             Navigation.show(self, "creator")
+        end
+    elseif self.view=="creator" and self.archive_preview_enabled and action:sub(1,14)=="origin_survey_" then
+        local offer=EON.Creator.origin_survey(self.world)
+        if offer and not self.creator_modal then
+            local choice=action:sub(15)
+            if choice=="open" then self.origin_survey_open=true
+            elseif choice=="close" then self.origin_survey_open=nil
+            elseif self.origin_survey_open and choice=="map" and offer.receipt and offer.receipt.region_id then
+                self.selected_region=offer.receipt.region_id
+                self.region_species_pinned=false
+                Navigation.show(self,"map")
+                require("pixel.scene").focus(self,self.selected_region,"ORIGIN")
+            elseif self.origin_survey_open then
+                local ok=EON.Creator.choose_origin_survey(self.world,choice)
+                if ok then
+                    EON.Chronicle.collect(self.world)
+                    local saved=save_world(self)
+                    self.creator_status=saved and "Решение сохранено" or "Решение принято; ошибка сохранения"
+                    print("EON ORIGIN SURVEY choice="..choice.." seed="..self.world.meta.seed)
+                end
+            end
         end
     elseif string.sub(action,1,14) == "creator_level_" then
         EON.Creator.set_level(self.world,string.sub(action,15))

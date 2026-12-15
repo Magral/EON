@@ -25,11 +25,11 @@ local choices={
 }
 local titles={recovery="Раненая биосфера",disease="Болезнь среди живых видов",famine="Поселение на грани голода",
     war="Общества на грани разрушения",insight="Время открытий",evolution="Выживание эволюционной линии"}
-local function log(c,year,kind,id,detail,cost)
+local function log(c,year,kind,id,detail,cost,region_id)
     local key=({chosen="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[kind]
     if key and c.accounting then c.accounting[key]=(c.accounting[key] or 0)+1 end
     if cost and c.accounting then c.accounting.spent=c.accounting.spent+cost end
-    c.log[#c.log+1]={year=year,kind=kind,event_id=id,detail=detail,cost=cost}
+    c.log[#c.log+1]={year=year,kind=kind,event_id=id,detail=detail,cost=cost,region_id=region_id}
     if #c.log>128 then table.remove(c.log,1) end
 end
 local function species(world,id)
@@ -248,6 +248,50 @@ function M.choose(world,event_id,choice_id)
     c.pending=nil
     return true
 end
+local SURVEY_COST=4
+
+function M.origin_survey(world)
+    local p=world.planet
+    local o=p.kalduzh_origin
+    local regions=p.map.regions
+    if type(o)~="table" or o.version~=1 or o.model~="k2:experimental-timeline-v1" or
+       (o.kind~="tidal" and o.kind~="subglacial") or
+       type(o.site)~="number" or type(o.shelter)~="number" or o.site==o.shelter or
+       not regions[o.site] or not regions[o.shelter] or type(o.witness)~="table" then return nil end
+    return {kind=o.kind,site=o.site,shelter=o.shelter,cost=SURVEY_COST,receipt=world.creator.kalduzh_survey}
+end
+
+function M.choose_origin_survey(world, choice_id)
+    local offer=M.origin_survey(world)
+    if not offer then return false,"no_origin" end
+    if offer.receipt then return false,"survey_already_chosen" end
+    local c=world.creator
+    local event_id="k2-origin-survey-v1"
+    if choice_id=="defer" then
+        c.kalduzh_survey={version=1,kind=offer.kind,choice=choice_id,year=world.meta.year,cost=0}
+        log(c,world.meta.year,"observed",event_id,"Создатель оставил оба участка без наблюдения")
+        return true
+    end
+    local target=choice_id=="site" and offer.site or choice_id=="shelter" and offer.shelter
+    if not target then return false,"unknown_choice" end
+    if c.influence<SURVEY_COST then return false,"insufficient_influence" end
+    local r=world.planet.map.regions[target]
+    local climate=world.planet.climate
+    local fields={r.temperature,r.moisture,r.disturbance,climate.current_season_index}
+    for i=1,4 do if type(fields[i])~="number" or fields[i]~=fields[i] then return false,"survey_snapshot_unavailable" end end
+    local snapshot={version=1,kind=offer.kind,choice=choice_id,region_id=target,
+        year=world.meta.year,season=fields[4],temperature=fields[1],moisture=fields[2],
+        disturbance=fields[3],biome=r.biome,cost=SURVEY_COST,
+        influence_before=c.influence,influence_after=c.influence-SURVEY_COST}
+    c.influence=snapshot.influence_after
+    c.kalduzh_survey=snapshot
+    local target_name=choice_id=="site" and "площадка" or "укрытие"
+    local place_name=offer.kind=="tidal" and "приливная ниша" or "подлёдная ниша"
+    log(c,snapshot.year,"chosen",event_id,
+        "Наблюдение Создателя: "..place_name..", "..target_name,SURVEY_COST,target)
+    return true
+end
+
 function M.step(world,year)
     local c=world.creator
     if year<=c.last_year then return false end
