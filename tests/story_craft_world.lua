@@ -257,3 +257,18 @@ s.story_scenery_job={worker=coroutine.create(function() error("stale worker ran"
 s.view,s.scene_dirty="map",false
 V.tick_art(s,now)
 assert(not s.story_scenery_job and not s.scene_dirty and land_world.meta.year==year)
+
+-- Reading is presentation state only. It never advances the calendar,
+-- changes the selected evidence, or answers an open Creator offer.
+local reading={world=forest_world,story_open=true,story_line=1,story_page=1,
+    story_lines={{pages={delivery,recovery}}}}
+local current_year=forest_world.meta.year
+assert(V.action(reading,"story_reading") and reading.story_reading and reading.story_page==1)
+assert(V.action(reading,"story_next") and reading.story_reading and reading.story_page==2)
+assert(V.action(reading,"story_reading") and not reading.story_reading)
+reading.story_wait={actions={{key="observe"}}}
+assert(V.action(reading,"story_reading") and not reading.story_reading and reading.story_wait)
+reading.story_wait=nil
+assert(V.action(reading,"story_reading") and reading.story_reading)
+assert(V.action(reading,"story_list") and not reading.story_reading and not reading.story_open)
+assert(forest_world.meta.year==current_year)

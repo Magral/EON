@@ -78,7 +78,11 @@ function M.action(s,action,save)
         if s.story_run then open(s) end
         local ok,reason=save(s)
         if not ok then print("EON STORY SAVE ERROR "..tostring(reason)) end
-    elseif action=="story_list" then s.story_open=false
+    elseif action=="story_list" then s.story_open,s.story_reading=false,false
+    elseif action=="story_reading" then
+        local line=s.story_lines and s.story_lines[s.story_line]
+        if not (s.story_open and line and line.pages[s.story_page]) then return false end
+        s.story_reading=not s.story_reading
     elseif action=="story_next" or action=="story_prev" then
         local line=s.story_lines[s.story_line]
         s.story_page=(s.story_page-1+(action=="story_next" and 1 or -1))%#line.pages+1
@@ -91,7 +95,7 @@ function M.action(s,action,save)
         s.story_map,s.story_open=true,false
         Navigation.show(s,"map")
     else
-        if action:match("^view_") then s.story_open,s.story_map=false,false end
+        if action:match("^view_") then s.story_open,s.story_map,s.story_reading=false,false,false end
         return false
     end
     return true
@@ -234,9 +238,14 @@ function M.draw(s,g,u)
     local c=line.pages[s.story_page]
     local title,body,ending=N.read(s.world.chronicle.book,c,s.story_diagnose)
     local left=cx-w*.5
-    local art_w,text_w=w*.549,w*.428
+    local reading=s.story_reading==true
+    -- Only widescreen has enough spare width for a larger illustration
+    -- without squeezing ordinary prose in 16:9.
+    local art_fraction=g.width>=1100 and .59 or .549
+    local art_w=w*art_fraction
+    local text_w=reading and math.min(w-20,680) or w*(.977-art_fraction)
     local ix=left+art_w*.5
-    local tx=left+w-text_w*.5
+    local tx=reading and cx or left+w-text_w*.5
     local top,foot=y-25,89
     local cy,body_h=(top+foot)*.5,top-foot
     local gold=vmath.vector4(.76,.55,.23,1)
@@ -248,48 +257,50 @@ function M.draw(s,g,u)
         ..(c.region and "  ·  СЕКТОР "..c.region or "  ·  ПЛАНЕТА")
         .."  ·  "..s.story_line.." / "..#s.story_lines,.50,C.accent)
 
-    -- The open page, not the surrounding controls, owns the phone screen.
-    u.box(s,ix,cy,art_w+2,body_h+2,gold)
-    u.box(s,ix,cy,art_w-2,body_h-2,deep)
-    local caption=49
-    local art_y,art_h=(top+foot+caption)*.5,body_h-caption
-    if c.portrait and c.land then
-        local w,h=art_w-5,art_h-4
-        if c.land.biome~="ocean" then M.picture(s,u,c,ix,art_y,w,h) end
-        u.field(s,c.portrait,c.land,ix,art_y,w,h)
-        if s.story_diagnose and s.field_probe~=c.id then
-            s.field_probe=c.id
-            print("EON STORY FIELD "..c.portrait.id.." habitat="..c.land.biome.." region="..c.land.id)
-        end
-    elseif c.portrait then
-        u.portrait(s,c.portrait,ix,cy+18,238,true,s.world.planet.map.regions[c.region])
-    elseif c.observation then
-        text(s,ix,top-39,"БЫЛО",.58,C.accent)
-        u.wrap(s,ix,top-55,art_w*.84,c.was,.60,C.text)
-        text(s,ix,cy-5,"СТАЛО",.58,C.accent)
-        u.wrap(s,ix,cy-23,art_w*.84,c.now,.60,C.text)
-    else
+    if not reading then
+        -- The open page, not the surrounding controls, owns the phone screen.
+        u.box(s,ix,cy,art_w+2,body_h+2,gold)
+        u.box(s,ix,cy,art_w-2,body_h-2,deep)
+        local caption=49
         local art_y,art_h=(top+foot+caption)*.5,body_h-caption
-        M.picture(s,u,c,ix,art_y,art_w-5,art_h-4)
+        if c.portrait and c.land then
+            local w,h=art_w-5,art_h-4
+            if c.land.biome~="ocean" then M.picture(s,u,c,ix,art_y,w,h) end
+            u.field(s,c.portrait,c.land,ix,art_y,w,h)
+            if s.story_diagnose and s.field_probe~=c.id then
+                s.field_probe=c.id
+                print("EON STORY FIELD "..c.portrait.id.." habitat="..c.land.biome.." region="..c.land.id)
+            end
+        elseif c.portrait then
+            u.portrait(s,c.portrait,ix,cy+18,238,true,s.world.planet.map.regions[c.region])
+        elseif c.observation then
+            text(s,ix,top-39,"БЫЛО",.58,C.accent)
+            u.wrap(s,ix,top-55,art_w*.84,c.was,.60,C.text)
+            text(s,ix,cy-5,"СТАЛО",.58,C.accent)
+            u.wrap(s,ix,cy-23,art_w*.84,c.now,.60,C.text)
+        else
+            local art_y,art_h=(top+foot+caption)*.5,body_h-caption
+            M.picture(s,u,c,ix,art_y,art_w-5,art_h-4)
+        end
+        u.box(s,ix,foot+caption*.5,art_w-4,caption-3,deep)
+        u.box(s,ix,foot+caption,art_w-4,1,gold)
+        if c.species then
+            u.portrait(s,c.species,left+48,foot+caption*.50,55,true,c.land)
+            u.wrap(s,ix+16,foot+35,art_w-144,ResidentLayout.caption(c),.53,C.text)
+        end
+        if c.portrait and c.land then
+            local biome=E.Biomes[c.land.biome]
+            u.wrap(s,ix,foot+38,art_w-36,c.portrait.name,.56,C.text)
+            text(s,ix,foot+14,(biome and biome.name or "").."  ·  Где вид встречается сейчас  ·  Регион "..c.land.id,.46,C.accent)
+        end
+        local before,after=c.before,c.after
+        local change
+        if c.delivered then change="Запас пищи   "..value(before.food).." → "..value(after.food)
+        elseif before.population and after.population then change="Население   "..math.ceil(before.population).." → "..math.ceil(after.population)
+        elseif after.population then change="Население   "..math.ceil(after.population)
+        elseif after.source and before.source then change="Популяция   "..value(before.source).." → "..value(after.source) end
+        if change then text(s,ix+16,foot+12,change,.40,C.accent) end
     end
-    u.box(s,ix,foot+caption*.5,art_w-4,caption-3,deep)
-    u.box(s,ix,foot+caption,art_w-4,1,gold)
-    if c.species then
-        u.portrait(s,c.species,left+48,foot+caption*.50,55,true,c.land)
-        u.wrap(s,ix+16,foot+35,art_w-144,ResidentLayout.caption(c),.53,C.text)
-    end
-    if c.portrait and c.land then
-        local biome=E.Biomes[c.land.biome]
-        u.wrap(s,ix,foot+38,art_w-36,c.portrait.name,.56,C.text)
-        text(s,ix,foot+14,(biome and biome.name or "").."  ·  Где вид встречается сейчас  ·  Регион "..c.land.id,.46,C.accent)
-    end
-    local before,after=c.before,c.after
-    local change
-    if c.delivered then change="Запас пищи   "..value(before.food).." → "..value(after.food)
-    elseif before.population and after.population then change="Население   "..math.ceil(before.population).." → "..math.ceil(after.population)
-    elseif after.population then change="Население   "..math.ceil(after.population)
-    elseif after.source and before.source then change="Популяция   "..value(before.source).." → "..value(after.source) end
-    if change then text(s,ix+16,foot+12,change,.40,C.accent) end
     u.box(s,tx,cy,text_w+2,body_h+2,blue)
     u.box(s,tx,cy,text_w-2,body_h-2,C.panel)
     text(s,tx,top-20,"ГОД "..c.year.."   ·   ГЛАВА "..s.story_page.." ИЗ "..#line.pages,.52,C.selected)
@@ -298,7 +309,12 @@ function M.draw(s,g,u)
     local prose=ending and (body.."\n\n"..ending) or body
     local letters=0
     for _ in prose:gmatch("[^\128-\191]") do letters=letters+1 end
-    u.wrap(s,tx,top-99,text_w-34,prose,letters>385 and .53 or .61,C.text)
+    local scale=reading and .70 or (letters>385 and .53 or .61)
+    -- Same measured line length, but paragraphs start at the inside margin
+    -- instead of re-centering every line as if it were a caption.
+    local measure=math.min(text_w-44,reading and 568 or text_w)
+    local prose_node=u.wrap(s,tx-measure*.5,top-99,measure,prose,scale,C.text)
+    gui.set_pivot(prose_node,gui.PIVOT_NW)
     local facts=N.card(c)
     if facts~="" then
         u.box(s,tx,foot+57,text_w-34,1,C.border)
@@ -307,6 +323,7 @@ function M.draw(s,g,u)
     if c.decision then
         text(s,tx,foot+13,c.decision=="observe" and "Без вмешательства" or "Вариант выбрал Создатель",.46,C.selected)
     end
+    button(s,cx+w*.5-61,57,112,31,reading and "К СЦЕНЕ" or "ЧИТАТЬ","story_reading",false)
     if #line.pages>1 then
         button(s,cx-165,57,128,31,"НАЗАД","story_prev",false)
         button(s,cx+165,57,128,31,"ДАЛЬШЕ","story_next",false)
