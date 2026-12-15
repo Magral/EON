@@ -99,6 +99,7 @@ function M.action(s,action,save)
         if action:match("^view_") then s.story_open,s.story_map,s.story_reading=false,false,false end
         return false
     end
+    s.story_picture_probe=nil
     return true
 end
 
@@ -233,6 +234,14 @@ function M.picture(s,ui,c,x,y,w,h)
     if travel and s.story_diagnose and s.picture_probe~=key then
         s.picture_probe=key
         print("EON STORY SCENE "..c.region.." -> "..c.other_region.." moved="..c.moved)
+    end
+    -- The page/action marker can precede this by several frames while the
+    -- landscape coroutine paints. Signal only after the actual revision is
+    -- bound, never from the loading placeholder or from the book text view.
+    if s.android_probe and s.story_open and not s.story_reading and name=="eon_story_site"
+        and s.story_picture_probe~=key then
+        s.story_picture_probe=key
+        print(("EON STORY SCENE READY chapter=%s year=%s region=%s texture=%s"):format(c.id,c.year,r.id,name))
     end
     return residents_featured==true
 end

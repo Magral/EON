@@ -369,23 +369,35 @@ PY
     # Same debug build, active book on both sides of the process restart.
     tap_and_wait "$history_back_x" "$story_open_y" "EON STORY ACTION story_open"
     wait_log "EON STORY PAGE"
+    # Async artwork is not ready merely because the chapter has been selected.
+    local page year region ready_pattern
+    read -r page year region < <(sed -nE 's/.*EON STORY PAGE ([0-9]+) year=([0-9]+) region=([0-9]+) world_year=.*/\1 \2 \3/p' "$reports/$phase.log" | tail -n 1)
+    ready_pattern="EON STORY SCENE READY chapter=$page year=$year region=$region texture=eon_story_site"
+    wait_log "$ready_pattern"
     capture_landscape "$reports/$phase-story.png"
     tap_and_wait "$story_map_x" "$story_map_y" "EON STORY ACTION story_map"
     wait_log "EON ANDROID TEXTURE RELEASE eon_story_site"
     capture_landscape "$reports/$phase-story-map.png"
     tap_and_wait "$history_back_x" "$story_return_y" "EON STORY ACTION story_open" 2
     wait_log "EON STORY PAGE" 2
+    wait_log "$ready_pattern" 2
     tap_and_wait "$story_text_x" "$story_text_y" "EON STORY ACTION story_reading"
     wait_log "EON STORY PAGE" 3
     capture_landscape "$reports/$phase-story-reading.png"
     tap_and_wait "$story_text_x" "$story_text_y" "EON STORY ACTION story_reading" 2
     wait_log "EON STORY PAGE" 4
-    python3 - "$reports/$phase.log" <<'PY2'
+    wait_log "$ready_pattern" 3
+    python3 - "$reports/$phase.log" "$ready_pattern" <<'PY2'
 import re
 import sys
 log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 pages = re.findall(r"EON STORY PAGE (.+? year=\d+ region=(?:\d+|nil) world_year=\d+ season=\d+)", log)
 assert len(pages) >= 4 and len(set(pages[-4:])) == 1, pages
+events = re.findall(r"EON STORY ACTION (story_open|story_map|story_reading)\b|("
+                    + re.escape(sys.argv[2]) + r")\b|(EON ANDROID TEXTURE RELEASE eon_story_site)\b", log)
+ordered = [action or ("illustrated" if scene else "released") for action, scene, release in events]
+assert ordered[-9:] == ["story_open", "illustrated", "story_map", "released",
+                        "story_open", "illustrated", "story_reading", "story_reading", "illustrated"], ordered
 assert "EON STORY COPY OVERFLOW" not in log, log.split("EON STORY COPY OVERFLOW", 1)[-1].splitlines()[0:1]
 PY2
     capture_landscape "$reports/$phase-story-return.png"
