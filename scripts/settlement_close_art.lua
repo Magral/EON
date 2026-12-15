@@ -89,99 +89,140 @@ function M.story_quays(seed,region,era,population)
     return quays
 end
 
-local function quay_pixel(c,q,x,y,grain)
-    local v=(x-c.x)/c.w
+-- The two rows have different tidal heights. Grow paired flared ribs
+-- into each deck, without closing the channel between neighbouring lots.
+local function quay_pixel(c,q,x,y,grain,sun)
+    if y>c.base+.22 or x<q.left or x>q.right or y<q.foot-.55 then return end
     local h=y-q.top
     local span=min(x-q.left,q.right-x)
-    if span<0 or y<q.foot then return end
-    local near=c.row==1 and .75 or 1
-    local post=min(abs(x-q.post_left),abs(x-q.post_right))/c.w
-    if y<=q.top+.38 then
-        if post<.11 and y<=q.top then
-            local l=(post<.044 and .94 or .74)+grain
-            return .15*l*near,.31*l*near,.30*l*near,.98
+    local rise=c.base-q.top
+    local near=c.row==1 and .78 or 1
+    local pile=x<(q.post_left+q.post_right)*.5 and q.post_left or q.post_right
+    local dist=abs(x-pile)
+    local side=(sun>c.x and 1 or -1)
+    local tide=y-q.foot
+    local lip=h+q.fascia
+    if q.dock and h<=0 and h>=-6.1 then
+        local t=unit(-h/6.1)
+        local dx=x-q.dock-(q.dock-c.x)*.18*t
+        local edge=abs(dx)/(1.11+.69*t)
+        if edge<1 then
+            local plank=(h+c.id*.23)%1.3<.38 and .49 or .87
+            local l=(.92-edge*.23+grain)*plank
+            if edge>.72 then return .14,.28,.31,.98 end
+            return .74*l,.68*l,.48*l,.98
         end
-        if q.dock and h<=0 and h>=-6.1 then
-            local t=unit(-h/6.1)
-            local lean=(q.dock-c.x)*.18
-            local dx=x-q.dock-lean*t
-            local paddle=1.16+.56*t
-            if abs(dx)<paddle then
-                local plank=(h+c.id*.23)%1.16<.20 and .58 or .88
-                local facing=.89-abs(dx)/paddle*.15+grain
-                if abs(dx)>.80*paddle then facing=facing-.24 end
-                return .53*plank*facing,.69*plank*facing,.54*plank*facing,.97
-            end
-        end
-        -- Thin, capped fascia. The clear seam remains actual water, not
-        -- a dark line painted across a continuous platform.
-        if h>=-q.fascia then
-            local seam=(x+c.id*.31)%1.9<.20 and .76 or 1
-            local l=(.75+grain)*near*seam
-            if span<.51 then l=l*.66 end
-            if h>-.48 then return .52*l,.72*l,.60*l,.98 end
-            return .26*l,.51*l,.49*l,.98
-        end
-        return
     end
-    if y>c.base+.22 then return end
-    if post<.10 or c.base-y<.55 and abs(v)<.79
-        or c.row==1 and abs(v)<.62 and abs(y-q.top-1.6-v*.9)<.19 then
-        local l=(v<0 and .95 or .78)*near+grain
-        if post<.046 then l=l+.13 end
-        return .15*l,.32*l,.31*l,.98
+    if lip>=0 and h<.38 then
+        local l=near*(.96+grain-span*.042)
+        if h>-.35 then return .98*l,.77*l,.43*l,1 end
+        if lip<.52 then return .07,.13,.20,1 end
+        if dist<.52 or span<.63 then return .28*l,.34*l,.36*l,1 end
+        return .34*l,.57*l,.55*l,1
+    end
+    if tide<.43 and dist<1.78 then
+        -- Small broken collars meet the moving reflected image. Keep the
+        -- outside genuinely clear so the landscape can mirror the shells.
+        local l=(1-dist*.49)*near
+        return .37,.87,.82,unit(l*(1.14-abs(tide)))
+    end
+    if tide<0 then return end
+    local flare=unit(1+lip/5)^2+unit(1-tide/3)*.65
+    if h>0 then
+        flare=unit(h/rise)^2*1.35
+        if rise-h<1 and abs(x-c.x)<c.w*.89 then
+            if rise-h<.39 then return .47*near,.57*near,.53*near,1 end
+            return .074,.15,.19,1
+        end
+    end
+    local neck=c.w*.14+.12
+    local width=neck+flare*(abs(x-c.x)<abs(pile-c.x) and 1.86 or .77)
+    if dist<width then
+        local face=(x-pile)*side/width
+        local l=near*(.46+.33*face+.22*unit(1-abs(face-.59)*3)+grain)
+        if tide<1.32 or (lip<0 and lip>-.74) or (h>0 and h<1.05) then
+            return .52*l,.53*l,.40*l,.99
+        end
+        return .067+.16*l,.105+.38*l,.15+.34*l,.99
     end
 end
 
--- The Chronicle's ocean dwellings are weathered shells, lit from the
--- same side as the horizon. Keep the deck footprint, row and doorway;
--- curve the outer wall, ribs and lip instead of painting square huts.
-local function shell_panel(c,v,h,roof,grain,era,sun)
+-- Sweep the crown off centre and turn the ridges towards its peak.
+-- No new random draws: direction, pitch and rib count belong to the lot.
+local function shell_profile(c,v)
+    -- Later epochs put a landmark at x=0 on the central lot.
+    if c.hub then return (1-v*v)^1.55 end
+    local p=c.id%2==1 and v or -v
+    if c.hull==0 then return unit((1-v*v)^.60*(1-.49*p)) end
+    if c.hull==1 then return unit(1-abs(p-.39*(1-v*v))^1.32)^1.11 end
+    return unit(1-abs(p+.39*(1-v*v))^.84)^1.06
+end
+
+local function shell_panel(c,v,h,roof,grain,era,sun,curve)
     local side=(sun>c.x and 1 or -1)*v
-    local light=unit(.53+side*.36+grain*.8)
-    local band=unit(.16+abs(v)*.84)
-    local curve=h-c.h+.87*(1-v*v)
-    local line=c.h+roof-h
-    local facing=c.row==1 and .85 or 1
+    local light=unit(.53+side*.47+grain)
+    local p=c.id%2==1 and v or -v
+    local facing=c.row==1 and .87 or 1
     local r,g,b
     if curve>=0 then
-        local progress=curve/(c.roof+1)
-        local rib=(v*3.2+progress*.55+v*progress*.68+c.id*.23)%1
-        local reflection=unit(1-abs(rib-.78)*5)*.11
-        local sheen=unit(.25+.49*light+progress*.20+reflection+grain)
-        local copper=c.hull==2 or c.hull==0 and c.id%3==2
-        if copper then
-            r,g,b=.19+sheen*.66,.075+sheen*.44,.10+sheen*.25
+        local t=unit(curve/(c.roof+1.2))
+        local line=c.h+roof-h
+        local peak=c.hub and 0 or c.hull==1 and .30 or -.34
+        local rib=((p-peak)*(2.30+.24*(c.id%3))/(1-.71*t)+.18)%1
+        local ridge=unit(1-abs(rib-.73)*3.1)
+        local sheen=unit(.07+.51*light+t*.19+ridge*.30+grain)
+        if c.hull==2 or c.hull==0 and c.id%3==2 then
+            r,g,b=.33+.73*sheen,.087+.48*sheen,.08+.18*sheen
+        elseif c.hull==0 then
+            r,g,b=.09+.26*sheen,.17+.51*sheen,.34+.53*sheen
         else
-            r,g,b=.028+sheen*.23,.20+sheen*.49,.25+sheen*.43
+            r,g,b=.025+.24*sheen,.24+.61*sheen,.25+.46*sheen
         end
-        local rim=unit(1.4-line*1.6)*(.58+side*.34)
-        r,g,b=r+rim*.84,g+rim*.41,b+rim*.15
-    elseif curve>-.75 or h<.85 then
-        r,g,b=.07,.15,.18
+        local rim=unit(1.47-line*1.45)*(.56+side*.43)
+        r,g,b=r+rim*.98,g+rim*.58,b+rim*.22
+        if curve<.63 then
+            r,g,b=.19+.83*light,.26+.47*light,.25+.15*light
+        elseif curve<1.09 then r,g,b=r*.64,g*.71,b*.75 end
+    elseif curve>-.78 or h<.7 then
+        r,g,b=.045,.105,.15
     else
-        local side_light=unit((side-.69)*3.6)
-        local t=unit(h/c.h)
-        r,g,b=.055+.12*light+.38*side_light,.11+.22*light+.20*side_light,.15+.24*light+.11*side_light
-        local stripe=(v*4.5+band*t*.4)%1
-        if stripe<.17 then r,g,b=r*.78,g*.83,b*.86 end
-        -- Apertures follow the curved shell, not a city-wide grid.
-        local p=c.id%2==1 and v or -v
-        local sill=math.min(3.41,c.h*.45)+.64*p*p
-        local opening=era==0 and h-sill or ((h-sill+2.4)%4.8)-2.4
-        local span=p+.27
-        if c.hull==1 then span=p-.26 end
-        local width=abs(span)/.48
-        local arch=width*width+opening*opening*.51
-        if arch<1.46 then
-            local mullion=abs(span+.09)<.060
-            if arch>1 or mullion then r,g,b=.047,.12,.17
-            elseif era<2 then r,g,b=1,.71+.13*opening,.28+.075*opening
-            else r,g,b=.42,.92,1 end
-        elseif abs(span-.80)<.14 and h<3.65 then
-            r,g,b=.031,.09,.13
+        local inset=unit(-curve-.74)
+        local edge=unit((side-.54)*3)
+        local l=light*(.67+.33*inset)
+        local rib=unit(1-abs(abs(p+.05)-.70)*11)
+        r,g,b=.04+.25*l+.40*edge+.23*rib,.105+.38*l+.27*edge+.23*rib,.17+.37*l+.095*edge+.13*rib
+        -- Round bays, vertical flutes and long arched galleries have
+        -- deliberately different rhythms at small viewing sizes.
+        local dy=h-min(3.41,c.h*.37)-.77*p*p
+        if era>0 then dy=((dy+2.35)%4.7)-2.35 end
+        local u=p+.084
+        local bay
+        if c.hull==0 then
+            bay=(u/.568)^2+(dy/1.04)^2
+        elseif c.hull==1 then
+            bay=(((u+.19)%.38-.19)/.114)^2+(dy/(1.59-.53*u))^2
+            if abs(u)>.55 then bay=4 end
+        else
+            bay=((u+.088)/.255)^2+(dy/1.41)^2
+            if p>.24 then bay=((p-.42)/.125)^2+((dy-.26)/1.16)^2 end
         end
-        if h>c.h-2.28 then r,g,b=r*.78,g*.84,b*.88 end
+        if bay<1.64 then
+            if bay>1 or (c.hull==0 and abs(abs(u)-.20)<.053) then
+                r,g,b=.045,.10,.15
+            elseif era<2 then
+                r,g,b=1,.76+.23*dy-.1*bay,.33+.17*dy-.057*bay
+            else r,g,b=.46,.92,1 end
+        elseif dy<0 and dy> -2 and abs(u)<.61 then
+            local tint=unit(1+dy*.39)*(1-abs(u))*.44
+            r,g,b=r+tint,g+tint*.43,b
+        elseif curve>-1.46 then
+            r,g,b=.12+.59*l,.23+.39*l,.21+.19*l
+        elseif h<1.42+.69*p*p then
+            r,g,b=.14+.46*l,.31+.42*l,.36+.17*l
+        elseif c.h>8 and curve>-2.57 and abs(u)<.59 then
+            local glint=unit(.22+light*.37-abs(u))
+            r,g,b=.13+glint,.19+.60*glint,.21+.15*glint
+        end
     end
     return r*facing,g*facing,b*facing
 end
@@ -280,15 +321,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                 elseif c.hull==2 then
                     roof_shape=unit(1-abs(v+.22)^.72)
                 end
-                if q and abs(v)<=1 then
-                    if c.hull==0 then
-                        roof_shape=(1-v*v)^.7
-                    elseif c.hull==1 then
-                        roof_shape=(1-abs(v)^1.55)^.72
-                    else
-                        roof_shape=unit(1-abs(v+.21*(1-v*v))^1.12)^1.25
-                    end
-                end
+                if q and abs(v)<=1 then roof_shape=shell_profile(c,v) end
                 local form
                 if grounded then
                     form=(seed+region.id*17+c.id*5)%3
@@ -425,15 +458,17 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                 local c,v,roof=slice.house,slice.v,slice.roof
                 local h=y-c.base
                 if slice.quay then
-                    local qr,qg,qb,qa=quay_pixel(c,slice.quay,x,y,grain)
+                    local qr,qg,qb,qa=quay_pixel(c,slice.quay,x,y,grain,sun)
                     if qa then r,g,b,a=qr,qg,qb,qa end
                 elseif kind=="shell" and h<0 and h>=-6 and (abs(v)>.49 and abs(v)<.8 or h>-1) then
                     r,g,b,a=.103,.21,.23,.90
                 end
                 if slice.quay and abs(v)<=1 and h>=0 and h<=c.h+roof then
                     local taper=unit(1-h/c.h)
-                    if abs(v)<=1-.19*taper*taper then
-                        r,g,b=shell_panel(c,v,h,roof,grain,era,sun)
+                    -- Extend only the shell lip over the narrower facade.
+                    local curve=h-c.h+1.31*(1-v*v)+.38*(c.id%2==1 and v or -v)
+                    if curve>=0 or abs(v)<=1-.15*taper-.18*taper*taper-.13*(1-taper)^3 then
+                        r,g,b=shell_panel(c,v,h,roof,grain,era,sun,curve)
                         a=1
                     end
                 elseif abs(v)<=1 and h>=0 and h<=c.h+roof then
