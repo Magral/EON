@@ -369,6 +369,7 @@ PY
     # Same debug build, active book on both sides of the process restart.
     tap_and_wait "$history_back_x" "$story_open_y" "EON STORY ACTION story_open"
     wait_log "EON STORY PAGE"
+    wait_log "EON STORY BOOK mode=curated"
     # Async artwork is not ready merely because the chapter has been selected.
     local page year region ready_pattern
     read -r page year region < <(sed -nE 's/.*EON STORY PAGE ([0-9]+) year=([0-9]+) region=([0-9]+) world_year=.*/\1 \2 \3/p' "$reports/$phase.log" | tail -n 1)
@@ -380,6 +381,7 @@ PY
     capture_landscape "$reports/$phase-story-map.png"
     tap_and_wait "$history_back_x" "$story_return_y" "EON STORY ACTION story_open" 2
     wait_log "EON STORY PAGE" 2
+    wait_log "EON STORY BOOK mode=curated" 2
     wait_log "$ready_pattern" 2
     tap_and_wait "$story_text_x" "$story_text_y" "EON STORY ACTION story_reading"
     wait_log "EON STORY PAGE" 3

@@ -4,7 +4,7 @@ local O=require "scripts.story_ocean_residents"
 
 local function page(seed)
     local world=E.WorldGen.generate(seed)
-    local view={world=world,rng=E.RNG.for_biosphere(world),season_duration=.65}
+    local view={world=world,story_raw=true,rng=E.RNG.for_biosphere(world),season_duration=.65}
     V.connect(view,true)
     while world.meta.year<300 do
         if not V.advance(view) then V.action(view,"story_skip") end

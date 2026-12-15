@@ -3,7 +3,7 @@ local E=require "scripts.eon"
 local V=require "scripts.story_view"
 local N=require "scripts.narrator"
 local w=E.WorldGen.generate(7600199)
-local s={world=w,rng=E.RNG.for_biosphere(w),season_duration=.65}
+local s={world=w,story_raw=true,rng=E.RNG.for_biosphere(w),season_duration=.65}
 V.connect(s,true)
 while w.meta.year<19 do
     if not V.advance(s) then V.action(s,"story_skip") end

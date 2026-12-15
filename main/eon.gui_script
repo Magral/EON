@@ -3618,6 +3618,8 @@ local function draw_history(self, g)
     local has_figures=#FiguresReader.lines(self.world)>0
     add_button(self,center,heading_y,158,29,"ИСТОРИИ","story_open",self.story_run~=nil)
     if has_figures then add_button(self,center+150,heading_y,116,29,"РОДЫ","figure_open",false) end
+    if self.story_run then add_button(self,center+(has_figures and 290 or 150),heading_y,142,29,
+        "НАБЛЮДЕНИЯ","story_notes",false) end
     local title=add_text(self,g.margin+9,heading_y,"ПЛАНЕТАРНАЯ ХРОНИКА",.70,COLORS.accent)
     gui.set_pivot(title,gui.PIVOT_W)
     local epoch=add_text(self,g.width-g.margin-9,heading_y,era,.51,COLORS.muted)
@@ -5101,6 +5103,9 @@ function init(self)
     if sys.get_engine_info().is_debug then
         local goal=sys.get_config_int("eon.story_year",0)
         if goal>0 then
+            -- Existing visual fixtures select the raw chapter at a known
+            -- index. Set eon.story_raw=0 to exercise the shipped reader.
+            self.story_raw=sys.get_config_int("eon.story_raw",1)==1
             if sys.get_config_int("eon.story_trace",0)==1 then
                 self.story_diagnose=function(trace,f)
                     local parts={}

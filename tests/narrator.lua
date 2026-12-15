@@ -12,7 +12,7 @@ local files={}
 sys={save=function(path,value) files[path]=copy(value) return true end,
      load=function(path) return copy(files[path] or {}) end}
 local function session(w,active)
-    local s={world=w,rng=E.RNG.for_biosphere(w),season_duration=.65}
+    local s={world=w,story_raw=true,rng=E.RNG.for_biosphere(w),season_duration=.65}
     View.connect(s,active)
     return s
 end

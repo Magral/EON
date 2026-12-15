@@ -206,9 +206,15 @@ function M.card(c)
 end
 
 -- Keep separate settlement and species threads. An outpost can anchor its own branch.
-function M.threads(book)
+function M.threads(book,selected)
+    local function visible(c) return c and (not selected or selected[c]) end
+    local source=book.chapters
+    if selected then
+        source={}
+        for _,c in ipairs(book.chapters) do if visible(c) then source[#source+1]=c end end
+    end
     local lines,by_actor={},{}
-    for _,c in ipairs(book.chapters) do
+    for _,c in ipairs(source) do
         local line=by_actor[c.actor]
         if not line then
             line={actor=c.actor,region=c.region,pages={}}
@@ -216,14 +222,16 @@ function M.threads(book)
             lines[#lines+1]=line
         end
         local p=line.pages
+        if selected and c.action=="settlement" and not line.founding then line.founding=c end
         if c.enabled_by and find(book.chapters,c.enabled_by) then
             local origin=find(book.chapters,c.enabled_by)
             local arrival
             for _,e in ipairs(p) do
                 if e.action=="receive" and e.other==origin.other then arrival=e end
             end
-            if arrival then
+            if arrival and visible(origin) then
                 local start=find(book.chapters,origin.previous)
+                if not visible(start) then start=nil end
                 -- If consumption recovered before the return shipment, show that
                 -- turn instead of retelling the opening shortage twice. The
                 -- resettlement and recovery pages still recall it from the book.
@@ -248,6 +256,12 @@ function M.threads(book)
         append(p,c,4)
         line.last=c.id
         line.species=c.action=="migration"
+    end
+    for _,line in ipairs(lines) do
+        if line.founding and line.pages[1]~=line.founding then
+            table.insert(line.pages,1,line.founding)
+        end
+        line.founding=nil
     end
     table.sort(lines,function(a,b)
         if a.species~=b.species then return not a.species end

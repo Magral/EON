@@ -36,7 +36,7 @@ end
 local shapes={}
 local function replay(seed,year,target,first,last,unpictured)
     local w=E.WorldGen.generate(seed)
-    local s={world=w,rng=E.RNG.for_biosphere(w),season_duration=.65}
+    local s={world=w,story_raw=true,rng=E.RNG.for_biosphere(w),season_duration=.65}
     V.connect(s,true)
     while w.meta.year<year do
         if not V.advance(s) then V.action(s,"story_skip") end

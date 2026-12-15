@@ -38,6 +38,7 @@ assert(found,"no confirmed change of a recurring detail in real-world fixtures")
 -- on the next visit the book should compare the two deliveries instead.
 local world=E.WorldGen.generate(210086374)
 local session={world=world,rng=E.RNG.for_biosphere(world),season_duration=.65}
+session.story_raw=true
 V.connect(session,true)
 while world.meta.year<143 do
     if not V.advance(session) then V.action(session,"story_skip") end
@@ -108,6 +109,7 @@ local Close=require "scripts.settlement_close_art"
 local seed=87867631
 local land_world=E.WorldGen.generate(seed)
 local land_session={world=land_world,rng=E.RNG.for_biosphere(land_world),season_duration=.65}
+land_session.story_raw=true
 V.connect(land_session,true)
 while land_world.meta.year<255 do
     if not V.advance(land_session) then V.action(land_session,"story_skip") end

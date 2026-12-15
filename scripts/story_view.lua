@@ -1,4 +1,5 @@
 local N=require "scripts.narrator"
+local Editor=require "scripts.story_editor"
 local Navigation=require "scripts.ui_navigation"
 local E=require "scripts.eon"
 local Map=require "scripts.planet_map"
@@ -24,6 +25,7 @@ function M.connect(s,enabled)
         return coroutine.yield(out)
     end)
     s.story_line,s.story_page,s.story_open,s.story_map=1,1,false,false
+    s.story_notes_mode,s.story_reading=false,false
     s.story_wait,s.story_step,s.story_reply=nil,nil,nil
 end
 
@@ -53,11 +55,22 @@ end
 local function open(s)
     Navigation.show(s,"history")
     s.story_open,s.story_map=true,false
-    s.story_lines=N.threads(s.world.chronicle.book or {chapters={}})
-    if s.story_run then Observations.append(s.world,s.story_lines) end
+    local book=s.world.chronicle.book or {chapters={}}
+    if s.story_notes_mode then
+        s.story_lines={}
+    else
+        local selected=not s.story_raw and Editor.select(book) or nil
+        s.story_lines=N.threads(book,selected)
+    end
+    if s.story_run and (s.story_notes_mode or s.story_raw) then Observations.append(s.world,s.story_lines) end
+    if s.story_notes_mode and not s.story_raw then s.story_lines=Editor.notes(s.story_lines) end
     s.story_line=math.min(s.story_line,math.max(1,#s.story_lines))
     local line=s.story_lines[s.story_line]
     s.story_page=math.min(s.story_page,line and #line.pages or 1)
+    if s.android_probe then
+        local mode=s.story_notes_mode and "observations" or s.story_raw and "archive" or "curated"
+        print("EON STORY BOOK mode="..mode)
+    end
 end
 
 function M.action(s,action,save)
@@ -73,7 +86,13 @@ function M.action(s,action,save)
         end
         return true
     end
-    if action=="story_open" or action=="view_history" and s.story_map then open(s)
+    if action=="story_notes" or action=="story_open" or action=="view_history" and s.story_map then
+        if not s.story_map then
+            local notes=action=="story_notes"
+            if s.story_notes_mode~=notes then s.story_line,s.story_page,s.story_reading=1,1,false end
+            s.story_notes_mode=notes
+        end
+        open(s)
     elseif action=="story_enable" or action=="story_disable" then
         M.connect(s,action=="story_enable")
         if s.story_run then open(s) end
@@ -291,8 +310,9 @@ function M.draw(s,g,u)
     button(s,left+w-63,y,126,30,"ОТКЛЮЧИТЬ","story_disable",false)
     local line=s.story_lines[s.story_line]
     if not line then
-        text(s,cx,y-130,"Истории появятся вместе с первыми поселениями.",.64,C.text)
-        text(s,cx,y-167,"Вернитесь на карту, чтобы продолжить наблюдение.",.53,C.muted)
+        text(s,cx,y-130,s.story_notes_mode and "Записей о природе пока нет."
+            or "Хроника начнётся с первых поселений.",.64,C.text)
+        text(s,cx,y-167,"Продолжить наблюдение можно на карте планеты.",.53,C.muted)
         return
     end
     local c=line.pages[s.story_page]
@@ -394,7 +414,8 @@ function M.draw(s,g,u)
     local copy_left=tx-measure*.5
     local time=face(s,u,copy_left,top-23,"ГОД "..c.year,.55,C.selected)
     gui.set_pivot(time,gui.PIVOT_W)
-    local index=face(s,u,copy_left+measure,top-23,("ГЛАВА %d / %d"):format(s.story_page,#line.pages),.49,C.accent)
+    local label=s.story_notes_mode and "ЗАПИСЬ" or "ГЛАВА"
+    local index=face(s,u,copy_left+measure,top-23,("%s %d / %d"):format(label,s.story_page,#line.pages),.49,C.accent)
     gui.set_pivot(index,gui.PIVOT_E)
     local _,headline=chapter_copy(s,u,copy_left,top-41,measure,65,title,
         reading and 1.22 or 1.02,.68,1,paper)
