@@ -227,9 +227,11 @@ local function shell_panel(c,v,h,roof,grain,era,sun,curve)
     return r*facing,g*facing,b*facing
 end
 
-function M.rasterize(seed, region, era, density, light, hero, story_population, forest_ground, story_quay)
+function M.rasterize(seed, region, era, density, light, hero, story_population, forest_ground, story_quay, steppe_ground)
     local raised_quay=story_quay and story_population and region.biome=="ocean"
     local grounded=forest_ground and story_population and region.biome=="temperate_forest"
+    local steppe_support=steppe_ground and story_population and region.biome=="grassland"
+    local local_support=grounded or steppe_support
     local size=hero and M.HERO_SIZE or M.SIZE
     era=max(0,min(4,floor(era)))
     density=max(3,min(7,floor(density)))
@@ -288,7 +290,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
     end
     local approaches={}
     -- No shared slab or routes over the painted slope.
-    if not grounded and not raised_quay and story_population then
+    if not local_support and not raised_quay and story_population then
         local by_id={}
         for _,c in ipairs(town) do by_id[c.id]=c end
         for _,i in ipairs({1,4,5}) do
@@ -299,7 +301,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                     top=24+sin(x*.07+region.id)*1.4,base=7+(c.id%3)*1.3,width=2.1+era*.17}
             end
         end
-    elseif not grounded and not raised_quay then
+    elseif not local_support and not raised_quay then
         for i=1,density>=6 and 3 or 2 do
             local c=town[#town-density+floor((i-.5)*density/(density>=6 and 3 or 2))+1]
             local x=c.x-.08*c.w
@@ -346,7 +348,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
             local r,g,b,a=0,0,0,0
             local u=(x-48)/44
             local q=u*u+((y-24)/10.5)^2
-            if not grounded and not raised_quay and q<1 then
+            if not local_support and not raised_quay and q<1 then
                 local moss=unit(sin(x*.35+y*.22)*.42+.47)
                 local floor_light=.28+(.46-.21*sin(x*.21))*unit(1-q*2.7)
                 r,g,b=low[1]*floor_light+high[1]*moss*.18,low[2]*floor_light+high[2]*moss*.18,
@@ -411,7 +413,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                 end
             end
             -- Parallel docks in wetlands/ocean, terraces or roads on land.
-            if not grounded and not raised_quay and abs(x-48)<39 and abs(y-path_y)<1.9 then
+            if not local_support and not raised_quay and abs(x-48)<39 and abs(y-path_y)<1.9 then
                 local seam=(x+region.id)%4<.65 and .70 or 1
                 local t=y-path_y>.4 and .55 or .34
                 if kind=="shell" then
@@ -425,13 +427,13 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
             -- Rear dwellings sit above the lane. Continue the terrain under
             -- their thresholds with battered terraces before painting roofs.
             -- Front foundations bridge the smaller gap to the same lane.
-            if grounded then
+            if local_support then
                 for _,slice in ipairs(columns[px+size]) do
                     local c,v=slice.house,slice.v
                     local down=y-c.base
                     local shade=1-((v-.14)/1.44)^2-((down+.8)/2.65)^2
                     if shade>0 and shade*.62>a then
-                        r,g,b,a=.09,.12,.08,shade*.62
+                        r,g,b,a=steppe_support and .13 or .09,.12,steppe_support and .11 or .08,shade*.62
                     end
                     local edge=1.08+sin(v*10+c.id)*.055
                     if down<.35 and down>-1.45+abs(v)*.40 and abs(v)<edge then

@@ -3173,6 +3173,10 @@ test("story editor leaves routine events out of the playable sequence, not out o
     dofile("tests/story_editor.lua")
 end)
 
+test("historical plains use layered dry ground and independent house foundations", function()
+    dofile("tests/story_steppe.lua")
+end)
+
 test("historical ocean settlements show only their recorded aquatic residents", function()
     dofile("tests/story_ocean_residents.lua")
 end)

@@ -185,7 +185,9 @@ function M.picture(s,ui,c,x,y,w,h)
     if not texture or texture.revision~=key then
         local color=Identity.planet(s.world).biome_colors[r.biome]
         local painted=shore and r.biome=="temperate_forest"
-        local ocean=r.biome=="ocean" and not c.terrain and not c.observation and not c.reserve_scene and not c.portrait
+        local regular=not c.terrain and not c.observation and not c.reserve_scene and not c.portrait
+        local ocean=r.biome=="ocean" and regular
+        local steppe=r.biome=="grassland" and regular
         local ready,pixels=true,nil
         if painted then
             local Valley=require "scripts.temperate_illustration"
@@ -202,6 +204,13 @@ function M.picture(s,ui,c,x,y,w,h)
             ready,pixels=scenery_pixels(s,site_key,function(checkpoint)
                 return Sea.rasterize(r,seed,width,height,w/h,checkpoint)
             end)
+        elseif steppe then
+            local Steppe=require "scripts.story_steppe"
+            local site_key=table.concat({seed,r.id,r.biome,width,height,w/h,r.light or 9,r.elevation or .4,
+                r.moisture or r.climate_mean_moisture or .4,r.pollution or 0,r.biomass or 0},"/")
+            ready,pixels=scenery_pixels(s,site_key,function(checkpoint)
+                return Steppe.rasterize(r,seed,width,height,w/h,checkpoint)
+            end)
         else
             s.story_scenery_job=nil
         end
@@ -211,6 +220,7 @@ function M.picture(s,ui,c,x,y,w,h)
             return
         end
         local forest_ground=painted and type(pixels)=="string"
+        local steppe_ground=steppe and type(pixels)=="string"
         if not pixels then
             pixels=c.terrain and c.terrain(r,seed,width,height,w/h)
                 or Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture,shore)
@@ -229,7 +239,8 @@ function M.picture(s,ui,c,x,y,w,h)
             -- chapters replay the population recorded at the date of the page.
             local historical=not c.reserve_scene and c.after.population or nil
             local ocean_quay=not c.terrain and r.biome=="ocean"
-            local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true,historical,forest_ground,ocean_quay)
+            local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true,historical,forest_ground,ocean_quay,
+                steppe_ground)
             pixels=Town.in_landscape(pixels,width,height,sprite,aquatic,r.pollution,Close.HERO_SIZE,
                 not aquatic and (shore and shore.foundation or c.reserve_scene and .19 or .24) or nil,nil,aquatic,true,
                 shore and shore.center-.50 or travel and .14 or nil,shore and shore.scale or c.reserve_scene and .77 or nil)
@@ -242,6 +253,8 @@ function M.picture(s,ui,c,x,y,w,h)
         if not ui.upload(s,name,width,height,pixels,key) then return end
         if painted and s.android_probe then
             print(string.format("EON STORY ART region=%s chapter=%s year=%s",r.id,c.id,c.year))
+        elseif steppe_ground and s.android_probe then
+            print(string.format("EON STORY STEPPE region=%s chapter=%s year=%s",r.id,c.id,c.year))
         end
     end
     gui.set_texture(ui.box(s,x,y,w,h,vmath.vector4(1,1,1,1)),name)
