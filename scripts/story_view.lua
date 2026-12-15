@@ -180,6 +180,8 @@ function M.picture(s,ui,c,x,y,w,h)
         local forest_ground=painted and type(pixels)=="string"
         if not pixels then
             pixels=c.terrain and c.terrain(r,seed,width,height,w/h)
+                or (r.biome=="ocean" and not c.terrain and not c.observation and not c.reserve_scene and not c.portrait
+                    and require("scripts.story_seascape").rasterize(r,seed,width,height,w/h))
                 or Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture,shore)
             if not aquatic then
                 local Flora=require "scripts.panorama_foreground"

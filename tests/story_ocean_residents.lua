@@ -117,3 +117,28 @@ local first_surface=math.ceil(.298*(320-1))*768*4+1
 assert(normal:sub(first_surface)==underwater:sub(first_surface),
     "quay and part of the foreground above the water section are unchanged")
 print("Story ocean residents: real positive/empty chapters; measured underwater bounds; unchanged upper art")
+
+-- Compare the painter separately: household counts, chapter number and
+-- neighbouring land in the current world cannot move the historic sky.
+local Sea=require "scripts.story_seascape"
+local archive=clone(departure.land)
+local function paint(r,seed)
+    return Sea.rasterize(r,seed or 3874973,187,94,506/296)
+end
+local art=paint(archive)
+assert(#art==187*94*4 and art==paint(archive))
+assert(art~=paint(archive,1466206))
+assert(equal(archive,departure.land),"the artist changed a historical record")
+local horizon=math.floor(.42*94+.5)*187*4
+local other=clone(archive)
+other.biomass=.99
+assert(art:sub(horizon+1)==paint(other):sub(horizon+1))
+assert(art:sub(1,horizon)~=paint(other):sub(1,horizon))
+other=clone(archive)
+other.moisture=.90
+assert(art:sub(1,horizon)==paint(other):sub(1,horizon))
+assert(art:sub(horizon+1)~=paint(other):sub(horizon+1))
+other=clone(archive)
+other.light=13
+assert(art~=paint(other))
+print("Story ocean light: seeded banks, surface bands, historical moisture and biomass")

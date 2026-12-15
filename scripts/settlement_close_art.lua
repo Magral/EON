@@ -133,6 +133,59 @@ local function quay_pixel(c,q,x,y,grain)
     end
 end
 
+-- The Chronicle's ocean dwellings are weathered shells, lit from the
+-- same side as the horizon. Keep the deck footprint, row and doorway;
+-- curve the outer wall, ribs and lip instead of painting square huts.
+local function shell_panel(c,v,h,roof,grain,era,sun)
+    local side=(sun>c.x and 1 or -1)*v
+    local light=unit(.53+side*.36+grain*.8)
+    local band=unit(.16+abs(v)*.84)
+    local curve=h-c.h+.87*(1-v*v)
+    local line=c.h+roof-h
+    local facing=c.row==1 and .85 or 1
+    local r,g,b
+    if curve>=0 then
+        local progress=curve/(c.roof+1)
+        local rib=(v*3.2+progress*.55+v*progress*.68+c.id*.23)%1
+        local reflection=unit(1-abs(rib-.78)*5)*.11
+        local sheen=unit(.25+.49*light+progress*.20+reflection+grain)
+        local copper=c.hull==2 or c.hull==0 and c.id%3==2
+        if copper then
+            r,g,b=.19+sheen*.66,.075+sheen*.44,.10+sheen*.25
+        else
+            r,g,b=.028+sheen*.23,.20+sheen*.49,.25+sheen*.43
+        end
+        local rim=unit(1.4-line*1.6)*(.58+side*.34)
+        r,g,b=r+rim*.84,g+rim*.41,b+rim*.15
+    elseif curve>-.75 or h<.85 then
+        r,g,b=.07,.15,.18
+    else
+        local side_light=unit((side-.69)*3.6)
+        local t=unit(h/c.h)
+        r,g,b=.055+.12*light+.38*side_light,.11+.22*light+.20*side_light,.15+.24*light+.11*side_light
+        local stripe=(v*4.5+band*t*.4)%1
+        if stripe<.17 then r,g,b=r*.78,g*.83,b*.86 end
+        -- Apertures follow the curved shell, not a city-wide grid.
+        local p=c.id%2==1 and v or -v
+        local sill=math.min(3.41,c.h*.45)+.64*p*p
+        local opening=era==0 and h-sill or ((h-sill+2.4)%4.8)-2.4
+        local span=p+.27
+        if c.hull==1 then span=p-.26 end
+        local width=abs(span)/.48
+        local arch=width*width+opening*opening*.51
+        if arch<1.46 then
+            local mullion=abs(span+.09)<.060
+            if arch>1 or mullion then r,g,b=.047,.12,.17
+            elseif era<2 then r,g,b=1,.71+.13*opening,.28+.075*opening
+            else r,g,b=.42,.92,1 end
+        elseif abs(span-.80)<.14 and h<3.65 then
+            r,g,b=.031,.09,.13
+        end
+        if h>c.h-2.28 then r,g,b=r*.78,g*.84,b*.88 end
+    end
+    return r*facing,g*facing,b*facing
+end
+
 function M.rasterize(seed, region, era, density, light, hero, story_population, forest_ground, story_quay)
     local raised_quay=story_quay and story_population and region.biome=="ocean"
     local grounded=forest_ground and story_population and region.biome=="temperate_forest"
@@ -186,6 +239,12 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
     end
 
     local quays=raised_quay and M.story_quays(seed,region,era,story_population)
+    local sun
+    if raised_quay then
+        local disk=require("scripts.planet_map").landscape_light(seed,region.id,light)
+        -- Historical sprite spans the central 1.65 heights of a 768×320 view.
+        sun=48+(disk-.5)*96*(768/320)/1.65
+    end
     local approaches={}
     -- No shared slab or routes over the painted slope.
     if not grounded and not raised_quay and story_population then
@@ -220,6 +279,15 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                     roof_shape=unit(1.19-abs(v)*1.32)
                 elseif c.hull==2 then
                     roof_shape=unit(1-abs(v+.22)^.72)
+                end
+                if q and abs(v)<=1 then
+                    if c.hull==0 then
+                        roof_shape=(1-v*v)^.7
+                    elseif c.hull==1 then
+                        roof_shape=(1-abs(v)^1.55)^.72
+                    else
+                        roof_shape=unit(1-abs(v+.21*(1-v*v))^1.12)^1.25
+                    end
                 end
                 local form
                 if grounded then
@@ -362,7 +430,13 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                 elseif kind=="shell" and h<0 and h>=-6 and (abs(v)>.49 and abs(v)<.8 or h>-1) then
                     r,g,b,a=.103,.21,.23,.90
                 end
-                if abs(v)<=1 and h>=0 and h<=c.h+roof then
+                if slice.quay and abs(v)<=1 and h>=0 and h<=c.h+roof then
+                    local taper=unit(1-h/c.h)
+                    if abs(v)<=1-.19*taper*taper then
+                        r,g,b=shell_panel(c,v,h,roof,grain,era,sun)
+                        a=1
+                    end
+                elseif abs(v)<=1 and h>=0 and h<=c.h+roof then
                     local shade=.27+(1-v)*.20+unit(h/(c.h+c.roof))*.38+grain
                     local seam=(h>=c.h and ((x-c.x)*.91+h*.53)%2.9<.47)
                         or (h<c.h and (h+floor(x*.31)*.62)%2.7<.27)
