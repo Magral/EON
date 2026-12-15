@@ -96,6 +96,22 @@ function M.action(s,action,save)
     return true
 end
 
+-- Lock the scenic bank to the region, not to the year, population, or
+-- type of event. This scenery is an illustration, not historical river data.
+function M.shore_frame(region,seed,width,height)
+    local b=region.biome
+    if b~="temperate_forest" and b~="boreal_forest" and b~="rainforest" then return end
+    local right=(seed+region.id*17)%2==0
+    local center=right and .715 or .285
+    local scale=math.min(.72,width*.47/math.min(width,height*1.65))
+    return {center=center,channel=right and .23 or .77,scale=scale,foundation=.30}
+end
+
+function M.chapter_shore(c,seed,width,height)
+    if c.observation or c.terrain or c.reserve_scene then return end
+    return M.shore_frame(c.land,seed,width,height)
+end
+
 function M.picture(s,ui,c,x,y,w,h)
     local r=c.land
     local seed=s.world.meta.seed
@@ -107,12 +123,13 @@ function M.picture(s,ui,c,x,y,w,h)
     local travel=residents and (c.action=="resettle" or c.action=="receive")
         and c.result=="moved" and c.moved and c.moved>0
         and type(c.other_region)=="number" and c.other_region~=c.region
+    local width,height=c.raster_w or 768,c.raster_h or 320
+    local shore=M.chapter_shore(c,seed,width,height)
     local texture=s.dynamic_textures[name]
     if not texture or texture.revision~=key then
         local color=Identity.planet(s.world).biome_colors[r.biome]
-        local width,height=c.raster_w or 768,c.raster_h or 320
         local pixels=c.terrain and c.terrain(r,seed,width,height,w/h)
-            or Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture)
+            or Map.landscape(r,color,seed,width,height,w/h,r.light,nil,nil,nil,r.moisture,shore)
         local Flora=require "scripts.panorama_foreground"
         local ground=Flora.settings(r)
         if ground and not c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,56) end
@@ -123,15 +140,15 @@ function M.picture(s,ui,c,x,y,w,h)
             local historical=not c.reserve_scene and c.after.population or nil
             local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true,historical)
             pixels=Town.in_landscape(pixels,width,height,sprite,aquatic,r.pollution,Close.HERO_SIZE,
-                not aquatic and (c.reserve_scene and .19 or .24) or nil,nil,aquatic,true,
-                travel and .14 or nil,c.reserve_scene and .77 or nil)
+                not aquatic and (shore and shore.foundation or c.reserve_scene and .19 or .24) or nil,nil,aquatic,true,
+                shore and shore.center-.50 or travel and .14 or nil,shore and shore.scale or c.reserve_scene and .77 or nil)
         end
         if ground and c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,72) end
         if not ui.upload(s,name,width,height,pixels,key) then return end
     end
     gui.set_texture(ui.box(s,x,y,w,h,vmath.vector4(1,1,1,1)),name)
     if residents then
-        ui.residents(s,c,x,y,w,h,travel)
+        ui.residents(s,c,x,y,w,h,travel,shore)
     end
     if travel and s.story_diagnose and s.picture_probe~=key then
         s.picture_probe=key

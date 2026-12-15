@@ -1367,7 +1367,24 @@ function M.landscape_light(seed, region_id, band)
     return .24 + salt % 511 / 970, .76 - dim * .17, dim, salt
 end
 
-function M.landscape(region, color, seed, width, height, display_aspect, panorama_light, ice_strength, impact, impact_band, forest_moisture)
+-- Decorative foreground water only; this does not add a river to the
+-- simulation. A framing offset reserves one whole bank in a Chronicle view.
+function M.forest_channel(salt,site_elevation,forest_moisture,y,framing)
+    if not forest_moisture or forest_moisture<.5 then return end
+    local end_y=.244+site_elevation*.029
+    if y>end_y then return end
+    local flow=(salt%163)/163*6.283
+    local distance=clamp(y/end_y,0,1)
+    local sn=.64*math.sin(flow+y*14)+.36*math.sin(flow*.23+y*31)
+    return {
+        center=(framing and framing.channel or .50)+sn*(.10+site_elevation*.043)*((1-distance)^.44),
+        half=(.036+(forest_moisture-.5)*.064)*((1-distance)^1.08)+.0025,
+        shore=1/(.014*(1-distance)+.004),depth=38+distance*78,
+        fade=clamp((end_y-y)*14,0,1),distance=distance,
+    }
+end
+
+function M.landscape(region, color, seed, width, height, display_aspect, panorama_light, ice_strength, impact, impact_band, forest_moisture, framing)
     width, height = width or M.REGION_WIDTH, height or M.REGION_HEIGHT
     local sun_x, sun_y, dim, salt = M.landscape_light(seed, region.id, panorama_light)
     local water = region.biome == "ocean" or region.biome == "wetland"
@@ -1390,19 +1407,9 @@ function M.landscape(region, color, seed, width, height, display_aspect, panoram
     local forest_material = panorama and forest and forest_moisture ~= nil
     local channels = {}
     if forest_material and forest_moisture >= .5 then
-        local flow = (salt % 163) / 163 * 6.283
-        local end_y = .244 + site_elevation*.029
-        local sin = math.sin
-        for iy = 0, math.floor(end_y*(height-1)) do
-            local y = iy/(height-1)
-            local distance = clamp(y/end_y,0,1)
-            local sn = .64*sin(flow+y*14) + .36*sin(flow*.23+y*31)
-            channels[iy] = {
-                center = .50 + sn * (.10 + site_elevation*.043) * ((1-distance)^.44),
-                half = (.036 + (forest_moisture-.5)*.064) * ((1-distance)^1.08) + .0025,
-                shore = 1/(.014*(1-distance)+.004), depth = 38+distance*78,
-                fade = clamp((end_y-y)*14,0,1), distance = distance,
-            }
+        local end_y=.244+site_elevation*.029
+        for iy=0,math.floor(end_y*(height-1)) do
+            channels[iy]=M.forest_channel(salt,site_elevation,forest_moisture,iy/(height-1),framing)
         end
     end
     local function ridge_line(px)

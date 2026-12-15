@@ -3401,7 +3401,7 @@ local function draw_history_event(self, g, event, cause, effect, era)
     else add_button(self,cx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false) end
 end
 
-local function story_residents(self,c,x,y,w,h,travel)
+local function story_residents(self,c,x,y,w,h,travel,shore)
     -- In a confirmed departure, compose the moving group along the open
     -- foreground and set the home off-centre. The screen direction is
     -- illustrative and never a claim about a real heading or mapped route.
@@ -3410,9 +3410,14 @@ local function story_residents(self,c,x,y,w,h,travel)
     for i=1,n do
         local dx=c.reserve_scene and (c.reserve_scene==1 and -.22 or .185)
             or travel and (-.362+(i-1)*.144) or (i==1 and -.22 or .185)
+        if shore then
+            local spread=travel and (-.112+(i-1)*.112) or (i==1 and -.104 or .105)
+            dx=shore.center-.5+spread
+        end
         local cx=x+w*dx
         local ground_y=travel and y-h*(.41-(i-1)*.053) or y-h*(i==1 and .39 or .32)
         local size=travel and h*(.32-(i-1)*.045) or h*(i==1 and .29 or .225)
+        if shore then size=size*.82 end
         species_contact_shadow(self,cx,ground_y+1,size*.95,size*.24,.72)
         add_species_portrait(self,c.species,cx,ground_y,size,true,c.land,
             {portrait=false,anchored=true,max_width=size*1.14,shade=.75})

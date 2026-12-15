@@ -134,3 +134,57 @@ local same=Close.rasterize(seed,early.land,early.era,7,early.land.light,true,ear
 local grown=Close.rasterize(seed,early.land,early.era,7,early.land.light,true,late.after.population)
 assert(#same==#grown and same~=grown,"historical population must change the visible silhouette")
 print("PASS settlement illustration",early.year,late.year,#initial,#expanded)
+
+-- The book's camera composition reserves the same bank at both dates. Its
+-- building/sprite footprint must never intersect the procedural wet channel.
+local Map=require "scripts.planet_map"
+local function verify_bank(land,dims,other_seed)
+    local w,h=dims[1],dims[2]
+    local placement=assert(V.shore_frame(land,other_seed,w,h))
+    local _,_,_,salt=Map.landscape_light(other_seed,land.id,land.light)
+    local half=math.min(w,h*1.65)*placement.scale/w*.5
+    for row=0,h-1 do
+        -- Maximal wetness tests the wide bank envelope, not selected frames.
+        local water=Map.forest_channel(salt,land.elevation,1,row/(h-1),placement)
+        if water then
+            local edge=water.half+1/water.shore+.002
+            if placement.center<.5 then assert(placement.center+half<water.center-edge)
+            else assert(placement.center-half>water.center+edge) end
+        end
+    end
+    return placement
+end
+local left=verify_bank(early.land,{768,320},seed)
+local same_bank=verify_bank(late.land,{768,320},seed)
+assert(left.center==same_bank.center and left.channel==same_bank.channel and left.scale==same_bank.scale)
+local right=verify_bank(early.land,{768,320},seed+1)
+assert(left.center~=right.center)
+verify_bank(late.land,{640,400},seed)
+verify_bank({id=97,biome="rainforest",elevation=1,light=10},{768,320},3874973)
+assert(not V.shore_frame({id=41,biome="grassland"},seed,768,320))
+assert(not V.shore_frame({id=97,biome="ocean"},seed,768,320))
+assert(not Map.forest_channel(10,.2,.3,.04,left),"dry forest must not gain invented water")
+local extinct=assert(V.chapter_shore({land=late.land,after={population=0}},seed,768,320))
+assert(extinct.center==same_bank.center and extinct.channel==same_bank.channel)
+assert(not V.chapter_shore({land=late.land,observation=true},seed,768,320))
+print("PASS chronicle bank",left.center,same_bank.center,right.center)
+
+-- A natural same-year habitat page without a census and a later recorded
+-- delivery show the same forest bank, not two different maps of the site.
+local forest_world=E.WorldGen.generate(3874973)
+local forest_session={world=forest_world,rng=E.RNG.for_biosphere(forest_world),season_duration=.65}
+V.connect(forest_session,true)
+while forest_world.meta.year<300 do
+    if not V.advance(forest_session) then V.action(forest_session,"story_skip") end
+end
+V.action(forest_session,"story_open")
+local habitat,delivery
+for _,c in ipairs(forest_world.chronicle.book.chapters) do
+    if c.region==93 and c.id==120 then habitat=c
+    elseif c.region==93 and c.id==123 then delivery=c end
+end
+assert(habitat and delivery and habitat.year==281 and habitat.year==delivery.year)
+assert(habitat.action=="habitat_change" and not habitat.after.population and delivery.after.population>0)
+local before_bank=assert(V.chapter_shore(habitat,3874973,768,320))
+local after_bank=assert(V.chapter_shore(delivery,3874973,768,320))
+assert(before_bank.center==after_bank.center and before_bank.channel==after_bank.channel)
