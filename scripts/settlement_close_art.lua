@@ -109,16 +109,23 @@ local function quay_pixel(c,q,x,y,grain,sun)
         if edge<1 then
             local plank=(h+c.id*.23)%1.3<.38 and .49 or .87
             local l=(.92-edge*.23+grain)*plank
-            if edge>.72 then return .14,.28,.31,.98 end
-            return .74*l,.68*l,.48*l,.98
+            if edge>.75 then
+                local rail=.33+grain+(abs(h)%1.68<.32 and .11 or 0)
+                return rail*.78,rail*.92,rail*.78,.98
+            end
+            return .62*l,.59*l,.40*l,.98
         end
     end
     if lip>=0 and h<.38 then
         local l=near*(.96+grain-span*.042)
-        if h>-.35 then return .98*l,.77*l,.43*l,1 end
-        if lip<.52 then return .07,.13,.20,1 end
-        if dist<.52 or span<.63 then return .28*l,.34*l,.36*l,1 end
-        return .34*l,.57*l,.55*l,1
+        local seam=(x-c.x+(c.id%3)*.51)%1.57
+        if h>-.42 then
+            if seam<.24 then l=l*.75 end
+            return .71*l,.64*l,.41*l,1
+        end
+        if lip<.39+unit(span*.29)*.32 then return .07,.13,.20,1 end
+        if dist<.53 or span<.63 then return .26*l,.38*l,.39*l,1 end
+        return .31*l,.51*l,.49*l,1
     end
     if tide<.43 and dist<1.78 then
         -- Small broken collars meet the moving reflected image. Keep the
@@ -129,99 +136,179 @@ local function quay_pixel(c,q,x,y,grain,sun)
     if tide<0 then return end
     local flare=unit(1+lip/5)^2+unit(1-tide/3)*.65
     if h>0 then
-        flare=unit(h/rise)^2*1.35
-        if rise-h<1 and abs(x-c.x)<c.w*.89 then
-            if rise-h<.39 then return .47*near,.57*near,.53*near,1 end
-            return .074,.15,.19,1
+        local t=unit(h/rise)
+        local u=(x-c.x)/c.w
+        -- A shell foot joins the inverted flank of the quay to the sill.
+        -- Its two tips flare over the old piles, leaving the central arch.
+        local shoulders=.52+.32*t
+        local underside=.43*(1-unit(abs(u)/.76)^1.8)
+        if abs(u)<shoulders and t>.16+underside then
+            local course=(h+(1-u*u)*.8+c.id*.31)%1.12
+            local shade=near*(.61+u*side*.17+grain+(.14*t))
+            if t>.83 then return .67*shade,.68*shade,.53*shade,1 end
+            if course<.23 then shade=shade*.68 end
+            return .36*shade,.47*shade,.46*shade,1
         end
+        flare=t*t*1.35
     end
-    local neck=c.w*.14+.12
-    local width=neck+flare*(abs(x-c.x)<abs(pile-c.x) and 1.86 or .77)
+    local neck=c.w*(c.row==1 and .18 or .165)+.15
+    local arch=unit((tide-1.0)/max(1,q.top-q.foot-2.0))
+    local swell=1.38*(1-arch)^2+arch^3*.36
+    local width=neck+swell+flare*(abs(x-c.x)<abs(pile-c.x) and 1.62 or .77)
     if dist<width then
         local face=(x-pile)*side/width
-        local l=near*(.46+.33*face+.22*unit(1-abs(face-.59)*3)+grain)
-        if tide<1.32 or (lip<0 and lip>-.74) or (h>0 and h<1.05) then
-            return .52*l,.53*l,.40*l,.99
+        local l=near*(.45+.32*face+.14*unit(1-abs(face-.59)*2.8)+grain)
+        local strata=(tide/(1.61+arch)+(x-pile)*.18+c.id*.23)%1
+        if strata<.19 then l=l*.81 end
+        if tide<1.14 or (lip<0 and lip>-.73) or (h>0 and h<1.05) then
+            return .37*l,.47*l,.40*l,.99
         end
-        return .067+.16*l,.105+.38*l,.15+.34*l,.99
+        return .073+.22*l,.126+.34*l,.168+.31*l,.99
     end
 end
 
 -- Sweep the crown off centre and turn the ridges towards its peak.
 -- No new random draws: direction, pitch and rib count belong to the lot.
+-- Three cross-sections over the same foundations. The roof and sides
+-- form one envelope; the opening is tucked under the long side of its lip.
 local function shell_profile(c,v)
-    -- Later epochs put a landmark at x=0 on the central lot.
-    if c.hub then return (1-v*v)^1.55 end
+    if c.hub then return (1-v*v)^1.55,0 end
     local p=c.id%2==1 and v or -v
-    if c.hull==0 then return unit((1-v*v)^.60*(1-.49*p)) end
-    if c.hull==1 then return unit(1-abs(p-.39*(1-v*v))^1.32)^1.11 end
-    return unit(1-abs(p+.39*(1-v*v))^.84)^1.06
+    local arc=unit(1-v*v)
+    if c.hull==0 then return arc^.59*(1-.46*p),unit(abs(p)*1.18)^1.57*.61 end
+    if c.hull==1 then return arc^.83*(1-p*.45)^1.75,unit(.43+p*.81)^2*.83 end
+    return arc^.61*(.62+.38*unit(1-abs(p-.38)*2.65)),unit(.37-p*.81)^1.8*.63
 end
 
-local function shell_panel(c,v,h,roof,grain,era,sun,curve)
-    local side=(sun>c.x and 1 or -1)*v
-    local light=unit(.53+side*.47+grain)
+local function shell_turn(c,v,h,roof,carve)
+    -- Join the long part of the shell to the actual right/left stilt by
+    -- reducing wall height towards its end, without moving the lot.
     local p=c.id%2==1 and v or -v
-    local facing=c.row==1 and .87 or 1
+    local height=c.h*(1-carve)
+    if h>height+roof then return end
+    local side=abs(p)
+    local t=unit(h/max(c.h,1))
+    local foot=.83+(c.hull==0 and .09 or 0)
+    local v_bend=(c.hull==1 and -.22 or c.hull==2 and .16 or -.07)*t*(2-t)
+    local apron=unit((t-.05)*2.55)*(1-unit((t-.54)*2.68))
+    local body=foot+.122*apron-.10*t
+    local eave
+    if c.hub then eave=height-.97
+    elseif c.hull==0 then eave=height-1.42-.9*p*p-.46*p
+    elseif c.hull==1 then eave=height-1.7-1.42*p+.65*p*p
+    else eave=height-1.5+1.55*p-1.15*p*p end
+    local lip=h-eave
+    if lip>=0 then
+        if side>.998-.11*unit(1-lip*.54) and h<height then return end
+        return lip
+    end
+    if abs(p-v_bend)<body then return lip end
+end
+
+-- Reveal an exterior recess shaded by its rolled lip, rather than a row
+-- of bright "lamps". The metric is in local facade coordinates: shallow
+-- side windows look narrow even on a wide plan.
+local function shell_opening(c,p,h,era)
+    local height=min(3.43,c.h*.38)
+    local floor_level=h-height-.53*p*p
+    if era>0 then floor_level=(floor_level+2.55)%5.1-2.55 end
+    local center,wide,tall
+    if c.hull==0 then
+        center,wide,tall=-.12,.57,1.31
+        if p>.14 then center,wide=.37,.20 end
+    elseif c.hull==1 then
+        center,wide,tall=.07,.25,1.67
+        if p<-.19 then center,wide,tall=-.46,.11,1.18
+        elseif p>.31 then center,wide,tall=.48,.13,1.06 end
+    else
+        center,wide,tall=-.30,.29,1.47
+        if p>.05 then center,wide,tall=.34,.26,1.17 end
+    end
+    local sideways=(p-center)/wide
+    local dy=floor_level/tall
+    local shape
+    if c.hull==0 then
+        shape=max(abs(sideways),abs(dy))+abs(sideways*dy)*.17
+    elseif c.hull==1 then
+        shape=max(abs(sideways),abs(dy)) + abs(sideways)*(max(0,dy)*.72+.05)
+    else
+        shape=sideways*sideways*.86+dy*dy
+    end
+    return shape,dy,sideways
+end
+
+local function shell_panel(c,v,h,roof,grain,era,sun,curve,carve)
+    local p=c.id%2==1 and v or -v
+    local facing=c.row==1 and .85 or 1
+    local side=(sun>c.x and 1 or -1)
+    local incident=unit(.53+side*v*.49)
+    local warm=max(0,side*v)
     local r,g,b
     if curve>=0 then
         local t=unit(curve/(c.roof+1.2))
-        local line=c.h+roof-h
-        local peak=c.hub and 0 or c.hull==1 and .30 or -.34
-        local rib=((p-peak)*(2.30+.24*(c.id%3))/(1-.71*t)+.18)%1
-        local ridge=unit(1-abs(rib-.73)*3.1)
-        local sheen=unit(.07+.51*light+t*.19+ridge*.30+grain)
-        if c.hull==2 or c.hull==0 and c.id%3==2 then
-            r,g,b=.33+.73*sheen,.087+.48*sheen,.08+.18*sheen
+        local line=c.h*(1-carve)+roof-h
+        local peak=c.hub and 0 or c.hull==1 and .27 or -.34
+        local rib=((p-peak)*(2.1+.36*c.hull)/(1-.73*t)+.18)%1
+        local groove=unit(1-abs(rib-.73)*5.1)
+        local l=unit(.22+.48*incident+t*.31+groove*.18+grain*.42)
+        if c.hull==2 then
+            r,g,b=.37+.47*l,.14+.33*l,.12+.17*l
         elseif c.hull==0 then
-            r,g,b=.09+.26*sheen,.17+.51*sheen,.34+.53*sheen
+            r,g,b=.15+.32*l,.31+.34*l,.36+.33*l
         else
-            r,g,b=.025+.24*sheen,.24+.61*sheen,.25+.46*sheen
+            r,g,b=.12+.21*l,.31+.34*l,.28+.30*l
         end
-        local rim=unit(1.47-line*1.45)*(.56+side*.43)
-        r,g,b=r+rim*.98,g+rim*.58,b+rim*.22
-        if curve<.63 then
-            r,g,b=.19+.83*light,.26+.47*light,.25+.15*light
-        elseif curve<1.09 then r,g,b=r*.64,g*.71,b*.75 end
-    elseif curve>-.78 or h<.7 then
-        r,g,b=.045,.105,.15
+        local contour=unit(1-line*1.72)*(.14+.27*warm)
+        local course=(t*(2+c.hull)+p*p*.87+p*.21+c.id*.23)%1
+        if course<.15 then contour=contour+.079*incident end
+        r,g,b=r+contour,g+contour*.65,b+contour*.29
+        if curve<.42 then
+            -- A lit folded rim turns down into the shadow of the eave.
+            r,g,b=.23+.37*incident,.27+.33*incident,.26+.21*incident
+        elseif curve<.89 then r,g,b=r*.63,g*.70,b*.75 end
     else
-        local inset=unit(-curve-.74)
-        local edge=unit((side-.54)*3)
-        local l=light*(.67+.33*inset)
-        local rib=unit(1-abs(abs(p+.05)-.70)*11)
-        r,g,b=.04+.25*l+.40*edge+.23*rib,.105+.38*l+.27*edge+.23*rib,.17+.37*l+.095*edge+.13*rib
-        -- Round bays, vertical flutes and long arched galleries have
-        -- deliberately different rhythms at small viewing sizes.
-        local dy=h-min(3.41,c.h*.37)-.77*p*p
-        if era>0 then dy=((dy+2.35)%4.7)-2.35 end
-        local u=p+.084
-        local bay
+        local l=(.64+.36*incident)*(1+grain*.78)
+        local edge=unit((abs(p)-.42)*2.65)
+        local form=unit(1-p*p)
+        local apron=h<1.46+.33*p*p
+        local wall=(1-.29*edge)*l*(.80+.20*unit(-curve*.55))
         if c.hull==0 then
-            bay=(u/.568)^2+(dy/1.04)^2
+            r,g,b=.18+.26*wall,.25+.33*wall,.27+.32*wall
         elseif c.hull==1 then
-            bay=(((u+.19)%.38-.19)/.114)^2+(dy/(1.59-.53*u))^2
-            if abs(u)>.55 then bay=4 end
+            r,g,b=.19+.29*wall,.28+.31*wall,.24+.26*wall
         else
-            bay=((u+.088)/.255)^2+(dy/1.41)^2
-            if p>.24 then bay=((p-.42)/.125)^2+((dy-.26)/1.16)^2 end
+            r,g,b=.24+.34*wall,.23+.24*wall,.19+.22*wall
         end
-        if bay<1.64 then
-            if bay>1 or (c.hull==0 and abs(abs(u)-.20)<.053) then
-                r,g,b=.045,.10,.15
-            elseif era<2 then
-                r,g,b=1,.76+.23*dy-.1*bay,.33+.17*dy-.057*bay
-            else r,g,b=.46,.92,1 end
-        elseif dy<0 and dy> -2 and abs(u)<.61 then
-            local tint=unit(1+dy*.39)*(1-abs(u))*.44
-            r,g,b=r+tint,g+tint*.43,b
-        elseif curve>-1.46 then
-            r,g,b=.12+.59*l,.23+.39*l,.21+.19*l
-        elseif h<1.42+.69*p*p then
-            r,g,b=.14+.46*l,.31+.42*l,.36+.17*l
-        elseif c.h>8 and curve>-2.57 and abs(u)<.59 then
-            local glint=unit(.22+light*.37-abs(u))
-            r,g,b=.13+glint,.19+.60*glint,.21+.15*glint
+        local mortar=(h+.92*p*p+c.id*.37)%1.77
+        local joint=mortar<.24 and .068*form or 0
+        local facet=unit((side*v-.17)*2.5)*unit(-curve*.71)
+        r,g,b=r+facet*.095-joint,g+facet*.063-joint,b+facet*.034-joint
+        if curve>-.73 then
+            r,g,b=r*.50,g*.58,b*.62
+        elseif apron then
+            local sill=h>1.02+.33*p*p and .21 or 0
+            r,g,b=(.22+sill)*l,(.32+sill*.71)*l,(.35+sill*.55)*l
+        else
+            local rim,dy,u=shell_opening(c,p,h,era)
+            if rim<1.18 then
+                if rim>.87 then
+                    r,g,b=r*(dy>.16 and .49 or 1.16),g*(dy>.16 and .56 or 1.10),b*.92
+                else
+                    local dir=p*v>=0 and side or -side
+                    local deep=unit(.25+.28*u*dir+.19*dy)
+                    -- Reflected sky reaches only part of a recess. Shade
+                    -- gathers at the rim even in a sun-facing wide opening.
+                    local slit=unit(.83-u*dir*.8-abs(dy+.20)*1.30)
+                    local warm_back=unit((v*side+.61)*1.28)*slit
+                    if (c.id+c.hull)%3==0 then warm_back=warm_back*.36 end
+                    r,g,b=.052+deep*.25+warm_back*.71,.102+deep*.19+warm_back*.43,
+                        .135+deep*.11+warm_back*.13
+                    if c.hull==0 and abs(u-.16)<.11 then r,g,b=.19,.23,.23 end
+                    if rim>.66 and dy<-.25 then r,g,b=r*1.28,g*1.16,b*1.03 end
+                end
+            elseif rim<1.39 and dy<-.25 then
+                r,g,b=r+.077,g+.053,b+.025
+            end
         end
     end
     return r*facing,g*facing,b*facing
@@ -323,8 +410,8 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                 elseif c.hull==2 then
                     roof_shape=unit(1-abs(v+.22)^.72)
                 end
-                if q and abs(v)<=1 then roof_shape=shell_profile(c,v) end
-                local form
+                local form,carve
+                if q and abs(v)<=1 then roof_shape,carve=shell_profile(c,v) end
                 if grounded then
                     form=(seed+region.id*17+c.id*5)%3
                     if form==0 then
@@ -335,7 +422,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                         roof_shape=(1-abs(v*.92))^1.36
                     end
                 end
-                column[#column+1]={house=c,v=v,roof=c.roof*roof_shape,form=form,quay=q}
+                column[#column+1]={house=c,v=v,roof=c.roof*roof_shape,form=form,quay=q,carve=carve}
             end
             if kind~="shell" and abs(v)<=1.58 then foundations[#foundations+1]={house=c,v=v} end
         end
@@ -466,11 +553,9 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
                     r,g,b,a=.103,.21,.23,.90
                 end
                 if slice.quay and abs(v)<=1 and h>=0 and h<=c.h+roof then
-                    local taper=unit(1-h/c.h)
-                    -- Extend only the shell lip over the narrower facade.
-                    local curve=h-c.h+1.31*(1-v*v)+.38*(c.id%2==1 and v or -v)
-                    if curve>=0 or abs(v)<=1-.15*taper-.18*taper*taper-.13*(1-taper)^3 then
-                        r,g,b=shell_panel(c,v,h,roof,grain,era,sun,curve)
+                    local curve=shell_turn(c,v,h,roof,slice.carve)
+                    if curve then
+                        r,g,b=shell_panel(c,v,h,roof,grain,era,sun,curve,slice.carve)
                         a=1
                     end
                 elseif abs(v)<=1 and h>=0 and h<=c.h+roof then
