@@ -4,6 +4,7 @@ local AudioDirector = require "scripts.audio_director"
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
+local KalduzhHomeworld = require "scripts.kalduzh_homeworld_timeline"
 local Navigation = require "scripts.ui_navigation"
 local PlanetMap = require "scripts.planet_map"
 local ValleyIllustration = require "scripts.temperate_illustration"
@@ -4039,6 +4040,11 @@ local function draw_archive_dossier(self,entry,x,bottom,width,height)
         "world_open_"..self.world_index,true)
 end
 
+local function archive_origin_label(mode)
+    if mode=="tidal" then return "КАЛЬДУЖИ · ПРИЛИВНЫЙ БЕРЕГ" end
+    if mode=="subglacial" then return "КАЛЬДУЖИ · ПОДЛЁДНЫЙ БАССЕЙН" end
+end
+
 local function can_preview_archive(self)
     local idx = self.seed_slot
     local entry = idx and self.world_slots and self.world_slots[idx]
@@ -4056,14 +4062,19 @@ local function draw_worlds(self, g)
     if self.seed_slot then
         local draft=self.archive_preview_draft
         if can_preview_archive(self) and draft then
-            add_text(self,center,g.height*.80,"ПРЕДПРОСМОТР · СИД "..draft.card.seed,.75,COLORS.text)
+            add_text(self,center,g.height*.80,archive_origin_label(draft.origin) or
+                ("ПРЕДПРОСМОТР · СИД "..draft.card.seed),.75,COLORS.text)
+            if draft.route then
+                add_text(self,center,g.height*.74,"СИД "..draft.card.seed.."  ·  ПУТЬ К УКРЫТИЮ ПРОВЕРЕН",.49,COLORS.accent)
+            end
             draw_world_preview(self,draft.card,draft.slot,center,g.height*.55,math.min(192,g.height*.31))
             add_text(self,center,g.height*.34,"ТЕКУЩАЯ ПЛАНЕТА ОСТАНЕТСЯ АКТИВНОЙ",.49,COLORS.muted)
             add_button(self,center-104,g.height*.23,170,44,"К ВВОДУ СИДА","seed_preview_back",false)
             add_button(self,center+104,g.height*.23,170,44,"В АРХИВ","seed_preview_commit",true)
             return
         end
-        add_text(self, center, g.height * .70, "СИД МИРА · СЛОТ " .. self.seed_slot, .82, COLORS.text)
+        local origin=can_preview_archive(self) and archive_origin_label(self.archive_origin_mode)
+        add_text(self, center, g.height * .70, origin or ("СИД МИРА · СЛОТ " .. self.seed_slot), .82, COLORS.text)
         add_text(self, center, g.height * .62, self.seed_entry or "", .9, COLORS.selected)
         local key_width = math.min(96, g.width * .14)
         local key_height = math.min(44, g.height * .09)
@@ -4702,12 +4713,29 @@ local function apply_world_action(self, action)
         self.archive_preview_draft=nil
         local seed=WorldSlots.parse_seed(self.seed_entry)
         if not seed then self.world_status=WORLD_ERRORS.invalid_seed; return end
-        local ticket,card=WorldSlots.preview_new_world(seed,function(_,map)
-            return type(map.regions)=="table" and #map.regions==128
+        local mode=self.archive_origin_mode
+        if mode and not archive_origin_label(mode) then
+            self.world_status="Неизвестный тип родины. Проверьте настройки запуска."
+            return
+        end
+        local route
+        local ticket,card=WorldSlots.preview_new_world(seed,function(s,map)
+            if type(map.regions)~="table" or #map.regions~=128 then return false end
+            if not mode then return true end
+            route=KalduzhHomeworld.inspect_map(s,map)[mode]
+            return route~=nil
         end)
-        if not ticket then self.world_status="Не удалось подготовить карту."; return end
-        self.archive_preview_draft={ticket=ticket,card=card,slot=self.seed_slot}
+        if not ticket then
+            self.world_status=mode and card=="new_world_not_eligible" and
+                "Для этой ниши не найден путь к укрытию. Попробуйте другой сид." or "Не удалось подготовить карту."
+            if mode then print("EON ARCHIVE ORIGIN REJECT seed="..seed.." mode="..mode.." reason="..tostring(card)) end
+            return
+        end
+        self.archive_preview_draft={ticket=ticket,card=card,slot=self.seed_slot,origin=mode,route=route}
         self.world_status=nil
+        if route then
+            print("EON ARCHIVE ORIGIN seed="..seed.." mode="..mode.." site="..route.site.." shelter="..route.shelter)
+        end
         print("EON ARCHIVE PREVIEW seed="..seed.." slot="..self.seed_slot)
     elseif action == "seed_preview_back" then
         self.archive_preview_draft=nil
@@ -5179,6 +5207,15 @@ function init(self)
         self.creator_modal_probe = sys.get_config_int("eon.creator_modal_probe", 0) == 1
         slots_smoke = sys.get_config_int("eon.world_slots_smoke", 0) == 1
         self.archive_preview_enabled = sys.get_config_int("eon.archive_preview",0)==1 and not slots_smoke
+        if self.archive_preview_enabled then
+            local mode=sys.get_config_string("eon.archive_origin","")
+            if mode=="tidal" or mode=="subglacial" then
+                self.archive_origin_mode=mode
+            elseif mode~="" then
+                self.archive_origin_mode="invalid"
+                print("EON ARCHIVE ORIGIN UNKNOWN mode="..mode)
+            end
+        end
     end
     local smoke = self.smoke_year and self.smoke_year > 0
     self.audio_settings = AudioSettings.load()
