@@ -1,4 +1,5 @@
 -- Read-only Chronicle presentation. Stable lineage/member IDs, not name matching.
+local Kin=require "scripts.figure_kin_story"
 local M={PAGE_SIZE=5}
 
 function M.lines(world)
@@ -14,11 +15,7 @@ function M.select(world,line_index,person_index)
     if #line.people==0 then return end
     person_index=math.max(1,math.min(#line.people,person_index or 1))
     local p=line.people[person_index]
-    local parent,child
-    for i,relative in ipairs(line.people) do
-        if p.relation=="biological" and relative.id==p.parent_id then parent=i end
-        if not child and relative.relation=="biological" and relative.parent_id==p.id then child=i end
-    end
+    local kin=Kin.trace(line,person_index,world.meta.year)
     local h=world.civilization.figures
     local region
     for _,e in ipairs(h.events) do
@@ -28,7 +25,7 @@ function M.select(world,line_index,person_index)
         end
     end
     return {line=line,person=p,person_index=person_index,page_first=person_index-(person_index-1)%M.PAGE_SIZE,
-        line_index=line_index,line_count=#lines,parent=parent,child=child,region=region}
+        line_index=line_index,line_count=#lines,kin=kin,parent=kin.parent,child=kin.child,region=region}
 end
 
 function M.episodes(line)
@@ -81,13 +78,15 @@ function M.story(v)
         end
         return joined
     end
+    local family=Kin.story(v)
+    if family then return family end
     local open
     if p.birth_year then
         open=p.birth_year.."-й год. В роду «"..v.line.name.."» появляется "..p.name.."."
     else
         open=p.first_seen.."-й год. В летописи впервые появляется имя: "..p.name..". Более ранних записей об этой жизни нет."
     end
-    if p.death_year then
+    if p.status=="dead" and p.death_year then
         return open.." Жизнь заканчивается в "..p.death_year.."-м году."
     elseif p.status=="untraced" then
         return open.." Позже связь с поселением потерялась. Что произошло дальше, Хроника не знает."

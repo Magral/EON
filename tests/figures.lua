@@ -74,7 +74,8 @@ sys=previous_sys
 local loaded_old=baseline
 step(loaded_old,loaded_old.meta.year)
 assert(loaded_old.civilization.figures==nil)
-local collapse=run(E.WorldGen.generate(104729),140).civilization.figures.lines[1]
+local lost=run(E.WorldGen.generate(104729),140)
+local collapse=lost.civilization.figures.lines[1]
 assert(collapse.untraced==139)
 local unknown=0
 for _,p in ipairs(collapse.people) do
@@ -89,6 +90,48 @@ assert(child.parent==1 and child.person.parent_id==root.id)
 assert(Reader.story(ancestor):find(tostring(root.death_year),1,true))
 assert(not Reader.select(E.WorldGen.generate(1)))
 assert(Reader.select(world,1,1000).person_index==#world.civilization.figures.lines[1].people)
+-- Ordinary register, no reserve actions: a birth, the oldest generation
+-- dying and the next birth shift the three names by exactly one generation.
+local third=Reader.select(world,1,child.child)
+assert(third.person.birth_year==108 and third.person.death_year==139 and third.kin.turn)
+assert(third.parent==2 and third.kin.grandparent==1 and third.child==8)
+local tale=Reader.story(third)
+assert(tale:find("Ориель, Шелун, Реиор",1,true) and tale:find("Шелун, Реиор, Илис",1,true))
+assert(tale:find("119",1,true) and tale:find("122",1,true) and tale:find("139",1,true))
+assert(Reader.story(Reader.select(world,1,third.child)):find("три поколения",1,true))
+local later=Reader.select(world,1,10)
+assert(later.parent==third.person_index and later.kin.gap and later.person.birth_year==128)
+assert(Reader.story(later):find("не пересеклись",1,true))
+local fourth_world=run(E.WorldGen.generate(1466206),140)
+local four=Reader.select(fourth_world,1,8)
+assert(four.kin.four and Reader.story(four):find("Саиир, Ориэ, Нарош и Вейель",1,true))
+local missing=Reader.select(lost,1,4)
+assert(missing.kin.overlap and Reader.story(missing):find("139-м след теряется",1,true))
+assert(not Reader.story(missing):find("умирает",1,true))
+local same_year=Reader.select(lost,1,5)
+assert(same_year.person.birth_year==collapse.people[same_year.kin.grandparent].death_year)
+assert(not same_year.kin.overlap and not same_year.kin.gap)
+-- Reading every card must not mutate the reloaded simulation, even after
+-- the rolling list of birth events has discarded the oldest names.
+for li,family in ipairs(Reader.lines(loaded)) do
+    for i in ipairs(family.people) do
+        assert(Reader.story(Reader.select(loaded,li,i))==Reader.story(Reader.select(world,li,i)))
+    end
+end
+assert(equal(loaded,world))
+local detached={meta=world.meta,civilization={figures={lines={clone(line)},events={}}}}
+assert(Reader.story(Reader.select(detached,1,4))==tale)
+local people=detached.civilization.figures.lines[1].people
+people[2].lineage_id="foreign"
+assert(not Reader.select(detached,1,4).parent)
+assert(not Reader.story(Reader.select(detached,1,4)):find("Шелун",1,true))
+people[2]=clone(line.people[2])
+people[2].death_year=people[4].birth_year
+assert(not Reader.select(detached,1,4).parent)
+people[2]=clone(line.people[2])
+people[3].id=people[2].id
+assert(not Reader.select(detached,1,4).parent)
+assert(equal(run(loaded,145),run(world,145)),"reading relatives changed next season")
 -- A repeated name and numeric position are not genealogical evidence.
 child.person.relation=nil
 assert(not Reader.select(world,1,child.person_index).parent)
