@@ -445,4 +445,86 @@ function M.observation(entry)
     end
     if seen and seen.family==r.family then return seen end
 end
+-- Observed first application of an existing Creator choice, not its later
+-- effects, an incident forecast, or a request for another action.
+M.CREATOR_OUTCOME_MODEL="eon:creator-outcome-v1"
+local function probability(n) return finite(n) and n>=0 and n<=1 end
+local function society_outcome(s)
+    if type(s)=="table" and present(s.id) and probability(s.stability) and probability(s.cooperation) then
+        return {id=s.id,stability=s.stability,cooperation=s.cooperation}
+    end
+end
+local function terrain_outcome(r)
+    if type(r)=="table" and int(r.id) and r.id>0 and present(r.biome)
+        and probability(r.disturbance) and probability(r.fertility) and finite(r.capacity) and r.capacity>=0 then
+        return {id=r.id,biome=r.biome,disturbance=r.disturbance,fertility=r.fertility,capacity=r.capacity}
+    end
+end
+local function diplomacy_outcome(r,a,b)
+    if type(r)=="table" and present(r.key) and present(r.treaty) and finite(r.attitude) and r.attitude>=-1
+        and r.attitude<=1 and probability(r.tension) and type(a)=="table" and type(b)=="table"
+        and a.id~=b.id then
+        local low,high=a.id,b.id
+        if high<low then low,high=high,low end
+        if r.key==low.."|"..high then
+            return {key=r.key,treaty=r.treaty,tension=r.tension,attitude=r.attitude}
+        end
+    end
+end
+function M.creator_outcome_snapshot(world,event,action_key)
+    local echo=world.creator.influence
+    if not finite(echo) then return end
+    if event.kind=="war" and (action_key=="mediate" or action_key=="shelter") then
+        local r=relation(world,event.relation_key)
+        if not r then return end
+        local function read_society(id)
+            local s=society(world,id)
+            return s and society_outcome({id=s.id,stability=s.stability,cooperation=s.culture.cooperation})
+        end
+        local a,b=read_society(r.a_id),read_society(r.b_id)
+        local binding=diplomacy_outcome({key=event.relation_key,treaty=r.treaty,tension=r.tension,attitude=r.attitude},a,b)
+        if binding then return {echo=echo,relation=binding,societies={a,b}} end
+    elseif event.kind=="recovery" and action_key=="restore" then
+        local land=terrain_outcome(region(world,event.region_id))
+        if land and land.id==event.region_id then return {echo=echo,region=land} end
+    end
+end
+
+local function committed_facts(kind,action_key,t)
+    if type(t)~="table" or not finite(t.echo) or t.echo<0 or t.echo>100 then return end
+    if kind=="war" and (action_key=="mediate" or action_key=="shelter") and type(t.societies)=="table" then
+        local a,b=society_outcome(t.societies[1]),society_outcome(t.societies[2])
+        local link=diplomacy_outcome(t.relation,a,b)
+        if link then return {echo=t.echo,relation=link,societies={a,b}} end
+    elseif kind=="recovery" and action_key=="restore" then
+        local r=terrain_outcome(t.region)
+        if r then return {echo=t.echo,region=r} end
+    end
+end
+
+function M.creator_outcome(event_id,year,kind,action_key,cost,before,after)
+    local rule=by_kind[kind]
+    if not rule or not int(event_id) or event_id<1 or not int(year) or not finite(cost) or cost<=0 then return end
+    local b,z=committed_facts(kind,action_key,before),committed_facts(kind,action_key,after)
+    if not b or not z or math.abs(b.echo-z.echo-cost)>1e-10 then return end
+    local actors
+    if kind=="war" then
+        if b.relation.key~=z.relation.key or b.societies[1].id~=z.societies[1].id or b.societies[2].id~=z.societies[2].id then return end
+        actors={actor("society",b.societies[1].id),actor("society",b.societies[2].id)}
+    else
+        if b.region.id~=z.region.id then return end
+        actors={actor("region",b.region.id,b.region.id)}
+    end
+    return {model=M.CREATOR_OUTCOME_MODEL,channel="creator",phase="initial",event_id=event_id,year=year,
+        family=rule.family,rule_id=rule.id,kind=kind,action=action_key,actors=actors,
+        costs={{resource="echo",amount=cost}},before=b,after=z}
+end
+
+function M.read_creator_outcome(log)
+    local r=type(log)=="table" and log.kind=="chosen" and log.outcome
+    if type(r)~="table" or r.model~=M.CREATOR_OUTCOME_MODEL or r.channel~="creator" or r.phase~="initial"
+        or r.event_id~=log.event_id or r.year~=log.year then return end
+    local x=M.creator_outcome(log.event_id,log.year,r.kind,r.action,log.cost,r.before,r.after)
+    if x and x.family==r.family and x.rule_id==r.rule_id then return x end
+end
 return M

@@ -3654,14 +3654,15 @@ local function draw_history_event(self, g, event, cause, effect, era)
     local grouped=TurnUI.chapter_group(self,event)
     local turn_region=(TurnUI.current_chapter(self,event) or grouped) and self.world.planet.map.regions[event.region_id]
     local observations=require "scripts.chronicle_situation_view"
-    local observed=observations.read(event)
+    local observed=observations.read(event,self.world)
     if observed then
         observations.draw(self,ix,heading-192,image_width,287,observed,
             {box=add_box,text=add_text,colors=COLORS})
         if self.android_probe and self.last_observation_view~=event.id then
             self.last_observation_view=event.id
-            print(("EON CHRONICLE OBSERVATION OPEN id=%d rule=%s year=%d site=%s"):format(
-                event.id,observed.rule,event.year,tostring(observed.region)))
+            local prefix=observed.origin=="creator" and "EON CHRONICLE CREATOR EFFECT OPEN" or "EON CHRONICLE OBSERVATION OPEN"
+            print(("%s id=%d rule=%s year=%d site=%s"):format(
+                prefix,event.id,observed.rule,event.year,tostring(observed.region)))
         end
     elseif reserve_scene then
         self.nodes[#self.nodes+1]=require("hybrid.kalduzh_deep_portrait").mount(
@@ -4057,7 +4058,7 @@ local function draw_history(self, g)
         local pair=from and to and history_landscape(self,event,to,index,x,iy,card_width-12,image_height,from)
         local site=history_site(self,event)
         local reserve_scene=ChronicleView.civic_reserve_scene(self.world,event)
-        local observed=observations.read(event)
+        local observed=observations.read(event,self.world)
         if observed then
             observations.draw(self,x,iy,card_width-12,image_height,observed,
                 {box=add_box,text=add_text,colors=COLORS})

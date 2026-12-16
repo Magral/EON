@@ -23,6 +23,13 @@ jobs:
       - run: luajit tests/story_craft_world.lua
       - run: luajit tests/story_stability.lua
       - run: luajit tests/narrator_evidence.lua > /tmp/prose.md && diff -u docs/evidence/narrator/PROSE.md /tmp/prose.md
+      - name: Check turn transactions and actual outcome evidence
+        run: |
+          set -e
+          for test in civilization_turn_situations directed_trade_postings civilization_turn_pacing civilization_turn_book creator_outcomes; do
+            echo "Testing $test"
+            EON_NEW_SLOT_TEST_DIR="$(mktemp -d)" luajit "tests/$test.lua"
+          done
 
   lua-tests:
     name: Lua 5.1 tests and syntax

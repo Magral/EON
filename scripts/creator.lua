@@ -6,11 +6,11 @@ local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function number(x,d) return tonumber(x) or d or 0 end
 local cadence={low=28,medium=16,high=8}
 local Rules=require "scripts.situation_rule_catalog"
-local function log(c,year,kind,id,detail,cost,region_id)
+local function log(c,year,kind,id,detail,cost,region_id,outcome)
     local key=({chosen="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[kind]
     if key and c.accounting then c.accounting[key]=(c.accounting[key] or 0)+1 end
     if cost and c.accounting then c.accounting.spent=c.accounting.spent+cost end
-    c.log[#c.log+1]={year=year,kind=kind,event_id=id,detail=detail,cost=cost,region_id=region_id}
+    c.log[#c.log+1]={year=year,kind=kind,event_id=id,detail=detail,cost=cost,region_id=region_id,outcome=outcome}
     if #c.log>128 then table.remove(c.log,1) end
 end
 function M.initialize(world)
@@ -56,6 +56,16 @@ function M.situation(world)
     return Rules.creator(world)
 end
 
+-- Match the existing chosen log by both event and decision year: older
+-- saves and expired history have no snapshot to reconstruct from today's map.
+function M.outcome(world,event_id,year)
+    event_id,year=tonumber(event_id),tonumber(year)
+    if not event_id or not year then return end
+    for _,e in ipairs(world.creator.log or {}) do
+        if e.event_id==event_id and e.year==year and e.kind=="chosen" then return Rules.read_creator_outcome(e) end
+    end
+end
+
 function M.choose(world,event_id,choice_id)
     local c=world.creator
     local e=c.pending
@@ -76,10 +86,13 @@ function M.choose(world,event_id,choice_id)
     effect.choice_id=chosen.id
     effect.remaining=chosen.duration-1
     effect.next_year=year+1
+    local before=Rules.creator_outcome_snapshot(world,e,choice_id)
     c.influence=c.influence-chosen.cost
     Rules.apply(world,effect)
+    local after=before and Rules.creator_outcome_snapshot(world,e,choice_id)
+    local outcome=Rules.creator_outcome(e.id,year,e.kind,choice_id,chosen.cost,before,after)
     if effect.remaining>0 then c.effects[#c.effects+1]=effect end
-    log(c,year,"chosen",e.id,chosen.label,chosen.cost)
+    log(c,year,"chosen",e.id,chosen.label,chosen.cost,nil,outcome)
     c.pending=nil
     return true
 end

@@ -1,6 +1,7 @@
 -- Historical evidence shown through the normal Chronicle list and detail.
 -- No live civilization or region is looked up to fill a missing old fact.
 local Catalog=require "scripts.situation_rule_catalog"
+local Creator=require "scripts.creator"
 local M={}
 local institutions={[0]="Без школы",[1]="Научная школа",[2]="Университет"}
 local short_institutions={[0]="Без школы",[1]="Школа",[2]="Университет"}
@@ -10,7 +11,51 @@ local fields={energy="энергетика",engineering="инженерия",bio
 local function amount(n)
     return (("%.3f"):format(n):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
 end
-function M.read(entry)
+local function percent(n)
+    return (("%.2f"):format(n*100):gsub("%.",",")).."%"
+end
+local function society_number(id)
+    return type(id)=="string" and id:match("^civilization_(%d+)$")
+end
+local function creator_read(world,entry)
+    if entry.kind~="chosen" or not world then return end
+    local r=Creator.outcome(world,entry.ref,entry.year)
+    if not r then return end
+    local b,z=r.before,r.after
+    local o={origin="creator",rule=r.rule_id,caption="НАЧАЛЬНЫЙ ЭФФЕКТ",
+        note="Потрачено: "..amount(r.costs[1].amount).." Эха"}
+    local from,to
+    if r.kind=="recovery" and r.action=="restore" then
+        from,to=b.region.disturbance,z.region.disturbance
+        o.family,o.metric,o.region="СРЕДА","РАЗРУШЕНИЕ СРЕДЫ",z.region.id
+        o.place="Регион "..z.region.id
+        o.body="После восстановления плодородие изменилось: "..percent(b.region.fertility).." → "..percent(z.region.fertility).."."
+    elseif r.kind=="war" then
+        local a,c=society_number(r.actors[1].id),society_number(r.actors[2].id)
+        o.family,o.place="ОТНОШЕНИЯ",a and c and ("Общества "..a.." и "..c) or "Два общества"
+        local treaty=b.relation.treaty==z.relation.treaty and relations[z.relation.treaty]
+        local context=treaty and (z.relation.treaty=="neutral" and "Новый договор не заключён."
+            or "Договор не изменился: «"..treaty.."».") or nil
+        if r.action=="mediate" then
+            from,to=b.relation.tension,z.relation.tension
+            o.metric,o.body="НАПРЯЖЕНИЕ","Зафиксирован первый эффект посредничества."
+        elseif r.action=="shelter" then
+            local i=b.societies[1].stability==z.societies[1].stability and 2 or 1
+            from,to=b.societies[i].stability,z.societies[i].stability
+            local actor=society_number(r.actors[i].id)
+            o.metric="УСТОЙЧИВОСТЬ"..(actor and " ОБЩЕСТВА "..actor or "")
+            o.body="Зафиксирован первый эффект укрытий."
+        end
+        if o.body and context then o.body=o.body.." "..context end
+    end
+    if from==nil or to==nil then return end
+    o.before,o.after=percent(from),percent(to)
+    o.short_before,o.short_after=o.before,o.after
+    return o
+end
+
+function M.read(entry,world)
+    if entry and entry.source=="creator" then return creator_read(world,entry) end
     local proof=Catalog.observation and Catalog.observation(entry)
     if not proof then return end
     local b,z=proof.before,proof.after
@@ -48,7 +93,9 @@ function M.draw(s,x,y,w,h,o,u)
     local step=math.min(w*.255,118)
     u.box(s,x,y,w,h,C.panel_alt)
     u.box(s,x,y+h*.47,w*.94,2,C.accent)
-    u.text(s,x,y+h*.33,o.family.."  ·  ЗАПИСЬ",wide and .60 or .48,C.accent)
+    local label=o.caption and (wide and o.caption or "ЭФФЕКТ") or "ЗАПИСЬ"
+    u.text(s,x,y+h*.33,o.family.."  ·  "..label,wide and .59 or .48,C.accent)
+    if o.metric then u.text(s,x,y+h*.21,o.metric,wide and .50 or .37,C.muted) end
     local inner_y=y-h*.02
     local cw=w*.42
     u.box(s,x-step,inner_y,cw,h*.35,C.panel)
