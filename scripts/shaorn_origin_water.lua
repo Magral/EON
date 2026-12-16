@@ -101,7 +101,7 @@ function M.enable(world)
     if not q then return false,why end
     p.shaorn_origin={version=1,model=M.MODEL,kind="salt_pan",seed=meta.seed,
         home_id=q.home_id,pan_id=q.pan_id,catchment_id=q.catchment_id,rim_height=q.rim_height,
-        cool_relief=q.cool_relief,precursor_watch_enabled=true,
+        cool_relief=q.cool_relief,precursor_watch_enabled=true,crossing_enabled=true,
         potable={class="potable",region_id=q.home_id,initial=q.fresh_start,amount=q.fresh_start},
         raw={class="raw_saline",region_id=q.pan_id,initial=q.saline_start,amount=q.saline_start}}
     return true

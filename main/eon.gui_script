@@ -1657,6 +1657,14 @@ local function habitat_mark(self, x, y, kind, color)
 end
 
 local function draw_region_panel(self, g)
+    if self.layer=="biome" and self.world.planet.shaorn_origin then
+        local panel=require "scripts.shaorn_crossing_panel"
+        local origin,offer,receipt=panel.read(self.world,self.selected_region)
+        if origin then
+            return panel.draw(self,g,origin,offer,receipt,
+                {box=add_box,text=add_text,button=add_button,colors=COLORS})
+        end
+    end
     local automatic = self.layer == "biome" and not self.region_species_pinned
     local local_index, present
     if automatic then local_index, present = region_species_index(self) end
@@ -4565,15 +4573,19 @@ local function draw_archive_dossier(self,entry,x,bottom,width,height)
 end
 
 local function archive_origin_label(mode)
+    if mode=="shaorn" then return "ШАОРНЫ  ·  СОЛОНЧАК" end
     if mode=="tidal" then return "КАЛЬДУЖИ · ПРИЛИВНЫЙ БЕРЕГ" end
     if mode=="subglacial" then return "КАЛЬДУЖИ · ПОДЛЁДНЫЙ БАССЕЙН" end
 end
 
+local function empty_seed_slot(self)
+    local idx=self.seed_slot
+    local entry=idx and self.world_slots and self.world_slots[idx]
+    return idx~=self.world_index and not self.seed_replace and entry and not entry.seed and not entry.failed
+end
+
 local function can_preview_archive(self)
-    local idx = self.seed_slot
-    local entry = idx and self.world_slots and self.world_slots[idx]
-    return self.archive_preview_enabled and idx ~= self.world_index and not self.seed_replace
-        and entry and not entry.seed and not entry.failed
+    return (self.archive_preview_enabled or self.seed_shaorn) and empty_seed_slot(self)
 end
 
 local function draw_worlds(self, g)
@@ -4591,6 +4603,11 @@ local function draw_worlds(self, g)
             if draft.route then
                 add_text(self,center,g.height*.74,"СИД "..draft.card.seed.."  ·  ПУТЬ К УКРЫТИЮ ПРОВЕРЕН",.49,COLORS.accent)
             end
+            local shaorn=draft.card.preview.shaorn_origin
+            if shaorn then
+                add_text(self,center,g.height*.74,("УСТУП %d  ·  СОЛОНЧАК %d  ·  ПЕРЕХОДА ЕЩЁ НЕТ"):
+                    format(shaorn.home_id,shaorn.pan_id),.49,COLORS.muted)
+            end
             local food=draft.card.preview.kalduzh_initial_food
             draw_world_preview(self,draft.card,draft.slot,center,g.height*(food and .56 or .55),math.min(192,g.height*.31))
             if food then draw_origin_food(self,center,g.height*.342,width,food,true) end
@@ -4600,7 +4617,11 @@ local function draw_worlds(self, g)
             add_button(self,center+104,button_y,170,44,"В АРХИВ","seed_preview_commit",true)
             return
         end
-        local origin=can_preview_archive(self) and archive_origin_label(self.archive_origin_mode)
+        local origin=can_preview_archive(self) and archive_origin_label(self.seed_shaorn and "shaorn" or self.archive_origin_mode)
+        if empty_seed_slot(self) and not self.archive_origin_mode then
+            add_button(self,center,g.height*.79,231,32,self.seed_shaorn and "ПРОБА ШАОРНОВ  ·  ВКЛ." or "ПРОБА ШАОРНОВ",
+                "seed_shaorn_toggle",self.seed_shaorn)
+        end
         add_text(self, center, g.height * .70, origin or ("СИД МИРА · СЛОТ " .. self.seed_slot), .82, COLORS.text)
         add_text(self, center, g.height * .62, self.seed_entry or "", .9, COLORS.selected)
         local key_width = math.min(96, g.width * .14)
@@ -4956,6 +4977,7 @@ local function render(self)
     local profile = self.profile
     local started = profile and socket.gettime()
     clear_scene(self)
+    self.shaorn_card_offer=nil
     self.pixel_map_node=nil;self.pixel_paint=nil
     if self.view~="map" or self.creator_modal and self.world.creator.pending then
         clear_planet_controls(self)
@@ -5199,9 +5221,17 @@ local function set_world(self, world, index, save_blocked)
     self.map_layers = {}
     self.civ_map_open,self.civ_scene_probe=false,nil
     self.selected_region, self.selected_species = 1, 1
+    self.shaorn_crossing_error,self.shaorn_crossing_unsaved,self.shaorn_notice=nil,nil,nil
     self.species_habitat_owner, self.species_habitat_biome = nil, nil
     self.history_reading_site=nil
     self.history_visit,self.history_visit_kind,self.pixel_focus_region,self.pixel_focus_kind=nil,nil,nil,nil
+    if world.planet.shaorn_origin then
+        local origin=EON.ShaornWater.status(world)
+        if origin then
+            self.selected_region=origin.home_id
+            require("pixel.scene").focus(self,origin.home_id,"SHAORN ORIGIN")
+        end
+    end
     self.history_offset, self.history_filter, self.history_event, self.history_colors = nil, nil, nil, nil
     self.founding_notice,self.founding_read,self.founding_species=nil,nil,nil
     self.figure_actor_event,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil
@@ -5220,7 +5250,7 @@ local WORLD_ERRORS = {
 }
 
 local function open_seed_editor(self, index, replace)
-    self.archive_preview_draft=nil
+    self.archive_preview_draft,self.seed_shaorn=nil,nil
     self.seed_slot = index
     self.seed_replace = replace == true
     local current_seed = WorldSlots.parse_seed(self.world.meta.seed)
@@ -5244,9 +5274,12 @@ local function apply_world_action(self, action)
     elseif action == "world_cancel" then
         self.confirm_slot = nil
     elseif action == "seed_cancel" then
-        self.archive_preview_draft=nil
+        self.archive_preview_draft,self.seed_shaorn=nil,nil
         self.seed_slot, self.seed_replace, self.seed_entry = nil, nil, nil
         self.world_status = nil
+    elseif action == "seed_shaorn_toggle" and empty_seed_slot(self) and not self.archive_origin_mode then
+        self.archive_preview_draft,self.world_status=nil,nil
+        self.seed_shaorn=not self.seed_shaorn
     elseif action == "seed_backspace" then
         self.archive_preview_draft=nil
         self.seed_entry = (self.seed_entry or ""):sub(1, -2)
@@ -5255,13 +5288,15 @@ local function apply_world_action(self, action)
         self.archive_preview_draft=nil
         local seed=WorldSlots.parse_seed(self.seed_entry)
         if not seed then self.world_status=WORLD_ERRORS.invalid_seed; return end
-        local mode=self.archive_origin_mode
+        local mode=self.seed_shaorn and "shaorn" or self.archive_origin_mode
         if mode and not archive_origin_label(mode) then
             self.world_status="Неизвестный тип родины. Проверьте настройки запуска."
             return
         end
         local ticket,card
-        if mode then
+        if mode=="shaorn" then
+            ticket,card=WorldSlots.preview_shaorn_world(seed)
+        elseif mode then
             ticket,card=WorldSlots.preview_kalduzh_world(seed,mode)
         else
             ticket,card=WorldSlots.preview_new_world(seed,function(_,map)
@@ -5271,6 +5306,9 @@ local function apply_world_action(self, action)
         if not ticket then
             self.world_status=mode and card=="new_world_not_eligible" and
                 "Для этой ниши не найден путь к укрытию. Попробуйте другой сид." or "Не удалось подготовить карту."
+            if mode=="shaorn" then
+                self.world_status="Для Шаорнов не найдена пригодная ниша с запасом воды."
+            end
             if card=="precursor_food_missing" then
                 self.world_status="На приливной площадке пока нет доступного корма для колонии."
             end
@@ -5300,6 +5338,7 @@ local function apply_world_action(self, action)
         self.world_slots[draft.slot]=draft.card
         self.archive_previews[draft.slot]=draft.card
         self.seed_slot,self.seed_replace,self.seed_entry=nil,nil,nil
+        self.seed_shaorn=nil
         self.archive_preview_saved=true
         self.world_status="Мир сохранён. Текущая планета не изменилась."
         print("EON ARCHIVE PREVIEW SAVED seed="..world.meta.seed.." slot="..draft.slot..
@@ -5393,6 +5432,33 @@ local function install_creator_modal_probe(self)
 end
 
 local function apply_action(self, action)
+    if action=="shaorn_crossing_carry" or action=="shaorn_crossing_observe" or action=="shaorn_map_flip" then
+        if self.view~="map" or self.layer~="biome" or self.creator_modal or self.history_visit then return end
+        local panel=require "scripts.shaorn_crossing_panel"
+        local origin,offer,status=panel.read(self.world,self.selected_region)
+        if not origin then return end
+        if action=="shaorn_map_flip" then
+            if not status or status.phase~="arrived" or not status.arrival then return end
+            self.selected_region=self.selected_region==origin.home_id and origin.pan_id or origin.home_id
+            self.region_species_pinned=false
+            require("pixel.scene").focus(self,self.selected_region,"SHAORN CROSSING")
+        else
+            local prior=self.shaorn_card_offer
+            if not prior or prior.world~=self.world or prior.slot~=self.world_index
+                or prior.site~=self.selected_region or not offer or prior.id~=panel.key(offer) then return end
+            local choice=action=="shaorn_crossing_carry" and "carry" or "observe"
+            local ok,reason=EON.ShaornCrossing.choose(self.world,prior.id,choice,function() return save_world(self) end)
+            self.shaorn_crossing_error=not ok and (reason=="save_failed" and "Не удалось сохранить выбор."
+                or "Это окно уже закрылось.") or nil
+            if ok and self.android_probe then
+                print("EON SHAORN CROSSING SAVED choice="..choice.." site="..prior.site)
+            end
+            if ok then self.paused=false;self.season_accumulator=0 end
+        end
+        self.scene_dirty=true
+        sync_audio(self)
+        return
+    end
     if action:sub(1,13)=="shore_survey_" then
         if self.view~="civilization" or self.creator_modal then return end
         local open=self.shore_survey_modal
@@ -6199,6 +6265,8 @@ function update(self, dt)
             local origin=self.world.planet.kalduzh_origin
             local shore_before=origin and origin.kind=="tidal"
                 and require("scripts.k2_tidal_survey_panel").pending_id(self.world)
+            local cross_api=self.world.planet.shaorn_origin and EON.ShaornCrossing
+            local cross_before=cross_api and cross_api.status(self.world)
             local profile = self.profile
             local started = profile and socket.gettime()
             if not Story.advance(self) then
@@ -6207,6 +6275,22 @@ function update(self, dt)
                 return
             end
             self.world.rng_states.biosphere = self.rng:get_state()
+            if cross_before and cross_before.phase=="queued" then
+                local result=cross_api.status(self.world)
+                if result and result.phase~="queued" then
+                    local saved,reason=save_world(self)
+                    self.shaorn_crossing_unsaved=not saved and true or nil
+                    if not saved then print("EON SHAORN CROSSING SAVE ERROR: "..tostring(reason)) end
+                    local a=result.arrival
+                    if self.android_probe then
+                        print(("EON SHAORN CROSSING RESULT %s from=%d to=%d delivered=%s saved=%s"):
+                            format(result.phase,result.from,result.to,tostring(a and a.delivered),tostring(saved)))
+                    end
+                    if self.view=="map" and self.layer=="biome" and self.selected_region==result.from then
+                        self.paused=true;self.season_accumulator=interval
+                    end
+                end
+            end
             local shore=shore_before and EON.TidalSurvey.status(self.world)
             if shore and shore.choice_id==shore_before and shore.status~="awaiting_winter" then
                 local saved,reason=save_world(self)
@@ -6298,9 +6382,18 @@ function update(self, dt)
                 self.season_accumulator = 0
                 break
             end
+            if cross_api and self.view=="map" and self.layer=="biome" and not self.creator_modal then
+                local next_offer=cross_api.offer(self.world)
+                local nid=next_offer and require("scripts.shaorn_crossing_panel").key(next_offer)
+                if nid and next_offer.from==self.selected_region and self.shaorn_notice~=nid then
+                    self.shaorn_notice=nid
+                    self.paused=true;self.season_accumulator=interval
+                end
+            end
             self.scene_dirty = true
             self.season_accumulator = self.season_accumulator - interval
             sync_audio(self)
+            if cross_api and self.paused then break end
             if self.world.planetary.outcome and not self.world.planetary.observing then
                 self.paused=true
                 self.view="outcome"

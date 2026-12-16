@@ -3,7 +3,9 @@ local SpeciesFit = require "scripts.species_habitat_fit"
 local Tidal = require "scripts.kalduzh_tidal_stress"
 local ShaornWater = require "scripts.shaorn_origin_water"
 local ShaornWatch = require "scripts.shaorn_precursor_watch"
+local ShaornCrossing = require "scripts.shaorn_crossing"
 EON.ShaornWater = ShaornWater
+EON.ShaornCrossing = ShaornCrossing
 local TidalSurvey = require "scripts.kalduzh_tidal_survey"
 local DarkMats = require "scripts.kalduzh_dark_mats"
 local KalduzhSupply = require "scripts.kalduzh_settlement_supply"
@@ -1478,6 +1480,10 @@ function Biosphere.season_step(world, rng)
     local migration_scale = 0.25 * (1 + (recovery.active and recovery.intensity or 0) * 0.35)
     Ecology.season(world, 0.25)
     Biosphere.migrate(map, biosphere, migration_scale, season_index ~= 1, run and run.start and run)
+    if shaorn_applied then
+        ShaornCrossing.age(world,season_index)
+        ShaornCrossing.season(world,season_index,capacity_for)
+    end
     -- Reserve work draws from real local stock after regular feeding and
     -- seasonal ecology. A preflight projection or old save cannot opt in.
     if type(work)=="table" then
