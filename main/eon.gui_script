@@ -3036,6 +3036,61 @@ local function draw_diplomacy(self, g)
     end
 end
 
+-- The overlay owns input and time only while the player has opted to read it.
+local function draw_k2_civic_reserve(self,g,offer,decision)
+    local opened=self.k2_reserve_open
+    local x,y=g.width*.5,g.height*.5
+    local w,h=math.min(680,g.width-2*g.margin),326
+    self.buttons={}
+    local block=add_box(self,x,y,g.width,g.height,vmath.vector4(.018,.033,.052,.83))
+    self.buttons[#self.buttons+1]={node=block,action="reserve_block"}
+    add_box(self,x,y,w+2,h+2,COLORS.migration)
+    add_box(self,x,y,w,h,COLORS.panel)
+    add_text(self,x,y+135,"ЗАПАС КОРМА",.76,COLORS.accent)
+    add_text(self,x,y+107,"РЕГИОН "..opened.region.."  ·  ПОДЛЁДНАЯ ОБЩИНА",.48,COLORS.muted)
+    local current=offer and opened.id==offer.choice_id
+    local function amount(value) return (string.format("%.3f",value):gsub("%.",",")) end
+    local function percent(value,required) return integer(value/required*100).."%" end
+    if current then
+        add_text(self,x,y+73,"В общине два сезона подряд не хватает местного корма.",.51,COLORS.text)
+        local left,right=x-w*.22,x+w*.22
+        for _,cx in ipairs({left,right}) do
+            add_box(self,cx,y+21,w*.42,67,COLORS.panel_alt)
+        end
+        add_text(self,left,y+42,"ПОСЛЕДНИЙ СБОР",.42,COLORS.muted)
+        add_text(self,left,y+15,percent(offer.current_local,offer.required).." ОТ ПОТРЕБНОСТИ",.62,COLORS.selected)
+        add_text(self,right,y+42,"В ЗАПАСЕ",.42,COLORS.muted)
+        add_text(self,right,y+15,amount(offer.available).." УСЛ. ЕД.",.62,COLORS.accent)
+        local season=EON.Climate.season_name(offer.expires_season)
+        add_text(self,x,y-28,"Запас испортится: "..season.." · год "..offer.expires_year..".",.45,COLORS.muted)
+        add_text(self,x,y-53,"В следующем сезоне запас можно взять только при нехватке. Эхо не нужно.",.43,COLORS.text)
+        add_button(self,left,y-86,w*.40,31,"ИСПОЛЬЗОВАТЬ","reserve_use",true)
+        add_button(self,right,y-86,w*.40,31,"ОСТАВИТЬ ЗАПАС","reserve_hold",false)
+    elseif decision and decision.status=="queued" then
+        local chosen=decision.choice=="use" and "Использовать при нехватке" or "Оставить запас"
+        add_text(self,x,y+46,chosen,.62,COLORS.selected)
+        add_text(self,x,y+5,"Выбор сохранён. Запас пока не тронут.",.53,COLORS.text)
+        add_text(self,x,y-29,"Результат появится после следующего сезона.",.45,COLORS.muted)
+    elseif decision and decision.status=="resolved" and decision.applied then
+        local v=decision.applied
+        local caption=decision.choice=="hold" and "Запас оставили"
+            or v.reserve_used>0 and "Община взяла корм из запаса"
+            or "Корма хватило без запаса"
+        add_text(self,x,y+56,caption,.62,COLORS.selected)
+        add_text(self,x,y+25,EON.Climate.season_name(v.season).." · ГОД "..v.year,.46,COLORS.migration)
+        add_text(self,x,y-6,"Взяли "..amount(v.reserve_used).." · осталось "..amount(v.reserve_left).." усл. ед.",.54,COLORS.text)
+        add_text(self,x,y-37,"Обычный корм: "..percent(v.local_amount,v.requested)
+            .."   ·   Всего хватило на "..percent(v.covered,v.requested).." потребности.",.45,COLORS.muted)
+    elseif decision and decision.status=="expired" then
+        add_text(self,x,y+5,"Срок решения истёк. Запас не использовали.",.53,COLORS.text)
+    else
+        add_text(self,x,y+5,"Этот выбор больше недоступен.",.53,COLORS.muted)
+    end
+    local status=self.k2_reserve_status or decision and self.k2_reserve_unsaved==decision.id and "Результат пока не сохранён."
+    if status then add_text(self,x,y-114,status,.46,COLORS.selected) end
+    add_button(self,x,y-142,208,29,"К ПОСЕЛЕНИЮ","reserve_close",false)
+end
+
 local function draw_settlement_close(self, g)
     local margin = g.margin + 5
     local region_id = self.settlement_region
@@ -3053,6 +3108,16 @@ local function draw_settlement_close(self, g)
         return
     end
 
+    local offer,decision
+    if require("pixel.observations").under_ice(settlement,society) then
+        offer,decision=require("scripts.k2_reserve_action").read(self.world,region_id)
+        local open=self.k2_reserve_open
+        if open and open.world==self.world and open.slot==self.world_index and open.region==region_id then
+            draw_k2_civic_reserve(self,g,offer,decision)
+            return
+        end
+    end
+
     local scene_width = g.width - margin * 2
     local scene_top,scene_bottom = g.height - 98, 102
     local scene_h = scene_top - scene_bottom
@@ -3068,6 +3133,13 @@ local function draw_settlement_close(self, g)
     add_box(self,tag_x,scene_top-18,184,25,vmath.vector4(.025,.055,.085,.94))
     add_text(self,tag_x,scene_top-18,compact_species_name(community=="subglacial" and "Подо льдом" or community=="tidal" and "Приливная зона" or biome and biome.name or "Неизвестный биом",174,.52),
         .52,COLORS.accent)
+
+    local rx=g.width-margin-92
+    if offer then add_button(self,rx,top,184,30,"ЗАПАС КОРМА","reserve_open",true) end
+    if decision then
+        local label=decision.status=="queued" and "РЕШЕНИЕ ПО ЗАПАСУ" or "ИТОГ ПО ЗАПАСУ"
+        add_button(self,rx,offer and top-48 or top,184,offer and 23 or 30,label,"reserve_review",false)
+    end
 
     local species = self.world.planet.biosphere.species or {}
     local founder_name,founder_index = Story.names.society(self.world,society) or "Неизвестный вид",nil
@@ -5020,6 +5092,7 @@ local function set_world(self, world, index, save_blocked)
     self.water_probe_region, self.waterfront_probe = nil, nil
     self.rng = EON.RNG.for_biosphere(world)
     self.season_accumulator, self.refresh_accumulator = 0, 0
+    self.k2_reserve_open,self.k2_reserve_status,self.k2_reserve_unsaved=nil,nil,nil
     Navigation.reset(self,world)
     Story.connect(self,self.story_debug and true or nil)
     if self.story_run and self.creator_modal then Navigation.close_creator(self,world) end
@@ -5221,6 +5294,41 @@ local function install_creator_modal_probe(self)
 end
 
 local function apply_action(self, action)
+    if action:sub(1,8)=="reserve_" then
+        if self.view~="settlement" or self.creator_modal then return end
+        local ui=require "scripts.k2_reserve_action"
+        local r=self.settlement_region
+        local open=self.k2_reserve_open
+        if (action=="reserve_open" or action=="reserve_review") and not open then
+            local offer,decision=ui.read(self.world,r)
+            if not offer and not decision then return end
+            self.k2_reserve_open={world=self.world,slot=self.world_index,region=r,
+                id=action=="reserve_open" and offer and offer.choice_id,previous_pause=self.paused}
+            self.k2_reserve_status=nil
+            self.paused=true
+            if self.android_probe then
+                print("EON K2 CIVIC RESERVE OPEN region="..r.." "..
+                    (action=="reserve_open" and offer and offer.choice_id or decision and decision.status or "none"))
+            end
+        elseif action=="reserve_close" and open then
+            self.k2_reserve_open,self.k2_reserve_status=nil,nil
+            self.paused=open.previous_pause
+        elseif open and open.world==self.world and open.slot==self.world_index and open.region==r and
+            (action=="reserve_use" or action=="reserve_hold") then
+            local choice=action=="reserve_use" and "use" or "hold"
+            local ok,reason=ui.commit(self.world,r,open.id,choice,function() return save_world(self) end)
+            self.k2_reserve_status=not ok and (reason=="save_failed" and "Сохранить не удалось. Выбор отменён."
+                or "Этот выбор больше недоступен.") or nil
+            if ok and self.android_probe then
+                print("EON K2 CIVIC RESERVE SAVED region="..r.." choice="..choice)
+            end
+        else
+            return
+        end
+        self.scene_dirty=true
+        sync_audio(self)
+        return
+    end
     if self.creator_modal and action=="creator_modal_block" then return end
     if action=="figure_open" or (self.figure_line and action:sub(1,7)=="figure_") then
         if self.creator_modal then return end
@@ -5923,6 +6031,8 @@ function update(self, dt)
             local previous_year = self.story_previous_year or self.world.meta.year
             self.story_previous_year=nil
             local creator_was_pending = self.world.creator and self.world.creator.pending ~= nil
+            local reserve_intent=self.world.creator.k2_reserve_intent
+            local reserve_before=reserve_intent and reserve_intent.status=="queued" and reserve_intent.id
             local profile = self.profile
             local started = profile and socket.gettime()
             if not Story.advance(self) then
@@ -5931,6 +6041,18 @@ function update(self, dt)
                 return
             end
             self.world.rng_states.biosphere = self.rng:get_state()
+            local reserve_after=reserve_before and self.world.creator.k2_reserve_intent
+            if reserve_after and reserve_after.id==reserve_before and reserve_after.status~="queued" then
+                local saved,reason=save_world(self)
+                self.k2_reserve_unsaved=not saved and reserve_after.id or nil
+                if not saved then print("EON K2 CIVIC RESERVE SAVE ERROR: "..tostring(reason)) end
+                if self.android_probe and reserve_after.applied then
+                    local a=reserve_after.applied
+                    print(("EON K2 CIVIC RESERVE RESULT choice=%s status=%s year=%d season=%d local=%.10f used=%.10f left=%.10f cover=%.10f saved=%s"):
+                        format(reserve_after.choice,reserve_after.status,a.year,a.season,a.local_amount,a.reserve_used,
+                            a.reserve_left,a.covered/a.requested,tostring(saved)))
+                end
+            end
             local founded = watch_founding and Prologue.started_societies(self.world)
             if founded and self.prologue_probe>0 then
                 local society=self.world.civilization.societies[1]
