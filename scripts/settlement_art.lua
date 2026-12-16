@@ -73,7 +73,7 @@ local function lerp_rgba(sprite, size, sx, sy, u, v)
         b*p+b1*q+b2*s+b3*t, a*p+a1*q+a2*s+a3*t
 end
 
-function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height, hero_aspect, water_foreground, smooth, view_offset, scene_scale)
+function M.in_landscape(background, width, height, sprite, water, pollution, sprite_size, foundation_height, hero_aspect, water_foreground, smooth, view_offset, scene_scale, checkpoint)
     sprite_size = sprite_size or M.SIZE
     local waterline = sprite_size / 4
     -- Close observation fills the frame without stretching the city on 20:9.
@@ -157,6 +157,7 @@ function M.in_landscape(background, width, height, sprite, water, pollution, spr
             end
         end
         rows[#rows + 1] = table.concat(row)
+        if checkpoint then checkpoint() end
     end
     return table.concat(rows)
 end

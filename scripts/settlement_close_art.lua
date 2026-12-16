@@ -314,7 +314,7 @@ local function shell_panel(c,v,h,roof,grain,era,sun,curve,carve)
     return r*facing,g*facing,b*facing
 end
 
-function M.rasterize(seed, region, era, density, light, hero, story_population, forest_ground, story_quay, steppe_ground)
+function M.rasterize(seed, region, era, density, light, hero, story_population, forest_ground, story_quay, steppe_ground, checkpoint)
     local raised_quay=story_quay and story_population and region.biome=="ocean"
     local grounded=forest_ground and story_population and region.biome=="temperate_forest"
     local steppe_support=steppe_ground and story_population and region.biome=="grassland"
@@ -657,6 +657,7 @@ function M.rasterize(seed, region, era, density, light, hero, story_population, 
             end
             pixels[#pixels+1]=string.char(byte(r*a*brightness),byte(g*a*brightness),byte(b*a*brightness),byte(a))
         end
+        if checkpoint then checkpoint() end
     end
     return table.concat(pixels)
 end

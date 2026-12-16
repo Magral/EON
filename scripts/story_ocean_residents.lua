@@ -28,7 +28,7 @@ end
 -- Preserve the upper panorama byte for byte, including the quay's decks.
 -- The transition follows a slight ripple, then surface reflections give
 -- way to blue-green water with softer light at depth.
-function M.section(pixels,w,h,phase)
+function M.section(pixels,w,h,phase, checkpoint)
     local rows,surface,light={},{},{}
     for x=0,w-1 do
         local u=x/max(1,w-1)
@@ -60,6 +60,7 @@ function M.section(pixels,w,h,phase)
             end
             rows[#rows+1]=table.concat(row)
         end
+        if checkpoint then checkpoint() end
     end
     return table.concat(rows)
 end

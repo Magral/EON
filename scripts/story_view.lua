@@ -37,6 +37,7 @@ function M.connect(s,enabled)
     s.story_notes_mode,s.story_reading=false,false
     s.story_destination=nil
     s.story_wait,s.story_step,s.story_reply=nil,nil,nil
+    s.story_scenery_job,s.story_composite=nil,nil
 end
 
 -- Suspend only the active Lua step. No GUI calls or saves inside the coroutine.
@@ -236,33 +237,64 @@ function M.chapter_shore(c,seed,width,height)
     return M.shore_frame(c.land,seed,width,height)
 end
 
--- Paint in slices so the chapter can be read and turned while scenery
--- is being prepared. Only the currently requested page can commit pixels.
+-- Preserve the cached backdrop independently of the current Book composite.
+local function active_picture(s,scope)
+    return s.view=="history" and s.story_open and not s.story_reading and s.story_book
+        and s.world==scope.world and s.world_index==scope.slot and current_page(s)==scope.page
+end
+
+local function matches(value,key,scope)
+    return value and value.key==key and (not scope or value.scope and value.scope.world==scope.world
+        and value.scope.slot==scope.slot and value.scope.page==scope.page)
+end
+
 function M.tick_art(s,now)
     local job=s.story_scenery_job
     if not job then return end
-    if s.view~="history" or not s.story_open then s.story_scenery_job=nil; return end
-    job.deadline=now()+.004
-    local ok,pixels=coroutine.resume(job.worker)
-    if not ok or pixels then
+    if s.view~="history" or not s.story_open or job.scope and not active_picture(s,job.scope) then
         s.story_scenery_job=nil
-        s.story_scenery={key=job.key,pixels=ok and pixels or false}
-        if not ok then print("EON STORY ART FALLBACK "..tostring(pixels)) end
+        if job.scope and s.android_probe then
+            print("EON BOOK ART CANCEL chapter="..tostring(job.scope.page.id))
+        end
+        return
+    end
+    local started=now()
+    job.deadline=started+.004
+    local ok,pixels=coroutine.resume(job.worker)
+    if job.scope and s.android_probe then
+        job.slices=(job.slices or 0)+1
+        job.longest=math.max(job.longest or 0,(now()-started)*1000)
+    end
+    if not ok or coroutine.status(job.worker)=="dead" then
+        s.story_scenery_job=nil
+        local cache=job.scope and "story_composite" or "story_scenery"
+        s[cache]={key=job.key,scope=job.scope,pixels=ok and pixels or false}
+        if not ok then print("EON STORY ART FALLBACK "..tostring(pixels))
+        elseif job.scope and s.android_probe then
+            print(("EON BOOK ART COMPOSE chapter=%s region=%d slices=%d max_ms=%.2f"):format(
+                tostring(job.scope.page.id),job.scope.page.land.id,job.slices,job.longest))
+        end
         s.scene_dirty=true
     end
 end
 
-local function scenery_pixels(s,key,rasterize)
-    local scenery=s.story_scenery
-    if scenery and scenery.key==key then return true,scenery.pixels end
-    if not s.story_scenery_job or s.story_scenery_job.key~=key then
-        local job={key=key}
+local function scenery_pixels(s,key,rasterize,scope)
+    local cache=scope and "story_composite" or "story_scenery"
+    local scenery=s[cache]
+    if matches(scenery,key,scope) then return true,scenery.pixels end
+    if not matches(s.story_scenery_job,key,scope) then
+        local job={key=key,scope=scope}
         job.worker=coroutine.create(function()
             return rasterize(function() if socket.gettime()>=job.deadline then coroutine.yield() end end)
         end)
         s.story_scenery_job=job
     end
     return false
+end
+
+local function painting_panel(s,ui,x,y,w,h,label)
+    ui.box(s,x,y,w,h,vmath.vector4(.034,.083,.086,1))
+    ui.text(s,x,y,label or "ГОТОВИТСЯ ИЛЛЮСТРАЦИЯ",.47,ui.colors.muted)
 end
 
 function M.picture(s,ui,c,x,y,w,h)
@@ -313,11 +345,11 @@ function M.picture(s,ui,c,x,y,w,h)
             s.story_scenery_job=nil
         end
         if not ready then
-            ui.box(s,x,y,w,h,vmath.vector4(.034,.083,.086,1))
-            ui.text(s,x,y,"ГОТОВИТСЯ ИЛЛЮСТРАЦИЯ",.47,ui.colors.muted)
+            painting_panel(s,ui,x,y,w,h)
             return
         end
-        local forest_ground=painted and type(pixels)=="string"
+        local worker_backdrop=type(pixels)=="string"
+        local forest_ground=painted and worker_backdrop
         local steppe_ground=steppe and type(pixels)=="string"
         if not pixels then
             pixels=c.terrain and c.terrain(r,seed,width,height,w/h)
@@ -328,27 +360,47 @@ function M.picture(s,ui,c,x,y,w,h)
                 if ground and not c.reserve_scene then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,56) end
             end
         end
-        -- Paint through the water first; the quay and its submerged feet
-        -- remain in front rather than being dimmed by the cross section.
-        if subwater then pixels=OceanResidents.section(pixels,width,height,subwater.phase) end
-        if present then
-            local density=math.min(7,3+math.floor(math.sqrt(c.after.population)*.40))
-            -- Family reserve scenes have their own composition. In ordinary
-            -- chapters replay the population recorded at the date of the page.
-            local historical=not c.reserve_scene and c.after.population or nil
-            local ocean_quay=not c.terrain and r.biome=="ocean"
-            local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true,historical,forest_ground,ocean_quay,
-                steppe_ground)
-            pixels=Town.in_landscape(pixels,width,height,sprite,aquatic,r.pollution,Close.HERO_SIZE,
-                not aquatic and (shore and shore.foundation or c.reserve_scene and .19 or .24) or nil,nil,aquatic,true,
-                shore and shore.center-.50 or travel and .14 or nil,shore and shore.scale or c.reserve_scene and .77 or nil)
+        local scope=s.story_book and s.story_open and not s.story_reading and current_page(s)==c
+            and worker_backdrop and (present or subwater) and {world=s.world,slot=s.world_index,page=c} or nil
+        local background=pixels
+        local function finish(checkpoint)
+            local finished=background
+            -- The water section does not dim the quay or its submerged feet.
+            if subwater then finished=OceanResidents.section(finished,width,height,subwater.phase,checkpoint) end
+            if present then
+                local density=math.min(7,3+math.floor(math.sqrt(c.after.population)*.40))
+                local historical=not c.reserve_scene and c.after.population or nil
+                local ocean_quay=not c.terrain and r.biome=="ocean"
+                local sprite=Close.rasterize(seed,r,c.era or 0,density,r.light,true,historical,forest_ground,ocean_quay,
+                    steppe_ground,checkpoint)
+                finished=Town.in_landscape(finished,width,height,sprite,aquatic,r.pollution,Close.HERO_SIZE,
+                    not aquatic and (shore and shore.foundation or c.reserve_scene and .19 or .24) or nil,nil,aquatic,true,
+                    shore and shore.center-.50 or travel and .14 or nil,shore and shore.scale or c.reserve_scene and .77 or nil,
+                    checkpoint)
+            end
+            if c.reserve_scene then
+                local Flora=require "scripts.panorama_foreground"
+                local ground=Flora.settings(r)
+                if ground then finished=Flora.compose(finished,width,height,seed,r.id,ground,r.light,72) end
+            end
+            return finished
         end
-        if c.reserve_scene then
-            local Flora=require "scripts.panorama_foreground"
-            local ground=Flora.settings(r)
-            if ground then pixels=Flora.compose(pixels,width,height,seed,r.id,ground,r.light,72) end
+        if scope then
+            local composite_key=table.concat({"book",name,key,width,height,w/h},"/")
+            ready,pixels=scenery_pixels(s,composite_key,finish,scope)
+            if not ready or not pixels then
+                painting_panel(s,ui,x,y,w,h,ready and "ИЛЛЮСТРАЦИЯ НЕДОСТУПНА" or nil)
+                return
+            end
+        else
+            pixels=finish()
         end
+        local started=scope and s.android_probe and socket.gettime()
         if not ui.upload(s,name,width,height,pixels,key) then return end
+        if started then
+            print(("EON BOOK ART UPLOAD chapter=%s region=%d bytes=%d ms=%.2f"):format(
+                tostring(c.id),r.id,#pixels,(socket.gettime()-started)*1000))
+        end
         if painted and s.android_probe then
             print(string.format("EON STORY ART region=%s chapter=%s year=%s",r.id,c.id,c.year))
         elseif steppe_ground and s.android_probe then
