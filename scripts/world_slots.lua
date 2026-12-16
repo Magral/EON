@@ -153,7 +153,10 @@ local function prepare_world(value, check, origin_kind)
                 DarkMats.enable_dispersal(world,KalduzhScenario.profile(seed))
             end
         end
-        KalduzhSupply.enable(world) -- qualified fresh origins only; no upgrade on load
+        -- Use the same authored temperature/water parameters as preflight;
+        -- the paid survey later samples live seasons, not the preflight route.
+        local tidal_profile=origin_kind=="tidal" and KalduzhScenario.profile(seed) or nil
+        KalduzhSupply.enable(world,tidal_profile) -- qualified fresh origins only; no upgrade on load
     else
         local ok, eligible=pcall(check,seed,map)
         if not ok then return nil,"new_world_check_failed" end

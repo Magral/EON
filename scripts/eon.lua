@@ -1,6 +1,7 @@
 local EON = {}
 local SpeciesFit = require "scripts.species_habitat_fit"
 local Tidal = require "scripts.kalduzh_tidal_stress"
+local TidalSurvey = require "scripts.kalduzh_tidal_survey"
 local DarkMats = require "scripts.kalduzh_dark_mats"
 local KalduzhSupply = require "scripts.kalduzh_settlement_supply"
 local KalduzhReserve = require "scripts.kalduzh_reserve"
@@ -898,6 +899,7 @@ function Disasters.roll(world, rng)
 end
 
 EON.Disasters = Disasters
+EON.TidalSurvey = TidalSurvey
 
 function Biosphere.migrate(map, biosphere, scale, accumulate, observer)
     local moved_total = 0
@@ -1471,6 +1473,7 @@ function Biosphere.season_step(world, rng)
         KalduzhSupply.season(world,season_index)
         KalduzhSupply.practice_season(world,season_index)
         if origin.community_id then Civilization.k2_season(world,season_index) end
+        if work.tidal_survey_enabled and work.tidal_survey then TidalSurvey.season(world,season_index) end
     end
 
     climate.season_index = (season_index % 4) + 1

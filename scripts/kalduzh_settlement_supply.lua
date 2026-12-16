@@ -30,7 +30,7 @@ local function work(o)
         and w.paid%1==0 and w.paid>=0 and w.paid<=2 and w.reserve==w.paid*RATION then return w end
 end
 
-function M.enable(world)
+function M.enable(world,tidal_profile)
     local o=origin(world)
     if not o or world.meta.year~=0 or o.supply_work~=nil then return false end
     if o.kind=="tidal" then
@@ -38,8 +38,15 @@ function M.enable(world)
         if region~=o.site then return false end
     elseif not o.deep_precursor or not DarkMats.destination_supply(world)
         or type(o.deep_dispersal)~="table" or o.deep_dispersal.phase~="waiting" then return false end
+    local calibration
+    if o.kind=="tidal" and type(tidal_profile)=="table" and finite(tidal_profile.water)
+        and tidal_profile.water>=0 and tidal_profile.water<=1 and finite(tidal_profile.surface_warmth)
+        and tidal_profile.surface_warmth>=0 and tidal_profile.surface_warmth<=1 then
+        calibration={version=1,water=tidal_profile.water,surface_warmth=tidal_profile.surface_warmth}
+    end
     o.supply_work={version=1,model=MODEL,kind=o.kind,region_id=o.site,paid=0,reserve=0,perishable=Reserve.new(),practice=Practice.new(o.kind,o.site),
         community_enabled=o.kind=="subglacial" or nil,tidal_community_enabled=o.kind=="tidal" or nil,
+        tidal_survey_enabled=calibration and true or nil,tidal_survey_calibration=calibration,
         civic_reserve_enabled=o.kind=="subglacial" or nil,
         civic_keeper_enabled=o.kind=="subglacial" or nil}
     return true
