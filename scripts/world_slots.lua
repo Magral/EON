@@ -7,6 +7,7 @@ local KalduzhSupply = require "scripts.kalduzh_settlement_supply"
 local ChronicleStart = require "scripts.chronicle_start"
 local FirstSociety = require "scripts.first_society_preview"
 local NormalTurns = require "scripts.civilization_turn_situations"
+local Turn = require "scripts.civilization_turn"
 
 local M = {}
 local SLOTS = { "eon_world", "eon_world_2", "eon_world_3" }
@@ -50,13 +51,51 @@ end
 
 -- Only standard creation paths call this; loaded and authored worlds are not
 -- migrated. Internal non-turn fixtures still use the ordinary generator.
-function M.new_standard(seed,normal_turns)
+function M.new_standard(seed,normal_turns,fresh_observations)
+    if fresh_observations==true and normal_turns~=true then return nil,"normal_situation_standard_required" end
     local world=EON.WorldGen.generate(seed)
     if normal_turns==true then
         local ok,why=NormalTurns.enable(world,true)
         if not ok then return nil,why end
+        if fresh_observations==true then
+            local marked,reason=Turn.enable_observations(world)
+            if not marked then return nil,reason end
+        end
     end
     return world
+end
+
+local function first_launch(index)
+    if index~=1 then return false end
+    local ok,path=pcall(selection_path)
+    if not ok or type(path)~="string" or not io or not io.open then return false end
+    local file,_,code=io.open(path,"rb")
+    if file then file:close(); return false end
+    if code~=2 then return false end -- only a genuinely absent active selection
+    local read,selection=pcall(sys.load,path)
+    if not read or selection~=nil and (type(selection)~="table" or next(selection)~=nil) then return false end
+    local every_empty=true
+    for i=2,#SLOTS do
+        if EON.Save.can_write_new(SLOTS[i])~=true then every_empty=false; break end
+    end
+    return every_empty
+end
+
+-- Existing missing-slot boot remains possible without the new policy when
+-- another saved world/selection exists. Never return an unsaved marked world.
+function M.new_bootstrap(seed,normal_turns,index,load_reason)
+    if not SLOTS[index] then return nil,false,"invalid_world_slot" end
+    if normal_turns~=true or load_reason~="save_not_found" then
+        local world,reason=M.new_standard(seed,normal_turns)
+        return world,false,reason
+    end
+    local empty,why=EON.Save.can_write_new(SLOTS[index])
+    if not empty then return nil,false,why end
+    local world,reason=M.new_standard(seed,true,first_launch(index))
+    if not world then return nil,false,reason end
+    local committed,write_reason=EON.Save.write_new(world,SLOTS[index])
+    if not committed then return nil,false,write_reason end
+    return committed,true
 end
 
 function M.load(index)
@@ -299,6 +338,30 @@ function M.create_from_first_society(index,ticket)
     return EON.Save.write_new(job.world,SLOTS[index])
 end
 
+local function activate(index,active)
+    if index==active then return true end
+    local ok,saved=pcall(function() return sys.save(selection_path(),{index=index}) end)
+    if not ok or not saved then return nil,"selection_save_failed" end
+    return true
+end
+
+-- Explicit «Создать» in an empty standard Archive slot. Probe absence
+-- without repairing or touching the target's old primary/backup.
+local function create_fresh(index,options,seed)
+    if not seed or options.normal_turns~=true or options.replace or options.expected_world
+        or index==options.active or M.active()~=options.active then return nil,"world_target_changed" end
+    local empty,why=EON.Save.can_write_new(SLOTS[index])
+    if not empty then return nil,why end
+    local world,reason=M.new_standard(seed,true,true)
+    if not world then return nil,reason end
+    if options.current and not M.save(options.active,options.current) then return nil,"current_save_failed" end
+    local committed,write_reason=EON.Save.write_new(world,SLOTS[index])
+    if not committed then return nil,write_reason end
+    local picked,pick_reason=activate(index,options.active)
+    if not picked then return nil,pick_reason end
+    return committed
+end
+
 function M.open(index, options)
     if not SLOTS[index] then return nil, "invalid_world_slot" end
     local requested_seed
@@ -307,6 +370,7 @@ function M.open(index, options)
         requested_seed, seed_reason = M.parse_seed(options.seed)
         if not requested_seed then return nil, seed_reason end
     end
+    if options.fresh_standard==true then return create_fresh(index,options,requested_seed) end
     local world, reason = M.load(index)
     if options.expected_world then
         -- Strict opt-in after an Archive commit: do not create or replace a
@@ -329,10 +393,8 @@ function M.open(index, options)
         if not world then return nil,reason end
         if not M.save(index, world) then return nil, "new_save_failed" end
     end
-    if index ~= options.active then
-        local ok, saved = pcall(function() return sys.save(selection_path(), { index = index }) end)
-        if not ok or not saved then return nil, "selection_save_failed" end
-    end
+    local picked,pick_reason=activate(index,options.active)
+    if not picked then return nil,pick_reason end
     return world
 end
 

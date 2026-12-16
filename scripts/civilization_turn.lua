@@ -3,6 +3,7 @@
 local E=require "scripts.eon"
 local Runtime=require "scripts.situation_runtime"
 local Events=require "scripts.turn_event_selector"
+local Observations=require "scripts.turn_observation_policy"
 local Community=require "scripts.civilization_turn_situations"
 local M={MODEL="eon:world-turn-v1",MAX_CHUNK=8,MAX_SEASONS=128}
 local boundaries={
@@ -91,12 +92,21 @@ end
 local function same(a,b)
     return #a==#b and a[1]==b[1] and a[2]==b[2] and a[3]==b[3]
 end
-local function allowed(event,ids)
-    local accept=boundaries[event.source]
-    if not accept or not accept[event.kind] then return false end
+local function in_scope(event,ids)
     if #ids==0 then return true end
     for _,v in ipairs(ids) do if v==event.region_id then return true end end
     return false
+end
+
+function M.enable_observations(w)
+    if not Community.enabled(w) then return nil,"observations_require_fresh_ordinary_world" end
+    return Observations.enable(w)
+end
+
+function M.observation(w,event_id)
+    for _,e in ipairs(w.chronicle.entries or {}) do
+        if e.id==event_id then return Observations.read(e) end
+    end
 end
 
 local function guard(w,r)
@@ -129,18 +139,30 @@ end
 local function collect(w,r,committed_tick)
     local h=w.chronicle
     if h.sequence<=r.cursor then return end
-    local pending,entries={},{}
+    local pending,entries,observed={},{},{}
     for i=#h.entries,1,-1 do
         local e=h.entries[i]
         if int(e.id) then
             if e.id<=r.cursor then break end
-            if allowed(e,r.scope) then pending[#pending+1]=e end
+            if in_scope(e,r.scope) then
+                local kinds=boundaries[e.source]
+                if kinds and kinds[e.kind] then
+                    pending[#pending+1]=e
+                else
+                    local proof=Observations.admit(w,e,committed_tick)
+                    if proof then
+                        if proof.evidence then e.turn_observation=proof.evidence end
+                        observed[e.id]=proof
+                        pending[#pending+1]=e
+                    end
+                end
+            end
         end
     end
     r.cursor=h.sequence
     for i=#pending,1,-1 do entries[#entries+1]=pending[i] end
     if #entries==0 then return end
-    local packets=Events.packets(entries,committed_tick or clock(w),committed_tick and w.meta.year)
+    local packets=Events.packets(entries,committed_tick or clock(w),committed_tick and w.meta.year,observed)
     r.pending=type(r.pending)=="table" and r.pending or {}
     for _,p in ipairs(packets) do r.pending[#r.pending+1]=p end
 end

@@ -20,7 +20,7 @@ local function same_fate(head,other)
     return false
 end
 
-function M.packets(entries,tick,committed_year)
+function M.packets(entries,tick,committed_year,observed)
     local owner={}
     if committed_year~=nil then
         for _,h in ipairs(entries) do
@@ -35,6 +35,24 @@ function M.packets(entries,tick,committed_year)
                     end
                 end
                 if #packet.related>0 then owner[h.id]=packet end
+            end
+        end
+    end
+    if committed_year and observed then
+        local batches={}
+        for _,e in ipairs(entries) do
+            local p=observed[e.id]
+            if p and p.group_key and not owner[e.id] and e.year==committed_year then
+                local b=batches[p.group_key]
+                if not b or #b.packet.related>=M.MAX_RELATED then
+                    b={packet={id=e.id,tick=tick,related={}},towns={},regions={}}
+                    batches[p.group_key]=b
+                elseif not b.towns[p.subject_key] and not b.regions[p.region_id] then
+                    owner[b.packet.id],owner[e.id]=b.packet,b.packet
+                    b.packet.related[#b.packet.related+1]=e.id
+                end
+                b.towns[p.subject_key]=true
+                b.regions[p.region_id]=true
             end
         end
     end

@@ -220,6 +220,74 @@ function M.links(world,id,index)
 end
 
 
+local society_milestones={
+    era_transition="ТЕХНОЛОГИИ ОБЩЕСТВА",
+    energy_crisis="ЭНЕРГИЯ ОБЩЕСТВА",
+    energy_recovery="ЭНЕРГИЯ ОБЩЕСТВА",
+}
+local energy_detail={energy_crisis="Энергетический кризис",energy_recovery="Энергоснабжение восстановлено"}
+local energy_title={energy_crisis="Начался энергетический кризис",energy_recovery="Энергоснабжение восстановилось"}
+local era_names=require("scripts.technology").eras()
+
+function M.society_milestone_kind(event)
+    return type(event)=="table" and event.source=="civilization" and society_milestones[event.kind] or nil
+end
+
+-- These are whole-society entries, never a place. Archive text has to agree
+-- with the same society's retained era ledger; today's technology/energy
+-- values are not a historical measurement.
+function M.society_milestone(world,event,proof)
+    local caption=M.society_milestone_kind(event)
+    if not caption or event.region_id~=0 or type(event.society_id)~="string" or event.society_id==""
+        or type(event.year)~="number" or event.year%1~=0 or event.year<1 or event.year>world.meta.year then return end
+    -- The caller may supply a verified durable receipt from the shared
+    -- turn controller. Do not require that the older native event remains.
+    local archived=event.kind=="era_transition" and type(proof)=="table"
+        and proof.model=="eon:ordinary-era-proof-v1" and proof.version==1
+        and proof.event_id==event.id and proof.society_id==event.society_id and proof.year==event.year
+        and type(proof.from)=="number" and type(proof.to)=="number"
+        and proof.from%1==0 and proof.from>=0 and proof.to==proof.from+1 and proof.to<#era_names
+    local society
+    for _,v in ipairs(world.civilization.societies or {}) do
+        if v.id==event.society_id then
+            if society then return end
+            society=v
+        end
+    end
+    if not archived and (not society or type(society.origin_year)~="number" or society.origin_year>event.year) then return end
+    local number=event.society_id:match("^civilization_(%d+)$")
+    local name=SpeciesNames.society(world,society) or event.subject_name
+    if not name or name=="" then name=number and "Общество "..number or "Общество" end
+    local plate={caption=caption,society=name,year=event.year,kind=event.kind}
+    if event.kind=="era_transition" then
+        local dest,witness
+        if archived then
+            dest=proof.to
+        else
+            for _,row in ipairs(society.technology and society.technology.history or {}) do
+                if row.year==event.year then
+                    if witness then return end
+                    witness=row
+                end
+            end
+            dest=witness and witness.era
+            if type(dest)~="number" or dest%1~=0 or dest<1 or dest>=#era_names then return end
+        end
+        local from,to=era_names[dest].name,era_names[dest+1].name
+        if not archived and (witness.name~=to or event.detail~=from.." → "..to) then return end
+        plate.archived=not not archived
+        plate.from,plate.to=from,to
+        plate.title="Новая технологическая эпоха"
+        plate.body="Эпоха «"..from.."» сменилась эпохой «"..to.."». Изменение относится ко всему обществу."
+    else
+        if event.detail~=energy_detail[event.kind] then return end
+        plate.title=energy_title[event.kind]
+        plate.body=event.kind=="energy_crisis" and "В хронике общества отмечено начало перебоев с энергоснабжением."
+            or "В хронике общества отмечено восстановление энергоснабжения."
+    end
+    return plate
+end
+
 -- A generic map link follows only the archive's own numeric region.
 -- Records with dedicated multi-site / physical proof readers must not fall
 -- back to a lone region number when that proof is missing.
@@ -236,7 +304,7 @@ function M.recorded_site(world,id)
     for i=#h,1,-1 do
         local e=h[i]
         if type(e)=="table" and e.id==id then
-            if dedicated_sites[e.kind] or not grid_index(e.id,1,math.huge)
+            if dedicated_sites[e.kind] or M.society_milestone_kind(e) or not grid_index(e.id,1,math.huge)
                 or not grid_index(e.year,0,world.meta.year)
                 or not grid_index(e.region_id,1,#map.regions) then return end
             local r=map.regions[e.region_id]
