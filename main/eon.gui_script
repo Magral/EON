@@ -3952,6 +3952,75 @@ local function draw_origin_food(self,x,y,w,food,initial)
     add_text(self,x,y-15,value,.47,COLORS.muted)
 end
 
+local function draw_deep_colony_card(self,x,cy,w)
+    local reader=require "scripts.kalduzh_food_view"
+    local food=reader.read(self.world.planet)
+    local colony=reader.colony(self.world.planet)
+    if not colony then return food,false end
+    local card_w=math.min(w,556)
+    life_frame(self,x,cy,card_w,110,COLORS.migration)
+    local art_w=card_w*.38
+    local art_x=x-card_w*.5+art_w*.5+10
+    local portrait=require("hybrid.kalduzh_deep_portrait").mount(colony,self.world.meta.seed,art_x,cy,art_w,90)
+    self.nodes[#self.nodes+1]=portrait
+    local label_x=x+art_w*.5+5
+    add_text(self,label_x,cy+35,"ПОДЛЁДНАЯ КОЛОНИЯ КАЛЬДУЖЕЙ",.60,COLORS.text)
+    add_text(self,label_x,cy+15,"ТЕКУЩЕЕ СОСТОЯНИЕ · РЕГИОН "..colony.region_id,.43,COLORS.accent)
+    local amount=colony.biomass>0 and colony.biomass<.0005 and "<0,001"
+        or string.format("%.3f",colony.biomass):gsub("%.",",")
+    local biomass="Биомасса колонии: "..amount.." усл. ед."
+    add_text(self,label_x,cy-7,biomass,.50,COLORS.text)
+    local supply=string.format("Запас пищи: %.3f / %.3f усл. ед.",food.stock,food.capacity):gsub("%.",",",2)
+    add_text(self,label_x,cy-26,supply,.47,COLORS.muted)
+    if not colony.alive then
+        add_text(self,art_x,cy,"ЖИВОЙ МАССЫ НЕТ",.46,COLORS.muted)
+    end
+    return food,true
+end
+
+local function draw_kalduzh_capture(self,x,y,w,offer)
+    add_text(self,x,y-46,"ПИТАНИЕ ПОДЛЁДНОЙ КОЛОНИИ",.75,COLORS.selected)
+    add_text(self,x,y-74,"РЕГИОН "..offer.region_id,.48,COLORS.accent)
+    local r=offer.receipt
+    if r then
+        if r.choice=="boost_capture" then
+            add_text(self,x,y-113,"ЗАХВАТ УСИЛЕН · ПОТРАЧЕНО "..r.cost.." ЭХО",.63,COLORS.text)
+            local timing=r.remaining>0 and "Сезонов осталось: "..r.remaining or "Действие закончилось"
+            add_text(self,x,y-143,timing,.54,COLORS.accent)
+            local amount=string.format("%.3f",r.extra_consumed):gsub("%.",",")
+            add_text(self,x,y-171,"Взято сверх обычного: "..amount.." усл. ед.",.50,COLORS.muted)
+        else
+            add_text(self,x,y-119,"БЕЗ ВМЕШАТЕЛЬСТВА · 0 ЭХО",.63,COLORS.text)
+            add_text(self,x,y-148,"Колония продолжает питаться как прежде.",.54,COLORS.muted)
+        end
+        add_text(self,x,y-208,"Выбор уже сделан в году "..r.year,.48,COLORS.muted)
+    else
+        local left,right=x-142,x+142
+        life_frame(self,left,y-149,264,126,COLORS.selected)
+        life_frame(self,right,y-149,264,126,COLORS.accent)
+        add_text(self,left,y-106,"УСИЛИТЬ ЗАХВАТ",.58,COLORS.text)
+        add_text(self,left,y-130,"На "..offer.seasons.." сезона колония забирает больше.",.44,COLORS.text)
+        add_text(self,left,y-150,"Запас матов тратится быстрее.",.44,COLORS.muted)
+        add_text(self,right,y-106,"НЕ ВМЕШИВАТЬСЯ",.58,COLORS.text)
+        add_text(self,right,y-130,"Прежний расход пищи.",.44,COLORS.text)
+        add_text(self,right,y-150,"Дать колонии развиваться самой.",.44,COLORS.muted)
+        if self.save_blocked then
+            add_text(self,x,y-186,"Сохранение недоступно.",.47,COLORS.disaster)
+        else
+            if self.world.creator.influence>=offer.cost then
+                add_button(self,left,y-184,218,30,"УСИЛИТЬ · "..offer.cost.." ЭХО","kalduzh_capture_boost_capture",true)
+            else
+                add_text(self,left,y-184,"НУЖНО "..offer.cost.." ЭХО",.49,COLORS.disaster)
+            end
+            add_button(self,right,y-184,218,30,"НАБЛЮДАТЬ · 0 ЭХО","kalduzh_capture_observe",false)
+        end
+    end
+    local food,shown=draw_deep_colony_card(self,x,y-290,w)
+    if food and not shown then draw_origin_food(self,x,y-281,w,food,false) end
+    add_button(self,x,y-369,155,32,"НАЗАД","kalduzh_capture_close",false)
+    if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
+end
+
 local function draw_creator(self,g)
     local c=self.world.creator
     local x=g.width*.5
@@ -3960,6 +4029,11 @@ local function draw_creator(self,g)
     add_box(self,x,g.height*.48,w,g.height-110,COLORS.panel)
     add_text(self,x,y,"СОЗДАТЕЛЬ   /   ЭХО "..number(c.influence).." / 100",.77,COLORS.accent)
     local survey=self.archive_preview_enabled and EON.Creator.origin_survey(self.world)
+    local capture=survey and EON.Creator.kalduzh_capture(self.world)
+    if capture and self.kalduzh_capture_open then
+        draw_kalduzh_capture(self,x,y,w,capture)
+        return
+    end
     if survey and self.origin_survey_open then
         local title=survey.kind=="tidal" and "ПРИЛИВНАЯ НИША" or "ПОДЛЁДНАЯ НИША"
         add_text(self,x,y-46,title,.78,COLORS.selected)
@@ -3982,29 +4056,8 @@ local function draw_creator(self,g)
             end
             add_button(self,x,y-177,240,32,"ОСТАВИТЬ БЕЗ НАБЛЮДЕНИЯ","origin_survey_defer",false)
         end
-        -- This is a current niche card, not part of the stored survey snapshot.
-        local reader=require "scripts.kalduzh_food_view"
-        local food=reader.read(self.world.planet)
-        local colony=reader.colony(self.world.planet)
-        if colony then
-            local card_w,cy=math.min(w,556),y-290
-            life_frame(self,x,cy,card_w,110,COLORS.migration)
-            local art_w=card_w*.38
-            local art_x=x-card_w*.5+art_w*.5+10
-            local portrait=require("hybrid.kalduzh_deep_portrait").mount(colony,self.world.meta.seed,art_x,cy,art_w,90)
-            self.nodes[#self.nodes+1]=portrait
-            local label_x=x+art_w*.5+5
-            add_text(self,label_x,cy+35,"ПОДЛЁДНАЯ КОЛОНИЯ КАЛЬДУЖЕЙ",.60,COLORS.text)
-            add_text(self,label_x,cy+15,"ТЕКУЩЕЕ СОСТОЯНИЕ · РЕГИОН "..colony.region_id,.43,COLORS.accent)
-            local amount=colony.biomass>0 and colony.biomass<.0005 and "<0,001"
-                or string.format("%.3f",colony.biomass):gsub("%.",",")
-            local biomass="Биомасса колонии: "..amount.." усл. ед."
-            add_text(self,label_x,cy-7,biomass,.50,COLORS.text)
-            local supply=string.format("Запас пищи: %.3f / %.3f усл. ед.",food.stock,food.capacity):gsub("%.",",",2)
-            add_text(self,label_x,cy-26,supply,.47,COLORS.muted)
-            if not colony.alive then
-                add_text(self,art_x,cy,"ЖИВОЙ МАССЫ НЕТ",.46,COLORS.muted)
-            end
+        local food,shown=draw_deep_colony_card(self,x,y-290,w)
+        if shown then
             add_button(self,x,y-369,155,32,"НАЗАД","origin_survey_close",false)
         else
             add_button(self,x,y-229,155,32,"НАЗАД","origin_survey_close",false)
@@ -4013,7 +4066,10 @@ local function draw_creator(self,g)
         if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
         return
     elseif survey then
-        add_button(self,x,75,218,30,"НАБЛЮДЕНИЕ ЗА НИШЕЙ","origin_survey_open",false)
+        add_button(self,capture and x-118 or x,75,218,30,"НАБЛЮДЕНИЕ ЗА НИШЕЙ","origin_survey_open",false)
+        if capture then
+            add_button(self,x+118,75,218,30,capture.receipt and "ИТОГ ВЫБОРА · ПИТАНИЕ" or "ПИТАНИЕ КОЛОНИИ","kalduzh_capture_open",true)
+        end
     end
     local modes={{"low","РЕДКО"},{"medium","СРЕДНЕ"},{"high","ЧАСТО"}}
     for i,m in ipairs(modes) do
@@ -4740,6 +4796,7 @@ local function set_world(self, world, index, save_blocked)
     self.founding_notice,self.founding_read,self.founding_species=nil,nil,nil
     self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil
     self.technology_selected, self.creator_status, self.origin_survey_open = nil, nil, nil
+    self.kalduzh_capture_open=nil
     self.outcome_live, self.outcome_achievements = nil, nil
     sync_audio(self, true)
 end
@@ -5113,7 +5170,7 @@ local function apply_action(self, action)
     elseif action=="history_older" then
         self.history_offset=(self.history_offset or 0) + HISTORY_PAGE_SIZE
     elseif action == "view_creator" then
-        self.creator_status = nil
+        self.creator_status,self.kalduzh_capture_open = nil,nil
         if self.creator_modal_probe and not self.world.creator.pending then
             install_creator_modal_probe(self)
         end
@@ -5142,6 +5199,35 @@ local function apply_action(self, action)
                     print("EON ORIGIN SURVEY choice="..choice.." seed="..self.world.meta.seed)
                 end
             end
+        end
+    elseif self.view=="creator" and self.archive_preview_enabled and not self.creator_modal
+        and action:sub(1,16)=="kalduzh_capture_" then
+        local choice=action:sub(17)
+        local offer=EON.Creator.kalduzh_capture(self.world)
+        if choice=="close" then
+            self.kalduzh_capture_open,self.creator_status=nil,nil
+        elseif choice=="open" and offer then
+            self.kalduzh_capture_open,self.origin_survey_open,self.creator_status=true,nil,nil
+            if self.android_probe then
+                local r=offer.receipt
+                print("EON K2 CAPTURE OPEN region="..offer.region_id.." receipt="..(r and r.choice or "none")
+                    .." echo="..self.world.creator.influence..(r and " remaining="..r.remaining or ""))
+            end
+        elseif self.kalduzh_capture_open and offer and not offer.receipt and
+            (choice=="boost_capture" or choice=="observe") then
+            local ok,reason=require("scripts.kalduzh_capture_action").commit(self.world,choice,function()
+                return save_world(self)
+            end)
+            if ok then
+                self.creator_status="Выбор сохранён."
+                if self.android_probe then
+                    local r=self.world.creator.kalduzh_capture
+                    print("EON K2 CAPTURE SAVED choice="..r.choice.." region="..r.region_id
+                        .." cost="..r.cost.." echo="..r.influence_after.." remaining="..r.remaining)
+                end
+            elseif reason=="insufficient_influence" then self.creator_status="Недостаточно Эхо."
+            elseif reason=="save_failed" then self.creator_status="Не удалось сохранить. Выбор отменён."
+            else self.creator_status="Выбор больше недоступен." end
         end
     elseif string.sub(action,1,14) == "creator_level_" then
         EON.Creator.set_level(self.world,string.sub(action,15))

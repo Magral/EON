@@ -1,5 +1,6 @@
 -- Creator: optional contextual decisions, finite influence, deterministic annual effects.
 local DarkMats=require "scripts.kalduzh_dark_mats"
+local Tidal=require "scripts.kalduzh_tidal_stress"
 local M={}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function number(x,d) return tonumber(x) or d or 0 end
@@ -333,10 +334,70 @@ function M.choose_kalduzh_capture(world,choice_id)
     return true
 end
 
+local TIDAL_COST=6
+
+function M.kalduzh_tidal_stress(world)
+    local c=world.creator
+    if c.kalduzh_tidal_stress then
+        local copy={}
+        for k,v in pairs(c.kalduzh_tidal_stress) do copy[k]=v end
+        return {id=Tidal.EVENT_ID,region_id=copy.region_id,receipt=copy}
+    end
+    local site,species,population,stress=Tidal.measure(world)
+    if not site or stress<Tidal.OFFER_MIN then return end
+    return {id=Tidal.EVENT_ID,region_id=site,species_id=species.id,population=population,
+        stress=stress,cost=TIDAL_COST,seasons=Tidal.SEASONS}
+end
+
+function M.choose_kalduzh_tidal_stress(world,choice_id)
+    local c=world.creator
+    if c.kalduzh_tidal_stress then return false,"tidal_stress_already_chosen" end
+    if choice_id~="buffer_stress" and choice_id~="observe" then return false,"unknown_choice" end
+    local site,species,population,stress=Tidal.measure(world)
+    if not site or stress<Tidal.OFFER_MIN then return false,"tidal_stress_unavailable" end
+    local buffer=choice_id=="buffer_stress"
+    local cost=buffer and TIDAL_COST or 0
+    if c.influence<cost then return false,"insufficient_influence" end
+    local r={version=1,event_id=Tidal.EVENT_ID,region_id=site,species_id=species.id,
+        lineage_id=species.lineage_id,choice=choice_id,year=world.meta.year,
+        start_season=world.planet.climate.season_index,cost=cost,
+        influence_before=c.influence,influence_after=c.influence-cost,
+        population_before=population,stress_before=stress,
+        remaining=buffer and Tidal.SEASONS or 0,avoided_mortality=0}
+    c.influence=r.influence_after
+    c.kalduzh_tidal_stress=r
+    log(c,r.year,buffer and "chosen" or "observed",r.event_id,buffer and
+        "Создатель смягчил сезонную нагрузку на приливную колонию" or "Создатель не вмешался в жизнь приливной колонии",
+        buffer and cost or nil,site)
+    return true
+end
+
+-- Annual projection prevents a future-dated midyear entry from advancing
+-- the Chronicle's creator cursor past other choices made in that same year.
+local function close_kalduzh_capture(c,year)
+    local r=c.kalduzh_capture
+    if type(r)~="table" or r.version~=1 or r.event_id~=DarkMats.CAPTURE_ID
+        or r.choice~="boost_capture" or r.remaining~=0 or r.result_recorded
+        or type(r.region_id)~="number" or type(r.final_intake)~="number"
+        or not (r.final_intake>=0 and r.final_intake<math.huge) then return end
+    local intake=r.final_intake
+    local detail
+    if intake==0 then
+        detail="За последний сезон действия колония не питалась матами."
+    else
+        local amount=intake<.0005 and "менее 0,001" or string.format("%.3f",intake):gsub("%.",",")
+        detail="За последний сезон действия колония съела "..
+            amount.." усл. ед. матов."
+    end
+    r.result_recorded=true
+    log(c,year,"capture_observation",r.event_id,detail,nil,r.region_id)
+end
+
 function M.step(world,year)
     local c=world.creator
     if year<=c.last_year then return false end
     c.last_year=year
+    close_kalduzh_capture(c,year)
     -- Passive accrual plus a small bonus for living societies, not a reward for disasters.
     c.influence=clamp(c.influence+.75+.10*math.min(4,number(world.civilization.living_societies)),0,100)
     local remaining={}

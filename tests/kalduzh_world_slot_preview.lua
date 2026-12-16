@@ -201,6 +201,93 @@ print(("PASS dark mats, site=2 stock %.5f -> %.5f; cutoff %.5f, save/reload; unc
 print(("PASS deep precursor site 2, %.5f -> %.5f at year 8; cutoff %.5f at year 25; no return from extinction"):format(
     p_initial,p_fed_eight,p_cutoff_25))
 
+local Tidal=require "scripts.kalduzh_tidal_stress"
+local function new_tidal(seed)
+    files[path("eon_world_3")],files[path("eon_world_3_backup")]=nil,nil
+    local ticket,card=Slots.preview_kalduzh_world(seed,"tidal")
+    assert(ticket,card)
+    return assert(Slots.create_from_preview(3,ticket))
+end
+local tidal=new_tidal(1152019)
+assert(not E.Creator.kalduzh_tidal_stress(tidal))
+assert(not E.Creator.kalduzh_tidal_stress(normal))
+for _=1,8 do step(tidal) end
+local calm=new_tidal(15122)
+for _=1,8 do step(calm) end
+local cs,_,_,calm_delta=Tidal.measure(calm)
+assert(cs==71 and calm_delta==0 and calm.creator.influence>=6)
+assert(not E.Creator.kalduzh_tidal_stress(calm))
+local calm_before=copy(calm)
+local _,tidal_reason=E.Creator.choose_kalduzh_tidal_stress(calm,"buffer_stress")
+assert(tidal_reason=="tidal_stress_unavailable")
+equal(calm,calm_before,"no offer or payment in a naturally unstressed season")
+local other_tide=new_tidal(15050)
+for _=1,34 do step(other_tide,true) end
+assert(E.Creator.kalduzh_tidal_stress(other_tide).region_id==19)
+local tidal_offer=assert(E.Creator.kalduzh_tidal_stress(tidal))
+assert(tidal_offer.region_id==12 and tidal_offer.cost==6 and tidal_offer.seasons==4
+    and tidal_offer.stress>.025)
+local poor=copy(tidal)
+poor.creator.influence=5
+local _,poor_reason=E.Creator.choose_kalduzh_tidal_stress(poor,"buffer_stress")
+assert(poor_reason=="insufficient_influence" and not poor.creator.kalduzh_tidal_stress)
+local watched,ignored=copy(tidal),copy(tidal)
+local tidal_before=copy(tidal.planet)
+local echo,spent=tidal.creator.influence,tidal.creator.accounting.spent
+assert(E.Creator.choose_kalduzh_tidal_stress(watched,"observe"))
+assert(E.Creator.choose_kalduzh_tidal_stress(tidal,"buffer_stress"))
+assert(tidal.creator.influence==echo-6 and tidal.creator.accounting.spent==spent+6)
+assert(watched.creator.influence==echo and watched.creator.accounting.spent==spent)
+assert(not E.Creator.choose_kalduzh_tidal_stress(tidal,"buffer_stress"))
+equal(tidal.planet,tidal_before,"no direct climate, food, trait or population change")
+equal(tidal.creator.pending,watched.creator.pending,"ordinary signs untouched")
+local function k2(w)
+    for _,s in ipairs(w.planet.biosphere.species) do if s.id=="kalduzh_precursor" then return s end end
+end
+local t,m=k2(tidal),k2(watched)
+local res=tidal.creator.kalduzh_tidal_stress
+assert(res.remaining==4 and res.avoided_mortality==0 and res.year==8)
+-- Sample immediately after consumer mortality, before the ordinary
+-- disease/competition pass. That pass still acts on the changed cohort.
+local ecology_season=E.Ecology.season
+local before_health={}
+E.Ecology.season=function(w,scale)
+    before_health[w]=k2(w).populations[12]
+    return ecology_season(w,scale)
+end
+step(tidal,true); step(watched,true); step(ignored,true)
+E.Ecology.season=ecology_season
+assert(res.remaining==3 and res.avoided_mortality>0)
+assert(math.abs(before_health[tidal]-before_health[watched]-res.avoided_mortality)<1e-12)
+assert(t.populations[12]>m.populations[12])
+assert(tidal.planet.biosphere.species[1].populations[12]==watched.planet.biosphere.species[1].populations[12])
+assert(E.Save.save(tidal,"tidal_buffer_mid"))
+local tidal_resumed=assert(E.Save.load("tidal_buffer_mid"))
+equal(tidal,tidal_resumed,"mid-effect save")
+assert(not E.Creator.choose_kalduzh_tidal_stress(tidal_resumed,"buffer_stress"))
+for i=2,4 do
+    step(tidal,true); step(tidal_resumed,true); step(watched,true); step(ignored,true)
+    assert(res.remaining==4-i)
+end
+equal(tidal,tidal_resumed,"effect continues exactly after reload")
+equal(watched.planet,ignored.planet,"observe does not change habitat or ecology")
+equal(tidal.planet.climate,watched.planet.climate,"climate unchanged")
+equal(tidal.rng_states,watched.rng_states,"ordinary RNG unchanged")
+equal(tidal.planet.kalduzh_origin,watched.planet.kalduzh_origin,"no new occupied site")
+equal(t.founder_traits,m.founder_traits,"not a hereditary trait")
+equal(t.diet,m.diet,"does not overwrite diet")
+assert(res.avoided_mortality>0 and t.populations[12]>m.populations[12] and t.populations[11]==0)
+assert(tidal.creator.accounting.spent==spent+6 and tidal.meta.year==9)
+local without_receipt=copy(tidal)
+without_receipt.creator.kalduzh_tidal_stress=nil
+local total_avoided=res.avoided_mortality
+print(("PASS tidal K2 site 12, fit loss %.6f; year 9 pop %.6f / %.6f; modeled habitat mortality reduced %.6f, site 71 calm"):format(
+    tidal_offer.stress,t.populations[12],m.populations[12],total_avoided))
+step(tidal,true); step(without_receipt,true)
+equal(tidal.planet,without_receipt.planet,"fifth season without buffering")
+assert(res.avoided_mortality==total_avoided and res.remaining==0)
+
+
 -- Direct Creator entry on a genuinely prepared subglacial slot.
 local action_world=new_subglacial(15050)
 assert(not E.Creator.kalduzh_capture(weak) and not E.Creator.kalduzh_capture(normal))
@@ -268,9 +355,47 @@ assert(action_world.meta.year==9 and a.deep_precursor.population>b.deep_precurso
     and a.dark_mats.stock<b.dark_mats.stock)
 print(("PASS Creator capture year 9 site 2, pop %.5f vs %.5f, mats %.5f vs %.5f, extra intake %.5f"):format(
     a.deep_precursor.population,b.deep_precursor.population,a.dark_mats.stock,b.dark_mats.stock,r.extra_consumed))
+local completed={}
+for _,item in ipairs(action_world.chronicle.entries) do
+    if item.ref==r.event_id then completed[#completed+1]=item end
+end
+assert(#completed==2 and completed[2].kind=="capture_observation")
+assert(completed[2].related_id==completed[1].id and completed[2].region_id==2 and completed[2].year==9)
+assert(r.result_recorded and r.final_intake==a.deep_precursor.last_consumed and r.final_season==4)
+assert(completed[2].detail:find("За последний сезон",1,true))
+assert(not control.creator.kalduzh_capture.result_recorded)
+assert(E.Chronicle.collect(action_world)==0)
 local after=copy(action_world)
 after.creator.kalduzh_capture=nil
 local consumed=r.consumed
 step(action_world,true); step(after,true)
 assert(r.remaining==0 and r.consumed==consumed)
 equal(action_world.planet,after.planet,"fifth season ordinary")
+
+-- A completed receipt from an older build has no sampled final season.
+local legacy_capture=copy(action_world)
+legacy_capture.creator.kalduzh_capture.final_intake=nil
+legacy_capture.creator.kalduzh_capture.final_season=nil
+legacy_capture.creator.kalduzh_capture.result_recorded=nil
+for _=1,4 do step(legacy_capture,true) end
+assert(not legacy_capture.creator.kalduzh_capture.result_recorded)
+
+-- Completion in midyear stays pending until the normal annual collect.
+local shifted=new_subglacial(15050)
+for _=1,8 do step(shifted) end
+step(shifted,true)
+shifted.creator.influence=shifted.creator.influence+4 -- funds the separate survey in this cursor test
+assert(E.Creator.choose_kalduzh_capture(shifted,"boost_capture"))
+for _=1,4 do step(shifted,true) end
+local sr=shifted.creator.kalduzh_capture
+assert(sr.final_intake and sr.final_season==1 and not sr.result_recorded and shifted.meta.year==9)
+local same_year_spend=shifted.creator.influence
+assert(same_year_spend>=4 and E.Creator.choose_origin_survey(shifted,"shelter"))
+E.Chronicle.collect(shifted)
+for _=1,3 do step(shifted,true) end
+local found_survey,found_capture=false,false
+for _,entry in ipairs(shifted.chronicle.entries) do
+    if entry.ref=="k2-origin-survey-v1" then found_survey=entry.year==9 end
+    if entry.kind=="capture_observation" then found_capture=entry.year==10 and entry.related_id~=nil end
+end
+assert(found_survey and found_capture and sr.result_recorded)

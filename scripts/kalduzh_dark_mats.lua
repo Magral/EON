@@ -94,6 +94,7 @@ local function feed(o,m,boost)
     local deaths=c.population*.045*.25
     local next_population=c.population+births-deaths
     c.population=next_population>=.0005 and math.min(c.capacity,next_population) or 0
+    return intake
 end
 
 -- Only a real Biosphere season consumes one slot of the existing effect.
@@ -109,6 +110,10 @@ function M.season(world)
     local growth=m.stock*.40*flux*(1-m.stock/m.capacity)
     local turnover=m.stock*.085
     m.stock=math.max(0,math.min(m.capacity,m.stock+(growth-turnover)*.25))
-    feed(o,m,boost)
+    local intake=feed(o,m,boost)
+    if boost and boost.remaining==0 and intake~=nil then
+        boost.final_intake=intake
+        boost.final_season=world.planet.climate.current_season_index
+    end
 end
 return M

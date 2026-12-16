@@ -1,4 +1,6 @@
 local EON = {}
+local SpeciesFit = require "scripts.species_habitat_fit"
+local Tidal = require "scripts.kalduzh_tidal_stress"
 local DarkMats = require "scripts.kalduzh_dark_mats"
 local Ecology = require "scripts.ecology"
 EON.Ecology = Ecology
@@ -402,17 +404,7 @@ local DEFINITIONS = {
     }
 }
 
-local function suitability(species, region)
-    local habitat = species.habitats and species.habitats[region.biome] or 0.05
-    local traits = species.traits or {}
-    local optimum = traits.thermal_optimum or 0.5
-    local tolerance = math.max(0.1, traits.tolerance or 0.5)
-    local thermal_fit = clamp(1 - math.abs((region.temperature or 0.5) - optimum) / tolerance, 0.05, 1)
-    local moisture_optimum = traits.moisture_optimum or 0.5
-    local moisture_tolerance = math.max(0.28, tolerance * 0.95)
-    local moisture_fit = clamp(1 - math.abs((region.moisture or 0.5) - moisture_optimum) / moisture_tolerance, 0.25, 1)
-    return clamp(habitat * (0.55 + thermal_fit * 0.45) * (0.65 + moisture_fit * 0.35), 0, 1)
-end
+local suitability = SpeciesFit.suitability
 
 EON.Species = {
     create = function() return clone(DEFINITIONS) end,
@@ -647,9 +639,7 @@ local function species_total(species)
     return total
 end
 
-local function fitness(species, region)
-    return suitability(species, region) * (0.72 + (species.traits.resilience or 0.5) * 0.28)
-end
+local fitness = SpeciesFit.fitness
 
 local function diet_overlap(a, b)
     if a.role == "producer" or b.role == "producer" then
@@ -1077,7 +1067,7 @@ local function apply_predation(map, biosphere, by_id, scale)
     end
 end
 
-local function update_consumers(map, biosphere, by_id, scale)
+local function update_consumers(map, biosphere, by_id, scale, tidal_protection)
     scale = tonumber(scale) or 1
     local snapshot = {}
     for species_index = 1, #biosphere.species do
@@ -1114,7 +1104,13 @@ local function update_consumers(map, biosphere, by_id, scale)
                     competition_sum = competition_sum + pressure
                     occupied_regions = occupied_regions + 1
                     local births = population * species.base_growth * fit * food_factor * competition_factor * scale
-                    local deaths = population * (species.base_mortality + (1 - food_factor) * 0.12 + (1 - fit) * 0.045 + pressure * 0.008) * scale
+                    local habitat_loss=(1-fit)*.045
+                    if tidal_protection and species.id==tidal_protection.species_id
+                        and species.lineage_id==tidal_protection.lineage_id and region_index==tidal_protection.region_id then
+                        local relief=Tidal.relief(tidal_protection,species,region,fit,population,scale)
+                        habitat_loss=habitat_loss-relief
+                    end
+                    local deaths = population * (species.base_mortality + (1 - food_factor) * 0.12 + habitat_loss + pressure * 0.008) * scale
                     species.populations[region_index] = clamp(population + births - deaths, 0, capacity)
                 end
             end
@@ -1458,7 +1454,7 @@ function Biosphere.season_step(world, rng)
     local recovery = ensure_recovery_state(biosphere)
     update_producers(map, biosphere, 0.25, recovery.active and recovery.intensity or 0, climate.insolation)
     apply_predation(map, biosphere, by_id, 0.25)
-    update_consumers(map, biosphere, by_id, 0.25)
+    update_consumers(map, biosphere, by_id, 0.25, Tidal.season(world))
     local migration_scale = 0.25 * (1 + (recovery.active and recovery.intensity or 0) * 0.35)
     Ecology.season(world, 0.25)
     Biosphere.migrate(map, biosphere, migration_scale, season_index ~= 1, run and run.start and run)

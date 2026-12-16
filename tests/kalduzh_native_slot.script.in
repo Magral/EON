@@ -36,6 +36,31 @@ local function test()
         for k in pairs(b) do assert(a[k]~=nil) end
     end
     for i=1,8 do equal(species[i],ordinary.planet.biosphere.species[i]) end
+    local buffered=assert(Slots.load(2))
+    local function phase_tide(w)
+        local state=E.RNG.for_biosphere(w)
+        E.Biosphere.season_step(w,state)
+        w.rng_states.biosphere=state:get_state()
+    end
+    for _=1,32 do phase_tide(buffered) end
+    assert(E.Save.save(buffered,"tidal_stress_initial"))
+    local unbuffered=assert(E.Save.load("tidal_stress_initial"))
+    assert(E.Creator.choose_kalduzh_tidal_stress(unbuffered,"observe"))
+    assert(E.Creator.choose_kalduzh_tidal_stress(buffered,"buffer_stress"))
+    phase_tide(buffered); phase_tide(unbuffered)
+    assert(E.Save.save(buffered,"tidal_stress_mid"))
+    local resumed_tide=assert(E.Save.load("tidal_stress_mid"))
+    assert(resumed_tide.creator.kalduzh_tidal_stress.remaining==3)
+    assert(not E.Creator.choose_kalduzh_tidal_stress(resumed_tide,"buffer_stress"))
+    for _=1,3 do phase_tide(buffered); phase_tide(resumed_tide); phase_tide(unbuffered) end
+    equal(buffered,resumed_tide)
+    equal(buffered.planet.climate,unbuffered.planet.climate)
+    local treatment=buffered.creator.kalduzh_tidal_stress
+    assert(treatment.remaining==0 and treatment.avoided_mortality>0)
+    local positive=buffered.planet.biosphere.species[9].populations[12]
+    local control=unbuffered.planet.biosphere.species[9].populations[12]
+    assert(positive>control)
+    print(("EON K2 TIDAL BUFFER PASS site=12 year=%d pop=%.6f/%.6f"):format(buffered.meta.year,positive,control))
     local rng=E.RNG.for_biosphere(world)
     for _=1,25 do E.Biosphere.step(world,rng) end
     assert(not precursor.extinct and precursor.populations[12]>.8 and precursor.populations[11]==0)
@@ -75,6 +100,15 @@ local function test()
     assert(not E.Creator.choose_kalduzh_capture(resumed,"boost_capture"))
     for _=1,3 do phase(boost); phase(resumed); phase(observe) end
     equal(boost,resumed)
+    local observed=0
+    for _,entry in ipairs(resumed.chronicle.entries) do
+        if entry.kind=="capture_observation" then
+            assert(entry.region_id==2 and entry.related_id and entry.year==9)
+            observed=observed+1
+        end
+    end
+    assert(observed==1 and resumed.creator.kalduzh_capture.result_recorded)
+    print("EON K2 CAPTURE CHRONICLE PASS completed_once=true linked=true")
     assert(boost.creator.kalduzh_capture.remaining==0 and boost.creator.kalduzh_capture.extra_consumed>0)
     local ba,bb=boost.planet.kalduzh_origin,observe.planet.kalduzh_origin
     assert(ba.deep_precursor.population>bb.deep_precursor.population and ba.dark_mats.stock<bb.dark_mats.stock)
