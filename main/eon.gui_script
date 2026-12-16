@@ -2928,6 +2928,7 @@ local function draw_civilization_hero(self,g,region,settlement,society)
 end
 
 local function draw_civilization_panel(self,g,c,living,settlement,scene_region,show_map,scene_society)
+    self.shore_survey_anchor=nil
     local community=require("pixel.observations").k2_habitat(settlement,scene_society)
     local under_ice=community=="subglacial"
     local x=g.side_left+g.side_width*.5
@@ -2949,7 +2950,20 @@ local function draw_civilization_panel(self,g,c,living,settlement,scene_region,s
         add_text(self,x,scene_top-83,integer(settlement.population).." ЖИТ.",.72,COLORS.text)
         add_text(self,x,scene_top-110,compact_species_name("РЕГИОН "..scene_region.id.." · "..
             (under_ice and "Подо льдом" or community=="tidal" and "Приливная зона" or biome and biome.name or "неизвестный биом"),scene_w-12,.42),.42,COLORS.muted)
-        add_button(self,x,scene_bottom-37,scene_w,27,community and "ДАННЫЕ ПОСЕЛЕНИЯ" or "КРУПНЫЙ ПЛАН","settlement_region_"..scene_region.id,false)
+        local offer,receipt
+        if community=="tidal" then
+            offer,receipt=require("scripts.k2_tidal_survey_panel").read(self.world,scene_region.id,settlement.id)
+        end
+        local go="settlement_region_"..scene_region.id
+        if offer or receipt then
+            local bw=(scene_w-8)*.5
+            add_button(self,x-scene_w*.254,scene_bottom-37,bw,27,"ПОСЕЛЕНИЕ",go,false)
+            add_button(self,x+scene_w*.254,scene_bottom-37,bw,27,
+                offer and "ЗАМЕР БЕРЕГА" or "ОБСЛЕДОВАНИЕ","shore_survey_open",offer~=nil)
+            self.shore_survey_anchor={world=self.world,slot=self.world_index,site=scene_region.id,town=settlement.id}
+        else
+            add_button(self,x,scene_bottom-37,scene_w,27,community and "ДАННЫЕ ПОСЕЛЕНИЯ" or "КРУПНЫЙ ПЛАН",go,false)
+        end
     else
         local state=#living==0 and "Разумная жизнь\nещё не возникла" or "В этом мире пока\nнет поселений"
         local empty=add_text(self,x,scene_bottom+scene_h*.57,state,.57,COLORS.text)
@@ -3620,6 +3634,9 @@ local function draw_history_event(self, g, event, cause, effect, era)
         add_box(self,ix,heading-210,100,23,COLORS.panel)
         add_text(self,ix,heading-62,"ДО",.53,COLORS.text)
         add_text(self,ix,heading-210,"ПОСЛЕ",.53,COLORS.accent)
+    elseif event.source=="civilization" and event.kind=="k2_tidal_survey_measured" then
+        require("scripts.k2_tidal_survey_panel").chronicle(self,ix,heading-192,image_width,287,event,
+            {box=add_box,text=add_text,colors=COLORS})
     else
         add_atlas_image(self,ix,heading-192,image_width,287,ChronicleView.art(event),.20)
     end
@@ -3942,6 +3959,9 @@ local function draw_history(self, g)
                 {id=site.id,alive=true,ordinary_biomass=1},self.world.meta.seed,x,iy,card_width-12,image_height)
         elseif site then
             self.nodes[#self.nodes+1]=require("hybrid.kalduzh_deep_portrait").detail(self.world.meta.seed,x,iy,card_width-12,image_height)
+        elseif event.source=="civilization" and event.kind=="k2_tidal_survey_measured" then
+            require("scripts.k2_tidal_survey_panel").chronicle(self,x,iy,card_width-12,image_height,event,
+                {box=add_box,text=add_text,colors=COLORS})
         elseif not pair then
             add_atlas_image(self,x,iy,card_width-12,image_height,ChronicleView.art(event),.20)
         else
@@ -4975,6 +4995,12 @@ local function render(self)
             draw_civilization_hero(self,g,region,settlement,society)
         end
         draw_civilization_panel(self,g,c,living,settlement,region,show_map,society)
+        local open=self.shore_survey_modal
+        if open and open.world==self.world and open.slot==self.world_index then
+            local survey=require "scripts.k2_tidal_survey_panel"
+            local offer,receipt=survey.read(self.world,open.site,open.town)
+            survey.draw(self,g,open,offer,receipt,{box=add_box,text=add_text,button=add_button,colors=COLORS})
+        end
     elseif self.view == "diplomacy" then
         clear_particles(self)
         draw_diplomacy(self, g)
@@ -5125,6 +5151,7 @@ local function change_audio_settings(self, action)
 end
 
 local function set_world(self, world, index, save_blocked)
+    self.shore_survey_anchor,self.shore_survey_modal,self.shore_survey_error,self.shore_survey_unsaved=nil,nil,nil,nil
     if self.archive_previews then
         self.archive_previews[self.world_index or index] = nil
         self.archive_previews[index] = nil
@@ -5358,6 +5385,41 @@ local function install_creator_modal_probe(self)
 end
 
 local function apply_action(self, action)
+    if action:sub(1,13)=="shore_survey_" then
+        if self.view~="civilization" or self.creator_modal then return end
+        local open=self.shore_survey_modal
+        local anchor=self.shore_survey_anchor
+        local panel=require "scripts.k2_tidal_survey_panel"
+        if action=="shore_survey_open" and not open and anchor and anchor.world==self.world
+            and anchor.slot==self.world_index then
+            local offer,receipt=panel.read(self.world,anchor.site,anchor.town)
+            if not offer and not receipt then return end
+            self.shore_survey_modal={world=self.world,slot=self.world_index,site=anchor.site,town=anchor.town,
+                id=offer and offer.choice_id,previous_pause=self.paused}
+            self.shore_survey_error=nil
+            self.paused=true
+            if self.android_probe then
+                print("EON K2 SHORE SURVEY OPEN region="..anchor.site.." "..(offer and "offer" or receipt.status))
+            end
+        elseif action=="shore_survey_close" and open then
+            self.shore_survey_modal,self.shore_survey_error=nil,nil
+            self.paused=open.previous_pause
+        elseif action=="shore_survey_pay" and open and open.world==self.world and open.slot==self.world_index then
+            local active=panel.read(self.world,open.site,open.town)
+            if not active or active.choice_id~=open.id then return end
+            local ok,reason=EON.TidalSurvey.commit(self.world,active.choice_id,"survey",function() return save_world(self) end)
+            self.shore_survey_error=not ok and (reason=="save_failed" and "Не удалось сохранить. Оплата отменена."
+                or "Обследование больше недоступно.") or nil
+            if ok and self.android_probe then
+                print("EON K2 SHORE SURVEY PAID region="..open.site.." id="..open.id)
+            end
+        else
+            return
+        end
+        self.scene_dirty=true
+        sync_audio(self)
+        return
+    end
     if action:sub(1,8)=="reserve_" then
         if self.view~="settlement" or self.creator_modal then return end
         local ui=require "scripts.k2_reserve_action"
@@ -6127,6 +6189,9 @@ function update(self, dt)
             local creator_was_pending = self.world.creator and self.world.creator.pending ~= nil
             local reserve_intent=self.world.creator.k2_reserve_intent
             local reserve_before=reserve_intent and reserve_intent.status=="queued" and reserve_intent.id
+            local origin=self.world.planet.kalduzh_origin
+            local shore_before=origin and origin.kind=="tidal"
+                and require("scripts.k2_tidal_survey_panel").pending_id(self.world)
             local profile = self.profile
             local started = profile and socket.gettime()
             if not Story.advance(self) then
@@ -6135,6 +6200,17 @@ function update(self, dt)
                 return
             end
             self.world.rng_states.biosphere = self.rng:get_state()
+            local shore=shore_before and EON.TidalSurvey.status(self.world)
+            if shore and shore.choice_id==shore_before and shore.status~="awaiting_winter" then
+                local saved,reason=save_world(self)
+                self.shore_survey_unsaved=not saved and shore.choice_id or nil
+                if not saved then print("EON K2 SHORE SURVEY SAVE ERROR: "..tostring(reason)) end
+                if self.android_probe and shore.winter then
+                    print(("EON K2 SHORE SURVEY WINTER home=%d refuge=%d year=%d home_index=%.9f refuge_index=%.9f both=%s saved=%s"):
+                        format(shore.region_id,shore.target_region_id,shore.winter.year,shore.winter.home.water_index,
+                            shore.winter.refuge.water_index,tostring(shore.winter.both_water_conditions),tostring(saved)))
+                end
+            end
             local reserve_after=reserve_before and self.world.creator.k2_reserve_intent
             if reserve_after and reserve_after.id==reserve_before and reserve_after.status~="queued" then
                 local saved,reason=save_world(self)

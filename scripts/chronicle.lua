@@ -1,4 +1,5 @@
 -- Bounded causal chronicle and autonomous historical cycles.
+local TidalSurvey=require "scripts.kalduzh_tidal_survey"
 local M={}
 local function n(x,d) return tonumber(x) or d or 0 end
 local function unit(x) return math.max(0,math.min(1,n(x))) end
@@ -35,7 +36,7 @@ function M.confirm(run,event)
     if previous and previous.id<expired then event.previous=nil end
     return event.id
 end
-local names={k2_civic_reserve_used="Община достала корм из запаса",kalduzh_dispersal_sustained="Первый корм в новой подлёдной нише",microshield_inherited="Мелкие щитки передались потомкам",planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
+local names={k2_tidal_survey_measured="Что показала зима у двух берегов",k2_civic_reserve_used="Община достала корм из запаса",kalduzh_dispersal_sustained="Первый корм в новой подлёдной нише",microshield_inherited="Мелкие щитки передались потомкам",planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
     collapse="Крах общества",revival="Возрождение общества",fragmentation="Разделение общества",
     government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",
     technology="Открытие технологии",era_transition="Новая технологическая эпоха",school="Научная школа",
@@ -217,6 +218,10 @@ local function normalize(world,source,e)
         item.source="civilization"
         item.ref=e.ref
         item.data=e.data
+    elseif source=="k2_tidal_survey" and e.kind=="k2_tidal_survey_measured" then
+        item.source="civilization"
+        item.ref=e.ref
+        item.data=e.data
     elseif source=="adaptation" and e.kind=="kalduzh_dispersal_sustained" then
         item.ref=e.ref
         item.data=e.data -- newly made scalar snapshot, no reference to the simulation receipts
@@ -339,6 +344,33 @@ local function civic_reserve_event(world)
             actor_name=actor,lineage_id=actor and r.lineage_id}}
 end
 
+-- A winter fact is not a forecast or a route. Freeze only the witnesses
+-- from the completed local autumn+winter transaction, never today's coast.
+local function tidal_survey_event(world)
+    local r=TidalSurvey.status(world)
+    if not r or r.status~="measured" then return end
+    local o=world.planet.kalduzh_origin
+    local a,b=r.autumn,r.winter
+    local regions=world.planet.map.regions
+    local home,other=regions[r.region_id],regions[r.target_region_id]
+    if not home or home.id~=r.region_id or not other or other.id~=r.target_region_id
+        or o.site~=r.region_id or r.society_id~=o.community_id
+        or type(r.society_id)~="string" or r.society_id==""
+        or type(r.settlement_id)~="string" or r.settlement_id==""
+        or not a.home.water_condition or not season_stamp(b,world.meta.year) then return end
+    local ref=table.concat({"k2-shore",world.meta.seed,r.settlement_id,r.region_id,r.target_region_id,a.year,a.season},":")
+    if r.choice_id~=ref then return end
+    return {year=b.year,region_id=r.region_id,civilization_id=r.society_id,
+        kind="k2_tidal_survey_measured",ref=ref,
+        data={model=r.model,settlement_id=r.settlement_id,target_region_id=r.target_region_id,
+            autumn_season=a.season,winter_season=b.season,
+            autumn_home_in_range=a.home.water_condition,autumn_other_in_range=a.refuge.water_condition,
+            winter_home_in_range=b.home.water_condition,winter_other_in_range=b.refuge.water_condition,
+            autumn_home_index=a.home.water_index,autumn_other_index=a.refuge.water_index,
+            winter_home_index=b.home.water_index,winter_other_index=b.refuge.water_index,
+            source_id=r.payment.source_id,food_spent=r.payment.food,mineral_spent=r.payment.minerals}}
+end
+
 function M.collect(world)
     local h=M.initialize(world)
     local b,cl,c=world.planet.biosphere,world.planet.climate,world.civilization
@@ -350,6 +382,8 @@ function M.collect(world)
     }
     local civic=civic_reserve_event(world)
     if civic then sources[#sources+1]={"k2_civic",{civic}} end
+    local survey=tidal_survey_event(world)
+    if survey then sources[#sources+1]={"k2_tidal_survey",{survey}} end
     local microshield,dispersal=local_microshield_event(world),local_dispersal_event(world)
     if microshield or dispersal then
         local adaptation={}
@@ -393,7 +427,7 @@ function M.collect(world)
         e.id=h.sequence
         e.order=nil; e.index=nil
         -- Only link actual logged relationships, not guessed correlations.
-        if e.source=="creator" or e.kind=="peace" or e.predecessor_id or e.kind=="extinction" or e.kind=="collapse_record" or e.kind=="k2_civic_reserve_used" then
+        if e.source=="creator" or e.kind=="peace" or e.predecessor_id or e.kind=="extinction" or e.kind=="collapse_record" or e.kind=="k2_civic_reserve_used" or e.kind=="k2_tidal_survey_measured" then
         for i=#h.entries,1,-1 do
             local p=h.entries[i]
             local related=false
@@ -404,8 +438,8 @@ function M.collect(world)
             elseif e.kind=="extinction" and p.kind=="disaster" and p.year==e.year then
                 for _,id in ipairs(p.extinctions or {}) do if id==e.species_id then related=true end end
             elseif e.kind=="collapse_record" and p.kind=="collapse" and p.society_id==e.society_id then related=true
-            elseif e.kind=="k2_civic_reserve_used" and p.kind=="founding" and p.society_id==e.society_id
-                and p.region_id==e.region_id then related=true end
+            elseif (e.kind=="k2_civic_reserve_used" or e.kind=="k2_tidal_survey_measured")
+                and p.kind=="founding" and p.society_id==e.society_id and p.region_id==e.region_id then related=true end
             if related then e.related_id=p.id; break end
         end
         end

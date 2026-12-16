@@ -40,6 +40,7 @@ local function creator_effect(event)
     return event.kind=="effect_complete" or event.kind=="effect_lost"
 end
 function M.art(event)
+    if event.source=="civilization" and event.kind=="k2_tidal_survey_measured" then return "insight" end
     if event.source=="creator" then
         local v=event.detail
         if creator_scene[v] then return v end
@@ -87,7 +88,32 @@ function M.civic_reserve_scene(world,event)
         text=beginning.."\n\n"..ending}
 end
 
+-- Lay text uses only the saved comparison, not conditions visible today.
+local function survey_detail(event)
+    local d=event.data
+    if type(d)~="table" or d.model~="k2:local-shore-survey-v1"
+        or d.autumn_season~=3 or d.winter_season~=4 or d.autumn_home_in_range~=true
+        or type(d.autumn_other_in_range)~="boolean" or type(d.winter_home_in_range)~="boolean"
+        or type(d.winter_other_in_range)~="boolean" then return "Сравнение берегов не сохранилось." end
+    local autumn=d.autumn_other_in_range and "Осенью замеры воды у двух берегов укладывались в один диапазон."
+        or "Осенью замер воды у своего берега уложился в диапазон, у соседнего — нет."
+    local winter
+    if d.winter_home_in_range and d.winter_other_in_range then
+        winter=d.autumn_other_in_range and "Зимой показатели обоих берегов остались в этих пределах."
+            or "К зимнему замеру показатель соседнего берега тоже вошёл в этот диапазон."
+    elseif d.winter_other_in_range then
+        winter="К зиме у своего берега показатель вышел за пределы, у соседнего оказался в них."
+    elseif d.winter_home_in_range then
+        winter=d.autumn_other_in_range and "К зиме в этих пределах остался только свой берег."
+            or "Зимний замер не изменил картину: в пределах диапазона остался только свой берег."
+    else
+        winter="К зиме ни один из двух берегов не остался в пределах диапазона."
+    end
+    return autumn.." Община выделила корм и минералы на зимнюю проверку. "..winter
+end
+
 function M.detail(event,world)
+    if event.source=="civilization" and event.kind=="k2_tidal_survey_measured" then return survey_detail(event) end
     local detail=event.detail or ""
     if event.source=="creator" then
         if creator_effect(event) then return creator_choice[detail] or detail end
