@@ -1943,6 +1943,22 @@ local function save_digest(snapshot)
     return hash_value(value)
 end
 
+-- Share the existing deterministic save codec with a pending turn quote.
+-- A pending field and the loader-only recovery notice are not world changes.
+function Save.boundary_stamp(world, omitted_chronicle_key)
+    if not has_current_world(world) or type(world.chronicle)~="table" then return nil end
+    local projected={}
+    for key,value in pairs(world) do projected[key]=value end
+    projected.meta=clone(world.meta)
+    projected.meta.save_revision=nil
+    projected.meta.recovered_from_backup=nil
+    projected.chronicle={}
+    for key,value in pairs(world.chronicle) do
+        if key~=omitted_chronicle_key then projected.chronicle[key]=value end
+    end
+    return save_digest(projected)
+end
+
 local function validate_saved_world(world)
     if not has_current_world(world) then
         return Save.migrate(world)

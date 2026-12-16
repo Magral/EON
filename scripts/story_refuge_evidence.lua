@@ -69,11 +69,12 @@ function M.select(c,a,pages)
     return a
 end
 
-function M.render(a)
+function M.render(a,site_specific)
     if type(a)~="table" or a.reason~="host_shortage" or not shortage(a.food,a.security) then return end
+    local where=site_specific and site(a.region) and ("В посёлке в секторе "..a.region) or "В соседнем посёлке"
     if a.food<1 then
-        return "В соседнем посёлке было слишком мало припасов, чтобы принять переселенцев."
+        return where.." было слишком мало припасов, чтобы принять переселенцев."
     end
-    return "В соседнем посёлке еды не хватало даже своим."
+    return where.." еды не хватало даже своим."
 end
 return M

@@ -3,18 +3,23 @@ local Turn=require "scripts.civilization_turn"
 local View=require "scripts.chronicle_view"
 local Navigation=require "scripts.ui_navigation"
 local E=require "scripts.eon"
+local Legacy=require "scripts.civilization_turn_legacy"
+local Story=require "scripts.story_view"
+local Editor=require "scripts.story_editor"
+local Slots=require "scripts.world_slots"
 local M={}
 
 function M.ready(s)
     return s.view=="map" and not s.creator_modal and not s.history_visit
         and not s.history_reading_site and not s.story_map and not s.story_step
-        and not s.story_wait and not s.founding_read and not s.figure_line
+        and not s.legacy_modal and not s.story_wait and not s.founding_read and not s.figure_line
 end
 
 function M.label(s)
     if s.turn_driving then return "ИДЁТ ХОД…","turn_stay" end
     if s.view~="map" or s.history_visit or s.story_map then return "К ПЛАНЕТЕ","view_map" end
     if s.turn_unsaved then return "СОХРАНИТЬ ХОД","turn_go" end
+    if s.legacy_saved then return "К РЕШЕНИЮ","turn_go" end
     local status=Turn.status(s.world)
     return status and status.phase=="seeking" and "ПРОДОЛЖИТЬ ХОД" or "СЛЕДУЮЩЕЕ СОБЫТИЕ","turn_go"
 end
@@ -27,8 +32,8 @@ end
 local function status_of(s)
     if s.turn_message then return s.turn_message end
     local r=Turn.status(s.world)
-    if s.turn_driving then return "ИДЁТ ХОД  ·  СЕЗОНОВ "..(r and r.total or 0) end
-    if s.creator_modal then return "ХОД ОСТАНОВЛЕН  ·  ВЫБОР" end
+    if s.turn_driving then return "ИДЁТ ХОД  ·  СЕЗОНОВ "..(s.legacy_steps or r and r.total or 0) end
+    if s.creator_modal or s.legacy_saved then return "ХОД ОСТАНОВЛЕН  ·  ВЫБОР" end
     if r and r.phase=="seeking" then return "ХОД ПРИОСТАНОВЛЕН" end
     if s.view=="history" then return "ЧТЕНИЕ  ·  ВРЕМЯ СТОИТ" end
     return "ОЖИДАНИЕ ХОДА"
@@ -86,10 +91,130 @@ local function persist(s,save,r,review)
     return true
 end
 
+local function legacy_quote(s,q)
+    s.legacy_saved=q.id
+    s.legacy_modal={world=s.world,slot=s.world_index,quote=q}
+    s.legacy_first,s.legacy_error=1,nil
+    s.selected_region=q.region
+    if s.android_probe then
+        print(("EON LEGACY TURN UI QUOTE region=%d offered=%d year=%d season=%d choices=%d"):format(
+            q.region,q.year,s.world.meta.year,s.world.planet.climate.season_index,#q.actions))
+    end
+end
+
+local function legacy_persist(s)
+    local world,slot=s.world,s.world_index
+    return function(candidate)
+        if s.world~=world or s.world_index~=slot or s.save_blocked then return false,"save_blocked" end
+        return Slots.save(slot,candidate)
+    end
+end
+
+local function legacy_adopt(s,w)
+    if s.world==w then return end
+    s.world=w
+    s.rng=E.RNG.for_biosphere(w)
+    s.paused=true
+    s.season_accumulator=0
+end
+
+local function legacy_step(s)
+    local prev=s.world.chronicle.book.sequence
+    local w,r=Legacy.start(s.world,legacy_persist(s))
+    if not w then
+        s.turn_driving,s.legacy_steps=false,nil
+        if r=="creator_pending" then Navigation.open_creator(s)
+        elseif r=="planetary_outcome" then Navigation.show(s,"outcome")
+        elseif r=="civic_reserve_pending" then
+            local offer=E.Civilization.k2_reserve_offer(s.world)
+            if offer then s.selected_region=offer.region_id;Navigation.show(s,"civilization") end
+        else
+            s.turn_message=r=="legacy_turn_save_failed" and "ХОД НЕ СОХРАНЁН  ·  ПОВТОРИ ХОД"
+                or "ХОД ОСТАНОВЛЕН  ·  НЕ УДАЛОСЬ ОТКРЫТЬ РЕШЕНИЕ"
+            print("EON LEGACY TURN UI STOP "..tostring(r))
+        end
+    else
+        legacy_adopt(s,w)
+        if r.phase=="choice" then
+            s.turn_driving,s.legacy_steps=false,nil
+            legacy_quote(s,r)
+        else
+            s.legacy_steps=s.legacy_steps+r.ticks
+            local book=w.chronicle.book
+            if w.creator.pending then
+                s.turn_driving=false
+                Navigation.open_creator(s)
+            elseif w.planetary.outcome and not w.planetary.observing then
+                s.turn_driving=false
+                Navigation.show(s,"outcome")
+            elseif book.sequence>prev then
+                local featured=Editor.select(book)
+                for _,c in ipairs(book.chapters) do
+                    if c.id>prev and featured[c] and Story.open_retained(s,c.id) then
+                        s.turn_driving=false
+                        break
+                    end
+                end
+            end
+            if s.turn_driving and s.legacy_steps>=Turn.MAX_SEASONS then
+                s.turn_driving=false
+                s.turn_message="ЗА ЭТОТ ХОД ЗНАЧИМЫХ СОБЫТИЙ НЕ БЫЛО"
+            end
+            if not s.turn_driving then s.legacy_steps=nil end
+        end
+    end
+    if not s.turn_driving or s.legacy_steps%8==0 then s.scene_dirty=true end
+    return true
+end
+
+function M.legacy_action(s,action)
+    local m=s.legacy_modal
+    if not m then return action:match("^legacy_")~=nil end
+    if action=="legacy_back" then
+        s.legacy_modal=nil
+        s.scene_dirty=true
+    elseif action=="legacy_more" then
+        s.legacy_first=s.legacy_first+3
+        if s.legacy_first>#m.quote.actions then s.legacy_first=1 end
+        s.scene_dirty=true
+    elseif m.world==s.world and m.slot==s.world_index and (action=="legacy_delegate" or action:match("^legacy_pick_%d+$")) then
+        local q=Legacy.status(s.world)
+        local i=tonumber(action:match("^legacy_pick_(%d+)$"))
+        local choice=q and i and q.actions[i]
+        if q and m.quote.id==q.id and (action=="legacy_delegate" or choice) then
+            local key=choice and choice.key or "delegate"
+            local w,r=Legacy.resolve(s.world,q.id,key,legacy_persist(s))
+            if w then
+                legacy_adopt(s,w)
+                s.legacy_modal,s.legacy_saved,s.legacy_error=nil,nil,nil
+                local choices=w.chronicle.book.choices
+                local d=choices[#choices]
+                if not Story.open_retained(s,d.outcome) then s.turn_message="РЕШЕНИЕ СОХРАНЕНО  ·  ЗАПИСЬ НЕДОСТУПНА" end
+                if s.android_probe then
+                    print(("EON LEGACY TURN UI RESOLVED key=%s outcome=%d year=%d season=%d"):format(
+                        key,d.outcome,w.meta.year,w.planet.climate.season_index))
+                end
+            else
+                s.legacy_error=r=="legacy_turn_save_failed" and "Не удалось сохранить выбор. Попробуй снова."
+                    or "Эта запись решения больше недоступна."
+                print("EON LEGACY TURN UI ERROR "..tostring(r))
+            end
+        end
+        s.scene_dirty=true
+    end
+    return true
+end
+
 function M.restore(s)
     s.turn_driving,s.turn_unsaved,s.turn_review,s.turn_message=false,nil,nil,nil
+    s.legacy_steps,s.legacy_modal,s.legacy_saved,s.legacy_error=nil,nil,nil,nil
     if not s.turn_clock then return end
     s.paused=true
+    if s.story_book then
+        local q=Legacy.status(s.world)
+        if q then legacy_quote(s,q) end
+        return
+    end
     local r=Turn.status(s.world)
     -- Restoring a retained page is read-only. A partially run turn requires
     -- an explicit click on Continue and never resumes via load or navigation.
@@ -104,6 +229,14 @@ function M.go(s,save)
         return
     end
     if s.save_blocked then return end
+    if s.story_book then
+        local q=Legacy.status(s.world)
+        s.turn_message=nil
+        if q then legacy_quote(s,q)
+        else s.legacy_steps,s.turn_driving=0,true end
+        s.scene_dirty=true
+        return
+    end
     local r,reason=Turn.start(s.world)
     s.paused=true
     s.season_accumulator=0
@@ -126,12 +259,14 @@ function M.suspend(s,save)
     if not s.turn_driving then return true end
     s.turn_driving=false
     s.scene_dirty=true
+    if s.story_book then s.legacy_steps=nil;return true end
     return persist(s,save,nil,false)
 end
 
 function M.tick(s,save)
     if not s.turn_driving then return false end
     if not M.ready(s) then M.suspend(s,save);return true end
+    if s.story_book then return legacy_step(s) end
     -- At most one ordinary season per display update; no accumulated dt.
     local r,reason=Turn.advance(s.world,1)
     if not r then

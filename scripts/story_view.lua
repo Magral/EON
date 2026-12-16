@@ -22,9 +22,16 @@ function M.species(world,species,named)
 end
 
 function M.connect(s,enabled)
-    s.story_run=N.attach(s.world,enabled,function(out)
-        return coroutine.yield(out)
-    end)
+    local book=s.world.chronicle.book
+    s.story_book=s.turn_clock and book and book.active==true or false
+    -- Normal play reads this Book directly. The old timed coroutine is
+    -- retained only for the existing internal diagnostic fixtures.
+    s.story_run=nil
+    if not s.turn_clock then
+        s.story_run=N.attach(s.world,enabled,function(out)
+            return coroutine.yield(out)
+        end)
+    end
     s.story_line,s.story_page,s.story_open,s.story_map=1,1,false,false
     s.story_notes_mode,s.story_reading=false,false
     s.story_wait,s.story_step,s.story_reply=nil,nil,nil
@@ -63,7 +70,7 @@ local function open(s)
         local selected=not s.story_raw and Editor.select(book) or nil
         s.story_lines=N.threads(book,selected)
     end
-    if s.story_run and (s.story_notes_mode or s.story_raw) then Observations.append(s.world,s.story_lines,s.story_named and s.world.meta.seed or nil) end
+    if (s.story_run or s.story_book) and (s.story_notes_mode or s.story_raw) then Observations.append(s.world,s.story_lines,s.story_named and s.world.meta.seed or nil) end
     if s.story_notes_mode and not s.story_raw then s.story_lines=Editor.notes(s.story_lines) end
     s.story_line=math.min(s.story_line,math.max(1,#s.story_lines))
     local line=s.story_lines[s.story_line]
@@ -72,6 +79,39 @@ local function open(s)
         local mode=s.story_notes_mode and "observations" or s.story_raw and "archive" or "curated"
         print("EON STORY BOOK mode="..mode)
     end
+end
+
+-- Select the actual retained outcome, not the current/latest town or a
+-- hypothetical chapter. Normally this is already in its curated thread.
+function M.open_retained(s,id)
+    if not s.story_book then return false end
+    local book=s.world.chronicle.book
+    local selected=Editor.select(book)
+    local found
+    for _,c in ipairs(book.chapters) do if c.id==id then found=c;break end end
+    if not found then return false end
+    selected[found]=true
+    local lines=N.threads(book,selected)
+    local function locate()
+        for i,line in ipairs(lines) do
+            for j,c in ipairs(line.pages) do if c.id==id then return i,j end end
+        end
+    end
+    local i,j=locate()
+    if not i then
+        lines=N.threads(book,{[found]=true})
+        i,j=locate()
+    end
+    if not i then return false end
+    Navigation.show(s,"history")
+    s.story_lines,s.story_line,s.story_page=lines,i,j
+    s.story_open,s.story_notes_mode,s.story_map,s.story_reading=true,false,false,false
+    s.story_picture_probe=nil
+    if s.android_probe then
+        print(("EON LEGACY TURN UI PAGE id=%d year=%d region=%d kind=%s moved=%s cost=%s delivered=%s"):format(
+            found.id,found.year,found.region,found.action,tostring(found.moved),tostring(found.cost),tostring(found.delivered)))
+    end
+    return true
 end
 
 function M.action(s,action,save)
@@ -310,7 +350,7 @@ end
 
 function M.read_page(s,line,c)
     local seed=s.story_named and s.world.meta.seed or nil
-    return N.read(s.world.chronicle.book,c,s.story_diagnose,seed,not s.story_raw and line.pages)
+    return N.read(s.world.chronicle.book,c,s.story_diagnose,seed,not s.story_raw and line.pages,s.turn_clock)
 end
 
 function M.draw(s,g,u)
@@ -320,13 +360,13 @@ function M.draw(s,g,u)
     local C=u.colors
     local text,button=u.text,u.button
     button(s,left+67,y,134,30,"К ХРОНИКЕ","story_list",false)
-    if not s.story_run then
+    if not s.story_run and not s.story_book then
         text(s,cx,y-78,"ИСТОРИИ ПЛАНЕТЫ",.88,C.accent)
         u.wrap(s,cx,y-122,560,"Поселения смогут искать обходные пути, помогать соседям и переселяться. Хроника сохранит их истории. Это изменит дальнейший ход мира.",.63,C.text)
         if not s.save_blocked then button(s,cx,150,224,40,"ВКЛЮЧИТЬ ИСТОРИИ","story_enable",true) end
         return
     end
-    button(s,left+w-63,y,126,30,"ОТКЛЮЧИТЬ","story_disable",false)
+    if not s.turn_clock then button(s,left+w-63,y,126,30,"ОТКЛЮЧИТЬ","story_disable",false) end
     local line=s.story_lines[s.story_line]
     if not line then
         text(s,cx,y-130,s.story_notes_mode and "Записей о природе пока нет."
@@ -394,6 +434,11 @@ function M.draw(s,g,u)
         else
             local art_y,art_h=(top+foot+caption)*.5,body_h-caption
             featured=M.picture(s,u,c,ix,art_y,art_w-5,art_h-4)
+            if s.turn_clock and c.decision and c.moved then
+                local lx=left+127
+                u.box(s,lx,top-16,236,22,vmath.vector4(.025,.062,.088,.88))
+                text(s,lx,top-16,"ИЛЛЮСТРАЦИЯ  ·  СЕКТОР "..c.region,.46,C.text)
+            end
         end
         if caption>0 then
             u.box(s,ix,foot+caption*.5,art_w-3,caption-2,deep)
@@ -454,7 +499,7 @@ function M.draw(s,g,u)
         floor=divider+9
     end
     if c.decision then
-        local mark=face(s,u,copy_left,foot+13,c.decision=="observe" and "Без вмешательства" or "Вариант выбрал Создатель",.50,C.selected)
+        local mark=face(s,u,copy_left,foot+13,c.decision=="observe" and (s.turn_clock and "Решение общины" or "Без вмешательства") or "Вариант выбрал Создатель",.50,C.selected)
         gui.set_pivot(mark,gui.PIVOT_W)
     end
     local prose=ending and (body.."\n\n"..ending) or body

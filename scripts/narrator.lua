@@ -193,8 +193,9 @@ function M.scene(book,c,seed,curated_pages)
 end
 
 -- Explicit diagnostic switch. Read the same plan that produced the displayed text.
-function M.read(book,c,diagnose,seed,curated_pages)
+function M.read(book,c,diagnose,seed,curated_pages,site_specific)
     local plan=M.scene(book,c,seed,curated_pages)
+    plan.site_specific=site_specific==true
     if diagnose then diagnose(plan.trace,plan.fact,plan) end
     return Russian.render(plan)
 end
@@ -216,6 +217,7 @@ function M.card(c)
     elseif c.moved then
         add("Переезд "..c.region.." → "..c.other_region)
         add("Переселились "..c.moved)
+        if c.cost then add("Материалы "..decimal(c.cost)) end
     elseif c.action=="migration" then
         add("Путь "..c.region.." → "..c.other)
         add("Миграция "..decimal(c.amount))

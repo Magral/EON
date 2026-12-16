@@ -71,6 +71,9 @@ local _,body=N.read(book,c,nil,3874973)
 local note="В соседнем посёлке было слишком мало припасов, чтобы принять переселенцев."
 assert(body:find(note,1,true) and not body:find("даже своим",1,true))
 assert(body:find(note,1,true)<body:find("основала",1,true))
+local _,specified=N.read(book,c,nil,3874973,nil,true)
+assert(specified:find("В посёлке в секторе 91",1,true) and not specified:find(note,1,true))
+
 local time,rng=world.meta.year,state.rng:get_state()
 V.action(state,"story_open")
 local visible

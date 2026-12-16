@@ -94,6 +94,8 @@ end
 -- Narrator's old chooser sometimes yields inside the annual transaction.
 -- Never run a second clock or persist its partially applied coroutine frame.
 local function legacy_busy(w)
+    local book=w.chronicle.book
+    if book and book.active==true then return true end
     local run=Runtime.session(w)
     return run and run.mode=="active" and run.choose~=nil
 end
