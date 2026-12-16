@@ -4839,6 +4839,8 @@ end
 local function draw_creator_decision_modal(self,g)
     local event = self.world.creator.pending
     if not self.creator_modal or not event then return end
+    local sheet=require "scripts.situation_panel_view"
+    local situation=EON.Creator.situation and EON.Creator.situation(self.world)
 
     -- Block touches beneath the decision sheet and visibly freeze the live world.
     add_box(self,g.width*.5,g.height*.5,g.width,g.height,vmath.vector4(.015,.025,.055,.82))
@@ -4855,7 +4857,7 @@ local function draw_creator_decision_modal(self,g)
     add_box(self,x,y+h*.5-22,245,27,vmath.vector4(.38,.25,.12,1))
     add_box(self,x,y+h*.5-22,241,23,vmath.vector4(.12,.083,.045,1))
     add_text(self,x,y+h*.5-22,self.turn_clock and "ХОД ОСТАНОВЛЕН" or "СИМУЛЯЦИЯ НА ПАУЗЕ",.60,COLORS.selected)
-    add_text(self,x,y+h*.5-47,"ЗНАК СОЗДАТЕЛЯ",.86,gold)
+    add_text(self,x,y+h*.5-47,sheet.header(situation),.79,gold)
     add_text(self,x,y+h*.5-72,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
     local event_art = {
@@ -4888,11 +4890,11 @@ local function draw_creator_decision_modal(self,g)
     end
 
     add_box(self,x,y-13,banner_w,31,vmath.vector4(.035,.075,.095,.98))
-    local context=add_text(self,x,y-13,Story.names.context(self.world,event),.49,COLORS.muted)
+    local context=add_text(self,x,y-13,sheet.context(situation,Story.names.context(self.world,event),self.world),.49,COLORS.muted)
     gui.set_size(context,vmath.vector3((banner_w-30)/.49,58,0))
     gui.set_line_break(context,true)
 
-    local options=EON.Creator.options(self.world)
+    local options=sheet.options(situation,EON.Creator.options(self.world))
     local seed=self.world.meta.seed
     local climate=self.world.planet.climate
     local light=math.floor(((climate and climate.insolation) or .80)*12+.5)
@@ -4911,6 +4913,7 @@ local function draw_creator_decision_modal(self,g)
         local cx=x-w*.5+24+card_w*.5+(i-1)*(card_w+gap)
         local accent=accents[i] or COLORS.accent_dark
         local affordable=o.cost==0 or self.world.creator.influence>=o.cost
+        local available=affordable and o.available~=false
         local top,bottom=card_y+card_h*.5,card_y-card_h*.5
         local base=add_box(self,cx,card_y,card_w,card_h,accent)
         self.buttons[#self.buttons+1]={
@@ -4941,18 +4944,21 @@ local function draw_creator_decision_modal(self,g)
         if ready then gui.set_texture(preview,name) end
         add_box(self,cx,top-1,card_w-4,2,accent)
 
-        local badge_w=not affordable and 134 or 93
+        local span=o.effects and sheet.span(o.duration)
+        local badge_w=(span or not available) and 140 or 93
         local badge_x=cx+card_w*.5-badge_w*.5-7
         local amount=o.cost==0 and "БЕЗ ЗАТРАТ" or (integer(o.cost).." ЭХО")
-        if not affordable then amount=amount.." · МАЛО ЭХА" end
+        if not affordable then amount=amount.." · МАЛО ЭХА"
+        elseif not available then amount="ПОКА НЕДОСТУПНО"
+        elseif span then amount=amount.." · "..span end
         add_box(self,badge_x,top-16,badge_w,20,vmath.vector4(.025,.055,.075,.94))
-        add_text(self,badge_x,top-16,amount,.39,affordable and COLORS.text or COLORS.selected)
+        add_text(self,badge_x,top-16,amount,.39,available and COLORS.text or COLORS.selected)
 
         local label=add_text(self,cx,top-art_h-14,
             compact_species_name(o.label,card_w-14,.51),.51,affordable and COLORS.text or COLORS.selected)
         gui.set_size(label,vmath.vector3((card_w-12)/.51,24,0))
         local detail=self.turn_clock and o.id=="observe" and "Без вмешательства. Время продолжится в следующем ходе."
-            or o.description
+            or sheet.delta_line(o) or o.description
         add_text(self,cx,bottom+27,wrap_creator_description(detail,card_w-24,.40),
             .40,affordable and COLORS.text or COLORS.muted)
     end
@@ -5951,8 +5957,11 @@ local function apply_action(self, action)
             self.creator_status=saved and "Решение принято и сохранено" or "Решение принято; ошибка сохранения"
             if self.creator_modal then
                 Navigation.close_creator(self,self.world)
+                if self.turn_clock then self.paused=true end
                 self.season_accumulator=0
                 if self.android_probe then
+                    print(("EON CREATOR RULE CHOICE id=%s action=%s year=%d saved=%s"):format(
+                        tostring(id),choice,self.world.meta.year,tostring(saved)))
                     print(self.paused and "EON ANDROID CREATOR CLOSED PAUSED" or "EON ANDROID CREATOR RESUMED")
                 end
             end

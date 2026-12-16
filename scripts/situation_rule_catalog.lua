@@ -1,0 +1,335 @@
+-- Rules used by the live simulation, not authored episodes. A rule enumerates
+-- genuine subjects, scores eligible conditions and owns allowed actions.
+-- External views receive snapshots, never mutable world references.
+local M={}
+local function num(x,d) return tonumber(x) or d or 0 end
+local function clamp(x,lo,hi) return math.max(lo,math.min(hi,x)) end
+local function copy(t)
+    if type(t)~="table" then return t end
+    local out={}
+    for k,v in pairs(t) do out[k]=copy(v) end
+    return out
+end
+local function species(w,id)
+    for _,s in ipairs(w.planet.biosphere.species) do if s.id==id and not s.extinct then return s end end
+end
+local function society(w,id)
+    for _,s in ipairs(w.civilization.societies) do if s.id==id and not s.extinct and s.population>0 then return s end end
+end
+local function town(w,id)
+    for _,s in ipairs(w.civilization.settlements) do if s.id==id and s.population>0 and not s.k2_local then return s end end
+end
+local function relation(w,key)
+    local p=w.civilization.politics
+    return p and p.relations[key]
+end
+local function region(w,id) return w.planet.map.regions[id or 0] end
+local function actor(kind,id,region_id)
+    return {kind=kind,id=id,region_id=region_id}
+end
+local function delta(metric,unit,operation,amount)
+    return {metric=metric,unit=unit,operation=operation,amount=amount}
+end
+local function action(key,label,cost,duration,description,effects,apply)
+    return {key=key,label=label,cost=cost,duration=duration,description=description,effects=effects,apply=apply}
+end
+local function culture(field,change)
+    return delta(field,"index","add_per_application",change)
+end
+local function nurture(v,d1,d2)
+    v.culture[d1.metric]=clamp(num(v.culture[d1.metric])+d1.amount,0,1)
+    v.culture[d2.metric]=clamp(num(v.culture[d2.metric])+d2.amount,0,1)
+end
+local function coastfield(w,e,d)
+    local r=region(w,e.region_id)
+    r.disturbance=clamp(num(r.disturbance)+d[1].amount,0,1)
+    r.fertility=clamp(num(r.fertility)+d[2].amount,.04,1)
+    r.capacity=30+r.fertility*70
+end
+local function herbtrait(w,e,d)
+    local s=species(w,e.species_id)
+    s.traits[d[1].metric]=clamp(num(s.traits[d[1].metric],.5)+d[1].amount,0,1)
+    s.traits.efficiency=clamp(num(s.traits.efficiency)+d[2].amount,0,1)
+end
+local conserve=function(w,e,d) nurture(society(w,e.society_id),d[1],d[2]) end
+local function care(w,e,d)
+    local s=species(w,e.species_id)
+    s.infection[e.region_id]=clamp(num(s.infection[e.region_id])*d[1].amount,0,1)
+    s.parasites[e.region_id]=clamp(num(s.parasites[e.region_id])*d[2].amount,0,1)
+end
+local function restore_field(w,e,d)
+    for _,s in ipairs(w.planet.biosphere.species) do
+        if not s.extinct and (s.populations[e.region_id] or 0)>0 then
+            s.traits.resilience=clamp(num(s.traits.resilience)+d[1].amount,0,1)
+            s.traits.efficiency=clamp(num(s.traits.efficiency)+d[2].amount,0,1)
+        end
+    end
+end
+local function inspire(w,e,d)
+    local v=society(w,e.society_id)
+    v.knowledge=num(v.knowledge)+d[1].amount
+    v.culture.reverence=clamp(num(v.culture.reverence)+d[2].amount,0,1)
+end
+local function relief(w,e,d)
+    local t=town(w,e.settlement_id)
+    local v=society(w,e.society_id)
+    t.food=math.min(t.population/100*2+1,num(t.food)+t.population/100*d[1].amount)
+    v.culture.reverence=clamp(num(v.culture.reverence)+d[2].amount,0,1)
+end
+local function mediate(w,e,d)
+    local r=relation(w,e.relation_key)
+    r.tension=clamp(num(r.tension)+d[1].amount,0,1)
+    r.attitude=clamp(num(r.attitude)+d[2].amount,-1,1)
+end
+local function shelter(w,e,d)
+    local r=relation(w,e.relation_key)
+    for _,id in ipairs({r.a_id,r.b_id}) do
+        local v=society(w,id)
+        if v then
+            v.stability=clamp(num(v.stability)+d[1].amount,0,1)
+            v.culture.cooperation=clamp(num(v.culture.cooperation)+d[2].amount,0,1)
+        end
+    end
+end
+local function genetic_action(key,label,cost,duration,description,trait)
+    return action(key,label,cost,duration,description,{culture(trait,.025),culture("efficiency",-.008)},herbtrait)
+end
+local function conserve_action(label,description)
+    return action("conserve",label,9,6,description,{culture("conservation",.018),culture("cooperation",.009)},conserve)
+end
+local rules={
+ {kind="recovery",family="environment",id="terrain_recovery",title="Раненая биосфера",
+  actors=function(w,e) local r=region(w,e.region_id);if r then return {actor("region",r.id,r.id)},{disturbance=r.disturbance,fertility=r.fertility} end end,
+  scan=function(w,emit)
+    for i,r in ipairs(w.planet.map.regions) do
+        if num(r.disturbance)>.18 then emit(80+40*r.disturbance,{region_id=i,
+            context="Регион "..i..": разрушение "..math.floor(r.disturbance*100).."%. Помощь изменит восстановление, но не отменит вымирания."}) end
+    end
+  end,
+  actions={
+    action("restore","Восстановить среду",12,5,"Снижает разрушение и восстанавливает плодородие 5 лет.",
+        {culture("disturbance",-.045),culture("fertility",.018)},coastfield),
+    action("adapt","Укрепить выживших",8,4,"Повышает устойчивость обитателей 4 года, снижая эффективность.",
+        {culture("resilience",.012),culture("efficiency",-.004)},restore_field)
+  }},
+ {kind="war",family="relations",id="society_tension",title="Общества на грани разрушения",
+  actors=function(w,e)
+    local r=relation(w,e.relation_key)
+    if r and society(w,r.a_id) and society(w,r.b_id) then return {actor("society",r.a_id),actor("society",r.b_id)},
+        {tension=r.tension,attitude=r.attitude,treaty=r.treaty} end
+  end,
+  scan=function(w,emit)
+    local p=w.civilization.politics
+    local keys={}
+    for k in pairs(p and p.relations or {}) do keys[#keys+1]=k end
+    table.sort(keys)
+    for _,k in ipairs(keys) do
+        local r=p.relations[k]
+        local a,z=society(w,r.a_id),society(w,r.b_id)
+        if a and z and (r.treaty=="war" or num(r.tension)>.75) then
+            emit(95+20*num(r.tension),{relation_key=k,
+                context=a.name.." / "..z.name..": напряжённость "..math.floor(num(r.tension)*100).."%."})
+        end
+    end
+  end,
+  actions={
+    action("mediate","Послать знак мира",12,5,"Снижает напряжённость и улучшает отношения; мир не гарантирован.",
+        {culture("tension",-.045),culture("attitude",.04)},mediate),
+    action("shelter","Защитить жителей",10,4,"Укрепляет устойчивость обществ, не прекращая войну напрямую.",
+        {culture("stability",.025),culture("cooperation",.01)},shelter)
+  }},
+ {kind="famine",family="subsistence",id="settlement_shortage",title="Поселение на грани голода",
+  actors=function(w,e)
+    local t,v=town(w,e.settlement_id),society(w,e.society_id)
+    if t and v then return {actor("settlement",t.id,t.region_id),actor("society",v.id)},
+        {ration_coverage=t.food_security,food=t.food} end
+  end,
+  scan=function(w,emit)
+    for _,s in ipairs(w.civilization.settlements) do
+        local v=society(w,s.civilization_id)
+        if s.population>0 and not s.k2_local and v and num(s.food_security,1)<.75 then
+            emit(88+25*(1-s.food_security),{settlement_id=s.id,society_id=v.id,region_id=s.region_id,
+                context=v.name..": регион "..s.region_id..", обеспеченность пищей "..math.floor(s.food_security*100).."%."})
+        end
+    end
+  end,
+  actions={
+    action("relief","Дар пищи",10,3,"Помогает пережить голод 3 года; усиливает почитание Создателя.",
+        {delta("food","game_food","scale_population_capped",.65),culture("reverence",.025)},relief),
+    conserve_action("Открыть путь к сохранению","Усиливает бережливость и сотрудничество, но не создаёт пищу.")
+  }},
+ {kind="disease",family="health",id="local_species_health",title="Болезнь среди живых видов",
+  actors=function(w,e)
+    local s=species(w,e.species_id)
+    if s and (s.populations[e.region_id] or 0)>0 then return {actor("species",s.id,e.region_id)},
+        {infection=num(s.infection and s.infection[e.region_id]),parasites=num(s.parasites and s.parasites[e.region_id])} end
+  end,
+  scan=function(w,emit)
+    for _,s in ipairs(w.planet.biosphere.species) do
+        if not s.extinct then
+            local at,maximum=nil,0
+            for i,n in ipairs(s.populations) do
+                if n>0 then
+                    local pressure=num(s.infection and s.infection[i])+num(s.parasites and s.parasites[i])
+                    if pressure>maximum then at,maximum=i,pressure end
+                end
+            end
+            if at and maximum>.18 then emit(60+30*maximum,{species_id=s.id,region_id=at,
+                context=s.name..": болезнь и паразиты в регионе "..at.."."}) end
+        end
+    end
+  end,
+  actions={
+    action("heal","Ослабить болезнь",10,4,"Снижает заражение и паразитарную нагрузку 4 года.",
+        {delta("infection","index","multiply_per_application",.65),delta("parasites","index","multiply_per_application",.75)},care),
+    genetic_action("immunity","Усилить иммунитет",12,5,"Наследуемая защита усиливается, но снижается эффективность.","immunity")
+  }},
+ {kind="insight",family="knowledge",id="society_knowledge",title="Время открытий",
+  actors=function(w,e)
+    local s=society(w,e.society_id)
+    if s then return {actor("society",s.id)},{knowledge=s.knowledge,technology_level=s.tech_level,
+        conservation=s.culture.conservation,cooperation=s.culture.cooperation,reverence=s.culture.reverence} end
+  end,
+  scan=function(w,emit)
+    for _,v in ipairs(w.civilization.societies) do
+        if society(w,v.id) then emit(35+10*num(v.culture.curiosity),{society_id=v.id,
+            context=v.name..": знания "..math.floor(num(v.knowledge))..", технологии "..v.tech_level..", почитание "..math.floor(num(v.culture.reverence)*100).."%."}) end
+    end
+  end,
+  actions={
+    action("inspire","Даровать вдохновение",12,5,"Ускоряет накопление знаний 5 лет; усиливает почитание.",
+        {delta("knowledge","game_knowledge","add_per_application",.22),culture("reverence",.018)},inspire),
+    conserve_action("Вдохновить на бережливость","Повышает охрану природы и сотрудничество 6 лет.")
+  }},
+ {kind="evolution",family="adaptation",id="species_adaptation",title="Выживание эволюционной линии",
+  actors=function(w,e)
+    local s=species(w,e.species_id)
+    if s and (s.populations[e.region_id] or 0)>0 then return {actor("species",s.id,e.region_id)},
+        {fitness=s.mean_fitness,resilience=s.traits.resilience,efficiency=s.traits.efficiency,tolerance=s.traits.tolerance} end
+  end,
+  scan=function(w,emit)
+    for _,s in ipairs(w.planet.biosphere.species) do
+        if not s.extinct and s.role~="producer" then
+            local at,n=nil,0
+            for i,pop in ipairs(s.populations) do if pop>n then at,n=i,pop end end
+            if at and n>=.5 then emit(20+10*(1-num(s.mean_fitness,.5)),{species_id=s.id,region_id=at,
+                context=s.name..": адаптация к среде региона "..at..". Изменения наследуются."}) end
+        end
+    end
+  end,
+  actions={
+    genetic_action("adapt","Укрепить выживших",8,4,"Усиливает наследуемую устойчивость; эффективность снижается.","resilience"),
+    genetic_action("diversify","Открыть новую нишу",10,5,"Расширяет климатическую толерантность, снижая эффективность.","tolerance")
+  }}
+}
+local by_kind={}
+for _,rule in ipairs(rules) do by_kind[rule.kind]=rule end
+local observe={key="observe",label="Не вмешиваться",cost=0,duration=0,description="Мир продолжит самостоятельное развитие.",effects={}}
+
+local function scan(world,offer)
+    for _,rule in ipairs(rules) do
+        rule.scan(world,function(rank,e)
+            e.kind,e.title=rule.kind,rule.title
+            offer(rule,rank,e)
+        end)
+    end
+end
+
+-- Selection policy is separate from collecting eligible facts. Preserve
+-- mature candidacy and ties; an alternative director can rank these same
+-- eligible proposals later without changing their rules or actual outcomes.
+function M.candidate(world)
+    local best,score=nil,0
+    scan(world,function(_,rank,e)
+        if rank>score then best,score=e,rank end
+    end)
+    return best
+end
+
+function M.eligible(world)
+    local out={}
+    scan(world,function(rule,rank,e)
+        local a,facts=rule.actors(world,e)
+        out[#out+1]={channel="creator",family=rule.family,rule_id=rule.id,score=rank,
+            source=e,actors=a,facts=facts}
+    end)
+    return out
+end
+function M.valid(world,event)
+    local rule=by_kind[event.kind]
+    return rule and rule.actors(world,event)~=nil
+end
+local function options(kind)
+    local rule=by_kind[kind]
+    return rule and rule.actions or {}
+end
+local function choice(kind,key)
+    for _,a in ipairs(options(kind)) do if a.key==key then return a end end
+end
+function M.choice(kind,key)
+    local a=choice(kind,key)
+    if a then return {id=a.key,label=a.label,cost=a.cost,duration=a.duration,description=a.description} end
+end
+function M.apply(world,event)
+    local a=choice(event.kind,event.choice_id)
+    if a then a.apply(world,event,a.effects) end
+end
+function M.options(kind)
+    local out={}
+    for _,a in ipairs(options(kind)) do out[#out+1]=M.choice(kind,a.key) end
+    out[#out+1]={id=observe.key,label=observe.label,cost=0,duration=0,description=observe.description}
+    return out
+end
+
+function M.creator(world)
+    local state=world.creator
+    local e=state.pending
+    local r=e and by_kind[e.kind]
+    if not r then return end
+    local actors,facts=r.actors(world,e)
+    if not actors then return end
+    local open=world.meta.year<e.expires_year
+    local out={channel="creator",family=r.family,rule_id=r.id,id=e.id,kind=e.kind,title=r.title,year=e.year,
+        expires_year=e.expires_year,actors=actors,facts=facts,actions={}}
+    local function add(a,available)
+        out.actions[#out.actions+1]={key=a.key,label=a.label,duration=a.duration,description=a.description,
+            costs=a.cost>0 and {{resource="echo",amount=a.cost}} or {}, effects=copy(a.effects),available=available}
+    end
+    for _,a in ipairs(r.actions) do add(a,open and state.influence>=a.cost and #state.effects<16) end
+    add(observe,open)
+    return out
+end
+
+-- The same shape for an autonomous community dilemma already staged by the
+-- exact Book replay. This only describes current valid proposals. Selection
+-- and all material accounting remain in situation_runtime and Legacy.resolve.
+local community_actions={
+    aid={"Помощь","food","food"},
+    exchange={"Обмен","food","food"},
+    detour={"Обходной путь","food","food"},
+    negotiate={"Открыть проход","materials","passage"},
+    receive={"Принять переселенцев","materials","residents"},
+    resettle={"Основать поселение","materials","residents"}
+}
+function M.community(quote)
+    if type(quote)~="table" or quote.model~="eon:legacy-book-turn-v1" or quote.phase~="choice" or type(quote.fact)~="table"
+        or type(quote.actor)~="string" or type(quote.actions)~="table" then return end
+    local out={channel="community",family="subsistence",rule_id="community_shortage_response",id=quote.id,
+        kind="shortage",year=quote.year,actors={actor("settlement",quote.actor,quote.region)},facts=copy(quote.fact),actions={}}
+    for _,a in ipairs(quote.actions) do
+        local def=community_actions[a.kind]
+        if def then
+            local payer=def[2]=="food" and a.from or a.target
+            local costs=a.cost and {{resource=def[2],amount=a.cost,payer_id=payer}} or {}
+            if a.payment then costs[#costs+1]={resource="materials",amount=a.payment,payer_id=a.target} end
+            local unit=def[3]=="residents" and "resident_count" or def[3]=="passage" and "index" or "game_food"
+            local effects=a.benefit and {delta(def[3],unit,"projected",a.benefit)} or {}
+            out.actions[#out.actions+1]={key=a.key,label=def[1],kind=a.kind,duration=0,costs=costs,effects=effects,
+                available=true,from=a.from,to=a.to,region_id=a.region,via_region_id=a.via}
+        end
+    end
+    if quote.can_delegate then out.actions[#out.actions+1]={key="delegate",label="Оставить решение общине",
+        available=true,duration=0,costs={},effects={}} end
+    return out
+end
+return M
