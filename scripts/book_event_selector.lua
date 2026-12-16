@@ -18,6 +18,36 @@ local function unchanged_need(c)
     return b and z and type(b.hunger)=="boolean" and type(b.low)=="boolean"
         and b.hunger==z.hunger and b.low==z.low
 end
+local function same_state(a,b)
+    if type(a)~="table" or type(b)~="table" then return false end
+    for k,v in pairs(a) do
+        if type(v)=="table" then
+            if not same_state(v,b[k]) then return false end
+        elseif v~=b[k] then return false end
+    end
+    for k in pairs(b) do if a[k]==nil then return false end end
+    return true
+end
+
+local function no_payment(c)
+    return (c.cost==nil or c.cost==0) and (c.delivered==nil or c.delivered==0)
+        and (c.moved==nil or c.moved==0) and (c.amount==nil or c.amount==0)
+end
+
+-- An unsuccessful search for help can explain an observed first shortage,
+-- but is not a second consequence when absolutely nothing changes. Require
+-- the original committed batch rather than joining old rows by calendar year.
+local function isolation_context(head,detail,committed_year)
+    return head.year==committed_year and detail.year==committed_year
+        and head.id<detail.id and head.action=="shortfall"
+        and type(head.before)=="table" and head.before.hunger==false
+        and type(head.after)=="table" and head.after.hunger==true
+        and detail.action=="isolation" and detail.reason=="no_feasible_option" and detail.result=="unserved"
+        and not detail.other and not detail.other_region and not detail.via and no_payment(detail)
+        and same_place(head,detail) and same_state(head.after,detail.before)
+        and same_state(detail.before,detail.after)
+end
+
 local function producer_loss(c)
     local b,z=c.before,c.after
     return c.action=="habitat_change" and c.reason=="producer_threshold" and c.result=="below_threshold"
@@ -28,10 +58,10 @@ local function observed_warning(c)
         or c.action=="close_passage" and c.after and c.after.open==false
 end
 
-function M.select(book,cursor,tick,context,forced)
+function M.select(book,cursor,tick,context,forced,committed_year)
     local entries,by_id={},{}
     local active=Editor.select(book)
-    local admissions,routines={},{}
+    local admissions,routines,protected={},{},{}
     local route_seen,warnings={},{}
 
     for _,c in ipairs(book.chapters) do
@@ -52,9 +82,9 @@ function M.select(book,cursor,tick,context,forced)
         if c.id>cursor then
             entries[#entries+1]=c
             -- Even explicit "delegate" has a confirmed action in the Book.
-            local protected=c.id==forced or c.decision~=nil
+            protected[c.id]=c.id==forced or c.decision~=nil
             local routine=new_route==false and unchanged_need(c)
-            if protected or shows_loss or active[c] and not routine then admissions[c.id]=true end
+            if protected[c.id] or shows_loss or active[c] and not routine then admissions[c.id]=true end
             if routine and not admissions[c.id] then routines[c.id]=true end
         end
     end
@@ -73,12 +103,23 @@ function M.select(book,cursor,tick,context,forced)
 
     local owners,used={},{}
     for _,c in ipairs(entries) do
-        if admissions[c.id] then
+        if admissions[c.id] and not owners[c.id] then
             local packet={id=c.id,tick=tick,warning=observed_warning(c) and true or nil}
             owners[c.id]=packet
             if need[c.action] or foods[c.action] then
                 local links={}
+                if committed_year and not protected[c.id] and c.action=="shortfall" then
+                    for _,v in ipairs(entries) do
+                        if not owners[v.id] and admissions[v.id] and not protected[v.id]
+                            and isolation_context(c,v,committed_year) then
+                            links[#links+1]=v.id
+                            owners[v.id]=packet
+                            if #links>=Pack.MAX_RELATED then break end
+                        end
+                    end
+                end
                 for _,p in ipairs(carried) do
+                    if #links>=Pack.MAX_RELATED then break end
                     local z=by_id[p.id]
                     if not used[z.id] and same_place(c,z) and (need[c.action] or same_route(c,z)) then
                         links[#links+1]=z.id

@@ -85,7 +85,10 @@ local function collect(source,candidate,forced)
     local b=book(candidate)
     local r=row(candidate) or {version=1,model=M.MODEL,cursor=book(source).sequence}
     if b.sequence>r.cursor then
-        local packets,context=Select.select(b,r.cursor,clock(candidate),r.context,forced)
+        -- Only the transaction that just completed an official year can
+        -- provide same-boundary provenance for newly retained records.
+        local year=candidate.meta.year==source.meta.year+1 and candidate.meta.year or nil
+        local packets,context=Select.select(b,r.cursor,clock(candidate),r.context,forced,year)
         r.cursor=b.sequence
         r.context=#context>0 and context or nil
         if #packets>0 then
