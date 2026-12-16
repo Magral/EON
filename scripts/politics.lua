@@ -70,7 +70,7 @@ function M.record_trade(p,year,a,b,food_from,food_to,food,materials,rel,postings
         rel.attitude=clamp((rel.attitude or 0)+.012, -1,1)
     end
 end
-local function trade(world,p,year,managed)
+local function trade(world,p,year,managed,selected_food_route)
     local c,map=world.civilization,world.planet.map
     local settlements=c.settlements
     for i=1,#settlements do
@@ -87,7 +87,9 @@ local function trade(world,p,year,managed)
                         local food_from,food_to,food= nil,nil,0
                         local postings
                         if a.food>b.food then food_from,food_to=a,b else food_from,food_to=b,a end
-                        if not managed and food_from.food>1.25 and food_to.food<.65 then
+                        local already_delivered=selected_food_route and food_from.id==selected_food_route.from
+                            and food_to.id==selected_food_route.to
+                        if not managed and not already_delivered and food_from.food>1.25 and food_to.food<.65 then
                             food=math.min(.35,food_from.food-1.25,1-food_to.food)
                             postings={food=transfer(food_from,food_to,"food",food)}
                         end
@@ -178,8 +180,9 @@ function M.step(world,year,situations)
     for _,v in ipairs(c.societies) do if active(v) then set_government(world,v,year) end end
     local relations=ordered_relations(p)
     for _,rel in ipairs(relations) do rel.trade_volume=0 end
-    local managed=situations and situations.before_trade(world,year)
-    trade(world,p,year,managed)
+    local managed,selected_food_route
+    if situations then managed,selected_food_route=situations.before_trade(world,year) end
+    trade(world,p,year,managed,selected_food_route)
     if situations then situations.after_trade(world,p,year) end
     for _,rel in ipairs(relations) do
         local a,b=society(c,rel.a_id),society(c,rel.b_id)

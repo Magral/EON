@@ -7,7 +7,9 @@ local Legacy=require "scripts.civilization_turn_legacy"
 local Story=require "scripts.story_view"
 local Book=require "scripts.civilization_turn_book"
 local Slots=require "scripts.world_slots"
+local Community=require "scripts.civilization_turn_situations"
 local M={}
+local civic_quote,community_result
 
 function M.ready(s)
     return s.view=="map" and not s.creator_modal and not s.history_visit
@@ -22,6 +24,7 @@ function M.label(s)
     if s.turn_unsaved then return "СОХРАНИТЬ ХОД","turn_go" end
     if s.legacy_saved then return "К РЕШЕНИЮ","turn_go" end
     local status=Turn.status(s.world)
+    if status and status.phase=="choice" and status.choice_kind=="community" then return "К РЕШЕНИЮ","turn_go" end
     return status and status.phase=="seeking" and "ПРОДОЛЖИТЬ ХОД" or "СЛЕДУЮЩЕЕ СОБЫТИЕ","turn_go"
 end
 
@@ -59,7 +62,10 @@ local function status_of(s)
     if s.turn_message then return s.turn_message end
     local r=Turn.status(s.world)
     if s.turn_driving then return "ИДЁТ ХОД  ·  СЕЗОНОВ "..(s.legacy_steps or r and r.total or 0) end
-    if s.creator_modal or s.legacy_saved then return "ХОД ОСТАНОВЛЕН  ·  ВЫБОР" end
+    if s.creator_modal or s.legacy_saved or r and r.phase=="choice" and r.choice_kind=="community" then
+        return "ХОД ОСТАНОВЛЕН  ·  ВЫБОР"
+    end
+    if s.legacy_modal and s.legacy_modal.mode=="community_result" then return "РЕЗУЛЬТАТ  ·  ВРЕМЯ СТОИТ" end
     if r and r.phase=="seeking" then return "ХОД ПРИОСТАНОВЛЕН" end
     if s.view=="history" then return "ЧТЕНИЕ  ·  ВРЕМЯ СТОИТ" end
     if s.history_visit_kind=="CHRONICLE REGION" then return "ПРОСМОТР КАРТЫ  ·  ВРЕМЯ СТОИТ" end
@@ -90,6 +96,15 @@ local function show_stop(s,r)
                     tostring(r.choice_id),s.world.meta.year,s.world.planet.climate.season_index,r.total))
             end
         end
+    elseif r.phase=="choice" and r.choice_kind=="community" then
+        if s.world.creator.pending then Navigation.open_creator(s)
+        else
+            local q=Turn.community_quote(s.world)
+            if q and q.id==r.choice_id then civic_quote(s,q,"community") end
+        end
+    elseif r.phase=="community_result" then
+        if s.world.creator.pending then Navigation.open_creator(s)
+        elseif r.receipt then community_result(s,r.receipt) end
     elseif r.phase=="choice" and r.choice_kind=="civic_reserve" then
         local offer=E.Civilization.k2_reserve_offer(s.world)
         if offer and offer.choice_id==r.choice_id then
@@ -118,15 +133,34 @@ local function persist(s,save,r,review)
     return true
 end
 
-local function legacy_quote(s,q)
-    s.legacy_saved=q.id
-    s.legacy_modal={world=s.world,slot=s.world_index,quote=q}
+civic_quote=function(s,q,mode)
+    local normal=mode=="community"
+    if not normal then s.legacy_saved=q.id end
+    s.legacy_modal={world=s.world,slot=s.world_index,quote=q,mode=mode}
     s.legacy_first,s.legacy_error=1,nil
     s.selected_region=q.region
-    require("pixel.scene").focus(s,q.region,"CHRONICLE HOME")
+    require("pixel.scene").focus(s,q.region,normal and "COMMUNITY TURN" or "CHRONICLE HOME")
     if s.android_probe then
-        print(("EON LEGACY TURN UI QUOTE region=%d offered=%d year=%d season=%d choices=%d"):format(
-            q.region,q.year,s.world.meta.year,s.world.planet.climate.season_index,#q.actions))
+        local prefix=normal and "EON NORMAL TURN UI QUOTE" or "EON LEGACY TURN UI QUOTE"
+        print(("%s region=%d offered=%d year=%d season=%d choices=%d"):format(
+            prefix,q.region,q.year,s.world.meta.year,s.world.planet.climate.season_index,#q.actions))
+    end
+end
+
+community_result=function(s,receipt)
+    if type(receipt)~="table" or receipt.version~=1 or receipt.model~=Community.MODEL
+        or type(receipt.region)~="number" or type(receipt.year)~="number"
+        or not (receipt.status=="declined" and receipt.event==nil or receipt.status=="acted" and type(receipt.event)=="table") then
+        s.turn_message="ИТОГ ХОДА НЕДОСТУПЕН"
+        return
+    end
+    s.legacy_modal={world=s.world,slot=s.world_index,mode="community_result",receipt=receipt}
+    s.paused=true
+    if s.android_probe then
+        local e=receipt.event or {}
+        print(("EON NORMAL TURN UI RESULT region=%s year=%d season=%d status=%s kind=%s moved=%s delivered=%s cost=%s"):format(
+            receipt.region,s.world.meta.year,s.world.planet.climate.season_index,receipt.status,tostring(e.action),
+            tostring(e.moved),tostring(e.delivered),tostring(e.cost)))
     end
 end
 
@@ -164,7 +198,7 @@ local function legacy_step(s)
         legacy_adopt(s,w)
         if r.phase=="choice" then
             s.turn_driving,s.legacy_steps=false,nil
-            legacy_quote(s,r)
+            civic_quote(s,r)
         else
             s.legacy_steps=s.legacy_steps+(r.ticks or 0)
             if w.creator.pending then
@@ -192,9 +226,25 @@ local function legacy_step(s)
     return true
 end
 
+function M.community_waiting(s)
+    if not Community.enabled(s.world) or s.world.creator.pending then return false end
+    local r=Turn.status(s.world)
+    return r and r.phase=="choice" and r.choice_kind=="community"
+end
+
+function M.after_creator(s)
+    if not Community.enabled(s.world) or s.world.creator.pending then return end
+    local r=Turn.status(s.world)
+    if r and r.phase=="community_result" then show_stop(s,r) end
+end
+
 function M.legacy_action(s,action)
     local m=s.legacy_modal
     if not m then return action:match("^legacy_")~=nil end
+    if m.mode=="community_result" then
+        if action=="legacy_result_close" then s.legacy_modal=nil;s.scene_dirty=true end
+        return true
+    end
     if action=="legacy_back" then
         s.legacy_modal=nil
         s.scene_dirty=true
@@ -202,30 +252,43 @@ function M.legacy_action(s,action)
         s.legacy_first=s.legacy_first+3
         if s.legacy_first>#m.quote.actions then s.legacy_first=1 end
         s.scene_dirty=true
-    elseif m.world==s.world and m.slot==s.world_index and (action=="legacy_delegate" or action:match("^legacy_pick_%d+$")) then
-        local q=Legacy.status(s.world)
+    elseif m.world==s.world and m.slot==s.world_index
+        and (action=="legacy_delegate" or action=="legacy_decline" or action:match("^legacy_pick_%d+$")) then
+        local normal=m.mode=="community"
+        local q=normal and Turn.community_quote(s.world) or not normal and Legacy.status(s.world)
         local i=tonumber(action:match("^legacy_pick_(%d+)$"))
         local choice=q and i and q.actions[i]
-        if q and m.quote.id==q.id and (action=="legacy_delegate" or choice) then
-            local key=choice and choice.key or "delegate"
-            local w,r=Book.resolve(s.world,q.id,key,legacy_persist(s))
+        local key=choice and choice.key or action=="legacy_delegate" and q and q.can_delegate and "delegate"
+            or action=="legacy_decline" and normal and q and q.can_decline and "decline"
+        if q and m.quote.id==q.id and key then
+            local resolve=normal and Turn.resolve_community or Book.resolve
+            local w,r=resolve(s.world,q.id,key,legacy_persist(s))
             if w then
                 legacy_adopt(s,w)
                 s.legacy_modal,s.legacy_saved,s.legacy_error=nil,nil,nil
-                local choices=w.chronicle.book.choices
-                local d=choices[#choices]
-                local id=r.event_id or d and d.outcome
-                if not id or not Story.open_retained(s,id) then
-                    s.turn_message="РЕШЕНИЕ СОХРАНЕНО  ·  ЗАПИСЬ НЕДОСТУПНА"
-                end
-                if s.android_probe then
-                    print(("EON LEGACY TURN UI RESOLVED key=%s outcome=%s year=%d season=%d"):format(
-                        key,tostring(id),w.meta.year,w.planet.climate.season_index))
+                if normal then
+                    show_stop(s,r)
+                    if s.android_probe then
+                        print(("EON NORMAL TURN UI RESOLVED key=%s year=%d season=%d"):format(
+                            key,w.meta.year,w.planet.climate.season_index))
+                    end
+                else
+                    local choices=w.chronicle.book.choices
+                    local d=choices[#choices]
+                    local id=r.event_id or d and d.outcome
+                    if not id or not Story.open_retained(s,id) then
+                        s.turn_message="РЕШЕНИЕ СОХРАНЕНО  ·  ЗАПИСЬ НЕДОСТУПНА"
+                    end
+                    if s.android_probe then
+                        print(("EON LEGACY TURN UI RESOLVED key=%s outcome=%s year=%d season=%d"):format(
+                            key,tostring(id),w.meta.year,w.planet.climate.season_index))
+                    end
                 end
             else
-                s.legacy_error=r=="legacy_turn_save_failed" and "Не удалось сохранить выбор. Попробуй снова."
+                s.legacy_error=(r=="legacy_turn_save_failed" or r=="normal_situation_save_failed")
+                    and "Не удалось сохранить выбор. Попробуй снова."
                     or "Эта запись решения больше недоступна."
-                print("EON LEGACY TURN UI ERROR "..tostring(r))
+                print((normal and "EON NORMAL TURN UI ERROR " or "EON LEGACY TURN UI ERROR ")..tostring(r))
             end
         end
         s.scene_dirty=true
@@ -242,13 +305,14 @@ function M.restore(s)
         if s.world.creator.pending then Navigation.open_creator(s);return end
         if s.view=="outcome" then return end
         local q=Legacy.status(s.world)
-        if q then legacy_quote(s,q)
+        if q then civic_quote(s,q)
         else
             local last=Book.last(s.world)
             if last then Story.open_retained(s,last.event_id) end
         end
         return
     end
+    if Community.enabled(s.world) and s.world.creator.pending then Navigation.open_creator(s);return end
     local r=Turn.status(s.world)
     -- Restoring a retained page is read-only. A partially run turn requires
     -- an explicit click on Continue and never resumes via load or navigation.
@@ -266,10 +330,17 @@ function M.go(s,save)
     if s.story_book then
         local q=Legacy.status(s.world)
         s.turn_message=nil
-        if q then legacy_quote(s,q)
+        if q then civic_quote(s,q)
         else s.legacy_steps,s.turn_driving=0,true end
         s.scene_dirty=true
         return
+    end
+    if Community.enabled(s.world) then
+        if s.world.creator.pending then Navigation.open_creator(s);s.scene_dirty=true;return end
+        local current=Turn.status(s.world)
+        if current and current.phase=="choice" and current.choice_kind=="community" then
+            show_stop(s,current);s.scene_dirty=true;return
+        end
     end
     local r,reason=Turn.start(s.world)
     s.paused=true
@@ -294,6 +365,7 @@ function M.suspend(s,save)
     s.turn_driving=false
     s.scene_dirty=true
     if s.story_book then s.legacy_steps=nil;return true end
+    if Community.enabled(s.world) then return true end -- each adopted season is already saved
     return persist(s,save,nil,false)
 end
 
@@ -301,6 +373,19 @@ function M.tick(s,save)
     if not s.turn_driving then return false end
     if not M.ready(s) then M.suspend(s,save);return true end
     if s.story_book then return legacy_step(s) end
+    if Community.enabled(s.world) then
+        local w,r=Turn.advance_detached(s.world,legacy_persist(s))
+        if not w or not r then
+            s.turn_driving=false
+            s.turn_message=r=="normal_situation_save_failed" and "ХОД НЕ СОХРАНЁН  ·  ПОВТОРИ ХОД" or "ХОД ОСТАНОВЛЕН"
+            print("EON NORMAL TURN UI STOP "..tostring(r))
+        else
+            legacy_adopt(s,w)
+            if r.phase~="seeking" then s.turn_driving=false;show_stop(s,r) end
+        end
+        if not s.turn_driving or r and r.total%8==0 then s.scene_dirty=true end
+        return true
+    end
     -- At most one ordinary season per display update; no accumulated dt.
     local r,reason=Turn.advance(s.world,1)
     if not r then

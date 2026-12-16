@@ -5,6 +5,7 @@ local KalduzhHomeworld = require "scripts.kalduzh_homeworld_timeline"
 local KalduzhScenario = require "scripts.kalduzh_homeworld_scenario"
 local KalduzhSupply = require "scripts.kalduzh_settlement_supply"
 local ChronicleStart = require "scripts.chronicle_start"
+local NormalTurns = require "scripts.civilization_turn_situations"
 
 local M = {}
 local SLOTS = { "eon_world", "eon_world_2", "eon_world_3" }
@@ -44,6 +45,17 @@ function M.active()
     local ok, data = pcall(function() return sys.load(selection_path()) end)
     local index = ok and type(data) == "table" and data.index
     return SLOTS[index] and index or 1
+end
+
+-- Only standard creation paths call this; loaded and authored worlds are not
+-- migrated. Internal non-turn fixtures still use the ordinary generator.
+function M.new_standard(seed,normal_turns)
+    local world=EON.WorldGen.generate(seed)
+    if normal_turns==true then
+        local ok,why=NormalTurns.enable(world)
+        if not ok then return nil,why end
+    end
+    return world
 end
 
 function M.load(index)
@@ -201,12 +213,17 @@ function M.preview_shaorn_world(value)
     return prepare_world(value,nil,nil,true)
 end
 
-function M.create_from_preview(index, ticket)
+function M.create_from_preview(index,ticket,normal_turns)
     if not SLOTS[index] then return nil, "invalid_world_slot" end
     if M.active() == index then return nil, "new_world_slot_active" end
     local world=prepared[ticket]
     if not world then return nil, "new_world_preview_expired" end
     prepared[ticket]=nil -- single use, even on storage failure
+    if normal_turns==true then
+        if world.planet.kalduzh_origin or world.planet.shaorn_origin then return nil,"normal_situation_standard_required" end
+        local ok,why=NormalTurns.enable(world)
+        if not ok then return nil,why end
+    end
     return EON.Save.write_new(world,SLOTS[index])
 end
 
@@ -253,7 +270,8 @@ function M.open(index, options)
         local previous_seed = world and tonumber(world.meta.seed) or 0
         local seed
         seed = requested_seed or slot_seed_rng(index,options.time,previous_seed):next_int()
-        world = EON.WorldGen.generate(seed)
+        world,reason=M.new_standard(seed,options.normal_turns)
+        if not world then return nil,reason end
         if not M.save(index, world) then return nil, "new_save_failed" end
     end
     if index ~= options.active then

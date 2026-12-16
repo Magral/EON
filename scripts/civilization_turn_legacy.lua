@@ -3,6 +3,7 @@
 local E=require "scripts.eon"
 local N=require "scripts.narrator"
 local Runtime=require "scripts.situation_runtime"
+local Detached=require "scripts.detached_season"
 local M={MODEL="eon:legacy-book-turn-v1"}
 local KEY="legacy_turn_pending"
 local function copy(t)
@@ -55,7 +56,7 @@ local function stage(w,pending,command)
         if command=="delegate" then return nil end
         return command
     end)
-    local co=coroutine.create(function()
+    local status,result,reason=Detached.run(next_world,function()
         local rng=E.RNG.for_biosphere(next_world)
         local _,annual=E.Biosphere.season_step(next_world,rng)
         next_world.rng_states.biosphere=rng:get_state()
@@ -69,12 +70,10 @@ local function stage(w,pending,command)
         end
         return {phase="complete",ticks=1,year=next_world.meta.year,
             next_season=next_world.planet.climate.season_index}
-    end)
-    local ok,result,reason=coroutine.resume(co)
-    Runtime.configure(next_world,"off")
-    if not ok then return nil,"legacy_replay_failed",result end
+    end,function(world) Runtime.configure(world,"off") end)
+    if status=="error" then return nil,"legacy_replay_failed",result end
     if not result then return nil,reason end
-    if coroutine.status(co)=="dead" then return next_world,result end
+    if status=="complete" then return next_world,result end
     if pending or result.model~=M.MODEL then return nil,"unresolved_legacy_choice" end
     -- Discard the partially advanced candidate. Save only its quote on an
     -- intact copy of the pre-season source, never food/census/RNG from staging.

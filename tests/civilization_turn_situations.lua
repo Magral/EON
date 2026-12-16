@@ -1,0 +1,187 @@
+local E=require "scripts.eon"
+local T=require "scripts.civilization_turn"
+local C=require "scripts.civilization_turn_situations"
+local Slots=require "scripts.world_slots"
+local function copy(t)
+    if type(t)~="table" then return t end
+    local out={}
+    for k,v in pairs(t) do out[k]=copy(v) end
+    return out
+end
+local function equal(a,b)
+    if type(a)~=type(b) then return false end
+    if type(a)~="table" then return a==b end
+    for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k]==nil then return false end end
+    return true
+end
+local function near(a,b) return math.abs(a-b)<1e-10 end
+if not sys or not sys.get_save_file then
+    local tmp=assert(os.getenv("EON_NEW_SLOT_TEST_DIR"))
+    local files={}
+    sys={get_save_file=function(_,n) return tmp.."/"..n end,
+         save=function(path,w) files[path]=copy(w);return true end,
+         load=function(path) return copy(files[path] or {}) end}
+end
+local function save(slot) return function(w) return Slots.save(slot,w) end end
+local function no_write() error("unexpected write") end
+local function refuse() return false,"controlled_save_failure" end
+local function ok() return true end -- for retained in-memory counterfactual only
+local function peeled(w)
+    local p=copy(w)
+    p.chronicle.world_turn,p.chronicle.normal_situations,p.chronicle.normal_situation_pending=nil,nil,nil
+    return p
+end
+local function plain_step(w)
+    local rng=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,rng)
+    w.rng_states.biosphere=rng:get_state()
+end
+local function normal_history(seed,year)
+    local w=E.WorldGen.generate(seed)
+    assert(not C.enabled(w) and C.enable(w))
+    -- Fixture history uses the real ordinary world to the chosen annual
+    -- boundary, with no age, offer or resource injection. The controlled
+    -- transaction is exercised via the actual normal Turn API below.
+    while w.meta.year<year or w.planet.climate.season_index~=4 do
+        plain_step(w)
+        if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+    end
+    assert(not w.chronicle.book and not E.Situations.session(w))
+    return w
+end
+local function by_kind(q,kind)
+    for _,a in ipairs(q.actions) do if a.kind==kind then return a end end
+end
+local function outcomes(w,slot,expected)
+    assert(T.start(w).phase=="seeking" and select(2,T.advance(w,1))=="detached_turn_requires_save")
+    local unchanged=copy(w)
+    assert(select(2,T.advance_detached(w,refuse))=="normal_situation_save_failed" and equal(w,unchanged))
+    local candidate,status=T.advance_detached(w,save(slot))
+    assert(candidate and equal(w,unchanged) and equal(peeled(candidate),peeled(w)))
+    assert(status.phase=="choice" and status.choice_kind=="community" and status.steps==0)
+    local q=assert(T.community_quote(candidate))
+    assert(q.year==expected.year and q.region==expected.region and q.actor==expected.actor and #q.actions==5)
+    assert(q.can_decline and q.can_delegate and q.model==C.MODEL and status.choice_id==q.id)
+    assert(not candidate.chronicle.book and not E.Situations.session(candidate))
+    local restored=assert(Slots.load(slot))
+    assert(equal(restored,candidate) and equal(q,T.community_quote(restored)))
+    assert(T.advance_detached(restored,no_write)==restored)
+    local offered=copy(restored)
+    local read=T.community_quote(restored);read.actions[1].cost=-1000
+    assert(equal(T.community_quote(restored),q))
+    assert(select(2,T.resolve_community(restored,q.id,"fake",no_write))=="invalid_normal_situation_action")
+    local stale=copy(restored);stale.planet.map.regions[1].pollution=stale.planet.map.regions[1].pollution+.01
+    assert(select(2,T.resolve_community(stale,q.id,"delegate",no_write))=="stale_normal_situation")
+    assert(select(2,T.resolve_community(restored,q.id,"delegate",refuse))=="normal_situation_save_failed")
+    assert(equal(restored,offered) and equal(restored,assert(Slots.load(slot))))
+
+    local decline,d=T.resolve_community(copy(restored),q.id,"decline",ok)
+    assert(decline and d.phase=="community_result" and d.steps==1 and d.receipt.command=="decline")
+    assert(d.receipt.status=="declined" and not d.receipt.event and decline.meta.year==expected.year)
+    local ordinary=peeled(w)
+    plain_step(ordinary)
+    assert(equal(ordinary,peeled(decline))) -- resources, journals, clocks and RNG all identical
+
+    local delegate,acted=T.resolve_community(copy(restored),q.id,"delegate",ok)
+    assert(delegate and acted.phase=="community_result" and acted.receipt.command=="delegate")
+    assert(acted.receipt.status=="acted" and acted.receipt.event.action==q.actions[1].kind)
+    -- Delegation is a genuine explicit selection, even when it happens to
+    -- produce the same aid the ordinary economy would have delivered.
+    assert(acted.receipt.event and d.receipt.event==nil)
+    local distinct=assert(by_kind(q,"resettle"))
+    local relocated,rel=T.resolve_community(copy(restored),q.id,distinct.key,ok)
+    assert(relocated and rel.receipt.event.action=="resettle" and rel.receipt.event.other_region==distinct.region)
+    assert(not equal(peeled(relocated).civilization,ordinary.civilization))
+
+    local selected=assert(by_kind(q,expected.kind))
+    local applied,result=T.resolve_community(restored,q.id,selected.key,save(slot))
+    assert(applied and result.phase=="community_result" and result.steps==1 and result.receipt.command==selected.key)
+    local receipt=result.receipt.event
+    assert(receipt.action==expected.kind and receipt.region==q.region and receipt.other_region==expected.to)
+    assert(near(receipt.cost,expected.cost) and receipt.year==expected.year)
+    assert(receipt.before.hunger and receipt.after.hunger) -- no miraculous recovery
+    assert(receipt.moved==expected.moved)
+    if expected.food then
+        assert(near(receipt.delivered,expected.food) and near(receipt.after.food-receipt.before.food,receipt.delivered))
+        local count=0
+        for _,r in ipairs(applied.civilization.politics.trade_routes) do
+            if r.year==expected.year and r.from==receipt.other and r.to==receipt.actor and r.food>0 then
+                assert(near(r.food,receipt.delivered));count=count+1
+            end
+        end
+        assert(count==1)
+    end
+    assert(not T.community_quote(applied) and not applied.chronicle.book and not E.Situations.session(applied))
+    assert(select(2,T.resolve_community(applied,q.id,selected.key,no_write))=="normal_situation_turn_not_waiting")
+    local reloaded=assert(Slots.load(slot))
+    assert(equal(applied,reloaded) and equal(T.status(reloaded).receipt,result.receipt))
+    return q,receipt
+end
+
+-- No choice and no candidate side effects outside the fresh opt-in.
+local fresh=E.WorldGen.generate(99257)
+assert(C.enable(fresh) and T.start(fresh).phase=="seeking")
+local vanilla=peeled(fresh)
+for i=1,4 do
+    local next_world,phase=T.advance_detached(fresh,ok)
+    assert(next_world and phase.steps==1 and phase.phase=="seeking")
+    plain_step(vanilla)
+    assert(equal(vanilla,peeled(next_world)))
+    fresh=next_world
+end
+local old=E.WorldGen.generate(1);old.chronicle.book={active=true,chapters={},choices={},sequence=0}
+assert(not C.enabled(old) and select(2,C.enable(old))=="normal_situation_fresh_required")
+assert(select(2,T.advance(old,1))=="legacy_story_active")
+assert(select(2,C.enable(vanilla))=="normal_situation_fresh_required")
+local unsupported=copy(fresh);unsupported.chronicle.normal_situations.version=99
+local untouched=copy(unsupported)
+assert(select(2,T.start(unsupported))=="normal_situation_unsupported_model")
+assert(select(2,T.advance(unsupported,1))=="normal_situation_unsupported_model" and equal(unsupported,untouched))
+
+-- Fresh seed through the actual marked Turn callback, not just a state
+-- imported at the interesting year. Earlier Creator prompts use the same
+-- explicit observation choice used by the ordinary UI.
+local full=E.WorldGen.generate(1047290);assert(C.enable(full))
+local status=assert(T.start(full))
+while full.meta.year<126 or full.planet.climate.season_index~=4 do
+    if status.phase=="seeking" then full,status=T.advance_detached(full,ok);assert(full,status)
+    elseif status.phase=="choice" then
+        assert(status.choice_kind=="creator")
+        assert(E.Creator.choose(full,status.choice_id,"observe"));E.Chronicle.collect(full)
+        status=assert(T.start(full))
+    else
+        assert(status.phase=="chapter" or status.phase=="quiet")
+        status=assert(T.start(full))
+    end
+end
+assert(equal(peeled(full),peeled(normal_history(1047290,126))))
+local a,moved=outcomes(full,2,{year=127,region=93,actor="settlement_1",kind="resettle",
+    to=77,cost=.77,moved=21})
+local b,delivered=outcomes(normal_history(16619,230),3,{year=231,region=35,actor="settlement_2",kind="aid",
+    to=19,cost=.1548413261668,food=.1548413261668})
+assert(a.id~=b.id and moved.action~=delivered.action)
+
+-- A third genuine normal world proves exact route isolation, not a blanket
+-- freeze of society trade. Its same-year ordinary separate shipment remains.
+local fork=normal_history(3874973,283)
+local ready,offer=C.step(fork,ok)
+assert(ready and offer.phase=="choice" and offer.year==284 and offer.region==97)
+local route=assert(by_kind(offer,"aid"))
+local native=assert(C.resolve(copy(ready),offer.id,"decline",ok))
+local with_aid,decision=C.resolve(ready,offer.id,route.key,ok)
+assert(with_aid and decision.receipt.event.action=="aid" and near(decision.receipt.event.delivered,.35))
+local function supply(w,from,to)
+    local count,food=0,0
+    for _,e in ipairs(w.civilization.politics.trade_routes) do
+        if e.year==284 and e.from==from and e.to==to and e.food>0 then count,food=count+1,food+e.food end
+    end
+    return count,food
+end
+local same_count,same_food=supply(native,"settlement_8","settlement_6")
+local current_count,current_food=supply(with_aid,"settlement_8","settlement_6")
+assert(same_count==1 and current_count==1 and same_food==current_food and near(same_food,.32078735881063))
+local selected_count,selected_food=supply(with_aid,route.from,route.target)
+assert(selected_count==1 and near(selected_food,.35))
+print(("EON NORMAL SITUATION TRANSACTION PASS: y%d r%d %s %d; y%d r%d %s %.9f; explicit decline = vanilla, rollback, persistence, no Book"):
+    format(a.year,a.region,moved.action,moved.moved,b.year,b.region,delivered.action,delivered.delivered))
+return true

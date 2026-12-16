@@ -3,6 +3,7 @@
 local E=require "scripts.eon"
 local Runtime=require "scripts.situation_runtime"
 local Events=require "scripts.turn_event_selector"
+local Community=require "scripts.civilization_turn_situations"
 local M={MODEL="eon:world-turn-v1",MAX_CHUNK=8,MAX_SEASONS=128}
 local boundaries={
     civilization={founding=true,settlement=true,abandoned=true,collapse=true,revival=true,fragmentation=true},
@@ -31,7 +32,11 @@ local function read(r,steps)
     return {phase=r.phase,total=r.total,steps=steps or 0,start_tick=r.start_tick,stop_tick=r.stop_tick,
         event_id=r.event_id,related_ids=copy_ids(r.related_ids),choice_kind=r.choice_kind,choice_id=r.choice_id}
 end
-function M.status(w) return read(row(w)) end
+function M.status(w)
+    local result=read(row(w))
+    if result and result.phase=="community_result" then result.receipt=Community.last(w) end
+    return result
+end
 
 -- Read-only links for a retained, previously presented ordinary chapter.
 -- No guessing from year/region after reopening, and never resolve to the next
@@ -111,6 +116,11 @@ local function guard(w,r)
             return true
         end
     end
+    local q=Community.status(w)
+    if q then
+        r.phase,r.choice_kind,r.choice_id,r.stop_tick="choice","community",q.id,clock(w)
+        return true
+    end
 end
 
 -- Only callers that just completed an official season provide an exact
@@ -174,6 +184,7 @@ end
 
 function M.start(w,options)
     if legacy_busy(w) then return nil,"legacy_story_active" end
+    if Community.marked(w) and not Community.enabled(w) then return nil,"normal_situation_unsupported_model" end
     local earlier=row(w)
     if earlier and earlier.phase=="seeking" then return read(earlier) end
     local ids
@@ -191,6 +202,9 @@ end
 
 function M.advance(w,budget)
     if legacy_busy(w) then return nil,"legacy_story_active" end
+    if Community.marked(w) then
+        return nil,Community.enabled(w) and "detached_turn_requires_save" or "normal_situation_unsupported_model"
+    end
     if budget==nil then budget=M.MAX_CHUNK end
     if not int(budget) or budget<1 then return nil,"invalid_budget" end
     local r=row(w)
@@ -211,5 +225,84 @@ function M.advance(w,budget)
         r.phase,r.stop_tick="quiet",clock(w)
     end
     return read(r,steps)
+end
+-- Opt-in normal turn adapter; use this instead of the in-place advance on
+-- marked saves. The host must adopt the returned world only after save success.
+-- The old ordinary and active Book entry points stay unchanged.
+local function detached_copy(t)
+    if type(t)~="table" then return t end
+    local out={}
+    for k,v in pairs(t) do out[k]=detached_copy(v) end
+    return out
+end
+local function persist_candidate(w,save)
+    local ok,saved,reason=pcall(save,w)
+    if not ok or saved~=true then return nil,"normal_situation_save_failed",ok and reason or saved end
+    return w,M.status(w)
+end
+
+function M.community_quote(w)
+    return Community.status(w)
+end
+
+function M.advance_detached(w,save)
+    if not Community.enabled(w) then return nil,"normal_situation_disabled" end
+    if type(save)~="function" then return nil,"normal_situation_save_required" end
+    local blocked=Community.blocker(w)
+    if blocked=="normal_situation_runtime_bound" then return nil,blocked end
+    local r=row(w)
+    if not r or r.phase~="seeking" then return w,M.status(w) end
+    -- This preflight has no season to compute. In particular a genuine
+    -- pending choice must be visible before any deferred unrelated chapter.
+    local q,issue=Community.status(w)
+    if issue then return nil,issue end
+    if blocked or q or r.pending or w.chronicle.sequence>r.cursor then
+        local checked=detached_copy(w)
+        local state=row(checked)
+        collect(checked,state)
+        if guard(checked,state) or event_boundary(checked,state) then
+            return persist_candidate(checked,save)
+        end
+        w=checked
+    end
+    local result
+    local world,problem,detail=Community.step(w,function(candidate,stage)
+        local state=row(candidate)
+        if stage.phase=="complete" then
+            state.total=state.total+1
+            collect(candidate,state,clock(candidate))
+        end
+        if not (guard(candidate,state) or event_boundary(candidate,state)) and state.total>=M.MAX_SEASONS then
+            state.phase,state.stop_tick="quiet",clock(candidate)
+        end
+        result=read(state,stage.ticks or 0)
+        return save(candidate)
+    end)
+    if not world then return nil,problem,detail end
+    return world,result or M.status(world)
+end
+
+function M.resolve_community(w,id,command,save)
+    if not Community.enabled(w) then return nil,"normal_situation_disabled" end
+    if type(save)~="function" then return nil,"normal_situation_save_required" end
+    local r=row(w)
+    if not r or r.phase~="choice" or r.choice_kind~="community" or r.choice_id~=id then
+        return nil,"normal_situation_turn_not_waiting"
+    end
+    local result
+    local world,problem,detail=Community.resolve(w,id,command,function(candidate,stage)
+        local state=row(candidate)
+        state.total=state.total+1
+        collect(candidate,state,clock(candidate))
+        -- Preserve the explicit result as this turn's stop. Other now-logged
+        -- facts/choices remain available; none can advance before the next
+        -- explicit request or outrank that choice on the next step.
+        state.phase,state.stop_tick,state.choice_kind,state.choice_id="community_result",clock(candidate),nil,nil
+        result=read(state,stage.ticks)
+        result.receipt=Community.last(candidate)
+        return save(candidate)
+    end)
+    if not world then return nil,problem,detail end
+    return world,result
 end
 return M

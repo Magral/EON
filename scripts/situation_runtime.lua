@@ -1,6 +1,6 @@
 local Facts = require "scripts.situation_facts"
 local Options = require "scripts.situations"
-local M = {}
+local M = { DECLINE = "eon:explicit-no-community-action" }
 local sessions = setmetatable({}, {__mode="k"})
 local Choices=require "scripts.situation_options"
 local Routes=require "scripts.story_route_evidence"
@@ -90,19 +90,34 @@ local function decide(world,run)
     for _,id in ipairs(targets) do
         local out=Choices.generate(world,id,run.year)
         local pick=out.actions[1]
+        local offered,declined=false,false
         if pick and run.choose and out.fact.hunger and run.year-(run.last_offer or -10)>=10 then
             for _,other in ipairs(out.actions) do
                 if (pick.count~=nil)~=(other.count~=nil) then
                     run.last_offer=run.year
+                    offered=true
                     local key=run.choose(out)
-                    for _,a in ipairs(out.actions) do if key==a.key then pick=a end end
+                    if run.explicit_only and key==M.DECLINE then
+                        pick,declined=nil,true
+                    else
+                        for _,a in ipairs(out.actions) do if key==a.key then pick=a end end
+                    end
                     break
                 end
             end
         end
-        if pick then
-            M.resolve(world,pick)
-        elseif out.fact and out.fact.hunger and out.fact.low then
+        if pick and (not run.explicit_only or offered and not declined) then
+            local event=M.resolve(world,pick)
+            if run.explicit_only then
+                run.explicit_event=event
+                -- Only this verified delivery must not run again through
+                -- ordinary trade in the same direction. All other routes
+                -- and ordinary material movements still follow their rules.
+                if event and event.delivered and event.delivered>0 then
+                    run.explicit_food_route={from=event.other,to=event.actor}
+                end
+            end
+        elseif not run.explicit_only and out.fact and out.fact.hunger and out.fact.low then
             local reasons={}
             for _,a in ipairs(out.rejected) do reasons[a.reason]=true end
             Chronicle.confirm(run,{actor=id,region=out.fact.region,topic="response",action="isolation",
@@ -149,13 +164,17 @@ end
 function M.before_trade(world,year)
     local run=sessions[world]
     if not run then return end
-    if run.trade_year==year then return run.mode=="active" and Choices.passage end
+    if run.trade_year==year then
+        if run.explicit_only then return nil,run.explicit_food_route end
+        return run.mode=="active" and Choices.passage
+    end
     run.trade_year=year
     run.year=year
     if run.mode=="shadow" then run.predictions=forecast(world) end
     if run.mode=="active" then
         M.changes.contacts(world,run)
         decide(world,run)
+        if run.explicit_only then return nil,run.explicit_food_route end
         return Choices.passage
     end
 end

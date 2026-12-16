@@ -5216,8 +5216,10 @@ local function render(self)
     end
     draw_creator_decision_modal(self,g)
     if self.turn_clock and self.legacy_modal and not self.creator_modal then
-        require("scripts.legacy_turn_panel").draw(self,g,self.legacy_modal.quote,
-            {box=add_box,text=add_text,button=add_button,colors=COLORS})
+        local panel=require "scripts.legacy_turn_panel"
+        local u={box=add_box,text=add_text,button=add_button,colors=COLORS}
+        if self.legacy_modal.mode=="community_result" then panel.result(self,g,self.legacy_modal.receipt,u)
+        else panel.draw(self,g,self.legacy_modal.quote,u) end
     end
     if profile then
         profile.gui_calls = profile.gui_calls + 1
@@ -5484,7 +5486,7 @@ local function apply_world_action(self, action)
         self.archive_preview_draft=nil
         if not can_preview_archive(self) or not draft or draft.slot~=self.seed_slot
             or draft.card.seed~=WorldSlots.parse_seed(self.seed_entry) then return end
-        local world,reason=WorldSlots.create_from_preview(draft.slot,draft.ticket)
+        local world,reason=WorldSlots.create_from_preview(draft.slot,draft.ticket,self.turn_clock and not draft.origin)
         if not world then
             self.world_status=reason=="new_world_slot_not_empty" and "Слот уже недоступен." or
                 "Мир не подтверждён. Проверьте слот в архиве."
@@ -5511,7 +5513,8 @@ local function apply_world_action(self, action)
             current = not self.save_blocked and self.world or nil,
             time = os.time(),
             replace = self.seed_replace,
-            seed = seed
+            seed = seed,
+            normal_turns=self.turn_clock
         })
         if world then
             self.seed_slot,self.seed_replace,self.seed_entry,self.seed_default=nil,nil,nil,nil
@@ -5593,7 +5596,7 @@ end
 local function apply_action(self, action)
     if self.turn_clock then
         if TurnUI.legacy_action(self,action) then sync_audio(self);return end
-        if self.legacy_saved and (action:match("^creator_level_") or action:match("^creator_choice_")
+        if (self.legacy_saved or TurnUI.community_waiting(self)) and (action:match("^creator_level_") or action:match("^creator_choice_")
             or action:match("^origin_survey_") or action:match("^kalduzh_capture_") or action:match("^kalduzh_tidal_stress_")
             or action=="reserve_use" or action=="reserve_hold" or action=="shore_survey_pay" or action=="outcome_continue"
             or action=="shaorn_crossing_carry" or action=="shaorn_crossing_observe") then return end
@@ -6047,7 +6050,10 @@ local function apply_action(self, action)
             self.creator_status=saved and "Решение принято и сохранено" or "Решение принято; ошибка сохранения"
             if self.creator_modal then
                 Navigation.close_creator(self,self.world)
-                if self.turn_clock then self.paused=true end
+                if self.turn_clock then
+                    self.paused=true
+                    if saved then TurnUI.after_creator(self) end
+                end
                 self.season_accumulator=0
                 if self.android_probe then
                     print(("EON CREATOR RULE CHOICE id=%s action=%s year=%d saved=%s"):format(
@@ -6240,7 +6246,7 @@ function init(self)
     local world_seed = smoke and 104729 or (self.android_probe and
         sys.get_config_int("eon.android_seed", 104729) or os.time())
     if self.story_debug then world_seed=sys.get_config_int("eon.story_seed",world_seed) end
-    local world = loaded or EON.WorldGen.generate(world_seed)
+    local world=loaded or assert(WorldSlots.new_standard(world_seed,self.turn_clock and not save_blocked))
     set_world(self, world, index, save_blocked)
     if self.android_probe and self.world_index==1 and sys.get_config_int("eon.story_android",0)==1 then
         Story.connect(self,true)
