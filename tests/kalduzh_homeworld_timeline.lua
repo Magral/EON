@@ -28,3 +28,33 @@ local no_water=Timeline.inspect(15050,{water=.05,tide_strength=.12,surface_warmt
     deep_heat=.75,salts=.52,substrate=.72})
 assert(not no_water.tidal and not no_water.subglacial)
 print("PASS explicit no-witness controls")
+
+-- A paired resource projection is neither an arrival nor an occupied shelter.
+local DarkMats=require "scripts.kalduzh_dark_mats"
+local function pair(seed,site,shelter,expected_stock)
+    local world=E.WorldGen.generate(seed)
+    local route=assert(Timeline.inspect_map(seed,world.planet.map).subglacial)
+    assert(route.site==site and route.shelter==shelter)
+    local candidate=assert(route.dispersal_candidate)
+    assert(candidate.first_tick==0 and candidate.last_tick==9)
+    assert(candidate.source.region_id==site and candidate.target.region_id==shelter)
+    assert(candidate.source~=candidate.target and candidate.target.population==nil)
+    assert(math.abs(candidate.target.stock-expected_stock)<1e-10)
+    assert(not DarkMats.initial_supply(shelter,route.dark_source))
+    same(world,E.WorldGen.generate(seed))
+    return candidate
+end
+local near=pair(15495,118,119,.25577206840602)
+assert(math.abs(near.source.salts-.45306869578368)<1e-10)
+assert(math.abs(near.target.salts-.47101201046818)<1e-10)
+pair(15050,2,3,.36975718064997)
+pair(15662,113,114,.28902270093942)
+for _,seed in ipairs({15159,16091,16023,15299}) do
+    -- First three shelters fail some calendar ticks; 15299 lacks starting food.
+    local route=assert(Timeline.inspect(seed).subglacial)
+    assert(route.witness and not route.dispersal_candidate)
+    local a=assert(DarkMats.initial_supply(route.site,route.dark_source))
+    assert(a.can_start==(seed~=15299))
+end
+assert(not Timeline.inspect(1152019).tidal.dispersal_candidate)
+print("PASS K2: 3 potential pairs, 3 seasonal shelters and 1 insufficient stock")

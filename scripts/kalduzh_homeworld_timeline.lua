@@ -3,6 +3,7 @@ local E = require "scripts.eon"
 local Model = require "scripts.kalduzh_homeworld_scenario"
 local Screen = require "scripts.kalduzh_homeworld_screen"
 local Access = require "scripts.kalduzh_homeworld_access"
+local DarkMats = require "scripts.kalduzh_dark_mats"
 local M = {}
 local LOW, RETURN, LAST = 3, 6, 9
 local strength = {[0]=0,.25,.5,1,1,1,.5,.25,0,0}
@@ -25,6 +26,19 @@ end
 local function adjacency(a,b)
     for _,id in ipairs(a.neighbors) do if id==b.id then return true end end
     return false
+end
+
+-- A shelter can be usable for the journey yet fail outside that window.
+-- A candidate needs both sites to pass every tick, including the endpoints.
+-- This projection neither seeds a colony nor changes the selected route.
+local function potential_site(id,work,source)
+    local windows=work[id]
+    for t=0,LAST do
+        local w=windows[t+1]
+        if not w or not w.open or w.first~=t or w.last~=t+1 then return nil end
+    end
+    local supply=DarkMats.initial_supply(id,source[id])
+    if supply and supply.can_start then return supply end
 end
 
 function M.inspect_map(seed, map, override)
@@ -86,7 +100,15 @@ function M.inspect_map(seed, map, override)
                 end
             end
         end
-        out[kind]=search()
+        local route=search()
+        if route and kind=="subglacial" then
+            local a=potential_site(route.site,work,source)
+            local b=potential_site(route.shelter,work,source)
+            if a and b then
+                route.dispersal_candidate={first_tick=0,last_tick=LAST,source=a,target=b}
+            end
+        end
+        out[kind]=route
     end
     return out
 end

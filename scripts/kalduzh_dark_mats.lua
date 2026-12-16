@@ -16,27 +16,39 @@ local function subglacial_origin(world)
         and o.site~=o.shelter and p.map.regions[o.site] then return o end
 end
 
+-- Pure estimate for one screened site, not an occupied stock. Flux is
+-- profile-wide in v1; salts and the climate screen belong to this region.
+function M.initial_supply(site,evidence)
+    if not finite(site) or site<1 or site~=math.floor(site) then return nil end
+    if type(evidence)~="table" or evidence.region_id~=site or evidence.window_id~="test:tick:0"
+        or not unit(evidence.deep_heat) or not unit(evidence.substrate) or not unit(evidence.salts)
+        or not unit(evidence.flux) or evidence.flux~=evidence.deep_heat*evidence.substrate
+        or evidence.flux<.30 or evidence.salts<.24 or evidence.salts>.66 then
+        return nil
+    end
+    local capacity=.5+evidence.flux*2.5
+    local stock=capacity*.18
+    return {region_id=site,salts=evidence.salts,flux=evidence.flux,
+        capacity=capacity,stock=stock,can_start=stock>=.25}
+end
+
 -- Only called while preparing a freshly screened inactive slot.
 function M.seed(world,evidence)
     local o=subglacial_origin(world)
     if not o or world.meta.year~=0 or o.dark_mats~=nil or o.deep_precursor~=nil then return false,"dark_mats_origin_unavailable" end
-    if type(evidence)~="table" or evidence.region_id~=o.site or evidence.window_id~="test:tick:0"
-        or not unit(evidence.deep_heat) or not unit(evidence.substrate) or not unit(evidence.salts)
-        or not unit(evidence.flux) or evidence.flux~=evidence.deep_heat*evidence.substrate
-        or evidence.flux<.30 or evidence.salts<.24 or evidence.salts>.66 then
-        return false,"dark_mats_source_unavailable"
-    end
-    local capacity=.5+evidence.flux*2.5
+    local supply=M.initial_supply(o.site,evidence)
+    if not supply then return false,"dark_mats_source_unavailable" end
+    local capacity=supply.capacity
     o.dark_mats={
         version=1,model=FLUX_MODEL,region_id=o.site,
         source={window_id=evidence.window_id,deep_heat=evidence.deep_heat,substrate=evidence.substrate,
             salts=evidence.salts,initial_flux=evidence.flux},
-        current_flux=evidence.flux,capacity=capacity,stock=capacity*.18
+        current_flux=evidence.flux,capacity=capacity,stock=supply.stock
     }
     -- A valid niche can support the primary stock without yet storing
     -- enough food to start the consumer. Its only site is the source;
     -- a route to shelter is not a census or a second source of food.
-    if o.dark_mats.stock>=.25 then
+    if supply.can_start then
         o.deep_precursor={
             version=1,model=PRECURSOR_MODEL,id="kalduzh_deep_precursor",region_id=o.site,
             population=.12,capacity=math.min(1,capacity*.45),last_consumed=0,
