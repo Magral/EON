@@ -3654,7 +3654,8 @@ local function draw_history_event(self, g, event, cause, effect, era)
     local grouped=TurnUI.chapter_group(self,event)
     local turn_region=(TurnUI.current_chapter(self,event) or grouped) and self.world.planet.map.regions[event.region_id]
     local observations=require "scripts.chronicle_situation_view"
-    local observed=observations.read(event,self.world)
+    local civic=EON.Chronicle.civic_founding(event)
+    local observed=observations.read(event,self.world,civic)
     if observed then
         observations.draw(self,ix,heading-192,image_width,287,observed,
             {box=add_box,text=add_text,colors=COLORS})
@@ -3719,11 +3720,14 @@ local function draw_history_event(self, g, event, cause, effect, era)
     local place=observed and observed.family or (first or site or reserve_scene or turn_region)
         and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
     local voice_title,voice_body
-    if observed and (observed.rule=="education_institution" or observed.rule=="settlement_expansion") then
+    if observed and (civic or observed.rule=="education_institution" or observed.rule=="settlement_expansion") then
         voice_title,voice_body=require("scripts.story_situation_facts").describe(event,self.world.chronicle.entries)
         if voice_body and self.android_probe and self.last_institution_story~=event then
             self.last_institution_story=event
-            if observed.rule=="settlement_expansion" then
+            if civic then
+                print(("EON CIVIC CHRONICLE VIEW id=%d year=%d from=%d site=%d auth=%s"):format(
+                    event.id,event.year,civic.region,civic.event.other_region,civic.authorization))
+            elseif observed.rule=="settlement_expansion" then
                 print(("EON STORY FACTS EXPANSION id=%d year=%d from=%d site=%d"):format(
                     event.id,event.year,observed.from_region,observed.region))
             else

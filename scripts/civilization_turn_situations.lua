@@ -4,7 +4,7 @@
 local E=require "scripts.eon"
 local Runtime=require "scripts.situation_runtime"
 local Detached=require "scripts.detached_season"
-local Rules=require "scripts.situation_rule_catalog"
+local Civic=require "scripts.civic_founding"
 local M={MODEL="eon:normal-situation-turn-v1"}
 local PENDING="normal_situation_pending"
 local FRONTIER="normal_situations"
@@ -124,23 +124,19 @@ local function expansion_quote(w,out)
     return q
 end
 
-local function confirmed_expansion(w,q,command,destination,prior_id)
+local function confirmed_founding(w,q,command,prior_id)
+    local found
     for i=#w.chronicle.entries,1,-1 do
         local entry=w.chronicle.entries[i]
         if entry.id<=prior_id then break end
-        if entry.year==q.year and entry.region_id==destination and entry.society_id==q.society_id then
-            local proof=Rules.observation(entry)
-            if proof and proof.rule_id==EXPANSION and proof.actors[1].id==q.actor and proof.actors[1].region_id==q.region then
-                local after=proof.after.founded
-                if after.population~=q.fact.people or after.food~=q.fact.provisions or after.materials~=q.fact.material_arrival
-                    or proof.costs[1].amount~=q.fact.material_cost then return end
-                return {version=1,model=M.MODEL,id=q.id,year=q.year,region=q.region,actor=q.actor,command=command,
-                    status="acted",rule_id=EXPANSION,event={id=entry.id,year=q.year,action="expand",result="founded",
-                        actor=q.actor,region=q.region,other=proof.actors[2].id,other_region=destination,
-                        moved=after.population,provisions=after.food,material_arrival=after.materials,cost=proof.costs[1].amount}}
-            end
+        if entry.civic and entry.civic.quote_id==q.id then
+            local proof=Civic.read(entry)
+            if found or not proof or proof.command~=command or proof.actor~=q.actor
+                or proof.year~=q.year or proof.region~=q.region then return end
+            found=proof
         end
     end
+    return found
 end
 
 local function receipt(p,command,e)
@@ -186,10 +182,15 @@ local function stage(w,known,command)
             for i,a in ipairs(observed.actions) do
                 if command==a.key or command=="delegate" and i==1 then
                     used,destination=true,a.region
-                    return destination
+                    return destination,Civic.ticket(known,command,a.key)
                 end
             end
             return coroutine.yield(nil,"invalid_normal_situation_action")
+        end
+    end
+    if known and not expanding and command~="decline" then
+        run.bind_founding=function(raw,event,key)
+            if used then raw.civic=Civic.shortage(raw,event,Civic.ticket(known,command,key)) end
         end
     end
     run.retain=function(event) return used and known and event.actor==known.actor and event.year==known.year end
@@ -204,13 +205,24 @@ local function stage(w,known,command)
             if not used then return nil,"stale_normal_situation" end
             if expanding then
                 if higher_decision(next_world) then return nil,"normal_expansion_season_conflict" end
-                done=confirmed_expansion(next_world,known,command,destination,w.chronicle.sequence)
-                if not done then return nil,"normal_situation_outcome_unconfirmed" end
+                done=confirmed_founding(next_world,known,command,w.chronicle.sequence)
+                if not done or done.rule_id~=EXPANSION or done.event.other_region~=destination
+                    or done.event.moved~=known.fact.people or done.event.provisions~=known.fact.provisions
+                    or done.event.cost~=known.fact.material_cost or done.event.material_arrival~=known.fact.material_arrival then
+                    return nil,"normal_situation_outcome_unconfirmed"
+                end
                 state.expansion_pairs=state.expansion_pairs or {}
                 state.expansion_pairs[known.pair]=true
             else
                 done=receipt(known,command,run.explicit_event)
                 if not done then return nil,"normal_situation_outcome_unconfirmed" end
+                if done.event and done.event.action=="resettle" then
+                    local archived=confirmed_founding(next_world,known,command,w.chronicle.sequence)
+                    if not archived or archived.event.action~="resettle" or archived.event.other~=done.event.other then
+                        return nil,"normal_situation_outcome_unconfirmed"
+                    end
+                    done.chronicle_id=archived.event.id
+                end
             end
             state.last=done
         end

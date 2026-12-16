@@ -66,7 +66,19 @@ for slot,k in ipairs({{1331161550,142,109,110,108,.759019780172,408753647}, {696
     vanilla=assert(T.advance_detached(vanilla,ok))
     local delegated,p=T.resolve_community(copy(held),q.id,"delegate",ok)
     assert(delegated and p.phase=="chapter" and p.receipt.event.id==p.event_id and p.receipt.event.other_region==best)
-    assert(physical(delegated)==physical(vanilla)) -- entire world and real native Chronicle proof
+    local projected=copy(delegated)
+    local count=0
+    for _,entry in ipairs(projected.chronicle.entries) do if entry.civic then
+        local proof=assert(E.Chronicle.civic_founding(entry))
+        assert(entry.id==p.event_id and proof.authorization=="delegated" and proof.id==q.id)
+        entry.civic=nil;count=count+1
+    end end
+    for _,entry in ipairs(projected.civilization.events) do if entry.civic then
+        assert(entry.civic.quote_id==q.id and entry.civic.authorization=="delegated" and entry.detail=="expansion"
+            and entry.year==q.year and entry.region_id==best)
+        entry.civic=nil;count=count+1
+    end end
+    assert(count==2 and physical(projected)==physical(vanilla)) -- precisely the new optional tags, never native facts
     local alternate,a=T.resolve_community(held,q.id,q.actions[2].key,save(slot))
     assert(alternate and a.phase=="chapter" and a.steps==1 and a.event_id==a.receipt.event.id)
     local e=a.receipt.event

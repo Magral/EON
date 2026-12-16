@@ -15,6 +15,7 @@ local function event(world, kind, year, civ, region, detail, expansion)
     log[#log+1] = e
     if #log > 128 then table.remove(log,1) end
     -- Preserve existing Genesis history; do not truncate records of other domains.
+    return e
 end
 local function noise(seed,id)
     return ((math.abs(math.floor(seed or 1)) % 100003 * 48271 + id*7919) % 100003)/100003
@@ -526,11 +527,13 @@ local function develop(world,v,year,choose_expansion)
         end
     end
     if parent and room(c) then
+        local civic
         if choose_expansion then
             local fork=expansion_fork(world,v,year,parent,best,best_score,best_site,used,source,profile)
             if fork then
-                local pick=choose_expansion(fork)
+                local pick,accepted=choose_expansion(fork)
                 if pick then
+                    civic=accepted
                     local matched
                     for _,option in ipairs(fork.sites) do
                         if option.region==pick then best,best_site=option.region,option.site;matched=true;break end
@@ -549,10 +552,11 @@ local function develop(world,v,year,choose_expansion)
         local child=new_settlement(c,v,best,moved,food,.5)
         -- Snapshot at the posting: trade and migration can change either town
         -- later in the same year. Only the founded site is archived.
-        event(world,"settlement",year,v,best,"expansion",{parent_id=parent.id,parent_region_id=parent.region_id,
+        local posted=event(world,"settlement",year,v,best,"expansion",{parent_id=parent.id,parent_region_id=parent.region_id,
             founded_id=child.id,site=best_site,source_before=before,
             source_after={population=parent.population,food=parent.food,materials=parent.materials},
             founded={population=child.population,food=child.food,materials=child.materials}})
+        if civic then civic.destination_id=child.id;posted.civic=civic end
     end
 end
 -- Called only after the situation resolver rechecks the site and resources.
@@ -563,16 +567,17 @@ function M.resettle(world,year,v,parent,region,host,count,cost)
     if not host and not room(c) then return end
     parent.population=parent.population-count
     parent.materials=parent.materials-cost
+    local posted
     if host then
         host.population=host.population+count
     else
         local supplies=parent.food*count/(parent.population+count)
         parent.food=parent.food-supplies
         host=new_settlement(c,v,region,count,supplies,0)
-        event(world,"settlement",year,v,region,"resettlement")
+        posted=event(world,"settlement",year,v,region,"resettlement")
     end
     aggregate(c)
-    return host
+    return host,posted
 end
 
 -- One bounded subglacial community. Population conversion uses the same

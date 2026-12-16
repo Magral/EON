@@ -196,6 +196,8 @@ function M.step(world,year,civilization)
 end
 -- Normalize existing logs without altering the legacy history field.
 local SituationRules=require "scripts.situation_rule_catalog"
+local CivicFounding=require "scripts.civic_founding"
+M.civic_founding=CivicFounding.read
 local function normalize(world,source,e)
     local names_by_id = display_names(world)
     local item={source=source,year=n(e.year),kind=e.kind,region_id=n(e.region_id),
@@ -236,6 +238,7 @@ local function normalize(world,source,e)
     item.kind=item.kind or "legacy"
     item.subject_name=names_by_id[item.society_id] or names_by_id[item.species_id] or ""
     item.detail=localize_detail(item.detail,world,names_by_id)
+    if e.civic then item.civic=CivicFounding.normalize(item,e.civic) end
     item.title=names[item.kind] or "Событие мира"
     return item
 end

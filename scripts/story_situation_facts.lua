@@ -2,6 +2,7 @@
 -- as the Book. Never reads a current settlement or uncommitted quote.
 local Rules=require "scripts.situation_rule_catalog"
 local Narrator=require "scripts.narrator"
+local Civic=require "scripts.civic_founding"
 local M={}
 local community_model="eon:normal-situation-turn-v1"
 local studied={energy="энергетику",engineering="инженерию",biology="биологию",information="способы передачи знаний"}
@@ -59,6 +60,51 @@ local function migration(r)
         end
     elseif continuing then
         f.effects[1]=act("тем, кто остался","по-прежнему не хватало","еды",6)
+    end
+    return f
+end
+
+local small_years={"один","два","три","четыре","пять","шесть","семь","восемь","девять","десять",
+    "одиннадцать","двенадцать","тринадцать","четырнадцать","пятнадцать","шестнадцать","семнадцать",
+    "восемнадцать","девятнадцать"}
+local function elapsed(years)
+    if years==1 then return "год спустя" end
+    local last,teen=years%10,years%100
+    local unit=teen>=11 and teen<=19 and "лет" or last==1 and "год"
+        or last>=2 and last<=4 and "года" or "лет"
+    return (small_years[years] or tostring(years)).." "..unit.." спустя"
+end
+
+local function archived_migration(entry,history,receipt)
+    local f=migration(receipt)
+    if not f or type(history)~="table" then return f end
+    local before
+    local seen_id,seen_token={},{}
+    for _,other in ipairs(history) do
+        local p=Civic.read(other)
+        if p and p.event.action=="resettle" and p.actor==receipt.actor and p.society_id==receipt.society_id
+            and p.region==receipt.region then
+            if seen_id[p.event.id] or seen_token[p.id] then return f end
+            seen_id[p.event.id],seen_token[p.id]=true,true
+            if p.event.id<entry.id and p.year<receipt.year and p.event.other~=receipt.event.other
+                and p.event.other_region~=receipt.event.other_region
+                and (not before or p.year>before.year or p.year==before.year and p.event.id>before.event.id) then
+                before=p
+            end
+        end
+    end
+    if not before or before.event.moved==receipt.event.moved then return f end
+    -- These are different founded towns and cohorts from the same recorded
+    -- settlement, not biographies or a causal claim about the prior action.
+    f.title="Снова в путь"
+    f.conditions={act(elapsed(receipt.year-before.year).." из того же посёлка","снова ушли","переселенцы",7)}
+    f.acts={act("их","было",(receipt.event.moved<before.event.moved and "меньше" or "больше")..", чем тогда",8),
+        act("новый посёлок они","основали","в другом месте",7)}
+    f.effects={}
+    f.scene_beat=nil
+    if receipt.event.before.hunger==true and receipt.event.after.hunger==true
+        and receipt.event.after.population>0 then
+        f.effects[1]=act("в прежнем посёлке","по-прежнему не хватало","еды",6)
     end
     return f
 end
@@ -131,6 +177,8 @@ end
 function M.facts(record,history)
     if type(record)~="table" then return end
     if record.model==community_model then return migration(record) end
+    local deed=Civic.read(record)
+    if deed and deed.event.action=="resettle" then return archived_migration(record,history,deed) end
     local confirmed=Rules.observation(record)
     if confirmed and confirmed.rule_id=="settlement_expansion" and ordinal(record.id) then
         return expansion(record,confirmed)

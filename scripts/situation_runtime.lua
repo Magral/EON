@@ -26,6 +26,7 @@ function M.resolve(world,selection)
     end
     if not choice then return nil,"stale" end
     local t,s=ix.by_id[choice.target],ix.by_id[choice.from]
+    local founded
     local event={topic="response",action=choice.kind,actor=t.id,region=t.region_id,
         reason=out.fact.hunger and "hunger" or "low_stock",before=out.fact,
         via=choice.via,cost=choice.cost,other_region=choice.region}
@@ -41,8 +42,9 @@ function M.resolve(world,selection)
         local host=ix.by_id[choice.to]
         event.host_before=host and Facts.settlement(host)
         event.refuge_alternative=Refuge.capture(out,choice,t,ix.by_id)
-        local dest=Civ.resettle(world,run.year,v,t,choice.region,host,choice.count,choice.cost)
+        local dest,posted=Civ.resettle(world,run.year,v,t,choice.region,host,choice.count,choice.cost)
         if not dest then return nil,"settlement_limit" end
+        founded=posted
         event.other,event.destination=dest.id,Facts.settlement(dest)
         event.result,event.moved="moved",choice.count
     else
@@ -75,6 +77,7 @@ function M.resolve(world,selection)
     event.after=Facts.settlement(t)
     run.done[t.id]=true
     local id=Chronicle.confirm(run,event)
+    if founded and run.bind_founding then run.bind_founding(founded,event,choice.key) end
     if choice.kind=="resettle" and id then
         run.founded[choice.region]={settlement=event.other,id=id}
     end

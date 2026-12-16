@@ -54,8 +54,20 @@ local function creator_read(world,entry)
     return o
 end
 
-function M.read(entry,world)
+function M.read(entry,world,civic)
     if entry and entry.source=="creator" then return creator_read(world,entry) end
+    local caption=civic and (civic.authorization=="delegated" and "РЕШИЛА ОБЩИНА" or "РЕШЕНИЕ ИГРОКА")
+    local short_caption=civic and (civic.authorization=="delegated" and "ОБЩИНА" or "ИГРОК")
+    if civic and civic.rule_id=="community_shortage_response" then
+        local e=civic.event
+        local from,to="Регион "..e.region,"Регион "..e.other_region
+        return {family="ПОСЕЛЕНИЯ",rule=civic.rule_id,region=e.other_region,from_region=e.region,
+            caption=caption,short_caption=short_caption,before=from,after=to,short_before=from,short_after=to,
+            before_label="ОТКУДА",after_label="КУДА",metric="ПЕРЕСЕЛИЛИСЬ: "..e.moved,
+            place="Пища на старте: "..amount(e.provisions).." ед.",
+            note="Израсходовано "..amount(e.cost).." ед. материалов",
+            body="Часть жителей основала новый посёлок."}
+    end
     local proof=Catalog.observation and Catalog.observation(entry)
     if not proof then return end
     local b,z=proof.before,proof.after
@@ -79,7 +91,7 @@ function M.read(entry,world)
         local arrived=z.founded
         local from,to="Регион "..source.region_id,"Регион "..founding.region_id
         return {family="ПОСЕЛЕНИЯ",rule=proof.rule_id,region=founding.region_id,
-            from_region=source.region_id,before=from,after=to,short_before=from,short_after=to,
+            caption=caption,short_caption=short_caption,from_region=source.region_id,before=from,after=to,short_before=from,short_after=to,
             before_label="ОТКУДА",after_label="КУДА",
             metric="ПЕРЕСЕЛИЛИСЬ: "..arrived.population,
             place="Пища на старте: "..amount(arrived.food).." ед.",
@@ -105,7 +117,7 @@ function M.draw(s,x,y,w,h,o,u)
     local step=math.min(w*.255,118)
     u.box(s,x,y,w,h,C.panel_alt)
     u.box(s,x,y+h*.47,w*.94,2,C.accent)
-    local label=o.caption and (wide and o.caption or "ЭФФЕКТ") or "ЗАПИСЬ"
+    local label=o.caption and (wide and o.caption or o.short_caption or "ЭФФЕКТ") or "ЗАПИСЬ"
     u.text(s,x,y+h*.33,o.family.."  ·  "..label,wide and .59 or .48,C.accent)
     if o.metric then u.text(s,x,y+h*.21,o.metric,wide and .50 or .37,C.muted) end
     local inner_y=y-h*.02
