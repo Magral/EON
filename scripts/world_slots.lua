@@ -53,7 +53,7 @@ end
 function M.new_standard(seed,normal_turns)
     local world=EON.WorldGen.generate(seed)
     if normal_turns==true then
-        local ok,why=NormalTurns.enable(world)
+        local ok,why=NormalTurns.enable(world,true)
         if not ok then return nil,why end
     end
     return world
@@ -222,7 +222,7 @@ function M.create_from_preview(index,ticket,normal_turns)
     prepared[ticket]=nil -- single use, even on storage failure
     if normal_turns==true then
         if world.planet.kalduzh_origin or world.planet.shaorn_origin then return nil,"normal_situation_standard_required" end
-        local ok,why=NormalTurns.enable(world)
+        local ok,why=NormalTurns.enable(world,true)
         if not ok then return nil,why end
     end
     return EON.Save.write_new(world,SLOTS[index])

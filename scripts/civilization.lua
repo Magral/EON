@@ -384,7 +384,47 @@ local TECHS={
     {id="urbanism",name="Городское хозяйство",knowledge=24,materials=5}
 }
 M.TECHS=TECHS
-local function develop(world,v,year)
+-- One evaluator for native ranking and the optional exact civic quote.
+local function expansion_site(world,i,used,source,profile)
+    local r=world.planet.map.regions[i]
+    local habitat=source and ((source.habitats or {})[r.biome] or .05) or .5
+    if not (not used[i] and habitat>=.25 and r.disturbance<.65) then return end
+    local producers=local_food(world,i)
+    local score=producers*habitat*(1-r.pollution)
+    if not (score>=3) then return end
+    return score*(profile.biomes and profile.biomes[r.biome] and 1.2 or 1),
+        {biome=r.biome,habitat=habitat,producers=producers,pollution=r.pollution,disturbance=r.disturbance}
+end
+
+local function expansion_fork(world,v,year,parent,best,best_score,best_site,used,source,profile)
+    -- Optional civic growth is not another response to an empty food store.
+    if parent.food_security~=1 then return end
+    local sites={}
+    for _,i in ipairs(world.planet.map.regions[parent.region_id].neighbors) do
+        local score,site=expansion_site(world,i,used,source,profile)
+        if score then sites[#sites+1]={region=i,score=score,site=site} end
+    end
+    local function dominated(target)
+        for _,r in ipairs(sites) do
+            if r.region~=target.region and r.score>=target.score and r.site.habitat>=target.site.habitat
+                and (r.score>target.score or r.site.habitat>target.site.habitat) then return true end
+        end
+        return false
+    end
+    local preferred={region=best,score=best_score,site=best_site}
+    if dominated(preferred) then return end
+    local alt
+    for _,r in ipairs(sites) do
+        if r.region~=best and r.site.biome~=best_site.biome and r.site.habitat>best_site.habitat
+            and r.site.producers<best_site.producers and r.score<best_score and not dominated(r)
+            and (not alt or r.score>alt.score) then alt=r end
+    end
+    if not alt then return end
+    return {year=year,fact={id=parent.id,region=parent.region_id,society_id=v.id,population=parent.population,
+        food_security=parent.food_security,food=parent.food,materials=parent.materials},sites={preferred,alt},
+        people=math.floor(parent.population*.24),provisions=parent.food*.24,material_cost=1,material_arrival=.5}
+end
+local function develop(world,v,year,choose_expansion)
     local c=world.civilization
     local total,secure,materials,population=0,0,0,0
     local map=world.planet.map
@@ -480,24 +520,25 @@ local function develop(world,v,year)
     for _,s in ipairs(c.settlements) do
         if s.civilization_id==v.id and s.population>=110 and s.food_security>=.85 and s.materials>=1 then
             for _,i in ipairs(map.regions[s.region_id].neighbors) do
-                local r=map.regions[i]
-                local habitat=source and ((source.habitats or {})[r.biome] or .05) or .5
-                if not used[i] and habitat>=.25 and r.disturbance<.65 then
-                    local producers=local_food(world,i)
-                    local score=producers*habitat*(1-r.pollution)
-                    if score>=3 then
-                        if profile.biomes and profile.biomes[r.biome] then score=score*1.2 end
-                        if score>best_score then
-                            parent,best,best_score=s,i,score
-                            best_site={biome=r.biome,habitat=habitat,producers=producers,
-                                pollution=r.pollution,disturbance=r.disturbance}
-                        end
-                    end
-                end
+                local score,site=expansion_site(world,i,used,source,profile)
+                if score and score>best_score then parent,best,best_score,best_site=s,i,score,site end
             end
         end
     end
     if parent and room(c) then
+        if choose_expansion then
+            local fork=expansion_fork(world,v,year,parent,best,best_score,best_site,used,source,profile)
+            if fork then
+                local pick=choose_expansion(fork)
+                if pick then
+                    local matched
+                    for _,option in ipairs(fork.sites) do
+                        if option.region==pick then best,best_site=option.region,option.site;matched=true;break end
+                    end
+                    assert(matched,"stale expansion site")
+                end
+            end
+        end
         local moved=math.floor(parent.population*.24)
         local food=parent.food*.24
         local before={population=parent.population,food=parent.food,materials=parent.materials,
@@ -630,12 +671,12 @@ function M.k2_season(world,season)
     end
 end
 
-function M.step(world,year)
+function M.step(world,year,choose_expansion)
     local c=world.civilization
     if year<=c.last_year then return false end
     c.last_year=year
     for _,r in ipairs(world.planet.map.regions) do r.pollution=unit(r.pollution*.97) end
-    for _,v in ipairs(c.societies) do if not v.extinct and not v.k2_community then develop(world,v,year) end end
+    for _,v in ipairs(c.societies) do if not v.extinct and not v.k2_community then develop(world,v,year,choose_expansion) end end
     emerge(world,year)
     found_k2(world,year)
     aggregate(c)

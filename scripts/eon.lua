@@ -1514,7 +1514,7 @@ function Biosphere.season_step(world, rng)
     Disasters.roll(world, rng)
     Biosphere.recalculate(map, biosphere)
     Ecology.refresh_diets(world, year)
-    Civilization.step(world, year)
+    Civilization.step(world, year, run and run.expansion_site)
     if run and run.start then Situations.changes.development(world,run) end
     Politics.step(world, year, run and Situations)
     Technology.step(world, year)

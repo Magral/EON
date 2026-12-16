@@ -298,6 +298,19 @@ function M.resolve_community(w,id,command,save)
         -- facts/choices remain available; none can advance before the next
         -- explicit request or outrank that choice on the next step.
         state.phase,state.stop_tick,state.choice_kind,state.choice_id="community_result",clock(candidate),nil,nil
+        local receipt=stage.receipt
+        if receipt and receipt.rule_id=="settlement_expansion" then
+            -- The decision already has an exact ordinary Chronicle chapter.
+            -- Open that same packet once; keep unrelated same-season packets.
+            local id=receipt.event.id
+            local packet
+            state.pending=state.pending or {}
+            for i,p in ipairs(state.pending) do
+                if p.id==id then packet=table.remove(state.pending,i);break end
+            end
+            table.insert(state.pending,1,packet or {id=id,tick=state.stop_tick})
+            if not event_boundary(candidate,state) or state.event_id~=id then return false end
+        end
         result=read(state,stage.ticks)
         result.receipt=Community.last(candidate)
         return save(candidate)

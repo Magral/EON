@@ -4,9 +4,12 @@
 local E=require "scripts.eon"
 local Runtime=require "scripts.situation_runtime"
 local Detached=require "scripts.detached_season"
+local Rules=require "scripts.situation_rule_catalog"
 local M={MODEL="eon:normal-situation-turn-v1"}
 local PENDING="normal_situation_pending"
 local FRONTIER="normal_situations"
+local EXPANSION="settlement_expansion"
+local MAX_EXPANSION_PAIRS=64
 
 local function copy(t)
     if type(t)~="table" then return t end
@@ -25,6 +28,8 @@ local function marker(w)
     local h=type(w)=="table" and w.chronicle
     local p=h and h[FRONTIER]
     if type(p)=="table" and p.version==1 and p.model==M.MODEL
+        and (p.expansion==nil or p.expansion==true)
+        and (p.expansion_pairs==nil or (p.expansion and type(p.expansion_pairs)=="table"))
         and not (h.book and h.book.active) then return p end
 end
 function M.enabled(w) return marker(w)~=nil end
@@ -35,19 +40,24 @@ end
 
 -- Reserved for a new explicitly enabled world; no caller in ordinary startup
 -- yet. No load-time conversion of either ordinary or older Book saves.
-function M.enable(w)
+function M.enable(w, expansion_capability)
     local h=type(w)=="table" and w.chronicle
     if not h or h.book or h.world_turn or h[FRONTIER] or h[PENDING] or w.meta.year~=0
         or w.planet.climate.season_index~=1 or Runtime.session(w) then return nil,"normal_situation_fresh_required" end
-    h[FRONTIER]={version=1,model=M.MODEL}
+    -- Optional capability used by the unexposed verified rollout, not another
+    -- mode or an upgrade of a live/legacy world.
+    h[FRONTIER]={version=1,model=M.MODEL,expansion=expansion_capability==true and true or nil}
     return true
+end
+local function higher_decision(w)
+    if w.planetary.outcome and not w.planetary.observing then return "planetary_outcome" end
+    if w.creator.pending then return "creator_pending" end
+    if w.planet.kalduzh_origin and E.Civilization.k2_reserve_offer(w) then return "civic_reserve_pending" end
 end
 function M.blocker(w)
     if not M.enabled(w) then return M.marked(w) and "normal_situation_unsupported_model" or "normal_situation_disabled" end
     if Runtime.session(w) then return "normal_situation_runtime_bound" end
-    if w.planetary.outcome and not w.planetary.observing then return "planetary_outcome" end
-    if w.creator.pending then return "creator_pending" end
-    if w.planet.kalduzh_origin and E.Civilization.k2_reserve_offer(w) then return "civic_reserve_pending" end
+    return higher_decision(w)
 end
 
 local function pending(w)
@@ -56,7 +66,11 @@ local function pending(w)
     if type(q)~="table" or q.version~=1 or q.model~=M.MODEL or q.phase~="choice" or type(q.id)~="string"
         or type(q.actions)~="table" or #q.actions<2 or type(q.fact)~="table"
         or type(q.year)~="number" or type(q.region)~="number" or type(q.actor)~="string"
-        or q.can_delegate~=true or q.can_decline~=true then return nil,"invalid_normal_situation" end
+        or q.can_delegate~=true then return nil,"invalid_normal_situation" end
+    if q.rule_id==EXPANSION then
+        if marker(w).expansion~=true or q.can_decline~=false or #q.actions~=2
+            or type(q.pair)~="string" or type(q.society_id)~="string" then return nil,"invalid_normal_situation" end
+    elseif q.rule_id~=nil or q.can_decline~=true then return nil,"invalid_normal_situation" end
     return q
 end
 
@@ -87,6 +101,48 @@ local function quote(w,out)
         year=out.year,region=out.fact.region,actor=out.fact.id,fact=copy(out.fact),
         actions=copy(out.actions),can_decline=true,can_delegate=true}
 end
+local function expansion_quote(w,out)
+    local state=marker(w)
+    local a,b=out.sites[1],out.sites[2]
+    local fact=out.fact
+    local pair=table.concat({fact.society_id,fact.region,math.min(a.region,b.region),math.max(a.region,b.region)},":")
+    if state.expansion_pairs then
+        if state.expansion_pairs[pair] then return end
+        local n=0
+        for _ in pairs(state.expansion_pairs) do n=n+1; if n>=MAX_EXPANSION_PAIRS then return end end
+    end
+    local s=stamp(w)
+    if not s then return end
+    local q={version=1,model=M.MODEL,phase="choice",id=M.MODEL..":"..s..":"..out.year..":"..fact.region,
+        rule_id=EXPANSION,pair=pair,year=out.year,region=fact.region,actor=fact.id,society_id=fact.society_id,
+        fact=copy(fact),actions={},can_delegate=true,can_decline=false}
+    q.fact.people,q.fact.provisions,q.fact.material_cost,q.fact.material_arrival=
+        out.people,out.provisions,out.material_cost,out.material_arrival
+    for i,site in ipairs(out.sites) do
+        q.actions[i]={key="site:"..site.region,kind="expand",region=site.region,site=copy(site.site),score=site.score}
+    end
+    return q
+end
+
+local function confirmed_expansion(w,q,command,destination,prior_id)
+    for i=#w.chronicle.entries,1,-1 do
+        local entry=w.chronicle.entries[i]
+        if entry.id<=prior_id then break end
+        if entry.year==q.year and entry.region_id==destination and entry.society_id==q.society_id then
+            local proof=Rules.observation(entry)
+            if proof and proof.rule_id==EXPANSION and proof.actors[1].id==q.actor and proof.actors[1].region_id==q.region then
+                local after=proof.after.founded
+                if after.population~=q.fact.people or after.food~=q.fact.provisions or after.materials~=q.fact.material_arrival
+                    or proof.costs[1].amount~=q.fact.material_cost then return end
+                return {version=1,model=M.MODEL,id=q.id,year=q.year,region=q.region,actor=q.actor,command=command,
+                    status="acted",rule_id=EXPANSION,event={id=entry.id,year=q.year,action="expand",result="founded",
+                        actor=q.actor,region=q.region,other=proof.actors[2].id,other_region=destination,
+                        moved=after.population,provisions=after.food,material_arrival=after.materials,cost=proof.costs[1].amount}}
+            end
+        end
+    end
+end
+
 local function receipt(p,command,e)
     if command~="decline" and not e then return end
     local out={version=1,model=M.MODEL,id=p.id,year=p.year,region=p.region,actor=p.actor,command=command,
@@ -104,7 +160,11 @@ local function stage(w,known,command)
     local next_world=copy(w)
     next_world.chronicle[PENDING]=nil
     local used=false
+    local expanding=known and known.rule_id==EXPANSION
+    local preview,destination
     local run=Runtime.configure(next_world,"active",function(out)
+        -- A newly possible shortage is never silently resolved by this site choice.
+        if expanding then return coroutine.yield(nil,"normal_expansion_season_conflict") end
         local observed=quote(w,out)
         if not observed then return coroutine.yield(nil,"invalid_normal_situation_boundary") end
         if not known then return coroutine.yield(observed) end
@@ -116,6 +176,22 @@ local function stage(w,known,command)
     end)
     run.explicit_only=true
     run.last_offer=marker(w).last_offer
+    if marker(w).expansion and (not known or expanding) then
+        run.expansion_site=function(out)
+            if preview or used then return end -- one prospect in stable native society order
+            local observed=expansion_quote(w,out)
+            if not observed then return end
+            if not expanding then preview=observed;return end -- ordinary winner in this detached pass
+            if not equal(observed,known) then return coroutine.yield(nil,"stale_normal_situation") end
+            for i,a in ipairs(observed.actions) do
+                if command==a.key or command=="delegate" and i==1 then
+                    used,destination=true,a.region
+                    return destination
+                end
+            end
+            return coroutine.yield(nil,"invalid_normal_situation_action")
+        end
+    end
     run.retain=function(event) return used and known and event.actor==known.actor and event.year==known.year end
     local status,result,reason=Detached.run(next_world,function()
         local rng=E.RNG.for_biosphere(next_world)
@@ -126,12 +202,21 @@ local function stage(w,known,command)
         local done
         if known then
             if not used then return nil,"stale_normal_situation" end
-            done=receipt(known,command,run.explicit_event)
-            if not done then return nil,"normal_situation_outcome_unconfirmed" end
+            if expanding then
+                if higher_decision(next_world) then return nil,"normal_expansion_season_conflict" end
+                done=confirmed_expansion(next_world,known,command,destination,w.chronicle.sequence)
+                if not done then return nil,"normal_situation_outcome_unconfirmed" end
+                state.expansion_pairs=state.expansion_pairs or {}
+                state.expansion_pairs[known.pair]=true
+            else
+                done=receipt(known,command,run.explicit_event)
+                if not done then return nil,"normal_situation_outcome_unconfirmed" end
+            end
             state.last=done
         end
         return {phase="complete",ticks=1,year=next_world.meta.year,
-            next_season=next_world.planet.climate.season_index,receipt=done}
+            next_season=next_world.planet.climate.season_index,receipt=done,
+            expansion_preview=preview and not higher_decision(next_world) and preview or nil}
     end,function(world) Runtime.configure(world,"off") end)
     if status=="error" then return nil,"normal_situation_replay_failed",result end
     if not result then return nil,reason end
@@ -157,6 +242,18 @@ function M.step(w,save)
     if type(save)~="function" then return nil,"normal_situation_save_required" end
     local candidate,result,detail=stage(w)
     if not candidate then return nil,result,detail end
+    local proposed=result.expansion_preview
+    result.expansion_preview=nil
+    if proposed then
+        -- Baseline (old winner) has completed with no protected choice. Check
+        -- the one rival in its own detached replay before exposing either.
+        local alternate,diagnostic=stage(w,proposed,proposed.actions[2].key)
+        if alternate and diagnostic.phase=="complete" then
+            local boundary=copy(w)
+            boundary.chronicle[PENDING]=proposed
+            return persist(boundary,proposed,save)
+        end
+    end
     return persist(candidate,result,save)
 end
 
@@ -166,6 +263,7 @@ function M.resolve(w,id,command,save)
     local q,issue=pending(w)
     if not q then return nil,issue or "no_normal_situation" end
     if q.id~=id then return nil,"stale_normal_situation" end
+    if q.rule_id==EXPANSION and command=="decline" then return nil,"invalid_normal_situation_action" end
     if type(save)~="function" then return nil,"normal_situation_save_required" end
     if command~="decline" and command~="delegate" then
         local found=false
