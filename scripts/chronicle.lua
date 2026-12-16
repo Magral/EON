@@ -35,7 +35,7 @@ function M.confirm(run,event)
     if previous and previous.id<expired then event.previous=nil end
     return event.id
 end
-local names={microshield_inherited="Мелкие щитки передались потомкам",planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
+local names={kalduzh_dispersal_sustained="Первый корм в новой подлёдной нише",microshield_inherited="Мелкие щитки передались потомкам",planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
     collapse="Крах общества",revival="Возрождение общества",fragmentation="Разделение общества",
     government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",
     technology="Открытие технологии",era_transition="Новая технологическая эпоха",school="Научная школа",
@@ -213,6 +213,9 @@ local function normalize(world,source,e)
     elseif source=="recovery" then item.kind="recovery"; item.detail=tostring(e.cause or "")
     elseif source=="creator" then item.ref=tostring(e.event_id or "")
     elseif source=="politics" then item.ref=tostring(e.a_id or "").."|"..tostring(e.b_id or "")
+    elseif source=="adaptation" and e.kind=="kalduzh_dispersal_sustained" then
+        item.ref=e.ref
+        item.data=e.data -- newly made scalar snapshot, no reference to the simulation receipts
     end
     item.kind=item.kind or "legacy"
     item.subject_name=names_by_id[item.society_id] or names_by_id[item.species_id] or ""
@@ -249,6 +252,53 @@ local function local_microshield_event(world)
     return {year=year,region_id=o.site,kind="microshield_inherited",
         detail="Подо льдом выросли потомки, сохранившие мелкоячеистые щитки родительской ветви."}
 end
+local function positive_mass(m)
+    return type(m)=="number" and m>0 and m<=1
+end
+
+local function season_stamp(v,max_year)
+    if type(v)=="table" and type(v.year)=="number" and type(v.season)=="number"
+        and v.year>=1 and v.year<=max_year and v.year%1==0
+        and v.season>=1 and v.season<=4 and v.season%1==0 then
+        return (v.year-1)*4+v.season
+    end
+end
+
+-- Publish the first confirmed feeding that supported net growth, not
+-- a projected route, a mere arrival, or a promise of permanent settlement.
+-- This remains history if the formerly occupied destination later empties.
+local function local_dispersal_event(world)
+    local p=world.planet
+    local o=p.kalduzh_origin
+    local d=type(o)=="table" and o.deep_dispersal
+    if type(o)~="table" or o.version~=1 or o.kind~="subglacial"
+        or o.model~="k2:experimental-timeline-v1" or o.site==o.shelter
+        or type(d)~="table" or d.version~=1 or d.model~="k2:direct-seasonal-passage-v1"
+        or d.from~=o.site or d.to~=o.shelter
+        or (d.phase~="settled" and d.phase~="lost") then return end
+    local from,to=p.map.regions[d.from],p.map.regions[d.to]
+    if not from or from.id~=d.from or not to or to.id~=d.to then return end
+    local depart,arrive,first=d.departure,d.arrival,d.sustained
+    local year=world.meta.year
+    local left,reached,fed=season_stamp(depart,year),season_stamp(arrive,year),season_stamp(first,year)
+    if not left or not reached or not fed or (depart.duration~=1 and depart.duration~=2)
+        or reached-left~=depart.duration or fed<=reached
+        or not positive_mass(depart.mass) or arrive.mass~=depart.mass
+        or not positive_mass(first.mass) or not positive_mass(first.intake) then return end
+    if d.phase=="lost" then
+        local failed=season_stamp(d.failure,math.huge)
+        if not failed or failed<=fed or d.failure.reason~="local_sustenance_failed" then return end
+    end
+    return {year=first.year,region_id=d.to,kind="kalduzh_dispersal_sustained",
+        ref="kalduzh_dispersal:"..d.from..":"..d.to,
+        detail="Часть колонии добралась до соседней подлёдной ниши. Позже она получила корм из местных матов, и её биомасса за сезон выросла.",
+        data={source_region_id=d.from,target_region_id=d.to,
+            departure_year=depart.year,departure_season=depart.season,departure_mass=depart.mass,
+            departure_duration=depart.duration,arrival_year=arrive.year,arrival_season=arrive.season,
+            arrival_mass=arrive.mass,sustained_season=first.season,sustained_mass=first.mass,
+            consumed=first.intake}}
+end
+
 function M.collect(world)
     local h=M.initialize(world)
     local b,cl,c=world.planet.biosphere,world.planet.climate,world.civilization
@@ -258,8 +308,13 @@ function M.collect(world)
         {"civilization",c.events},{"politics",(c.politics or {}).events},
         {"creator",world.creator.log},{"lifecycle",h.lifecycle_events}
     }
-    local microshield=local_microshield_event(world)
-    if microshield then sources[#sources+1]={"adaptation",{microshield}} end
+    local microshield,dispersal=local_microshield_event(world),local_dispersal_event(world)
+    if microshield or dispersal then
+        local adaptation={}
+        if microshield then adaptation[#adaptation+1]=microshield end
+        if dispersal then adaptation[#adaptation+1]=dispersal end
+        sources[#sources+1]={"adaptation",adaptation}
+    end
     local pending={}
     for order,source in ipairs(sources) do
         local key,list=source[1],source[2] or {}
