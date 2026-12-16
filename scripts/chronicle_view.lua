@@ -219,4 +219,32 @@ function M.links(world,id,index)
     return event,index.by_id[event.related_id],index.effect_by_cause[id]
 end
 
+
+-- A generic map link follows only the archive's own numeric region.
+-- Records with dedicated multi-site / physical proof readers must not fall
+-- back to a lone region number when that proof is missing.
+local dedicated_sites={kalduzh_dispersal_sustained=true,microshield_inherited=true,
+    k2_tidal_survey_measured=true,k2_civic_reserve_used=true,shaorn_wild_crossing_arrived=true}
+local function grid_index(v,min,max)
+    return type(v)=="number" and type(max)=="number" and v%1==0 and v>=min and v<=max
+end
+
+function M.recorded_site(world,id)
+    local map=type(world.planet)=="table" and world.planet.map
+    local h=type(world.chronicle)=="table" and world.chronicle.entries
+    if type(map)~="table" or type(map.regions)~="table" or type(h)~="table" or type(world.meta)~="table" then return end
+    for i=#h,1,-1 do
+        local e=h[i]
+        if type(e)=="table" and e.id==id then
+            if dedicated_sites[e.kind] or not grid_index(e.id,1,math.huge)
+                or not grid_index(e.year,0,world.meta.year)
+                or not grid_index(e.region_id,1,#map.regions) then return end
+            local r=map.regions[e.region_id]
+            if type(r)~="table" or r.id~=e.region_id or not grid_index(r.x,1,map.width)
+                or not grid_index(r.y,1,map.height) or (r.y-1)*map.width+r.x~=r.id then return end
+            return {event_id=e.id,region_id=r.id,year=e.year}
+        end
+    end
+end
+
 return M

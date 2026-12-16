@@ -17,6 +17,7 @@ end
 
 function M.label(s)
     if s.turn_driving then return "ИДЁТ ХОД…","turn_stay" end
+    if s.view=="map" and s.history_visit_kind=="CHRONICLE REGION" then return "К ЗАПИСИ","history_return" end
     if s.view~="map" or s.history_visit or s.story_map then return "К ПЛАНЕТЕ","view_map" end
     if s.turn_unsaved then return "СОХРАНИТЬ ХОД","turn_go" end
     if s.legacy_saved then return "К РЕШЕНИЮ","turn_go" end
@@ -61,6 +62,7 @@ local function status_of(s)
     if s.creator_modal or s.legacy_saved then return "ХОД ОСТАНОВЛЕН  ·  ВЫБОР" end
     if r and r.phase=="seeking" then return "ХОД ПРИОСТАНОВЛЕН" end
     if s.view=="history" then return "ЧТЕНИЕ  ·  ВРЕМЯ СТОИТ" end
+    if s.history_visit_kind=="CHRONICLE REGION" then return "ПРОСМОТР КАРТЫ  ·  ВРЕМЯ СТОИТ" end
     return "ОЖИДАНИЕ ХОДА"
 end
 M.status_text=status_of

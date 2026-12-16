@@ -3545,13 +3545,14 @@ end
 
 -- Keep historical evidence distinct from the present-day, isolated stock.
 local K2History = require "scripts.k2_history_view"
+local HISTORY_REGION_FOCUS="CHRONICLE REGION"
 local function history_site(self,event)
     return K2History.visit(self.world,event) or K2History.tidal_visit(self.world,event)
         or ChronicleView.microshield_site(self.world,event)
 end
 
 local function draw_history_visit(self,g)
-    if not self.history_visit then return false end
+    if not self.history_visit or self.history_visit_kind==HISTORY_REGION_FOCUS then return false end
     local e=ChronicleView.links(self.world,self.history_visit)
     local c=history_site(self,e)
     if not c or self.selected_region~=c.region_id or self.layer~="biome" then
@@ -3776,6 +3777,9 @@ local function draw_history_event(self, g, event, cause, effect, era)
     elseif site and require("pixel.scene").enabled() then
         add_button(self,cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
         add_button(self,cx+120,59,228,34,site.survey and "НА КАРТЕ" or "ПОКАЗАТЬ НА ПЛАНЕТЕ","history_site",true)
+    elseif require("pixel.scene").enabled() and ChronicleView.recorded_site(self.world,event.id) then
+        add_button(self,cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
+        add_button(self,cx+120,59,228,34,"НА КАРТЕ","history_site",true)
     elseif reserve_scene and FiguresReader.keeper_target(self.world,event) then
         add_button(self,cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
         add_button(self,cx+120,59,228,34,"ЛИЧНАЯ ЗАПИСЬ","history_keeper_open",true)
@@ -5201,6 +5205,14 @@ local function render(self)
                 .62,COLORS.text)
         end
         add_button(self,center,94,194,33,"ВЕРНУТЬСЯ К ГЛАВЕ","story_open",true)
+    elseif self.view=="map" and self.history_visit_kind==HISTORY_REGION_FOCUS then
+        local record=ChronicleView.recorded_site(self.world,self.history_visit)
+        if record then
+            local center=g.width*.5
+            add_box(self,center,124,310,24,COLORS.panel)
+            add_text(self,center,124,("РЕГИОН ЗАПИСИ %d  ·  ГОД %d"):format(record.region_id,record.year),.54,COLORS.text)
+            add_button(self,center,94,226,33,"ВЕРНУТЬСЯ К ЗАПИСИ","history_return",true)
+        end
     end
     draw_creator_decision_modal(self,g)
     if self.turn_clock and self.legacy_modal and not self.creator_modal then
@@ -5768,13 +5780,15 @@ local function apply_action(self, action)
     if action=="history_site" and self.view=="history" and not self.creator_modal then
         local e=ChronicleView.links(self.world,self.history_event)
         local c=history_site(self,e)
-        if c and require("pixel.scene").enabled() then
-            self.history_visit=e.id
-            self.selected_region,self.region_species_pinned=c.region_id,false
+        local record=not c and e and ChronicleView.recorded_site(self.world,e.id)
+        local site=c or record
+        if site and require("pixel.scene").enabled() then
+            self.history_visit,self.history_reading_site=e.id,e.id
+            self.selected_region,self.region_species_pinned=site.region_id,false
             self.map_layers.map="biome"
             Navigation.show(self,"map")
-            self.history_visit_kind=K2History.focus_kind(c)
-            require("pixel.scene").focus(self,c.region_id,self.history_visit_kind)
+            self.history_visit_kind=c and K2History.focus_kind(c) or HISTORY_REGION_FOCUS
+            require("pixel.scene").focus(self,site.region_id,self.history_visit_kind)
             sync_audio(self)
             self.scene_dirty=true
         end
@@ -6662,8 +6676,10 @@ function on_input(self, action_id, action)
             else index=pick_region(self.map_geometry,self.world.planet.map.regions,position.x,position.y) end
             if index then
                 if index~=self.selected_region then
-                    self.history_reading_site=nil
-                    K2History.clear_focus(self)
+                    if self.history_visit_kind~=HISTORY_REGION_FOCUS then
+                        self.history_reading_site=nil
+                        K2History.clear_focus(self)
+                    end
                 end
                 self.selected_region = index
                 self.region_species_pinned = false
