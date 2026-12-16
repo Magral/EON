@@ -1,0 +1,67 @@
+-- Historical evidence shown through the normal Chronicle list and detail.
+-- No live civilization or region is looked up to fill a missing old fact.
+local Catalog=require "scripts.situation_rule_catalog"
+local M={}
+local institutions={[0]="Без школы",[1]="Научная школа",[2]="Университет"}
+local short_institutions={[0]="Без школы",[1]="Школа",[2]="Университет"}
+local relations={neutral="Без договора",peace="Мирный договор",trade="Торговый договор",alliance="Союз"}
+local short_relations={neutral="Без договора",peace="Мир",trade="Торговля",alliance="Союз"}
+local fields={energy="энергетика",engineering="инженерия",biology="биология",information="передача знаний"}
+local function amount(n)
+    return (("%.3f"):format(n):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
+end
+function M.read(entry)
+    local proof=Catalog.observation and Catalog.observation(entry)
+    if not proof then return end
+    local b,z=proof.before,proof.after
+    if proof.rule_id=="education_institution" then
+        local first,last=institutions[b.institution_level],institutions[z.institution_level]
+        if not (first and last) then return end
+        local a=proof.actors[1]
+        local debit=proof.costs and proof.costs[1]
+        local paid=debit and debit.resource=="materials" and amount(debit.amount)
+        local place="Регион "..a.region_id
+        local body=z.institution_level==1 and "В этом поселении появилась научная школа."
+            or "Научная школа этого поселения стала университетом."
+        local field=fields[z.field]
+        if field then body=body.." В тот год здесь развивали направление «"..field.."»." end
+        return {family="ЗНАНИЯ",rule=proof.rule_id,place=place,region=a.region_id,actor=a.id,
+            before=first,after=last,short_before=short_institutions[b.institution_level],
+            short_after=short_institutions[z.institution_level],
+            note=paid and ("Списано из местных запасов: "..paid.." ед. материалов") or nil, body=body}
+    elseif proof.rule_id=="diplomatic_alliance" then
+        local first,last=relations[b.treaty],relations[z.treaty]
+        if not (first and last) then return end
+        local a,c=proof.actors[1].id:match("^civilization_(%d+)$"),proof.actors[2].id:match("^civilization_(%d+)$")
+        local place=a and c and ("Общества "..a.." и "..c) or "Два общества"
+        return {family="ОТНОШЕНИЯ",rule=proof.rule_id,place=place,before=first,after=last,
+            short_before=short_relations[b.treaty],short_after=short_relations[z.treaty],
+            note=("Счётчик доверия: %d → %d лет"):format(b.trust_years,z.trust_years),
+            body=b.treaty=="trade" and "Торговый договор между этими обществами сменился союзом."
+                or "Два общества заключили союз."}
+    end
+end
+
+function M.draw(s,x,y,w,h,o,u)
+    local C=u.colors
+    local wide=w>310 and h>180
+    local step=math.min(w*.255,118)
+    u.box(s,x,y,w,h,C.panel_alt)
+    u.box(s,x,y+h*.47,w*.94,2,C.accent)
+    u.text(s,x,y+h*.33,o.family.."  ·  ЗАПИСЬ",wide and .60 or .48,C.accent)
+    local inner_y=y-h*.02
+    local cw=w*.42
+    u.box(s,x-step,inner_y,cw,h*.35,C.panel)
+    u.box(s,x+step,inner_y,cw,h*.35,C.panel)
+    u.text(s,x-step,inner_y+h*.081,"ДО",wide and .50 or .37,C.muted)
+    u.text(s,x+step,inner_y+h*.081,"ПОСЛЕ",wide and .50 or .37,C.accent)
+    u.text(s,x-step,inner_y-h*.041,wide and o.before or o.short_before,wide and .59 or .41,C.text)
+    u.text(s,x+step,inner_y-h*.041,wide and o.after or o.short_after,wide and .59 or .41,C.selected)
+    if wide then
+        u.text(s,x,y-h*.28,o.place,.48,C.muted)
+        if o.note then u.text(s,x,y-h*.40,o.note,.45,C.text) end
+    else
+        u.text(s,x,y-h*.33,o.place,.42,C.muted)
+    end
+end
+return M

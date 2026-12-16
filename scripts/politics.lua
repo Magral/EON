@@ -13,8 +13,9 @@ local function adjacent(map,a,b)
     for _,n in ipairs(region.neighbors or {}) do if n==b then return true end end
     return false
 end
-local function log(p,year,kind,a,b,detail)
-    p.events[#p.events+1]={year=year,kind=kind,a_id=a and a.id or "",b_id=b and b.id or "",detail=detail or ""}
+local function log(p,year,kind,a,b,detail,agreement)
+    p.events[#p.events+1]={year=year,kind=kind,a_id=a and a.id or "",b_id=b and b.id or "",detail=detail or "",
+        agreement=agreement}
     if #p.events>128 then table.remove(p.events,1) end
 end
 local function pair_relation(p,a,b)
@@ -181,10 +182,15 @@ function M.step(world,year,situations)
                 math.max(0,rel.attitude)*.001,0,1)
             if rel.treaty~="war" and rel.treaty~="alliance" then
                 if rel.attitude>=.65 and (rel.trade_volume or 0)>=.2 then
-                    rel.trust_years=(rel.trust_years or 0)+1
+                    local prior_trust=rel.trust_years or 0
+                    rel.trust_years=prior_trust+1
                     if rel.trust_years>=5 then
+                        local before={treaty=rel.treaty,trust_years=prior_trust,attitude=rel.attitude,
+                            tension=rel.tension,trade_volume=rel.trade_volume}
                         rel.treaty="alliance"
-                        log(p,year,"alliance",a,b,"устойчивое сотрудничество")
+                        local after={treaty=rel.treaty,trust_years=rel.trust_years,attitude=rel.attitude,
+                            tension=rel.tension,trade_volume=rel.trade_volume}
+                        log(p,year,"alliance",a,b,"устойчивое сотрудничество",{before=before,after=after})
                     else rel.treaty="trade" end
                 elseif rel.attitude<-.35 then rel.treaty="neutral" end
             end

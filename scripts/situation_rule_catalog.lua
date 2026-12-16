@@ -270,6 +270,20 @@ function M.choice(kind,key)
     local a=choice(kind,key)
     if a then return {id=a.key,label=a.label,cost=a.cost,duration=a.duration,description=a.description} end
 end
+-- Migration fallback for old log entries; no match means no known debit.
+function M.legacy_cost(label)
+    local cost
+    for _,rule in ipairs(rules) do
+        for _,a in ipairs(rule.actions) do
+            if a.label==label then
+                if cost and cost~=a.cost then return nil end
+                cost=a.cost
+            end
+        end
+    end
+    return cost
+end
+
 function M.apply(world,event)
     local a=choice(event.kind,event.choice_id)
     if a then a.apply(world,event,a.effects) end
@@ -331,5 +345,73 @@ function M.community(quote)
     if quote.can_delegate then out.actions[#out.actions+1]={key="delegate",label="Оставить решение общине",
         available=true,duration=0,costs={},effects={}} end
     return out
+end
+-- Consequence records are not offers. Persist only facts already verified at
+-- their simulation source; older entries without typed facts stay readable.
+M.AUTONOMOUS_MODEL="eon:autonomous-situation-v1"
+local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
+local function int(n) return finite(n) and n>=0 and n%1==0 end
+local function present(x) return type(x)=="string" and x~="" end
+local function school(e)
+    local x=e.institution
+    local level=e.kind=="school" and 1 or 2
+    if type(x)~="table" or x.from~=level-1 or x.to~=level or not int(e.region_id) or e.region_id<1
+        or not present(e.civilization_id) or not present(x.settlement) or not finite(x.paid) or x.paid<=0 then return end
+    local work=finite(x.work) and x.work>0 and x.work or nil
+    return {family="knowledge",rule_id="education_institution",
+        actors={actor("settlement",x.settlement,e.region_id),actor("society",e.civilization_id)},
+        before={institution_level=x.from},after={institution_level=x.to,work=work,
+            field=work and present(x.field) and x.field or nil},
+        costs={{resource="materials",amount=x.paid,payer_id=x.settlement}}}
+end
+local function diplomacy_row(x)
+    if type(x)~="table" or not present(x.treaty) or not int(x.trust_years)
+        or not finite(x.attitude) or x.attitude < -1 or x.attitude>1
+        or not finite(x.tension) or x.tension<0 or x.tension>1
+        or not finite(x.trade_volume) or x.trade_volume<0 then return end
+    return {treaty=x.treaty,trust_years=x.trust_years,attitude=x.attitude,tension=x.tension,trade_volume=x.trade_volume}
+end
+local function alliance(e)
+    local x=e.agreement
+    if type(x)~="table" or not present(e.a_id) or not present(e.b_id) or e.a_id==e.b_id then return end
+    local b,z=diplomacy_row(x.before),diplomacy_row(x.after)
+    if not b or not z or b.treaty=="alliance" or b.treaty=="war" or z.treaty~="alliance"
+        or b.trust_years+1~=z.trust_years or z.trust_years<5 or z.attitude<.65 or z.trade_volume<.2 then return end
+    return {family="relations",rule_id="diplomatic_alliance",
+        actors={actor("society",e.a_id),actor("society",e.b_id)},before=b,after=z}
+end
+
+function M.autonomous(source,e)
+    if type(e)~="table" or not int(e.year) then return end
+    local r
+    if source=="civilization" and e.domain=="science" and (e.kind=="school" or e.kind=="university") then r=school(e)
+    elseif source=="politics" and e.kind=="alliance" then r=alliance(e) end
+    if not r then return end
+    r.model,r.channel,r.year,r.kind=M.AUTONOMOUS_MODEL,"society",e.year,e.kind
+    return r
+end
+
+function M.observation(entry)
+    local r=type(entry)=="table" and entry.situation
+    if type(r)~="table" or r.model~=M.AUTONOMOUS_MODEL or r.channel~="society"
+        or r.year~=entry.year or r.kind~=entry.kind or type(r.actors)~="table" then return end
+    local a,b=r.actors[1],r.actors[2]
+    if type(a)~="table" or type(b)~="table" or r.actors[3]~=nil then return end
+    local seen
+    if r.rule_id=="education_institution" and a.kind=="settlement" and b.kind=="society"
+        and a.region_id==entry.region_id and b.id==entry.society_id and type(r.costs)=="table"
+        and type(r.before)=="table" and type(r.after)=="table" then
+        local c=r.costs[1]
+        if type(c)=="table" and c.resource=="materials" and c.payer_id==a.id and r.costs[2]==nil then
+            seen=M.autonomous(entry.source,{year=entry.year,kind=entry.kind,domain="science",
+                region_id=entry.region_id,civilization_id=b.id,institution={settlement=a.id,paid=c.amount,
+                from=r.before.institution_level,to=r.after.institution_level,work=r.after.work,field=r.after.field}})
+        end
+    elseif r.rule_id=="diplomatic_alliance" and a.kind=="society" and b.kind=="society"
+        and present(a.id) and present(b.id) and a.id==entry.society_id and entry.ref==a.id.."|"..b.id then
+        seen=M.autonomous(entry.source,{year=entry.year,kind=entry.kind,a_id=a.id,b_id=b.id,
+            agreement={before=r.before,after=r.after}})
+    end
+    if seen and seen.family==r.family then return seen end
 end
 return M

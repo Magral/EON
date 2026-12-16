@@ -28,12 +28,8 @@ function M.initialize(world)
             local key=({chosen="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[e.kind]
             if key then a[key]=a[key]+1 end
             if e.kind=="chosen" then
-                local cost=e.cost
-                if not cost then
-                    for _,options in pairs(choices) do
-                        for _,o in ipairs(options) do if o.label==e.detail then cost=o.cost end end
-                    end
-                end
+                -- Early saves recorded the displayed choice, but not its paid cost.
+                local cost=e.cost or Rules.legacy_cost(e.detail)
                 a.spent=a.spent+number(cost)
             end
         end

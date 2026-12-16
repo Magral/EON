@@ -195,6 +195,7 @@ function M.step(world,year,civilization)
     return changed
 end
 -- Normalize existing logs without altering the legacy history field.
+local SituationRules=require "scripts.situation_rule_catalog"
 local function normalize(world,source,e)
     local names_by_id = display_names(world)
     local item={source=source,year=n(e.year),kind=e.kind,region_id=n(e.region_id),
@@ -231,6 +232,7 @@ local function normalize(world,source,e)
         item.ref=e.ref
         item.data=e.data -- newly made scalar snapshot, no reference to the simulation receipts
     end
+    item.situation=SituationRules.autonomous(source,e)
     item.kind=item.kind or "legacy"
     item.subject_name=names_by_id[item.society_id] or names_by_id[item.species_id] or ""
     item.detail=localize_detail(item.detail,world,names_by_id)
@@ -501,7 +503,8 @@ function M.page(world,offset,filter,limit)
     for i=#h.entries,1,-1 do
         local e=h.entries[i]
         if not filter or filter=="all" or e.source==filter or
-            (filter=="biosphere" and biosphere_sources[e.source]) then
+            (filter=="biosphere" and biosphere_sources[e.source]) or
+            (filter=="observed" and e.situation and SituationRules.observation(e)) then
             total=total+1
             if total>offset and #out<limit then out[#out+1]=e end
         end
