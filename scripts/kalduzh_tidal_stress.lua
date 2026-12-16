@@ -49,6 +49,7 @@ function M.relief(receipt,species,region,fit,population,scale)
     -- permanent mismatch, background mortality, hunger or competition.
     local loss=excess(species,region,fit)*.045*.40
     receipt.avoided_mortality=receipt.avoided_mortality+population*loss*scale
+    receipt.mortality_measured=true
     return loss
 end
 return M

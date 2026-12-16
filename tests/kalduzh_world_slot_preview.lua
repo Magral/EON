@@ -280,6 +280,18 @@ assert(res.avoided_mortality>0 and t.populations[12]>m.populations[12] and t.pop
 assert(tidal.creator.accounting.spent==spent+6 and tidal.meta.year==9)
 local without_receipt=copy(tidal)
 without_receipt.creator.kalduzh_tidal_stress=nil
+local tidal_choice,tidal_outcome
+for _,entry in ipairs(tidal.chronicle.entries) do
+    if entry.ref==res.event_id and entry.kind=="chosen" then tidal_choice=entry end
+    if entry.ref==res.event_id and entry.kind=="tidal_observation" then
+        assert(not tidal_outcome)
+        tidal_outcome=entry
+    end
+end
+assert(tidal_choice and tidal_outcome and tidal_outcome.related_id==tidal_choice.id)
+assert(tidal_outcome.region_id==12 and tidal_outcome.year==9 and res.result_recorded)
+assert(tidal_outcome.detail:find("расчётные потери массы",1,true))
+assert(not watched.creator.kalduzh_tidal_stress.result_recorded and E.Chronicle.collect(tidal)==0)
 local total_avoided=res.avoided_mortality
 print(("PASS tidal K2 site 12, fit loss %.6f; year 9 pop %.6f / %.6f; modeled habitat mortality reduced %.6f, site 71 calm"):format(
     tidal_offer.stress,t.populations[12],m.populations[12],total_avoided))

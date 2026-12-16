@@ -9,13 +9,13 @@ local function copy(t)
     return result
 end
 
-function M.commit(world,choice,save)
+local function commit(world,choice,save,choose)
     local original=world.creator
     local candidate=copy(original)
     candidate.log=copy(original.log)
     if original.accounting then candidate.accounting=copy(original.accounting) end
     world.creator=candidate
-    local ok,reason=Creator.choose_kalduzh_capture(world,choice)
+    local ok,reason=choose(world,choice)
     if not ok then
         world.creator=original
         return false,reason
@@ -27,4 +27,12 @@ function M.commit(world,choice,save)
     end
     return true
 end
+function M.commit(world,choice,save)
+    return commit(world,choice,save,Creator.choose_kalduzh_capture)
+end
+
+function M.commit_tidal(world,choice,save)
+    return commit(world,choice,save,Creator.choose_kalduzh_tidal_stress)
+end
+
 return M

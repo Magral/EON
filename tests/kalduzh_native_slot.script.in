@@ -56,7 +56,16 @@ local function test()
     equal(buffered,resumed_tide)
     equal(buffered.planet.climate,unbuffered.planet.climate)
     local treatment=buffered.creator.kalduzh_tidal_stress
-    assert(treatment.remaining==0 and treatment.avoided_mortality>0)
+    assert(treatment.remaining==0 and treatment.avoided_mortality>0 and treatment.result_recorded)
+    local tally=0
+    for _,event in ipairs(resumed_tide.chronicle.entries) do
+        if event.kind=="tidal_observation" then
+            assert(event.region_id==12 and event.related_id and event.year==9)
+            tally=tally+1
+        end
+    end
+    assert(tally==1)
+    print("EON K2 TIDAL CHRONICLE PASS completed_once=true linked=true")
     local positive=buffered.planet.biosphere.species[9].populations[12]
     local control=unbuffered.planet.biosphere.species[9].populations[12]
     assert(positive>control)

@@ -3978,46 +3978,101 @@ local function draw_deep_colony_card(self,x,cy,w)
     return food,true
 end
 
-local function draw_kalduzh_capture(self,x,y,w,offer)
-    add_text(self,x,y-46,"ПИТАНИЕ ПОДЛЁДНОЙ КОЛОНИИ",.75,COLORS.selected)
+local function draw_tidal_capture_card(self,x,cy,w,offer)
+    local planet=self.world.planet
+    local region=planet.map.regions[offer.region_id]
+    local saved=offer.receipt
+    local colony,mass
+    for _,species in ipairs(planet.biosphere.species) do
+        if species.id==(saved and saved.species_id or offer.species_id) then
+            local population=(species.populations or {})[offer.region_id] or 0
+            if not species.extinct and population>0 then colony,mass=species,population end
+            break
+        end
+    end
+    local card_w=math.min(w,556)
+    life_frame(self,x,cy,card_w,110,COLORS.migration)
+    local art_w=card_w*.38
+    local art_x=x-card_w*.5+art_w*.5+10
+    if region and colony then
+        local seed=self.world.meta.seed
+        local scene=SpeciesFloor.mount(region,seed,art_x,cy,art_w,90,true)
+        for _,n in ipairs(scene.nodes) do self.nodes[#self.nodes+1]=n end
+        local anchor=scene.support(.5,.46)
+        local node=StoryFauna.draw(colony,seed,art_x,cy-45+90*anchor,53,{anchored=true,max_width=art_w*.60,shade=.92})
+        if node then
+            gui.set_parent(node,scene.panel,true)
+            self.nodes[#self.nodes+1]=node
+        end
+    end
+    local label_x=colony and x+art_w*.5+5 or x
+    add_text(self,label_x,cy+35,"ПРИЛИВНАЯ КОЛОНИЯ КАЛЬДУЖЕЙ",.60,COLORS.text)
+    add_text(self,label_x,cy+15,"РЕГИОН "..offer.region_id,.43,COLORS.accent)
+    local biomass=mass and ("Текущая масса: "..string.format("%.3f",mass):gsub("%.",",").." усл. ед.")
+        or "В этом регионе живая колония не обнаружена."
+    add_text(self,label_x,cy-7,biomass,.50,COLORS.text)
+    local value=string.format("%.3f",saved and saved.stress_before or offer.stress):gsub("%.",",")
+    local label=saved and "Нагрузка при выборе: " or "Текущая сезонная нагрузка: "
+    add_text(self,label_x,cy-26,label..value.." усл. ед.",.45,COLORS.muted)
+end
+
+local function draw_kalduzh_capture(self,x,y,w,offer,tidal)
+    local prefix=tidal and "kalduzh_tidal_stress_" or "kalduzh_capture_"
+    local title=tidal and "СЕЗОННАЯ НАГРУЗКА НА ПРИЛИВНУЮ КОЛОНИЮ" or "ПИТАНИЕ ПОДЛЁДНОЙ КОЛОНИИ"
+    add_text(self,x,y-46,title,.75,COLORS.selected)
     add_text(self,x,y-74,"РЕГИОН "..offer.region_id,.48,COLORS.accent)
     local r=offer.receipt
     if r then
-        if r.choice=="boost_capture" then
-            add_text(self,x,y-113,"ЗАХВАТ УСИЛЕН · ПОТРАЧЕНО "..r.cost.." ЭХО",.63,COLORS.text)
+        if r.choice=="boost_capture" or r.choice=="buffer_stress" then
+            local title=tidal and "СМЯГЧЕНИЕ ВЫБРАНО" or "ЗАХВАТ УСИЛЕН"
+            add_text(self,x,y-113,title.." · ПОТРАЧЕНО "..r.cost.." ЭХО",.63,COLORS.text)
             local timing=r.remaining>0 and "Сезонов осталось: "..r.remaining or "Действие закончилось"
             add_text(self,x,y-143,timing,.54,COLORS.accent)
-            local amount=string.format("%.3f",r.extra_consumed):gsub("%.",",")
-            add_text(self,x,y-171,"Взято сверх обычного: "..amount.." усл. ед.",.50,COLORS.muted)
+            local value=tidal and r.avoided_mortality or r.extra_consumed
+            local amount=value>0 and value<.0005 and "<0,001" or string.format("%.3f",value):gsub("%.",",")
+            local label=tidal and "Расчётное снижение потерь: " or "Взято сверх обычного: "
+            add_text(self,x,y-171,label..amount.." усл. ед.",.50,COLORS.muted)
         else
             add_text(self,x,y-119,"БЕЗ ВМЕШАТЕЛЬСТВА · 0 ЭХО",.63,COLORS.text)
-            add_text(self,x,y-148,"Колония продолжает питаться как прежде.",.54,COLORS.muted)
+            local text=tidal and "Колония переносит сезонные изменения сама." or "Колония продолжает питаться как прежде."
+            add_text(self,x,y-148,text,.54,COLORS.muted)
         end
         add_text(self,x,y-208,"Выбор уже сделан в году "..r.year,.48,COLORS.muted)
     else
         local left,right=x-142,x+142
         life_frame(self,left,y-149,264,126,COLORS.selected)
         life_frame(self,right,y-149,264,126,COLORS.accent)
-        add_text(self,left,y-106,"УСИЛИТЬ ЗАХВАТ",.58,COLORS.text)
-        add_text(self,left,y-130,"На "..offer.seasons.." сезона колония забирает больше.",.44,COLORS.text)
-        add_text(self,left,y-150,"Запас матов тратится быстрее.",.44,COLORS.muted)
+        add_text(self,left,y-106,tidal and "СМЯГЧИТЬ НАГРУЗКУ" or "УСИЛИТЬ ЗАХВАТ",.58,COLORS.text)
+        local first=tidal and "Меньше сезонных потерь на "..offer.seasons.." сезона." or
+            "На "..offer.seasons.." сезона колония забирает больше."
+        add_text(self,left,y-130,first,.44,COLORS.text)
+        add_text(self,left,y-150,tidal and "Голод и прочие риски остаются." or "Запас матов тратится быстрее.",.44,COLORS.muted)
         add_text(self,right,y-106,"НЕ ВМЕШИВАТЬСЯ",.58,COLORS.text)
-        add_text(self,right,y-130,"Прежний расход пищи.",.44,COLORS.text)
+        add_text(self,right,y-130,tidal and "Обычные сезонные потери." or "Прежний расход пищи.",.44,COLORS.text)
         add_text(self,right,y-150,"Дать колонии развиваться самой.",.44,COLORS.muted)
         if self.save_blocked then
             add_text(self,x,y-186,"Сохранение недоступно.",.47,COLORS.disaster)
         else
             if self.world.creator.influence>=offer.cost then
-                add_button(self,left,y-184,218,30,"УСИЛИТЬ · "..offer.cost.." ЭХО","kalduzh_capture_boost_capture",true)
+                local label=tidal and "СМЯГЧИТЬ" or "УСИЛИТЬ"
+                local choice=tidal and "buffer_stress" or "boost_capture"
+                add_button(self,left,y-184,218,30,label.." · "..offer.cost.." ЭХО",prefix..choice,true)
             else
                 add_text(self,left,y-184,"НУЖНО "..offer.cost.." ЭХО",.49,COLORS.disaster)
             end
-            add_button(self,right,y-184,218,30,"НАБЛЮДАТЬ · 0 ЭХО","kalduzh_capture_observe",false)
+            add_button(self,right,y-184,218,30,"НАБЛЮДАТЬ · 0 ЭХО",prefix.."observe",false)
         end
     end
-    local food,shown=draw_deep_colony_card(self,x,y-290,w)
-    if food and not shown then draw_origin_food(self,x,y-281,w,food,false) end
-    add_button(self,x,y-369,155,32,"НАЗАД","kalduzh_capture_close",false)
+    if tidal then
+        if not r then
+            add_text(self,x,y-223,"«Пуск» закроет выбор и продолжит сезон.",.44,COLORS.muted)
+        end
+        draw_tidal_capture_card(self,x,y-290,w,offer)
+    else
+        local food,shown=draw_deep_colony_card(self,x,y-290,w)
+        if food and not shown then draw_origin_food(self,x,y-281,w,food,false) end
+    end
+    add_button(self,x,y-369,155,32,"НАЗАД",prefix.."close",false)
     if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
 end
 
@@ -4029,9 +4084,13 @@ local function draw_creator(self,g)
     add_box(self,x,g.height*.48,w,g.height-110,COLORS.panel)
     add_text(self,x,y,"СОЗДАТЕЛЬ   /   ЭХО "..number(c.influence).." / 100",.77,COLORS.accent)
     local survey=self.archive_preview_enabled and EON.Creator.origin_survey(self.world)
-    local capture=survey and EON.Creator.kalduzh_capture(self.world)
-    if capture and self.kalduzh_capture_open then
-        draw_kalduzh_capture(self,x,y,w,capture)
+    local capture=survey and survey.kind=="subglacial" and EON.Creator.kalduzh_capture(self.world)
+    local tidal=survey and survey.kind=="tidal" and EON.Creator.kalduzh_tidal_stress(self.world)
+    if self.kalduzh_capture_open=="tidal" and tidal then
+        draw_kalduzh_capture(self,x,y,w,tidal,true)
+        return
+    elseif self.kalduzh_capture_open=="deep" and capture then
+        draw_kalduzh_capture(self,x,y,w,capture,false)
         return
     end
     if survey and self.origin_survey_open then
@@ -4066,9 +4125,11 @@ local function draw_creator(self,g)
         if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
         return
     elseif survey then
-        add_button(self,capture and x-118 or x,75,218,30,"НАБЛЮДЕНИЕ ЗА НИШЕЙ","origin_survey_open",false)
+        add_button(self,(capture or tidal) and x-118 or x,75,218,30,"НАБЛЮДЕНИЕ ЗА НИШЕЙ","origin_survey_open",false)
         if capture then
             add_button(self,x+118,75,218,30,capture.receipt and "ИТОГ ВЫБОРА · ПИТАНИЕ" or "ПИТАНИЕ КОЛОНИИ","kalduzh_capture_open",true)
+        elseif tidal then
+            add_button(self,x+118,75,218,30,tidal.receipt and "ИТОГ ВЫБОРА · ПРИЛИВЫ" or "СЕЗОННАЯ НАГРУЗКА","kalduzh_tidal_stress_open",true)
         end
     end
     local modes={{"low","РЕДКО"},{"medium","СРЕДНЕ"},{"high","ЧАСТО"}}
@@ -5201,28 +5262,38 @@ local function apply_action(self, action)
             end
         end
     elseif self.view=="creator" and self.archive_preview_enabled and not self.creator_modal
-        and action:sub(1,16)=="kalduzh_capture_" then
-        local choice=action:sub(17)
-        local offer=EON.Creator.kalduzh_capture(self.world)
+        and (action:sub(1,16)=="kalduzh_capture_" or action:sub(1,21)=="kalduzh_tidal_stress_") then
+        local tidal=action:sub(1,21)=="kalduzh_tidal_stress_"
+        local choice=action:sub(tidal and 22 or 17)
+        local mode=tidal and "tidal" or "deep"
+        local offer
+        if tidal then offer=EON.Creator.kalduzh_tidal_stress(self.world)
+        else offer=EON.Creator.kalduzh_capture(self.world) end
+        local log_name=tidal and "EON K2 TIDAL" or "EON K2 CAPTURE"
         if choice=="close" then
             self.kalduzh_capture_open,self.creator_status=nil,nil
         elseif choice=="open" and offer then
-            self.kalduzh_capture_open,self.origin_survey_open,self.creator_status=true,nil,nil
+            self.kalduzh_capture_open,self.origin_survey_open,self.creator_status=mode,nil,nil
+            -- Freeze the actual stressful season while the player decides.
+            -- Leave any resulting pause under the player's normal Пуск button.
+            if tidal and not offer.receipt then self.paused=true end
             if self.android_probe then
                 local r=offer.receipt
-                print("EON K2 CAPTURE OPEN region="..offer.region_id.." receipt="..(r and r.choice or "none")
+                print(log_name.." OPEN region="..offer.region_id.." receipt="..(r and r.choice or "none")
                     .." echo="..self.world.creator.influence..(r and " remaining="..r.remaining or ""))
             end
-        elseif self.kalduzh_capture_open and offer and not offer.receipt and
-            (choice=="boost_capture" or choice=="observe") then
-            local ok,reason=require("scripts.kalduzh_capture_action").commit(self.world,choice,function()
+        elseif self.kalduzh_capture_open==mode and offer and not offer.receipt and
+            (choice==(tidal and "buffer_stress" or "boost_capture") or choice=="observe") then
+            local transaction=require "scripts.kalduzh_capture_action"
+            local commit=tidal and transaction.commit_tidal or transaction.commit
+            local ok,reason=commit(self.world,choice,function()
                 return save_world(self)
             end)
             if ok then
                 self.creator_status="Выбор сохранён."
                 if self.android_probe then
-                    local r=self.world.creator.kalduzh_capture
-                    print("EON K2 CAPTURE SAVED choice="..r.choice.." region="..r.region_id
+                    local r=tidal and self.world.creator.kalduzh_tidal_stress or self.world.creator.kalduzh_capture
+                    print(log_name.." SAVED choice="..r.choice.." region="..r.region_id
                         .." cost="..r.cost.." echo="..r.influence_after.." remaining="..r.remaining)
                 end
             elseif reason=="insufficient_influence" then self.creator_status="Недостаточно Эхо."
@@ -5274,6 +5345,9 @@ local function apply_action(self, action)
     elseif action == "view_tree" then
         Navigation.show(self, "tree")
     elseif action == "toggle_pause" then
+        if self.paused and self.kalduzh_capture_open=="tidal" and not self.world.creator.kalduzh_tidal_stress then
+            self.kalduzh_capture_open,self.creator_status=nil,nil
+        end
         Navigation.toggle_pause(self,self.world)
     elseif string.sub(action,1,13)=="tree_species_" then
         local index=tonumber(string.sub(action,14))

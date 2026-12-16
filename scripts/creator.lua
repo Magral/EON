@@ -393,11 +393,32 @@ local function close_kalduzh_capture(c,year)
     log(c,year,"capture_observation",r.event_id,detail,nil,r.region_id)
 end
 
+local function close_kalduzh_tidal_stress(c,year)
+    local r=c.kalduzh_tidal_stress
+    if type(r)~="table" or r.version~=1 or r.event_id~=Tidal.EVENT_ID
+        or r.choice~="buffer_stress" or r.remaining~=0 or r.result_recorded
+        or r.mortality_measured~=true or type(r.region_id)~="number"
+        or type(r.avoided_mortality)~="number"
+        or not (r.avoided_mortality>=0 and r.avoided_mortality<math.huge) then return end
+    local amount=r.avoided_mortality
+    local detail
+    if amount==0 then
+        detail="За четыре сезона защита не уменьшила потери от сезонного стресса."
+    else
+        local label=amount<.0005 and "менее 0,001" or string.format("%.3f",amount):gsub("%.",",")
+        detail="За четыре сезона защита уменьшила расчётные потери массы от сезонного стресса на "..
+            label.." усл. ед."
+    end
+    r.result_recorded=true
+    log(c,year,"tidal_observation",r.event_id,detail,nil,r.region_id)
+end
+
 function M.step(world,year)
     local c=world.creator
     if year<=c.last_year then return false end
     c.last_year=year
     close_kalduzh_capture(c,year)
+    close_kalduzh_tidal_stress(c,year)
     -- Passive accrual plus a small bonus for living societies, not a reward for disasters.
     c.influence=clamp(c.influence+.75+.10*math.min(4,number(world.civilization.living_societies)),0,100)
     local remaining={}
