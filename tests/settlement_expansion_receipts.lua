@@ -31,13 +31,45 @@ end
 local function by_id(w,id)
     for _,e in ipairs(w.chronicle.entries) do if e.id==id then return e end end
 end
+-- The older expansion-only digests predate this optional archive field.
+-- Bind every new fact to the exact known native disaster before projecting it
+-- out; live climate, world stocks, legacy records and original IDs stay hashed.
+local function before_disaster_impact(projected,k)
+    local log=projected.planet.climate.disaster_log
+    assert(#log==#k.disasters,"native disaster count changed")
+    local seen={}
+    for _,e in ipairs(projected.chronicle.entries) do
+        if e.source=="disaster" then
+            local native=assert(tonumber(e.ref),"missing disaster native ID")
+            local expected=assert(k.disasters[native],"unexpected archive disaster")
+            local raw=assert(log[native],"missing native disaster")
+            local entry_id,year,kind,region,area=unpack(expected)
+            assert(not seen[native] and raw.id==native and e.id==entry_id and raw.year==year and e.year==year
+                and e.kind=="disaster" and raw.kind==kind and e.region_id==region and raw.region_ids[1]==region
+                and #raw.region_ids==area and #raw.extinctions==0)
+            local proof={model="eon:disaster-impact-v1",version=1,id=native,year=year,kind=kind,
+                intensity=raw.severity,wild_population_loss=raw.population_loss,
+                region_ids=raw.region_ids,extinctions=raw.extinctions}
+            assert(equal(e.disaster_impact,proof) and equal(E.Chronicle.disaster_impact(e),proof))
+            e.disaster_impact=nil
+            seen[native]=true
+        else
+            assert(e.disaster_impact==nil,"unexpected disaster evidence on another event")
+        end
+    end
+    for id in ipairs(k.disasters) do assert(seen[id],"missing validated archive disaster "..id) end
+end
 local fixtures={
     {seed=1331161550,year=142,id=120,from=109,to=110,source_biome="grassland",dest_biome="temperate_forest",
-        parent="settlement_1",society="civilization_1",fit=.62,stamp="37f38253",rng=408753647},
+        parent="settlement_1",society="civilization_1",fit=.62,stamp="37f38253",modern="3a91cec6",rng=408753647,
+        disasters={{1,1,"wildfire",61,1},{11,7,"storm",119,1},{21,22,"storm",117,1},{32,31,"wildfire",33,1},
+            {49,57,"storm",101,1},{73,84,"drought",43,1},{79,90,"storm",89,1}}},
     {seed=69651375,year=159,id=133,from=50,to=66,source_biome="ocean",dest_biome="rainforest",
-        parent="settlement_2",society="civilization_2",fit=.28,stamp="6ada613b",rng=1021554330},
+        parent="settlement_2",society="civilization_2",fit=.28,stamp="6ada613b",modern="64f6abd0",rng=1021554330,
+        disasters={{18,19,"storm",82,1},{75,101,"heatwave",60,1},{98,126,"storm",94,1},{126,149,"storm",120,1}}},
     {seed=1466206,year=117,id=137,from=75,to=76,source_biome="ocean",dest_biome="ocean",
-        parent="settlement_1",society="civilization_1",fit=1,stamp="0f6d4036",rng=1302421922},
+        parent="settlement_1",society="civilization_1",fit=1,stamp="0f6d4036",modern="67a0f581",rng=1302421922,
+        disasters={{73,63,"storm",25,1},{109,90,"volcanic_winter",1,128}}},
 }
 for slot,k in ipairs(fixtures) do
     local world=E.WorldGen.generate(k.seed);ordinary(world,k.year-1)
@@ -84,6 +116,10 @@ for slot,k in ipairs(fixtures) do
         assert(q.id==k.id);proof_count=proof_count+1;q.situation=nil
     end end
     assert(raw_count==1 and proof_count==1 and world.rng_states.biosphere==k.rng)
+    if jit and jit.arch=="x64" then
+        assert(E.Save.boundary_stamp(projected)==k.modern,"modern layout and validated evidence required")
+    end
+    before_disaster_impact(projected,k)
     if jit and jit.arch=="x64" then
         assert(E.Save.boundary_stamp(projected)==k.stamp,"unchanged legacy layout, stocks and RNG required")
     end
