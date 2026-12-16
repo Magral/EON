@@ -116,4 +116,43 @@ function M.chronicle(self,x,y,w,h,event,n)
     stage(right,"ЗИМА",d.winter_home_in_range,d.winter_other_in_range)
 end
 
+-- No line, moving marker, or new settlement icon: these are two measurements.
+function M.map_visit(self,g,event,site,n,point)
+    local box,text,pie,button,C=n.box,n.text,n.pie,n.button,n.colors
+    local accent=C.selected
+    local compare=C.migration
+    local function ring(id,color,size)
+        local x,y,visible=point(self,self.world.planet.map.regions[id])
+        if not visible then return false end
+        local shade=pie(self,x,y,size+5,size+5,C.background)
+        gui.set_inner_radius(shade,math.floor(size*.33))
+        local outline=pie(self,x,y,size,size,color)
+        gui.set_inner_radius(outline,math.floor(size*.40))
+        return true
+    end
+    local secondary=ring(site.comparison_region_id,compare,19)
+    local primary=ring(site.region_id,accent,27)
+    if primary and self.android_probe and self.tidal_history_probe~=event then
+        self.tidal_history_probe=event
+        print(("EON TIDAL SURVEY MAP event=%d home=%d comparison=%d shown=%s year=%d season=%d"):format(
+            event.id,site.region_id,site.comparison_region_id,tostring(secondary),self.world.meta.year,
+            self.world.planet.climate.season_index))
+    end
+    local x,w=g.side_left+g.side_width*.5,g.side_width-12
+    local top=g.height-54
+    box(self,x,(top+59)*.5,w+12,top-59,C.panel)
+    box(self,x,top-1,w+12,2,compare)
+    text(self,x,top-24,"ДВА БЕРЕГА КАЛЬДУЖЕЙ",.60,accent)
+    text(self,x,top-49,"ЗАМЕРЫ  ·  ГОД "..site.year,.48,C.muted)
+    box(self,x-w*.386,top-83,13,3,accent)
+    text(self,x,top-83,"Домашний берег  ·  "..site.region_id,.54,C.text)
+    box(self,x-w*.386,top-108,13,3,compare)
+    text(self,x,top-108,"Соседний берег  ·  "..site.comparison_region_id,.54,C.text)
+    local h=math.min(208,top-254)
+    M.chronicle(self,x,top-129-h*.5,w,h,event,n)
+    text(self,x,top-146-h,"Это замеры, а не путь.",.48,C.muted)
+    button(self,x,92,w-10,34,"ВЕРНУТЬСЯ К ЗАПИСИ","history_return",true)
+    return true
+end
+
 return M

@@ -2,6 +2,7 @@
 local E=require "scripts.eon"
 local Slots=require "scripts.world_slots"
 local View=require "scripts.chronicle_view"
+local Sites=require "scripts.k2_history_view"
 local Survey=E.TidalSurvey
 local function copy(t)
     if type(t)~="table" then return t end
@@ -61,6 +62,27 @@ local function test(seed,slot,home,other,both)
     local got,cause=View.links(w,e.id)
     assert(got==e and cause.kind=="founding" and cause.society_id==e.society_id and cause.region_id==e.region_id)
     assert(View.category(e)=="Общество" and View.art(e)=="insight")
+    local mapped=assert(Sites.tidal_visit(w,e))
+    assert(mapped.survey and mapped.region_id==home and mapped.comparison_region_id==other
+        and mapped.year==18 and Sites.focus_kind(mapped)=="TIDAL SURVEY")
+    assert(mapped.route==nil and mapped.alive==nil and mapped.settlement==nil)
+    mapped.comparison_region_id=home
+    assert(Sites.tidal_visit(w,e).comparison_region_id==other)
+    local corrupted=copy(e)
+    corrupted.data.winter_home_in_range=not d.winter_home_in_range
+    assert(not Sites.tidal_visit(w,corrupted))
+    corrupted=copy(e)
+    corrupted.ref=corrupted.ref:gsub("k2%-shore:%d+","k2-shore:77")
+    assert(not Sites.tidal_visit(w,corrupted))
+    corrupted=copy(e)
+    corrupted.data.target_region_id=home
+    assert(not Sites.tidal_visit(w,corrupted))
+    local ui={history_visit=e.id,history_visit_kind="TIDAL SURVEY",pixel_focus_region=home,pixel_focus_kind="TIDAL SURVEY"}
+    Sites.clear_focus(ui)
+    assert(not next(ui))
+    ui.pixel_focus_region,ui.pixel_focus_kind=home,"ORIGIN"
+    Sites.clear_focus(ui)
+    assert(ui.pixel_focus_region==home and ui.pixel_focus_kind=="ORIGIN")
     local prose=View.detail(e,w)
     assert(prose:find("Община выделила корм и минералы",1,true)
         and prose:find(both and "показатели обоих берегов остались" or "у своего берега показатель вышел",1,true))
@@ -80,6 +102,12 @@ local function test(seed,slot,home,other,both)
     again.planet.map.regions[home].biome="grassland"
     E.Chronicle.collect(again)
     assert(View.detail(assert(page(again)),again)==prose)
+    local old=assert(Sites.tidal_visit(again,page(again)))
+    assert(old.region_id==home and old.comparison_region_id==other and old.year==18)
+    local removed=again.planet.map.regions[other]
+    again.planet.map.regions[other]=nil
+    assert(not Sites.tidal_visit(again,page(again)))
+    again.planet.map.regions[other]=removed
     print(("PASS tidal Chronicle %d y18 r%d / r%d: %s"):format(seed,home,other,prose))
 end
 test(1152019,2,12,11,false)

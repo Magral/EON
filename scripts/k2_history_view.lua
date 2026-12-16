@@ -1,6 +1,7 @@
 -- Presentation only: a retained colonization observation is not a present census.
 local M={}
 local MODEL="k2:direct-seasonal-passage-v1"
+local SURVEY_MODEL=require("scripts.kalduzh_tidal_survey").MODEL
 local SEASONS={"весной","летом","осенью","зимой"}
 
 local function positive(n)
@@ -41,6 +42,43 @@ function M.visit(world,event)
         }}
     c.ordinary_biomass=c.alive and c.biomass or 0
     return c
+end
+
+-- This is a fixed historic comparison, not a current settlement or passage.
+-- The structured reference binds the retained fact to this seed, both sites and year.
+function M.tidal_visit(world,event)
+    if not event or event.kind~="k2_tidal_survey_measured" or event.source~="civilization" then return end
+    local d=event.data
+    local regions=world.planet.map.regions
+    if type(d)~="table" or d.model~=SURVEY_MODEL or d.source_id~="cyanobacteria"
+        or not positive(event.year) or event.year%1~=0 or event.year>world.meta.year
+        or not positive(event.region_id) or event.region_id%1~=0
+        or not positive(d.target_region_id) or d.target_region_id%1~=0 or event.region_id==d.target_region_id
+        or type(event.society_id)~="string" or event.society_id==""
+        or type(d.settlement_id)~="string" or d.settlement_id==""
+        or d.autumn_season~=3 or d.winter_season~=4 or d.food_spent~=.001 or d.mineral_spent~=.006 then return end
+    local home,other=regions[event.region_id],regions[d.target_region_id]
+    if not home or home.id~=event.region_id or not other or other.id~=d.target_region_id
+        or event.ref~=table.concat({"k2-shore",world.meta.seed,d.settlement_id,home.id,other.id,event.year,3},":") then return end
+    -- A valid recorded autumn home proves the model had sufficient planetary water.
+    -- Classify against the fixed v1 index range, never the present-day coast.
+    if d.autumn_home_in_range~=true then return end
+    for _,k in ipairs({"autumn_home","autumn_other","winter_home","winter_other"}) do
+        local v,flag=d[k.."_index"],d[k.."_in_range"]
+        if type(v)~="number" or v~=v or v<0 or v>1 or flag~=(v>=.32 and v<=.78) then return end
+    end
+    return {survey=true,region_id=home.id,comparison_region_id=other.id,year=event.year}
+end
+
+function M.focus_kind(c)
+    return c.survey and "TIDAL SURVEY" or c.dispersal and "DISPERSAL" or "INHERITANCE"
+end
+
+function M.clear_focus(state)
+    if state.history_visit_kind and state.pixel_focus_kind==state.history_visit_kind then
+        state.pixel_focus_region,state.pixel_focus_kind=nil,nil
+    end
+    state.history_visit,state.history_visit_kind=nil,nil
 end
 
 function M.stamp(stage)
