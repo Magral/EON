@@ -3,6 +3,7 @@ local DarkMats = require "scripts.kalduzh_dark_mats"
 local FoodView = require "scripts.kalduzh_food_view"
 local KalduzhHomeworld = require "scripts.kalduzh_homeworld_timeline"
 local KalduzhScenario = require "scripts.kalduzh_homeworld_scenario"
+local KalduzhSupply = require "scripts.kalduzh_settlement_supply"
 
 local M = {}
 local SLOTS = { "eon_world", "eon_world_2", "eon_world_3" }
@@ -152,6 +153,7 @@ local function prepare_world(value, check, origin_kind)
                 DarkMats.enable_dispersal(world,KalduzhScenario.profile(seed))
             end
         end
+        KalduzhSupply.enable(world) -- qualified fresh origins only; no upgrade on load
     else
         local ok, eligible=pcall(check,seed,map)
         if not ok then return nil,"new_world_check_failed" end

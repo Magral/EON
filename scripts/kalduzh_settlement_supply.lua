@@ -1,0 +1,153 @@
+-- Optional K2 food allocation experiment. A reserved ration is a resource
+-- debit, not an adult, a job, civilization, storage lifetime, or proof of reason.
+local Tidal=require "scripts.kalduzh_tidal_stress"
+local DarkMats=require "scripts.kalduzh_dark_mats"
+local M={}
+local MODEL="k2:local-supply-v1"
+-- Design calibration: two seasons at 20/100 biomass × .26 uptake / 4.
+-- The minimum donor does not convert an organism into a counted individual.
+local RATION, DONOR_MIN=20/100*.26/4,.25
+local function finite(n)
+    return type(n)=="number" and n==n and math.abs(n)<math.huge
+end
+local function positive(n) return finite(n) and n>0 end
+
+local function origin(world)
+    local p=type(world)=="table" and world.planet
+    local o=p and p.kalduzh_origin
+    if type(o)~="table" or o.version~=1 or o.model~="k2:experimental-timeline-v1"
+        or (o.kind~="tidal" and o.kind~="subglacial")
+        or o.site==o.shelter or not p.map.regions[o.site] or not p.map.regions[o.shelter] then return end
+    return o
+end
+
+local function work(o)
+    local w=o and o.supply_work
+    if type(w)=="table" and w.version==1 and w.model==MODEL
+        and w.kind==o.kind and w.region_id==o.site and finite(w.paid)
+        and w.paid%1==0 and w.paid>=0 and w.paid<=2 and w.reserve==w.paid*RATION then return w end
+end
+
+function M.enable(world)
+    local o=origin(world)
+    if not o or world.meta.year~=0 or o.supply_work~=nil then return false end
+    if o.kind=="tidal" then
+        local region=Tidal.measure(world)
+        if region~=o.site then return false end
+    elseif not o.deep_precursor or not DarkMats.destination_supply(world)
+        or type(o.deep_dispersal)~="table" or o.deep_dispersal.phase~="waiting" then return false end
+    o.supply_work={version=1,model=MODEL,kind=o.kind,region_id=o.site,paid=0,reserve=0}
+    return true
+end
+
+local function stamp(year,season)
+    if finite(year) and year>=1 and year%1==0 and finite(season)
+        and season>=1 and season<=4 and season%1==0 then return (year-1)*4+season end
+end
+
+local function applied_stamp(world,season)
+    local c,b=world.planet.climate,world.planet.biosphere
+    local year=(world.meta.year or 0)+1
+    if not c or not b or c.current_season_index~=season or c.season_index~=season
+        or b.current_season_index~=season or not stamp(year,season) then return end
+    return year,stamp(year,season)
+end
+
+local function tide_source(world,o)
+    local id,donor,amount=Tidal.measure(world)
+    if id~=o.site or not finite(amount) or amount<DONOR_MIN then return end
+    local mats_in_diet=false
+    for _,prey in ipairs(donor.diet or {}) do if prey=="cyanobacteria" then mats_in_diet=true; break end end
+    if not mats_in_diet then return end
+    for _,s in ipairs(world.planet.biosphere.species) do
+        if s.id=="cyanobacteria" and s.role=="producer" and not s.extinct
+            and type(s.populations)=="table" then
+            return s.populations,id,s.id,1
+        end
+    end
+end
+
+local function deep_source(world,o,now)
+    local d,t,m=o.deep_precursor,o.deep_dispersal,o.dark_mats
+    if type(d)~="table" or d.version~=1 or d.model~="k2:deep-precursor-v1"
+        or d.id~="kalduzh_deep_precursor" or d.region_id~=o.site or not finite(d.population)
+        or d.population<DONOR_MIN or not finite(d.capacity) or d.population>d.capacity then return end
+    local f=d.microshield
+    if f then
+        if type(f)~="table" or f.id~="kalduzh_microshield" or f.region_id~=o.site
+            or not finite(f.population) or f.population<0 or d.population-f.population<DONOR_MIN then return end
+    end
+    if type(t)~="table" or t.version~=1 or t.model~="k2:direct-seasonal-passage-v1"
+        or t.from~=o.site or t.to~=o.shelter or t.phase~="settled"
+        or not positive(t.population) or not positive(t.last_consumed) or not DarkMats.destination_supply(world) then return end
+    local departed,arrived,fed=t.departure,t.arrival,t.sustained
+    if type(departed)~="table" or type(arrived)~="table" or type(fed)~="table"
+        or (departed.duration~=1 and departed.duration~=2)
+        or not positive(departed.mass) or arrived.mass~=departed.mass
+        or not positive(fed.mass) or not positive(fed.intake) then return end
+    local left,reached,fed_at=stamp(departed.year,departed.season),
+        stamp(arrived.year,arrived.season),stamp(fed.year,fed.season)
+    if not left or not reached or not fed_at or reached-left~=departed.duration
+        or fed_at<=reached or fed_at>now then return end
+    if type(m)~="table" or m.version~=1 or m.model~="k2:local-chemical-supply-v1"
+        or m.region_id~=o.site or not finite(m.capacity) or not finite(m.stock) or m.stock>m.capacity then return end
+    return m,"stock","kalduzh_dark_mats",.25
+end
+
+local function receipt_copy(r)
+    if type(r)~="table" then return nil end
+    return {year=r.year,season=r.season,kind=r.kind,region_id=r.region_id,source_id=r.source_id,
+        stock_before=r.stock_before,amount=r.amount,stock_after=r.stock_after}
+end
+
+local function matches(r,w)
+    if type(r)~="table" or r.kind~=w.kind or r.region_id~=w.region_id
+        or r.source_id~=(w.kind=="tidal" and "cyanobacteria" or "kalduzh_dark_mats")
+        or r.amount~=RATION or not finite(r.stock_before) or not finite(r.stock_after)
+        or r.stock_after~=(r.stock_before-RATION) then return end
+    return stamp(r.year,r.season)
+end
+
+local function receipts(w)
+    if w.paid==0 then return not w.first and not w.second,-1 end
+    local a,b=matches(w.first,w),matches(w.second,w)
+    if w.paid==1 then return a~=nil and not w.second,a end
+    return a~=nil and b~=nil and b>a,b
+end
+
+-- Engine entry: after this season's ordinary food use, before its clock is
+-- advanced. An ordinary load/preview and the next pending season cannot pay.
+function M.season(world,season)
+    local o=origin(world)
+    local w=work(o)
+    if not w then return nil,"not_enabled" end
+    local year,when=applied_stamp(world,season)
+    if not year then return nil,"wrong_season" end
+    local valid,last=receipts(w)
+    if not valid then return nil,"invalid_receipts" end
+    if when<=last then return nil,"already_paid" end
+    if w.paid>=2 then return nil,"limit" end
+    local stock,key,id,floor
+    if o.kind=="tidal" then stock,key,id,floor=tide_source(world,o)
+    else stock,key,id,floor=deep_source(world,o,when) end
+    if not stock then return nil,"source_unavailable" end
+    local before=stock[key]
+    if not finite(before) or before-RATION<floor then return nil,"retain_floor" end
+    local after=before-RATION
+    local r={year=year,season=season,kind=o.kind,region_id=o.site,source_id=id,
+        stock_before=before,amount=RATION,stock_after=after}
+    stock[key]=after
+    w.paid=w.paid+1
+    w.reserve=w.paid*RATION
+    w[w.paid==1 and "first" or "second"]=r
+    return receipt_copy(r)
+end
+
+function M.status(world)
+    local w=work(origin(world))
+    if not w or not receipts(w) then return nil end
+    return {version=w.version,kind=w.kind,region_id=w.region_id,paid=w.paid,reserve=w.reserve,
+        first=receipt_copy(w.first),second=receipt_copy(w.second)}
+end
+
+return M
