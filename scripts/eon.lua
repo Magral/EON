@@ -2,6 +2,7 @@ local EON = {}
 local SpeciesFit = require "scripts.species_habitat_fit"
 local Tidal = require "scripts.kalduzh_tidal_stress"
 local ShaornWater = require "scripts.shaorn_origin_water"
+local ShaornWatch = require "scripts.shaorn_precursor_watch"
 EON.ShaornWater = ShaornWater
 local TidalSurvey = require "scripts.kalduzh_tidal_survey"
 local DarkMats = require "scripts.kalduzh_dark_mats"
@@ -1025,7 +1026,7 @@ local function update_producers(map, biosphere, scale, recovery_intensity, insol
     end
 end
 
-local function apply_predation(map, biosphere, by_id, scale)
+local function apply_predation(map, biosphere, by_id, scale, shaorn_watch, world)
     scale = tonumber(scale) or 1
     local losses = {}
     for species_index = 1, #biosphere.species do
@@ -1055,8 +1056,13 @@ local function apply_predation(map, biosphere, by_id, scale)
                         for diet_index = 1, #predator.diet do
                             local prey = by_id[predator.diet[diet_index]]
                             if prey then
-                                local prey_count = math.max(0, prey.populations[region_index] or 0) * Ecology.capture(predator, prey)
-                                losses[prey.id][region_index] = losses[prey.id][region_index] + consumed * prey_count / available
+                                local stock=math.max(0,prey.populations[region_index] or 0)
+                                local prey_count = stock * Ecology.capture(predator, prey)
+                                local share=consumed * prey_count / available
+                                losses[prey.id][region_index] = losses[prey.id][region_index] + share
+                                if shaorn_watch and shaorn_watch.sites[region_index] then
+                                    ShaornWatch.feed(shaorn_watch,predator,region_index,predator_count,prey,stock,share)
+                                end
                             end
                         end
                     end
@@ -1071,6 +1077,7 @@ local function apply_predation(map, biosphere, by_id, scale)
             species.populations[region_index] = math.max(0, (species.populations[region_index] or 0) - losses[species.id][region_index])
         end
     end
+    if shaorn_watch then ShaornWatch.finish(world,shaorn_watch,losses,by_id) end
 end
 
 local function update_consumers(map, biosphere, by_id, scale, tidal_protection)
@@ -1460,12 +1467,13 @@ function Biosphere.season_step(world, rng)
     end
     DarkMats.season(world)
     biosphere.current_season_index = season_index
-    if world.planet.shaorn_origin then ShaornWater.season(world,season_index) end
+    local shaorn_applied=world.planet.shaorn_origin and ShaornWater.season(world,season_index)
 
     local by_id = species_by_id(biosphere)
     local recovery = ensure_recovery_state(biosphere)
     update_producers(map, biosphere, 0.25, recovery.active and recovery.intensity or 0, climate.insolation)
-    apply_predation(map, biosphere, by_id, 0.25)
+    local shaorn_watch=shaorn_applied and ShaornWatch.begin(world,season_index)
+    apply_predation(map, biosphere, by_id, 0.25, shaorn_watch, world)
     update_consumers(map, biosphere, by_id, 0.25, Tidal.season(world))
     local migration_scale = 0.25 * (1 + (recovery.active and recovery.intensity or 0) * 0.35)
     Ecology.season(world, 0.25)
