@@ -2,6 +2,14 @@
 local Patch=require "pixel.patch"
 local Observe=require "pixel.observations"
 local Reef=require "pixel.reef"
+-- Scenery only: a few anatomy cues for supported land residents, not agents.
+local function resident_shape(species)
+ if not species or species.extinct then return end
+ local source=species.lineage_id or species.id
+ local root=type(source)=="string" and source:match("^[^/]+")
+ if root=="grazer" and species.role=="herbivore" then return "grazer" end
+ if root=="burrower" and species.role=="herbivore" then return "burrower" end
+end
 local function rooted_lineage(species,region)
  local lineage=species and (species.lineage_id or species.id)
  return species and species.role=="producer" and lineage and lineage:match("^[^/]+")=="spore_fern"
@@ -18,11 +26,18 @@ end
 local function paint(c,k)
  return {c[1]*k,c[2]*k,c[3]*k}
 end
+local FIGURE_RANGE=28
+local FIGURE_LIMIT=8
+local FACING={{1,0},{.8660254,-.5},{.8660254,.5},{.7071068,-.7071068},{.7071068,.7071068}}
 function M.step(cam,world)
  local s=cam.stream
  if not s or not s.ready then return end
- if s.town_year==world.meta.year and s.town_revision==s.revision then return end
+ local figures=cam.mode=="ground"
+ if s.town_year==world.meta.year and s.town_revision==s.revision
+    and (s.town_figures==figures or not s.town_ground_supported) then return end
  s.town_year,s.town_revision=world.meta.year,s.revision
+ s.town_figures=figures
+ s.town_ground_supported=false
  local vertices={}
  local function tri(a,b,c,ink)
   for _,p in ipairs({a,b,c}) do vertices[#vertices+1]={p,ink} end
@@ -33,6 +48,102 @@ function M.step(cam,world)
   local A,B,C,E={x-w,y+h,z-d},{x+w,y+h,z-d},{x+w,y+h,z+d},{x-w,y+h,z+d}
   quad(A,B,C,E,top);quad(a,b,B,A,paint(side,.85));quad(b,c,C,B,paint(side,.69))
   quad(c,e,E,C,side);quad(e,a,A,E,paint(side,1.08))
+ end
+ -- Deterministic silhouettes fitted to the same three-dimensional bed as
+ -- houses. Primitive groups keep coherent contact, highlights and shade.
+ local function illustration(kind,x,z,y,scale,face,ink,facing)
+  local a,b=facing[1],facing[2]
+  local function p(u,v,w) return {x+(face*u*a-w*b)*scale,y+v*scale,z+(face*u*b+w*a)*scale} end
+  local dark=paint(ink,.55)
+  local sun=paint(ink,1.14)
+  if kind=="grazer" then
+   -- Tall shoulder, sloping barrel, dropped browsing muzzle, four supports.
+   -- Offset far hooves so the paired legs do not collapse into one stripe.
+   for _,d in ipairs({-.29,.25}) do
+    for _,q in ipairs({{-.60,-.70,.47},{.48,.57,.53}}) do
+     local a,b,k=q[1],q[2],q[3]
+     local shift=d<0 and .17 or 0
+     local c=d<0 and dark or paint(ink,.74)
+     quad(p(a-.118,.93,d),p(a+.14,.93,d),p(b+.10+shift,k,d),p(b-.09+shift,k,d),c)
+     quad(p(b-.09+shift,k,d),p(b+.10+shift,k,d),p(b+.19+shift,.025,d+.035),
+          p(b-.004+shift,.025,d+.035),c)
+     tri(p(b-.004+shift,.025,d+.035),p(b+.28+shift,.025,d+.035),p(b+.16+shift,.115,d),dark)
+    end
+   end
+   local a,b,c,d,e,f={-.91,1.01},{-.76,1.53},{-.02,1.78},{.55,1.57},{.75,1.14},{.46,.92}
+   local g={-.43,.87}
+   local loop={a,b,c,d,e,f,g}
+   for i,q in ipairs(loop) do
+    local v=loop[i%#loop+1]
+    tri(p(q[1],q[2],.34),p(v[1],v[2],.34),p(-.11,1.26,.43),paint(ink,.83+i*.037))
+    quad(p(q[1],q[2],-.29),p(v[1],v[2],-.29),p(v[1],v[2],.34),p(q[1],q[2],.34),
+         q[2]>1.39 and sun or paint(ink,.80))
+   end
+   quad(p(.31,1.53,-.25),p(.65,1.56,-.22),p(1.11,.63,-.17),p(.88,.52,-.16),dark)
+   quad(p(.31,1.53,.34),p(.65,1.56,.31),p(1.17,.65,.16),p(.88,.52,.19),ink)
+   quad(p(.65,1.56,-.22),p(.65,1.56,.31),p(1.17,.65,.16),p(1.11,.63,-.17),sun)
+   quad(p(.88,.52,.19),p(1.26,.64,.14),p(1.44,.42,.14),p(1.09,.34,.19),paint(ink,.87))
+   quad(p(.88,.52,-.16),p(1.26,.64,-.14),p(1.26,.64,.14),p(.88,.52,.19),sun)
+   quad(p(1.26,.64,-.14),p(1.26,.64,.14),p(1.44,.42,.14),p(1.44,.42,-.14),dark)
+   tri(p(1.05,.61,.144),p(.94,.81,.19),p(1.23,.65,.15),paint(ink,1.21))
+  else
+   -- The broad shell ridge, short wide feet and horizontal muzzle match
+   -- the low burrower portrait. Posed standing, not performing an action.
+   local plate={.83,.63,.36}
+   local nail={.72,.68,.54}
+   for _,d in ipairs({-.34,.36}) do
+    for _,q in ipairs({{-.65,-.51,.18},{.44,.68,.26}}) do
+     local a,b,w=q[1],q[2],q[3]
+     local c=d<0 and dark or ink
+     quad(p(a-w,.51,d),p(a+w,.51,d),p(b+w,.147,d+.08),p(b-w,.147,d+.08),c)
+     quad(p(b-w,.147,d+.08),p(b+w,.147,d+.08),p(b+w+.13,.023,d+.07),p(b-w,.023,d+.07),c)
+     if a>0 then
+      tri(p(b+w*.4,.162,d+.084),p(b+w+.02,.144,d+.084),p(b+w+.20,.025,d+.086),nail)
+      tri(p(b+w*.14,.131,d+.096),p(b+w*.56,.13,d+.097),p(b+w+.075,.025,d+.098),paint(nail,.74))
+     end
+    end
+   end
+   local ribs={{-1.10,.59,.22},{-.79,.87,.40},{-.43,1.09,.49},{-.07,1.20,.53},{.27,1.14,.48},{.56,.94,.37},{.78,.76,.26}}
+   for i=1,#ribs-1 do
+    local a,b=ribs[i],ribs[i+1]
+    local c=paint(plate,i%2==0 and 1 or .84)
+    for _,side in ipairs({-1,1}) do
+     local h=.48+(i%2)*.034
+     quad(p(a[1],a[2],0),p(b[1],b[2],0),p(b[1]-.095,h,side*b[3]),p(a[1]-.095,h,side*a[3]),
+           paint(c,side==1 and 1 or .81))
+     tri(p(a[1]-.095,h,side*a[3]),p(b[1]-.095,h,side*b[3]),p(b[1],.34,side*b[3]*.95),ink)
+     tri(p(a[1],a[2],.013*side),p(a[1]-.095,h,.998*side*a[3]),
+          p(a[1]+.067,a[2]-.041,.120*side),paint(c,1.12))
+    end
+   end
+   for _,d in ipairs({-.23,.25}) do
+    quad(p(.69,.75,d),p(1.05,.65,.90*d),p(1.47,.375,.45*d),p(1.13,.263,d),ink)
+    tri(p(.69,.75,d),p(1.05,.65,.90*d),p(.94,.59,d),sun)
+   end
+   quad(p(.69,.75,-.23),p(.69,.75,.25),p(1.47,.375,.116),p(1.47,.375,-.107),paint(plate,.87))
+   tri(p(1.47,.375,.116),p(1.47,.375,-.107),p(1.53,.271,.05),dark)
+   tri(p(.96,.565,.249),p(1.08,.54,.236),p(1.01,.50,.251),dark)
+   tri(p(-.99,.53,.215),p(-1.09,.31,.16),p(-1.52,.118,.24),ink)
+   tri(p(-.99,.53,.215),p(-1.52,.118,.24),p(-1.35,.351,.13),paint(plate,.76))
+  end
+ end
+ local function footprint(shape,mark,size)
+  local x,z=mark.x,mark.z
+  local _,_,_,ground=bed(s,x,z)
+  if not ground then return end
+  local w,d=(shape=="grazer" and .85 or 1.06)*size,(shape=="grazer" and .48 or .46)*size
+  local center={x,mark.y+.022,z}
+  local ring={}
+  for i=0,5 do
+   local a=i*math.pi/3
+   local u,v=cos(a)*w,sin(a)*d
+   local px,pz=x+u*mark.facing[1]-v*mark.facing[2],z+u*mark.facing[2]+v*mark.facing[1]
+   local y=bed(s,px,pz)
+   if not y or y<.4 then return end
+   ring[i+1]={px,y+.026,pz}
+  end
+  local dark=paint(ground,.73)
+  for i=1,6 do tri(ring[i],ring[i%6+1],center,dark) end
  end
  local function vault(x,z,y,w,d,h,ink,profile)
   local bark=profile==1 and {.505,.369,.223} or profile==2 and {.445,.337,.227}
@@ -194,6 +305,7 @@ function M.step(cam,world)
  for _,v in ipairs(world.civilization.societies or {}) do societies[v.id]=v end
  for _,v in ipairs(world.planet.biosphere.species or {}) do species[v.id]=v end
  local map=world.planet.map
+ local illustrated,figure_vertices=0,0
  for _,t in ipairs(towns) do
   local region=map.regions[t.region_id]
   local X,Y,Z=Observe.xyz(map,region)
@@ -273,6 +385,93 @@ function M.step(cam,world)
     end
     if d<125 then footway(best,placed[i]) end
    end
+   local token=resident and not resident.extinct and species[resident.species_id]
+   local shape=resident_shape(token)
+   local shown={}
+   if shape and x*x+z*z<FIGURE_RANGE^2 and #placed>0 then
+    s.town_ground_supported=true
+    local want=figures and math.min(t.population>=40 and 3 or 2,FIGURE_LIMIT-illustrated) or 0
+    local before=#vertices
+    local lo,hi=math.huge,0
+    for i=1,want do
+     local found
+     -- Try distinct visible door approaches first, then open soil. Avoid
+     -- placing a resident inside roofs, against trees or where the bed jumps.
+     for j=1,48 do
+      local px,pz
+      if j<=24 then
+       local plot=placed[1+((i*3+j-4)%#placed)]
+       local side=(j%2==0 and -1 or 1)
+       local dx=side*(plot.w+.93+((j-1)%3)*.51)
+       local dz=plot.d+1.54+((j+i)%2)*.75
+       px,pz=plot.x+dx,plot.z+dz
+      else
+       local plot=placed[1]
+       local angle=(i*8+j-25)*2.39996323
+       local d=5.45+(j-25)%8*1.17
+       px,pz=plot.x+cos(angle)*d,plot.z+sin(angle)*d
+      end
+      local r=sqrt(px*px+pz*pz)
+      if r<=FIGURE_RANGE then
+       local okay=true
+       for _,q in ipairs(placed) do
+        if math.abs(q.x-px)<q.w+1.52 and math.abs(q.z-pz)<q.d+.65 then okay=false;break end
+       end
+       for _,q in ipairs(shown) do
+        if (q.x-px)^2+(q.z-pz)^2<10 then okay=false;break end
+       end
+       if okay and shape=="burrower" then
+        -- Low bodies are easy to hide behind a tree. Keep the actual terrain.
+        for _,k in ipairs({1.08,2.52,4.07}) do
+         local y,tree=bed(s,px-k*.056,pz+k)
+         local _,adjacent=bed(s,px-k*.056+.57,pz+k*.88)
+         if not y or tree or adjacent then okay=false;break end
+        end
+        for _,q in ipairs(placed) do
+         local ahead=q.z-pz
+         if ahead>0 and ahead<q.d+3.15 and math.abs(q.x-px)<q.w+.83 then okay=false;break end
+        end
+       end
+       if okay then
+        local foot=shape=="grazer" and 1.11 or 1.28
+        -- Turn broad bodies along a real contour when the head-on span
+        -- straddles a slope. Every angle is tested on the same dry bed.
+        for k=1,shape=="grazer" and 1 or #FACING do
+         local c,d=FACING[k][1],FACING[k][2]
+         local y0,y1=math.huge,-math.huge
+         local land=true
+         for _,ex in ipairs({-foot,0,foot}) do for _,ez in ipairs({-.49,0,.49}) do
+          local y,tree,_,_,ice=bed(s,px+c*ex-d*ez,pz+d*ex+c*ez)
+          if not y or y<.4 or tree or (ice or 0)>=.35 then land=false
+          else y0,y1=math.min(y0,y),math.max(y1,y) end
+         end end
+         if land and y1-y0<=.19 then
+          found={x=px,z=pz,y=y0+.013,r=r,facing=FACING[k]}
+          break
+         end
+        end
+        if found then break end
+       end
+      end
+     end
+     if not found then break end
+     shown[#shown+1]=found
+     local shade=((world.meta.seed+t.region_id+i*13)%7-3)*.023
+     local ink=shape=="grazer" and {.79+shade,.44+shade,.18+shade}
+         or {.54+shade,.377+shade,.244+shade}
+     local size=shape=="grazer" and (1.09-.085*((i-1)%3)) or (1.08-.065*((i-1)%3))
+     footprint(shape,found,size)
+     illustration(shape,found.x,found.z,found.y,size,(i%2==0 and -1 or 1),ink,found.facing)
+     lo,hi=math.min(lo,found.r),math.max(hi,found.r)
+    end
+    illustrated=illustrated+#shown
+    figure_vertices=figure_vertices+#vertices-before
+    if #shown>0 and s.resident_log_key~=world.meta.year..":"..t.id then
+     s.resident_log_key=world.meta.year..":"..t.id
+     print(("EON PIXEL LAND RESIDENTS seed=%d year=%d sector=%d id=%s species=%s pop=%.3f shape=%s marks=%d vertices=%d range=%.2f-%.2f"):
+      format(world.meta.seed,world.meta.year,t.region_id,t.id,token.id,t.population,shape,#shown,#vertices-before,lo,hi))
+    end
+   end
    if s.town_logged_year~=world.meta.year then
     print(("EON PIXEL TOWN seed=%d year=%d sector=%d id=%s pop=%.3f modules=%d rooted=%s x=%.3f z=%.3f"):format(
       world.meta.seed,world.meta.year,t.region_id,t.id,t.population,#placed,tostring(not not rooted),x,z))
@@ -280,6 +479,7 @@ function M.step(cam,world)
   end
  end
  s.town_logged_year=world.meta.year
+ s.town_resident_vertices=figure_vertices
  if #vertices==0 then tri({0,-10000,0},{0,-10000,0},{0,-10000,0},{0,0,0}) end
  local data=buffer.create(#vertices,{{name=hash("position"),type=buffer.VALUE_TYPE_FLOAT32,count=3},
   {name=hash("color"),type=buffer.VALUE_TYPE_FLOAT32,count=4}})
