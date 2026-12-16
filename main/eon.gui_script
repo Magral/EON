@@ -2759,7 +2759,34 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
         local wide=width>=580 and height>=210
         local cx=wide and x-width*.26 or x
         local cw=wide and width*.43 or width-12
-        if not under_ice and wide then
+        local mats=under_ice and wide and society.species_id=="kalduzh_deep_precursor"
+            and require("scripts.kalduzh_food_view").read(self.world.planet)
+        local habitat=mats and mats.region_id==region.id
+        if habitat then
+            local main_w,body_h=width*.627,height-14
+            local art_x=x-width*.171
+            add_box(self,x,y,width,height,COLORS.panel_alt)
+            local illustration=require("hybrid.kalduzh_deep_portrait").community(
+                self.world.meta.seed,region.id,mats.stock>0,art_x,y,main_w,body_h)
+            self.nodes[#self.nodes+1]=illustration
+            local bottom=y-body_h*.5
+            if mats.stock>0 then
+                local mx=art_x+main_w*.333
+                add_box(self,mx,bottom+78,142,24,vmath.vector4(.025,.051,.080,.89))
+                add_text(self,mx,bottom+78,"КОРМОВЫЕ МАТЫ",.42,COLORS.season)
+            end
+            add_box(self,art_x,bottom+17,main_w-4,31,vmath.vector4(.025,.051,.080,.93))
+            add_text(self,art_x,bottom+17,"ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ СРЕДЫ",.43,COLORS.text)
+            cx,cw=x+width*.319,width*.337
+            if self.android_probe then
+                local trace=region.id..":"..tostring(settlement.population)
+                if self.k2_habitat_probe~=trace then
+                    self.k2_habitat_probe=trace
+                    print("EON K2 HABITAT ILLUSTRATED region="..region.id.." population="..settlement.population
+                        .." source=kalduzh_dark_mats")
+                end
+            end
+        elseif not under_ice and wide then
             -- Show the actual region, but never render generic pontoons as K2 homes.
             draw_region_landscape(self,region,x,y,width,height,true)
             add_text(self,x+width*.24,y-height*.5+22,"ЛАНДШАФТ  ·  ЖИЛИЩА НЕ ПОКАЗАНЫ",.43,COLORS.text)
@@ -2770,7 +2797,7 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
                 cw=math.min(width*.7,620)
             end
         end
-        local h=math.min(height-8,wide and 181 or 118)
+        local h=math.min(height-8,habitat and 215 or wide and 181 or 118)
         add_box(self,cx,y,cw+2,h+2,COLORS.border)
         add_box(self,cx,y,cw,h,COLORS.panel)
         local title=under_ice and "ОБЩИНА ПОДО ЛЬДОМ" or "ПРИЛИВНАЯ ОБЩИНА"
