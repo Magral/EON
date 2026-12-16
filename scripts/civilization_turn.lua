@@ -2,6 +2,7 @@
 -- The optional save record is compatible with Genesis 2 and holds no live handles.
 local E=require "scripts.eon"
 local Runtime=require "scripts.situation_runtime"
+local Events=require "scripts.turn_event_selector"
 local M={MODEL="eon:world-turn-v1",MAX_CHUNK=8,MAX_SEASONS=128}
 local boundaries={
     civilization={founding=true,settlement=true,abandoned=true,collapse=true,revival=true,fragmentation=true},
@@ -18,12 +19,54 @@ local function row(w)
     if type(r)=="table" and r.version==1 and r.model==M.MODEL
         and int(r.cursor) and int(r.total) and type(r.scope)=="table" then return r end
 end
+local MAX_GROUPS=24
+local function copy_ids(ids)
+    if not ids then return end
+    local out={}
+    for i,id in ipairs(ids) do out[i]=id end
+    return out
+end
 local function read(r,steps)
     if not r then return end
     return {phase=r.phase,total=r.total,steps=steps or 0,start_tick=r.start_tick,stop_tick=r.stop_tick,
-        event_id=r.event_id,choice_kind=r.choice_kind,choice_id=r.choice_id}
+        event_id=r.event_id,related_ids=copy_ids(r.related_ids),choice_kind=r.choice_kind,choice_id=r.choice_id}
 end
 function M.status(w) return read(row(w)) end
+
+-- Read-only links for a retained, previously presented ordinary chapter.
+-- No guessing from year/region after reopening, and never resolve to the next
+-- occupant if a journal record has already aged out.
+local function retained(w)
+    local present={}
+    for _,e in ipairs(w.chronicle.entries) do
+        if int(e.id) then present[e.id]=true end
+    end
+    return present
+end
+function M.group_for(w,id)
+    local r=row(w)
+    if not r or type(r.groups)~="table" or not int(id) then return end
+    local present=retained(w)
+    if not present[id] then return end
+    for i=#r.groups,1,-1 do
+        local group=r.groups[i]
+        if type(group)=="table" and present[group.id] and type(group.related)=="table" then
+            local member=group.id==id
+            local related={}
+            for _,ref in ipairs(group.related) do
+                if present[ref] then
+                    related[#related+1]=ref
+                    member=member or ref==id
+                end
+            end
+            if member and #related>0 then return {primary_id=group.id,related_ids=related,tick=group.tick} end
+        end
+    end
+end
+function M.related(w,id)
+    local group=M.group_for(w,id)
+    return group and group.primary_id==id and group.related_ids or {}
+end
 
 local function scope(world,options)
     if options==nil then return {} end
@@ -70,24 +113,53 @@ local function guard(w,r)
     end
 end
 
-local function event_boundary(w,r)
+-- Only callers that just completed an official season provide an exact
+-- boundary. Unclassified backlog (including old saves and actions performed
+-- outside advance) is retained but never grouped by a guessed season.
+local function collect(w,r,committed_tick)
     local h=w.chronicle
-    if h.sequence<=r.cursor then return false end
-    -- Examine only new IDs; tail-to-head selects the first retained event,
-    -- without losing the rest if several events fall in the same annual tick.
-    local first
+    if h.sequence<=r.cursor then return end
+    local pending,entries={},{}
     for i=#h.entries,1,-1 do
         local e=h.entries[i]
         if int(e.id) then
             if e.id<=r.cursor then break end
-            if allowed(e,r.scope) then first=e.id end
+            if allowed(e,r.scope) then pending[#pending+1]=e end
         end
     end
-    if first then
-        r.phase,r.event_id,r.cursor,r.stop_tick="chapter",first,first,clock(w)
-        return true
-    end
     r.cursor=h.sequence
+    for i=#pending,1,-1 do entries[#entries+1]=pending[i] end
+    if #entries==0 then return end
+    local packets=Events.packets(entries,committed_tick or clock(w),committed_tick and w.meta.year)
+    r.pending=type(r.pending)=="table" and r.pending or {}
+    for _,p in ipairs(packets) do r.pending[#r.pending+1]=p end
+end
+
+local function event_boundary(w,r)
+    if type(r.pending)~="table" then return false end
+    local present=retained(w)
+    while #r.pending>0 do
+        local p=table.remove(r.pending,1)
+        if present[p.id] then
+            local related
+            for _,id in ipairs(p.related or {}) do
+                if present[id] then
+                    related=related or {}
+                    related[#related+1]=id
+                end
+            end
+            r.phase,r.event_id,r.related_ids,r.stop_tick="chapter",p.id,related,clock(w)
+            if related then
+                r.groups=type(r.groups)=="table" and r.groups or {}
+                r.groups[#r.groups+1]={id=p.id,tick=p.tick,related=copy_ids(related)}
+                if #r.groups>MAX_GROUPS then table.remove(r.groups,1) end
+            end
+            if #r.pending==0 then r.pending=nil end
+            return true
+        end
+        -- No replacement chapter or stale clickable link for an aged-out entry.
+    end
+    r.pending=nil
     return false
 end
 
@@ -107,9 +179,12 @@ function M.start(w,options)
     local ids
     if options==nil and earlier then ids=earlier.scope else ids=scope(w,options) end
     if not ids then return nil,"invalid_scope" end
-    local cursor=earlier and same(earlier.scope,ids) and earlier.cursor or w.chronicle.sequence
-    local r={version=1,model=M.MODEL,phase="seeking",scope=ids,cursor=cursor,total=0,start_tick=clock(w)}
+    local same_scope=earlier and same(earlier.scope,ids)
+    local cursor=same_scope and earlier.cursor or w.chronicle.sequence
+    local r={version=1,model=M.MODEL,phase="seeking",scope=ids,cursor=cursor,total=0,start_tick=clock(w),
+        pending=same_scope and earlier.pending or nil,groups=earlier and earlier.groups or nil}
     w.chronicle.world_turn=r
+    collect(w,r)
     if not guard(w,r) then event_boundary(w,r) end
     return read(r)
 end
@@ -120,6 +195,7 @@ function M.advance(w,budget)
     if not int(budget) or budget<1 then return nil,"invalid_budget" end
     local r=row(w)
     if not r or r.phase~="seeking" then return read(r) end
+    collect(w,r)
     if guard(w,r) or event_boundary(w,r) then return read(r) end
     local rng=E.RNG.for_biosphere(w)
     local steps=0
@@ -128,6 +204,7 @@ function M.advance(w,budget)
         w.rng_states.biosphere=rng:get_state()
         steps=steps+1
         r.total=r.total+1
+        collect(w,r,clock(w))
         if guard(w,r) or event_boundary(w,r) then return read(r,steps) end
     end
     if r.total>=M.MAX_SEASONS then

@@ -29,6 +29,31 @@ function M.current_chapter(s,event)
     return r and r.phase=="chapter" and r.event_id==event.id
 end
 
+-- A read of the verified persisted group, never selected by prose, region
+-- guessing or a UI redraw. Missing aged-out siblings are not substituted.
+function M.chapter_group(s,event)
+    if not s.turn_clock or not event then return end
+    local q=Turn.group_for and Turn.group_for(s.world,event.id)
+    if not q and Turn.related then
+        local r=Turn.status(s.world)
+        if r and r.phase=="chapter" then
+            q={primary_id=r.event_id,related_ids=Turn.related(s.world,r.event_id)}
+        end
+    end
+    if not (q and type(q.related_ids)=="table" and #q.related_ids>0) then return end
+    local out={primary_id=q.primary_id,entries={},lookup={}}
+    local function add(id)
+        if not out.lookup[id] then
+            local e=View.links(s.world,id)
+            if e then out.lookup[id]=true;out.entries[#out.entries+1]=e end
+        end
+    end
+    add(q.primary_id)
+    for _,id in ipairs(q.related_ids) do add(id) end
+    if #out.entries>1 and out.lookup[event.id] then return out end
+end
+
+
 local function status_of(s)
     if s.turn_message then return s.turn_message end
     local r=Turn.status(s.world)
