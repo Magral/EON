@@ -1,5 +1,6 @@
 -- Read-only bridge from the live EON world, not a second simulator.
 local M={}
+local Rules=require "scripts.situation_rule_catalog"
 local pi=math.pi
 function M.xyz(map,region)
  local lon=((region.x-.5)/map.width-.5)*2*pi
@@ -55,13 +56,34 @@ function M.live(world)
  end
  local routes={}
  for _,r in ipairs(c.politics and c.politics.trade_routes or {}) do
-  if r.year==world.meta.year and (r.food or 0)>0 and by[r.from] and by[r.to] then
-   routes[#routes+1]={year=r.year,from=by[r.from].region_id,to=by[r.to].region_id,food=r.food}
+  -- The old from/to pair says nothing about the materials debit. Only draw
+  -- proven current-year directions whose original endpoints are still here.
+  if r.year==world.meta.year then
+   for _,fact in ipairs(Rules.trade_postings(r)) do
+    local src,dst=fact.actors[1],fact.actors[2]
+    if by[src.id] and by[dst.id] and by[src.id].region_id==src.region_id and by[dst.id].region_id==dst.region_id then
+     routes[#routes+1]={year=r.year,from=src.region_id,to=dst.region_id,
+      source=src.id,recipient=dst.id,resource=fact.resource,amount=fact.amount}
+    end
+   end
   end
  end
  return towns,routes
 end
--- Only food has an unambiguous direction in the historical trade record.
+-- The town badge is a local account, not a reconstruction of a journey.
+function M.deliveries(routes,town_id)
+ local rows={}
+ for _,r in ipairs(routes) do
+  if r.source==town_id or r.recipient==town_id then
+   local received=r.recipient==town_id
+   local resource=r.resource=="food" and "Пища" or "Материалы"
+   local other=received and r.from or r.to
+   rows[#rows+1]={resource=r.resource,label=resource..(received and " из " or " в ")..other}
+  end
+ end
+ return rows
+end
+-- Historical food navigation remains available on saves without postings.
 -- A former delivery is not evidence that a route is still open.
 function M.latest_food(world,town_id)
  local c=world.civilization

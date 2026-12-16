@@ -147,13 +147,6 @@ function M.tick(self,dt)
   request(self,paint.cam,false);show_marker(paint)
  end
  if changed then self.scene_dirty=true end
- if self.paused or paint.cam.mode~="orbit" then return end
- self.pixel_trade_time=((self.pixel_trade_time or 0)+dt)%3.5
- paint.time=self.pixel_trade_time
- for _,r in ipairs(paint.trails) do
-  local u=paint.time/3.5
-  gui.set_position(r.dot,vmath.vector3(r.x1+(r.x2-r.x1)*u,r.y1+(r.y2-r.y1)*u,0))
- end
 end
 function M.draw(self,g,a)
  self.pixel_map_node=nil;self.pixel_paint=nil
@@ -195,7 +188,7 @@ function M.draw(self,g,a)
  self.nodes[#self.nodes+1]=node
  self.map_position_node=node;self.pixel_map_node=node
  local map=w.planet.map
- local paint={cam=cam,x=x,y=y,radius=radius,available_width=available,full_radius=full_radius,orbit_radius=orbit_radius,yaw=cam.yaw,pitch=cam.pitch,trails={},time=self.pixel_trade_time or 0,marker={},bottom=g.map_near_bottom,top=g.map_near_top}
+ local paint={cam=cam,x=x,y=y,radius=radius,available_width=available,full_radius=full_radius,orbit_radius=orbit_radius,yaw=cam.yaw,pitch=cam.pitch,marker={},bottom=g.map_near_bottom,top=g.map_near_top}
  for i=1,8 do
   local edge=gui.new_box_node(vmath.vector3(),vmath.vector3(1,1,0))
   gui.set_enabled(edge,false);self.nodes[#self.nodes+1]=edge;paint.marker[i]=edge
@@ -217,19 +210,33 @@ function M.draw(self,g,a)
   if sx then a.pie(self,sx,sy,15,15,V(.92,.9,.72,.44)) end
  end
  local towns,routes=Observations.live(w)
+ local cyan=V(.37,.95,1,1)
+ local visible=false
  for _,r in ipairs(routes) do
   local ax,ay=point(r.from)
   local bx,by=point(r.to)
-  if ax and bx then
+  if ax and bx and (ax-bx)^2+(ay-by)^2>24^2 then
    local dx,dy=bx-ax,by-ay
    local ln=math.sqrt(dx*dx+dy*dy)
-   local line=a.box(self,(ax+bx)*.5,(ay+by)*.5,ln,2,V(.98,.75,.30,.70))
-   gui.set_rotation(line,vmath.vector3(0,0,math.atan2(dy,dx)*180/math.pi))
-   local dot=a.pie(self,(ax+bx)*.5,(ay+by)*.5,6,6,gold)
-   paint.trails[#paint.trails+1]={dot=dot,x1=ax,x2=bx,y1=ay,y2=by}
-   if self.pixel_last_route~=w.meta.seed..":"..r.year..":"..r.from..":"..r.to then
-    self.pixel_last_route=w.meta.seed..":"..r.year..":"..r.from..":"..r.to
-    print(("EON PIXEL LIVE ROUTE seed=%d year=%d from=%d to=%d food=%.6f"):format(w.meta.seed,r.year,r.from,r.to,r.food))
+   -- Two lanes with a canonical axis even when the directions are reversed.
+   local food=r.resource=="food"
+   local offset=(food and -4 or 4)*(r.from<r.to and 1 or -1)/ln
+   ax,bx=ax-dy*offset,bx-dy*offset
+   ay,by=ay+dx*offset,by+dx*offset
+   local ink=food and gold or cyan
+   local line=a.box(self,(ax+bx)*.5,(ay+by)*.5,ln,2,ink)
+   local angle=vmath.vector3(0,0,math.atan2(dy,dx)*180/math.pi)
+   gui.set_rotation(line,angle)
+   -- Completed debits, not moving cargo. Remain readable between turns.
+   local arrow=gui.new_text_node(vmath.vector3((ax+bx)*.5,(ay+by)*.5,0),"▶")
+   gui.set_font(arrow,"planet")
+   gui.set_scale(arrow,vmath.vector3(.46,.46,1))
+   gui.set_rotation(arrow,angle)
+   gui.set_color(arrow,ink)
+   self.nodes[#self.nodes+1]=arrow
+   visible=true
+   if self.android_probe then
+    print(("EON PIXEL LIVE ROUTE seed=%d year=%d from=%d to=%d %s=%.6f"):format(w.meta.seed,r.year,r.from,r.to,r.resource,r.amount))
    end
   end
  end
@@ -250,13 +257,16 @@ function M.draw(self,g,a)
  if focus then
   -- One short badge, only for the selected populated sector. Labels
   -- elsewhere would conceal the live routes and the geography below.
-  local width,height=106,24
+  local rows=Observations.deliveries(routes,focus.t.id)
+  local count=math.min(4,#rows)
+  local width,height=count>0 and 149 or 106,24+count*16
   local left=g.margin+70
   local right=g.map_end-10
-  local bx=focus.x+70
-  if bx+width*.5>right then bx=focus.x-70 end
+  local distance=count>0 and width*.5+63 or 70
+  local bx=focus.x+distance
+  if bx+width*.5>right or (count>0 and focus.x<x-1 and focus.x-distance-width*.5>left) then bx=focus.x-distance end
   bx=math.max(left+width*.5,math.min(right-width*.5,bx))
-  local by=math.max(g.layer_y+44,math.min(g.map_near_top-18,focus.y+20))
+  local by=math.max(g.layer_y+32+height*.5,math.min(g.map_near_top-height*.5-6,focus.y+(count>0 and 33 or 20)))
   local dx,dy=bx-focus.x,by-focus.y
   local length=math.sqrt(dx*dx+dy*dy)
   if length>6 then
@@ -265,13 +275,22 @@ function M.draw(self,g,a)
   end
   a.box(self,bx,by,width,height,V(.54,.42,.25,.93))
   a.box(self,bx,by,width-2,height-2,V(.032,.077,.105,.95))
-  local badge=gui.new_text_node(vmath.vector3(bx,by,0),("ПОСЕЛЕНИЕ · %d ЖИТ."):format(math.floor(focus.t.population+.5)))
-  gui.set_font(badge,"planet")
-  gui.set_scale(badge,vmath.vector3(.528,.528,1))
-  gui.set_color(badge,V(.99,.88,.64,1))
-  self.nodes[#self.nodes+1]=badge
+  local function line(i,label,ink)
+   local badge=gui.new_text_node(vmath.vector3(bx,by+count*8-i*16,0),label)
+   local scale=count>0 and .63 or .528
+   gui.set_font(badge,"planet")
+   gui.set_scale(badge,vmath.vector3(scale,scale,1))
+   gui.set_color(badge,ink)
+   self.nodes[#self.nodes+1]=badge
+  end
+  local title=count>0 and ("РЕГИОН %d"):format(focus.t.region_id) or "ПОСЕЛЕНИЕ"
+  line(0,("%s · %d ЖИТ."):format(title,math.floor(focus.t.population+.5)),V(.99,.88,.64,1))
+  for i=1,count do
+   if i==count and #rows>count then line(i,"Ещё поставок: "..(#rows-i+1),idle)
+   else line(i,rows[i].label,rows[i].resource=="food" and gold or cyan) end
+  end
  end
- a.modes(self,g,#paint.trails>0 and "ПИЩА В ПУТИ  ·  СДЕЛКИ ЭТОГО ГОДА" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА")
+ a.modes(self,g,visible and "ПОСТАВКИ ЗА ГОД  ·  ВЫБЕРИТЕ ПОСЕЛЕНИЕ" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА")
  return true
 end
 return M

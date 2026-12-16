@@ -3,6 +3,7 @@
 local E=require "scripts.eon"
 local T=require "scripts.civilization_turn"
 local Rules=require "scripts.situation_rule_catalog"
+local Map=require "pixel.observations"
 
 local function copy(t)
     if type(t)~="table" then return t end
@@ -31,7 +32,7 @@ local function through(seed,year)
     assert(E.Save.save(w,slot))
     local fresh=assert(E.Save.load(slot))
     assert(E.Save.boundary_stamp(fresh)==E.Save.boundary_stamp(w))
-    return fresh.civilization.politics.trade_routes
+    return fresh.civilization.politics.trade_routes,fresh
 end
 local function find(routes,year,from,to)
     for _,r in ipairs(routes) do
@@ -77,11 +78,46 @@ local broken=copy(mixed);broken.postings.materials.from_after=0
 assert(#Rules.trade_postings(broken)==0)
 broken=copy(mixed);broken.postings.materials.to="unrelated"
 assert(#Rules.trade_postings(broken)==0)
-local split=find(through(1047290,536),536,2,1)
+local routes,world=through(1047290,536)
+local split=find(routes,536,2,1)
 local different=Rules.trade_postings(split)
 assert(#different==2)
 fact(different[1],109,93,"food",.35,10.61539111100145,0)
 fact(different[2],93,109,"materials",.063799969584482,1.8637999695844825,.28303202542523631)
 assert(different[1].actors[1].id==different[2].actors[2].id)
+-- The actual map sees two directions plus two unrelated deliveries to/from
+-- another neighbour. Never infer the material source from a legacy food row.
+local _,lines=Map.live(world)
+assert(#lines==4)
+local function labels(target,source)
+    local names={}
+    for _,v in ipairs(Map.deliveries(source,target)) do names[#names+1]=v.label end
+    return table.concat(names," | ")
+end
+assert(labels(split.to,lines)=="Пища из 109 | Материалы в 109")
+assert(labels(split.from,lines)=="Пища в 93 | Материалы из 93 | Материалы из 110 | Пища в 108")
+assert(labels("settlement_3",lines)=="Материалы в 109")
+assert(labels("settlement_4",lines)=="Пища из 109")
+assert(labels("settlement_5",lines)=="")
+lines[1].source="changed"
+local _,again=Map.live(world)
+assert(again[1].source==split.from)
+local function check(want)
+    local _,shown=Map.live(world)
+    assert(labels(split.to,shown)==want)
+end
+local town=world.civilization.settlements[1]
+assert(town.id==split.to)
+local pop,region,proof=town.population,town.region_id,split.postings
+town.population=0; check("")
+town.population,town.region_id=pop,region-1; check("")
+town.region_id=region
+split.postings=copy(proof);split.postings.materials.from_after=0; check("Пища из 109")
+split.postings=nil;check("")
+local legacy=assert(Map.latest_food(world,town.id))
+assert(legacy.received and legacy.year==536 and legacy.region==109)
+split.postings=proof
+world.meta.year=537;check("")
+print("EON MAP POSTINGS PASS: current, opposite, independent, moved, dead, damaged, historical, no duplicates")
 print("EON POSTINGS PASS: actual food, reversed legacy direction, same-tick credits, independent opposite transfers, reload, old/invalid evidence")
 return true
