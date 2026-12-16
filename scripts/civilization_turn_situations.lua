@@ -222,6 +222,10 @@ local function stage(w,known,command)
                         return nil,"normal_situation_outcome_unconfirmed"
                     end
                     done.chronicle_id=archived.event.id
+                elseif done.event and done.event.action=="receive" then
+                    local archived=E.Chronicle.commit_civic_arrival(next_world,known,command,run.explicit_action_key,run.explicit_event)
+                    if not archived then return nil,"normal_situation_outcome_unconfirmed" end
+                    done.chronicle_id=archived
                 end
             end
             state.last=done

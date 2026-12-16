@@ -2,6 +2,7 @@
 -- No live civilization or region is looked up to fill a missing old fact.
 local Catalog=require "scripts.situation_rule_catalog"
 local Creator=require "scripts.creator"
+local CivicArrival=require "scripts.civic_arrival"
 local M={}
 local institutions={[0]="Без школы",[1]="Научная школа",[2]="Университет"}
 local short_institutions={[0]="Без школы",[1]="Школа",[2]="Университет"}
@@ -56,6 +57,19 @@ end
 
 function M.read(entry,world,civic)
     if entry and entry.source=="creator" then return creator_read(world,entry) end
+    local arrival=CivicArrival.read(entry)
+    if arrival then
+        local e=arrival.event
+        local from,to="Регион "..e.region,"Регион "..e.other_region
+        local paid=(("%.4f"):format(e.cost):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
+        local _,body=require("scripts.story_situation_facts").describe(entry)
+        return {family="ПОСЕЛЕНИЯ",rule="civic_arrival",region=e.other_region,from_region=e.region,
+            caption="ПРИЁМ ПЕРЕСЕЛЕНЦЕВ",short_caption="ПРИЁМ",before=from,after=to,short_before=from,short_after=to,
+            before_label="ОТКУДА",after_label="КУДА",metric="ПРИНЯЛИ: "..e.moved,
+            place=("До прихода: около %.0f жителей"):format(e.host_before.population),
+            note="Списано у отправителей: "..paid.." ед. материалов",
+            body=body or "Действующее поселение приняло переселенцев."}
+    end
     local caption=civic and (civic.authorization=="delegated" and "РЕШИЛА ОБЩИНА" or "РЕШЕНИЕ ИГРОКА")
     local short_caption=civic and (civic.authorization=="delegated" and "ОБЩИНА" or "ИГРОК")
     if civic and civic.rule_id=="community_shortage_response" then

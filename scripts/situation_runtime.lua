@@ -78,6 +78,7 @@ function M.resolve(world,selection)
     run.done[t.id]=true
     local id=Chronicle.confirm(run,event)
     if founded and run.bind_founding then run.bind_founding(founded,event,choice.key) end
+    if run.explicit_only then run.explicit_action_key=choice.key end
     if choice.kind=="resettle" and id then
         run.founded[choice.region]={settlement=event.other,id=id}
     end

@@ -3,6 +3,7 @@
 local Rules=require "scripts.situation_rule_catalog"
 local Narrator=require "scripts.narrator"
 local Civic=require "scripts.civic_founding"
+local Arrival=require "scripts.civic_arrival"
 local M={}
 local community_model="eon:normal-situation-turn-v1"
 local studied={energy="энергетику",engineering="инженерию",biology="биологию",information="способы передачи знаний"}
@@ -179,6 +180,8 @@ function M.facts(record,history)
     if record.model==community_model then return migration(record) end
     local deed=Civic.read(record)
     if deed and deed.event.action=="resettle" then return archived_migration(record,history,deed) end
+    local arrival=Arrival.read(record)
+    if arrival then return migration(arrival) end
     local confirmed=Rules.observation(record)
     if confirmed and confirmed.rule_id=="settlement_expansion" and ordinal(record.id) then
         return expansion(record,confirmed)

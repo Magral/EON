@@ -197,6 +197,8 @@ end
 -- Normalize existing logs without altering the legacy history field.
 local SituationRules=require "scripts.situation_rule_catalog"
 local CivicFounding=require "scripts.civic_founding"
+local CivicArrival=require "scripts.civic_arrival"
+M.civic_arrival=CivicArrival.read
 M.civic_founding=CivicFounding.read
 local function normalize(world,source,e)
     local names_by_id = display_names(world)
@@ -497,6 +499,39 @@ function M.collect(world)
     end
     return #pending
 end
+-- Use only the authoritative completed normal transaction, after all native
+-- events for this season have their IDs. This row is not a new run/cursor.
+local function same_value(a,b)
+    if a==b then return true end
+    if type(a)~="table" or type(b)~="table" then return false end
+    for k,v in pairs(a) do if not same_value(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k]==nil then return false end end
+    return true
+end
+function M.commit_civic_arrival(world,quote,command,key,event)
+    local row=CivicArrival.capture(quote,command,key,event)
+    if not row then return nil,"invalid_civic_arrival" end
+    local h=world.chronicle
+    local existing
+    for i=#h.entries,1,-1 do
+        local e=h.entries[i]
+        if e.kind==CivicArrival.KIND and e.ref==row.ref then
+            if existing or not CivicArrival.read(e) or e.region_id~=row.region_id or e.year~=row.year
+                or e.society_id~=row.society_id or not same_value(e.arrival,row.arrival) then
+                return nil,"conflicting_civic_arrival"
+            end
+            existing=e.id
+        end
+    end
+    if existing then return existing end
+    if row.year~=world.meta.year then return nil,"civic_arrival_not_current" end
+    row.subject_name=display_names(world)[row.society_id] or ""
+    h.sequence=h.sequence+1
+    row.id=h.sequence
+    bounded(h.entries,row,384)
+    return row.id
+end
+
 local biosphere_sources={speciation=true,extinction=true,biome=true,recovery=true,adaptation=true}
 function M.page(world,offset,filter,limit)
     local h=world.chronicle

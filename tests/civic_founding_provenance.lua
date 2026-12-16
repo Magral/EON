@@ -63,6 +63,14 @@ local function unchanged(w,expected,digest,rng)
     local projected=copy(w)
     projected.chronicle.world_turn,projected.chronicle.normal_situations,projected.chronicle.normal_situation_pending=nil,nil,nil
     local archival,raws=0,0
+    local last=projected.chronicle.entries[#projected.chronicle.entries]
+    if last and last.arrival then
+        local actual=assert(E.Chronicle.civic_arrival(last))
+        assert(actual.year==w.meta.year and actual.id==C.last(w).id and C.last(w).chronicle_id==last.id)
+        assert(last.id==projected.chronicle.sequence)
+        projected.chronicle.entries[#projected.chronicle.entries]=nil
+        projected.chronicle.sequence=projected.chronicle.sequence-1
+    end
     for _,e in ipairs(projected.chronicle.entries) do if e.civic then
         local k=assert(expected[e.id],"new civic proof at another existing ID")
         local p=assert(E.Chronicle.civic_founding(e));assert(p.id==k.id and p.authorization==k.authorization)
@@ -89,7 +97,8 @@ local land=assert(Slots.new_standard(1047290,true));land,q1=wait_choice(land,127
 assert(Slots.save(1,land));land=assert(Slots.load(1)); assert(T.community_quote(land).id==q1.id)
 local prior=stamp(land)
 local host,not_archived=T.resolve_community(copy(land),q1.id,option(q1,"receive",109),ok)
-assert(host and not_archived.receipt.event.action=="receive" and not not_archived.receipt.chronicle_id)
+assert(host and not_archived.receipt.event.action=="receive" and not_archived.receipt.chronicle_id)
+assert(E.Chronicle.civic_arrival(archive(host,not_archived.receipt.chronicle_id)).event.action=="receive")
 for _,e in ipairs(host.chronicle.entries) do assert(not e.civic) end -- no fake founding for hosting
 local no,_=T.resolve_community(copy(land),q1.id,"decline",ok)
 for _,e in ipairs(assert(no).chronicle.entries) do assert(not e.civic) end
