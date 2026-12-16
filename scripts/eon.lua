@@ -1,6 +1,8 @@
 local EON = {}
 local SpeciesFit = require "scripts.species_habitat_fit"
 local Tidal = require "scripts.kalduzh_tidal_stress"
+local ShaornWater = require "scripts.shaorn_origin_water"
+EON.ShaornWater = ShaornWater
 local TidalSurvey = require "scripts.kalduzh_tidal_survey"
 local DarkMats = require "scripts.kalduzh_dark_mats"
 local KalduzhSupply = require "scripts.kalduzh_settlement_supply"
@@ -1458,6 +1460,7 @@ function Biosphere.season_step(world, rng)
     end
     DarkMats.season(world)
     biosphere.current_season_index = season_index
+    if world.planet.shaorn_origin then ShaornWater.season(world,season_index) end
 
     local by_id = species_by_id(biosphere)
     local recovery = ensure_recovery_state(biosphere)

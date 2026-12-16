@@ -123,17 +123,20 @@ local function copy(value)
     return result
 end
 
-local function prepare_world(value, check, origin_kind)
+local function prepare_world(value, check, origin_kind, shaorn)
     prepared = setmetatable({}, { __mode = "k" })
     local seed, reason = M.parse_seed(value)
     if not seed then return nil, reason end
     if origin_kind and origin_kind~="tidal" and origin_kind~="subglacial" then
         return nil,"new_world_origin_invalid"
     end
-    if not origin_kind and type(check) ~= "function" then return nil, "new_world_check_required" end
+    if not shaorn and not origin_kind and type(check) ~= "function" then return nil, "new_world_check_required" end
     local world = EON.WorldGen.generate(seed)
-    local map=copy(world.planet.map)
-    if origin_kind then
+    local map=not shaorn and copy(world.planet.map)
+    if shaorn then
+        local enabled,why=EON.ShaornWater.enable(world)
+        if not enabled then return nil,"shaorn_"..why end
+    elseif origin_kind then
         local ok, result=pcall(KalduzhHomeworld.inspect_map,seed,map)
         if not ok then return nil,"new_world_check_failed" end
         local route=result[origin_kind]
@@ -164,7 +167,9 @@ local function prepare_world(value, check, origin_kind)
     end
     local ticket={}
     prepared[ticket]=world
-    return ticket, copy(archive_entry(world,nil,false,true))
+    local entry=copy(archive_entry(world,nil,false,true))
+    if shaorn then entry.preview.shaorn_origin=EON.ShaornWater.status(world) end
+    return ticket, entry
 end
 
 function M.preview_new_world(value, check)
@@ -173,6 +178,10 @@ end
 
 function M.preview_kalduzh_world(value, kind)
     return prepare_world(value,nil,kind or "invalid")
+end
+
+function M.preview_shaorn_world(value)
+    return prepare_world(value,nil,nil,true)
 end
 
 function M.create_from_preview(index, ticket)
