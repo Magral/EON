@@ -200,3 +200,77 @@ print(("PASS dark mats, site=2 stock %.5f -> %.5f; cutoff %.5f, save/reload; unc
     initial,fed_after_eight,cutoff_after_eight))
 print(("PASS deep precursor site 2, %.5f -> %.5f at year 8; cutoff %.5f at year 25; no return from extinction"):format(
     p_initial,p_fed_eight,p_cutoff_25))
+
+-- Direct Creator entry on a genuinely prepared subglacial slot.
+local action_world=new_subglacial(15050)
+assert(not E.Creator.kalduzh_capture(weak) and not E.Creator.kalduzh_capture(normal))
+local ok,why=E.Creator.choose_kalduzh_capture(action_world,"boost_capture")
+assert(not ok and why=="insufficient_influence" and not action_world.creator.kalduzh_capture)
+for _=1,8 do step(action_world) end
+for case=1,3 do
+    local denied=copy(action_world)
+    local o=denied.planet.kalduzh_origin
+    if case==1 then o.deep_precursor.population=0
+    elseif case==2 then o.dark_mats.stock=.1
+    else o.deep_precursor.region_id=o.shelter end
+    local unchanged=copy(denied)
+    assert(not E.Creator.kalduzh_capture(denied))
+    local _,reason=E.Creator.choose_kalduzh_capture(denied,"boost_capture")
+    assert(reason=="capture_unavailable")
+    equal(denied,unchanged,"failed viability checks never spend or mutate")
+end
+local control,unattended=copy(action_world),copy(action_world)
+local first=copy(action_world.planet)
+local c=action_world.creator
+local baseline_spent=c.accounting.spent
+local offer=assert(E.Creator.kalduzh_capture(action_world))
+assert(offer.region_id==2 and offer.cost==6 and offer.seasons==4)
+assert(E.Creator.choose_kalduzh_capture(control,"observe"))
+assert(E.Creator.choose_kalduzh_capture(action_world,"boost_capture"))
+local r=c.kalduzh_capture
+assert(r.region_id==2 and r.year==8 and r.start_season==1 and r.remaining==4)
+assert(r.cost==6 and c.influence==r.influence_before-6 and c.accounting.spent==baseline_spent+6)
+assert(control.creator.accounting.spent==baseline_spent and control.creator.influence==r.influence_before)
+equal(c.pending,control.creator.pending,"ordinary offer unchanged")
+equal(action_world.planet,first,"choice does not mint mats or population")
+assert(not E.Creator.choose_kalduzh_capture(action_world,"boost_capture"))
+assert(c.influence==r.influence_after and c.accounting.spent==baseline_spent+6)
+local receipt_view=E.Creator.kalduzh_capture(action_world).receipt
+receipt_view.remaining=999
+assert(r.remaining==4)
+E.Chronicle.collect(action_world)
+local entries=E.Chronicle.page(action_world,0,nil,512)
+local logged=false
+for _,entry in ipairs(entries) do
+    if entry.ref==r.event_id then assert(entry.region_id==2 and entry.year==8); logged=true end
+end
+assert(logged)
+local a,b=action_world.planet.kalduzh_origin,control.planet.kalduzh_origin
+step(action_world,true); step(control,true); step(unattended,true)
+assert(r.remaining==3 and r.extra_consumed>0)
+assert(math.abs((b.dark_mats.stock-a.dark_mats.stock)-r.extra_consumed)<1e-12)
+assert(r.consumed==a.deep_precursor.last_consumed and a.deep_precursor.population>b.deep_precursor.population)
+assert(E.Save.save(action_world,"capture_mid"))
+local resumed=assert(E.Save.load("capture_mid"))
+equal(action_world,resumed,"capture saved mid-season window")
+assert(not E.Creator.choose_kalduzh_capture(resumed,"boost_capture"))
+for i=2,4 do
+    step(action_world,true); step(resumed,true); step(control,true); step(unattended,true)
+    assert(r.remaining==4-i)
+end
+equal(action_world,resumed,"resumed capture and end of window")
+equal(control.planet,unattended.planet,"observe does not change the simulation")
+equal(a.witness,b.witness,"site and route untouched")
+equal(action_world.planet.biosphere,control.planet.biosphere,"surface unchanged")
+equal(action_world.civilization,control.civilization,"no civilization granted")
+assert(c.accounting.spent==baseline_spent+6)
+assert(action_world.meta.year==9 and a.deep_precursor.population>b.deep_precursor.population
+    and a.dark_mats.stock<b.dark_mats.stock)
+print(("PASS Creator capture year 9 site 2, pop %.5f vs %.5f, mats %.5f vs %.5f, extra intake %.5f"):format(
+    a.deep_precursor.population,b.deep_precursor.population,a.dark_mats.stock,b.dark_mats.stock,r.extra_consumed))
+local after=copy(action_world)
+after.creator.kalduzh_capture=nil
+local consumed=r.consumed
+step(action_world,true); step(after,true)
+assert(r.remaining==0 and r.consumed==consumed)
+equal(action_world.planet,after.planet,"fifth season ordinary")

@@ -1,4 +1,5 @@
 -- Creator: optional contextual decisions, finite influence, deterministic annual effects.
+local DarkMats=require "scripts.kalduzh_dark_mats"
 local M={}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function number(x,d) return tonumber(x) or d or 0 end
@@ -289,6 +290,46 @@ function M.choose_origin_survey(world, choice_id)
     local place_name=offer.kind=="tidal" and "приливная ниша" or "подлёдная ниша"
     log(c,snapshot.year,"chosen",event_id,
         "Наблюдение Создателя: "..place_name..", "..target_name,SURVEY_COST,target)
+    return true
+end
+
+local CAPTURE_COST=6
+
+-- A separate opt-in offer. It neither queues itself nor shares the existing
+-- observation receipt or the planet's ordinary intervention cadence.
+function M.kalduzh_capture(world)
+    local c=world.creator
+    local receipt=c.kalduzh_capture
+    if receipt then
+        local copy={}
+        for k,v in pairs(receipt) do copy[k]=v end
+        return {id=DarkMats.CAPTURE_ID,region_id=copy.region_id,receipt=copy}
+    end
+    local site,stock,population=DarkMats.capture_site(world)
+    if not site then return end
+    return {id=DarkMats.CAPTURE_ID,region_id=site,population=population,stock=stock,
+        cost=CAPTURE_COST,seasons=DarkMats.CAPTURE_SEASONS}
+end
+
+function M.choose_kalduzh_capture(world,choice_id)
+    local c=world.creator
+    if c.kalduzh_capture then return false,"capture_already_chosen" end
+    if choice_id~="boost_capture" and choice_id~="observe" then return false,"unknown_choice" end
+    local site,stock,population=DarkMats.capture_site(world)
+    if not site then return false,"capture_unavailable" end
+    local cost=choice_id=="boost_capture" and CAPTURE_COST or 0
+    if c.influence<cost then return false,"insufficient_influence" end
+    local boost=cost>0
+    local r={version=1,event_id=DarkMats.CAPTURE_ID,region_id=site,choice=choice_id,
+        year=world.meta.year,start_season=world.planet.climate.season_index,cost=cost,
+        influence_before=c.influence,influence_after=c.influence-cost,
+        population_before=population,stock_before=stock,
+        remaining=boost and DarkMats.CAPTURE_SEASONS or 0,consumed=0,extra_consumed=0}
+    c.influence=r.influence_after
+    c.kalduzh_capture=r
+    log(c,r.year,boost and "chosen" or "observed",r.event_id,boost and
+        "Создатель усилил захват матов на четыре сезона" or "Создатель не вмешался в питание колонии",
+        boost and cost or nil,site)
     return true
 end
 

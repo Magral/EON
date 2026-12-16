@@ -19,4 +19,17 @@ function M.read(planet)
     return {region_id=r.id,stock=m.stock,capacity=m.capacity}
 end
 
+-- The subglacial consumer is a local record, not a surface species.
+-- A recorded zero is different from a save that never recorded a colony.
+function M.colony(planet)
+    local food=M.read(planet)
+    if not food then return end
+    local c=planet.kalduzh_origin.deep_precursor
+    if type(c)~="table" or c.version~=1 or c.model~="k2:deep-precursor-v1"
+        or c.id~="kalduzh_deep_precursor" or c.region_id~=food.region_id
+        or not finite(c.capacity) or c.capacity<=0 or c.capacity>1
+        or not finite(c.population) or c.population<0 or c.population>c.capacity then return end
+    return {id=c.id,region_id=c.region_id,biomass=c.population,alive=c.population>0}
+end
+
 return M

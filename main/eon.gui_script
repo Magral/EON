@@ -3982,10 +3982,34 @@ local function draw_creator(self,g)
             end
             add_button(self,x,y-177,240,32,"ОСТАВИТЬ БЕЗ НАБЛЮДЕНИЯ","origin_survey_defer",false)
         end
-        add_button(self,x,y-229,155,32,"НАЗАД","origin_survey_close",false)
-        -- Keep live food on its own card, outside the stored survey snapshot.
-        local food=require("scripts.kalduzh_food_view").read(self.world.planet)
-        if food then draw_origin_food(self,x,y-281,w,food,false) end
+        -- This is a current niche card, not part of the stored survey snapshot.
+        local reader=require "scripts.kalduzh_food_view"
+        local food=reader.read(self.world.planet)
+        local colony=reader.colony(self.world.planet)
+        if colony then
+            local card_w,cy=math.min(w,556),y-290
+            life_frame(self,x,cy,card_w,110,COLORS.migration)
+            local art_w=card_w*.38
+            local art_x=x-card_w*.5+art_w*.5+10
+            local portrait=require("hybrid.kalduzh_deep_portrait").mount(colony,self.world.meta.seed,art_x,cy,art_w,90)
+            self.nodes[#self.nodes+1]=portrait
+            local label_x=x+art_w*.5+5
+            add_text(self,label_x,cy+35,"ПОДЛЁДНАЯ КОЛОНИЯ КАЛЬДУЖЕЙ",.60,COLORS.text)
+            add_text(self,label_x,cy+15,"ТЕКУЩЕЕ СОСТОЯНИЕ · РЕГИОН "..colony.region_id,.43,COLORS.accent)
+            local amount=colony.biomass>0 and colony.biomass<.0005 and "<0,001"
+                or string.format("%.3f",colony.biomass):gsub("%.",",")
+            local biomass="Биомасса колонии: "..amount.." усл. ед."
+            add_text(self,label_x,cy-7,biomass,.50,COLORS.text)
+            local supply=string.format("Запас пищи: %.3f / %.3f усл. ед.",food.stock,food.capacity):gsub("%.",",",2)
+            add_text(self,label_x,cy-26,supply,.47,COLORS.muted)
+            if not colony.alive then
+                add_text(self,art_x,cy,"ЖИВОЙ МАССЫ НЕТ",.46,COLORS.muted)
+            end
+            add_button(self,x,y-369,155,32,"НАЗАД","origin_survey_close",false)
+        else
+            add_button(self,x,y-229,155,32,"НАЗАД","origin_survey_close",false)
+            if food then draw_origin_food(self,x,y-281,w,food,false) end
+        end
         if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
         return
     elseif survey then
