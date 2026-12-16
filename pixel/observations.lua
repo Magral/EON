@@ -11,6 +11,20 @@ function M.project(map,region,yaw,pitch)
  local sy,cy,sp,cp=math.sin(yaw),math.cos(yaw),math.sin(pitch),math.cos(pitch)
  return x*cy-z*sy,-x*sy*sp+y*cp-z*cy*sp,x*sy*cp+y*sp+z*cy*cp
 end
+-- A projected pixel tile may be ocean, but it does not locate a dwelling.
+-- Only linked real native K2 town/society receipts justify a below-ice label.
+function M.under_ice(town,society)
+ if type(town)~="table" or type(society)~="table" or town.civilization_id~=society.id
+    or type(town.population)~="number" or not (town.population>0 and town.population<math.huge)
+    or society.extinct then return false end
+ local site,place,people=town.region_id,town.k2_local,society.k2_community
+ local habitat="k2:subglacial-community-v1"
+ return type(site)=="number" and site>0 and site%1==0
+    and type(place)=="table" and place.version==1 and place.habitat==habitat
+    and type(place.founding)=="table" and place.founding.region_id==site
+    and type(people)=="table" and people.version==1 and people.habitat==habitat and people.site==site
+end
+
 function M.live(world)
  local c=world.civilization
  local towns,by={},{}

@@ -1665,6 +1665,7 @@ local function draw_region_panel(self, g)
 
     local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
     local inhabited=local_city and local_society and not local_society.extinct
+    local under_ice=require("pixel.observations").under_ice(local_city,local_society)
     local resident
     if inhabited and require("pixel.scene").ground(self) then
         for _,candidate in ipairs(self.world.planet.biosphere.species) do
@@ -1695,10 +1696,16 @@ local function draw_region_panel(self, g)
     local picture_height=picture_top-caption_top
     local picture_y=(picture_top+caption_top)*.5
     add_box(self,center,picture_y,scene_width+2,picture_height+2,edge)
-    local open_action=resident and "settlement_local" or "view_region"
+    local open_action=(resident or under_ice) and "settlement_local" or "view_region"
     local artwork_touch=add_box(self,center,picture_y,scene_width,picture_height,vmath.vector4(0,0,0,0))
     self.buttons[#self.buttons+1]={node=artwork_touch,action=open_action}
-    if resident then
+    if under_ice then
+        add_box(self,center,picture_y,scene_width,picture_height,well)
+        add_text(self,center,picture_y+37,"КАЛЬДУЖИ  ·  ПОДО ЛЬДОМ",.50,COLORS.migration)
+        add_text(self,center,picture_y+7,integer(local_city.population).." ЖИТ.",.70,COLORS.selected)
+        add_text(self,center,picture_y-17,"РЕГИОН "..summary.id,.44,COLORS.text)
+        add_text(self,center,picture_y-45,"Облик жилья пока не показан",.42,COLORS.muted)
+    elseif resident then
         -- The surface already shows the landscape. Identify who actually
         -- inhabits these buildings instead of repeating an unrelated panorama.
         add_box(self,center,picture_y,scene_width,picture_height,well)
@@ -1759,17 +1766,18 @@ local function draw_region_panel(self, g)
     self.buttons[#self.buttons+1]={node=title_band,action=open_action}
     add_box(self,center,action_y-20.5,scene_width,1,edge)
     local habitat_title=biome and biome.name or "Неизвестный биом"
-    text_at(left+10,action_y+9,resident and "О поселении" or habitat_title,.60,COLORS.text)
+    local site_title=under_ice and "Подлёдное поселение" or resident and "О поселении" or habitat_title
+    text_at(left+10,action_y+9,site_title,.60,COLORS.text)
     local place=resident and habitat_title or "Регион "..tostring(summary.id)
     text_at(left+10,action_y-8,compact_species_name(place.."  ·  "..summary.season,scene_width-91,.40),.40,COLORS.muted)
     text_at(right-9,action_y-8,"ОТКРЫТЬ ›",.39,COLORS.migration,gui.PIVOT_E)
     -- Habitat model uses 0–1 indexes. Humidity is a percentage of the
     -- model scale; do not imply that the temperature is a Celsius reading.
     local readings = {
-        { "Тепло", summary.temperature, COLORS.selected },
-        { "Влажность", summary.moisture, COLORS.migration },
-        { "Плодородие", summary.fertility, COLORS.producer },
-        { "Биомасса", summary.biomass, COLORS.accent },
+        { under_ice and "Тепло поверхности" or "Тепло", summary.temperature, COLORS.selected },
+        { under_ice and "Влажность поверхности" or "Влажность", summary.moisture, COLORS.migration },
+        { under_ice and "Плодородие поверхности" or "Плодородие", summary.fertility, COLORS.producer },
+        { under_ice and "Биомасса поверхности" or "Биомасса", summary.biomass, COLORS.accent },
     }
     if resident then
         text_at(left+10,top-229,"УСЛОВИЯ СРЕДЫ",.35,COLORS.muted)
@@ -1801,7 +1809,7 @@ local function draw_region_panel(self, g)
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
     local number_y=top-298
-    text_at(left+8,number_y,event or (inhabited and "Численность в природе" or "Жизнь региона"),.44,highlight or COLORS.muted)
+    text_at(left+8,number_y,event or (under_ice and "Дикая жизнь на поверхности" or inhabited and "Численность в природе" or "Жизнь региона"),.44,highlight or COLORS.muted)
     local value = integer(summary.total_population)
     if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"
     elseif summary.recovery_active then value=integer((summary.recovery_progress or 0)*100).."%" end
@@ -1818,7 +1826,7 @@ local function draw_region_panel(self, g)
         local ring=add_pie(self,portrait_x,card_y,41,41,edge)
         gui.set_inner_radius(ring,19.5)
         add_species_portrait(self,species,portrait_x,card_y,43)
-        local label=(automatic or summary.species_population>.5) and "Местный вид" or "Выбранный вид"
+        local label=under_ice and "Вид на поверхности" or ((automatic or summary.species_population>.5) and "Местный вид" or "Выбранный вид")
         text_at(detail_x,card_y+17,label,.37,COLORS.accent)
         text_at(detail_x,card_y+2,compact_species_name(Story.names.display(self.world.meta.seed,species),scene_width-60,.49),.49,COLORS.text)
         if summary.species_population > .5 then
@@ -2741,6 +2749,13 @@ local function draw_species_panel(self, g)
 end
 
 local function draw_settlement_scene(self, region, settlement, society, x, y, width, height, close, texture_name, hero)
+    if require("pixel.observations").under_ice(settlement,society) then
+        add_box(self,x,y,width,height,COLORS.panel_alt)
+        add_text(self,x,y+22,"ПОДЛЁДНОЕ ПОСЕЛЕНИЕ",.62,COLORS.accent)
+        add_text(self,x,y-1,"РЕГИОН "..settlement.region_id.."  ·  "..integer(settlement.population).." ЖИТ.",.52,COLORS.selected)
+        add_text(self,x,y-24,"Облик жилья пока не показан",.47,COLORS.muted)
+        return false -- The camera shows a surface: don't present surface housing or glints here.
+    end
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
     local era = society.technology and society.technology.era or 0
@@ -2827,11 +2842,13 @@ local function draw_civilization_hero(self,g,region,settlement,society)
     local y,h=(top+bottom)*.5,top-bottom
     add_box(self,x,y,w+2,h+2,COLORS.border)
     add_box(self,x,y,w,h,COLORS.panel_alt)
-    draw_settlement_scene(self,region,settlement,society,x,y,w,h,true,nil,true)
-    draw_ocean_glints(self,region,x,y,w,h,true)
+    local under_ice=draw_settlement_scene(self,region,settlement,society,x,y,w,h,true,nil,true)==false
+    if not under_ice then
+        draw_ocean_glints(self,region,x,y,w,h,true)
+    end
     local biome=EON.Biomes[region.biome]
     add_box(self,g.margin+106,top-18,190,25,vmath.vector4(.025,.055,.085,.94))
-    add_text(self,g.margin+106,top-18,compact_species_name(biome and biome.name or "Неизвестный биом",180,.54),
+    add_text(self,g.margin+106,top-18,compact_species_name(under_ice and "Подо льдом" or biome and biome.name or "Неизвестный биом",180,.54),
         .54,COLORS.accent)
     local era=society.technology and society.technology.era or 0
     local stage=EON.Technology.eras()[era+1]
@@ -2845,7 +2862,8 @@ local function draw_civilization_hero(self,g,region,settlement,society)
     end
 end
 
-local function draw_civilization_panel(self,g,c,living,settlement,scene_region,show_map)
+local function draw_civilization_panel(self,g,c,living,settlement,scene_region,show_map,scene_society)
+    local under_ice=require("pixel.observations").under_ice(settlement,scene_society)
     local x=g.side_left+g.side_width*.5
     local panel_w=g.side_width
     local title_y=g.height-76
@@ -2864,8 +2882,8 @@ local function draw_civilization_panel(self,g,c,living,settlement,scene_region,s
             .43,COLORS.accent)
         add_text(self,x,scene_top-83,integer(settlement.population).." ЖИТ.",.72,COLORS.text)
         add_text(self,x,scene_top-110,compact_species_name("РЕГИОН "..scene_region.id.." · "..
-            (biome and biome.name or "неизвестный биом"),scene_w-12,.42),.42,COLORS.muted)
-        add_button(self,x,scene_bottom-37,scene_w,27,"КРУПНЫЙ ПЛАН","settlement_region_"..scene_region.id,false)
+            (under_ice and "Подо льдом" or biome and biome.name or "неизвестный биом"),scene_w-12,.42),.42,COLORS.muted)
+        add_button(self,x,scene_bottom-37,scene_w,27,under_ice and "ДАННЫЕ ПОСЕЛЕНИЯ" or "КРУПНЫЙ ПЛАН","settlement_region_"..scene_region.id,false)
     else
         local state=#living==0 and "Разумная жизнь\nещё не возникла" or "В этом мире пока\nнет поселений"
         local empty=add_text(self,x,scene_bottom+scene_h*.57,state,.57,COLORS.text)
@@ -2908,7 +2926,7 @@ local function draw_civilization_panel(self,g,c,living,settlement,scene_region,s
         integer(c.settlement_count),.49,COLORS.accent)
     local region=show_map and self.world.planet.map.regions[self.selected_region] or scene_region
     if region then
-        add_text(self,x,stats_y-19,"РЕГИОН "..region.id.." · "..(show_map and "ВЫБРАН НА КАРТЕ" or "НА ПАНОРАМЕ"),
+        add_text(self,x,stats_y-19,"РЕГИОН "..region.id.." · "..(show_map and "ВЫБРАН НА КАРТЕ" or under_ice and "ПОДО ЛЬДОМ" or "НА ПАНОРАМЕ"),
             .40,COLORS.text)
         add_text(self,x,stats_y-35,"Минералы "..integer(region.minerals).." · загрязнение "..number(region.pollution),
             .39,COLORS.muted)
@@ -3001,13 +3019,15 @@ local function draw_settlement_close(self, g)
     local scene_h = scene_top - scene_bottom
     local scene_y = (scene_top + scene_bottom)*.5
     add_box(self, title_x, scene_y, scene_width+2, scene_h+2,COLORS.border)
-    draw_settlement_scene(self,region,settlement,society,title_x,scene_y,scene_width,scene_h,true,nil,true)
-    draw_ocean_glints(self,region,title_x,scene_y,scene_width,scene_h,true)
+    local under_ice=draw_settlement_scene(self,region,settlement,society,title_x,scene_y,scene_width,scene_h,true,nil,true)==false
+    if not under_ice then
+        draw_ocean_glints(self,region,title_x,scene_y,scene_width,scene_h,true)
+    end
 
     local biome = EON.Biomes[region.biome]
     local tag_x=margin+99
     add_box(self,tag_x,scene_top-18,184,25,vmath.vector4(.025,.055,.085,.94))
-    add_text(self,tag_x,scene_top-18,compact_species_name(biome and biome.name or "Неизвестный биом",174,.52),
+    add_text(self,tag_x,scene_top-18,compact_species_name(under_ice and "Подо льдом" or biome and biome.name or "Неизвестный биом",174,.52),
         .52,COLORS.accent)
 
     local species = self.world.planet.biosphere.species or {}
@@ -4779,7 +4799,7 @@ local function render(self)
             clear_particles(self)
             draw_civilization_hero(self,g,region,settlement,society)
         end
-        draw_civilization_panel(self,g,c,living,settlement,region,show_map)
+        draw_civilization_panel(self,g,c,living,settlement,region,show_map,society)
     elseif self.view == "diplomacy" then
         clear_particles(self)
         draw_diplomacy(self, g)

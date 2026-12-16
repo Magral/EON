@@ -199,7 +199,8 @@ function M.step(cam,world)
   local X,Y,Z=Observe.xyz(map,region)
   local x,z=Patch.coordinates(s.ctx,X,Y,Z)
   local resident= societies[t.civilization_id]
-  if x and bed(s,x,z) and region.biome=="ocean" then
+  local surface=not Observe.under_ice(t,resident)
+  if surface and x and bed(s,x,z) and region.biome=="ocean" then
    local function water(px,pz)
     local y,_,_,_,ice=bed(s,px,pz)
     return y==0 and (ice or 0)<.35
@@ -210,7 +211,7 @@ function M.step(cam,world)
     print(("EON PIXEL REEF seed=%d year=%d sector=%d id=%s pop=%.3f modules=%d links=%d"):format(
       world.meta.seed,world.meta.year,t.region_id,t.id,t.population,modules,links))
    end
-  elseif x and bed(s,x,z) then
+  elseif surface and x and bed(s,x,z) then
    local rooted=rooted_lineage(resident and species[resident.species_id],region)
    local count=math.min(24,math.max(1,floor(math.sqrt(t.population)*.93+.01)))
    local placed={}
