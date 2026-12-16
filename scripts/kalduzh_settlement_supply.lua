@@ -3,6 +3,7 @@
 local Tidal=require "scripts.kalduzh_tidal_stress"
 local DarkMats=require "scripts.kalduzh_dark_mats"
 local Reserve=require "scripts.kalduzh_reserve"
+local Practice=require "scripts.kalduzh_practice"
 local M={}
 local MODEL="k2:local-supply-v1"
 -- Design calibration: two seasons at 20/100 biomass × .26 uptake / 4.
@@ -37,7 +38,7 @@ function M.enable(world)
         if region~=o.site then return false end
     elseif not o.deep_precursor or not DarkMats.destination_supply(world)
         or type(o.deep_dispersal)~="table" or o.deep_dispersal.phase~="waiting" then return false end
-    o.supply_work={version=1,model=MODEL,kind=o.kind,region_id=o.site,paid=0,reserve=0,perishable=Reserve.new()}
+    o.supply_work={version=1,model=MODEL,kind=o.kind,region_id=o.site,paid=0,reserve=0,perishable=Reserve.new(),practice=Practice.new(o.kind,o.site)}
     return true
 end
 
@@ -159,4 +160,32 @@ function M.status(world)
         storage=Reserve.status(world)}
 end
 
+-- Uses the same real local source/retain gate as food allocation. No upkeep
+-- or new action is run in worlds without an explicit fresh practice state.
+function M.practice_season(world,season)
+    local o=origin(world)
+    local w=work(o)
+    if not w or type(w.practice)~="table" then return end
+    local year,when=applied_stamp(world,season)
+    if not year then return end
+    local stock,key,id,floor
+    local region=world.planet.map.regions[o.site]
+    local trigger=false
+    if o.kind=="tidal" then
+        stock,key,id,floor=tide_source(world,o)
+        if stock and w.paid==2 then
+            local _,_,_,loss=Tidal.measure(world)
+            trigger=finite(loss) and loss>=Tidal.OFFER_MIN
+        end
+    else
+        stock,key,id,floor=deep_source(world,o,when)
+        trigger=stock~=nil and w.paid==2
+    end
+    Practice.season(w.practice,{kind=o.kind,site=o.site,tick=when,year=year,season=season,
+        trigger=trigger,available=stock~=nil,stock=stock and stock[key],floor=floor,source_id=id,
+        minerals=region.minerals,debit=function(food,mineral)
+            stock[key]=stock[key]-food
+            if mineral>0 then region.minerals=region.minerals-mineral end
+        end})
+end
 return M

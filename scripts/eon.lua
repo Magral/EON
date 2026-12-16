@@ -1469,6 +1469,7 @@ function Biosphere.season_step(world, rng)
     -- seasonal ecology. A preflight projection or old save cannot opt in.
     if type(work)=="table" then
         KalduzhSupply.season(world,season_index)
+        KalduzhSupply.practice_season(world,season_index)
     end
 
     climate.season_index = (season_index % 4) + 1
