@@ -94,6 +94,23 @@ function M.detail(event,world)
     if subject~="" and not detail:find(subject,1,true) then return subject.." · "..detail end
     return detail
 end
+-- Only a retained observation can open a historical site. Today's biomass
+-- may be zero: it is not evidence for or against the earlier inheritance.
+function M.microshield_site(world,event)
+    if not event or event.source~="adaptation" or event.kind~="microshield_inherited" then return end
+    local p=world.planet
+    local o=p.kalduzh_origin
+    local c=require("scripts.kalduzh_food_view").colony(p)
+    local m=c and o.deep_precursor.microshield
+    if not c or c.region_id~=event.region_id or type(m)~="table"
+        or m.version~=1 or m.id~="kalduzh_microshield" or m.region_id~=c.region_id
+        or m.stage~="inherited" or m.first_inherited_year~=event.year
+        or type(event.year)~="number" or not (event.year>=1 and event.year<=world.meta.year)
+        or type(m.cumulative_birth)~="number" or not (m.cumulative_birth>0 and m.cumulative_birth<math.huge)
+        then return end
+    return c
+end
+
 function M.index(world)
     local by_id,effect_by_cause={},{}
     for _,event in ipairs(world.chronicle.entries) do

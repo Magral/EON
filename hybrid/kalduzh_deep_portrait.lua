@@ -22,6 +22,14 @@ local function mount_microshield(seed,x,y,w,h,parent)
     gui.set_parent(node,parent,false)
 end
 
+-- A magnified anatomical detail, not a reconstruction of past abundance.
+function M.detail(seed,x,y,w,h)
+    local panel=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(w,h,0))
+    gui.set_color(panel,vmath.vector4(.025,.092,.127,1))
+    mount_microshield(seed,0,-h*.20,w*.87,h*.95,panel)
+    return panel
+end
+
 function M.mount(colony,seed,x,y,w,h)
     local panel=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(w,h,0))
     gui.set_clipping_mode(panel,gui.CLIPPING_MODE_STENCIL)

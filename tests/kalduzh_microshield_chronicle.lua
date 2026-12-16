@@ -37,6 +37,17 @@ local function check(w)
     for _,e in ipairs(w.chronicle.entries) do
         if e.kind=="microshield_inherited" then
             assert(e.year==4 and e.region_id==118 and e.species_id=="" and View.category(e)=="Биосфера")
+            local c=assert(View.microshield_site(w,View.links(w,e.id)))
+            assert(c.region_id==118 and c.microshield.stage=="inherited")
+            local wrong=copy(e)
+            wrong.region_id=w.planet.kalduzh_origin.shelter
+            assert(not View.microshield_site(w,wrong))
+            wrong=copy(e); wrong.year=3
+            assert(not View.microshield_site(w,wrong))
+            local later=copy(w)
+            local pop=later.planet.kalduzh_origin.deep_precursor
+            pop.population,pop.microshield.population=0,0
+            assert(not View.microshield_site(later,e).alive)
             count=count+1
         end
     end
