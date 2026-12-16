@@ -65,10 +65,10 @@ local function trade(world,p,year,managed)
     local settlements=c.settlements
     for i=1,#settlements do
         local a=settlements[i]
-        if a.population>0 then
+        if a.population>0 and not a.k2_local then
             for j=i+1,#settlements do
                 local b=settlements[j]
-                if b.population>0 and a.region_id~=b.region_id and adjacent(map,a.region_id,b.region_id) then
+                if b.population>0 and not b.k2_local and a.region_id~=b.region_id and adjacent(map,a.region_id,b.region_id) then
                     local same=a.civilization_id==b.civilization_id
                     local va,vb=society(c,a.civilization_id),society(c,b.civilization_id)
                     local rel=not same and va and vb and pair_relation(p,va,vb) or nil

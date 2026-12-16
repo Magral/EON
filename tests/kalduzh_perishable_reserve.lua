@@ -39,6 +39,10 @@ local function storage(w)
     return q,s
 end
 local w=get(15050,"subglacial",2)
+-- Older reserve-only worlds did not have work groups or civic founders.
+-- Keep the measured legacy y60 trajectory invariant as the new society
+-- intentionally changes the same new world's wild population and food.
+w.planet.kalduzh_origin.supply_work.practice=nil
 local ambient_only=copy(w)
 ambient_only.planet.kalduzh_origin.supply_work=nil
 season(w,93)

@@ -1470,6 +1470,7 @@ function Biosphere.season_step(world, rng)
     if type(work)=="table" then
         KalduzhSupply.season(world,season_index)
         KalduzhSupply.practice_season(world,season_index)
+        if origin.community_id then Civilization.k2_season(world,season_index) end
     end
 
     climate.season_index = (season_index % 4) + 1

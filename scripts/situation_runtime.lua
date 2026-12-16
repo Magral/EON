@@ -85,7 +85,7 @@ local function decide(world,run)
     run.open,run.done=true,{}
     local targets={}
     for _,s in ipairs(world.civilization.settlements) do
-        if s.population>0 and s.food<.65 then targets[#targets+1]=s.id end
+        if s.population>0 and not s.k2_local and s.food<.65 then targets[#targets+1]=s.id end
     end
     for _,id in ipairs(targets) do
         local out=Choices.generate(world,id,run.year)

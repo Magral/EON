@@ -1,6 +1,7 @@
 -- Autonomous civilization simulation, population counts are people;
 -- one biosphere population unit corresponds to 100 individuals at founding.
 local M = {}
+local K2Supply = require "scripts.kalduzh_settlement_supply"
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function positive(x) return math.max(0,tonumber(x) or 0) end
 local function unit(x) return clamp(tonumber(x) or 0,0,1) end
@@ -20,6 +21,7 @@ local function species_by_id(world,id)
 end
 local SUBSISTENCE = {
     general = {name="Смешанное хозяйство", technology="Земледелие и разведение"},
+    kalduzh_subglacial = {name="Подлёдные маты",technology="Защищённое хранение"},
     aquatic = {name="Водное хозяйство", innovation="managed_filtration", technology="Управляемые фильтрационные угодья",
         biomes={ocean=true, wetland=true}},
     pastoral = {name="Маршрутное хозяйство", innovation="seasonal_ranges", technology="Сезонные маршруты выпаса",
@@ -499,6 +501,7 @@ end
 -- Called only after the situation resolver rechecks the site and resources.
 M.local_food=local_food
 function M.resettle(world,year,v,parent,region,host,count,cost)
+    if parent.k2_local or (host and host.k2_local) then return end
     local c=world.civilization
     if not host and not room(c) then return end
     parent.population=parent.population-count
@@ -515,13 +518,100 @@ function M.resettle(world,year,v,parent,region,host,count,cost)
     return host
 end
 
+-- One bounded subglacial community. Population conversion uses the same
+-- game census convention as ordinary founders; the food budget stays in
+-- K2's existing per-season uptake units, not generic surface agriculture.
+local K2_PERSONS,K2_WILD_REMAINDER,K2_RATION=20,.05,.26/100/4
+local K2_HABITAT="k2:subglacial-community-v1"
+local function k2_payment(m,floor,amount,year,season,site)
+    local before=m and m.stock or 0
+    local taken=math.min(amount,math.max(0,before-(floor or 0)))
+    if m then m.stock=before-taken end
+    return {year=year,season=season,region_id=site,source_id="kalduzh_dark_mats",
+        stock_before=before,amount=taken,stock_after=before-taken,requested=amount}
+end
+local function found_k2(world,year)
+    local c=world.civilization
+    local raw=world.planet.kalduzh_origin
+    if type(raw)~="table" or raw.kind~="subglacial" or raw.community_id then return end
+    local o,m,floor,method,learn_year,learn_season=K2Supply.community_founder(world,year)
+    if not o or not can_found(c) or occupied(c)[o.site] then return end
+    local d=o.deep_precursor
+    local headcount=K2_PERSONS
+    local biomass=headcount/100
+    local remainder=d.population-((d.microshield and d.microshield.population) or 0)-biomass
+    local demand=headcount*K2_RATION
+    if remainder<K2_WILD_REMAINDER or m.stock-floor<demand or not room(c) then return end
+    local before=d.population
+    d.population=before-biomass -- existing wild mass, not a population grant
+    local paid=k2_payment(m,floor,demand,year,4,o.site)
+    c.sequence=c.sequence+1
+    local v={id="civilization_"..c.sequence,species_id="kalduzh_deep_precursor",name="Подлёдная община кальдужей",
+        origin_year=year,population=headcount,knowledge=0,tech_level=0,subsistence="kalduzh_subglacial",
+        technologies={},culture={cooperation=.55,curiosity=.45,conservation=.55},stability=.7,extinct=false,
+        k2_community={version=1,habitat=K2_HABITAT,site=o.site,technique=method,
+            technique_year=learn_year,technique_season=learn_season}}
+    c.societies[#c.societies+1]=v
+    local town=new_settlement(c,v,o.site,headcount,0,0)
+    town.k2_local={version=1,habitat=K2_HABITAT,founding={year=year,season=4,region_id=o.site,
+        count=headcount,wild_before=before,wild_after=d.population,biomass=biomass},
+        founding_food=paid,last_upkeep=paid,total_local_food=paid.amount,loss_carry=0}
+    town.food_security=paid.amount/demand
+    town.harvest=paid.amount
+    o.community_id=v.id
+    event(world,"founding",year,v,o.site,"Община основана подо льдом после передачи и самостоятельного повторения местного приёма хранения.")
+end
+
+function M.k2_season(world,season)
+    local o=world.planet.kalduzh_origin
+    local climate=world.planet.climate
+    if type(o)~="table" or not o.community_id or not climate
+        or climate.current_season_index~=season or climate.season_index~=season then return end
+    local year=world.meta.year+1
+    local c=world.civilization
+    for _,town in ipairs(c.settlements) do
+        local k=town.k2_local
+        if town.civilization_id==o.community_id and town.region_id==o.site and town.population>0
+            and k and k.version==1 and k.habitat==K2_HABITAT then
+            local prior=k.last_upkeep
+            if type(prior)~="table" or prior.year>year or (prior.year==year and prior.season>=season) then return end
+            local need=town.population*K2_RATION
+            local m,floor=K2Supply.community_mats(world,o.site)
+            local now=k2_payment(m,floor,need,year,season,o.site)
+            k.total_local_food=k.total_local_food+now.amount
+            k.last_upkeep=now
+            town.food_security=clamp(now.amount/need,0,1)
+            town.harvest=now.amount
+            -- Whole census losses only; no fabricated births in this slice.
+            k.loss_carry=k.loss_carry+town.population*(1-town.food_security)*.02
+            local loss=math.min(town.population,math.floor(k.loss_carry))
+            k.loss_carry=k.loss_carry-loss
+            town.deaths,town.births=loss,0
+            town.population=town.population-loss
+            for _,v in ipairs(c.societies) do
+                if v.id==town.civilization_id and v.k2_community then
+                    if town.population==0 and not v.extinct then
+                        event(world,"abandoned",year,v,town.region_id,"Исчерпан местный подлёдный корм.")
+                        event(world,"collapse",year,v,town.region_id,"Община не пережила нехватку корма.")
+                        v.extinct=true
+                    end
+                    break
+                end
+            end
+            aggregate(c)
+            return
+        end
+    end
+end
+
 function M.step(world,year)
     local c=world.civilization
     if year<=c.last_year then return false end
     c.last_year=year
     for _,r in ipairs(world.planet.map.regions) do r.pollution=unit(r.pollution*.97) end
-    for _,v in ipairs(c.societies) do if not v.extinct then develop(world,v,year) end end
+    for _,v in ipairs(c.societies) do if not v.extinct and not v.k2_community then develop(world,v,year) end end
     emerge(world,year)
+    found_k2(world,year)
     aggregate(c)
     local pollution=0
     for _,r in ipairs(world.planet.map.regions) do pollution=pollution+r.pollution end

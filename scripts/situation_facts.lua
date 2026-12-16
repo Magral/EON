@@ -18,7 +18,7 @@ function M.index(world)
         if not v.extinct then ix.societies[v.id]=v end
     end
     for _,s in ipairs(world.civilization.settlements) do
-        if s.population>0 and ix.societies[s.civilization_id] then
+        if s.population>0 and not s.k2_local and ix.societies[s.civilization_id] then
             ix.at[s.region_id],ix.by_id[s.id]=s,s
         end
     end

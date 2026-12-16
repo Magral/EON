@@ -38,7 +38,8 @@ function M.enable(world)
         if region~=o.site then return false end
     elseif not o.deep_precursor or not DarkMats.destination_supply(world)
         or type(o.deep_dispersal)~="table" or o.deep_dispersal.phase~="waiting" then return false end
-    o.supply_work={version=1,model=MODEL,kind=o.kind,region_id=o.site,paid=0,reserve=0,perishable=Reserve.new(),practice=Practice.new(o.kind,o.site)}
+    o.supply_work={version=1,model=MODEL,kind=o.kind,region_id=o.site,paid=0,reserve=0,perishable=Reserve.new(),practice=Practice.new(o.kind,o.site),
+        community_enabled=o.kind=="subglacial" or nil}
     return true
 end
 
@@ -187,5 +188,49 @@ function M.practice_season(world,season)
             stock[key]=stock[key]-food
             if mineral>0 then region.minerals=region.minerals-mineral end
         end})
+end
+-- The first society uses a genuinely repeated local technique and the same
+-- local food/retained floor. No ordinary map producer or new stock is drawn.
+function M.community_founder(world,year)
+    local o=origin(world)
+    local w=work(o)
+    if not w or w.community_enabled~=true or o.kind~="subglacial" or o.community_id or world.meta.year~=year then return end
+    local p=w.practice
+    if type(p)~="table" or p.version~=1 or p.kind~=o.kind or p.region_id~=o.site
+        or p.method~="screened_mats_cache" or p.phase~="confirmed" then return end
+    local a,b,transfer=p.first_trial,p.repeat_trial,p.lesson
+    if type(a)~="table" or type(b)~="table" or type(transfer)~="table"
+        or type(a.start)~="table" or type(a.proof)~="table"
+        or type(b.start)~="table" or type(b.proof)~="table"
+        or type(p.groups)~="table" or type(p.groups[2])~="table"
+        or p.groups[2].known~=true or a.start.lead~=1 or b.start.lead~=2
+        or a.start.region_id~=o.site or b.start.region_id~=o.site or transfer.region_id~=o.site
+        or a.proof.region_id~=o.site or b.proof.region_id~=o.site
+        or a.start.source_id~="kalduzh_dark_mats" or b.start.source_id~="kalduzh_dark_mats"
+        or transfer.source_id~="kalduzh_dark_mats" or transfer.lead~=1 or transfer.receiver~=2
+        or not positive(a.proof.gain) or not positive(b.proof.gain)
+        or not positive(transfer.food_cost) then return end
+    local a_start,a_proof,share,b_start,b_proof=stamp(a.start.year,a.start.season),
+        stamp(a.proof.year,a.proof.season),stamp(transfer.year,transfer.season),
+        stamp(b.start.year,b.start.season),stamp(b.proof.year,b.proof.season)
+    local now=stamp(year,4)
+    if not a_start or not a_proof or not share or not b_start or not b_proof
+        or not (a_start<a_proof and a_proof<share and share<b_start and b_start<b_proof and b_proof<=now) then return end
+    local stock,key,id,floor=deep_source(world,o,now)
+    if not stock then return end
+    return o,stock,floor,p.method,b.proof.year,b.proof.season
+end
+
+-- Returns a matching food stock even after the wild donor has been debited.
+-- The local colony, its offshoot and this community do not duplicate money
+-- or biomass when one of the others has lost access or disappeared.
+function M.community_mats(world,site)
+    local o=origin(world)
+    if not o or o.kind~="subglacial" or o.site~=site or not o.community_id
+        or world.planet.map.regions[site].biome~="ocean" then return end
+    local m=o.dark_mats
+    if type(m)=="table" and m.version==1 and m.model=="k2:local-chemical-supply-v1"
+        and m.region_id==site and finite(m.stock) and finite(m.capacity)
+        and m.stock>=0 and m.stock<=m.capacity then return m,.25 end
 end
 return M

@@ -41,7 +41,7 @@ local function society(world,id)
     for _,v in ipairs(world.civilization.societies) do if v.id==id and not v.extinct and v.population>0 then return v end end
 end
 local function settlement(world,id)
-    for _,s in ipairs(world.civilization.settlements) do if s.id==id and s.population>0 then return s end end
+    for _,s in ipairs(world.civilization.settlements) do if s.id==id and s.population>0 and not s.k2_local then return s end end
 end
 local function relation(world,key)
     local p=world.civilization.politics
@@ -120,7 +120,7 @@ local function candidate(world)
     end
     for _,s in ipairs(world.civilization.settlements) do
         local v=society(world,s.civilization_id)
-        if s.population>0 and v and number(s.food_security,1)<.75 then
+        if s.population>0 and not s.k2_local and v and number(s.food_security,1)<.75 then
             offer(88+25*(1-s.food_security),{kind="famine",settlement_id=s.id,society_id=v.id,region_id=s.region_id,
                 context=v.name..": регион "..s.region_id..", обеспеченность пищей "..math.floor(s.food_security*100).."%."})
         end
