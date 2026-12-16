@@ -58,6 +58,34 @@ function M.chapter_group(s,event)
 end
 
 
+-- A no-action receipt is an acknowledged decision, not a new event.
+-- Reuse the exact saved turn boundary and leave its deferred journal alone.
+local function committed_decline(s,r)
+    local p=r and r.receipt
+    if not (r and r.phase=="community_result" and r.event_id==nil
+        and type(p)=="table" and p.version==1 and p.model==Community.MODEL
+        and p.status=="declined" and p.command=="decline"
+        and p.event==nil and p.chronicle_id==nil and p.rule_id==nil
+        and type(p.id)=="string" and type(p.actor)=="string" and p.actor~=""
+        and type(p.year)=="number" and p.year>0 and p.year%1==0
+        and type(p.region)=="number" and p.region>0 and p.region%1==0) then return end
+    local prefix=Community.MODEL..":"
+    local digest,year,region=p.id:sub(#prefix+1):match("^([0-9a-f]+):(%d+):(%d+)$")
+    local w=s.world
+    local site=w.planet.map.regions[p.region]
+    if not (p.id:sub(1,#prefix)==prefix and digest and #digest==8 and tonumber(year)==p.year
+        and tonumber(region)==p.region and p.year==w.meta.year
+        and r.stop_tick==p.year*4+w.planet.climate.season_index-1 and site and site.id==p.region) then return end
+    return p
+end
+
+function M.inline_decline(s)
+    if not s.turn_clock or s.turn_driving or s.turn_unsaved or s.save_blocked or not M.ready(s)
+        or s.world.creator.pending then return end
+    local receipt=committed_decline(s,Turn.status(s.world))
+    if receipt then return ("СЕКТОР %d  ·  ВМЕШАТЕЛЬСТВО ОТКЛОНЕНО"):format(receipt.region) end
+end
+
 local function status_of(s)
     if s.turn_message then return s.turn_message end
     local r=Turn.status(s.world)
@@ -104,7 +132,7 @@ local function show_stop(s,r)
         end
     elseif r.phase=="community_result" then
         if s.world.creator.pending then Navigation.open_creator(s)
-        elseif r.receipt then community_result(s,r.receipt) end
+        elseif r.receipt then community_result(s,r) end
     elseif r.phase=="choice" and r.choice_kind=="civic_reserve" then
         local offer=E.Civilization.k2_reserve_offer(s.world)
         if offer and offer.choice_id==r.choice_id then
@@ -147,20 +175,22 @@ civic_quote=function(s,q,mode)
     end
 end
 
-community_result=function(s,receipt)
+community_result=function(s,r)
+    local receipt=r.receipt
     if type(receipt)~="table" or receipt.version~=1 or receipt.model~=Community.MODEL
         or type(receipt.region)~="number" or type(receipt.year)~="number"
         or not (receipt.status=="declined" and receipt.event==nil or receipt.status=="acted" and type(receipt.event)=="table") then
         s.turn_message="ИТОГ ХОДА НЕДОСТУПЕН"
         return
     end
-    s.legacy_modal={world=s.world,slot=s.world_index,mode="community_result",receipt=receipt}
+    local inline=committed_decline(s,r)
+    if not inline then s.legacy_modal={world=s.world,slot=s.world_index,mode="community_result",receipt=receipt} end
     s.paused=true
     if s.android_probe then
         local e=receipt.event or {}
-        print(("EON NORMAL TURN UI RESULT region=%s year=%d season=%d status=%s kind=%s moved=%s delivered=%s cost=%s"):format(
+        print(("EON NORMAL TURN UI RESULT region=%s year=%d season=%d status=%s kind=%s moved=%s delivered=%s cost=%s mode=%s"):format(
             receipt.region,s.world.meta.year,s.world.planet.climate.season_index,receipt.status,tostring(e.action),
-            tostring(e.moved),tostring(e.delivered),tostring(e.cost)))
+            tostring(e.moved),tostring(e.delivered),tostring(e.cost),inline and "inline" or "modal"))
     end
 end
 

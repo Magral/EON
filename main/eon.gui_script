@@ -5332,15 +5332,16 @@ local function render(self)
         add_button(self,g.margin+(g.map_end-g.margin)*.5,g.height-66,296,31,
             "ПЕРВОЕ ОБЩЕСТВО · ОТКРЫТЬ ЗАПИСЬ","founding_open",true)
     end
+    local declined=TurnUI.inline_decline(self)
     local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or self.story_open and 11 or 22,
-        "EON GENESIS CORE 0.2  ·  " .. (self.turn_clock and TurnUI.status_text(self)
+        (declined or "EON GENESIS CORE 0.2  ·  " .. (self.turn_clock and TurnUI.status_text(self)
             or (self.paused or self.history_reading_site or self.story_open or self.story_map or self.founding_read or self.figure_line) and "ПАУЗА" or
             Story.slow(self) and "ВРЕМЯ ЗАМЕДЛЕНО" or
             Prologue.interval(self.world,self.season_duration,self.prologue_pace,false)<self.season_duration
-                and "ПРОЛОГ · БЫСТРЫЙ ХОД" or "СИМУЛЯЦИЯ АКТИВНА") ..
+                and "ПРОЛОГ · БЫСТРЫЙ ХОД" or "СИМУЛЯЦИЯ АКТИВНА")) ..
         (self.save_blocked and "  ·  СОХРАНЕНИЕ НЕДОСТУПНО" or "") ..
         (self.world.meta.recovered_from_backup and "  ·  МИР ВОССТАНОВЛЕН ИЗ РЕЗЕРВНОЙ КОПИИ" or ""),
-        0.48, COLORS.muted)
+        declined and .63 or .48, declined and COLORS.selected or COLORS.muted)
     gui.set_pivot(footer, gui.PIVOT_W)
     if self.story_map and self.view=="map" then
         local center=g.width*.5

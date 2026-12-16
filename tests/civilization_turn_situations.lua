@@ -2,6 +2,7 @@ local E=require "scripts.eon"
 local T=require "scripts.civilization_turn"
 local C=require "scripts.civilization_turn_situations"
 local Slots=require "scripts.world_slots"
+local UI=require "scripts.civilization_turn_ui"
 local function copy(t)
     if type(t)~="table" then return t end
     local out={}
@@ -16,7 +17,8 @@ local function equal(a,b)
     return true
 end
 local function near(a,b) return math.abs(a-b)<1e-10 end
-if not sys or not sys.get_save_file then
+local cli=not (sys and sys.get_save_file)
+if cli then
     local tmp=assert(os.getenv("EON_NEW_SLOT_TEST_DIR"))
     local files={}
     sys={get_save_file=function(_,n) return tmp.."/"..n end,
@@ -51,6 +53,45 @@ local function normal_history(seed,year)
 end
 local function by_kind(q,kind)
     for _,a in ipairs(q.actions) do if a.kind==kind then return a end end
+end
+-- Exercise the real footer expression in LuaJIT without creating a Defold
+-- surface. The contexts below reuse actually resolved and stored turn states.
+local footer
+if cli then
+    local file=assert(io.open("main/eon.gui_script","r"))
+    local source=file:read("*a");file:close()
+    local first=assert(source:find("    local declined=TurnUI.inline_decline(self)",1,true))
+    local last=assert(source:find("    gui.set_pivot(footer,",first,true))
+    footer=assert(loadstring("return function(self,g,TurnUI,add_text,COLORS)\n"
+        ..source:sub(first,last-1).."return footer end"))()
+end
+local function footer_text(s)
+    return footer(s,{margin=0},UI,function(_,_,_,text) return text end,{})
+end
+local function decline_presentation(w,held,acted)
+    local s={world=w,view="map",turn_clock=true}
+    local stamp=E.Save.boundary_stamp(w)
+    local acknowledgement=assert(UI.inline_decline(s))
+    if footer then
+        local unavailable="СОХРАНЕНИЕ НЕДОСТУПНО"
+        local recovered="МИР ВОССТАНОВЛЕН ИЗ РЕЗЕРВНОЙ КОПИИ"
+        assert(footer_text(s)==acknowledgement)
+        s.world=copy(w);s.world.meta.recovered_from_backup=true
+        assert(footer_text(s)==acknowledgement.."  ·  "..recovered)
+        s.save_blocked=true
+        assert(not UI.inline_decline(s) and footer_text(s):find(unavailable.."  ·  "..recovered,1,true))
+        s.world.meta.recovered_from_backup=nil
+        assert(footer_text(s):find(unavailable,1,true) and not footer_text(s):find(recovered,1,true))
+        s.save_blocked=nil;s.world=held
+        assert(not UI.inline_decline(s) and not footer_text(s):find(acknowledgement,1,true))
+        s.world=acted
+        assert(not UI.inline_decline(s) and not footer_text(s):find(acknowledgement,1,true))
+    end
+    s.world=copy(w);s.world.chronicle.normal_situations.last.year=w.meta.year+1
+    assert(not UI.inline_decline(s))
+    s.world=w;s.view="history";assert(not UI.inline_decline(s))
+    s.view="map";s.turn_unsaved=true;assert(not UI.inline_decline(s));s.turn_unsaved=nil
+    assert(E.Save.boundary_stamp(w)==stamp and UI.label(s)=="СЛЕДУЮЩЕЕ СОБЫТИЕ")
 end
 local function outcomes(w,slot,expected)
     assert(T.start(w).phase=="seeking" and select(2,T.advance(w,1))=="detached_turn_requires_save")
@@ -113,6 +154,7 @@ local function outcomes(w,slot,expected)
     end
     assert(not T.community_quote(applied) and not applied.chronicle.book and not E.Situations.session(applied))
     assert(select(2,T.resolve_community(applied,q.id,selected.key,no_write))=="normal_situation_turn_not_waiting")
+    decline_presentation(decline,restored,applied)
     local reloaded=assert(Slots.load(slot))
     assert(equal(applied,reloaded) and equal(T.status(reloaded).receipt,result.receipt))
     return q,receipt
@@ -182,6 +224,6 @@ local current_count,current_food=supply(with_aid,"settlement_8","settlement_6")
 assert(same_count==1 and current_count==1 and same_food==current_food and near(same_food,.32078735881063))
 local selected_count,selected_food=supply(with_aid,route.from,route.target)
 assert(selected_count==1 and near(selected_food,.35))
-print(("EON NORMAL SITUATION TRANSACTION PASS: y%d r%d %s %d; y%d r%d %s %.9f; explicit decline = vanilla, rollback, persistence, no Book"):
+print(("EON NORMAL SITUATION TRANSACTION PASS: y%d r%d %s %d; y%d r%d %s %.9f; explicit decline = vanilla, inline footer guards, rollback, persistence, no Book"):
     format(a.year,a.region,moved.action,moved.moved,b.year,b.region,delivered.action,delivered.delivered))
 return true
