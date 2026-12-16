@@ -58,6 +58,47 @@ function M.seed(world,evidence)
     return true
 end
 
+local DESTINATION_MODEL="k2:unoccupied-mat-stock-v1"
+
+-- Empty destination: initialization is part of the fresh slot transaction,
+-- never a side effect of loading, the season forecast, or the simulation tick.
+function M.seed_destination(world,pair)
+    local o=subglacial_origin(world)
+    if not o or world.meta.year~=0 or o.dark_mats_target~=nil or not o.deep_precursor
+        or type(pair)~="table" or type(pair.source)~="table" or type(pair.target)~="table"
+        or pair.source.region_id~=o.site or pair.target.region_id~=o.shelter
+        or pair.first_tick~=0 or pair.last_tick~=9 then return false end
+    local target=pair.target
+    local source=o.dark_mats
+    local region=world.planet.map.regions[o.shelter]
+    if not region or not source or not unit(target.flux) or target.flux~=source.current_flux
+        or not unit(target.salts) or target.salts<.24 or target.salts>.66
+        or target.capacity~=.5+target.flux*2.5 or target.stock~=target.capacity*.18
+        or target.stock<.25 or not target.can_start then return false end
+    o.dark_mats_target={version=1,model=DESTINATION_MODEL,region_id=o.shelter,
+        initial_flux=target.flux,current_flux=target.flux,
+        salts=target.salts,capacity=target.capacity,stock=target.stock}
+    return true
+end
+
+local function destination(world,o)
+    local d=o.dark_mats_target
+    if type(d)=="table" and d.version==1 and d.model==DESTINATION_MODEL
+        and d.region_id==o.shelter and world.planet.map.regions[d.region_id]
+        and unit(d.initial_flux) and d.initial_flux>=.30 and unit(d.current_flux)
+        and unit(d.salts) and d.salts>=.24 and d.salts<=.66
+        and d.capacity==.5+d.initial_flux*2.5 and finite(d.stock)
+        and d.stock>=0 and d.stock<=d.capacity then return d end
+end
+
+-- A stock at the target is not a consumer census, a live access test, or a
+-- journey receipt. Return only supply fields, never a mutable simulation ref.
+function M.destination_supply(world)
+    local o=subglacial_origin(world)
+    local d=o and destination(world,o)
+    if d then return {region_id=d.region_id,stock=d.stock,capacity=d.capacity} end
+end
+
 local function mats(o)
     local m=o and o.dark_mats
     if type(m)=="table" and m.version==1 and m.model==FLUX_MODEL and m.region_id==o.site
@@ -186,6 +227,12 @@ local function feed(world,o,m,boost)
     return intake
 end
 
+local function grow_stock(m,flux)
+    local growth=m.stock*.40*flux*(1-m.stock/m.capacity)
+    local turnover=m.stock*.085
+    m.stock=math.max(0,math.min(m.capacity,m.stock+(growth-turnover)*.25))
+end
+
 -- Only a real Biosphere season consumes one slot of the existing effect.
 -- A depleted colony or vanished mats cannot extend the window.
 function M.season(world)
@@ -193,12 +240,11 @@ function M.season(world)
     if not o then return end
     local boost=active_capture(world,o)
     if boost then boost.remaining=boost.remaining-1 end
+    local d=destination(world,o)
+    if d then grow_stock(d,math.min(d.initial_flux,d.current_flux)) end
     local m=mats(o)
     if not m then return end
-    local flux=math.min(m.source.initial_flux,m.current_flux)
-    local growth=m.stock*.40*flux*(1-m.stock/m.capacity)
-    local turnover=m.stock*.085
-    m.stock=math.max(0,math.min(m.capacity,m.stock+(growth-turnover)*.25))
+    grow_stock(m,math.min(m.source.initial_flux,m.current_flux))
     local intake=feed(world,o,m,boost)
     if boost and boost.remaining==0 and intake~=nil then
         boost.final_intake=intake

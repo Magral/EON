@@ -184,6 +184,31 @@ local function test()
     local rich=assert(Slots.create_from_preview(3,assert(prepare(15050,"subglacial"))))
     for _=1,32 do phase_micro(rich) end
     assert(not rich.planet.kalduzh_origin.deep_precursor.microshield)
+    local Mats=require "scripts.kalduzh_dark_mats"
+    local pool=assert(Mats.destination_supply(low))
+    assert(pool.region_id==119 and pool.stock>.25 and pool.stock<pool.capacity)
+    assert(lo.dark_mats_target.region_id~=lo.deep_precursor.region_id
+        and lo.dark_mats_target.population==nil and lo.dark_mats_target.salts~=lo.dark_mats.source.salts)
+    local amount=pool.stock
+    phase_micro(low)
+    assert(Mats.destination_supply(low).stock>amount)
+    assert(Slots.save(2,low))
+    local loaded=assert(Slots.load(2))
+    equal(low,loaded)
+    -- Same original slot with target state removed models a previous save.
+    -- It must never acquire a second stock and must otherwise advance identically.
+    loaded.planet.kalduzh_origin.dark_mats_target=nil
+    phase_micro(loaded); phase_micro(low)
+    assert(not Mats.destination_supply(loaded))
+    low.planet.kalduzh_origin.dark_mats_target=nil
+    equal(low,loaded)
+    assert(Mats.destination_supply(rich).region_id==3)
+    sys.get_save_file=function(app,slot) return fixture_path(app,"seasonal_"..slot) end
+    local seasonal=assert(Slots.create_from_preview(2,assert(prepare(15159,"subglacial"))))
+    assert(seasonal.planet.kalduzh_origin.shelter==26 and not Mats.destination_supply(seasonal))
+    for _=1,12 do phase_micro(seasonal) end
+    assert(not Mats.destination_supply(seasonal) and seasonal.planet.kalduzh_origin.deep_precursor.region_id==10)
+    print(("EON K2 DESTINATION STOCK PASS region=119 simulated_stock=%.8f; no colony, seasonal control empty, old save unchanged"):format(amount))
     sys.get_save_file=fixture_path
     print(("EON K2 MICROSHIELD PASS site=%d founder=%.9f inherited=%.9f rich_control=true"):format(
         f.region_id,f.founder_birth,f.cumulative_birth))

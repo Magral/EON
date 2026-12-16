@@ -144,6 +144,9 @@ local function prepare_world(value, check, origin_kind)
         else
             local seeded,reason=DarkMats.seed(world,route.dark_source)
             if not seeded then return nil,reason end
+            if route.dispersal_candidate and not DarkMats.seed_destination(world,route.dispersal_candidate) then
+                return nil,"dark_mats_target_unavailable"
+            end
         end
     else
         local ok, eligible=pcall(check,seed,map)
