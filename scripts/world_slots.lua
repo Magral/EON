@@ -5,6 +5,7 @@ local KalduzhHomeworld = require "scripts.kalduzh_homeworld_timeline"
 local KalduzhScenario = require "scripts.kalduzh_homeworld_scenario"
 local KalduzhSupply = require "scripts.kalduzh_settlement_supply"
 local ChronicleStart = require "scripts.chronicle_start"
+local FirstSociety = require "scripts.first_society_preview"
 local NormalTurns = require "scripts.civilization_turn_situations"
 
 local M = {}
@@ -251,6 +252,53 @@ function M.create_from_chronicle_start(index,ticket)
     end)
 end
 
+-- Only the Archive owns this candidate. The ticket gives no direct access to
+-- its tables; a second forecast invalidates the first, even for the same seed.
+local first_jobs=setmetatable({},{__mode="k"})
+function M.begin_first_society(index,value,policy)
+    if policy~="observe_new_evolution" then return nil,"first_society_policy_required" end
+    local seed,reason=M.parse_seed(value)
+    if not seed then return nil,reason end
+    if not SLOTS[index] then return nil,"invalid_world_slot" end
+    local active=M.active()
+    if active==index then return nil,"new_world_slot_active" end
+    local empty,why=EON.Save.can_write_new(SLOTS[index])
+    if not empty then return nil,why end
+    local w,problem=M.new_standard(seed,true)
+    if not w then return nil,problem end
+    local job,progress=FirstSociety.begin(w)
+    if not job then return nil,progress end
+    local ticket={}
+    job.slot,job.owner=index,active
+    first_jobs=setmetatable({[ticket]=job},{__mode="k"})
+    return ticket,progress
+end
+
+function M.cancel_first_society(ticket)
+    if ticket then first_jobs[ticket]=nil end
+end
+
+function M.step_first_society(ticket)
+    local job=first_jobs[ticket]
+    if not job then return nil,"first_society_expired" end
+    local ok,progress,reason=pcall(FirstSociety.step,job)
+    if not ok or not progress then
+        first_jobs[ticket]=nil
+        return nil,ok and reason or "first_society_step_failed"
+    end
+    if job.stop then progress.card=copy(archive_entry(job.world,nil,false)) end
+    return progress
+end
+
+function M.create_from_first_society(index,ticket)
+    local job=first_jobs[ticket]
+    if not job then return nil,"first_society_expired" end
+    if not job.stop then return nil,"first_society_incomplete" end
+    first_jobs[ticket]=nil
+    if index~=job.slot or M.active()~=job.owner then return nil,"first_society_slot_changed" end
+    return EON.Save.write_new(job.world,SLOTS[index])
+end
+
 function M.open(index, options)
     if not SLOTS[index] then return nil, "invalid_world_slot" end
     local requested_seed
@@ -260,6 +308,13 @@ function M.open(index, options)
         if not requested_seed then return nil, seed_reason end
     end
     local world, reason = M.load(index)
+    if options.expected_world then
+        -- Strict opt-in after an Archive commit: do not create or replace a
+        -- missing target, or leave the active world for somebody else's save.
+        local expected=EON.Save.boundary_stamp(options.expected_world)
+        if options.replace or not world or not expected or world.meta.recovered_from_backup
+            or EON.Save.boundary_stamp(world)~=expected then return nil,"world_target_changed" end
+    end
     if not world and reason ~= "save_not_found" and not options.replace then
         return nil, "world_read_failed"
     end

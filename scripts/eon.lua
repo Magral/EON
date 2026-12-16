@@ -2072,8 +2072,8 @@ local function path_absent(path)
     return code == 2 -- ENOENT; fail closed on permissions or unknown errors
 end
 
-function Save.write_new(world, slot)
-    if type(slot) ~= "string" or not has_current_world(world) then return nil, "invalid_new_world" end
+function Save.can_write_new(slot)
+    if type(slot) ~= "string" then return nil, "invalid_new_world" end
     if not sys or not sys.load or not sys.save or not io or not io.open then
         return nil, "new_world_storage_unavailable"
     end
@@ -2085,6 +2085,13 @@ function Save.write_new(world, slot)
         local existing, reason = raw_save_load(name)
         if existing or reason ~= "save_not_found" then return nil, "new_world_slot_not_empty" end
     end
+    return true
+end
+
+function Save.write_new(world, slot)
+    if not has_current_world(world) then return nil, "invalid_new_world" end
+    local available, reason = Save.can_write_new(slot)
+    if not available then return nil, reason end
     local saved, failure = Save.save(world, slot)
     if not saved then return nil, failure end
     local ok, raw = pcall(function() return sys.load(save_path(slot)) end)

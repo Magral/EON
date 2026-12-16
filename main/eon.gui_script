@@ -4693,8 +4693,10 @@ local function draw_worlds(self, g)
     local heading=add_text(self,modal and center or g.margin*2,g.height-47,"АРХИВ МИРОВ",.85,COLORS.accent)
     if not modal then gui.set_pivot(heading,gui.PIVOT_W) end
     if self.seed_slot then
+        local first=require "scripts.first_society_preview_view"
         local start=require "scripts.chronicle_start_view"
-        if start.draw(self,g,{box=add_box,text=add_text,button=add_button,colors=COLORS,planet=draw_world_preview}) then return end
+        local draw={box=add_box,text=add_text,button=add_button,colors=COLORS,planet=draw_world_preview}
+        if first.draw(self,g,draw) or start.draw(self,g,draw) then return end
         local draft=self.archive_preview_draft
         if can_preview_archive(self) and draft then
             add_text(self,center,g.height*.80,archive_origin_label(draft.origin) or
@@ -4743,6 +4745,9 @@ local function draw_worlds(self, g)
         add_button(self, center + 145, g.height * .29, 150, key_height,
             preview and "ПРЕДПРОСМОТР" or "СОЗДАТЬ", preview and "seed_preview" or "seed_create", false)
         if self.world_status then add_text(self, center, g.height * .20, self.world_status, .50, COLORS.disaster) end
+        if first.allowed(self) then
+            add_button(self,center,g.height*.115,316,37,"К ПЕРВОМУ ОБЩЕСТВУ","first_society_setup",true)
+        end
         return
     end
     if self.confirm_slot then
@@ -5412,12 +5417,32 @@ local function apply_world_action(self, action)
     if self.archive_preview_saved then
         self.archive_preview_saved,self.world_status=nil,nil
     end
-    if action=="chronicle_entry_setup" then
+    local first=require "scripts.first_society_preview_view"
+    if action=="first_society_setup" then
+        first.open(self)
+    elseif action:match("^first_society_") then
+        local a=self.first_society_preview
+        local summary=a and a.progress
+        local opened,index=first.action(self,action)
+        if opened then
+            set_world(self,opened,index,false)
+            if summary and summary.stop=="founding" then
+                local entry,species=Prologue.founding_entry(opened)
+                if entry and entry.id==summary.founding_id then
+                    self.founding_notice,self.founding_species=entry.id,species
+                end
+            end
+        end
+    elseif self.first_society_preview and action~="view_worlds" and action~="world_close" and action~="seed_cancel" then
+        -- The draft owns this slot and seed editor; unrelated input cannot commit or alter it.
+        return
+    elseif action=="chronicle_entry_setup" then
         require("scripts.chronicle_start_view").open(self)
     elseif action:match("^chronicle_entry_") then
         local opened,index=require("scripts.chronicle_start_view").action(self,action)
         if opened then set_world(self,opened,index,false) end
     elseif action == "view_worlds" then
+        first.close(self)
         self.archive_preview_draft=nil
         require("scripts.chronicle_start_view").close(self)
         Navigation.enter_worlds(self)
@@ -5425,12 +5450,14 @@ local function apply_world_action(self, action)
         self.archive_previews = self.archive_previews or {}
         self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked, self.archive_previews)
     elseif action == "world_close" then
+        first.close(self)
         self.archive_preview_draft=nil
         require("scripts.chronicle_start_view").close(self)
         Navigation.close_worlds(self)
     elseif action == "world_cancel" then
         self.confirm_slot = nil
     elseif action == "seed_cancel" then
+        first.close(self)
         self.archive_preview_draft,self.seed_shaorn=nil,nil
         self.seed_slot,self.seed_replace,self.seed_entry,self.seed_default=nil,nil,nil,nil
         self.world_status = nil
@@ -6411,6 +6438,7 @@ function update(self, dt)
     if not self.orbital_target then self.orbital_job=nil end
     if self.view == "worlds" then
         self.planet_surface_job = nil
+        if self.first_society_preview then require("scripts.first_society_preview_view").tick(self) end
         if self.chronicle_entry then require("scripts.chronicle_start_view").tick(self) end
         if self.scene_dirty or self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then
             render(self)
