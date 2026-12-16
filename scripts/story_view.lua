@@ -1,6 +1,7 @@
 local SpeciesNames=require "scripts.species_names"
 local N=require "scripts.narrator"
 local Editor=require "scripts.story_editor"
+local BookTurn=require "scripts.civilization_turn_book"
 local Navigation=require "scripts.ui_navigation"
 local E=require "scripts.eon"
 local Map=require "scripts.planet_map"
@@ -116,6 +117,29 @@ function M.open_retained(s,id)
     return true
 end
 
+-- Read a retained Book group only. No ordinary journal IDs, guessed links
+-- or simulated time are consumed when a reader follows it.
+local function current_page(s)
+    local line=s.story_lines and s.story_lines[s.story_line]
+    return line and line.pages[s.story_page]
+end
+
+local function next_related(s,c)
+    if not s.story_book or not c or s.story_notes_mode or s.story_raw then return end
+    local g=BookTurn.group_for(s.world,c.id)
+    if not g or #g.related_ids==0 then return end
+    local ids={g.primary_id}
+    for _,id in ipairs(g.related_ids) do ids[#ids+1]=id end
+    for i,id in ipairs(ids) do
+        if id==c.id then
+            local j=i%#ids+1
+            for _,other in ipairs(s.world.chronicle.book.chapters) do
+                if other.id==ids[j] then return other,j,#ids end
+            end
+        end
+    end
+end
+
 -- Read today's settlement by historical identity. Occupancy of the same
 -- region by someone else is not proof, and a donor is not a new colony.
 function M.destination(world,c)
@@ -147,10 +171,10 @@ function M.action(s,action,save)
         return true
     end
     if action=="story_notes" or action=="story_open" or action=="view_history" and s.story_map then
-        if s.story_destination and action~="story_notes" then
-            local id=s.story_destination
-            s.story_destination=nil
-            if M.open_retained(s,id) then return true end
+        if s.story_book and s.story_map and action~="story_notes" then
+            local c=current_page(s)
+            local id=s.story_destination or c and c.id
+            if id and M.open_retained(s,id) then return true end
         end
         if not s.story_map then
             local notes=action=="story_notes"
@@ -158,6 +182,11 @@ function M.action(s,action,save)
             s.story_notes_mode=notes
         end
         open(s)
+    elseif action:match("^story_related_%d+$") then
+        local id=tonumber(action:match("(%d+)$"))
+        local c=s.view=="history" and s.story_open and next_related(s,current_page(s))
+        local reading=s.story_reading
+        if c and c.id==id and M.open_retained(s,id) then s.story_reading=reading end
     elseif action=="story_enable" or action=="story_disable" then
         M.connect(s,action=="story_enable")
         if s.story_run then open(s) end
@@ -429,6 +458,13 @@ function M.draw(s,g,u)
         ..(c.region and "  ·  СЕКТОР "..c.region or "  ·  ПЛАНЕТА")
         .."  ·  "..s.story_line.." / "..#s.story_lines
     face(s,u,cx,y,place,.56,C.accent)
+    local related,link,total=next_related(s,c)
+    if related then
+        local label=total==2 and ("К ЭТОЙ ГЛАВЕ  ·  "..related.year)
+            or ("СВЯЗАНО  %d/%d  ·  %d"):format(link,total,related.year)
+        local span=math.min(210,w*.5-218)
+        button(s,left+w-span*.5,y,span,30,label,"story_related_"..related.id,false)
+    end
 
     if not reading then
         u.box(s,ix,cy,art_w+2,body_h+2,gold_dim)

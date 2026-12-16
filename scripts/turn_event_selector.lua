@@ -38,11 +38,18 @@ function M.packets(entries,tick,committed_year)
             end
         end
     end
+    return M.partition(entries,owner,function() return true end,tick)
+end
+
+-- Shared stable packing, driven by source-specific eligibility and meaning.
+-- A related record can move into its primary packet, never vanish from its
+-- own journal. Unrelated admitted entries preserve the original source order.
+function M.partition(entries,owner,include,tick)
     local out,emitted={},{}
     for _,e in ipairs(entries) do
         local packet=owner[e.id]
         if not packet then
-            out[#out+1]={id=e.id,tick=tick}
+            if include(e) then out[#out+1]={id=e.id,tick=tick} end
         elseif not emitted[packet.id] then
             out[#out+1]=packet
             emitted[packet.id]=true

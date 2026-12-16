@@ -5,7 +5,7 @@ local Navigation=require "scripts.ui_navigation"
 local E=require "scripts.eon"
 local Legacy=require "scripts.civilization_turn_legacy"
 local Story=require "scripts.story_view"
-local Editor=require "scripts.story_editor"
+local Book=require "scripts.civilization_turn_book"
 local Slots=require "scripts.world_slots"
 local M={}
 
@@ -145,8 +145,7 @@ local function legacy_adopt(s,w)
 end
 
 local function legacy_step(s)
-    local prev=s.world.chronicle.book.sequence
-    local w,r=Legacy.start(s.world,legacy_persist(s))
+    local w,r=Book.step(s.world,legacy_persist(s))
     if not w then
         s.turn_driving,s.legacy_steps=false,nil
         if r=="creator_pending" then Navigation.open_creator(s)
@@ -165,21 +164,19 @@ local function legacy_step(s)
             s.turn_driving,s.legacy_steps=false,nil
             legacy_quote(s,r)
         else
-            s.legacy_steps=s.legacy_steps+r.ticks
-            local book=w.chronicle.book
+            s.legacy_steps=s.legacy_steps+(r.ticks or 0)
             if w.creator.pending then
                 s.turn_driving=false
                 Navigation.open_creator(s)
             elseif w.planetary.outcome and not w.planetary.observing then
                 s.turn_driving=false
                 Navigation.show(s,"outcome")
-            elseif book.sequence>prev then
-                local featured=Editor.select(book)
-                for _,c in ipairs(book.chapters) do
-                    if c.id>prev and featured[c] and Story.open_retained(s,c.id) then
-                        s.turn_driving=false
-                        break
-                    end
+            elseif r.phase=="chapter" then
+                s.turn_driving=false
+                if not Story.open_retained(s,r.event_id) then s.turn_message="ЗАПИСЬ БОЛЬШЕ НЕ ХРАНИТСЯ" end
+                if s.android_probe then
+                    print(("EON LEGACY TURN UI STOP CHAPTER id=%d years=%d season=%d ticks=%d related=%d"):format(
+                        r.event_id,w.meta.year,w.planet.climate.season_index,s.legacy_steps,#(r.related_ids or {})))
                 end
             end
             if s.turn_driving and s.legacy_steps>=Turn.MAX_SEASONS then
@@ -209,16 +206,19 @@ function M.legacy_action(s,action)
         local choice=q and i and q.actions[i]
         if q and m.quote.id==q.id and (action=="legacy_delegate" or choice) then
             local key=choice and choice.key or "delegate"
-            local w,r=Legacy.resolve(s.world,q.id,key,legacy_persist(s))
+            local w,r=Book.resolve(s.world,q.id,key,legacy_persist(s))
             if w then
                 legacy_adopt(s,w)
                 s.legacy_modal,s.legacy_saved,s.legacy_error=nil,nil,nil
                 local choices=w.chronicle.book.choices
                 local d=choices[#choices]
-                if not Story.open_retained(s,d.outcome) then s.turn_message="РЕШЕНИЕ СОХРАНЕНО  ·  ЗАПИСЬ НЕДОСТУПНА" end
+                local id=r.event_id or d and d.outcome
+                if not id or not Story.open_retained(s,id) then
+                    s.turn_message="РЕШЕНИЕ СОХРАНЕНО  ·  ЗАПИСЬ НЕДОСТУПНА"
+                end
                 if s.android_probe then
-                    print(("EON LEGACY TURN UI RESOLVED key=%s outcome=%d year=%d season=%d"):format(
-                        key,d.outcome,w.meta.year,w.planet.climate.season_index))
+                    print(("EON LEGACY TURN UI RESOLVED key=%s outcome=%s year=%d season=%d"):format(
+                        key,tostring(id),w.meta.year,w.planet.climate.season_index))
                 end
             else
                 s.legacy_error=r=="legacy_turn_save_failed" and "Не удалось сохранить выбор. Попробуй снова."
@@ -237,8 +237,14 @@ function M.restore(s)
     if not s.turn_clock then return end
     s.paused=true
     if s.story_book then
+        if s.world.creator.pending then Navigation.open_creator(s);return end
+        if s.view=="outcome" then return end
         local q=Legacy.status(s.world)
-        if q then legacy_quote(s,q) end
+        if q then legacy_quote(s,q)
+        else
+            local last=Book.last(s.world)
+            if last then Story.open_retained(s,last.event_id) end
+        end
         return
     end
     local r=Turn.status(s.world)

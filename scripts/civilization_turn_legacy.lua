@@ -28,6 +28,9 @@ local function guard(w)
     if w.planet.kalduzh_origin and E.Civilization.k2_reserve_offer(w) then return "civic_reserve_pending" end
 end
 
+-- Same mandatory checks for the presentation queue; no run or mutation.
+function M.blocker(w) return guard(w) end
+
 local function quote(out,boundary)
     local q={model=M.MODEL,phase="choice",id=M.MODEL..":"..boundary..":"..out.year..":"..out.fact.region,
         year=out.year,region=out.fact.region,actor=out.fact.id,fact=copy(out.fact),
