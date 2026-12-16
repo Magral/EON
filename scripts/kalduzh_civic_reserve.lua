@@ -75,9 +75,20 @@ function M.after_local(world,town,normal,previous,m,key,floor)
         and finite(p.due) and p.due<=now then
         local matched=p.due==now and q.deposit and p.lot_tick==q.deposit.tick and q.deposit.expires>now
         if matched and p.choice=="use" then
-            used=math.min(q.left,gap)
-            q.left=q.left-used
+            local before=q.left
+            used=math.min(before,gap)
+            q.left=before-used
             q.spent=q.spent+used
+            -- Permanent evidence, independent of the UI intent slot or
+            -- the later lifetime of this settlement and its stores.
+            local o=world.planet.kalduzh_origin
+            if used>0 and not o.civic_reserve_first_use then
+                o.civic_reserve_first_use={version=1,year=normal.year,season=normal.season,
+                    region_id=town.region_id,settlement_id=town.id,society_id=town.civilization_id,
+                    source_id=normal.source_id,lot_tick=q.deposit.tick,expires_tick=q.deposit.expires,
+                    local_amount=normal.amount,requested=normal.requested,spent=used,
+                    reserve_before=before,reserve_left=q.left,covered=normal.amount+used}
+            end
         end
         p.status=matched and "resolved" or "expired"
         p.applied={year=normal.year,season=normal.season,local_amount=normal.amount,requested=normal.requested,

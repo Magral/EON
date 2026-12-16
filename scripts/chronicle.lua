@@ -35,7 +35,7 @@ function M.confirm(run,event)
     if previous and previous.id<expired then event.previous=nil end
     return event.id
 end
-local names={kalduzh_dispersal_sustained="Первый корм в новой подлёдной нише",microshield_inherited="Мелкие щитки передались потомкам",planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
+local names={k2_civic_reserve_used="Община достала корм из запаса",kalduzh_dispersal_sustained="Первый корм в новой подлёдной нише",microshield_inherited="Мелкие щитки передались потомкам",planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
     collapse="Крах общества",revival="Возрождение общества",fragmentation="Разделение общества",
     government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",
     technology="Открытие технологии",era_transition="Новая технологическая эпоха",school="Научная школа",
@@ -213,6 +213,10 @@ local function normalize(world,source,e)
     elseif source=="recovery" then item.kind="recovery"; item.detail=tostring(e.cause or "")
     elseif source=="creator" then item.ref=tostring(e.event_id or "")
     elseif source=="politics" then item.ref=tostring(e.a_id or "").."|"..tostring(e.b_id or "")
+    elseif source=="k2_civic" and e.kind=="k2_civic_reserve_used" then
+        item.source="civilization"
+        item.ref=e.ref
+        item.data=e.data
     elseif source=="adaptation" and e.kind=="kalduzh_dispersal_sustained" then
         item.ref=e.ref
         item.data=e.data -- newly made scalar snapshot, no reference to the simulation receipts
@@ -299,6 +303,36 @@ local function local_dispersal_event(world)
             consumed=first.intake}}
 end
 
+local function civic_reserve_event(world)
+    local p=world.planet
+    local o=p.kalduzh_origin
+    local r=type(o)=="table" and o.civic_reserve_first_use
+    if type(o)~="table" or o.version~=1 or o.kind~="subglacial"
+        or o.model~="k2:experimental-timeline-v1" or type(r)~="table" or r.version~=1
+        or r.region_id~=o.site or r.society_id~=o.community_id or type(r.society_id)~="string"
+        or type(r.settlement_id)~="string" or r.source_id~="kalduzh_dark_mats" then return end
+    local now=season_stamp(r,world.meta.year)
+    local place=p.map.regions[o.site]
+    if not now or not place or place.id~=o.site or type(r.lot_tick)~="number" or r.lot_tick<1
+        or r.lot_tick%1~=0 or r.lot_tick>=now or r.expires_tick~=r.lot_tick+12
+        or now>=r.expires_tick or not positive_mass(r.requested) or not positive_mass(r.spent)
+        or not positive_mass(r.reserve_before) or r.spent>r.reserve_before
+        or type(r.reserve_left)~="number" or r.reserve_left~=r.reserve_before-r.spent
+        or type(r.local_amount)~="number" or not (r.local_amount>=0 and r.local_amount<r.requested)
+        or r.covered~=r.local_amount+r.spent or r.covered>r.requested+1e-12 then return end
+    local function percent(amount)
+        return amount>=r.requested and 100 or math.min(99,math.floor(amount/r.requested*100+.5))
+    end
+    local before,after=percent(r.local_amount),percent(r.covered)
+    local season=({"Весной","Летом","Осенью","Зимой"})[r.season]
+    return {year=r.year,region_id=r.region_id,civilization_id=r.society_id,kind="k2_civic_reserve_used",
+        ref="k2_civic_reserve:"..r.settlement_id..":"..r.lot_tick,
+        detail=("%s местных матов хватало на %d%% пайка. Община достала корм из запаса; вместе с ним хватило на %d%%."):format(season,before,after),
+        data={season=r.season,settlement_id=r.settlement_id,source_id=r.source_id,lot_tick=r.lot_tick,
+            local_amount=r.local_amount,requested=r.requested,spent=r.spent,reserve_before=r.reserve_before,
+            reserve_left=r.reserve_left,covered=r.covered}}
+end
+
 function M.collect(world)
     local h=M.initialize(world)
     local b,cl,c=world.planet.biosphere,world.planet.climate,world.civilization
@@ -308,6 +342,8 @@ function M.collect(world)
         {"civilization",c.events},{"politics",(c.politics or {}).events},
         {"creator",world.creator.log},{"lifecycle",h.lifecycle_events}
     }
+    local civic=civic_reserve_event(world)
+    if civic then sources[#sources+1]={"k2_civic",{civic}} end
     local microshield,dispersal=local_microshield_event(world),local_dispersal_event(world)
     if microshield or dispersal then
         local adaptation={}
@@ -351,7 +387,7 @@ function M.collect(world)
         e.id=h.sequence
         e.order=nil; e.index=nil
         -- Only link actual logged relationships, not guessed correlations.
-        if e.source=="creator" or e.kind=="peace" or e.predecessor_id or e.kind=="extinction" or e.kind=="collapse_record" then
+        if e.source=="creator" or e.kind=="peace" or e.predecessor_id or e.kind=="extinction" or e.kind=="collapse_record" or e.kind=="k2_civic_reserve_used" then
         for i=#h.entries,1,-1 do
             local p=h.entries[i]
             local related=false
@@ -361,7 +397,9 @@ function M.collect(world)
                 (p.kind=="collapse_record" or p.kind=="decline" or p.kind=="founding") then related=true
             elseif e.kind=="extinction" and p.kind=="disaster" and p.year==e.year then
                 for _,id in ipairs(p.extinctions or {}) do if id==e.species_id then related=true end end
-            elseif e.kind=="collapse_record" and p.kind=="collapse" and p.society_id==e.society_id then related=true end
+            elseif e.kind=="collapse_record" and p.kind=="collapse" and p.society_id==e.society_id then related=true
+            elseif e.kind=="k2_civic_reserve_used" and p.kind=="founding" and p.society_id==e.society_id
+                and p.region_id==e.region_id then related=true end
             if related then e.related_id=p.id; break end
         end
         end
