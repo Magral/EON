@@ -1,5 +1,6 @@
 -- Bounded causal chronicle and autonomous historical cycles.
 local TidalSurvey=require "scripts.kalduzh_tidal_survey"
+local ShaornCrossing=require "scripts.shaorn_crossing"
 local M={}
 local function n(x,d) return tonumber(x) or d or 0 end
 local function unit(x) return math.max(0,math.min(1,n(x))) end
@@ -36,7 +37,7 @@ function M.confirm(run,event)
     if previous and previous.id<expired then event.previous=nil end
     return event.id
 end
-local names={k2_tidal_survey_measured="Что показала зима у двух берегов",k2_civic_reserve_used="Община достала корм из запаса",kalduzh_dispersal_sustained="Первый корм в новой подлёдной нише",microshield_inherited="Мелкие щитки передались потомкам",planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
+local names={shaorn_wild_crossing_arrived="Вода дошла до низины",k2_tidal_survey_measured="Что показала зима у двух берегов",k2_civic_reserve_used="Община достала корм из запаса",kalduzh_dispersal_sustained="Первый корм в новой подлёдной нише",microshield_inherited="Мелкие щитки передались потомкам",planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
     collapse="Крах общества",revival="Возрождение общества",fragmentation="Разделение общества",
     government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",
     technology="Открытие технологии",era_transition="Новая технологическая эпоха",school="Научная школа",
@@ -222,6 +223,10 @@ local function normalize(world,source,e)
         item.source="civilization"
         item.ref=e.ref
         item.data=e.data
+    elseif source=="shaorn_wild_crossing" and e.kind=="shaorn_wild_crossing_arrived" then
+        item.source="adaptation"
+        item.ref=e.ref
+        item.data=e.data
     elseif source=="adaptation" and e.kind=="kalduzh_dispersal_sustained" then
         item.ref=e.ref
         item.data=e.data -- newly made scalar snapshot, no reference to the simulation receipts
@@ -371,6 +376,44 @@ local function tidal_survey_event(world)
             source_id=r.payment.source_id,food_spent=r.payment.food,mineral_spent=r.payment.minerals}}
 end
 
+-- Arrived is written only after the actual cool-window check and both
+-- ecological ledgers were updated. Availability might expire, but the
+-- historical amount is what arrived, not today's carried reserve.
+local function shaorn_crossing_event(world)
+    local r=ShaornCrossing.status(world)
+    if not r or r.phase~="arrived" or type(r.species_id)~="string" or r.species_id==""
+        or type(r.lineage_id)~="string" or r.lineage_id=="" then return end
+    local d,a=r.depart,r.arrival
+    local left,arrived=season_stamp(d,world.meta.year),season_stamp(a,world.meta.year)
+    local map=world.planet.map.regions
+    local home,other=map[r.from],map[r.to]
+    if not left or not arrived or left~=arrived or left~=r.tick
+        or r.year~=a.year or r.season~=a.season or r.from==r.to or not home or home.id~=r.from
+        or not other or other.id~=r.to then return end
+    local witness=world.planet.shaorn_origin.precursor_observation
+    if type(witness.tick)~="number" or witness.tick>=r.tick or witness.species_id~=r.species_id
+        or witness.lineage_id~=r.lineage_id then return end
+    local ref=table.concat({"shaorn-wild-crossing",world.meta.seed,r.from,r.to,r.species_id,r.tick},":")
+    if r.choice_id~=ref or not positive_mass(d.biomass) or d.biomass>.1 or a.biomass~=d.biomass
+        or type(d.source_before)~="number" or not (d.source_before>=1 and d.source_before<math.huge)
+        or d.biomass~=math.min(.1,d.source_before*.06) or d.source_after~=d.source_before-d.biomass
+        or type(a.destination_before)~="number" or not (a.destination_before>=.35 and a.destination_before<math.huge)
+        or a.destination_after~=a.destination_before+d.biomass
+        or not positive_mass(d.water_taken) or d.water_taken~=d.biomass*.08
+        or not positive_mass(d.fresh_before) or d.fresh_after~=d.fresh_before-d.water_taken
+        or type(d.fresh_after)~="number" or d.fresh_after<.015
+        or a.carried~=d.water_taken or not positive_mass(a.used) or not positive_mass(a.delivered)
+        or a.delivered~=a.carried-a.used then return end
+    local held=r.cohort_water
+    if type(held)~="table" or held.region_id~=r.to or held.kind~="carried_in_group"
+        or held.valid_through_tick~=r.tick
+        or (held.remaining~=a.delivered and not (held.remaining==0 and held.retention_ended==true)) then return end
+    return {year=a.year,region_id=r.to,species_id=r.species_id,kind="shaorn_wild_crossing_arrived",ref=ref,
+        data={model=r.model,from_region_id=r.from,to_region_id=r.to,season=a.season,
+            species_id=r.species_id,lineage_id=r.lineage_id,biomass=a.biomass,
+            carried=a.carried,used=a.used,delivered=a.delivered}}
+end
+
 function M.collect(world)
     local h=M.initialize(world)
     local b,cl,c=world.planet.biosphere,world.planet.climate,world.civilization
@@ -384,6 +427,8 @@ function M.collect(world)
     if civic then sources[#sources+1]={"k2_civic",{civic}} end
     local survey=tidal_survey_event(world)
     if survey then sources[#sources+1]={"k2_tidal_survey",{survey}} end
+    local crossing=shaorn_crossing_event(world)
+    if crossing then sources[#sources+1]={"shaorn_wild_crossing",{crossing}} end
     local microshield,dispersal=local_microshield_event(world),local_dispersal_event(world)
     if microshield or dispersal then
         local adaptation={}

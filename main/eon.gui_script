@@ -3607,6 +3607,27 @@ local function draw_history_visit(self,g)
     return true
 end
 
+local function draw_shaorn_history_plate(self,x,y,w,h,event)
+    local places=ChronicleView.shaorn_crossing_sites(self.world,event)
+    add_box(self,x,y,w,h,COLORS.panel_alt)
+    if not places then
+        add_text(self,x,y,"ОТМЕТКИ НЕ СОХРАНИЛИСЬ",.43,COLORS.muted)
+        return
+    end
+    local offset=w*.25
+    local wide=w>270
+    local head=wide and .58 or .42
+    local site_scale=wide and .55 or .43
+    add_text(self,x,y+h*.32,"ДВА УЧАСТКА",head,COLORS.accent)
+    add_box(self,x,y+h*.10,w*.84,1,COLORS.accent_dark)
+    add_text(self,x-offset,y+h*.02,"ПОЛКА",site_scale,COLORS.muted)
+    add_text(self,x+offset,y+h*.02,"НИЗИНА",site_scale,COLORS.muted)
+    add_text(self,x-offset,y-h*.13,tostring(places.from_region_id),wide and 1.04 or .70,COLORS.selected)
+    add_text(self,x+offset,y-h*.13,tostring(places.to_region_id),wide and 1.04 or .70,COLORS.accent)
+    add_text(self,x,y-h*.13,"→",site_scale,COLORS.muted)
+    add_text(self,x,y-h*.34,"ПЕРЕХОД СОСТОЯЛСЯ",wide and .50 or .38,COLORS.accent)
+end
+
 local function draw_history_event(self, g, event, cause, effect, era)
     local cx, heading = g.width*.5, g.height-78
     local w=math.min(g.width-2*g.margin,1060)
@@ -3653,6 +3674,8 @@ local function draw_history_event(self, g, event, cause, effect, era)
     elseif event.source=="civilization" and event.kind=="k2_tidal_survey_measured" then
         require("scripts.k2_tidal_survey_panel").chronicle(self,ix,heading-192,image_width,287,event,
             {box=add_box,text=add_text,colors=COLORS})
+    elseif event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
+        draw_shaorn_history_plate(self,ix,heading-192,image_width,287,event)
     else
         add_atlas_image(self,ix,heading-192,image_width,287,ChronicleView.art(event),.20)
     end
@@ -3978,6 +4001,8 @@ local function draw_history(self, g)
         elseif event.source=="civilization" and event.kind=="k2_tidal_survey_measured" then
             require("scripts.k2_tidal_survey_panel").chronicle(self,x,iy,card_width-12,image_height,event,
                 {box=add_box,text=add_text,colors=COLORS})
+        elseif event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
+            draw_shaorn_history_plate(self,x,iy,card_width-12,image_height,event)
         elseif not pair then
             add_atlas_image(self,x,iy,card_width-12,image_height,ChronicleView.art(event),.20)
         else

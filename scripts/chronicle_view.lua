@@ -112,7 +112,35 @@ local function survey_detail(event)
     return autumn.." Община выделила корм и минералы на зимнюю проверку. "..winter
 end
 
+local function crossing_story_data(event)
+    if not event or event.source~="adaptation" or event.kind~="shaorn_wild_crossing_arrived" then return end
+    local d=event.data
+    if type(d)~="table" or d.model~="shaorn:wild-water-crossing-v1" or not scene_seasons[d.season]
+        or d.to_region_id~=event.region_id or type(d.from_region_id)~="number" or d.from_region_id<1
+        or type(d.to_region_id)~="number" or d.to_region_id<1 or d.from_region_id==d.to_region_id
+        or type(d.carried)~="number" or type(d.used)~="number" or type(d.delivered)~="number"
+        or not (d.used>0 and d.delivered>0 and d.carried<=1 and d.delivered==d.carried-d.used) then return end
+    return d
+end
+
+-- Map consumers may link the two actual regions, but never infer a still
+-- open connection or a fresh water reserve from this historical receipt.
+function M.shaorn_crossing_sites(world,event)
+    local d=crossing_story_data(event)
+    if not d then return end
+    local map=world.planet.map.regions
+    local src,dest=map[d.from_region_id],map[d.to_region_id]
+    if not src or src.id~=d.from_region_id or not dest or dest.id~=d.to_region_id then return end
+    return {from_region_id=src.id,to_region_id=dest.id}
+end
+
 function M.detail(event,world)
+    if event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
+        local d=crossing_story_data(event)
+        if not d then return "Запись о переходе не сохранилась полностью." end
+        return scene_seasons[d.season].." прохлады хватило, чтобы дикая группа спустилась с полки в низину. "..
+            "Часть пресной воды ушла в пути. Остаток дошёл вместе с группой."
+    end
     if event.source=="civilization" and event.kind=="k2_tidal_survey_measured" then return survey_detail(event) end
     local detail=event.detail or ""
     if event.source=="creator" then
