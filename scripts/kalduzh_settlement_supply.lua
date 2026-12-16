@@ -40,7 +40,8 @@ function M.enable(world)
         or type(o.deep_dispersal)~="table" or o.deep_dispersal.phase~="waiting" then return false end
     o.supply_work={version=1,model=MODEL,kind=o.kind,region_id=o.site,paid=0,reserve=0,perishable=Reserve.new(),practice=Practice.new(o.kind,o.site),
         community_enabled=o.kind=="subglacial" or nil,tidal_community_enabled=o.kind=="tidal" or nil,
-        civic_reserve_enabled=o.kind=="subglacial" or nil}
+        civic_reserve_enabled=o.kind=="subglacial" or nil,
+        civic_keeper_enabled=o.kind=="subglacial" or nil}
     return true
 end
 

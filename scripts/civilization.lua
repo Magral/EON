@@ -563,7 +563,8 @@ local function found_k2(world,year)
     town.k2_local={version=1,habitat=habitat,founding={year=year,season=4,region_id=o.site,
         count=headcount,wild_before=before,wild_after=donor[donor_key],biomass=biomass},
         founding_food=paid,last_upkeep=paid,total_local_food=paid.amount,loss_carry=0,
-        choice_reserve=not tidal and o.supply_work.civic_reserve_enabled==true and K2Reserve.new() or nil}
+        choice_reserve=not tidal and o.supply_work.civic_reserve_enabled==true
+            and K2Reserve.new(o.supply_work.civic_keeper_enabled==true) or nil}
     town.food_security=paid.amount/demand
     town.harvest=paid.amount
     o.community_id=v.id

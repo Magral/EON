@@ -325,12 +325,18 @@ local function civic_reserve_event(world)
     end
     local before,after=percent(r.local_amount),percent(r.covered)
     local season=({"Весной","Летом","Осенью","Зимой"})[r.season]
+    local actor=type(r.actor_id)=="string" and r.actor_id~="" and type(r.actor_name)=="string" and r.actor_name~=""
+        and type(r.lineage_id)=="string" and r.lineage_id~="" and r.actor_name or nil
+    local detail=actor and ("%s местных матов хватало на %d%% пайка. %s выдал корм из общего запаса; вместе с ним хватило на %d%%."):format(
+        season,before,actor,after)
+        or ("%s местных матов хватало на %d%% пайка. Община достала корм из запаса; вместе с ним хватило на %d%%."):format(season,before,after)
     return {year=r.year,region_id=r.region_id,civilization_id=r.society_id,kind="k2_civic_reserve_used",
         ref="k2_civic_reserve:"..r.settlement_id..":"..r.lot_tick,
-        detail=("%s местных матов хватало на %d%% пайка. Община достала корм из запаса; вместе с ним хватило на %d%%."):format(season,before,after),
+        detail=detail,
         data={season=r.season,settlement_id=r.settlement_id,source_id=r.source_id,lot_tick=r.lot_tick,
             local_amount=r.local_amount,requested=r.requested,spent=r.spent,reserve_before=r.reserve_before,
-            reserve_left=r.reserve_left,covered=r.covered}}
+            reserve_left=r.reserve_left,covered=r.covered,actor_id=actor and r.actor_id,
+            actor_name=actor,lineage_id=actor and r.lineage_id}}
 end
 
 function M.collect(world)
