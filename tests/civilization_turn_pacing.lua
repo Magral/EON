@@ -5,6 +5,7 @@ local Story=require "scripts.story_view"
 local Nav=require "scripts.ui_navigation"
 local Slots=require "scripts.world_slots"
 local Selector=require "scripts.turn_event_selector"
+local View=require "scripts.chronicle_view"
 local function copy(t)
     if type(t)~="table" then return t end
     local out={}
@@ -62,6 +63,28 @@ local function entry(w,id)
     error("missing authentic Chronicle record")
 end
 
+local function check_focus(w,id,related)
+    local stamp=assert(E.Save.boundary_stamp(w))
+    local status,group=T.status(w),T.group_for(w,id)
+    local current,companion=entry(w,id),entry(w,related)
+    local unrelated
+    for _,e in ipairs(w.chronicle.entries) do
+        if e.id~=id and e.id~=related then unrelated=e;break end
+    end
+    assert(unrelated)
+    local focus=assert(View.turn_focus(w,status,group))
+    assert(View.turn_role(focus,current)=="current" and View.turn_role(focus,companion)=="related"
+        and not View.turn_role(focus,unrelated))
+    status.related_ids[#status.related_ids+1]=unrelated.id
+    assert(not View.turn_role(assert(View.turn_focus(w,status,group)),unrelated))
+    assert(not View.turn_role(assert(View.turn_focus(w,status)),companion))
+    local wrong=copy(status);wrong.stop_tick=wrong.stop_tick-1
+    assert(not View.turn_focus(w,wrong,group))
+    wrong=copy(status);wrong.event_id=w.chronicle.sequence+1
+    assert(not View.turn_focus(w,wrong,group))
+    assert(E.Save.boundary_stamp(w)==stamp)
+end
+
 -- Two naturally linked pairs, produced after real official seasons on an
 -- ordinary world. Use exactly the player-facing TurnUI driver, not a bespoke
 -- loop to cross the stop. Direct setup is a fixture, not an age override.
@@ -100,6 +123,7 @@ local loaded=assert(Slots.load(1))
 assert(equal(w,loaded))
 local reopened=show(loaded,1)
 assert(reopened.history_event==145 and T.group_for(loaded,144).primary_id==145)
+check_focus(loaded,145,144)
 
 -- No zero-time duplicate chapter; next explicit turn reaches the real y182
 -- prompt. Same role and event order across a different per-call slice size.
@@ -118,6 +142,7 @@ assert(stop.phase=="chapter" and stop.event_id==158 and stop.related_ids[1]==157
 assert(loaded.meta.year==192 and entry(loaded,158).predecessor_id=="civilization_1")
 assert(entry(loaded,157).kind=="founding" and entry(loaded,158).kind=="revival")
 assert(T.related(loaded,145)[1]==144 and T.group_for(loaded,157).primary_id==158)
+check_focus(assert(Slots.load(1)),158,157)
 assert(equal(loaded,assert(Slots.load(1))))
 
 -- The same completed boundary really can include both an urgent Creator
@@ -127,6 +152,7 @@ local gate=show(ordinary,2)
 stop,frames=go(gate)
 assert(stop.phase=="choice" and stop.choice_id==10 and ordinary.meta.year==150 and frames==4)
 assert(gate.creator_modal and ordinary.creator.pending.kind=="recovery")
+assert(not View.turn_focus(ordinary,stop))
 assert(entry(ordinary,190).kind=="settlement" and entry(ordinary,190).region_id==74)
 local same_gate=assert(Slots.load(2))
 assert(equal(ordinary,same_gate) and T.status(same_gate).choice_id==10)
@@ -152,5 +178,5 @@ local packets=Selector.packets({a,other,head,protected},177*4,177)
 assert(#packets==3 and packets[1].id==146 and packets[1].related[1]==144)
 assert(packets[2].id==145 and not packets[2].related and packets[3].id==147 and not packets[3].related)
 assert(#Selector.packets({a,b},177*4)==2) -- old backlog has no proven tick
-print("EON PACING PASS: 16619 y177 145+144, y182 Creator 12, y192 158+157; 1466206 y150 genuine choice before unrelated 190 with no tick")
+print("EON PACING PASS: 16619 y177 145+144, y182 Creator 12, y192 158+157; 1466206 y150 genuine choice before unrelated 190 with no tick; persisted current/related focus is read-only")
 return true

@@ -32,8 +32,9 @@ local biome_by_name={
     ["горные области"]="alpine"
 }
 function M.biomes(event)
-    if event.source~="biome" or not event.region_id or event.region_id<1 then return end
-    local from,to=(event.detail or ""):match("^(.-) → (.-)$")
+    if event.source~="biome" or type(event.region_id)~="number" or event.region_id%1~=0
+        or event.region_id<1 or type(event.detail)~="string" then return end
+    local from,to=event.detail:match("^(.-) → (.-)$")
     return biome_by_name[from],biome_by_name[to]
 end
 local function creator_effect(event)
@@ -319,6 +320,66 @@ local function exact_grid(map,id)
     local r=map.regions[id]
     if type(r)=="table" and r.id==id and grid_index(r.x,1,map.width) and grid_index(r.y,1,map.height)
         and (r.y-1)*map.width+r.x==id then return r end
+end
+
+-- The spotlight is only the current persisted turn, not a promotion or
+-- reordering of journal rows. A historical group is not the current group.
+function M.turn_focus(world,status,group,index)
+    if not (type(status)=="table" and status.phase=="chapter" and grid_index(status.event_id,1,math.huge)) then return end
+    local year,season=world.meta.year,world.planet.climate.season_index
+    if not (grid_index(year,0,math.huge) and grid_index(season,1,4)
+        and status.stop_tick==year*4+season-1) then return end
+    local by_id=(index or M.index(world)).by_id
+    local function retained(id)
+        local e=grid_index(id,1,math.huge) and by_id[id]
+        return type(e)=="table" and e.id==id and grid_index(e.year,0,year)
+            and type(e.source)=="string" and type(e.kind)=="string" and type(e.title)=="string" and e or nil
+    end
+    local primary=retained(status.event_id)
+    if not primary then return end
+    local related={}
+    if type(status.related_ids)=="table" and type(group)=="table" and group.primary_id==primary.id
+        and grid_index(group.tick,0,status.stop_tick) and type(group.related_ids)=="table" then
+        local witnessed={}
+        for _,id in ipairs(group.related_ids) do if retained(id) then witnessed[id]=true end end
+        for _,id in ipairs(status.related_ids) do
+            if id~=primary.id and witnessed[id] then related[id]=true end
+        end
+    end
+    return {id=primary.id,year=primary.year,related=related}
+end
+
+function M.turn_role(focus,event)
+    if not focus or not event then return end
+    if event.id==focus.id then return "current" end
+    if focus.related[event.id] then return "related" end
+end
+
+-- Compact editorial headings, using a validated observation already read
+-- for the existing Facts plate. An older bare title remains a bare title.
+function M.timeline_edit(world,event,observed,biomes)
+    if observed then
+        local title
+        if observed.rule=="education_institution" then
+            title=observed.short_after=="Школа" and "Открылась школа"
+                or observed.short_after=="Университет" and "Школа стала университетом"
+        elseif observed.rule=="settlement_expansion" or observed.rule=="community_shortage_response" then
+            title="Основан посёлок"
+        elseif observed.rule=="civic_arrival" then
+            title="Приняты переселенцы"
+        end
+        local region=title and observed.region
+        if region==event.region_id and exact_grid(world.planet.map,region) then
+            local recap=observed.rule=="education_institution" and observed.short_before and observed.short_after
+                and (observed.short_before.." → "..observed.short_after) or observed.metric
+            return {title=title,region=region,family=observed.family,recap=recap}
+        end
+    end
+    local from,to=M.biomes(event)
+    if from and to and from~=to and biomes and biomes[from] and biomes[to] then
+        local region=exact_grid(world.planet.map,event.region_id) and event.region_id or nil
+        return {title=biomes[from].name.." → "..biomes[to].name,region=region,recap="Смена биома"}
+    end
 end
 
 local function read_disaster(e)
