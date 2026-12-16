@@ -42,6 +42,24 @@ local function test()
         E.Biosphere.season_step(w,state)
         w.rng_states.biosphere=state:get_state()
     end
+    local civic=assert(Slots.load(2))
+    for _=1,24 do phase_tide(civic) end
+    local tide_hold=assert(civic.civilization.settlements[1])
+    local tide_case=assert(tide_hold.k2_local)
+    assert(tide_hold.region_id==12 and tide_case.habitat=="k2:tidal-community-v1"
+        and tide_case.founding.year==6 and tide_case.founding.count==20 and tide_hold.food==0)
+    assert(math.abs(tide_case.founding.wild_before-tide_case.founding.wild_after-.2)<1e-12
+        and tide_case.founding_food.source_id=="cyanobacteria")
+    assert(E.Save.save(civic,"tidal_community"))
+    local civic_back=assert(E.Save.load("tidal_community"))
+    phase_tide(civic); phase_tide(civic_back)
+    equal(civic,civic_back)
+    assert(tide_case.last_upkeep.year==7 and tide_case.last_upkeep.season==1
+        and math.abs(tide_case.last_upkeep.amount-.013)<1e-12 and tide_hold.food==0)
+    print("EON K2 TIDAL COMMUNITY PASS site=12 founders=20 year=6 local_cyanobacteria=true exact_roundtrip=true")
+    -- Preserve exact old ecology-only branch and Creator effect checks.
+    buffered.planet.kalduzh_origin.supply_work.tidal_community_enabled=nil
+    world.planet.kalduzh_origin.supply_work.tidal_community_enabled=nil
     for _=1,32 do phase_tide(buffered) end
     assert(E.Save.save(buffered,"tidal_stress_initial"))
     local unbuffered=assert(E.Save.load("tidal_stress_initial"))

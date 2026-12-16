@@ -315,7 +315,11 @@ local function new_tidal(seed)
     files[path("eon_world_3")],files[path("eon_world_3_backup")]=nil,nil
     local ticket,card=Slots.preview_kalduzh_world(seed,"tidal")
     assert(ticket,card)
-    return assert(Slots.create_from_preview(3,ticket))
+    local w=assert(Slots.create_from_preview(3,ticket))
+    -- Prior ecology-only slot: this effect is measured against the old
+    -- wild population, not a town that now maintains its own food budget.
+    w.planet.kalduzh_origin.supply_work.tidal_community_enabled=nil
+    return w
 end
 local tidal=new_tidal(1152019)
 assert(not E.Creator.kalduzh_tidal_stress(tidal))

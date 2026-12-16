@@ -39,7 +39,7 @@ function M.enable(world)
     elseif not o.deep_precursor or not DarkMats.destination_supply(world)
         or type(o.deep_dispersal)~="table" or o.deep_dispersal.phase~="waiting" then return false end
     o.supply_work={version=1,model=MODEL,kind=o.kind,region_id=o.site,paid=0,reserve=0,perishable=Reserve.new(),practice=Practice.new(o.kind,o.site),
-        community_enabled=o.kind=="subglacial" or nil}
+        community_enabled=o.kind=="subglacial" or nil,tidal_community_enabled=o.kind=="tidal" or nil}
     return true
 end
 
@@ -56,18 +56,30 @@ local function applied_stamp(world,season)
     return year,stamp(year,season)
 end
 
+local function tidal_food(world,o,require_coast)
+    local map=world.planet.map
+    local site=map.regions[o.site]
+    if not site or site.biome~="ocean" then return end
+    local coast=false
+    for _,id in ipairs(site.neighbors or {}) do
+        if map.regions[id] and map.regions[id].biome~="ocean" then coast=true;break end
+    end
+    if require_coast and not coast then return end
+    for _,s in ipairs(world.planet.biosphere.species) do
+        if s.id=="cyanobacteria" and s.role=="producer" and not s.extinct
+            and type(s.populations)=="table" then
+            return s.populations,o.site,s.id,1
+        end
+    end
+end
+
 local function tide_source(world,o)
     local id,donor,amount=Tidal.measure(world)
     if id~=o.site or not finite(amount) or amount<DONOR_MIN then return end
     local mats_in_diet=false
     for _,prey in ipairs(donor.diet or {}) do if prey=="cyanobacteria" then mats_in_diet=true; break end end
     if not mats_in_diet then return end
-    for _,s in ipairs(world.planet.biosphere.species) do
-        if s.id=="cyanobacteria" and s.role=="producer" and not s.extinct
-            and type(s.populations)=="table" then
-            return s.populations,id,s.id,1
-        end
-    end
+    return tidal_food(world,o)
 end
 
 local function deep_source(world,o,now)
@@ -189,15 +201,21 @@ function M.practice_season(world,season)
             if mineral>0 then region.minerals=region.minerals-mineral end
         end})
 end
--- The first society uses a genuinely repeated local technique and the same
--- local food/retained floor. No ordinary map producer or new stock is drawn.
+-- A native society may only form on a new opted branch after the same
+-- local practice was taught and repeated. Neither ecology is a fallback
+-- for the other; founders and their food are taken from distinct ledgers.
 function M.community_founder(world,year)
     local o=origin(world)
     local w=work(o)
-    if not w or w.community_enabled~=true or o.kind~="subglacial" or o.community_id or world.meta.year~=year then return end
+    if not w or o.community_id or world.meta.year~=year then return end
+    local tidal=o.kind=="tidal"
+    if (tidal and w.tidal_community_enabled~=true)
+        or (not tidal and w.community_enabled~=true) then return end
+    local source_id=tidal and "cyanobacteria" or "kalduzh_dark_mats"
+    local method=tidal and "braced_shore_cache" or "screened_mats_cache"
     local p=w.practice
     if type(p)~="table" or p.version~=1 or p.kind~=o.kind or p.region_id~=o.site
-        or p.method~="screened_mats_cache" or p.phase~="confirmed" then return end
+        or p.method~=method or p.phase~="confirmed" then return end
     local a,b,transfer=p.first_trial,p.repeat_trial,p.lesson
     if type(a)~="table" or type(b)~="table" or type(transfer)~="table"
         or type(a.start)~="table" or type(a.proof)~="table"
@@ -206,31 +224,46 @@ function M.community_founder(world,year)
         or p.groups[2].known~=true or a.start.lead~=1 or b.start.lead~=2
         or a.start.region_id~=o.site or b.start.region_id~=o.site or transfer.region_id~=o.site
         or a.proof.region_id~=o.site or b.proof.region_id~=o.site
-        or a.start.source_id~="kalduzh_dark_mats" or b.start.source_id~="kalduzh_dark_mats"
-        or transfer.source_id~="kalduzh_dark_mats" or transfer.lead~=1 or transfer.receiver~=2
+        or a.start.source_id~=source_id or b.start.source_id~=source_id
+        or transfer.source_id~=source_id or transfer.lead~=1 or transfer.receiver~=2
         or not positive(a.proof.gain) or not positive(b.proof.gain)
-        or not positive(transfer.food_cost) then return end
+        or not positive(transfer.food_cost)
+        or (tidal and (not positive(a.start.mineral_cost) or not positive(b.start.mineral_cost))) then return end
     local a_start,a_proof,share,b_start,b_proof=stamp(a.start.year,a.start.season),
         stamp(a.proof.year,a.proof.season),stamp(transfer.year,transfer.season),
         stamp(b.start.year,b.start.season),stamp(b.proof.year,b.proof.season)
     local now=stamp(year,4)
     if not a_start or not a_proof or not share or not b_start or not b_proof
         or not (a_start<a_proof and a_proof<share and share<b_start and b_start<b_proof and b_proof<=now) then return end
-    local stock,key,id,floor=deep_source(world,o,now)
+    local stock,key,id,floor
+    local donor,donor_key,protected
+    if tidal then
+        local _,species=Tidal.measure(world)
+        if not species then return end
+        stock,key,id,floor=tide_source(world,o)
+        if not tidal_food(world,o,true) then return end
+        donor,donor_key,protected=species.populations,o.site,0
+    else
+        stock,key,id,floor=deep_source(world,o,now)
+        local d=o.deep_precursor
+        if not stock then return end
+        donor,donor_key,protected=d,"population",(d.microshield and d.microshield.population) or 0
+    end
     if not stock then return end
-    return o,stock,floor,p.method,b.proof.year,b.proof.season
+    return o,stock,key,id,floor,p.method,b.proof.year,b.proof.season,donor,donor_key,protected
 end
 
--- Returns a matching food stock even after the wild donor has been debited.
--- The local colony, its offshoot and this community do not duplicate money
--- or biomass when one of the others has lost access or disappeared.
-function M.community_mats(world,site)
+-- Returns only compatible local food, including after the wild donor has
+-- been debited. A shoreline collects live cyanobacteria, not any nearby
+-- surface producer; a sheltered deep community uses its independent mats.
+function M.community_source(world,site,habitat)
     local o=origin(world)
-    if not o or o.kind~="subglacial" or o.site~=site or not o.community_id
-        or world.planet.map.regions[site].biome~="ocean" then return end
+    if not o or o.site~=site or not o.community_id or world.planet.map.regions[site].biome~="ocean" then return end
+    if o.kind=="tidal" and habitat=="k2:tidal-community-v1" then return tidal_food(world,o,true) end
+    if o.kind~="subglacial" or habitat~="k2:subglacial-community-v1" then return end
     local m=o.dark_mats
     if type(m)=="table" and m.version==1 and m.model=="k2:local-chemical-supply-v1"
         and m.region_id==site and finite(m.stock) and finite(m.capacity)
-        and m.stock>=0 and m.stock<=m.capacity then return m,.25 end
+        and m.stock>=0 and m.stock<=m.capacity then return m,"stock","kalduzh_dark_mats",.25 end
 end
 return M

@@ -22,6 +22,7 @@ end
 local SUBSISTENCE = {
     general = {name="Смешанное хозяйство", technology="Земледелие и разведение"},
     kalduzh_subglacial = {name="Подлёдные маты",technology="Защищённое хранение"},
+    kalduzh_tidal = {name="Береговые маты",technology="Береговые упоры"},
     aquatic = {name="Водное хозяйство", innovation="managed_filtration", technology="Управляемые фильтрационные угодья",
         biomes={ocean=true, wetland=true}},
     pastoral = {name="Маршрутное хозяйство", innovation="seasonal_ranges", technology="Сезонные маршруты выпаса",
@@ -523,43 +524,48 @@ end
 -- K2's existing per-season uptake units, not generic surface agriculture.
 local K2_PERSONS,K2_WILD_REMAINDER,K2_RATION=20,.05,.26/100/4
 local K2_HABITAT="k2:subglacial-community-v1"
-local function k2_payment(m,floor,amount,year,season,site)
-    local before=m and m.stock or 0
+local K2_TIDAL="k2:tidal-community-v1"
+local function k2_payment(m,key,source_id,floor,amount,year,season,site)
+    local before=m and positive(m[key]) or 0
     local taken=math.min(amount,math.max(0,before-(floor or 0)))
-    if m then m.stock=before-taken end
-    return {year=year,season=season,region_id=site,source_id="kalduzh_dark_mats",
+    if m then m[key]=before-taken end
+    return {year=year,season=season,region_id=site,source_id=source_id,
         stock_before=before,amount=taken,stock_after=before-taken,requested=amount}
 end
 local function found_k2(world,year)
     local c=world.civilization
     local raw=world.planet.kalduzh_origin
-    if type(raw)~="table" or raw.kind~="subglacial" or raw.community_id then return end
-    local o,m,floor,method,learn_year,learn_season=K2Supply.community_founder(world,year)
+    if type(raw)~="table" or raw.community_id then return end
+    local o,m,key,id,floor,method,learn_year,learn_season,donor,donor_key,protected=K2Supply.community_founder(world,year)
     if not o or not can_found(c) or occupied(c)[o.site] then return end
-    local d=o.deep_precursor
+    local tidal=o.kind=="tidal"
+    local habitat=tidal and K2_TIDAL or K2_HABITAT
     local headcount=K2_PERSONS
     local biomass=headcount/100
-    local remainder=d.population-((d.microshield and d.microshield.population) or 0)-biomass
+    local before=positive(donor[donor_key])
+    local remainder=before-protected-biomass
     local demand=headcount*K2_RATION
-    if remainder<K2_WILD_REMAINDER or m.stock-floor<demand or not room(c) then return end
-    local before=d.population
-    d.population=before-biomass -- existing wild mass, not a population grant
-    local paid=k2_payment(m,floor,demand,year,4,o.site)
+    if remainder<K2_WILD_REMAINDER or positive(m[key])-floor<demand or not room(c) then return end
+    donor[donor_key]=before-biomass -- existing wild mass, not a population grant
+    local paid=k2_payment(m,key,id,floor,demand,year,4,o.site)
     c.sequence=c.sequence+1
-    local v={id="civilization_"..c.sequence,species_id="kalduzh_deep_precursor",name="Подлёдная община кальдужей",
-        origin_year=year,population=headcount,knowledge=0,tech_level=0,subsistence="kalduzh_subglacial",
+    local v={id="civilization_"..c.sequence,species_id=tidal and "kalduzh_precursor" or "kalduzh_deep_precursor",
+        name=tidal and "Приливная община кальдужей" or "Подлёдная община кальдужей",
+        origin_year=year,population=headcount,knowledge=0,tech_level=0,subsistence=tidal and "kalduzh_tidal" or "kalduzh_subglacial",
         technologies={},culture={cooperation=.55,curiosity=.45,conservation=.55},stability=.7,extinct=false,
-        k2_community={version=1,habitat=K2_HABITAT,site=o.site,technique=method,
+        k2_community={version=1,habitat=habitat,site=o.site,technique=method,
             technique_year=learn_year,technique_season=learn_season}}
     c.societies[#c.societies+1]=v
     local town=new_settlement(c,v,o.site,headcount,0,0)
-    town.k2_local={version=1,habitat=K2_HABITAT,founding={year=year,season=4,region_id=o.site,
-        count=headcount,wild_before=before,wild_after=d.population,biomass=biomass},
+    town.k2_local={version=1,habitat=habitat,founding={year=year,season=4,region_id=o.site,
+        count=headcount,wild_before=before,wild_after=donor[donor_key],biomass=biomass},
         founding_food=paid,last_upkeep=paid,total_local_food=paid.amount,loss_carry=0}
     town.food_security=paid.amount/demand
     town.harvest=paid.amount
     o.community_id=v.id
-    event(world,"founding",year,v,o.site,"Община основана подо льдом после передачи и самостоятельного повторения местного приёма хранения.")
+    event(world,"founding",year,v,o.site,tidal
+        and "Приливная община основана после самостоятельной повторной постройки берегового упора."
+        or "Община основана подо льдом после передачи и самостоятельного повторения местного приёма хранения.")
 end
 
 function M.k2_season(world,season)
@@ -572,12 +578,13 @@ function M.k2_season(world,season)
     for _,town in ipairs(c.settlements) do
         local k=town.k2_local
         if town.civilization_id==o.community_id and town.region_id==o.site and town.population>0
-            and k and k.version==1 and k.habitat==K2_HABITAT then
+            and k and k.version==1 and (k.habitat==K2_HABITAT or k.habitat==K2_TIDAL) then
             local prior=k.last_upkeep
             if type(prior)~="table" or prior.year>year or (prior.year==year and prior.season>=season) then return end
             local need=town.population*K2_RATION
-            local m,floor=K2Supply.community_mats(world,o.site)
-            local now=k2_payment(m,floor,need,year,season,o.site)
+            local m,key,id,floor=K2Supply.community_source(world,o.site,k.habitat)
+            local now=k2_payment(m,key,id or (k.habitat==K2_TIDAL and "cyanobacteria" or "kalduzh_dark_mats"),
+                floor,need,year,season,o.site)
             k.total_local_food=k.total_local_food+now.amount
             k.last_upkeep=now
             town.food_security=clamp(now.amount/need,0,1)
@@ -591,7 +598,8 @@ function M.k2_season(world,season)
             for _,v in ipairs(c.societies) do
                 if v.id==town.civilization_id and v.k2_community then
                     if town.population==0 and not v.extinct then
-                        event(world,"abandoned",year,v,town.region_id,"Исчерпан местный подлёдный корм.")
+                        event(world,"abandoned",year,v,town.region_id,k.habitat==K2_TIDAL
+                            and "Исчерпан местный береговой корм." or "Исчерпан местный подлёдный корм.")
                         event(world,"collapse",year,v,town.region_id,"Община не пережила нехватку корма.")
                         v.extinct=true
                     end
