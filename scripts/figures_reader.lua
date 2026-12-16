@@ -42,6 +42,96 @@ local function season_date(e)
     return season.." "..e.year.."-го года"
 end
 
+local function key(v) return type(v)=="string" and v~="" end
+local function positive_id(v) return finite(v) and v%1==0 and v>0 end
+
+-- Link to the lineage observed at the archived founding, not to a person
+-- claimed to have founded the town. A present-day town or matching species
+-- alone is not evidence; the original first-observation row must survive.
+function M.founding_target(world,id)
+    local ch=world.chronicle
+    local c=world.civilization
+    local current=world.meta and world.meta.year
+    local registry=type(c)=="table" and c.figures
+    if not positive_id(id) or not positive_id(current) or type(registry)~="table"
+        or type(registry.lines)~="table" or type(registry.events)~="table"
+        or type(ch)~="table" or type(ch.entries)~="table" then return end
+    local event
+    for _,e in ipairs(ch.entries) do
+        if type(e)=="table" and e.id==id then
+            if event then return end
+            event=e
+        end
+    end
+    if not event or event.source~="civilization" or event.kind~="founding"
+        or event.predecessor_id or not positive_id(event.year) or event.year>current
+        or not positive_id(event.region_id) or not key(event.society_id)
+        or type(c.societies)~="table" then return end
+    -- Standard older entries omit species_id. The persistent society row is
+    -- authoritative by its exact ID (never by a name or the site's occupant).
+    local society
+    for _,row in ipairs(c.societies) do
+        if type(row)=="table" and row.id==event.society_id then
+            if society then return end
+            society=row
+        end
+    end
+    if not society or society.origin_year~=event.year or society.predecessor_id or not key(society.species_id)
+        or (key(event.species_id) and event.species_id~=society.species_id) then return end
+
+    local match,line_index
+    for li,line in ipairs(registry.lines) do
+        if type(line)=="table" and line.society_id==event.society_id then
+            if match then return end
+            match,line_index=line,li
+        end
+    end
+    if not match or match.species_id~=society.species_id or match.origin_year~=event.year
+        or not key(match.id) or not key(match.settlement_id) or type(match.people)~="table" then return end
+    local first=match.people[1]
+    if type(first)~="table" or not key(first.id) or not key(first.name) or first.lineage_id~=match.id
+        or first.species_id~=match.species_id or first.first_seen~=event.year
+        or first.parent_id~=nil or first.birth_year~=nil then return end
+    for i,family in ipairs(registry.lines) do
+        if i~=line_index and type(family)=="table" and family.id==match.id then return end
+    end
+    for i,person in ipairs(match.people) do
+        if i~=1 and type(person)=="table" and person.id==first.id then return end
+    end
+    local record
+    for _,e in ipairs(registry.events) do
+        if type(e)=="table" and e.kind=="observed" and e.figure_id==first.id then
+            if record then return end
+            record=e
+        end
+    end
+    if not record or not positive_id(record.id) or record.lineage_id~=match.id or record.society_id~=event.society_id
+        or record.settlement_id~=match.settlement_id or record.region_id~=event.region_id
+        or record.year~=event.year or record.parent_id~=nil then return end
+    return {event_id=id,line_index=line_index,line_id=match.id}
+end
+
+-- Dates already stored on the figure; aging_year is never a death date.
+function M.life_labels(v,year)
+    local p,line=v.person,v.line
+    local labels={}
+    if not positive_id(year) or not positive_id(p.first_seen) or p.first_seen>year then return labels end
+    local born=p.birth_year==p.first_seen
+    labels[1]=(born and "Рождение: " or "Первая запись: ")..p.first_seen
+    local dead=p.status=="dead" and positive_id(p.death_year)
+        and p.death_year>p.first_seen and p.death_year<=year
+        and (not line.untraced or positive_id(line.untraced) and line.untraced>p.death_year)
+    local lost=p.status=="untraced" and positive_id(line.untraced)
+        and line.untraced>p.first_seen and line.untraced<=year and not p.death_year
+    if born and positive_id(p.adult_year) and p.adult_year>p.birth_year and p.adult_year<=year
+        and (p.status=="resident" or dead and p.death_year>p.adult_year or lost and line.untraced>p.adult_year) then
+        labels[#labels+1]="Зрелость: "..p.adult_year
+    end
+    if dead then labels[#labels+1]="Смерть: "..p.death_year
+    elseif lost then labels[#labels+1]="След потерян: "..line.untraced end
+    return labels
+end
+
 -- This is civic, not the generic inherited reserve under line.reserve.
 -- Keep earlier paid work even after the lot is gone or its keeper is untraced.
 local function keeper_work(line,p)
