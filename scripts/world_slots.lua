@@ -4,6 +4,7 @@ local FoodView = require "scripts.kalduzh_food_view"
 local KalduzhHomeworld = require "scripts.kalduzh_homeworld_timeline"
 local KalduzhScenario = require "scripts.kalduzh_homeworld_scenario"
 local KalduzhSupply = require "scripts.kalduzh_settlement_supply"
+local ChronicleStart = require "scripts.chronicle_start"
 
 local M = {}
 local SLOTS = { "eon_world", "eon_world_2", "eon_world_3" }
@@ -75,6 +76,7 @@ local function archive_entry(world, reason, active, preparing)
             outcome_year = outcome and outcome.year or nil,
             stopped = outcome ~= nil and not world.planetary.observing,
             kalduzh_origin = origin_summary(world),
+            chronicle_start = ChronicleStart.is_episode(world) or nil,
             -- Never relabel a mature world's current stock as its initial model.
             kalduzh_initial_food = preparing and FoodView.read(world.planet) or nil
         }
@@ -191,6 +193,30 @@ function M.create_from_preview(index, ticket)
     if not world then return nil, "new_world_preview_expired" end
     prepared[ticket]=nil -- single use, even on storage failure
     return EON.Save.write_new(world,SLOTS[index])
+end
+
+-- Explicit Archive launch. The active world is not touched while generating,
+-- viewing or cancelling; only a ready inactive empty slot can be committed.
+function M.begin_chronicle_start()
+    return ChronicleStart.begin()
+end
+
+function M.step_chronicle_start(ticket,budget)
+    return ChronicleStart.step(ticket,budget,function(world)
+        return copy(archive_entry(world,nil,false,true))
+    end)
+end
+
+function M.cancel_chronicle_start(ticket)
+    ChronicleStart.cancel(ticket)
+end
+
+function M.create_from_chronicle_start(index,ticket)
+    if not SLOTS[index] then return nil,"invalid_world_slot" end
+    if M.active()==index then return nil,"new_world_slot_active" end
+    return ChronicleStart.commit(ticket,function(world)
+        return EON.Save.write_new(world,SLOTS[index])
+    end)
 end
 
 function M.open(index, options)

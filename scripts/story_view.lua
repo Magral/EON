@@ -34,6 +34,7 @@ function M.connect(s,enabled)
     end
     s.story_line,s.story_page,s.story_open,s.story_map=1,1,false,false
     s.story_notes_mode,s.story_reading=false,false
+    s.story_destination=nil
     s.story_wait,s.story_step,s.story_reply=nil,nil,nil
 end
 
@@ -106,12 +107,30 @@ function M.open_retained(s,id)
     Navigation.show(s,"history")
     s.story_lines,s.story_line,s.story_page=lines,i,j
     s.story_open,s.story_notes_mode,s.story_map,s.story_reading=true,false,false,false
+    s.story_destination=nil
     s.story_picture_probe=nil
     if s.android_probe then
         print(("EON LEGACY TURN UI PAGE id=%d year=%d region=%d kind=%s moved=%s cost=%s delivered=%s"):format(
             found.id,found.year,found.region,found.action,tostring(found.moved),tostring(found.cost),tostring(found.delivered)))
     end
     return true
+end
+
+-- Read today's settlement by historical identity. Occupancy of the same
+-- region by someone else is not proof, and a donor is not a new colony.
+function M.destination(world,c)
+    if not (c and c.decision and type(c.other)=="string" and c.other_region~=c.region) then return end
+    local founded=c.action=="resettle" and c.result=="moved" and c.arrival
+        and c.arrival.id==c.other and c.arrival.region==c.other_region
+    local hosted=c.action=="receive" and c.result=="moved" and c.moved and c.moved>0
+    local gave_food=type(c.delivered)=="number" and c.delivered>0
+    if not (founded or hosted or gave_food) then return end
+    for _,town in ipairs(world.civilization.settlements) do
+        if town.id==c.other and town.region_id==c.other_region and town.population>0 then
+            return {id=town.id,region=town.region_id,year=world.meta.year,population=town.population,
+                food=town.food,founding=founded and c.year or nil}
+        end
+    end
 end
 
 function M.action(s,action,save)
@@ -128,6 +147,11 @@ function M.action(s,action,save)
         return true
     end
     if action=="story_notes" or action=="story_open" or action=="view_history" and s.story_map then
+        if s.story_destination and action~="story_notes" then
+            local id=s.story_destination
+            s.story_destination=nil
+            if M.open_retained(s,id) then return true end
+        end
         if not s.story_map then
             local notes=action=="story_notes"
             if s.story_notes_mode~=notes then s.story_line,s.story_page,s.story_reading=1,1,false end
@@ -150,13 +174,17 @@ function M.action(s,action,save)
     elseif action=="story_branch" or action=="story_back" then
         s.story_line=(s.story_line-1+(action=="story_branch" and 1 or -1))%#s.story_lines+1
         s.story_page=1
-    elseif action=="story_map" then
-        s.selected_region=s.story_lines[s.story_line].pages[s.story_page].region or s.selected_region
+    elseif action=="story_map" or action=="story_map_dest" then
+        local c=s.story_lines[s.story_line].pages[s.story_page]
+        local d=action=="story_map_dest" and M.destination(s.world,c)
+        if action=="story_map_dest" and not d then return true end
+        s.story_destination=d and c.id or nil
+        s.selected_region=d and d.region or c.region or s.selected_region
         s.region_species_pinned=false
         s.story_map,s.story_open=true,false
         Navigation.show(s,"map")
     else
-        if action:match("^view_") then s.story_open,s.story_map,s.story_reading=false,false,false end
+        if action:match("^view_") then s.story_open,s.story_map,s.story_reading,s.story_destination=false,false,false,nil end
         return false
     end
     s.story_picture_probe=nil
@@ -512,6 +540,13 @@ function M.draw(s,g,u)
 
     local rail=39
     button(s,left+76,rail,152,34,c.region and "НА КАРТЕ · "..c.region or "КАРТА","story_map",false)
+    local destination=s.turn_clock and M.destination(s.world,c)
+    if destination then
+        local edge=left+161
+        local span=math.min(188,cx-174-edge)
+        button(s,edge+span*.5,rail,span,34,(destination.founding and "К ПОСЁЛКУ · " or "К СОСЕДЯМ · ")..
+            destination.region,"story_map_dest",true)
+    end
     button(s,left+w-66,rail,132,34,reading and "К СЦЕНЕ" or "ЧИТАТЬ","story_reading",true)
     if #line.pages>1 then
         button(s,cx-111,rail,110,34,"<  НАЗАД","story_prev",false)

@@ -4638,6 +4638,8 @@ local function draw_worlds(self, g)
     local heading=add_text(self,modal and center or g.margin*2,g.height-47,"АРХИВ МИРОВ",.85,COLORS.accent)
     if not modal then gui.set_pivot(heading,gui.PIVOT_W) end
     if self.seed_slot then
+        local start=require "scripts.chronicle_start_view"
+        if start.draw(self,g,{box=add_box,text=add_text,button=add_button,colors=COLORS,planet=draw_world_preview}) then return end
         local draft=self.archive_preview_draft
         if can_preview_archive(self) and draft then
             add_text(self,center,g.height*.80,archive_origin_label(draft.origin) or
@@ -4661,8 +4663,12 @@ local function draw_worlds(self, g)
         end
         local origin=can_preview_archive(self) and archive_origin_label(self.seed_shaorn and "shaorn" or self.archive_origin_mode)
         if empty_seed_slot(self) and not self.archive_origin_mode then
-            add_button(self,center,g.height*.79,231,32,self.seed_shaorn and "ПРОБА ШАОРНОВ  ·  ВКЛ." or "ПРОБА ШАОРНОВ",
-                "seed_shaorn_toggle",self.seed_shaorn)
+            local chronicle=start.allowed(self)
+            add_button(self,center-(chronicle and 137 or 0),g.height*.79,231,32,
+                self.seed_shaorn and "ПРОБА ШАОРНОВ  ·  ВКЛ." or "ПРОБА ШАОРНОВ","seed_shaorn_toggle",self.seed_shaorn)
+            if chronicle then
+                add_button(self,center+135,g.height*.79,282,32,"ХРОНИКА: ДВА ДОМА","chronicle_entry_setup",true)
+            end
         end
         add_text(self, center, g.height * .70, origin or ("СИД МИРА · СЛОТ " .. self.seed_slot), .82, COLORS.text)
         add_text(self, center, g.height * .62, self.seed_entry or "", .9, COLORS.selected)
@@ -4733,6 +4739,7 @@ local function draw_worlds(self, g)
             local origin=preview.kalduzh_origin
             local seed_label="СИД "..entry.seed
             if origin then seed_label=seed_label..(origin.kind=="tidal" and " · ПРИЛИВЫ" or " · ПОДО ЛЬДОМ") end
+            if preview.chronicle_start then seed_label="ХРОНИКА  ·  ДВА ДОМА" end
             add_text(self,x,detail_y-21,compact_species_name(seed_label,card_width-15,.43),.43,
                 origin and COLORS.accent or COLORS.muted)
             add_text(self,x,detail_y-42,compact_species_name(status,card_width-15,.46),.46,tone)
@@ -5123,7 +5130,15 @@ local function render(self)
         local center=g.width*.5
         local line=self.story_lines and self.story_lines[self.story_line]
         local chapter=line and line.pages[self.story_page]
-        if chapter and chapter.region then
+        local destination=self.story_destination and chapter and chapter.id==self.story_destination
+            and Story.destination(self.world,chapter)
+        if destination and self.selected_region==destination.region then
+            local f=(("%.3f"):format(destination.food):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
+            local p=(("%.1f"):format(destination.population):gsub("%.0$",""):gsub("%.",","))
+            add_box(self,center,137,374,46,COLORS.panel)
+            add_text(self,center,146,("ПОСЁЛОК %d  ·  ТЕКУЩИЙ ГОД %d"):format(destination.region,destination.year),.58,COLORS.selected)
+            add_text(self,center,128,("Жителей: %s  ·  Запас пищи: %s"):format(p,f),.53,COLORS.text)
+        elseif chapter and chapter.region then
             add_box(self,center,124,226,24,COLORS.panel)
             add_text(self,center,124,("ГЛАВА: %d ГОД  ·  СЕЙЧАС: %d"):format(chapter.year,self.world.meta.year),
                 .62,COLORS.text)
@@ -5312,14 +5327,21 @@ local function apply_world_action(self, action)
     if self.archive_preview_saved then
         self.archive_preview_saved,self.world_status=nil,nil
     end
-    if action == "view_worlds" then
+    if action=="chronicle_entry_setup" then
+        require("scripts.chronicle_start_view").open(self)
+    elseif action:match("^chronicle_entry_") then
+        local opened,index=require("scripts.chronicle_start_view").action(self,action)
+        if opened then set_world(self,opened,index,false) end
+    elseif action == "view_worlds" then
         self.archive_preview_draft=nil
+        require("scripts.chronicle_start_view").close(self)
         Navigation.enter_worlds(self)
         self.confirm_slot, self.world_status = nil, nil
         self.archive_previews = self.archive_previews or {}
         self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked, self.archive_previews)
     elseif action == "world_close" then
         self.archive_preview_draft=nil
+        require("scripts.chronicle_start_view").close(self)
         Navigation.close_worlds(self)
     elseif action == "world_cancel" then
         self.confirm_slot = nil
@@ -5722,14 +5744,14 @@ local function apply_action(self, action)
         self.founding_read=nil
     end
     if Story.action(self,action,save_world) then
-        if action=="story_map" and require("pixel.scene").enabled() then
+        if (action=="story_map" or action=="story_map_dest") and require("pixel.scene").enabled() then
             self.map_layers.map="biome"
-            require("pixel.scene").focus(self,self.selected_region)
+            require("pixel.scene").focus(self,self.selected_region,self.story_destination and "CHRONICLE TOWN")
         end
         self.scene_dirty=true
         if self.android_probe then
             print("EON STORY ACTION "..action)
-            if action=="story_map" then
+            if action=="story_map" or action=="story_map_dest" then
                 print("EON STORY VISIT region="..self.selected_region.." world_year="..self.world.meta.year
                     .." season="..self.world.planet.climate.season_index)
             end
@@ -6283,6 +6305,7 @@ function update(self, dt)
     if not self.orbital_target then self.orbital_job=nil end
     if self.view == "worlds" then
         self.planet_surface_job = nil
+        if self.chronicle_entry then require("scripts.chronicle_start_view").tick(self) end
         if self.scene_dirty or self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then
             render(self)
         else

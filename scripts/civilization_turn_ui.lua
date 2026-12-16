@@ -96,6 +96,7 @@ local function legacy_quote(s,q)
     s.legacy_modal={world=s.world,slot=s.world_index,quote=q}
     s.legacy_first,s.legacy_error=1,nil
     s.selected_region=q.region
+    require("pixel.scene").focus(s,q.region,"CHRONICLE HOME")
     if s.android_probe then
         print(("EON LEGACY TURN UI QUOTE region=%d offered=%d year=%d season=%d choices=%d"):format(
             q.region,q.year,s.world.meta.year,s.world.planet.climate.season_index,#q.actions))
