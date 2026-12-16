@@ -2,6 +2,7 @@
 -- debit, not an adult, a job, civilization, storage lifetime, or proof of reason.
 local Tidal=require "scripts.kalduzh_tidal_stress"
 local DarkMats=require "scripts.kalduzh_dark_mats"
+local Reserve=require "scripts.kalduzh_reserve"
 local M={}
 local MODEL="k2:local-supply-v1"
 -- Design calibration: two seasons at 20/100 biomass × .26 uptake / 4.
@@ -36,7 +37,7 @@ function M.enable(world)
         if region~=o.site then return false end
     elseif not o.deep_precursor or not DarkMats.destination_supply(world)
         or type(o.deep_dispersal)~="table" or o.deep_dispersal.phase~="waiting" then return false end
-    o.supply_work={version=1,model=MODEL,kind=o.kind,region_id=o.site,paid=0,reserve=0}
+    o.supply_work={version=1,model=MODEL,kind=o.kind,region_id=o.site,paid=0,reserve=0,perishable=Reserve.new()}
     return true
 end
 
@@ -126,20 +127,27 @@ function M.season(world,season)
     local valid,last=receipts(w)
     if not valid then return nil,"invalid_receipts" end
     if when<=last then return nil,"already_paid" end
-    if w.paid>=2 then return nil,"limit" end
+    local renewing=w.paid==2 and Reserve.renewal_due(world,when)
+    if w.paid>=2 and not renewing then return nil,"limit" end
     local stock,key,id,floor
     if o.kind=="tidal" then stock,key,id,floor=tide_source(world,o)
     else stock,key,id,floor=deep_source(world,o,when) end
     if not stock then return nil,"source_unavailable" end
     local before=stock[key]
     if not finite(before) or before-RATION<floor then return nil,"retain_floor" end
+    if w.perishable and not Reserve.deposit_allowed(world,when) then return nil,"storage_unavailable" end
     local after=before-RATION
     local r={year=year,season=season,kind=o.kind,region_id=o.site,source_id=id,
         stock_before=before,amount=RATION,stock_after=after}
+    if w.perishable then Reserve.take_deposit(world,when,RATION,renewing) end
     stock[key]=after
-    w.paid=w.paid+1
-    w.reserve=w.paid*RATION
-    w[w.paid==1 and "first" or "second"]=r
+    if renewing then
+        w.renewal=r
+    else
+        w.paid=w.paid+1
+        w.reserve=w.paid*RATION -- historical first two deposits, not currently usable food
+        w[w.paid==1 and "first" or "second"]=r
+    end
     return receipt_copy(r)
 end
 
@@ -147,7 +155,8 @@ function M.status(world)
     local w=work(origin(world))
     if not w or not receipts(w) then return nil end
     return {version=w.version,kind=w.kind,region_id=w.region_id,paid=w.paid,reserve=w.reserve,
-        first=receipt_copy(w.first),second=receipt_copy(w.second)}
+        first=receipt_copy(w.first),second=receipt_copy(w.second),renewal=receipt_copy(w.renewal),
+        storage=Reserve.status(world)}
 end
 
 return M

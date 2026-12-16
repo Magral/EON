@@ -3,6 +3,7 @@ local SpeciesFit = require "scripts.species_habitat_fit"
 local Tidal = require "scripts.kalduzh_tidal_stress"
 local DarkMats = require "scripts.kalduzh_dark_mats"
 local KalduzhSupply = require "scripts.kalduzh_settlement_supply"
+local KalduzhReserve = require "scripts.kalduzh_reserve"
 local Ecology = require "scripts.ecology"
 EON.Ecology = Ecology
 local Civilization = require "scripts.civilization"
@@ -1448,6 +1449,11 @@ function Biosphere.season_step(world, rng)
     if run and run.mode=="active" and not run.start then Situations.changes.begin(world,run,year) end
     if season_index == 1 then Climate.begin_year(world, year) end
     Climate.apply_season(world, season_index)
+    local origin=world.planet.kalduzh_origin
+    local work=type(origin)=="table" and origin.supply_work
+    if type(work)=="table" and work.perishable then
+        KalduzhReserve.begin(world,season_index)
+    end
     DarkMats.season(world)
     biosphere.current_season_index = season_index
 
@@ -1461,8 +1467,7 @@ function Biosphere.season_step(world, rng)
     Biosphere.migrate(map, biosphere, migration_scale, season_index ~= 1, run and run.start and run)
     -- Reserve work draws from real local stock after regular feeding and
     -- seasonal ecology. A preflight projection or old save cannot opt in.
-    local origin=world.planet.kalduzh_origin
-    if type(origin)=="table" and origin.supply_work then
+    if type(work)=="table" then
         KalduzhSupply.season(world,season_index)
     end
 

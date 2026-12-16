@@ -100,6 +100,7 @@ function M.destination_supply(world)
 end
 
 local Dispersal=require "scripts.kalduzh_dispersal"
+local Reserve=require "scripts.kalduzh_reserve"
 
 function M.enable_dispersal(world,profile)
     local o=subglacial_origin(world)
@@ -219,6 +220,14 @@ local function feed(world,o,m,boost)
     capture_receipt(boost,intake,base)
     local births=intake*.54*(1-c.population/c.capacity)
     local deaths=c.population*.045*.25
+    local w=o.supply_work
+    if type(w)=="table" and w.perishable then
+        local extra=Reserve.deep_feed(world,c,m,intake,deaths,.54*(1-c.population/c.capacity))
+        if extra>0 then
+            c.last_consumed=intake+extra
+            births=(intake+extra)*.54*(1-c.population/c.capacity)
+        end
+    end
     local next_population=c.population+births-deaths
     if a and not c.microshield then
         a.low_food_seasons=c.population>0 and stock>0 and stock<LOW_STOCK
