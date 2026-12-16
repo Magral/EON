@@ -199,7 +199,8 @@ function M.step(cam,world)
   local X,Y,Z=Observe.xyz(map,region)
   local x,z=Patch.coordinates(s.ctx,X,Y,Z)
   local resident= societies[t.civilization_id]
-  local surface=not Observe.under_ice(t,resident)
+  -- A local food/work receipt is not a forecast of the occupied architecture.
+  local surface=not Observe.k2_habitat(t,resident)
   if surface and x and bed(s,x,z) and region.biome=="ocean" then
    local function water(px,pz)
     local y,_,_,_,ice=bed(s,px,pz)

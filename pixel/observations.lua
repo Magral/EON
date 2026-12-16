@@ -12,17 +12,37 @@ function M.project(map,region,yaw,pitch)
  return x*cy-z*sy,-x*sy*sp+y*cp-z*cy*sp,x*sy*cp+y*sp+z*cy*cp
 end
 -- A projected pixel tile may be ocean, but it does not locate a dwelling.
--- Only linked real native K2 town/society receipts justify a below-ice label.
-function M.under_ice(town,society)
- if type(town)~="table" or type(society)~="table" or town.civilization_id~=society.id
+-- Only linked real native K2 town/society receipts justify a habitat label.
+function M.k2_habitat(town,society)
+ if type(town)~="table" or type(society)~="table" or type(society.id)~="string"
+    or town.civilization_id~=society.id
     or type(town.population)~="number" or not (town.population>0 and town.population<math.huge)
-    or society.extinct then return false end
+    or society.extinct then return nil end
  local site,place,people=town.region_id,town.k2_local,society.k2_community
- local habitat="k2:subglacial-community-v1"
- return type(site)=="number" and site>0 and site%1==0
-    and type(place)=="table" and place.version==1 and place.habitat==habitat
-    and type(place.founding)=="table" and place.founding.region_id==site
-    and type(people)=="table" and people.version==1 and people.habitat==habitat and people.site==site
+ if type(site)~="number" or site<=0 or site%1~=0
+    or type(place)~="table" or place.version~=1
+    or type(place.founding)~="table" or place.founding.region_id~=site
+    or type(people)~="table" or people.version~=1 or people.habitat~=place.habitat or people.site~=site
+ then return nil end
+ if place.habitat=="k2:subglacial-community-v1" then return "subglacial" end
+ if place.habitat=="k2:tidal-community-v1" then return "tidal" end
+end
+
+function M.under_ice(town,society)
+ return M.k2_habitat(town,society)=="subglacial"
+end
+
+-- The display describes an actual local ration, never a forecast or trade.
+function M.k2_ration(town,kind)
+ local ration=town.k2_local.last_upkeep
+ local source=kind=="subglacial" and "kalduzh_dark_mats" or kind=="tidal" and "cyanobacteria"
+ if not source or type(ration)~="table" or ration.region_id~=town.region_id or ration.source_id~=source
+    or type(ration.year)~="number" or ration.year<1 or ration.year%1~=0
+    or type(ration.season)~="number" or ration.season<1 or ration.season>4 or ration.season%1~=0
+    or type(ration.amount)~="number" or ration.amount<0 or ration.amount>=math.huge
+    or type(ration.requested)~="number" or not (ration.requested>0 and ration.requested<math.huge)
+    or ration.amount~=ration.amount or ration.amount>ration.requested then return nil end
+ return ration
 end
 
 function M.live(world)
