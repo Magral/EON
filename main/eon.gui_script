@@ -5,6 +5,7 @@ local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
 local WorldSlots = require "scripts.world_slots"
 local Navigation = require "scripts.ui_navigation"
+local TurnUI = require "scripts.civilization_turn_ui"
 local PlanetMap = require "scripts.planet_map"
 local ValleyIllustration = require "scripts.temperate_illustration"
 local OceanIllustration = require "scripts.ocean_illustration"
@@ -534,9 +535,10 @@ local function draw_header(self, g)
     }
     local navigation_inset = self.android and 48 or 0
     local controls_right = g.width - g.margin - navigation_inset
-    local tab_width = 63 - navigation_inset / #tabs
-    local start_x = controls_right - tab_width * #tabs - 62
-    add_button(self, start_x - 61, g.height - 28, 98, 30, "МИРЫ", "view_worlds", false)
+    local turn_width=self.turn_clock and (g.width>=1100 and 169 or 136) or 54
+    local tab_width = (self.turn_clock and g.width<1100 and 54 or 63) - navigation_inset / #tabs
+    local start_x = controls_right - tab_width * #tabs - turn_width - 8
+    add_button(self,start_x-(self.turn_clock and 51 or 61),g.height-28,self.turn_clock and 83 or 98,30,"МИРЫ","view_worlds",false)
     for index = 1, #tabs do
         local item = tabs[index]
         local x = start_x + (index - 0.5) * tab_width
@@ -558,8 +560,14 @@ local function draw_header(self, g)
             (item.id=="technology" and "ЭПОХИ" or (item.id=="history" and "ХРОНИКА" or item.label))
         add_text(self,x,cy,label,.49,emphasis and COLORS.selected or COLORS.muted)
     end
-    add_button(self, controls_right - 30, g.height - 28, 54, 30,
-        (self.paused or self.history_reading_site) and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused or self.history_reading_site)
+    if self.turn_clock then
+        local label,action=TurnUI.label(self)
+        if g.width<1100 and label=="СЛЕДУЮЩЕЕ СОБЫТИЕ" then label="СЛЕД. СОБЫТИЕ" end
+        add_button(self,controls_right-turn_width*.5-3,g.height-28,turn_width,30,label,action,action=="turn_go")
+    else
+        add_button(self, controls_right - 30, g.height - 28, 54, 30,
+            (self.paused or self.history_reading_site) and "ПУСК" or "ПАУЗА", "toggle_pause", self.paused or self.history_reading_site)
+    end
 end
 
 local function draw_civilization_trade_routes(self, g, map)
@@ -3642,6 +3650,7 @@ local function draw_history_event(self, g, event, cause, effect, era)
     local founder=first and species_by_id(self.world,self.founding_species)
     local site=history_site(self,event)
     local reserve_scene=ChronicleView.civic_reserve_scene(self.world,event)
+    local turn_region=TurnUI.current_chapter(self,event) and self.world.planet.map.regions[event.region_id]
     if reserve_scene then
         self.nodes[#self.nodes+1]=require("hybrid.kalduzh_deep_portrait").mount(
             {id="kalduzh_deep_precursor",alive=true,ordinary_biomass=1},self.world.meta.seed,ix,heading-192,image_width,287)
@@ -3676,12 +3685,18 @@ local function draw_history_event(self, g, event, cause, effect, era)
             {box=add_box,text=add_text,colors=COLORS})
     elseif event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
         draw_shaorn_history_plate(self,ix,heading-192,image_width,287,event)
+    elseif turn_region then
+        if not history_landscape(self,event,turn_region.biome,3,ix,heading-192,image_width,287) then
+            add_box(self,ix,heading-192,image_width,287,COLORS.panel_alt)
+        end
+        add_box(self,ix,heading-310,image_width,23,COLORS.panel)
+        add_text(self,ix,heading-310,"ЛАНДШАФТ РЕГИОНА  ·  ИЛЛЮСТРАЦИЯ",.44,COLORS.muted)
     else
         add_atlas_image(self,ix,heading-192,image_width,287,ChronicleView.art(event),.20)
     end
     local tx=left+image_width+22+(w-image_width-34)*.5
     local tw=w-image_width-46
-    local place=(first or site or reserve_scene) and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
+    local place=(first or site or reserve_scene or turn_region) and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
     add_text(self,tx,heading-62,"ГОД "..event.year.."  ·  "..place,.53,COLORS.accent)
     history_wrap(self,tx,heading-83,tw,founder and Story.names.display(self.world.meta.seed,founder)
         or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or event.title,.74,COLORS.selected)
@@ -3955,7 +3970,9 @@ local function draw_history(self, g)
         entries, total, era = EON.Chronicle.page(self.world, offset, filter, HISTORY_PAGE_SIZE)
     end
     local has_figures=#FiguresReader.lines(self.world)>0
-    add_button(self,center,heading_y,158,29,"ИСТОРИИ","story_open",self.story_run~=nil)
+    if self.story_run or not self.turn_clock then
+        add_button(self,center,heading_y,158,29,"ИСТОРИИ","story_open",self.story_run~=nil)
+    end
     if has_figures then add_button(self,center+150,heading_y,116,29,"РОДЫ","figure_open",false) end
     if self.story_run then add_button(self,center+(has_figures and 290 or 150),heading_y,142,29,
         "НАБЛЮДЕНИЯ","story_notes",false) end
@@ -4830,7 +4847,7 @@ local function draw_creator_decision_modal(self,g)
     add_box(self,x,y+h*.5-2,w-14,2,gold)
     add_box(self,x,y+h*.5-22,245,27,vmath.vector4(.38,.25,.12,1))
     add_box(self,x,y+h*.5-22,241,23,vmath.vector4(.12,.083,.045,1))
-    add_text(self,x,y+h*.5-22,"СИМУЛЯЦИЯ НА ПАУЗЕ",.60,COLORS.selected)
+    add_text(self,x,y+h*.5-22,self.turn_clock and "ХОД ОСТАНОВЛЕН" or "СИМУЛЯЦИЯ НА ПАУЗЕ",.60,COLORS.selected)
     add_text(self,x,y+h*.5-47,"ЗНАК СОЗДАТЕЛЯ",.86,gold)
     add_text(self,x,y+h*.5-72,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
@@ -4927,7 +4944,9 @@ local function draw_creator_decision_modal(self,g)
         local label=add_text(self,cx,top-art_h-14,
             compact_species_name(o.label,card_w-14,.51),.51,affordable and COLORS.text or COLORS.selected)
         gui.set_size(label,vmath.vector3((card_w-12)/.51,24,0))
-        add_text(self,cx,bottom+27,wrap_creator_description(o.description,card_w-24,.40),
+        local detail=self.turn_clock and o.id=="observe" and "Без вмешательства. Время продолжится в следующем ходе."
+            or o.description
+        add_text(self,cx,bottom+27,wrap_creator_description(detail,card_w-24,.40),
             .40,affordable and COLORS.text or COLORS.muted)
     end
 
@@ -5091,7 +5110,8 @@ local function render(self)
             "ПЕРВОЕ ОБЩЕСТВО · ОТКРЫТЬ ЗАПИСЬ","founding_open",true)
     end
     local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or self.story_open and 11 or 22,
-        "EON GENESIS CORE 0.2  ·  " .. ((self.paused or self.history_reading_site or self.story_open or self.story_map or self.founding_read or self.figure_line) and "ПАУЗА" or
+        "EON GENESIS CORE 0.2  ·  " .. (self.turn_clock and TurnUI.status_text(self)
+            or (self.paused or self.history_reading_site or self.story_open or self.story_map or self.founding_read or self.figure_line) and "ПАУЗА" or
             Story.slow(self) and "ВРЕМЯ ЗАМЕДЛЕНО" or
             Prologue.interval(self.world,self.season_duration,self.prologue_pace,false)<self.season_duration
                 and "ПРОЛОГ · БЫСТРЫЙ ХОД" or "СИМУЛЯЦИЯ АКТИВНА") ..
@@ -5241,7 +5261,7 @@ local function set_world(self, world, index, save_blocked)
     self.k2_reserve_open,self.k2_reserve_status,self.k2_reserve_unsaved=nil,nil,nil
     Navigation.reset(self,world)
     Story.connect(self,self.story_debug and true or nil)
-    if self.story_run and self.creator_modal then Navigation.close_creator(self,world) end
+    if self.story_run and self.creator_modal and not self.turn_clock then Navigation.close_creator(self,world) end
     self.layer, self.layer_label = "biome", "БИОМЫ"
     self.map_layers = {}
     self.civ_map_open,self.civ_scene_probe=false,nil
@@ -5263,6 +5283,7 @@ local function set_world(self, world, index, save_blocked)
     self.technology_selected, self.creator_status, self.origin_survey_open = nil, nil, nil
     self.kalduzh_capture_open=nil
     self.outcome_live, self.outcome_achievements = nil, nil
+    TurnUI.restore(self)
     sync_audio(self, true)
 end
 
@@ -5457,6 +5478,15 @@ local function install_creator_modal_probe(self)
 end
 
 local function apply_action(self, action)
+    if self.turn_clock then
+        if action=="turn_go" then TurnUI.go(self,save_world);sync_audio(self);return end
+        if action=="turn_stay" or action=="toggle_pause" or action=="story_enable" or action=="story_disable" then return end
+        if self.turn_driving or self.turn_unsaved then
+            if (action:sub(1,5)=="view_" or action=="founding_open") and TurnUI.suspend(self,save_world) then
+                -- Retain the completed seasons, but do not resume on return.
+            else return end
+        end
+    end
     if action=="shaorn_crossing_carry" or action=="shaorn_crossing_observe" or action=="shaorn_map_flip" then
         if self.view~="map" or self.layer~="biome" or self.creator_modal or self.history_visit then return end
         local panel=require "scripts.shaorn_crossing_panel"
@@ -6059,6 +6089,10 @@ function init(self)
         end
     end
     local smoke = self.smoke_year and self.smoke_year > 0
+    -- Shipping path has one clock. Existing internal diagnostics can still
+    -- exercise their old fixed-time fixture; no player-facing mode switch.
+    self.turn_clock=not (smoke or slots_smoke or self.story_debug
+        or self.android_probe and sys.get_config_int("eon.turn_probe",0)==0)
     self.audio_settings = AudioSettings.load()
     self.release_installed = sys.get_config_string("project.version", "")
     if self.android_probe then
@@ -6275,7 +6309,9 @@ function update(self, dt)
         end
         return
     end
-    if not self.paused and not self.history_reading_site and not (self.view=="history" and self.story_open) and not self.story_map and not self.founding_read and not self.figure_line then
+    if self.turn_clock then
+        if TurnUI.tick(self,save_world) and not self.turn_driving then sync_audio(self) end
+    elseif not self.paused and not self.history_reading_site and not (self.view=="history" and self.story_open) and not self.story_map and not self.founding_read and not self.figure_line then
         local warning = Story.slow(self)
         local interval = Prologue.interval(self.world,self.season_duration,self.prologue_pace,warning)
         local fast = interval < self.season_duration
