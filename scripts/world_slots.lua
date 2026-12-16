@@ -8,6 +8,7 @@ local ChronicleStart = require "scripts.chronicle_start"
 local FirstSociety = require "scripts.first_society_preview"
 local NormalTurns = require "scripts.civilization_turn_situations"
 local Turn = require "scripts.civilization_turn"
+local SettlementNeeds = require "scripts.settlement_needs"
 
 local M = {}
 local SLOTS = { "eon_world", "eon_world_2", "eon_world_3" }
@@ -60,6 +61,7 @@ function M.new_standard(seed,normal_turns,fresh_observations)
         if fresh_observations==true then
             local marked,reason=Turn.enable_observations(world)
             if not marked then return nil,reason end
+            if not SettlementNeeds.enable(world) then return nil,"settlement_needs_fresh_required" end
         end
     end
     return world

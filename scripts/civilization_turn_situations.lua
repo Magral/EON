@@ -5,6 +5,7 @@ local E=require "scripts.eon"
 local Runtime=require "scripts.situation_runtime"
 local Detached=require "scripts.detached_season"
 local Civic=require "scripts.civic_founding"
+local SettlementNeeds=require "scripts.settlement_needs"
 local M={MODEL="eon:normal-situation-turn-v1"}
 local PENDING="normal_situation_pending"
 local FRONTIER="normal_situations"
@@ -86,11 +87,12 @@ end
 local function stamp(w)
     -- Only these presentation fields are outside the replay fingerprint. The
     -- original stocks, calendar, RNG, actors and policy remain bound.
+    -- The optional intake history records effects, never quote eligibility.
     local projected={}
     for k,v in pairs(w) do projected[k]=v end
     projected.chronicle={}
     for k,v in pairs(w.chronicle) do
-        if k~="world_turn" and k~=PENDING then projected.chronicle[k]=v end
+        if k~="world_turn" and k~=PENDING and k~=SettlementNeeds.STATE_KEY then projected.chronicle[k]=v end
     end
     return E.Save.boundary_stamp(projected,PENDING)
 end
@@ -216,16 +218,22 @@ local function stage(w,known,command)
             else
                 done=receipt(known,command,run.explicit_event)
                 if not done then return nil,"normal_situation_outcome_unconfirmed" end
+                local archived_proof
                 if done.event and done.event.action=="resettle" then
                     local archived=confirmed_founding(next_world,known,command,w.chronicle.sequence)
                     if not archived or archived.event.action~="resettle" or archived.event.other~=done.event.other then
                         return nil,"normal_situation_outcome_unconfirmed"
                     end
                     done.chronicle_id=archived.event.id
+                    archived_proof=archived
                 elseif done.event and done.event.action=="receive" then
                     local archived=E.Chronicle.commit_civic_arrival(next_world,known,command,run.explicit_action_key,run.explicit_event)
                     if not archived then return nil,"normal_situation_outcome_unconfirmed" end
                     done.chronicle_id=archived
+                    archived_proof=E.Chronicle.civic_arrival(next_world.chronicle.entries[#next_world.chronicle.entries])
+                end
+                if done.event then
+                    SettlementNeeds.response(next_world,known,command,run.explicit_action_key,run.explicit_event,archived_proof)
                 end
             end
             state.last=done

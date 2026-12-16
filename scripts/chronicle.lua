@@ -2,6 +2,7 @@
 local TidalSurvey=require "scripts.kalduzh_tidal_survey"
 local ShaornCrossing=require "scripts.shaorn_crossing"
 local M={}
+M.need_history=require("scripts.settlement_needs").history
 local function n(x,d) return tonumber(x) or d or 0 end
 local function unit(x) return math.max(0,math.min(1,n(x))) end
 local function bounded(list,v,limit)

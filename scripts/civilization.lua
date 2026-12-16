@@ -425,7 +425,7 @@ local function expansion_fork(world,v,year,parent,best,best_score,best_site,used
         food_security=parent.food_security,food=parent.food,materials=parent.materials},sites={preferred,alt},
         people=math.floor(parent.population*.24),provisions=parent.food*.24,material_cost=1,material_arrival=.5}
 end
-local function develop(world,v,year,choose_expansion)
+local function develop(world,v,year,choose_expansion,record_intake)
     local c=world.civilization
     local total,secure,materials,population=0,0,0,0
     local map=world.planet.map
@@ -467,6 +467,7 @@ local function develop(world,v,year,choose_expansion)
             else harvest_notes[s]=nil end
             local available=s.food+production
             local consumed=math.min(demand,available)
+            if record_intake then record_intake(s,demand,consumed) end
             s.food_security=clamp(consumed/math.max(.001,demand),0,1)
             s.food=math.min(math.max(0,available-consumed),demand*reserve+1)
             s.mined=math.min(r.minerals,demand*(.14+.08*v.tech_level))
@@ -676,12 +677,12 @@ function M.k2_season(world,season)
     end
 end
 
-function M.step(world,year,choose_expansion)
+function M.step(world,year,choose_expansion,record_intake)
     local c=world.civilization
     if year<=c.last_year then return false end
     c.last_year=year
     for _,r in ipairs(world.planet.map.regions) do r.pollution=unit(r.pollution*.97) end
-    for _,v in ipairs(c.societies) do if not v.extinct and not v.k2_community then develop(world,v,year,choose_expansion) end end
+    for _,v in ipairs(c.societies) do if not v.extinct and not v.k2_community then develop(world,v,year,choose_expansion,record_intake) end end
     emerge(world,year)
     found_k2(world,year)
     aggregate(c)

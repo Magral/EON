@@ -28,6 +28,7 @@ local Technology = require "scripts.technology"
 EON.Technology = Technology
 local Science = require "scripts.science"
 EON.Science = Science
+local SettlementNeeds = require "scripts.settlement_needs"
 local Chronicle = require "scripts.chronicle"
 EON.Chronicle = Chronicle
 local Planetary = require "scripts.planetary"
@@ -1514,7 +1515,8 @@ function Biosphere.season_step(world, rng)
     local native_disaster=Disasters.roll(world, rng)
     Biosphere.recalculate(map, biosphere)
     Ecology.refresh_diets(world, year)
-    Civilization.step(world, year, run and run.expansion_site)
+    local need_samples,record_intake=SettlementNeeds.sample(world,year)
+    Civilization.step(world, year, run and run.expansion_site,record_intake)
     if run and run.start then Situations.changes.development(world,run) end
     Politics.step(world, year, run and Situations)
     Technology.step(world, year)
@@ -1535,6 +1537,7 @@ function Biosphere.season_step(world, rng)
     Planetary.step(world,year)
     Figures.step(world,year)
     FiguresWork.step(world,year)
+    if need_samples then SettlementNeeds.finish(world,year,need_samples) end
     Chronicle.collect(world,native_disaster)
     biosphere.climate_snapshot = {
         temperature = climate.global_temperature_anomaly or 0,
