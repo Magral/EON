@@ -1010,6 +1010,9 @@ local function draw_planet_modes(self,g,legend)
         end
         if cached.title then legend="СЛОЙ: "..cached.title.."   ·   ПОСЕЛЕНИЯ: ЗОЛОТО" end
     end
+    if self.history_visit and self.history_visit_kind=="DISPERSAL" then
+        legend="ПОДЛЁДНАЯ НИША  ·  МЕТКА ХРОНИКИ"
+    end
     add_text(self,g.map_left+g.grid_width*.5,g.legend_y,legend,.49,COLORS.muted)
 end
 
@@ -3351,10 +3354,15 @@ local function history_landscape(self,event,biome,slot,x,y,w,h,earlier)
 end
 
 -- Keep historical evidence distinct from the present-day, isolated stock.
+local K2History = require "scripts.k2_history_view"
+local function history_site(self,event)
+    return K2History.visit(self.world,event) or ChronicleView.microshield_site(self.world,event)
+end
+
 local function draw_history_visit(self,g)
     if not self.history_visit then return false end
     local e=ChronicleView.links(self.world,self.history_visit)
-    local c=ChronicleView.microshield_site(self.world,e)
+    local c=history_site(self,e)
     if not c or self.selected_region~=c.region_id or self.layer~="biome" then
         self.history_visit,self.history_reading_site=nil,nil
         return false
@@ -3366,13 +3374,33 @@ local function draw_history_visit(self,g)
         ring=add_pie(self,sx,sy,25,25,COLORS.selected)
         gui.set_inner_radius(ring,10.5)
         add_pie(self,sx,sy,8,8,COLORS.background)
-        add_pie(self,sx,sy,5,5,COLORS.migration)
+        if not c.dispersal or c.alive then add_pie(self,sx,sy,5,5,COLORS.migration) end
     end
     local x,w=g.side_left+g.side_width*.5,g.side_width-12
     local top=g.height-54
     add_box(self,x,(top+59)*.5,w+12,top-59,COLORS.panel)
     add_box(self,x,top-1,w+12,2,COLORS.migration)
     add_text(self,x,top-22,"КАЛЬДУЖИ  ·  РЕГИОН "..c.region_id,.59,COLORS.selected)
+    if c.dispersal then
+        add_text(self,x,top-42,"ПОДО ЛЬДОМ  ·  ИЗ РЕГИОНА "..c.from,.48,COLORS.migration)
+        if c.alive then
+            local portrait=require("hybrid.kalduzh_deep_portrait").mount(c,self.world.meta.seed,x,top-139,w,166)
+            self.nodes[#self.nodes+1]=portrait
+        else
+            add_box(self,x,top-139,w,166,COLORS.panel_alt)
+            add_text(self,x,top-139,c.lost and "Ветвь не сохранилась" or "Нет текущего наблюдения",.52,COLORS.muted)
+        end
+        add_text(self,x,top-242,K2History.stamp(c.stages[3]).."  ·  ХРОНИКА",.47,COLORS.accent)
+        add_text(self,x,top-263,"Первый рост на местной пище",.52,COLORS.text)
+        add_box(self,x,top-284,w-14,1,COLORS.accent_dark)
+        add_text(self,x,top-304,"СЕЙЧАС  ·  ГОД "..self.world.meta.year,.47,COLORS.migration)
+        if c.alive then
+            local mass=string.format("%.3f",c.biomass):gsub("%.",",")
+            add_text(self,x,top-327,"Живая ветвь  ·  "..mass.." усл. ед.",.50,COLORS.text)
+        end
+        add_button(self,x,92,w-10,34,"ВЕРНУТЬСЯ К ЗАПИСИ","history_return",true)
+        return true
+    end
     add_text(self,x,top-42,"ПОДЛЁДНАЯ КОЛОНИЯ",.48,COLORS.migration)
     local portrait=require("hybrid.kalduzh_deep_portrait").mount(c,self.world.meta.seed,x,top-139,w,166)
     self.nodes[#self.nodes+1]=portrait
@@ -3403,8 +3431,16 @@ local function draw_history_event(self, g, event, cause, effect, era)
     local ix=left+image_width*.5+12
     local from,to=ChronicleView.biomes(event)
     local founder=first and species_by_id(self.world,self.founding_species)
-    local site=ChronicleView.microshield_site(self.world,event)
-    if site then
+    local site=history_site(self,event)
+    if site and site.dispersal then
+        local portrait=require("hybrid.kalduzh_deep_portrait").mount(
+            {id=site.id,alive=true,ordinary_biomass=1},self.world.meta.seed,ix,heading-192,image_width,287)
+        self.nodes[#self.nodes+1]=portrait
+        add_box(self,ix,heading-74,image_width,24,COLORS.panel)
+        add_text(self,ix,heading-74,"КАЛЬДУЖИ  ·  ПОДО ЛЬДОМ",.58,COLORS.migration)
+        add_box(self,ix,heading-310,image_width,23,COLORS.panel)
+        add_text(self,ix,heading-310,"ОБЛИК ВЕТВИ  ·  ИЛЛЮСТРАЦИЯ",.46,COLORS.muted)
+    elseif site then
         local panel=require("hybrid.kalduzh_deep_portrait").detail(self.world.meta.seed,ix,heading-192,image_width,287)
         self.nodes[#self.nodes+1]=panel
         add_text(self,ix,heading-74,"КАЛЬДУЖИ  ·  ПОДО ЛЬДОМ",.58,COLORS.migration)
@@ -3427,9 +3463,18 @@ local function draw_history_event(self, g, event, cause, effect, era)
     local tw=w-image_width-46
     local place=(first or site) and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
     add_text(self,tx,heading-62,"ГОД "..event.year.."  ·  "..place,.53,COLORS.accent)
-    history_wrap(self,tx,heading-83,tw,founder and Story.names.display(self.world.meta.seed,founder) or event.title,.74,COLORS.selected)
-    local description=first and "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества." or ChronicleView.detail(event,self.world)
+    history_wrap(self,tx,heading-83,tw,founder and Story.names.display(self.world.meta.seed,founder)
+        or site and site.dispersal and K2History.title() or event.title,.74,COLORS.selected)
+    local description=first and "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества." or site and site.dispersal and K2History.description(site) or ChronicleView.detail(event,self.world)
     history_wrap(self,tx,heading-133,tw,description,.59,COLORS.text)
+    if site and site.dispersal then
+        for i,stage in ipairs(site.stages) do
+            local y=heading-221-(i-1)*32
+            add_box(self,tx,y+15,tw-2,1,COLORS.accent_dark)
+            add_text(self,tx-tw*.29,y,K2History.stamp(stage),.47,COLORS.migration)
+            add_text(self,tx+tw*.17,y,stage.desc,.50,COLORS.text)
+        end
+    end
 
     local function draw_link(y,label,target)
         add_button(self,tx,y,tw,31,label.." · ГОД "..target.year,"history_event_"..target.id,false)
@@ -3696,7 +3741,11 @@ local function draw_history(self, g)
         local iy=top-29-image_height*.5
         local from,to=ChronicleView.biomes(event)
         local pair=from and to and history_landscape(self,event,to,index,x,iy,card_width-12,image_height,from)
-        if ChronicleView.microshield_site(self.world,event) then
+        local site=history_site(self,event)
+        if site and site.dispersal then
+            self.nodes[#self.nodes+1]=require("hybrid.kalduzh_deep_portrait").mount(
+                {id=site.id,alive=true,ordinary_biomass=1},self.world.meta.seed,x,iy,card_width-12,image_height)
+        elseif site then
             self.nodes[#self.nodes+1]=require("hybrid.kalduzh_deep_portrait").detail(self.world.meta.seed,x,iy,card_width-12,image_height)
         elseif not pair then
             add_atlas_image(self,x,iy,card_width-12,image_height,ChronicleView.art(event),.20)
@@ -5155,18 +5204,19 @@ local function apply_action(self, action)
     end
     if self.history_reading_site and action~="history_site" and action~="history_return"
         and not (self.history_visit and action=="view_history")
-        and (action:sub(1,5)=="view_" or action:sub(1,6)=="layer_" or action=="history_list" or action=="founding_open") then
+        and (action:sub(1,5)=="view_" or action:sub(1,6)=="layer_" or action=="history_list" or action=="founding_open" or action=="story_open") then
         self.history_reading_site=nil
     end
     if action=="history_site" and self.view=="history" and not self.creator_modal then
         local e=ChronicleView.links(self.world,self.history_event)
-        local c=ChronicleView.microshield_site(self.world,e)
+        local c=history_site(self,e)
         if c and require("pixel.scene").enabled() then
             self.history_visit=e.id
             self.selected_region,self.region_species_pinned=c.region_id,false
             self.map_layers.map="biome"
             Navigation.show(self,"map")
-            require("pixel.scene").focus(self,c.region_id,"INHERITANCE")
+            self.history_visit_kind=c.dispersal and "DISPERSAL" or "INHERITANCE"
+            require("pixel.scene").focus(self,c.region_id,self.history_visit_kind)
             sync_audio(self)
             self.scene_dirty=true
         end
@@ -5178,13 +5228,13 @@ local function apply_action(self, action)
             Navigation.show(self,"history")
             self.history_offset,self.history_event=offset,e and e.id
             self.history_visit=nil
-            if self.pixel_focus_kind=="INHERITANCE" then self.pixel_focus_region,self.pixel_focus_kind=nil,nil end
-            if self.android_probe and e then print("EON INHERITANCE RETURN event="..e.id.." region="..e.region_id.." year="..self.world.meta.year.." season="..self.world.planet.climate.season_index) end
+            if self.pixel_focus_kind=="INHERITANCE" or self.pixel_focus_kind=="DISPERSAL" then self.pixel_focus_region,self.pixel_focus_kind=nil,nil end
+            if self.android_probe and e then print("EON "..(e.kind=="kalduzh_dispersal_sustained" and "DISPERSAL" or "INHERITANCE").." RETURN event="..e.id.." region="..e.region_id.." year="..self.world.meta.year.." season="..self.world.planet.climate.season_index) end
             self.scene_dirty=true
             return
         elseif action:sub(1,5)=="view_" or action:sub(1,6)=="layer_" then
             self.history_visit=nil
-            if self.pixel_focus_kind=="INHERITANCE" then self.pixel_focus_region,self.pixel_focus_kind=nil,nil end
+            if self.pixel_focus_kind=="INHERITANCE" or self.pixel_focus_kind=="DISPERSAL" then self.pixel_focus_region,self.pixel_focus_kind=nil,nil end
         end
     end
     if action=="founding_open" then
@@ -5321,7 +5371,7 @@ local function apply_action(self, action)
         local id=tonumber(string.sub(action,15))
         local entry=ChronicleView.links(self.world,id)
         if entry then
-            self.history_reading_site=ChronicleView.microshield_site(self.world,entry) and id or nil
+            self.history_reading_site=history_site(self,entry) and id or nil
             self.history_event=id
             if self.android_probe then print("EON ANDROID HISTORY EVENT "..id) end
         end
@@ -5984,7 +6034,7 @@ function on_input(self, action_id, action)
                 if index~=self.selected_region then
                     self.history_reading_site=nil
                     self.history_visit=nil
-                    if self.pixel_focus_kind=="INHERITANCE" then self.pixel_focus_kind,self.pixel_focus_region=nil,nil end
+                    if self.pixel_focus_kind=="INHERITANCE" or self.pixel_focus_kind=="DISPERSAL" then self.pixel_focus_kind,self.pixel_focus_region=nil,nil end
                 end
                 self.selected_region = index
                 self.region_species_pinned = false
