@@ -71,14 +71,16 @@ end
 function M.result(s,g,receipt,ui)
     local x,y=g.width/2,g.height/2
     local C=ui.colors
-    local w,h=math.min(680,g.width-48),286
+    local voice_title,voice_body=require("scripts.story_situation_facts").describe(receipt)
+    local story=voice_title and voice_body and ui.wrap
+    local w,h=math.min(story and 730 or 680,g.width-48),story and 374 or 286
     ui.box(s,x,y,g.width,g.height,vmath.vector4(.015,.026,.045,.85))
     local blocker=ui.box(s,x,y,g.width,g.height,vmath.vector4(1,1,1,0))
     s.buttons[#s.buttons+1]={node=blocker,action="legacy_block"}
     ui.box(s,x,y,w+4,h+4,vmath.vector4(.24,.35,.37,1))
     ui.box(s,x,y,w,h,vmath.vector4(.029,.073,.105,1))
     ui.box(s,x,y+h*.5-2,w-16,2,C.selected)
-    ui.text(s,x,y+116,("ИТОГ ХОДА  ·  СЕКТОР %d  ·  ГОД %d"):format(receipt.region,receipt.year),.62,C.accent)
+    ui.text(s,x,y+(story and 156 or 116),("ИТОГ ХОДА  ·  СЕКТОР %d  ·  ГОД %d"):format(receipt.region,receipt.year),.62,C.accent)
     local title,detail,note
     local e=receipt.event or {}
     if receipt.status=="declined" then
@@ -99,10 +101,25 @@ function M.result(s,g,receipt,ui)
     else
         title="Действие общины подтверждено"
     end
-    ui.text(s,x,y+69,title,.86,C.text)
-    if detail then ui.text(s,x,y+21,detail,.63,C.text) end
-    if note then ui.text(s,x,y-17,note,.56,C.muted) end
-    if receipt.command=="delegate" then ui.text(s,x,y-57,"Вариант выбрала община.",.55,C.accent) end
-    ui.button(s,x,y-108,238,38,"К КАРТЕ","legacy_result_close",true)
+    if story then
+        ui.text(s,x,y+116,voice_title,.94,C.text)
+        ui.wrap(s,x,y+81,w-105,voice_body,.62,C.text)
+        ui.box(s,x,y-11,w-64,1,C.accent_dark)
+        ui.text(s,x,y-35,title,.65,C.selected)
+        if detail then ui.text(s,x,y-62,detail,.56,C.text) end
+        if note then ui.text(s,x,y-87,note,.52,C.muted) end
+        if receipt.command=="delegate" then ui.text(s,x,y-113,"Вариант выбрала община.",.50,C.accent) end
+        if s.android_probe and s.last_community_story~=receipt then
+            s.last_community_story=receipt
+            print(("EON STORY FACTS MIGRATION action=%s year=%d from=%d to=%d count=%d"):format(
+                e.action,receipt.year,e.region,e.other_region,e.moved))
+        end
+    else
+        ui.text(s,x,y+69,title,.86,C.text)
+        if detail then ui.text(s,x,y+21,detail,.63,C.text) end
+        if note then ui.text(s,x,y-17,note,.56,C.muted) end
+        if receipt.command=="delegate" then ui.text(s,x,y-57,"Вариант выбрала община.",.55,C.accent) end
+    end
+    ui.button(s,x,y-(story and 151 or 108),238,38,"К КАРТЕ","legacy_result_close",true)
 end
 return M

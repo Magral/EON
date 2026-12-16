@@ -3718,10 +3718,18 @@ local function draw_history_event(self, g, event, cause, effect, era)
     local tw=w-image_width-46
     local place=observed and observed.family or (first or site or reserve_scene or turn_region)
         and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
+    local voice_title,voice_body
+    if observed and observed.rule=="education_institution" then
+        voice_title,voice_body=require("scripts.story_situation_facts").describe(event,self.world.chronicle.entries)
+        if voice_body and self.android_probe and self.last_institution_story~=event then
+            self.last_institution_story=event
+            print(("EON STORY FACTS INSTITUTION id=%d year=%d site=%d"):format(event.id,event.year,observed.region))
+        end
+    end
     add_text(self,tx,heading-62,"ГОД "..event.year.."  ·  "..place,.53,COLORS.accent)
     history_wrap(self,tx,heading-83,tw,founder and Story.names.display(self.world.meta.seed,founder)
-        or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or event.title,.74,COLORS.selected)
-    local description=first and "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества." or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or observed and observed.body or ChronicleView.detail(event,self.world)
+        or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or voice_title or event.title,.74,COLORS.selected)
+    local description=first and "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества." or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or voice_body or observed and observed.body or ChronicleView.detail(event,self.world)
     history_wrap(self,tx,reserve_scene and heading-122 or heading-133,tw,description,.59,COLORS.text)
     if reserve_scene and self.android_probe and self.keeper_story_probe~=event.id then
         self.keeper_story_probe=event.id
@@ -5223,7 +5231,7 @@ local function render(self)
     draw_creator_decision_modal(self,g)
     if self.turn_clock and self.legacy_modal and not self.creator_modal then
         local panel=require "scripts.legacy_turn_panel"
-        local u={box=add_box,text=add_text,button=add_button,colors=COLORS}
+        local u={box=add_box,text=add_text,button=add_button,colors=COLORS,wrap=history_wrap}
         if self.legacy_modal.mode=="community_result" then panel.result(self,g,self.legacy_modal.receipt,u)
         else panel.draw(self,g,self.legacy_modal.quote,u) end
     end
