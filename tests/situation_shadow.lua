@@ -1,9 +1,9 @@
 local E=require "scripts.eon"
 
 local expected_schools={
-    [147]={id="settlement_1",region=95,society="civilization_1",field="information",work=.033694849602282},
-    [162]={id="settlement_2",region=111,society="civilization_1",field="information",work=.036866357974764},
-    [207]={id="settlement_4",region=44,society="civilization_2",field="biology",work=.033903867870072},
+    [147]={entry=101,id="settlement_1",region=95,society="civilization_1",field="information",work=.033694849602282},
+    [162]={entry=107,id="settlement_2",region=111,society="civilization_1",field="information",work=.036866357974764},
+    [207]={entry=157,id="settlement_4",region=44,society="civilization_2",field="biology",work=.033903867870072},
 }
 local institution_keys={settlement=true,from=true,to=true,paid=true,field=true,work=true}
 
@@ -35,6 +35,39 @@ local function before_institution_evidence(log)
     return projection
 end
 
+local function equal(a,b,path)
+    if a==b then return end
+    assert(type(a)=="table" and type(b)=="table",path)
+    for k,v in pairs(a) do equal(v,b[k],path.."."..k) end
+    for k in pairs(b) do assert(a[k]~=nil,path.."."..k) end
+end
+-- New receipts are immutable, additive Chronicle facts. Exclude exactly
+-- those validated fields to preserve the strict pre-receipt save fixture.
+local function before_autonomous_receipts(log)
+    local projection,seen=shallow(log),{}
+    for index,e in ipairs(log) do
+        if e.source=="civilization" and e.kind=="school" then
+            local known=assert(expected_schools[e.year],"unexpected Chronicle school")
+            assert(not seen[e.year] and e.id==known.entry and e.region_id==known.region and e.society_id==known.society)
+            local proof=assert(e.situation,"missing school receipt")
+            assert(math.abs(proof.after.work-known.work)<1e-10)
+            equal(proof,{model="eon:autonomous-situation-v1",channel="society",family="knowledge",
+                rule_id="education_institution",year=e.year,kind="school",
+                actors={{kind="settlement",id=known.id,region_id=known.region},{kind="society",id=known.society}},
+                before={institution_level=0},after={institution_level=1,field=known.field,work=proof.after.work},
+                costs={{resource="materials",amount=.8,payer_id=known.id}}},"receipt."..e.year)
+            seen[e.year]=true
+            local older=shallow(e)
+            older.situation=nil
+            projection[index]=older
+        else
+            assert(e.situation==nil,"unexpected autonomous receipt: "..e.source.."/"..e.kind)
+        end
+    end
+    for year in pairs(expected_schools) do assert(seen[year],"save dropped Chronicle school receipt in "..year) end
+    return projection
+end
+
 local function simulate(mode)
     local w=E.WorldGen.generate(87867631)
     local run=E.Situations.configure(w,mode)
@@ -61,9 +94,14 @@ local function simulate(mode)
     assert(saved.civilization.figures and saved.civilization.figures.sequence==figures.sequence,
         "save lost the figures registry")
 
+    local legacy_world=shallow(w)
+    legacy_world.chronicle=shallow(w.chronicle)
+    legacy_world.chronicle.entries=before_autonomous_receipts(saved.chronicle.entries)
+    assert(E.Save.save(legacy_world))
+    local before_receipts=saved.meta.integrity_checksum
+
     -- Preserve the precise pre-institution save while keeping named figures.
     -- The #263 projection then also predates the figures registry.
-    local legacy_world=shallow(w)
     legacy_world.civilization=shallow(w.civilization)
     local old_civ=legacy_world.civilization
     old_civ.science=shallow(w.civilization.science)
@@ -74,21 +112,16 @@ local function simulate(mode)
     old_civ.figures=nil
     assert(E.Save.save(legacy_world))
     sys=previous_sys
-    print(mode,actual_checksum,before_institutions,saved.meta.integrity_checksum,rng:get_state())
+    print(mode,actual_checksum,before_receipts,before_institutions,saved.meta.integrity_checksum,rng:get_state())
     assert(rng:get_state()==384296546)
     if jit and jit.arch=="x64" then
-        assert(actual_checksum=="04a4f3ca","complete modern save changed")
+        assert(actual_checksum=="7b079422","complete modern save changed")
+        assert(before_receipts=="04a4f3ca","the change is not limited to autonomous receipts")
         assert(before_institutions=="376b204b","the change is not limited to institution evidence")
         assert(saved.meta.integrity_checksum=="584f6108","immutable legacy save changed")
     end
     return {world=w,rng=rng,checksum=actual_checksum}
 end
 
-local function equal(a,b,path)
-    if a==b then return end
-    assert(type(a)=="table" and type(b)=="table",path)
-    for k,v in pairs(a) do equal(v,b[k],path.."."..k) end
-    for k in pairs(b) do assert(a[k]~=nil,path.."."..k) end
-end
 equal(simulate("off"),simulate("shadow"),"run")
-print("Shadow parity: complete state, RNG and institution evidence match off; legacy checksums unchanged")
+print("Shadow parity: complete state, RNG and institution receipts match off; pre-receipt and legacy checksums unchanged")

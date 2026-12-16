@@ -25,6 +25,21 @@ function M.parse_seed(value)
     return seed
 end
 
+-- Read-only local seed source, separate from a world's simulation RNG and
+-- storage. Avoid both the active world and the last suggestion on a reopen.
+local function slot_seed_rng(index,time,previous_seed)
+    return EON.RNG.new(time+index*7919+(previous_seed or 0))
+end
+
+function M.suggest_seed(index,time,active_seed,previous_suggestion)
+    if not SLOTS[index] then return end
+    local rng=slot_seed_rng(index,time,active_seed)
+    local seed
+    repeat seed=rng:next_int()
+    until M.parse_seed(seed) and seed~=active_seed and seed~=previous_suggestion
+    return seed
+end
+
 function M.active()
     local ok, data = pcall(function() return sys.load(selection_path()) end)
     local index = ok and type(data) == "table" and data.index
@@ -237,7 +252,7 @@ function M.open(index, options)
     if not world or options.replace then
         local previous_seed = world and tonumber(world.meta.seed) or 0
         local seed
-        seed = requested_seed or EON.RNG.new(options.time + index * 7919 + previous_seed):next_int()
+        seed = requested_seed or slot_seed_rng(index,options.time,previous_seed):next_int()
         world = EON.WorldGen.generate(seed)
         if not M.save(index, world) then return nil, "new_save_failed" end
     end

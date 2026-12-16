@@ -4720,7 +4720,8 @@ local function draw_worlds(self, g)
                 add_button(self,center+135,g.height*.79,282,32,"ХРОНИКА: ДВА ДОМА","chronicle_entry_setup",true)
             end
         end
-        add_text(self, center, g.height * .70, origin or ("СИД МИРА · СЛОТ " .. self.seed_slot), .82, COLORS.text)
+        add_text(self, center, g.height * .70, origin or
+            ((self.seed_default and "СЛУЧАЙНЫЙ СИД" or "СИД МИРА").." · СЛОТ "..self.seed_slot),.82,COLORS.text)
         add_text(self, center, g.height * .62, self.seed_entry or "", .9, COLORS.selected)
         local key_width = math.min(96, g.width * .14)
         local key_height = math.min(44, g.height * .09)
@@ -5376,6 +5377,18 @@ local function open_seed_editor(self, index, replace)
     self.seed_slot = index
     self.seed_replace = replace == true
     local current_seed = WorldSlots.parse_seed(self.world.meta.seed)
+    self.seed_default=nil
+    if not self.seed_replace and not self.archive_origin_mode then
+        self.seed_open_serial=(self.seed_open_serial or 0)+1
+        local seed=WorldSlots.suggest_seed(index,os.time()+131*self.seed_open_serial,current_seed,self.seed_suggested)
+        self.seed_default=seed~=nil
+        self.seed_suggested=seed
+        current_seed=seed
+        if self.android_probe then
+            print(("EON ORDINARY SEED SUGGESTED slot=%d seed=%s active=%s"):format(
+                index,tostring(seed),tostring(self.world.meta.seed)))
+        end
+    end
     self.seed_entry = current_seed and tostring(current_seed) or ""
     self.world_status = nil
 end
@@ -5404,14 +5417,15 @@ local function apply_world_action(self, action)
         self.confirm_slot = nil
     elseif action == "seed_cancel" then
         self.archive_preview_draft,self.seed_shaorn=nil,nil
-        self.seed_slot, self.seed_replace, self.seed_entry = nil, nil, nil
+        self.seed_slot,self.seed_replace,self.seed_entry,self.seed_default=nil,nil,nil,nil
         self.world_status = nil
     elseif action == "seed_shaorn_toggle" and empty_seed_slot(self) and not self.archive_origin_mode then
         self.archive_preview_draft,self.world_status=nil,nil
         self.seed_shaorn=not self.seed_shaorn
     elseif action == "seed_backspace" then
         self.archive_preview_draft=nil
-        self.seed_entry = (self.seed_entry or ""):sub(1, -2)
+        self.seed_entry=self.seed_default and "" or (self.seed_entry or ""):sub(1,-2)
+        self.seed_default=nil
     elseif action == "seed_preview" then
         if not can_preview_archive(self) then return end
         self.archive_preview_draft=nil
@@ -5466,7 +5480,7 @@ local function apply_world_action(self, action)
         end
         self.world_slots[draft.slot]=draft.card
         self.archive_previews[draft.slot]=draft.card
-        self.seed_slot,self.seed_replace,self.seed_entry=nil,nil,nil
+        self.seed_slot,self.seed_replace,self.seed_entry,self.seed_default=nil,nil,nil,nil
         self.seed_shaorn=nil
         self.archive_preview_saved=true
         self.world_status="Мир сохранён. Текущая планета не изменилась."
@@ -5488,7 +5502,7 @@ local function apply_world_action(self, action)
             seed = seed
         })
         if world then
-            self.seed_slot, self.seed_replace, self.seed_entry = nil, nil, nil
+            self.seed_slot,self.seed_replace,self.seed_entry,self.seed_default=nil,nil,nil,nil
             self.world_status = nil
             set_world(self, world, index, false)
         else
@@ -5498,7 +5512,11 @@ local function apply_world_action(self, action)
         local entered_digit = tonumber(action:match("^seed_digit_(%d)$"))
         if entered_digit ~= nil then
             self.archive_preview_draft=nil
-            if #(self.seed_entry or "") < 10 then self.seed_entry = (self.seed_entry or "") .. tostring(entered_digit) end
+            if self.seed_default then
+                self.seed_entry,self.seed_default=tostring(entered_digit),nil
+            elseif #(self.seed_entry or "")<10 then
+                self.seed_entry=(self.seed_entry or "")..tostring(entered_digit)
+            end
             return
         end
         local requested_replace = tonumber(action:match("^world_replace_(%d+)$"))
