@@ -94,7 +94,166 @@ local function draw_expansion(s,x,w,top,bottom,q,ui)
     button(s,x,bottom+18,208,27,"К КАРТЕ БЕЗ ВЫБОРА","legacy_back",false)
 end
 
+local ordinary_model="eon:normal-situation-turn-v1"
+
+local function observed_home(s,q)
+    local modal=s.legacy_modal
+    if not (modal and modal.mode=="community" and modal.world==s.world and modal.slot==s.world_index
+        and modal.quote==q and q.model==ordinary_model and q.version==1 and q.phase=="choice"
+        and (q.rule_id==nil or q.rule_id=="settlement_expansion") and positive_int(q.region)
+        and positive_int(q.year) and type(q.fact)=="table" and type(q.actor)=="string"
+        and q.fact.id==q.actor and q.fact.region==q.region and type(q.actions)=="table") then return end
+    local map=s.world.planet.map
+    local r=map.regions[q.region]
+    if not (r and r.id==q.region and positive_int(r.x) and positive_int(r.y)
+        and positive_int(map.width) and positive_int(map.height)
+        and r.x<=map.width and r.y<=map.height and (r.y-1)*map.width+r.x==r.id) then return end
+    for _,t in ipairs(s.world.civilization.settlements or {}) do
+        if t.id==q.actor and t.region_id==q.region and t.population>0
+            and (not q.fact.society or t.civilization_id==q.fact.society)
+            and (not q.society_id or t.civilization_id==q.society_id) then return r end
+    end
+end
+
+local function shortage_card(a)
+    if not (type(a)=="table" and positive_int(a.region) and type(a.key)=="string") then return end
+    local where="СЕКТОР "..a.region
+    if a.kind=="receive" or a.kind=="resettle" then
+        if not (positive_int(a.count) and finite(a.cost) and a.cost>0) then return end
+        return {where=where,title=a.kind=="receive" and "Перейти к соседям" or "Новый посёлок",
+            planned=a.count.." жителей",pay="Цена: "..material(a.cost)}
+    elseif a.kind=="negotiate" then
+        if not (finite(a.cost) and a.cost>0) then return end
+        return {where=where,title="Договориться о проходе",planned="Без обещания поставки",pay="Цена: "..material(a.cost)}
+    elseif a.kind=="aid" or a.kind=="exchange" or a.kind=="send_food" or a.kind=="detour" then
+        if not (finite(a.benefit) and a.benefit>0 and finite(a.cost) and a.cost>=a.benefit) then return end
+        local title=a.kind=="aid" and "Принять помощь" or a.kind=="exchange" and "Обмен с соседями"
+            or a.kind=="detour" and "Пища в обход" or "Получить пищу"
+        local pay=a.payment and finite(a.payment) and a.payment>0 and material(a.payment)
+        return {where=where,title=title,planned=exact(a.benefit).." ед. пищи сюда",
+            pay=pay and ("Цена: "..pay) or ("Сосед отдаст "..exact(a.cost).." ед. пищи"),
+            via=positive_int(a.via) and ("ЧЕРЕЗ "..a.via) or nil}
+    end
+end
+
+local function ordinary_sheet(s,g,q,ui)
+    local r=observed_home(s,q)
+    if not r or g.width<700 or g.height<500 or type(ui.wrap)~="function" then return false end
+    local f=q.fact
+    local expanding=q.rule_id=="settlement_expansion"
+    local start=expanding and 1 or s.legacy_first or 1
+    local cards,headline,fact,second={}
+    local biomes=require("scripts.eon").Biomes
+    if expanding then
+        local rows,budget,materials=expansion_lines(q)
+        if not rows then return false end
+        for i,a in ipairs(q.actions) do
+            cards[i]={where="СЕКТОР "..a.region,title=biomes[a.site.biome].name,
+                planned="Пригодность: "..measure(a.site.habitat),
+                pay="Биомасса производителей: "..measure(a.site.producers),default=i==1}
+        end
+        headline,fact,second="Где основать посёлок?",budget,materials
+    else
+        if not (q.can_decline==true and q.can_delegate==true and finite(f.population) and f.population>=0
+            and finite(f.food) and f.food>=0 and finite(f.materials) and f.materials>=0) then return false end
+        for i=start,math.min(start+2,#q.actions) do
+            local card=shortage_card(q.actions[i])
+            if not card then return false end
+            cards[#cards+1]=card
+        end
+        headline=f.hunger==true and "Поселению не хватает пищи" or "Запасы пищи на исходе"
+        fact=("%d жит.  ·  пищи %s ед."):format(math.floor(f.population+.5),exact(f.food))
+        second="Материалы в запасе: "..exact(f.materials).." ед."
+    end
+    if #cards<1 then return false end
+
+    local box,text,button,C=ui.box,ui.text,ui.button,ui.colors
+    local x,y=g.width*.5,g.height*.5
+    local w,h=math.min(870,g.width-48),math.min(448,g.height-32)
+    local top,bottom=y+h*.5,y-h*.5
+    local edge=vmath.vector4(.24,.35,.37,1)
+    box(s,x,y,g.width,g.height,vmath.vector4(.015,.026,.045,.82))
+    local blocker=box(s,x,y,g.width,g.height,vmath.vector4(1,1,1,0))
+    s.buttons[#s.buttons+1]={node=blocker,action="legacy_block"}
+    box(s,x,y,w+4,h+4,edge)
+    box(s,x,y,w,h,C.panel)
+    box(s,x,top-2,w-14,2,C.selected)
+    text(s,x,top-17,"РЕШЕНИЕ ОБЩИНЫ  ·  ХОД ОСТАНОВЛЕН",.50,C.selected)
+
+    local hero_y=top-91
+    local hero_h=106
+    local hero_w=w-46
+    local left=x-hero_w*.5
+    local art_w=math.min(228,hero_w*.32)
+    local art_x=left+art_w*.5+2
+    local split=left+art_w+16
+    local details_x=split+(hero_w-art_w-16)*.5
+    box(s,x,hero_y,hero_w,hero_h,C.panel_alt)
+    box(s,art_x,hero_y,art_w,hero_h-8,C.background)
+    local mounted=ui.place_preview and ui.place_preview(s,q,art_x,hero_y+4,art_w-4,hero_h-18)
+    if mounted then
+        box(s,art_x,hero_y-44,art_w-4,15,C.background)
+        text(s,art_x,hero_y-43,"ТЕКУЩАЯ МЕСТНОСТЬ",.34,C.muted)
+    else
+        box(s,art_x,hero_y+17,art_w*.68,1,C.accent_dark)
+        text(s,art_x,hero_y-2,"СЕКТОР "..r.id,.72,C.selected)
+        if biomes[r.biome] then text(s,art_x,hero_y-23,biomes[r.biome].name,.46,C.muted) end
+    end
+    text(s,details_x,hero_y+35,("СЕКТОР %d  ·  РЕШЕНИЕ НА %d ГОД"):format(r.id,q.year),.50,C.accent)
+    text(s,details_x,hero_y+10,headline,.75,C.text)
+    text(s,details_x,hero_y-15,fact,.52,C.text)
+    text(s,details_x,hero_y-34,second,.48,C.muted)
+
+    local gap=10
+    local cw=(hero_w-gap*(#cards-1))/#cards
+    local cy=top-225
+    local ch=132
+    for j,c in ipairs(cards) do
+        local cx=left+cw*.5+(j-1)*(cw+gap)
+        local hit=box(s,cx,cy,cw,ch,edge)
+        s.buttons[#s.buttons+1]={node=hit,action="legacy_pick_"..(start+j-1)}
+        box(s,cx,cy,cw-2,ch-2,C.panel_alt)
+        box(s,cx,cy+ch*.5-2,cw-8,1.5,c.default and C.selected or C.accent_dark)
+        local caption=c.where..(c.via and "  ·  "..c.via or c.default and "  ·  ВАРИАНТ ОБЩИНЫ" or "")
+        text(s,cx,cy+45,caption,.44,C.accent)
+        ui.wrap(s,cx,cy+29,cw-18,c.title,.67,C.text)
+        text(s,cx,cy-10,c.planned,.55,C.text)
+        box(s,cx,cy-28,cw-20,1,C.accent_dark)
+        text(s,cx,cy-43,c.pay,.50,expanding and C.muted or C.selected)
+    end
+
+    if expanding then
+        text(s,x,bottom+119,s.legacy_error or "Пригодность места и биомасса производителей, не прогноз.",.48,
+            s.legacy_error and C.selected or C.muted)
+        text(s,x,bottom+91,"Без вмешательства община выберет свой вариант.",.50,C.text)
+        button(s,x,bottom+54,math.min(315,w-54),34,"НЕ ВМЕШИВАТЬСЯ","legacy_delegate",false)
+        if s.android_probe and s.last_expansion_quote~=q then
+            s.last_expansion_quote=q
+            print(("EON EXPANSION QUOTE VIEW year=%d from=%d first=%d alternate=%d"):format(
+                q.year,q.region,q.actions[1].region,q.actions[2].region))
+        end
+    else
+        if #q.actions>3 then
+            button(s,x+w*.5-97,bottom+114,147,25,("ЕЩЁ  ·  %d/%d"):format(math.ceil(start/3),math.ceil(#q.actions/3)),
+                "legacy_more",false)
+        end
+        text(s,x,bottom+88,s.legacy_error or "Варианты и их цена до выбора. Затем обычный сезон.",.49,
+            s.legacy_error and C.selected or C.muted)
+        local give=w*.405
+        button(s,x-w*.22,bottom+54,give,33,"ВЫБИРАЕТ ОБЩИНА","legacy_delegate",false)
+        button(s,x+w*.22,bottom+54,give,33,"БЕЗ ОСОБОГО ДЕЙСТВИЯ","legacy_decline",false)
+    end
+    button(s,x,bottom+18,208,27,"К КАРТЕ БЕЗ ВЫБОРА","legacy_back",false)
+    if s.android_probe and s.last_ordinary_choice_layout~=q then
+        s.last_ordinary_choice_layout=q
+        print(("EON ORDINARY CHOICE SHEET family=%s region=%d year=%d measured=%s"):format(
+            expanding and "founding" or "shortage",q.region,q.year,tostring(not not mounted)))
+    end
+    return true
+end
+
 function M.draw(s,g,q,ui)
+    if ordinary_sheet(s,g,q,ui) then return end
     local box,text,button,C=ui.box,ui.text,ui.button,ui.colors
     local normal=s.legacy_modal and s.legacy_modal.mode=="community"
     local x,y=g.width/2,g.height/2

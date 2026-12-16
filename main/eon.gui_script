@@ -1593,6 +1593,8 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
                     aspect,light,ocean,checkpoint)
             end,"OCEAN")
         end
+        local texture=self.dynamic_textures[name]
+        if texture and DynamicTexture.is_ready(texture) then return name end
     end
 end
 
@@ -1781,7 +1783,14 @@ local function draw_region_panel(self, g)
             end
         end
     else
-        draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false)
+        local texture=draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false)
+        local held=self.legacy_modal
+        local quote=held and held.mode=="community" and held.quote
+        if texture and quote and held.world==self.world and held.slot==self.world_index
+            and quote.region==summary.id and local_city and quote.actor==local_city.id then
+            self.current_choice_preview={world=self.world,slot=self.world_index,quote=quote,texture=texture,
+                width=scene_width,height=picture_height}
+        end
     end
     local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.051,.117,.148,1))
     self.buttons[#self.buttons+1]={node=title_band,action=open_action}
@@ -5244,7 +5253,7 @@ local function render(self)
     local profile = self.profile
     local started = profile and socket.gettime()
     clear_scene(self)
-    self.shaorn_card_offer=nil
+    self.shaorn_card_offer,self.current_choice_preview=nil,nil
     self.pixel_map_node=nil;self.pixel_paint=nil
     if self.view~="map" or self.legacy_modal or self.creator_modal and self.world.creator.pending then
         clear_planet_controls(self)
@@ -5375,7 +5384,19 @@ local function render(self)
         local panel=require "scripts.legacy_turn_panel"
         local u={box=add_box,text=add_text,button=add_button,colors=COLORS,wrap=history_wrap}
         if self.legacy_modal.mode=="community_result" then panel.result(self,g,self.legacy_modal.receipt,u)
-        else panel.draw(self,g,self.legacy_modal.quote,u) end
+        else
+            -- Reuse the texture the same-region panel already drew this frame.
+            -- No new art/cache job, and never substitute a different region.
+            u.place_preview=function(host,quote,x,y,w,h)
+                local p=host.current_choice_preview
+                if not (p and p.world==host.world and p.slot==host.world_index and p.quote==quote) then return false end
+                local scale=math.min(1,w/p.width,h/p.height)
+                local node=add_box(host,x,y,p.width*scale,p.height*scale,vmath.vector4(1,1,1,1))
+                gui.set_texture(node,p.texture)
+                return true
+            end
+            panel.draw(self,g,self.legacy_modal.quote,u)
+        end
     end
     if profile then
         profile.gui_calls = profile.gui_calls + 1

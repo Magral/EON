@@ -93,6 +93,41 @@ local function decline_presentation(w,held,acted)
     s.view="map";s.turn_unsaved=true;assert(not UI.inline_decline(s));s.turn_unsaved=nil
     assert(E.Save.boundary_stamp(w)==stamp and UI.label(s)=="СЛЕДУЮЩЕЕ СОБЫТИЕ")
 end
+local function quote_presentation(w,q,expected)
+    local g={width=1200,height=600}
+    local prior_vmath=vmath
+    if not vmath then vmath={vector4=function() return {} end} end
+    local function draw(world,slot,page)
+        local out,preview={},0
+        local state={world=world,world_index=1,buttons={},legacy_first=page}
+        state.legacy_modal={world=world,slot=slot,mode="community",quote=q}
+        local function line(_,_,_,value) out[#out+1]=value end
+        local ui={colors={},box=function() return {} end,text=line,wrap=function(_,_,_,_,value)
+            out[#out+1]=value
+        end,button=function(s,_,_,_,_,_,action)
+            s.buttons[#s.buttons+1]={action=action}
+        end,place_preview=function(host,quoted)
+            assert(host==state and quoted==q)
+            preview=preview+1
+            return true
+        end}
+        require("scripts.legacy_turn_panel").draw(state,g,q,ui)
+        local actions={}
+        for _,button in ipairs(state.buttons) do actions[button.action]=true end
+        return preview,table.concat(out,"\n"),actions
+    end
+    local stamp=assert(E.Save.boundary_stamp(w))
+    local p1,first,buttons1=draw(w,1,1)
+    local p2,second,buttons2=draw(w,1,4)
+    assert(p1==1 and p2==1 and buttons1.legacy_pick_1 and not buttons1.legacy_pick_4
+        and buttons2.legacy_pick_4 and buttons2.legacy_pick_5 and not buttons2.legacy_pick_1)
+    local cost=expected.kind=="aid" and "Сосед отдаст 0,1548 ед. пищи" or "Цена: 0,77 ед. материалов"
+    assert((first..second):find(cost,1,true))
+    local mismatch=copy(w);mismatch.planet.map.regions[q.region].id=q.region+1
+    assert(draw(mismatch,1,1)==0 and draw(w,2,1)==0)
+    vmath=prior_vmath
+    assert(E.Save.boundary_stamp(w)==stamp)
+end
 local function outcomes(w,slot,expected)
     assert(T.start(w).phase=="seeking" and select(2,T.advance(w,1))=="detached_turn_requires_save")
     local unchanged=copy(w)
@@ -107,6 +142,7 @@ local function outcomes(w,slot,expected)
     local restored=assert(Slots.load(slot))
     assert(equal(restored,candidate) and equal(q,T.community_quote(restored)))
     assert(T.advance_detached(restored,no_write)==restored)
+    quote_presentation(restored,q,expected)
     local offered=copy(restored)
     local read=T.community_quote(restored);read.actions[1].cost=-1000
     assert(equal(T.community_quote(restored),q))
@@ -224,6 +260,6 @@ local current_count,current_food=supply(with_aid,"settlement_8","settlement_6")
 assert(same_count==1 and current_count==1 and same_food==current_food and near(same_food,.32078735881063))
 local selected_count,selected_food=supply(with_aid,route.from,route.target)
 assert(selected_count==1 and near(selected_food,.35))
-print(("EON NORMAL SITUATION TRANSACTION PASS: y%d r%d %s %d; y%d r%d %s %.9f; explicit decline = vanilla, inline footer guards, rollback, persistence, no Book"):
+print(("EON NORMAL SITUATION TRANSACTION PASS: y%d r%d %s %d; y%d r%d %s %.9f; explicit decline = vanilla, quote presentation and inline footer guards, rollback, persistence, no Book"):
     format(a.year,a.region,moved.action,moved.moved,b.year,b.region,delivered.action,delivered.delivered))
 return true
