@@ -1511,7 +1511,7 @@ function Biosphere.season_step(world, rng)
 
     Ecology.coevolve(world, year)
     try_speciation(world, rng, year)
-    Disasters.roll(world, rng)
+    local native_disaster=Disasters.roll(world, rng)
     Biosphere.recalculate(map, biosphere)
     Ecology.refresh_diets(world, year)
     Civilization.step(world, year, run and run.expansion_site)
@@ -1535,7 +1535,7 @@ function Biosphere.season_step(world, rng)
     Planetary.step(world,year)
     Figures.step(world,year)
     FiguresWork.step(world,year)
-    Chronicle.collect(world)
+    Chronicle.collect(world,native_disaster)
     biosphere.climate_snapshot = {
         temperature = climate.global_temperature_anomaly or 0,
         moisture = climate.global_moisture_anomaly or 0,

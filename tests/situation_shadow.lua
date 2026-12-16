@@ -41,6 +41,47 @@ local function equal(a,b,path)
     for k,v in pairs(a) do equal(v,b[k],path.."."..k) end
     for k in pairs(b) do assert(a[k]~=nil,path.."."..k) end
 end
+-- Verify each native disaster against the exact archive row in this fixture.
+-- Only the new field is removed for the original complete-save digest.
+local expected_disasters={
+    [1]={11,18,"storm",90}, [2]={13,19,"storm",123},
+    [3]={25,32,"storm",122}, [4]={41,57,"wildfire",77},
+    [5]={96,141,"heatwave",67}, [6]={124,177,"storm",85},
+    [7]={128,181,"heatwave",52}, [8]={141,191,"wildfire",76},
+    [9]={144,200,"storm",29}, [10]={147,201,"storm",89},
+    [11]={168,218,"storm",121},
+}
+local function before_disaster_impact(entries,disaster_log)
+    local projection,seen,raw=shallow(entries),{},{}
+    assert(#disaster_log==#expected_disasters)
+    for _,d in ipairs(disaster_log) do
+        local k=assert(expected_disasters[d.id],"unexpected native disaster")
+        assert(not raw[d.id] and d.year==k[2] and d.kind==k[3])
+        equal(d.region_ids,{k[4]},"disaster.raw.regions."..d.id)
+        equal(d.extinctions,{},"disaster.raw.extinctions."..d.id)
+        raw[d.id]=d
+    end
+    for index,e in ipairs(entries) do
+        if e.source=="disaster" then
+            local id=assert(tonumber(e.ref),"missing native disaster reference")
+            local d=assert(raw[id],"archive disaster without native record")
+            local k=expected_disasters[id]
+            assert(not seen[id] and e.id==k[1] and e.year==k[2] and e.kind=="disaster" and e.region_id==k[4])
+            local impact={model="eon:disaster-impact-v1",version=1,id=id,year=d.year,kind=d.kind,
+                intensity=d.severity,wild_population_loss=d.population_loss,region_ids=d.region_ids,extinctions=d.extinctions}
+            equal(e.disaster_impact,impact,"disaster.archive."..id)
+            equal(E.Chronicle.disaster_impact(e),impact,"disaster.read."..id)
+            seen[id]=true
+            projection[index]=shallow(e)
+            projection[index].disaster_impact=nil
+        else
+            assert(e.disaster_impact==nil,"disaster evidence on an unrelated archive row")
+        end
+    end
+    for id in pairs(expected_disasters) do assert(seen[id],"missing verified disaster "..id) end
+    return projection
+end
+
 -- These are the exact four normal growth expansions in the 223-year
 -- fixture. Keep all older historical hashes without discarding any other data.
 local expanded={
@@ -165,7 +206,10 @@ local function simulate(mode)
 
     local legacy_world=shallow(w)
     legacy_world.chronicle=shallow(w.chronicle)
-    legacy_world.civilization,legacy_world.chronicle.entries=before_expansion_receipts(w.civilization,w.chronicle.entries)
+    legacy_world.chronicle.entries=before_disaster_impact(w.chronicle.entries,w.planet.climate.disaster_log)
+    assert(E.Save.save(legacy_world))
+    local before_disasters=saved.meta.integrity_checksum
+    legacy_world.civilization,legacy_world.chronicle.entries=before_expansion_receipts(w.civilization,legacy_world.chronicle.entries)
     assert(E.Save.save(legacy_world))
     local before_expansions=saved.meta.integrity_checksum
     legacy_world.civilization=before_trade_postings(legacy_world.civilization)
@@ -186,10 +230,11 @@ local function simulate(mode)
     old_civ.figures=nil
     assert(E.Save.save(legacy_world))
     sys=previous_sys
-    print(mode,actual_checksum,before_expansions,before_trades,before_receipts,before_institutions,saved.meta.integrity_checksum,rng:get_state())
+    print(mode,actual_checksum,before_disasters,before_expansions,before_trades,before_receipts,before_institutions,saved.meta.integrity_checksum,rng:get_state())
     assert(rng:get_state()==384296546)
     if jit and jit.arch=="x64" then
-        assert(actual_checksum=="2d147daa","complete modern save changed")
+        assert(actual_checksum=="32084a87","complete modern save changed")
+        assert(before_disasters=="2d147daa","the change is not limited to eleven validated disaster archive proofs")
         assert(before_expansions=="0787988b","the change is not limited to four validated expansion postings and proofs")
         assert(before_trades=="7b079422","the change is not limited to directed trade postings")
         assert(before_receipts=="04a4f3ca","the change is not limited to autonomous receipts")
@@ -200,4 +245,4 @@ local function simulate(mode)
 end
 
 equal(simulate("off"),simulate("shadow"),"run")
-print("Shadow parity: complete state, RNG and institution receipts match off; pre-receipt and legacy checksums unchanged")
+print("Shadow parity: complete state, RNG, disaster and institution receipts match off; pre-receipt and legacy checksums unchanged")

@@ -198,6 +198,8 @@ end
 local SituationRules=require "scripts.situation_rule_catalog"
 local CivicFounding=require "scripts.civic_founding"
 local CivicArrival=require "scripts.civic_arrival"
+local DisasterImpact=require "scripts.disaster_impact"
+M.disaster_impact=DisasterImpact.read
 M.civic_arrival=CivicArrival.read
 M.civic_founding=CivicFounding.read
 local function normalize(world,source,e)
@@ -421,7 +423,7 @@ local function shaorn_crossing_event(world)
             carried=a.carried,used=a.used,delivered=a.delivered}}
 end
 
-function M.collect(world)
+function M.collect(world,native_disaster)
     local h=M.initialize(world)
     local b,cl,c=world.planet.biosphere,world.planet.climate,world.civilization
     local sources={
@@ -459,6 +461,11 @@ function M.collect(world)
                 seen[token]=(seen[token] or 0)+1
                 if year==newest then counts[sig]=seen[token] end
                 if year>cursor.year or seen[token]>n(cursor.counts[sig]) then
+                    -- Only the object just produced by the official climate
+                    -- step. Loading/recollecting an old raw log never adds proof.
+                    if key=="disaster" and e==native_disaster and e.year==world.meta.year and e.id==cl.event_sequence then
+                        item.disaster_impact=DisasterImpact.project(e,world.planet.map.regions,b.species)
+                    end
                     item.order=order; item.index=index
                     pending[#pending+1]=item
                 end

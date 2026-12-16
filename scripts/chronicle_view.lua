@@ -135,6 +135,7 @@ function M.shaorn_crossing_sites(world,event)
 end
 
 function M.detail(event,world)
+    if M.is_disaster(event) then return "Сохранилась запись о бедствии." end
     if event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
         local d=crossing_story_data(event)
         if not d then return "Запись о переходе не сохранилась полностью." end
@@ -297,6 +298,88 @@ local function grid_index(v,min,max)
     return type(v)=="number" and type(max)=="number" and v%1==0 and v>=min and v<=max
 end
 
+local hazard_name={
+    drought="Засуха",heatwave="Волна жары",cold_snap="Резкое похолодание",flood="Наводнение",
+    wildfire="Природный пожар",storm="Буря",volcanic_winter="Вулканическая зима"
+}
+
+-- Older normalized rows already localized a subset of hazard names.
+local legacy_hazard={
+    ["засуха"]="drought",["наводнение"]="flood",
+    ["лесной пожар"]="wildfire",["вулканическая зима"]="volcanic_winter"
+}
+
+function M.is_disaster(e)
+    return type(e)=="table" and e.source=="disaster" and e.kind=="disaster"
+end
+
+local function exact_grid(map,id)
+    if type(map)~="table" or type(map.regions)~="table" or not grid_index(map.width,1,math.huge)
+        or not grid_index(map.height,1,math.huge) or not grid_index(id,1,#map.regions) then return end
+    local r=map.regions[id]
+    if type(r)=="table" and r.id==id and grid_index(r.x,1,map.width) and grid_index(r.y,1,map.height)
+        and (r.y-1)*map.width+r.x==id then return r end
+end
+
+local function read_disaster(e)
+    if not M.is_disaster(e) then return end
+    local read=require("scripts.chronicle").disaster_impact
+    if read then return read(e) end
+end
+
+local function number_label(v,precision)
+    return (("%."..precision.."f"):format(v)):gsub("%.",",")
+end
+
+local function range_label(ids)
+    if #ids==0 then return "" end
+    local sorted,parts={},{}
+    for _,id in ipairs(ids) do sorted[#sorted+1]=id end
+    table.sort(sorted)
+    local begin,last=sorted[1],sorted[1]
+    for i=2,#sorted+1 do
+        local id=sorted[i]
+        if id~=last+1 then
+            parts[#parts+1]=begin==last and tostring(begin) or begin.."–"..last
+            begin=id
+        end
+        last=id
+    end
+    return table.concat(parts,", ")
+end
+
+-- Regional coordinates belong to the immutable grid, not today's climate
+-- or settlements. Missing geometry never turns one observed cell into a map.
+function M.disaster(world,e)
+    if not M.is_disaster(e) then return end
+    local row=read_disaster(e)
+    local legacy_prefix=type(e.detail)=="string" and e.detail:match("^(.-) ·")
+    local legacy_type=legacy_hazard[legacy_prefix] or legacy_prefix
+    local title=hazard_name[row and row.kind or legacy_type] or "Природное бедствие"
+    if not row then
+        return {title=title,body="Сохранилась запись о бедствии. Подтверждённые данные о зоне и потерях недоступны."}
+    end
+
+    local map=world.planet.map
+    local grid,points=nil,{}
+    for _,id in ipairs(row.region_ids) do
+        local r=exact_grid(map,id)
+        if r then points[#points+1]={x=r.x,y=r.y} end
+    end
+    if #points==#row.region_ids then grid={width=map.width,height=map.height,points=points} end
+    local names={}
+    for _,id in ipairs(row.extinctions) do names[#names+1]=SpeciesNames.display(world.meta.seed,id) end
+    local loss=row.wild_population_loss
+    return {
+        title=title,confirmed=true,native_id=row.id,region_count=#row.region_ids,region_labels=range_label(row.region_ids),grid=grid,
+        intensity=row.intensity>0 and row.intensity<.0005 and "< 0,001" or number_label(row.intensity,3),
+        wild_loss=loss>0 and loss<.005 and "< 0,01" or number_label(loss,2),
+        extinctions=names,
+        body=loss>0 and "В момент бедствия учёт диких популяций показал сокращение."
+            or "В момент бедствия учёт диких популяций не показал сокращения."
+    }
+end
+
 function M.recorded_site(world,id)
     local map=type(world.planet)=="table" and world.planet.map
     local h=type(world.chronicle)=="table" and world.chronicle.entries
@@ -307,9 +390,12 @@ function M.recorded_site(world,id)
             if dedicated_sites[e.kind] or M.society_milestone_kind(e) or not grid_index(e.id,1,math.huge)
                 or not grid_index(e.year,0,world.meta.year)
                 or not grid_index(e.region_id,1,#map.regions) then return end
-            local r=map.regions[e.region_id]
-            if type(r)~="table" or r.id~=e.region_id or not grid_index(r.x,1,map.width)
-                or not grid_index(r.y,1,map.height) or (r.y-1)*map.width+r.x~=r.id then return end
+            if M.is_disaster(e) then
+                local row=read_disaster(e)
+                if not row or #row.region_ids~=1 or row.region_ids[1]~=e.region_id then return end
+            end
+            local r=exact_grid(map,e.region_id)
+            if not r then return end
             return {event_id=e.id,region_id=r.id,year=e.year}
         end
     end
