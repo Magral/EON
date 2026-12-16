@@ -1,0 +1,98 @@
+local E=require "scripts.eon"
+local T=require "scripts.civilization_turn"
+local R=require "scripts.situation_rule_catalog"
+local Slots=require "scripts.world_slots"
+local function copy(t)
+    if type(t)~="table" then return t end
+    local out={} for k,v in pairs(t) do out[k]=copy(v) end; return out
+end
+if not sys or not sys.get_save_file then
+    local files={}
+    sys={get_save_file=function(_,n) return n end,
+        save=function(k,w) files[k]=copy(w);return true end,load=function(k) return copy(files[k] or {}) end}
+end
+local function equal(a,b)
+    if a==b then return true end
+    if type(a)~="table" or type(b)~="table" then return false end
+    for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k]==nil then return false end end
+    return true
+end
+local function precisely(a,b) return math.abs(a-b)<1e-10 end
+local function ordinary(w,year)
+    while w.meta.year<year do
+        local r=assert(T.start(w)); if r.phase=="seeking" then r=assert(T.advance(w,1)) end
+        if r.phase=="choice" then
+            assert(r.choice_kind=="creator"); assert(E.Creator.choose(w,r.choice_id,"observe")); E.Chronicle.collect(w)
+        end
+        assert(w.meta.year<=year and r.phase~="outcome")
+    end
+end
+local function by_id(w,id)
+    for _,e in ipairs(w.chronicle.entries) do if e.id==id then return e end end
+end
+local fixtures={
+    {seed=1331161550,year=142,id=120,from=109,to=110,source_biome="grassland",dest_biome="temperate_forest",
+        parent="settlement_1",society="civilization_1",fit=.62,stamp="37f38253",rng=408753647},
+    {seed=69651375,year=159,id=133,from=50,to=66,source_biome="ocean",dest_biome="rainforest",
+        parent="settlement_2",society="civilization_2",fit=.28,stamp="6ada613b",rng=1021554330},
+    {seed=1466206,year=117,id=137,from=75,to=76,source_biome="ocean",dest_biome="ocean",
+        parent="settlement_1",society="civilization_1",fit=1,stamp="0f6d4036",rng=1302421922},
+}
+for slot,k in ipairs(fixtures) do
+    local world=E.WorldGen.generate(k.seed);ordinary(world,k.year-1)
+    assert(not by_id(world,k.id)) -- no story before founding
+    ordinary(world,k.year)
+    local entry=assert(by_id(world,k.id))
+    assert(entry.year==k.year and entry.region_id==k.to and entry.society_id==k.society and entry.detail=="expansion")
+    assert(world.planet.map.regions[k.from].biome==k.source_biome)
+    local p=assert(R.observation(entry))
+    local a,b=p.actors[1],p.actors[2]
+    local first,last,arrived=p.before.source,p.after.source,p.after.founded
+    assert(p.channel=="society" and p.family=="settlements" and p.rule_id=="settlement_expansion" and p.society_id==k.society)
+    assert(a.kind=="settlement" and b.kind=="settlement" and a.id==k.parent and a.id~=b.id)
+    assert(a.region_id==k.from and b.region_id==k.to and p.site.biome==k.dest_biome and p.site.habitat==k.fit)
+    assert(first.food_security==1 and arrived.population==26 and precisely(first.population-last.population,arrived.population))
+    assert(last.materials==first.materials-1 and precisely(first.food-last.food,arrived.food) and arrived.food==first.food*.24)
+    assert(p.costs[1].amount==1 and p.costs[1].resource=="materials" and p.costs[1].payer_id==a.id and arrived.materials==.5)
+    assert(not p.alternatives and not arrived.food_security and not p.action) -- no quote, cause, or survival claim
+    local raw
+    for _,q in ipairs(world.civilization.events) do
+        if q.year==k.year and q.kind=="settlement" and q.region_id==k.to then raw=assert(q.expansion);break end
+    end
+    assert(raw and raw.founded_id==b.id and raw.founded.food==arrived.food and raw.source_before.materials==first.materials)
+    local storage=copy(p)
+    p.site.biome="altered";first.food=-1
+    assert(equal(R.observation(entry),storage) and raw.site.biome==k.dest_biome)
+    local legacy=copy(entry);legacy.situation=nil
+    assert(not R.observation(legacy))
+    local wrong=copy(entry);wrong.detail="resettlement";assert(not R.observation(wrong))
+    wrong=copy(entry);wrong.situation.after.founded.materials=1;assert(not R.observation(wrong))
+    wrong=copy(entry);wrong.situation.costs[1].payer_id=b.id;assert(not R.observation(wrong))
+    wrong=copy(entry);wrong.situation.actors[2].region_id=k.from;assert(not R.observation(wrong))
+    wrong=copy(entry);wrong.situation.site.producers=.2;assert(not R.observation(wrong))
+    local archived=assert(Slots.save(slot,world)); assert(archived)
+    world=assert(Slots.load(slot));entry=assert(by_id(world,k.id))
+    assert(equal(R.observation(entry),storage) and E.Chronicle.collect(world)==0)
+    local projected=copy(world)
+    local raw_count,proof_count=0,0
+    for _,q in ipairs(projected.civilization.events) do if q.expansion then
+        assert(q.kind=="settlement" and q.detail=="expansion" and q.year==k.year and q.region_id==k.to)
+        raw_count=raw_count+1;q.expansion=nil
+    end end
+    for _,q in ipairs(projected.chronicle.entries) do if q.situation and q.situation.rule_id=="settlement_expansion" then
+        assert(q.id==k.id);proof_count=proof_count+1;q.situation=nil
+    end end
+    assert(raw_count==1 and proof_count==1 and world.rng_states.biosphere==k.rng)
+    if jit and jit.arch=="x64" then
+        assert(E.Save.boundary_stamp(projected)==k.stamp,"unchanged legacy layout, stocks and RNG required")
+    end
+    for _,town in ipairs(world.civilization.settlements) do
+        if town.id==b.id then town.population=town.population+4;town.food=town.food+2 end
+    end
+    assert(equal(R.observation(entry),storage))
+    print(("EON EXPANSION RECEIPT PROVED seed=%d y%d #%d %s r%d -> %s r%d people=%d food=%.12f materials 1 spent/.5 arrived"):format(
+        k.seed,k.year,k.id,a.id,k.from,b.id,k.to,arrived.population,arrived.food))
+end
+print("EON EXPANSION RECEIPTS PASS: 3 real worlds, original state digest, detached archival save/load, old and malformed absent")
+return true

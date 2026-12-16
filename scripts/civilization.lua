@@ -8,9 +8,9 @@ M.choose_k2_reserve=K2Reserve.choose
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function positive(x) return math.max(0,tonumber(x) or 0) end
 local function unit(x) return clamp(tonumber(x) or 0,0,1) end
-local function event(world, kind, year, civ, region, detail)
+local function event(world, kind, year, civ, region, detail, expansion)
     local e = {domain="civilization",kind=kind,year=year,civilization_id=civ.id,
-        region_id=region or 0,detail=detail or ""}
+        region_id=region or 0,detail=detail or "",expansion=expansion}
     local log = world.civilization.events
     log[#log+1] = e
     if #log > 128 then table.remove(log,1) end
@@ -476,17 +476,22 @@ local function develop(world,v,year)
     end
     if v.tech_level<1 then return end
     local used=occupied(c)
-    local parent,best,best_score=nil,nil,0
+    local parent,best,best_score,best_site=nil,nil,0,nil
     for _,s in ipairs(c.settlements) do
         if s.civilization_id==v.id and s.population>=110 and s.food_security>=.85 and s.materials>=1 then
             for _,i in ipairs(map.regions[s.region_id].neighbors) do
                 local r=map.regions[i]
                 local habitat=source and ((source.habitats or {})[r.biome] or .05) or .5
                 if not used[i] and habitat>=.25 and r.disturbance<.65 then
-                    local score=local_food(world,i)*habitat*(1-r.pollution)
+                    local producers=local_food(world,i)
+                    local score=producers*habitat*(1-r.pollution)
                     if score>=3 then
                         if profile.biomes and profile.biomes[r.biome] then score=score*1.2 end
-                        if score>best_score then parent,best,best_score=s,i,score end
+                        if score>best_score then
+                            parent,best,best_score=s,i,score
+                            best_site={biome=r.biome,habitat=habitat,producers=producers,
+                                pollution=r.pollution,disturbance=r.disturbance}
+                        end
                     end
                 end
             end
@@ -495,11 +500,18 @@ local function develop(world,v,year)
     if parent and room(c) then
         local moved=math.floor(parent.population*.24)
         local food=parent.food*.24
+        local before={population=parent.population,food=parent.food,materials=parent.materials,
+            food_security=parent.food_security}
         parent.population=parent.population-moved
         parent.food=parent.food-food
         parent.materials=parent.materials-1
-        new_settlement(c,v,best,moved,food,.5)
-        event(world,"settlement",year,v,best,"expansion")
+        local child=new_settlement(c,v,best,moved,food,.5)
+        -- Snapshot at the posting: trade and migration can change either town
+        -- later in the same year. Only the founded site is archived.
+        event(world,"settlement",year,v,best,"expansion",{parent_id=parent.id,parent_region_id=parent.region_id,
+            founded_id=child.id,site=best_site,source_before=before,
+            source_after={population=parent.population,food=parent.food,materials=parent.materials},
+            founded={population=child.population,food=child.food,materials=child.materials}})
     end
 end
 -- Called only after the situation resolver rechecks the site and resources.

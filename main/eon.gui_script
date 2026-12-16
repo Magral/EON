@@ -3719,11 +3719,16 @@ local function draw_history_event(self, g, event, cause, effect, era)
     local place=observed and observed.family or (first or site or reserve_scene or turn_region)
         and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
     local voice_title,voice_body
-    if observed and observed.rule=="education_institution" then
+    if observed and (observed.rule=="education_institution" or observed.rule=="settlement_expansion") then
         voice_title,voice_body=require("scripts.story_situation_facts").describe(event,self.world.chronicle.entries)
         if voice_body and self.android_probe and self.last_institution_story~=event then
             self.last_institution_story=event
-            print(("EON STORY FACTS INSTITUTION id=%d year=%d site=%d"):format(event.id,event.year,observed.region))
+            if observed.rule=="settlement_expansion" then
+                print(("EON STORY FACTS EXPANSION id=%d year=%d from=%d site=%d"):format(
+                    event.id,event.year,observed.from_region,observed.region))
+            else
+                print(("EON STORY FACTS INSTITUTION id=%d year=%d site=%d"):format(event.id,event.year,observed.region))
+            end
         end
     end
     add_text(self,tx,heading-62,"ГОД "..event.year.."  ·  "..place,.53,COLORS.accent)

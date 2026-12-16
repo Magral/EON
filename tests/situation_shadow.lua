@@ -41,6 +41,55 @@ local function equal(a,b,path)
     for k,v in pairs(a) do equal(v,b[k],path.."."..k) end
     for k in pairs(b) do assert(a[k]~=nil,path.."."..k) end
 end
+-- These are the exact four normal growth expansions in the 223-year
+-- fixture. Keep all older historical hashes without discarding any other data.
+local expanded={
+    [146]={99,1,95,2,111,1,"temperate_forest",.95,50.601365868946395,111.36623092971082,3.185007826562785,4.2468420897857939},
+    [160]={106,1,95,3,94,1,"alpine",.35,17.941683690756975,110.4780321678935,3.1707535463291969,4.9043145261203325},
+    [176]={123,1,95,5,79,1,"alpine",.35,16.05358135859279,110.95323404792568,3.1829189162969889,5.2181471556019847},
+    [208]={160,4,44,6,60,2,"alpine",.35,70.047685132654408,111.11898339346156,3.184911698533063,2.8491634097253513},
+}
+local function before_expansion_receipts(civ,entries)
+    local c,records,local_proof=shallow(civ),shallow(civ.events),{}
+    c.events=records
+    for i,e in ipairs(civ.events) do if e.expansion then
+        local x,k=e.expansion,assert(expanded[e.year],"unexpected expansion witness")
+        local parent,new,society="settlement_"..k[2],"settlement_"..k[4],"civilization_"..k[6]
+        assert(e.domain=="civilization" and e.kind=="settlement" and e.detail=="expansion"
+            and e.civilization_id==society and e.region_id==k[5] and not local_proof[e.year])
+        local b=x.source_before
+        assert(math.abs(b.population-k[10])<1e-10 and math.abs(b.food-k[11])<1e-10
+            and math.abs(b.materials-k[12])<1e-10 and math.abs(x.site.producers-k[9])<1e-10)
+        local z={population=b.population-26,food=b.food-b.food*.24,materials=b.materials-1}
+        local first={population=b.population,food=b.food,materials=b.materials,food_security=1}
+        local new_stock={population=26,food=b.food*.24,materials=.5}
+        local actual_site={biome=k[7],habitat=k[8],producers=x.site.producers,pollution=0,disturbance=0}
+        equal(x,{parent_id=parent,parent_region_id=k[3],founded_id=new,site=actual_site,
+            source_before=first,source_after=z,founded=new_stock},"expansion.raw."..e.year)
+        local_proof[e.year]={family="settlements",rule_id="settlement_expansion",society_id=society,
+            model="eon:autonomous-situation-v1",channel="society",year=e.year,kind="settlement",
+            actors={{kind="settlement",id=parent,region_id=k[3]},{kind="settlement",id=new,region_id=k[5]}},
+            before={source=first},after={source=z,founded=new_stock},site=actual_site,
+            costs={{resource="materials",amount=1,payer_id=parent}}}
+        records[i]=shallow(e);records[i].expansion=nil
+    end end
+    local projection,seen=shallow(entries),{}
+    for i,e in ipairs(entries) do
+        if e.situation and e.situation.rule_id=="settlement_expansion" then
+            local proof=assert(local_proof[e.year],"Chronicle claimed an expansion with no actual posting")
+            local k=expanded[e.year]
+            assert(not seen[e.year] and e.id==k[1] and e.source=="civilization" and e.region_id==k[5]
+                and e.society_id==proof.society_id and e.kind==proof.kind and e.detail=="expansion")
+            equal(e.situation,proof,"expansion.archive."..e.year)
+            seen[e.year]=true;projection[i]=shallow(e);projection[i].situation=nil
+        end
+    end
+    for year in pairs(expanded) do
+        assert(local_proof[year] and seen[year],"missing native expansion in "..year)
+    end
+    return c,projection
+end
+
 -- New receipts are immutable, additive Chronicle facts. Exclude exactly
 -- those validated fields to preserve the strict pre-receipt save fixture.
 local function before_autonomous_receipts(log)
@@ -115,10 +164,13 @@ local function simulate(mode)
         "save lost the figures registry")
 
     local legacy_world=shallow(w)
-    legacy_world.civilization=before_trade_postings(w.civilization)
+    legacy_world.chronicle=shallow(w.chronicle)
+    legacy_world.civilization,legacy_world.chronicle.entries=before_expansion_receipts(w.civilization,w.chronicle.entries)
+    assert(E.Save.save(legacy_world))
+    local before_expansions=saved.meta.integrity_checksum
+    legacy_world.civilization=before_trade_postings(legacy_world.civilization)
     assert(E.Save.save(legacy_world))
     local before_trades=saved.meta.integrity_checksum
-    legacy_world.chronicle=shallow(w.chronicle)
     legacy_world.chronicle.entries=before_autonomous_receipts(saved.chronicle.entries)
     assert(E.Save.save(legacy_world))
     local before_receipts=saved.meta.integrity_checksum
@@ -134,10 +186,11 @@ local function simulate(mode)
     old_civ.figures=nil
     assert(E.Save.save(legacy_world))
     sys=previous_sys
-    print(mode,actual_checksum,before_trades,before_receipts,before_institutions,saved.meta.integrity_checksum,rng:get_state())
+    print(mode,actual_checksum,before_expansions,before_trades,before_receipts,before_institutions,saved.meta.integrity_checksum,rng:get_state())
     assert(rng:get_state()==384296546)
     if jit and jit.arch=="x64" then
-        assert(actual_checksum=="0787988b","complete modern save changed")
+        assert(actual_checksum=="2d147daa","complete modern save changed")
+        assert(before_expansions=="0787988b","the change is not limited to four validated expansion postings and proofs")
         assert(before_trades=="7b079422","the change is not limited to directed trade postings")
         assert(before_receipts=="04a4f3ca","the change is not limited to autonomous receipts")
         assert(before_institutions=="376b204b","the change is not limited to institution evidence")

@@ -63,8 +63,23 @@ local function migration(r)
     return f
 end
 
-local function institution(entry,history)
-    local p=Rules.observation(entry)
+local function expansion(entry,p)
+    local source,founding=p.actors[1],p.actors[2]
+    local f={id=entry.id,year=p.year,where=founding.region_id,subject=source.id,
+        rule=p.rule_id,family=p.family,participants={{id=source.id,region=source.region_id},
+            {id=founding.id,region=founding.region_id}},
+        title="Новый посёлок",
+        conditions={},acts={
+            act("часть жителей","покинула","прежний посёлок",7),
+            act("часть жителей","основала","новый",8)},
+        effects={}}
+    if p.after.founded.food>0 then
+        f.effects[1]=act("с собой они","взяли","часть запасов пищи",6)
+    end
+    return f
+end
+
+local function institution(entry,history,p)
     if not p or p.rule_id~="education_institution" or not ordinal(entry.id) then return end
     local town,society=p.actors[1],p.actors[2]
     local f={id=entry.id,year=p.year,where=town.region_id,subject=town.id,
@@ -116,7 +131,11 @@ end
 function M.facts(record,history)
     if type(record)~="table" then return end
     if record.model==community_model then return migration(record) end
-    return institution(record,history)
+    local confirmed=Rules.observation(record)
+    if confirmed and confirmed.rule_id=="settlement_expansion" and ordinal(record.id) then
+        return expansion(record,confirmed)
+    end
+    return institution(record,history,confirmed)
 end
 
 function M.describe(record,history)

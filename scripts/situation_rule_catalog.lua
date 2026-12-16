@@ -412,11 +412,45 @@ local function alliance(e)
         actors={actor("society",e.a_id),actor("society",e.b_id)},before=b,after=z}
 end
 
+local function stock(x)
+    if type(x)~="table" or not finite(x.population) or x.population<0 or not finite(x.food) or x.food<0
+        or not finite(x.materials) or x.materials<0 then return end
+    return {population=x.population,food=x.food,materials=x.materials}
+end
+local function expansion(e)
+    local x=e.expansion
+    if type(x)~="table" or not present(e.civilization_id) or not present(x.parent_id)
+        or not present(x.founded_id) or x.parent_id==x.founded_id
+        or not int(x.parent_region_id) or x.parent_region_id<1
+        or not int(e.region_id) or e.region_id<1 or e.region_id==x.parent_region_id then return end
+    local before,after,arrived=stock(x.source_before),stock(x.source_after),stock(x.founded)
+    local site=x.site
+    if not (before and after and arrived and type(site)=="table" and present(site.biome)
+        and finite(site.habitat) and site.habitat>=.25 and site.habitat<=1
+        and finite(site.producers) and site.producers>=0
+        and finite(site.pollution) and site.pollution>=0 and site.pollution<=1
+        and finite(site.disturbance) and site.disturbance>=0 and site.disturbance<.65
+        and site.producers*site.habitat*(1-site.pollution)>=3) then return end
+    local security=x.source_before.food_security
+    if not finite(security) or security<.85 or security>1 or before.population<110 or before.materials<1
+        or arrived.population~=math.floor(before.population*.24) or arrived.food~=before.food*.24
+        or arrived.materials~=.5 or before.population-arrived.population~=after.population
+        or before.food-arrived.food~=after.food or before.materials-1~=after.materials then return end
+    before.food_security=security
+    return {family="settlements",rule_id="settlement_expansion",society_id=e.civilization_id,
+        actors={actor("settlement",x.parent_id,x.parent_region_id),actor("settlement",x.founded_id,e.region_id)},
+        before={source=before},after={source=after,founded=arrived},
+        site={biome=site.biome,habitat=site.habitat,producers=site.producers,pollution=site.pollution,disturbance=site.disturbance},
+        costs={{resource="materials",amount=before.materials-after.materials,payer_id=x.parent_id}}}
+end
+
 function M.autonomous(source,e)
     if type(e)~="table" or not int(e.year) then return end
     local r
     if source=="civilization" and e.domain=="science" and (e.kind=="school" or e.kind=="university") then r=school(e)
-    elseif source=="politics" and e.kind=="alliance" then r=alliance(e) end
+    elseif source=="politics" and e.kind=="alliance" then r=alliance(e)
+    elseif source=="civilization" and e.domain=="civilization" and e.kind=="settlement"
+        and e.detail=="expansion" then r=expansion(e) end
     if not r then return end
     r.model,r.channel,r.year,r.kind=M.AUTONOMOUS_MODEL,"society",e.year,e.kind
     return r
@@ -442,6 +476,16 @@ function M.observation(entry)
         and present(a.id) and present(b.id) and a.id==entry.society_id and entry.ref==a.id.."|"..b.id then
         seen=M.autonomous(entry.source,{year=entry.year,kind=entry.kind,a_id=a.id,b_id=b.id,
             agreement={before=r.before,after=r.after}})
+    elseif r.rule_id=="settlement_expansion" and a.kind=="settlement" and b.kind=="settlement"
+        and r.society_id==entry.society_id and b.region_id==entry.region_id and entry.detail=="expansion"
+        and type(r.costs)=="table" and type(r.before)=="table" and type(r.after)=="table" then
+        local c=r.costs[1]
+        if type(c)=="table" and c.resource=="materials" and c.payer_id==a.id and c.amount==1 and r.costs[2]==nil then
+            seen=M.autonomous(entry.source,{year=entry.year,kind=entry.kind,domain="civilization",detail=entry.detail,
+                region_id=entry.region_id,civilization_id=entry.society_id,
+                expansion={parent_id=a.id,parent_region_id=a.region_id,founded_id=b.id,site=r.site,
+                    source_before=r.before.source,source_after=r.after.source,founded=r.after.founded}})
+        end
     end
     if seen and seen.family==r.family then return seen end
 end

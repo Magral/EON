@@ -74,6 +74,18 @@ function M.read(entry,world)
             before=first,after=last,short_before=short_institutions[b.institution_level],
             short_after=short_institutions[z.institution_level],
             note=paid and ("Списано из местных запасов: "..paid.." ед. материалов") or nil, body=body}
+    elseif proof.rule_id=="settlement_expansion" then
+        local source,founding=proof.actors[1],proof.actors[2]
+        local arrived=z.founded
+        local from,to="Регион "..source.region_id,"Регион "..founding.region_id
+        return {family="ПОСЕЛЕНИЯ",rule=proof.rule_id,region=founding.region_id,
+            from_region=source.region_id,before=from,after=to,short_before=from,short_after=to,
+            before_label="ОТКУДА",after_label="КУДА",
+            metric="ПЕРЕСЕЛИЛИСЬ: "..arrived.population,
+            place="Пища на старте: "..amount(arrived.food).." ед.",
+            note=("Материалы: %s списано, %s на новом месте"):format(
+                amount(proof.costs[1].amount),amount(arrived.materials)),
+            body="Часть жителей основала новый посёлок."}
     elseif proof.rule_id=="diplomatic_alliance" then
         local first,last=relations[b.treaty],relations[z.treaty]
         if not (first and last) then return end
@@ -100,8 +112,8 @@ function M.draw(s,x,y,w,h,o,u)
     local cw=w*.42
     u.box(s,x-step,inner_y,cw,h*.35,C.panel)
     u.box(s,x+step,inner_y,cw,h*.35,C.panel)
-    u.text(s,x-step,inner_y+h*.081,"ДО",wide and .50 or .37,C.muted)
-    u.text(s,x+step,inner_y+h*.081,"ПОСЛЕ",wide and .50 or .37,C.accent)
+    u.text(s,x-step,inner_y+h*.081,o.before_label or "ДО",wide and .50 or .37,C.muted)
+    u.text(s,x+step,inner_y+h*.081,o.after_label or "ПОСЛЕ",wide and .50 or .37,C.accent)
     u.text(s,x-step,inner_y-h*.041,wide and o.before or o.short_before,wide and .59 or .41,C.text)
     u.text(s,x+step,inner_y-h*.041,wide and o.after or o.short_after,wide and .59 or .41,C.selected)
     if wide then
