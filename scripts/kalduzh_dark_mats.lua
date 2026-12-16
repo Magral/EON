@@ -99,6 +99,15 @@ function M.destination_supply(world)
     if d then return {region_id=d.region_id,stock=d.stock,capacity=d.capacity} end
 end
 
+local Dispersal=require "scripts.kalduzh_dispersal"
+
+function M.enable_dispersal(world,profile)
+    local o=subglacial_origin(world)
+    local d=o and destination(world,o)
+    if world.meta.year~=0 or not d or o.deep_dispersal then return end
+    Dispersal.prepare(world.planet,o,d,profile)
+end
+
 local function mats(o)
     local m=o and o.dark_mats
     if type(m)=="table" and m.version==1 and m.model==FLUX_MODEL and m.region_id==o.site
@@ -246,6 +255,12 @@ function M.season(world)
     if not m then return end
     grow_stock(m,math.min(m.source.initial_flux,m.current_flux))
     local intake=feed(world,o,m,boost)
+    if d and o.deep_dispersal then
+        local c=precursor(o,m)
+        local f=c and c.microshield
+        local inherited_mass=c and valid_morph(f,c) and f.population or 0
+        Dispersal.season(world,o,m,d,c,inherited_mass)
+    end
     if boost and boost.remaining==0 and intake~=nil then
         boost.final_intake=intake
         boost.final_season=world.planet.climate.current_season_index

@@ -209,6 +209,58 @@ local function test()
     for _=1,12 do phase_micro(seasonal) end
     assert(not Mats.destination_supply(seasonal) and seasonal.planet.kalduzh_origin.deep_precursor.region_id==10)
     print(("EON K2 DESTINATION STOCK PASS region=119 simulated_stock=%.8f; no colony, seasonal control empty, old save unchanged"):format(amount))
+    sys.get_save_file=function(app,slot) return fixture_path(app,"passage_"..slot) end
+    local travelling=assert(Slots.create_from_preview(2,assert(prepare(15050,"subglacial"))))
+    local from=travelling.planet.kalduzh_origin
+    local trip=from.deep_dispersal
+    assert(trip and trip.phase=="waiting" and not trip.departure)
+    for _=1,50 do phase_micro(travelling) end
+    assert(trip.phase=="waiting")
+    assert(Slots.save(2,travelling))
+    local no_trip=assert(Slots.load(2))
+    no_trip.planet.kalduzh_origin.deep_dispersal=nil -- old stock-only record
+    local too_warm=assert(Slots.load(2))
+    too_warm.planet.map.regions[3].climate_mean_temperature=.95
+    phase_micro(too_warm)
+    assert(too_warm.planet.kalduzh_origin.deep_dispersal.phase=="waiting")
+    assert(too_warm.planet.kalduzh_origin.deep_precursor.population>=.18)
+    phase_micro(no_trip); phase_micro(travelling)
+    assert(trip.phase=="travelling" and trip.departure.year==13 and trip.departure.season==3)
+    assert(trip.departure.duration==1 and trip.elapsed==0 and trip.departure.mass==trip.population)
+    assert(math.abs(from.deep_precursor.population+trip.departure.mass
+        -no_trip.planet.kalduzh_origin.deep_precursor.population)<1e-12)
+    assert(Slots.save(2,travelling))
+    local mid=assert(Slots.load(2))
+    local interrupted=assert(Slots.load(2))
+    interrupted.planet.map.regions[3].climate_mean_temperature=.95
+    phase_micro(interrupted)
+    local failed=interrupted.planet.kalduzh_origin.deep_dispersal
+    assert(failed.phase=="lost" and failed.failure.reason=="passage_closed" and failed.population==0)
+    assert(not failed.arrival and failed.lost_population==trip.departure.mass)
+    phase_micro(interrupted)
+    assert(failed.phase=="lost" and failed.population==0 and not failed.arrival)
+    phase_micro(travelling); phase_micro(mid); phase_micro(no_trip)
+    equal(travelling,mid)
+    assert(trip.phase=="arrived" and trip.arrival.year==13 and trip.arrival.season==4
+        and trip.arrival.mass==trip.departure.mass and not trip.sustained)
+    assert(from.dark_mats_target.stock==no_trip.planet.kalduzh_origin.dark_mats_target.stock)
+    assert(Slots.save(2,travelling))
+    local unfed=assert(Slots.load(2))
+    unfed.planet.kalduzh_origin.dark_mats_target.stock=0
+    phase_micro(unfed)
+    local hunger=unfed.planet.kalduzh_origin.deep_dispersal
+    assert(hunger.phase=="arrived" and hunger.last_consumed==0 and not hunger.sustained
+        and hunger.population<trip.arrival.mass)
+    phase_micro(travelling); phase_micro(no_trip)
+    assert(not no_trip.planet.kalduzh_origin.deep_dispersal)
+    assert(trip.phase=="settled" and trip.sustained.year==14 and trip.sustained.season==1
+        and trip.sustained.intake>0 and trip.population>trip.arrival.mass)
+    assert(math.abs(no_trip.planet.kalduzh_origin.dark_mats_target.stock-from.dark_mats_target.stock
+        -trip.sustained.intake)<1e-12)
+    assert(Slots.save(2,travelling))
+    equal(travelling,assert(Slots.load(2)))
+    print(("EON K2 LIVE PASSAGE PASS %d -> %d; from ordinary mass=%.10f y13s3; arrived y13s4; local intake=%.10f y14s1; mass=%.10f; warm launch, warm transit, no food, legacy controls passed"):
+        format(trip.from,trip.to,trip.departure.mass,trip.sustained.intake,trip.sustained.mass))
     sys.get_save_file=fixture_path
     print(("EON K2 MICROSHIELD PASS site=%d founder=%.9f inherited=%.9f rich_control=true"):format(
         f.region_id,f.founder_birth,f.cumulative_birth))

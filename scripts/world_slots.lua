@@ -2,6 +2,7 @@ local EON = require "scripts.eon"
 local DarkMats = require "scripts.kalduzh_dark_mats"
 local FoodView = require "scripts.kalduzh_food_view"
 local KalduzhHomeworld = require "scripts.kalduzh_homeworld_timeline"
+local KalduzhScenario = require "scripts.kalduzh_homeworld_scenario"
 
 local M = {}
 local SLOTS = { "eon_world", "eon_world_2", "eon_world_3" }
@@ -146,6 +147,9 @@ local function prepare_world(value, check, origin_kind)
             if not seeded then return nil,reason end
             if route.dispersal_candidate and not DarkMats.seed_destination(world,route.dispersal_candidate) then
                 return nil,"dark_mats_target_unavailable"
+            end
+            if route.dispersal_candidate then
+                DarkMats.enable_dispersal(world,KalduzhScenario.profile(seed))
             end
         end
     else
