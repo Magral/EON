@@ -68,6 +68,26 @@ local function before_autonomous_receipts(log)
     return projection
 end
 
+-- The directed transfer stores only the debit/credit witnessed at post time.
+-- Require the complete fixture, then remove that one field for the old hash.
+local function before_trade_postings(c)
+    local civ=shallow(c)
+    local p=shallow(c.politics)
+    civ.politics=p
+    local routes=p.trade_routes
+    assert(#routes==1 and routes[1].year==222)
+    local r=shallow(routes[1])
+    assert(r.from=="settlement_6" and r.to=="settlement_7" and r.materials==0 and math.abs(r.food-.25633825406815)<1e-10)
+    local b=r.postings.food
+    assert(math.abs(b.from_before-1.506338254068147)<1e-10 and math.abs(b.to_after-.556338254068147)<1e-10)
+    equal(r.postings,{food={from=r.from,to=r.to,from_region=60,to_region=59,
+        from_before=b.from_before,from_after=1.25,to_before=.3,to_after=b.to_after}},"postings")
+    p.trade_routes=shallow(routes)
+    p.trade_routes[1]=r
+    r.postings=nil
+    return civ
+end
+
 local function simulate(mode)
     local w=E.WorldGen.generate(87867631)
     local run=E.Situations.configure(w,mode)
@@ -95,6 +115,9 @@ local function simulate(mode)
         "save lost the figures registry")
 
     local legacy_world=shallow(w)
+    legacy_world.civilization=before_trade_postings(w.civilization)
+    assert(E.Save.save(legacy_world))
+    local before_trades=saved.meta.integrity_checksum
     legacy_world.chronicle=shallow(w.chronicle)
     legacy_world.chronicle.entries=before_autonomous_receipts(saved.chronicle.entries)
     assert(E.Save.save(legacy_world))
@@ -102,7 +125,6 @@ local function simulate(mode)
 
     -- Preserve the precise pre-institution save while keeping named figures.
     -- The #263 projection then also predates the figures registry.
-    legacy_world.civilization=shallow(w.civilization)
     local old_civ=legacy_world.civilization
     old_civ.science=shallow(w.civilization.science)
     old_civ.events=before_institution_evidence(saved.civilization.events)
@@ -112,10 +134,11 @@ local function simulate(mode)
     old_civ.figures=nil
     assert(E.Save.save(legacy_world))
     sys=previous_sys
-    print(mode,actual_checksum,before_receipts,before_institutions,saved.meta.integrity_checksum,rng:get_state())
+    print(mode,actual_checksum,before_trades,before_receipts,before_institutions,saved.meta.integrity_checksum,rng:get_state())
     assert(rng:get_state()==384296546)
     if jit and jit.arch=="x64" then
-        assert(actual_checksum=="7b079422","complete modern save changed")
+        assert(actual_checksum=="0787988b","complete modern save changed")
+        assert(before_trades=="7b079422","the change is not limited to directed trade postings")
         assert(before_receipts=="04a4f3ca","the change is not limited to autonomous receipts")
         assert(before_institutions=="376b204b","the change is not limited to institution evidence")
         assert(saved.meta.integrity_checksum=="584f6108","immutable legacy save changed")

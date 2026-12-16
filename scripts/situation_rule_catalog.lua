@@ -352,6 +352,37 @@ M.AUTONOMOUS_MODEL="eon:autonomous-situation-v1"
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
 local function int(n) return finite(n) and n>=0 and n%1==0 end
 local function present(x) return type(x)=="string" and x~="" end
+
+-- A route may carry two independent shipments, even in opposite directions.
+-- Never reconstruct one from the other or from the current settlements.
+local function posting(route,key)
+    local p,qty=route.postings[key],route[key]
+    if type(p)~="table" or not finite(qty) or qty<=0
+        or not present(p.from) or not present(p.to) or p.from==p.to
+        or not int(p.from_region) or p.from_region==0 or not int(p.to_region)
+        or p.to_region==0 or p.from_region==p.to_region then return end
+    local same=p.from==route.from and p.to==route.to
+    if not same and not (key=="materials" and p.from==route.to and p.to==route.from) then return end
+    if not finite(p.from_before) or not finite(p.from_after) or not finite(p.to_before) or not finite(p.to_after)
+        or p.from_after<0 or p.to_before<0 or p.from_before<=p.from_after or p.to_after<=p.to_before
+        or math.abs((p.from_before-qty)-p.from_after)>1e-10
+        or math.abs((p.to_before+qty)-p.to_after)>1e-10 then return end
+    return {model=M.AUTONOMOUS_MODEL,channel="society",family="trade",rule_id="adjacent_transfer",
+        year=route.year,kind="transfer",resource=key,amount=qty,
+        actors={actor("settlement",p.from,p.from_region),actor("settlement",p.to,p.to_region)},
+        before={source=p.from_before,recipient=p.to_before},after={source=p.from_after,recipient=p.to_after},
+        costs={{resource=key,amount=qty,payer_id=p.from}}}
+end
+local trade_goods={"food","materials"}
+function M.trade_postings(route)
+    local out={}
+    if type(route)~="table" or not int(route.year) or type(route.postings)~="table" then return out end
+    for _,key in ipairs(trade_goods) do
+        local fact=posting(route,key)
+        if fact then out[#out+1]=fact end
+    end
+    return out
+end
 local function school(e)
     local x=e.institution
     local level=e.kind=="school" and 1 or 2

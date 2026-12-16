@@ -50,9 +50,18 @@ local function set_government(world,v,year)
     v.tax_rate=government=="Городская республика" and .055 or (government=="Наследственная монархия" and .09 or .04)
     v.treasury=positive(v.treasury)+positive(v.population)*v.tax_rate*.002
 end
-function M.record_trade(p,year,a,b,food_from,food_to,food,materials,rel)
+-- The route's legacy from/to follows food stock, not the materials debit.
+-- Capture each actual transfer at the ledger, before the next pair can trade.
+local function transfer(from,to,key,amount)
+    local debit,credit=from[key],to[key]
+    from[key]=debit-amount
+    to[key]=credit+amount
+    return {from=from.id,to=to.id,from_region=from.region_id,to_region=to.region_id,
+        from_before=debit,from_after=from[key],to_before=credit,to_after=to[key]}
+end
+function M.record_trade(p,year,a,b,food_from,food_to,food,materials,rel,postings)
     local route={year=year,from=food_from.id,to=food_to.id,food=food,materials=materials,
-        a_civilization_id=a.civilization_id,b_civilization_id=b.civilization_id}
+        a_civilization_id=a.civilization_id,b_civilization_id=b.civilization_id,postings=postings}
     p.trade_routes[#p.trade_routes+1]=route
     if #p.trade_routes>128 then table.remove(p.trade_routes,1) end
     if rel then
@@ -76,21 +85,21 @@ local function trade(world,p,year,managed)
                     local allowed=same or (rel and rel.treaty~="war" and (rel.attitude or 0)>-.55)
                     if allowed and (not managed or managed(world,a,b,year)) then
                         local food_from,food_to,food= nil,nil,0
+                        local postings
                         if a.food>b.food then food_from,food_to=a,b else food_from,food_to=b,a end
                         if not managed and food_from.food>1.25 and food_to.food<.65 then
                             food=math.min(.35,food_from.food-1.25,1-food_to.food)
-                            food_from.food=food_from.food-food
-                            food_to.food=food_to.food+food
+                            postings={food=transfer(food_from,food_to,"food",food)}
                         end
                         local material_from,material_to,materials=nil,nil,0
                         if a.materials>b.materials then material_from,material_to=a,b else material_from,material_to=b,a end
                         if material_from.materials>1.8 and material_to.materials<.4 then
                             materials=math.min(.20,material_from.materials-1.8,.6-material_to.materials)
-                            material_from.materials=material_from.materials-materials
-                            material_to.materials=material_to.materials+materials
+                            postings=postings or {}
+                            postings.materials=transfer(material_from,material_to,"materials",materials)
                         end
                         if food+materials>0 then
-                            M.record_trade(p,year,a,b,food_from,food_to,food,materials,rel)
+                            M.record_trade(p,year,a,b,food_from,food_to,food,materials,rel,postings)
                         end
                     end
                 end
