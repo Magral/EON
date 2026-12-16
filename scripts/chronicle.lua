@@ -35,7 +35,7 @@ function M.confirm(run,event)
     if previous and previous.id<expired then event.previous=nil end
     return event.id
 end
-local names={planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
+local names={microshield_inherited="Мелкие щитки передались потомкам",planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
     collapse="Крах общества",revival="Возрождение общества",fragmentation="Разделение общества",
     government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",
     technology="Открытие технологии",era_transition="Новая технологическая эпоха",school="Научная школа",
@@ -223,6 +223,32 @@ end
 local function signature(e)
     return table.concat({e.kind,e.society_id,e.species_id,tostring(e.region_id),e.detail,e.ref or "",e.predecessor_id or ""},"\31")
 end
+-- A brief pre-sapient development fact, not a second species or a
+-- retrospective reading of the current colony's appearance.
+local function local_microshield_event(world)
+    local p=world.planet
+    local o=p.kalduzh_origin
+    local c=type(o)=="table" and o.deep_precursor
+    local m=type(c)=="table" and c.microshield
+    if type(o)~="table" or o.version~=1 or o.kind~="subglacial"
+        or o.model~="k2:experimental-timeline-v1" or o.site==o.shelter
+        or type(c)~="table" or c.version~=1 or c.model~="k2:deep-precursor-v1"
+        or c.id~="kalduzh_deep_precursor" or c.region_id~=o.site
+        or type(m)~="table" or m.version~=1 or m.id~="kalduzh_microshield"
+        or m.region_id~=o.site or m.stage~="inherited" then return end
+    local year,first=m.first_inherited_year,m.origin_year
+    local season,origin_season=m.first_inherited_season,m.origin_season
+    local region=p.map.regions[o.site]
+    if type(year)~="number" or type(first)~="number" or not (year>=first and first>=1 and year<=world.meta.year)
+        or year~=math.floor(year) or first~=math.floor(first)
+        or type(season)~="number" or not (season>=1 and season<=4 and season==math.floor(season))
+        or type(origin_season)~="number" or not (origin_season>=1 and origin_season<=4 and origin_season==math.floor(origin_season))
+        or (year==first and season<=origin_season)
+        or type(m.cumulative_birth)~="number" or not (m.cumulative_birth>0 and m.cumulative_birth<math.huge)
+        or not region or region.id~=o.site then return end
+    return {year=year,region_id=o.site,kind="microshield_inherited",
+        detail="Подо льдом выросли потомки, сохранившие мелкоячеистые щитки родительской ветви."}
+end
 function M.collect(world)
     local h=M.initialize(world)
     local b,cl,c=world.planet.biosphere,world.planet.climate,world.civilization
@@ -232,6 +258,8 @@ function M.collect(world)
         {"civilization",c.events},{"politics",(c.politics or {}).events},
         {"creator",world.creator.log},{"lifecycle",h.lifecycle_events}
     }
+    local microshield=local_microshield_event(world)
+    if microshield then sources[#sources+1]={"adaptation",{microshield}} end
     local pending={}
     for order,source in ipairs(sources) do
         local key,list=source[1],source[2] or {}
@@ -286,7 +314,7 @@ function M.collect(world)
     end
     return #pending
 end
-local biosphere_sources={speciation=true,extinction=true,biome=true,recovery=true}
+local biosphere_sources={speciation=true,extinction=true,biome=true,recovery=true,adaptation=true}
 function M.page(world,offset,filter,limit)
     local h=world.chronicle
     local out,total={},0

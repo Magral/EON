@@ -3,6 +3,25 @@
 local Morphology=require "hybrid.story_morphology"
 local M={}
 
+-- A magnified texture sample, not the number of branches or occupied area.
+-- Reuse the painted shields in overlapping rows to distinguish the shape.
+local function mount_microshield(seed,x,y,w,h,parent)
+    local k=math.floor(tonumber(seed) or 0)%65521
+    local parts={{sprite="k2_foot",x=0,y=.104,w=1,h=.26,angle=0,shade=.91,pivot="center"}}
+    for row=1,2 do
+        for n=1,(row==1 and 6 or 7) do
+            k=(k*25173+13849)%65521
+            local u=k/65521
+            parts[#parts+1]={sprite="k2_sail",x=(n-(row==1 and 3.5 or 4))*.113,
+                y=.31-(row-1)*.116,h=.24+u*.14,w=.139+u*.022,
+                angle=(n-4)*9+(u-.5)*8,shade=row==1 and .71 or .94,pivot="center"}
+        end
+    end
+    local shape={kind="mineral_colony",parts=parts}
+    local node=Morphology.mount(shape,x,y,w,h,{.67,.96,.93,1},{anchored=true})
+    gui.set_parent(node,parent,false)
+end
+
 function M.mount(colony,seed,x,y,w,h)
     local panel=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(w,h,0))
     gui.set_clipping_mode(panel,gui.CLIPPING_MODE_STENCIL)
@@ -29,7 +48,8 @@ function M.mount(colony,seed,x,y,w,h)
     rock("boulder",-.37,-.31,.45,.27,.39,.51,.51,.80)
     rock("slate",.29,-.37,.57,.27,.30,.48,.46,.92)
     rock("shale",-.05,-.435,1.13,.25,.40,.54,.51,1)
-    if colony.alive then
+    local morph=colony.microshield
+    if colony.alive and colony.ordinary_biomass>0 then
         local plan=Morphology.mineral_colony(colony,seed)
         -- Shorter, overlapping shields differentiate the sheltered form
         -- without suggesting mobile anatomy, new branches, or new counts.
@@ -37,8 +57,22 @@ function M.mount(colony,seed,x,y,w,h)
             p.y,p.h=p.y*.78,p.h*.78
             if i>1 then p.angle=p.angle*1.16 end
         end
-        local mineral=Morphology.mount(plan,0,-h*.35,w*.59,h*.88,{.83,.96,1,1},{anchored=true})
+        local mineral=Morphology.mount(plan,morph and -w*.17 or 0,-h*.35,w*.59,h*.88,{.83,.96,1,1},{anchored=true})
         gui.set_parent(mineral,panel,false)
+    end
+    if morph then
+        if colony.ordinary_biomass==0 then
+            mount_microshield(seed,0,-h*.35,w*.68,h,panel)
+        else
+            box(.271,.182,.414,.52,.25,.58,.59,.9)
+            box(.271,.182,.401,.489,.022,.075,.092,.98)
+            mount_microshield(seed,w*.271,h*.052,w*.356,h*.55,panel)
+            local caption=gui.new_text_node(vmath.vector3(w*.271,-h*.023,0),"УВЕЛИЧЕНО")
+            gui.set_font(caption,"default")
+            gui.set_scale(caption,vmath.vector3(.32,.32,1))
+            gui.set_color(caption,vmath.vector4(.49,.74,.72,1))
+            gui.set_parent(caption,panel,false)
+        end
     end
     return panel
 end

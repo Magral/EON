@@ -126,10 +126,34 @@ assert(dormant.planet.kalduzh_origin.dark_mats.stock<initial)
 assert(not bare.planet.kalduzh_origin.dark_mats and not bare.planet.kalduzh_origin.deep_precursor)
 assert(mats_only.planet.kalduzh_origin.dark_mats.stock>mats.stock
     and not mats_only.planet.kalduzh_origin.deep_precursor)
-for _,state in ipairs({tagged,dormant,bare,mats_only}) do
+local function without_local_origin(state)
     local surface=copy(state)
     surface.planet.kalduzh_origin=nil
-    equal(surface,normal,"ordinary biosphere, societies, Creator and RNG unchanged")
+    -- The optional local Chronicle fact is the only intentional difference.
+    -- Remove it and translate later sequence/link IDs back to baseline.
+    local kept,ids,removed={},{},0
+    for _,entry in ipairs(surface.chronicle.entries) do
+        if entry.source=="adaptation" then
+            removed=removed+1
+        else
+            local old=entry.id
+            entry.id=old-removed
+            ids[old]=entry.id
+            kept[#kept+1]=entry
+        end
+    end
+    if removed>0 then
+        for _,entry in ipairs(kept) do
+            if entry.related_id then entry.related_id=assert(ids[entry.related_id]) end
+        end
+        surface.chronicle.entries=kept
+        surface.chronicle.sequence=surface.chronicle.sequence-removed
+        surface.chronicle.cursors.adaptation=nil
+    end
+    return surface
+end
+for _,state in ipairs({tagged,dormant,bare,mats_only}) do
+    equal(without_local_origin(state),normal,"ordinary biosphere, societies, Creator and RNG unchanged")
 end
 local fed_after_eight,p_fed_eight=mats.stock,precursor.population
 local cutoff_after_eight=dormant.planet.kalduzh_origin.dark_mats.stock
@@ -200,6 +224,91 @@ print(("PASS dark mats, site=2 stock %.5f -> %.5f; cutoff %.5f, save/reload; unc
     initial,fed_after_eight,cutoff_after_eight))
 print(("PASS deep precursor site 2, %.5f -> %.5f at year 8; cutoff %.5f at year 25; no return from extinction"):format(
     p_initial,p_fed_eight,p_cutoff_25))
+
+-- A naturally food-limited route: no manual flux or biomass changes are
+-- involved in the founder split or its first food-paid inherited birth.
+local low=new_subglacial(15495)
+local lo=low.planet.kalduzh_origin
+assert(lo.site==118 and lo.site~=lo.shelter and lo.deep_precursor.adaptation.version==1)
+local legacy_low=copy(low)
+legacy_low.planet.kalduzh_origin.deep_precursor.adaptation=nil
+assert(E.Save.save(legacy_low,"old_precursor_without_adaptation"))
+legacy_low=assert(E.Save.load("old_precursor_without_adaptation"))
+local lp=legacy_low.planet.kalduzh_origin.deep_precursor
+local legacy_mats=legacy_low.planet.kalduzh_origin.dark_mats
+for i=1,12 do
+    step(low,true); step(legacy_low,true)
+    assert(lo.dark_mats.stock<.30 and lo.deep_precursor.adaptation.low_food_seasons==i)
+    assert((i==12)==(lo.deep_precursor.microshield~=nil))
+    assert(lo.dark_mats.stock==legacy_mats.stock and lo.deep_precursor.population==lp.population)
+end
+local v=lo.deep_precursor
+local f=v.microshield
+assert(f.id=="kalduzh_microshield" and f.version==1 and f.region_id==118)
+assert(f.stage=="founded" and f.origin_year==3 and f.origin_season==4 and f.cumulative_birth==0)
+assert(f.population==f.founder_birth and f.population>0 and f.population<.0005)
+assert(v.population-f.population>0 and v.population==lp.population)
+assert(E.Save.save(low,"microshield_founded"))
+local morph_resumed=assert(E.Save.load("microshield_founded"))
+equal(low,morph_resumed,"save on founder season")
+
+-- Independently compute the settled edible stock before both cohorts share
+-- it in their next season. The microshield receives only its weighted share.
+local old_micro,old_plain=f.population,v.population-f.population
+local old_stock=lo.dark_mats.stock
+local cap=lo.dark_mats.capacity
+local flux=lo.dark_mats.current_flux
+local stock_before=old_stock+(old_stock*.40*flux*(1-old_stock/cap)-old_stock*.085)*.25
+local request_plain=old_plain*.26*.25*stock_before/(stock_before+.28)
+local request_micro=old_micro*.26*.25*stock_before/(stock_before+.18)
+step(low,true); step(morph_resumed,true); step(legacy_low,true)
+equal(low,morph_resumed,"inherited season stays exact on reload")
+assert(f.stage=="inherited" and f.first_inherited_year==4 and f.first_inherited_season==1)
+assert(f.cumulative_birth>0 and v.population-f.population>0 and f.population>0)
+assert(math.abs((stock_before-lo.dark_mats.stock)-v.last_consumed)<1e-12)
+assert(math.abs(v.last_consumed-(request_plain+request_micro))<1e-12 and math.abs(f.last_consumed-request_micro)<1e-12)
+local low_micro_rate=f.population/old_micro
+local low_plain_rate=(v.population-f.population)/old_plain
+assert(low_micro_rate>low_plain_rate,"retention pays for its upkeep in this natural scarcity")
+
+-- Experimental abundant-stock control on the already established cohorts;
+-- not a route to spawning or deriving the trait.
+local enriched=copy(low)
+local abundant=enriched.planet.kalduzh_origin
+abundant.dark_mats.stock=.60
+local enriched_before=copy(abundant.deep_precursor)
+step(enriched,true)
+local e=abundant.deep_precursor
+local high_micro_rate=e.microshield.population/enriched_before.microshield.population
+local high_plain_rate=(e.population-e.microshield.population)/(enriched_before.population-enriched_before.microshield.population)
+assert(high_micro_rate<high_plain_rate,"maintenance costs more than retention helps in abundance")
+
+for _=14,32 do step(low,true); step(legacy_low,true) end
+assert(not lp.adaptation and not lp.microshield,"old precursor record must never retrofit")
+assert(f.cumulative_birth>.0001 and f.population>0 and v.population-f.population>0)
+assert(v.population<=v.capacity and lo.dark_mats.stock>=0 and lo.dark_mats.stock<=lo.dark_mats.capacity)
+equal(without_local_origin(low),without_local_origin(legacy_low),"morph changes only the local isolated ecology")
+local rich=new_subglacial(15050)
+for _=1,8 do step(rich) end
+assert(rich.planet.kalduzh_origin.dark_mats.stock>.30
+    and not rich.planet.kalduzh_origin.deep_precursor.microshield
+    and rich.planet.kalduzh_origin.deep_precursor.adaptation.low_food_seasons==0)
+assert(not weak.planet.kalduzh_origin.deep_precursor)
+print(("PASS microshield 15495:r118 founder %.9f winter 3; inherited %.9f spring 4 onward; living %.9f of %.9f at y8"):format(
+    f.founder_birth,f.cumulative_birth,f.population,v.population))
+print(("PASS microshield per-capita scarcity %.8f/%.8f; abundant control %.8f/%.8f; rich & old saves stay unbranched"):format(
+    low_micro_rate,low_plain_rate,high_micro_rate,high_plain_rate))
+
+local starved=copy(low)
+local so=starved.planet.kalduzh_origin
+so.dark_mats.current_flux=0
+for _=1,240 do step(starved) end
+assert(so.deep_precursor.population==0 and so.deep_precursor.microshield.population==0)
+local old_births=so.deep_precursor.microshield.cumulative_birth
+so.dark_mats.current_flux=so.dark_mats.source.initial_flux
+step(starved)
+assert(so.deep_precursor.population==0 and so.deep_precursor.microshield.population==0
+    and so.deep_precursor.microshield.cumulative_birth==old_births,"historical record does not respawn")
 
 local Tidal=require "scripts.kalduzh_tidal_stress"
 local function new_tidal(seed)

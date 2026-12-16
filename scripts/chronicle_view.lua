@@ -3,7 +3,7 @@ local SpeciesNames=require "scripts.species_names"
 local M={}
 local category={
     disaster="Бедствия", extinction="Биосфера", speciation="Биосфера", biome="Биосфера",
-    recovery="Биосфера", creator="Создатель", politics="Политика", civilization="Общество",
+    adaptation="Биосфера", recovery="Биосфера", creator="Создатель", politics="Политика", civilization="Общество",
     lifecycle="Эпохи"
 }
 local artwork={

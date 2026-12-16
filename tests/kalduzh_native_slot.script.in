@@ -149,6 +149,44 @@ local function test()
     equal(ice,assert(Slots.load(3)))
     print(("EON K2 DEEP PRECURSOR PASS site=%d start=0.12000 fed=%.5f cutoff=%.5f"):format(
         deep.region_id,fed_population,deep.population))
+    -- A separate truly empty namespace preserves the normal active slot.
+    local fixture_path=sys.get_save_file
+    sys.get_save_file=function(app,slot) return fixture_path(app,"microshield_"..slot) end
+    local low=assert(Slots.create_from_preview(2,assert(prepare(15495,"subglacial"))))
+    local lo=low.planet.kalduzh_origin
+    local function phase_micro(w)
+        local state=E.RNG.for_biosphere(w)
+        E.Biosphere.season_step(w,state)
+        w.rng_states.biosphere=state:get_state()
+    end
+    for _=1,12 do phase_micro(low) end
+    local f=assert(lo.deep_precursor.microshield)
+    assert(lo.site==118 and f.region_id==118 and f.stage=="founded" and f.cumulative_birth==0)
+    assert(f.population>0 and f.population<.0005 and lo.deep_precursor.population>f.population)
+    assert(Slots.save(2,low))
+    local continued=assert(Slots.load(2))
+    phase_micro(low); phase_micro(continued)
+    equal(low,continued)
+    assert(f.stage=="inherited" and f.cumulative_birth>0 and f.first_inherited_year==4)
+    assert(Slots.save(2,low))
+    equal(low,assert(Slots.load(2)))
+    assert(not low.chronicle.cursors.adaptation)
+    for _=1,3 do phase_micro(low) end
+    local brief=0
+    for _,entry in ipairs(low.chronicle.entries) do
+        if entry.kind=="microshield_inherited" then
+            assert(entry.region_id==118 and entry.year==4 and entry.species_id=="")
+            brief=brief+1
+        end
+    end
+    assert(brief==1 and E.Chronicle.collect(low)==0)
+    print("EON K2 MICROSHIELD CHRONICLE PASS completed_year=4 once=true")
+    local rich=assert(Slots.create_from_preview(3,assert(prepare(15050,"subglacial"))))
+    for _=1,32 do phase_micro(rich) end
+    assert(not rich.planet.kalduzh_origin.deep_precursor.microshield)
+    sys.get_save_file=fixture_path
+    print(("EON K2 MICROSHIELD PASS site=%d founder=%.9f inherited=%.9f rich_control=true"):format(
+        f.region_id,f.founder_birth,f.cumulative_birth))
     local cards=Slots.list(1,old,false)
     assert(not cards[1].preview.kalduzh_origin)
     assert(cards[2].preview.kalduzh_origin.kind=="tidal")

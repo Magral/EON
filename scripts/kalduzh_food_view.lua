@@ -29,7 +29,17 @@ function M.colony(planet)
         or c.id~="kalduzh_deep_precursor" or c.region_id~=food.region_id
         or not finite(c.capacity) or c.capacity<=0 or c.capacity>1
         or not finite(c.population) or c.population<0 or c.population>c.capacity then return end
-    return {id=c.id,region_id=c.region_id,biomass=c.population,alive=c.population>0}
+    local morph=c.microshield
+    local living_morph
+    if type(morph)=="table" and morph.version==1 and morph.id=="kalduzh_microshield"
+        and morph.region_id==c.region_id and finite(morph.population) and morph.population>0
+        and morph.population<=c.population and finite(morph.cumulative_birth) and morph.cumulative_birth>=0
+        and (morph.stage=="founded" or (morph.stage=="inherited" and morph.cumulative_birth>0)) then
+        living_morph={id=morph.id,biomass=morph.population,stage=morph.stage,
+            share=morph.population/c.population}
+    end
+    return {id=c.id,region_id=c.region_id,biomass=c.population,alive=c.population>0,
+        ordinary_biomass=c.population-(living_morph and living_morph.biomass or 0),microshield=living_morph}
 end
 
 return M

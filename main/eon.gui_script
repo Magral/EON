@@ -3964,14 +3964,29 @@ local function draw_deep_colony_card(self,x,cy,w)
     local portrait=require("hybrid.kalduzh_deep_portrait").mount(colony,self.world.meta.seed,art_x,cy,art_w,90)
     self.nodes[#self.nodes+1]=portrait
     local label_x=x+art_w*.5+5
-    add_text(self,label_x,cy+35,"ПОДЛЁДНАЯ КОЛОНИЯ КАЛЬДУЖЕЙ",.60,COLORS.text)
-    add_text(self,label_x,cy+15,"ТЕКУЩЕЕ СОСТОЯНИЕ · РЕГИОН "..colony.region_id,.43,COLORS.accent)
+    local morph=colony.microshield
+    add_text(self,label_x,cy+(morph and 39 or 35),"ПОДЛЁДНАЯ КОЛОНИЯ КАЛЬДУЖЕЙ",.60,COLORS.text)
+    add_text(self,label_x,cy+(morph and 23 or 15),"ТЕКУЩЕЕ СОСТОЯНИЕ · РЕГИОН "..colony.region_id,.43,COLORS.accent)
     local amount=colony.biomass>0 and colony.biomass<.0005 and "<0,001"
         or string.format("%.3f",colony.biomass):gsub("%.",",")
     local biomass="Биомасса колонии: "..amount.." усл. ед."
-    add_text(self,label_x,cy-7,biomass,.50,COLORS.text)
+    add_text(self,label_x,cy+(morph and 7 or -7),biomass,.50,COLORS.text)
     local supply=string.format("Запас пищи: %.3f / %.3f усл. ед.",food.stock,food.capacity):gsub("%.",",",2)
-    add_text(self,label_x,cy-26,supply,.47,COLORS.muted)
+    add_text(self,label_x,cy+(morph and -9 or -26),supply,.47,COLORS.muted)
+    if morph then
+        local share=morph.share<.0005 and "<0,1%" or string.format("%.1f%%",morph.share*100):gsub("%.",",")
+        add_text(self,label_x,cy-26,"МЕЛКОЩИТКОВАЯ ФОРМА · "..share.." БИОМАССЫ",.435,COLORS.selected)
+        local stage=morph.stage=="inherited" and "Признак передался потомству" or "Появилась новая форма щитков"
+        add_text(self,label_x,cy-42,stage,.42,COLORS.text)
+        if self.android_probe then
+            local key=table.concat({self.world.meta.seed,colony.region_id,morph.stage,morph.biomass},":")
+            if self.kalduzh_morph_probe~=key then
+                self.kalduzh_morph_probe=key
+                print("EON K2 MICROSHIELD VIEW region="..colony.region_id.." stage="..morph.stage
+                    .." mass="..morph.biomass.." total="..colony.biomass)
+            end
+        end
+    end
     if not colony.alive then
         add_text(self,art_x,cy,"ЖИВОЙ МАССЫ НЕТ",.46,COLORS.muted)
     end

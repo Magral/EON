@@ -5,6 +5,8 @@ local M={CAPTURE_ID="k2-origin-capture-v1",CAPTURE_SEASONS=4}
 local MODEL="k2:experimental-timeline-v1"
 local FLUX_MODEL="k2:local-chemical-supply-v1"
 local PRECURSOR_MODEL="k2:deep-precursor-v1"
+local MICROSHIELD_ID="kalduzh_microshield"
+local LOW_STOCK,LOW_SEASONS=.30,12
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
 local function unit(n) return finite(n) and n>=0 and n<=1 end
 local function subglacial_origin(world)
@@ -37,7 +39,8 @@ function M.seed(world,evidence)
     if o.dark_mats.stock>=.25 then
         o.deep_precursor={
             version=1,model=PRECURSOR_MODEL,id="kalduzh_deep_precursor",region_id=o.site,
-            population=.12,capacity=math.min(1,capacity*.45),last_consumed=0
+            population=.12,capacity=math.min(1,capacity*.45),last_consumed=0,
+            adaptation={version=1,low_food_seasons=0}
         }
     end
     return true
@@ -73,26 +76,100 @@ local function active_capture(world,o)
         and finite(r.consumed) and finite(r.extra_consumed) then return r end
 end
 
--- Both quantities are local simulation units. Only weighed-out stock
--- becomes food, and population is never generated from an empty record.
-local function feed(o,m,boost)
+local function capture_receipt(boost,intake,base)
+    if boost then
+        boost.consumed=boost.consumed+intake
+        -- Local delta against normal appetite at the same population,
+        -- not a statement about another world's later survival.
+        boost.extra_consumed=boost.extra_consumed+(intake-base)
+    end
+end
+
+local function adaptation(c)
+    local a=c.adaptation
+    if type(a)=="table" and a.version==1 and finite(a.low_food_seasons)
+        and a.low_food_seasons>=0 and a.low_food_seasons<=LOW_SEASONS
+        and a.low_food_seasons==math.floor(a.low_food_seasons) then return a end
+end
+
+local function valid_morph(f,c)
+    return type(f)=="table" and f.version==1 and f.id==MICROSHIELD_ID
+        and f.region_id==c.region_id and finite(f.population) and f.population>=0
+        and f.population<=c.population and finite(f.cumulative_birth) and f.cumulative_birth>=0
+        and (f.stage=="founded" or f.stage=="inherited")
+end
+
+local function feed_cohorts(world,c,f,m,boost)
+    local plain=c.population-f.population
+    local stock=m.stock
+    -- Improved retention is strongest only in scarcity. In abundance both
+    -- have the same capture rate but the microshields still cost maintenance.
+    local poor=math.max(0,math.min(1,(.36-stock)/.06))
+    local half_stock=.28-.10*poor
+    local want_plain=plain*.26*.25*stock/(stock+.28)
+    local want_micro=f.population*.26*.25*stock/(stock+half_stock)
+    local request=want_plain+want_micro
+    local base=math.min(stock,request)
+    local intake=boost and math.min(stock,request*1.30) or base
+    local micro_intake=request>0 and intake*(want_micro/request) or 0
+    m.stock=stock-intake
+    c.last_consumed,f.last_consumed=intake,micro_intake
+    capture_receipt(boost,intake,base)
+    -- Same total crowding term; neither cohort gets a second habitat cap.
+    local birth_rate=.54*(1-c.population/c.capacity)
+    local micro_birth=micro_intake*birth_rate
+    local next_plain=plain+(intake-micro_intake)*birth_rate-plain*.045*.25
+    local next_micro=f.population+micro_birth-f.population*.056*.25
+    local total=next_plain+next_micro
+    if total<.0005 then
+        c.population,f.population=0,0
+    else
+        local fit=math.min(1,c.capacity/total)
+        c.population,f.population=math.min(c.capacity,total),next_micro*fit
+        -- No whole-colony extinction threshold on the small new cohort.
+        -- Do not count the founder split as its own inherited offspring.
+        if micro_birth>0 and f.population>0 then
+            f.cumulative_birth=f.cumulative_birth+micro_birth*fit
+            if f.stage=="founded" then
+                f.stage="inherited"
+                f.first_inherited_year=world.meta.year+1
+                f.first_inherited_season=world.planet.climate.current_season_index
+            end
+        end
+    end
+    return intake
+end
+
+-- Preserve the exact existing arithmetic for all unbranched colonies,
+-- including previous saves that have no adaptation opt-in.
+local function feed(world,o,m,boost)
     local c=precursor(o,m)
     if not c then return end
+    local a=adaptation(c)
+    if a and valid_morph(c.microshield,c) then return feed_cohorts(world,c,c.microshield,m,boost) end
+    local stock=m.stock
     local demand=c.population*.26*.25
     local available=demand*m.stock/(m.stock+.28)
     local base=math.min(m.stock,available)
     local intake=boost and math.min(m.stock,available*1.30) or base
     m.stock=m.stock-intake
     c.last_consumed=intake
-    if boost then
-        boost.consumed=boost.consumed+intake
-        -- Local mechanical delta before this feeding, not a claim about
-        -- a separate world's eventual population or survival.
-        boost.extra_consumed=boost.extra_consumed+(intake-base)
-    end
+    capture_receipt(boost,intake,base)
     local births=intake*.54*(1-c.population/c.capacity)
     local deaths=c.population*.045*.25
     local next_population=c.population+births-deaths
+    if a and not c.microshield then
+        a.low_food_seasons=c.population>0 and stock>0 and stock<LOW_STOCK
+            and math.min(LOW_SEASONS,a.low_food_seasons+1) or 0
+        if a.low_food_seasons>=LOW_SEASONS and births>0 and next_population>c.population
+            and next_population>=.0005 then
+            local split=births*.20
+            c.microshield={version=1,id=MICROSHIELD_ID,region_id=c.region_id,
+                population=split,founder_birth=split,cumulative_birth=0,last_consumed=0,
+                stage="founded",origin_year=world.meta.year+1,
+                origin_season=world.planet.climate.current_season_index}
+        end
+    end
     c.population=next_population>=.0005 and math.min(c.capacity,next_population) or 0
     return intake
 end
@@ -110,7 +187,7 @@ function M.season(world)
     local growth=m.stock*.40*flux*(1-m.stock/m.capacity)
     local turnover=m.stock*.085
     m.stock=math.max(0,math.min(m.capacity,m.stock+(growth-turnover)*.25))
-    local intake=feed(o,m,boost)
+    local intake=feed(world,o,m,boost)
     if boost and boost.remaining==0 and intake~=nil then
         boost.final_intake=intake
         boost.final_season=world.planet.climate.current_season_index
