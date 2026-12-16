@@ -3660,6 +3660,9 @@ local function draw_history_event(self, g, event, cause, effect, era)
     elseif site and require("pixel.scene").enabled() then
         add_button(self,cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
         add_button(self,cx+120,59,228,34,"ПОКАЗАТЬ НА ПЛАНЕТЕ","history_site",true)
+    elseif reserve_scene and FiguresReader.keeper_target(self.world,event) then
+        add_button(self,cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
+        add_button(self,cx+120,59,228,34,"ЛИЧНАЯ ЗАПИСЬ","history_keeper_open",true)
     else add_button(self,cx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false) end
 end
 
@@ -3805,19 +3808,22 @@ local function draw_figures_reader(self,g)
     local heading=g.height-78
     local col,detail=span*.43,span*.50
     local gold=COLORS.selected
-    add_text(self,cx,heading,"РОД «"..line.name.."»",.80,gold)
-    if #FiguresReader.episodes(line)>0 then
+    local linked=self.figure_actor_event~=nil
+    add_text(self,cx,heading,linked and "ЛИЧНАЯ ЗАПИСЬ" or ("РОД «"..line.name.."»"),.80,gold)
+    if not linked and #FiguresReader.episodes(line)>0 then
         add_button(self,rx,heading,166,30,"ДЕЛО РОДА","figure_episode_first",true)
     end
-    add_text(self,lx,heading-33,"ЖИЗНИ РОДА  ·  "..#line.people,.52,COLORS.accent)
+    add_text(self,lx,heading-33,linked and "ИМЯ В ХРОНИКЕ" or ("ЖИЗНИ РОДА  ·  "..#line.people),.52,COLORS.accent)
     add_text(self,rx,heading-33,tostring(person.name),.73,gold)
     add_box(self,lx,heading-205,col+20,305,COLORS.border)
     add_box(self,lx,heading-205,col+17,302,COLORS.panel)
     add_box(self,rx,heading-205,detail,305,COLORS.border)
     add_box(self,rx,heading-205,detail-3,302,COLORS.panel)
-    for i=v.page_first,math.min(#line.people,v.page_first+FiguresReader.PAGE_SIZE-1) do
+    local first=linked and v.person_index or v.page_first
+    local last=linked and first or math.min(#line.people,first+FiguresReader.PAGE_SIZE-1)
+    for i=first,last do
         local p=line.people[i]
-        local y=heading-89-(i-v.page_first)*49
+        local y=heading-89-(i-first)*49
         add_box(self,lx,y,col,1,COLORS.border)
         local period=p.birth_year and (p.birth_year..(p.death_year and " — "..p.death_year or "")) or
             ("С "..p.first_seen.."-ГО")
@@ -3825,8 +3831,10 @@ local function draw_figures_reader(self,g)
         gui.set_pivot(who,gui.PIVOT_W)
         local when=add_text(self,lx+col*.46,y+6,period,.51,COLORS.muted)
         gui.set_pivot(when,gui.PIVOT_E)
-        local hit=add_box(self,lx,y+6,col,42,vmath.vector4(0,0,0,0))
-        self.buttons[#self.buttons+1]={node=hit,action="figure_member_"..i}
+        if not linked then
+            local hit=add_box(self,lx,y+6,col,42,vmath.vector4(0,0,0,0))
+            self.buttons[#self.buttons+1]={node=hit,action="figure_member_"..i}
+        end
         if i==v.person_index then add_box(self,lx-col*.49,y+7,2,34,gold) end
     end
     local species=species_by_id(self.world,line.species_id)
@@ -3834,27 +3842,40 @@ local function draw_figures_reader(self,g)
         add_species_portrait(self,species,rx,heading-127,math.min(166,detail*.46),true,nil)
         add_text(self,rx,heading-207,"ВИД РОДА · "..Story.names.display(self.world.meta.seed,species),.48,COLORS.muted)
     end
-    local note=FiguresReader.story(v)
+    local note=linked and FiguresReader.keeper_story(v) or FiguresReader.story(v)
     history_wrap(self,rx,heading-226,detail-35,note,.53,COLORS.text)
-    if v.parent then
+    if not linked and v.parent then
         add_button(self,rx-detail*.24,heading-327,detail*.44,30,
             "РОДИТЕЛЬ · "..line.people[v.parent].name,"figure_member_"..v.parent,false)
     end
-    if v.child then
+    if not linked and v.child then
         add_button(self,rx+detail*.24,heading-327,detail*.44,30,
             "ПОТОМОК · "..line.people[v.child].name,"figure_member_"..v.child,false)
     end
-    if v.page_first>1 then add_button(self,lx-col*.24,heading-330,col*.44,26,"◀ РАНЬШЕ",
+    if not linked and v.page_first>1 then add_button(self,lx-col*.24,heading-330,col*.44,26,"◀ РАНЬШЕ",
         "figure_member_"..(v.page_first-FiguresReader.PAGE_SIZE),false) end
-    if v.page_first+FiguresReader.PAGE_SIZE<=#line.people then add_button(self,lx+col*.24,heading-330,col*.44,26,"ПОЗЖЕ ▶",
+    if not linked and v.page_first+FiguresReader.PAGE_SIZE<=#line.people then add_button(self,lx+col*.24,heading-330,col*.44,26,"ПОЗЖЕ ▶",
         "figure_member_"..(v.page_first+FiguresReader.PAGE_SIZE),false) end
-    if v.line_count>1 then
+    if not linked and v.line_count>1 then
         add_button(self,lx,59,col*.66,32,"ДРУГОЙ РОД  ·  "..v.line_index.."/"..v.line_count,"figure_next_line",false)
     end
-    add_button(self,rx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","figure_close",true)
+    add_button(self,rx,59,228,34,linked and "К ГЛАВЕ" or "КО ВСЕЙ ХРОНИКЕ",
+        linked and "history_keeper_back" or "figure_close",true)
 end
 
 local function draw_history(self, g)
+    if self.figure_actor_event then
+        local e=ChronicleView.links(self.world,self.figure_actor_event)
+        local line,person=FiguresReader.keeper_target(self.world,e)
+        if line then
+            self.figure_line,self.figure_person=line,person
+        else
+            -- The chapter keeps its historical witness even if the personal record is gone.
+            self.history_event=e and e.id
+            if not e then self.history_reading_site=nil end
+            self.figure_actor_event,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil
+        end
+    end
     if self.figure_line then return draw_figures_reader(self,g) end
     if self.story_open then return Story.draw(self,g,Story.ui) end
     local center, heading_y = g.width * .5, g.height - 78
@@ -5148,7 +5169,7 @@ local function set_world(self, world, index, save_blocked)
     self.history_visit,self.pixel_focus_region,self.pixel_focus_kind=nil,nil,nil
     self.history_offset, self.history_filter, self.history_event, self.history_colors = nil, nil, nil, nil
     self.founding_notice,self.founding_read,self.founding_species=nil,nil,nil
-    self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil
+    self.figure_actor_event,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil
     self.technology_selected, self.creator_status, self.origin_survey_open = nil, nil, nil
     self.kalduzh_capture_open=nil
     self.outcome_live, self.outcome_achievements = nil, nil
@@ -5373,6 +5394,36 @@ local function apply_action(self, action)
         return
     end
     if self.creator_modal and action=="creator_modal_block" then return end
+    if self.view=="history" and not self.creator_modal then
+        if action=="history_keeper_open" and not self.figure_line then
+            local e=ChronicleView.links(self.world,self.history_event)
+            local line,person=FiguresReader.keeper_target(self.world,e)
+            if line then
+                self.figure_actor_event=e.id
+                self.figure_line,self.figure_person,self.figure_episode=line,person,nil
+                self.history_reading_site=e.id
+                self.scene_dirty=true
+                if self.android_probe then
+                    print("EON K2 KEEPER PERSONAL id="..e.id.." actor="..e.data.actor_id..
+                        " world="..self.world.meta.year..":"..self.world.planet.climate.season_index)
+                end
+            end
+            return
+        elseif action=="history_keeper_back" and self.figure_actor_event then
+            local e=ChronicleView.links(self.world,self.figure_actor_event)
+            self.history_event=e and e.id
+            if not e then self.history_reading_site=nil end
+            self.figure_actor_event,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil
+            self.scene_dirty=true
+            if self.android_probe and e then
+                print("EON K2 KEEPER BACK id="..e.id..
+                    " world="..self.world.meta.year..":"..self.world.planet.climate.season_index)
+            end
+            return
+        elseif self.figure_actor_event and (action:sub(1,7)=="figure_" or action:sub(1,8)=="history_" or action:sub(1,6)=="story_") then
+            return
+        end
+    end
     if action=="figure_open" or (self.figure_line and action:sub(1,7)=="figure_") then
         if self.creator_modal then return end
         if action=="figure_close" then
@@ -5410,7 +5461,7 @@ local function apply_action(self, action)
         self.scene_dirty=true
         return
     elseif self.figure_line and action:sub(1,5)=="view_" then
-        self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil
+        self.figure_actor_event,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil
     end
     if self.history_reading_site and action~="history_site" and action~="history_return"
         and not (self.history_visit and action=="view_history")
@@ -5581,7 +5632,7 @@ local function apply_action(self, action)
         local id=tonumber(string.sub(action,15))
         local entry=ChronicleView.links(self.world,id)
         if entry then
-            self.history_reading_site=history_site(self,entry) and id or nil
+            self.history_reading_site=(history_site(self,entry) or ChronicleView.civic_reserve_scene(self.world,entry)) and id or nil
             self.history_event=id
             if self.android_probe then print("EON ANDROID HISTORY EVENT "..id) end
         end

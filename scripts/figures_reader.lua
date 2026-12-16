@@ -69,6 +69,28 @@ local function keeper_work(line,p)
         figure_id=p.id,lot_tick=r.lot_tick,amount=r.amount}
 end
 
+function M.keeper_target(world,event)
+    local scene=require("scripts.chronicle_view").civic_reserve_scene(world,event)
+    if not scene then return end
+    local d=event.data
+    local found_line,found_person
+    for i,line in ipairs(M.lines(world)) do
+        if line.id==d.lineage_id and line.society_id==event.society_id and line.settlement_id==d.settlement_id then
+            for j,p in ipairs(line.people or {}) do
+                if p.id==d.actor_id and p.name==d.actor_name then
+                    local first,issued=keeper_work(line,p)
+                    if first and issued and issued.year==event.year and issued.season==d.season
+                        and issued.region_id==event.region_id and issued.lot_tick==d.lot_tick and issued.amount==d.spent then
+                        if found_line then return end -- reject an ambiguous registry, even for matching names
+                        found_line,found_person=i,j
+                    end
+                end
+            end
+        end
+    end
+    return found_line,found_person
+end
+
 local function keeper_pages(line)
     local actor,first,issued
     for _,p in ipairs(line.people or {}) do
@@ -122,6 +144,21 @@ function M.episodes(line)
     return pages
 end
 
+function M.keeper_story(v)
+    local p=v.person
+    local first,issued=keeper_work(v.line,p)
+    if first then
+        local bio=season_date(first).." "..p.name.." откладывает подлёдные маты в запас общины."
+        if issued then bio=bio.." "..season_date(issued).." выдаёт корм из этого запаса." end
+        if p.status=="dead" and p.death_year then
+            bio=bio.." В "..p.death_year.."-м году жизнь заканчивается."
+        elseif p.status=="untraced" then
+            bio=bio.." Позже наблюдение за этой жизнью прерывается."
+        end
+        return bio
+    end
+end
+
 function M.story(v)
     local p=v.person
     local work=v.line and v.line.reserve
@@ -141,17 +178,8 @@ function M.story(v)
         end
         return joined
     end
-    local first,issued=keeper_work(v.line,p)
-    if first then
-        local bio=season_date(first).." "..p.name.." откладывает подлёдные маты в запас общины."
-        if issued then bio=bio.." "..season_date(issued).." выдаёт корм из этого запаса." end
-        if p.status=="dead" and p.death_year then
-            bio=bio.." В "..p.death_year.."-м году жизнь заканчивается."
-        elseif p.status=="untraced" then
-            bio=bio.." Позже наблюдение за этой жизнью прерывается."
-        end
-        return bio
-    end
+    local note=M.keeper_story(v)
+    if note then return note end
     local family=Kin.story(v)
     if family then return family end
     local open
