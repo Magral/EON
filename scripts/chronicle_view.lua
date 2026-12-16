@@ -53,6 +53,40 @@ end
 local civilization_detail={
     expansion="Освоена новая территория", resettlement="Переселение", ["population collapse"]="Численность населения резко сократилась"
 }
+-- Historical actor and dates come from the retained witnessed action, not
+-- a lookup of who holds the duty today. This also survives a lost town.
+local scene_seasons={"Весной","Летом","Осенью","Зимой"}
+function M.civic_reserve_scene(world,event)
+    if not world or not event or event.kind~="k2_civic_reserve_used" or event.source~="civilization" then return end
+    local d=event.data
+    local o=world.planet.kalduzh_origin
+    local r=type(o)=="table" and o.civic_reserve_first_use
+    if type(d)~="table" or type(r)~="table" or r.version~=1
+        or o.kind~="subglacial" or o.site~=event.region_id or o.community_id~=event.society_id
+        or r.region_id~=event.region_id or r.society_id~=event.society_id or r.year~=event.year
+        or r.settlement_id~=d.settlement_id or r.season~=d.season or r.lot_tick~=d.lot_tick
+        or r.actor_id~=d.actor_id or r.actor_name~=d.actor_name or r.lineage_id~=d.lineage_id
+        or type(d.actor_id)~="string" or d.actor_id=="" or type(d.actor_name)~="string" or d.actor_name==""
+        or not scene_seasons[d.season] or type(d.lot_tick)~="number" or d.lot_tick%1~=0
+        or d.lot_tick<1 or d.lot_tick>=(event.year-1)*4+d.season
+        or r.source_id~="kalduzh_dark_mats" or d.source_id~=r.source_id
+        or type(d.spent)~="number" or not (d.spent>0 and d.spent==r.spent)
+        or type(d.requested)~="number" or not (d.requested>0 and d.requested==r.requested)
+        or type(d.covered)~="number" or d.covered~=r.covered or d.reserve_left~=r.reserve_left then return end
+    local saved_year=math.floor((d.lot_tick-1)/4)+1
+    local saved_season=(d.lot_tick-1)%4+1
+    local who=d.actor_name
+    local beginning=("Матов в подлёдной нише становилось меньше. На паёк их пока хватало. %s %d-го года %s отложил часть корма для общины."):format(
+        scene_seasons[saved_season],saved_year,who)
+    local issued=d.reserve_left==0 and "выдал всё, что оставалось в запасе" or "выдал часть запасённого корма"
+    local outcome=d.covered<d.requested and "Корма стало больше, но полного пайка не вышло." or "Вместе со свежим кормом этого хватило на полный паёк."
+    local ending=("%s %d-го года сбор подо льдом снова не дотянул до пайка. %s %s. %s"):format(
+        scene_seasons[d.season],event.year,who,issued,outcome)
+    return {title=who.." открывает запас",actor_name=who,region_id=event.region_id,
+        prepared_year=saved_year,prepared_season=saved_season,issued_year=event.year,issued_season=d.season,
+        text=beginning.."\n\n"..ending}
+end
+
 function M.detail(event,world)
     local detail=event.detail or ""
     if event.source=="creator" then

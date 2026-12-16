@@ -28,10 +28,73 @@ function M.select(world,line_index,person_index)
         line_index=line_index,line_count=#lines,kin=kin,parent=kin.parent,child=kin.child,region=region}
 end
 
+local function finite(n)
+    return type(n)=="number" and n==n and math.abs(n)<math.huge
+end
+
+local function stamp(year,season)
+    if finite(year) and year>=1 and year%1==0 and finite(season)
+        and season>=1 and season<=4 and season%1==0 then return (year-1)*4+season end
+end
+
+local function season_date(e)
+    local season=({"Весной","Летом","Осенью","Зимой"})[e.season]
+    return season.." "..e.year.."-го года"
+end
+
+-- This is civic, not the generic inherited reserve under line.reserve.
+-- Keep earlier paid work even after the lot is gone or its keeper is untraced.
+local function keeper_work(line,p)
+    local k=p and p.k2_reserve_work
+    if type(k)~="table" or k.version~=1 or k.role~="keeper" or type(p.id)~="string"
+        or p.lineage_id~=line.id or line.species_id~="kalduzh_deep_precursor"
+        or p.species_id~=line.species_id or type(line.settlement_id)~="string"
+        or k.settlement_id~=line.settlement_id or k.source_id~="kalduzh_dark_mats"
+        or not finite(k.region_id) or k.region_id<1 or k.region_id%1~=0
+        or not (finite(k.stored) and k.stored>0 and finite(k.work_food) and k.work_food>0)
+        or not finite(p.first_seen) or not finite(p.adult_year) then return end
+    local began=stamp(k.since_year,k.since_season)
+    if not began or began~=k.lot_tick or k.since_year<p.first_seen or k.since_year<p.adult_year
+        or (p.death_year and k.since_year>p.death_year) then return end
+    local first={year=k.since_year,season=k.since_season,region_id=k.region_id,
+        settlement_id=k.settlement_id,figure_id=p.id,lot_tick=k.lot_tick,stored=k.stored,work_food=k.work_food}
+    local r=k.first_release
+    if type(r)~="table" then return first end
+    local issued=stamp(r.year,r.season)
+    if not issued or issued<=began or issued>=began+12 or r.lot_tick~=k.lot_tick or
+        r.settlement_id~=k.settlement_id or r.region_id~=k.region_id or
+        not(finite(r.amount) and r.amount>0 and r.amount<=k.stored) or
+        (p.death_year and r.year>p.death_year) then return first end
+    return first,{year=r.year,season=r.season,region_id=r.region_id,settlement_id=r.settlement_id,
+        figure_id=p.id,lot_tick=r.lot_tick,amount=r.amount}
+end
+
+local function keeper_pages(line)
+    local actor,first,issued
+    for _,p in ipairs(line.people or {}) do
+        local a,b=keeper_work(line,p)
+        if a and (not first or a.lot_tick<first.lot_tick) then
+            actor,first,issued=p,a,b
+        end
+    end
+    if not first then return {} end
+    local pages={{what="Запас подо льдом",switch="ИЗ МЕСТНЫХ МАТОВ В ЗАПАС ОБЩИНЫ",who=actor.name,event=first,
+        prose="Матов пока хватает на паёк, но их запас на дне уже уменьшается. "..season_date(first)..
+            " "..actor.name.." откладывает часть корма. Подготовка запаса тоже требует еды."}}
+    if issued then
+        pages[2]={what="Корм из запаса",switch="ИЗ ЗАПАСА В СЕЗОННЫЙ ПАЁК",who=actor.name,event=issued,
+            prose=season_date(issued).." матов уже не хватает на обычный паёк. "..
+                actor.name.." выдаёт отложенный корм. Корм из запаса дополняет местную пищу."}
+    end
+    return pages
+end
+
 function M.episodes(line)
     local w=line and line.reserve
     local start=w and w.created
-    if not start or start.kind~="opened_reserve" or start.settlement_id~=line.settlement_id then return {} end
+    if not start or start.kind~="opened_reserve" or start.settlement_id~=line.settlement_id then
+        return line and keeper_pages(line) or {}
+    end
     local author,keeper,release
     for _,p in ipairs(line.people) do
         if p.id==start.person_id then author=p end
@@ -77,6 +140,17 @@ function M.story(v)
                 " возвращает "..returned.." в общий запас."
         end
         return joined
+    end
+    local first,issued=keeper_work(v.line,p)
+    if first then
+        local bio=season_date(first).." "..p.name.." откладывает подлёдные маты в запас общины."
+        if issued then bio=bio.." "..season_date(issued).." выдаёт корм из этого запаса." end
+        if p.status=="dead" and p.death_year then
+            bio=bio.." В "..p.death_year.."-м году жизнь заканчивается."
+        elseif p.status=="untraced" then
+            bio=bio.." Позже наблюдение за этой жизнью прерывается."
+        end
+        return bio
     end
     local family=Kin.story(v)
     if family then return family end
