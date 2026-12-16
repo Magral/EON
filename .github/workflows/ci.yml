@@ -26,7 +26,9 @@ jobs:
       - name: Check turn transactions and actual outcome evidence
         run: |
           set -e
-          for test in civilization_turn_situations directed_trade_postings civilization_turn_pacing civilization_turn_book creator_outcomes; do
+          for test in civilization_turn_situations directed_trade_postings \
+            civilization_turn_pacing civilization_turn_book creator_outcomes \
+            settlement_expansion_receipts civilization_turn_expansion first_society_preview; do
             echo "Testing $test"
             EON_NEW_SLOT_TEST_DIR="$(mktemp -d)" luajit "tests/$test.lua"
           done
