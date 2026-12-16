@@ -2,6 +2,9 @@
 -- one biosphere population unit corresponds to 100 individuals at founding.
 local M = {}
 local K2Supply = require "scripts.kalduzh_settlement_supply"
+local K2Reserve = require "scripts.kalduzh_civic_reserve"
+M.k2_reserve_offer=K2Reserve.offer
+M.choose_k2_reserve=K2Reserve.choose
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function positive(x) return math.max(0,tonumber(x) or 0) end
 local function unit(x) return clamp(tonumber(x) or 0,0,1) end
@@ -559,7 +562,8 @@ local function found_k2(world,year)
     local town=new_settlement(c,v,o.site,headcount,0,0)
     town.k2_local={version=1,habitat=habitat,founding={year=year,season=4,region_id=o.site,
         count=headcount,wild_before=before,wild_after=donor[donor_key],biomass=biomass},
-        founding_food=paid,last_upkeep=paid,total_local_food=paid.amount,loss_carry=0}
+        founding_food=paid,last_upkeep=paid,total_local_food=paid.amount,loss_carry=0,
+        choice_reserve=not tidal and o.supply_work.civic_reserve_enabled==true and K2Reserve.new() or nil}
     town.food_security=paid.amount/demand
     town.harvest=paid.amount
     o.community_id=v.id
@@ -587,7 +591,8 @@ function M.k2_season(world,season)
                 floor,need,year,season,o.site)
             k.total_local_food=k.total_local_food+now.amount
             k.last_upkeep=now
-            town.food_security=clamp(now.amount/need,0,1)
+            local reserved=k.choice_reserve and K2Reserve.after_local(world,town,now,prior,m,key,floor) or 0
+            town.food_security=clamp((now.amount+reserved)/need,0,1)
             town.harvest=now.amount
             -- Whole census losses only; no fabricated births in this slice.
             k.loss_carry=k.loss_carry+town.population*(1-town.food_security)*.02
