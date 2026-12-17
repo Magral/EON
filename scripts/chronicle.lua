@@ -204,6 +204,7 @@ end
 -- Normalize existing logs without altering the legacy history field.
 local SituationRules=require "scripts.situation_rule_catalog"
 local CivicFounding=require "scripts.civic_founding"
+local SocietyOrigin=require "scripts.society_origin"
 local CivicArrival=require "scripts.civic_arrival"
 local DisasterImpact=require "scripts.disaster_impact"
 M.disaster_impact=DisasterImpact.read
@@ -252,6 +253,9 @@ local function normalize(world,source,e)
     item.subject_name=names_by_id[item.society_id] or names_by_id[item.species_id] or ""
     item.detail=localize_detail(item.detail,world,names_by_id)
     if e.civic then item.civic=CivicFounding.normalize(item,e.civic) end
+    if source=="civilization" and e.society_origin then
+        item.society_origin=SocietyOrigin.normalize(item,e.society_origin)
+    end
     item.title=names[item.kind] or "Событие мира"
     return item
 end

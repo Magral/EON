@@ -1,6 +1,7 @@
 local SpeciesNames=require "scripts.species_names"
 -- Read-only presentation of the retained causal log, including old saves.
 local M={}
+local SocietyOrigin=require "scripts.society_origin"
 local ProjectResult=require "scripts.chronicle_project_result"
 local PassageResult=require "scripts.chronicle_passage_result"
 function M.project_result(event,entries)
@@ -140,7 +141,13 @@ function M.shaorn_crossing_sites(world,event)
     return {from_region_id=src.id,to_region_id=dest.id}
 end
 
+function M.founding_body(event,world)
+    return SocietyOrigin.body(event,world and function(id) return SpeciesNames.display(world.meta.seed,id) end)
+end
+
 function M.detail(event,world)
+    local founding=M.founding_body(event,world)
+    if founding then return founding end
     if M.is_disaster(event) then return "Сохранилась запись о бедствии." end
     if event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
         local d=crossing_story_data(event)

@@ -2,6 +2,7 @@
 -- one biosphere population unit corresponds to 100 individuals at founding.
 local M = {}
 local CivicTech=require "scripts.civic_technology_rules"
+local SocietyOrigin=require "scripts.society_origin"
 local Projects=require "scripts.strategic_projects"
 local K2Supply = require "scripts.kalduzh_settlement_supply"
 local K2Reserve = require "scripts.kalduzh_civic_reserve"
@@ -294,8 +295,9 @@ function M.found(world,species_id,region_id,year,predecessor)
         stability=.7,extinct=false}
     c.societies[#c.societies+1]=v
     s.sapient=true
-    new_settlement(c,v,region_id,founders,founders/100*.5,0)
-    event(world,"founding",year,v,region_id,s.id)
+    local town=new_settlement(c,v,region_id,founders,founders/100*.5,0)
+    local origin=event(world,"founding",year,v,region_id,s.id)
+    origin.society_origin=SocietyOrigin.capture(origin,town,v,r.biome)
     if predecessor then
         local heritage=predecessor.heritage
         v.predecessor_id=predecessor.id
