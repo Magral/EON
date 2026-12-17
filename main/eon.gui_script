@@ -15,7 +15,7 @@ local StoryFauna = require "hybrid.story_fauna"
 local Story=require "scripts.story_view"
 local SpeciesFloor = require "hybrid.story_ocean_floor"
 local SettlementArt = require "scripts.settlement_art"
-local SettlementCloseArt = require "scripts.settlement_close_art"
+local CivicIllustration = require "scripts.civic_illustration"
 local DynamicTexture = require "visual_core.dynamic_texture"
 local TextureCache = require "visual_core.texture_cache"
 local ScreenLayout = require "visual_core.screen_layout"
@@ -2830,7 +2830,7 @@ local function draw_species_panel(self, g)
 
 end
 
-local function draw_settlement_scene(self, region, settlement, society, x, y, width, height, close, texture_name, hero)
+local function draw_settlement_scene(self, region, settlement, society, x, y, width, height)
     local observe=require("pixel.observations")
     local community=observe.k2_habitat(settlement,society)
     if community then
@@ -2900,50 +2900,8 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
         end
         return community -- no generic buildings or a second animation pass over the readout
     end
-    local seed = self.world.meta.seed
-    local color = self.biome_colors[region.biome] or self.biome_colors.ocean
-    local era = society.technology and society.technology.era or 0
-    local density = math.min(7, 3 + math.floor(math.sqrt(settlement.population) * .18))
-    local haze = math.floor(math.max(0, math.min(1, region.pollution or 0)) * 4 + .5)
-    local r, g, b = math.floor(color.x * 32 + .5), math.floor(color.y * 32 + .5),
-        math.floor(color.z * 32 + .5)
-    local aspect = close and math.floor(width / height * 8 + .5) / 8 or nil
-    local climate = self.world.planet.climate
-    local light = close and math.floor(((climate and climate.insolation) or .80) * 12 + .5) or nil
-    local ground = close and region.biome=="grassland" and PanoramaForeground.settings(region)
-    local key = table.concat({seed, region.id, region.biome, era, density, haze, r, g, b, aspect or "-", light or "-", hero and "hero" or "base", ground and ground.key or "-"}, ":")
-    local w, h = PlanetMap.REGION_WIDTH, PlanetMap.REGION_HEIGHT
-    local name, sprite_size = "eon_settlement_scene", SettlementArt.SIZE
-    if close then
-        w, h, sprite_size = 384, 160, SettlementCloseArt.SIZE
-        name = "eon_settlement_close"
-    end
-    if hero then
-        -- One detail slot shared by full-size scenes; small panels keep
-        -- their cheaper cache and do not inherit the larger texture.
-        w, h, sprite_size = 576, 240, SettlementCloseArt.HERO_SIZE
-        name = "eon_settlement_hero"
-    end
-    name = texture_name or name
-    self.settlement_scene_keys = self.settlement_scene_keys or {}
-    if self.settlement_scene_keys[name] ~= key then
-        local pixels = cached_pixels(self, name, key, function()
-            local background = PlanetMap.landscape(region, {r = r / 32, g = g / 32, b = b / 32}, seed, w, h, aspect, light)
-            if ground then background = PanoramaForeground.compose(background,w,h,seed,region.id,ground,light) end
-            local aquatic = region.biome == "ocean" or region.biome == "wetland"
-            local accent = aquatic and vmath.vector4(.55, .91, 1, 1) or vmath.vector4(.98, .78, .51, 1)
-            local sprite
-            if close then sprite = SettlementCloseArt.rasterize(seed, region, era, density, light, hero)
-            else sprite = SettlementArt.rasterize(seed, region, era, accent, density) end
-            return SettlementArt.in_landscape(background, w, h, sprite, aquatic, haze / 4, sprite_size,
-                close and not aquatic and .24 or nil, hero and aspect or nil, close and aquatic, hero)
-        end)
-        if upload_texture(self, name, w, h, pixels, key) then self.settlement_scene_keys[name] = key end
-    end
-    if self.settlement_scene_keys[name] == key then
-        local node = add_box(self, x, y, width, height, vmath.vector4(1, 1, 1, 1))
-        gui.set_texture(node, name)
-    end
+    CivicIllustration.draw(self,region,settlement,society,x,y,width,height,
+        {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS,civic=true})
 end
 
 local function civilization_presentation(self)
@@ -2986,7 +2944,7 @@ local function draw_civilization_hero(self,g,region,settlement,society)
     local y,h=(top+bottom)*.5,top-bottom
     add_box(self,x,y,w+2,h+2,COLORS.border)
     add_box(self,x,y,w,h,COLORS.panel_alt)
-    local community=draw_settlement_scene(self,region,settlement,society,x,y,w,h,true,nil,true)
+    local community=draw_settlement_scene(self,region,settlement,society,x,y,w,h)
     if not community then
         draw_ocean_glints(self,region,x,y,w,h,true)
     end
@@ -3066,7 +3024,7 @@ local function draw_civilization_panel(self,g,c,living,settlement,scene_region,s
         if species then
             local badge=add_pie(self,icon_x,yy+1,36,36,vmath.vector4(.18,.48,.53,.76))
             gui.set_inner_radius(badge,16)
-            add_atlas_image(self,icon_x,yy+1,29,29,species_art_role(species.role),.25)
+            add_species_portrait(self,species,icon_x,yy+1,31,true,nil,{portrait=true,max_width=30})
             local pick=add_box(self,icon_x,yy+1,42,37,vmath.vector4(0,0,0,0))
             self.buttons[#self.buttons+1]={node=pick,action="founder_species_"..species_index_by_id[species.id]}
         end
@@ -3118,19 +3076,19 @@ local function draw_diplomacy(self, g)
     local scene_h = math.min(scene_top - scene_bottom, card_w * .49)
     local scene_y = scene_top - scene_h * .5
     local map = self.world.planet.map.regions
-    local function card(society, home, direction, name)
+    local function card(society, home, direction)
         local cx = x + direction * (card_w * .5 + 41)
         add_box(self, cx, scene_y - 19, card_w + 2, scene_h + 40, COLORS.panel_alt)
         draw_settlement_scene(self, map[home.region_id], home, society, cx, scene_y,
-            card_w, scene_h, true, name)
+            card_w, scene_h)
         local label = Story.names.society(self.world,society) or "Общество"
         add_text(self, cx, scene_y - scene_h * .5 - 10,
             compact_species_name(label, card_w - 12, .48), .48, COLORS.text)
         add_text(self, cx, scene_y - scene_h * .5 - 27,
             "РЕГИОН " .. home.region_id .. "  ·  " .. integer(home.population) .. " ЖИТ.", .37, COLORS.muted)
     end
-    card(pair.a, pair.home_a, -1, "eon_diplomacy_a")
-    card(pair.b, pair.home_b, 1, "eon_diplomacy_b")
+    card(pair.a, pair.home_a, -1)
+    card(pair.b, pair.home_b, 1)
     add_box(self, x, scene_y, 67, 2, treaty[2])
     add_pie(self, x, scene_y, 13, 13, treaty[2])
     local summary_y = scene_y - scene_h * .5 - 65
@@ -3243,7 +3201,7 @@ local function draw_settlement_close(self, g)
     local scene_h = scene_top - scene_bottom
     local scene_y = (scene_top + scene_bottom)*.5
     add_box(self, title_x, scene_y, scene_width+2, scene_h+2,COLORS.border)
-    local community=draw_settlement_scene(self,region,settlement,society,title_x,scene_y,scene_width,scene_h,true,nil,true)
+    local community=draw_settlement_scene(self,region,settlement,society,title_x,scene_y,scene_width,scene_h)
     if not community then
         draw_ocean_glints(self,region,title_x,scene_y,scene_width,scene_h,true)
     end
@@ -3404,7 +3362,7 @@ local function draw_technology_panel(self,g)
     local scene_y,scene_h=267,306
     add_box(self,x_left,scene_y,scene_w,scene_h+2,COLORS.border)
     if region then
-        draw_settlement_scene(self,region,leading,v,x_left,scene_y,scene_w-2,scene_h,true,nil,true)
+        draw_settlement_scene(self,region,leading,v,x_left,scene_y,scene_w-2,scene_h)
         add_box(self,x_left,scene_y-scene_h*.5+10,201,19,COLORS.panel)
         add_text(self,x_left,scene_y-scene_h*.5+10,"ПОСЕЛЕНИЕ СЕЙЧАС  ·  ИЛЛЮСТРАЦИЯ",.34,COLORS.text)
     else
@@ -3513,7 +3471,7 @@ local function draw_science_panel(self,g)
         or "ПОСЕЛЕНИЕ ОБЩЕСТВА",.52,COLORS.accent)
     local scene_y=y-166
     if region then
-        draw_settlement_scene(self,region,leading,v,left_x,scene_y,left_w-22,126,true)
+        draw_settlement_scene(self,region,leading,v,left_x,scene_y,left_w-22,126)
         local biome=EON.Biomes[region.biome]
         add_text(self,left_x,y-243,"РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом")..
             " · "..integer(leading.population).." ЖИТ.",.44,COLORS.text)

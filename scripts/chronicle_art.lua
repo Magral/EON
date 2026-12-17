@@ -162,6 +162,23 @@ local function plate(self,event,biome,x,y,w,h,ui)
     local woods=biome=="temperate_forest" or biome=="boreal_forest" or biome=="rainforest"
     local cold=biome=="tundra" or biome=="alpine"
     local dry=biome=="desert"
+    -- The open middle belongs to the actual town. No caption to hide
+    -- cut edges here: foreground plants meet the lower edge instead.
+    if ui.civic then
+        if woods or biome=="savanna" then
+            local tree=biome=="rainforest" and "archwood" or biome=="boreal_forest" and "firs" or "grove"
+            spr(tree,.419,.205,.41,.69,.90,true)
+            spr(tree,-.382,.171,.46,.88)
+            spr(tree,-.437,.098,.37,.71,1,true)
+        end
+        local tuft=woods and (biome=="rainforest" and "lacefern" or "f_fern") or dry and "d_succulent" or "a_grasses"
+        if biome~="wetland" then
+            spr(cold and "a_stones" or dry and "d_stones" or "slate",.311,0,.203,.74)
+            spr(tuft,-.412,0,.226,.88)
+            spr(tuft,.389,0,.193,.94,1,true)
+        end
+        return
+    end
     if woods or biome=="savanna" or biome=="wetland" then
         local tree=biome=="rainforest" and "archwood" or biome=="boreal_forest" and "firs" or "grove"
         if woods then
@@ -219,7 +236,7 @@ function M.habitat(self,region,x,y,w,h,ui,caption)
         local key=(self.world.meta.seed%65521*53+p.region_id*7907)%65521
         local n=ui.box(self,x,y,w,h,vmath.vector4(1,1,1,1))
         gui.set_material(n,"chronicle_plate")
-        gui.set(n,"plate_view",vmath.vector4((key%179)/23,.30+key%71/220,w/h,5))
+        gui.set(n,"plate_view",vmath.vector4((key%179)/23,.30+key%71/220,w/h,ui.civic and 5.25 or 5))
         gui.set(n,"plate_land",vmath.vector4(p.coast or 0,p.ice,p.warmth,key%2))
     else
         plate(self,p,p.biome,x,y,w,h,ui)

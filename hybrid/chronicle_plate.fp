@@ -108,7 +108,11 @@ void main(){
         float disk=length(vec2(px,y-.74));
         c+=sunlit*exp(-disk*7.1)*.52;
         c=mix(c,vec3(1.,.98,.85),1.-smoothstep(.062-aa,.062+aa,disk));
-        if(y<horizon+aa){
+        bool civic=plate_view.w>5.1;
+        float mist=civic ? .050+.019*brush(vec2(7.*p.x+k,8.*y)) : aa;
+        vec3 haze=mix(vec3(.40,.64,.69),sunlit,.22+.18*exp(-px*px/.013));
+        if(civic) c=mix(c,haze,.69*(1.-smoothstep(.012,.14,abs(y-horizon))));
+        if(y<horizon+mist){
             float d=clamp((horizon-y)/horizon,0.,1.);
             float u=p.x*a+k;
             // Wavelength widens in the foreground. Suppress small ripples
@@ -136,7 +140,10 @@ void main(){
                     .26+.32*grain+.40*bevel);
                 water=mix(water,floe,cover);
             }
-            c=mix(c,water,smoothstep(-aa,aa,horizon-y));
+            if(civic){
+                water=mix(water,haze,.65*(1.-smoothstep(.0,.24,d)));
+            }
+            c=mix(c,water,smoothstep(-mist,mist,horizon-y));
         }
         if(coast>0.){
             float side=plate_land.a>.5?1.-p.x:p.x;

@@ -63,3 +63,7 @@ materials {
   name: "alpine_backdrop"
   material: "/hybrid/alpine_backdrop.material"
 }
+materials {
+  name: "civic_home"
+  material: "/hybrid/civic_home.material"
+}
