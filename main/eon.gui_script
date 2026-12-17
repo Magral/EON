@@ -254,6 +254,7 @@ end
 
 local function clear_scene(self)
     self.archive_portrait_targets = nil
+    self.live_habitat = nil
     self.forest_detail_target = nil
     self.cloud_node = nil
     self.orbital_target = nil
@@ -1420,11 +1421,12 @@ local HABITAT_WIDTH, HABITAT_HEIGHT = PlanetMap.REGION_WIDTH * 2, 192
 
 -- Keep the existing texture slot. The temporary, small preview is doubled
 -- only for upload; a generated full-resolution card replaces these pixels.
-local function expand_habitat_preview(pixels)
+local function expand_habitat_preview(pixels,checkpoint)
     local rows={}
     local stride=PlanetMap.REGION_WIDTH*4
     local function double(pixel) return pixel..pixel end
     for line=0,95 do
+        if checkpoint and line%8==0 then checkpoint() end
         local row=pixels:sub(line*stride+1,(line+1)*stride):gsub("....",double)
         rows[line+line+1],rows[line+line+2]=row,row
     end
@@ -1557,6 +1559,33 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local texture_height = panorama and PlanetMap.REGION_HEIGHT * factor or 96
     local card = not panorama and self.view=="map" and layered and self.paused
     local card_key = card and key..":habitat-detail-v1"
+    if habitat_card and layered and not panorama and self.view=="map" and not self.paused
+        and not require("pixel.scene").enabled() and self[field]~=key
+        and not self.pixel_cache:get(name..":"..key) then
+        -- The same confirmed place as in the Chronicle, not a stretched
+        -- previous season or a blank texture while the worker is running.
+        local painted=ChronicleArt.habitat(self,region,x,y,width,height,
+            {box=add_box,text=add_text,colors=COLORS},false)
+        if not painted then return nil,false end
+        local node=add_box(self,x,y,width,height,vmath.vector4(1,1,1,0))
+        local id=region.id
+        require("scripts.live_habitat").request(self,region,key,name..":"..key,function(checkpoint)
+            local raw=ValleyIllustration.rasterize(seed,id,texture_width,texture_height,
+                aspect,light,elevation_band/16,forest_moisture/8,life_band/8,checkpoint,season,arid,close_forest,paint_biome)
+            return raw,expand_habitat_preview(raw,checkpoint)
+        end,function(pixels)
+            if upload_texture(self,name,HABITAT_WIDTH,HABITAT_HEIGHT,pixels,key) then
+                self[field]=key
+                gui.set_texture(node,name)
+                -- Only this freshly validated node fades in; clear_scene destroys it on navigation.
+                gui.animate(node,gui.PROP_COLOR,vmath.vector4(1,1,1,1),gui.EASING_INOUTSINE,.18)
+            end
+        end)
+        return nil,true
+    end
+    if self.live_habitat_job and habitat_card and layered and not panorama and self.view=="map" and not self.paused then
+        require("scripts.live_habitat").cached(self,region,key)
+    end
     if self[field] ~= key then
         local cached_card = card_key and self.pixel_cache:get(name..":"..card_key)
         local pixels = cached_card or cached_pixels(self, name, key, function()
@@ -5514,6 +5543,7 @@ local function set_world(self, world, index, save_blocked)
     local orbital=self.dynamic_textures[ORBITAL_DETAIL_NAME]
     if orbital then DynamicTexture.invalidate(orbital) end
     self.forest_detail_job, self.forest_detail_target, self.forest_detail_failed = nil, nil, nil
+    self.live_habitat,self.live_habitat_job=nil,nil
     self.paused_map_cache:clear()
     local surface = self.dynamic_textures["eon_planet_surface"]
     if surface then DynamicTexture.invalidate(surface) end
@@ -6643,6 +6673,7 @@ function update(self, dt)
         if self.scene_dirty then render(self) end
         return
     end
+    if self.view~="map" or self.paused then self.live_habitat,self.live_habitat_job=nil,nil end
     if self.view ~= "region" and (self.view~="map" or not self.paused) then self.forest_detail_job=nil end
     if not self.cloud_node then self.cloud_job=nil end
     if not self.orbital_target then self.orbital_job=nil end
@@ -6882,6 +6913,7 @@ function update(self, dt)
     -- so rapid seasons cannot starve the bounded visual work.
     advance_biome_refresh(self)
     advance_clouds(self)
+    if self.live_habitat or self.live_habitat_job then require("scripts.live_habitat").tick(self,socket.gettime) end
     -- Avoid running the two heavy map illustrations in the same frame.
     Story.tick_art(self,socket.gettime)
     if self.orbital_job then advance_orbital_detail(self)
