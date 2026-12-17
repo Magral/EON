@@ -11,10 +11,30 @@ local Community=require "scripts.civilization_turn_situations"
 local M={}
 local civic_quote,community_result
 
+local function unobstructed(s)
+    return not s.creator_modal and not s.history_visit and not s.history_reading_site
+        and not s.story_map and not s.story_step and not s.legacy_modal and not s.projects_sheet
+        and not s.story_wait and not s.founding_read and not s.figure_line
+end
 function M.ready(s)
-    return s.view=="map" and not s.creator_modal and not s.history_visit
-        and not s.history_reading_site and not s.story_map and not s.story_step
-        and not s.legacy_modal and not s.projects_sheet and not s.story_wait and not s.founding_read and not s.figure_line
+    return s.view=="map" and unobstructed(s)
+end
+
+-- An explicit second entry point to the existing turn command. A related
+-- or archive record (even of this year) is never the current turn page.
+function M.can_continue_chapter(s,focus)
+    if not s.turn_clock or s.view~="history" or not unobstructed(s) or s.history_visit_kind
+        or s.turn_driving or s.turn_unsaved or s.turn_review or s.save_blocked or s.legacy_saved
+        or s.story_book or s.story_run or s.story_open then return false end
+    local w=s.world
+    if not w or w.chronicle.book and w.chronicle.book.active
+        or not Community.enabled(w) or Community.blocker(w) then return false end
+    local r=Turn.status(w)
+    if not (r and r.phase=="chapter" and type(s.history_event)=="number" and r.event_id==s.history_event) then return false end
+    local pending,issue=Turn.community_quote(w)
+    if pending or issue then return false end
+    focus=focus or View.turn_focus(w,r)
+    return focus and focus.id==s.history_event or false
 end
 
 function M.label(s)
@@ -350,7 +370,9 @@ function M.restore(s)
 end
 
 function M.go(s,save)
-    if s.turn_driving or not s.turn_clock or not M.ready(s) then return end
+    if s.turn_driving or not s.turn_clock then return end
+    if M.can_continue_chapter(s) then Navigation.show(s,"map") end
+    if not M.ready(s) then return end
     if s.turn_unsaved then
         persist(s,save,s.turn_review,s.turn_review~=nil)
         s.scene_dirty=true

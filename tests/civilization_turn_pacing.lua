@@ -178,5 +178,59 @@ local packets=Selector.packets({a,other,head,protected},177*4,177)
 assert(#packets==3 and packets[1].id==146 and packets[1].related[1]==144)
 assert(packets[2].id==145 and not packets[2].related and packets[3].id==147 and not packets[3].related)
 assert(#Selector.packets({a,b},177*4)==2) -- old backlog has no proven tick
+-- A genuine normal-turn chapter can call the same command directly.
+-- An archive page, pending work, or reading/return from a recorded site cannot.
+local normal=assert(Slots.new_standard(1466206,true,true))
+while normal.meta.year<113 do
+    plain_step(normal)
+    if normal.creator.pending then observe(normal) end
+end
+assert(Slots.save(3,normal))
+local live=show(normal,3)
+local current=go(live)
+assert(current.phase=="chapter" and current.event_id==134 and live.world.meta.year==114)
+assert(UI.can_continue_chapter(live))
+local baseline=assert(E.Save.boundary_stamp(live.world))
+local be=copy(live.world)
+local old_id=91
+assert(entry(live.world,old_id))
+local contrast={
+    {history_event=old_id},
+    {history_visit=current.event_id,history_visit_kind="CHRONICLE REGION"},
+    {history_reading_site=current.event_id},
+    {turn_unsaved=true}, {save_blocked=true}, {story_book=true}, {legacy_saved="saved"},
+    {creator_modal=true}, {founding_read=current.event_id}, {projects_sheet={}},
+}
+for _,changes in ipairs(contrast) do
+    local h=copy(live)
+    for k,v in pairs(changes) do h[k]=v end
+    assert(not UI.can_continue_chapter(h))
+    UI.go(h,function()error("non-current read attempted to save a turn")end)
+    assert(h.view=="history" and not h.turn_driving and not UI.tick(h,save)
+        and E.Save.boundary_stamp(h.world)==baseline)
+end
+local with_pending=copy(live)
+local next_choice=copy(before.creator.pending)
+assert(next_choice)
+with_pending.world.creator.pending=next_choice
+assert(not UI.can_continue_chapter(with_pending))
+UI.go(with_pending,function()error("pending choice attempted to advance")end)
+assert(with_pending.view=="history" and not with_pending.turn_driving)
+local read=copy(live)
+assert(Nav.show(read,"map")) -- the existing «К планете» still just navigates
+assert(not UI.tick(read,save) and E.Save.boundary_stamp(read.world)==baseline)
+local direct=show(live.world,3)
+assert(UI.can_continue_chapter(direct))
+UI.go(direct,save)
+assert(direct.view=="map" and direct.turn_driving)
+while direct.turn_driving do UI.tick(direct,save) end
+assert(Slots.save(3,be))
+local from_map=show(be,3)
+local next_stop=go(from_map)
+assert(T.status(direct.world).event_id==next_stop.event_id
+    and T.status(direct.world).choice_id==next_stop.choice_id
+    and direct.world.meta.year>114 and equal(direct.world,from_map.world))
+print("EON CURRENT CHAPTER PASS",current.event_id,"direct action matches ordinary map turn",next_stop.phase,
+    direct.world.meta.year,"archive/pending/map visit and read-only routes blocked")
 print("EON PACING PASS: 16619 y177 145+144, y182 Creator 12, y192 158+157; 1466206 y150 genuine choice before unrelated 190 with no tick; persisted current/related focus is read-only")
 return true

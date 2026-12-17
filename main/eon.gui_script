@@ -1848,14 +1848,15 @@ local function draw_region_panel(self, g)
     text_at(left+10,action_y-8,compact_species_name(place.."  ·  "..summary.season,scene_width-91,.40),.40,COLORS.muted)
     text_at(right-9,action_y-8,"ОТКРЫТЬ ›",.39,COLORS.migration,gui.PIVOT_E)
     local sample = self.world.planet.map.regions[summary.id]
+    local two_columns=resident and scene_width>=282
     local readings = {
-        { "Тепло", HabitatReadout.level("heat",sample.temperature), COLORS.selected },
+        { "Тепло", HabitatReadout.heat_vs_year(sample.temperature,sample.climate_mean_temperature,two_columns or scene_width<218), COLORS.selected },
         { "Влажность", HabitatReadout.level("moisture",sample.moisture), COLORS.migration },
         { "Плодородие", HabitatReadout.level("fertility",sample.fertility), COLORS.producer },
         { "Биомасса", HabitatReadout.level("biomass",sample.biomass), COLORS.accent },
     }
     text_at(left+10,top-228,under_ice and "ОЦЕНКА СРЕДЫ ПОВЕРХНОСТИ" or "ОЦЕНКА СРЕДЫ",.35,COLORS.muted)
-    if resident then
+    if two_columns then
         local column_width=(scene_width-8)*.5
         for i,reading in ipairs(readings) do
             local x=left+4+(i-1)%2*column_width
@@ -2062,9 +2063,9 @@ local function draw_region_panorama(self, g)
     caption(right_edge, 124, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .47, COLORS.text)
     local impact, band, impact_name = PlanetMap.landscape_impact(summary)
     local sample = self.world.planet.map.regions[summary.id]
-    local climate = "Тепло: " .. HabitatReadout.level("heat",sample.temperature)
+    local climate = "Тепло: " .. HabitatReadout.heat_vs_year(sample.temperature,sample.climate_mean_temperature,false)
         .. "  ·  Влага: " .. HabitatReadout.level("moisture",sample.moisture)
-    caption(right_edge, 109, "ОЦЕНКА СРЕДЫ  ·  " .. climate, .42, COLORS.accent)
+    caption(right_edge, 109, "МОДЕЛЬ  ·  " .. climate, .42, COLORS.accent)
     caption(right_edge, 94, summary.disturbance > 0 and
         ((impact_name or "НАРУШЕНИЕ СРЕДЫ") .. "  ·  " .. HabitatReadout.level("disturbance",summary.disturbance)) or
         ("ПЛОДОРОДИЕ: " .. HabitatReadout.level("fertility",sample.fertility)), .41,
@@ -3900,24 +3901,37 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         end
         if has_more then add_button(self,left+w-33,row,57,26,"ЕЩЁ","history_group_next",false) end
     end
+    local next_here=role=="current" and TurnUI.can_continue_chapter(self,focus)
+    local actions={}
+    local function footer(x,y,width,height,label,action,primary)
+        if next_here then actions[#actions+1]={label,action}
+        else add_button(self,x,y,width,height,label,action,primary) end
+    end
     if family then
         local on_map=not first and require("pixel.scene").enabled() and ChronicleView.recorded_site(self.world,event.id)
         local width=math.min(w/3-9,214)
         local back=first and "К ПЛАНЕТЕ" or "КО ВСЕЙ ХРОНИКЕ"
-        add_button(self,cx-width*(on_map and 1.05 or .53),59,width,34,back,first and "founding_return" or "history_list",false)
-        add_button(self,cx+(on_map and 0 or width*.53),59,width,34,"РОД В ХРОНИКЕ","history_family_open",true)
-        if on_map then add_button(self,cx+width*1.05,59,width,34,"НА КАРТЕ","history_site",false) end
-    elseif first then add_button(self,cx,59,228,34,"К ПЛАНЕТЕ","founding_return",true)
+        footer(cx-width*(on_map and 1.05 or .53),59,width,34,back,first and "founding_return" or "history_list",false)
+        footer(cx+(on_map and 0 or width*.53),59,width,34,"РОД В ХРОНИКЕ","history_family_open",true)
+        if on_map then footer(cx+width*1.05,59,width,34,"НА КАРТЕ","history_site",false) end
+    elseif first then footer(cx,59,228,34,"К ПЛАНЕТЕ","founding_return",true)
     elseif site and require("pixel.scene").enabled() then
-        add_button(self,cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
-        add_button(self,cx+120,59,228,34,site.survey and "НА КАРТЕ" or "ПОКАЗАТЬ НА ПЛАНЕТЕ","history_site",true)
+        footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
+        footer(cx+120,59,228,34,site.survey and "НА КАРТЕ" or "ПОКАЗАТЬ НА ПЛАНЕТЕ","history_site",true)
     elseif require("pixel.scene").enabled() and ChronicleView.recorded_site(self.world,event.id) then
-        add_button(self,cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
-        add_button(self,cx+120,59,228,34,"НА КАРТЕ","history_site",true)
+        footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
+        footer(cx+120,59,228,34,"НА КАРТЕ","history_site",true)
     elseif reserve_scene and FiguresReader.keeper_target(self.world,event) then
-        add_button(self,cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
-        add_button(self,cx+120,59,228,34,"ЛИЧНАЯ ЗАПИСЬ","history_keeper_open",true)
-    else add_button(self,cx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false) end
+        footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
+        footer(cx+120,59,228,34,"ЛИЧНАЯ ЗАПИСЬ","history_keeper_open",true)
+    else footer(cx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false) end
+    if next_here then
+        actions[#actions+1]={"СЛЕДУЮЩЕЕ СОБЫТИЕ","turn_go"}
+        local width=math.min(228,(w-12*(#actions-1))/#actions)
+        for i,item in ipairs(actions) do
+            add_button(self,cx+(width+12)*(i-(#actions+1)*.5),59,width,34,item[1],item[2],i==#actions)
+        end
+    end
 end
 
 local function story_residents(self,c,x,y,w,h,travel,shore)
@@ -4862,11 +4876,12 @@ local function draw_archive_dossier(self,entry,x,bottom,width,height)
         end
     end
     if not preview then return end
+    local ocean=HabitatReadout.ocean_area_share(self.world.planet.map)
     local readings={
         {"ВИДОВ",integer(preview.living_species),COLORS.producer},
         {"ПОПУЛЯЦИЯ",archive_population(preview.population),COLORS.text},
         {"ОБЩЕСТВ",integer(preview.living_societies),COLORS.selected},
-        {"ОКЕАН",preview.ocean_share and (integer(preview.ocean_share*100).."%") or "—",COLORS.migration},
+        {"ОКЕАН ПО КАРТЕ",ocean and ("~"..integer(ocean*100).."%") or "—",COLORS.migration},
     }
     for i,r in ipairs(readings) do
         local y=top-(i<=2 and 211 or 253)

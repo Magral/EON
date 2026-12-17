@@ -49,7 +49,9 @@ jobs:
           find scripts tests -name '*.lua' -print0 | xargs -0 -r -n1 luac5.1 -p
           luac5.1 -p main/main.script main/eon.gui_script
       - name: Run automated tests
-        run: lua5.1 tests/run.lua
+        run: |
+          lua5.1 tests/run.lua
+          lua5.1 tests/habitat_readout.lua
       - name: Check upgrades from both published release sources
         run: |
           git fetch --no-tags --depth=1 origin \
