@@ -2,11 +2,6 @@
 local Turn=require "scripts.civilization_turn"
 local EON=require "scripts.eon"
 local M={}
-local aims={
-    research="Усилить исследования в действующем учреждении.",
-    partnership="Улучшить отношения, если поставки продолжатся.",
-    dissemination="Передать часть знаний соседнему поселению.",
-}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН"}
 local failures={
@@ -74,19 +69,63 @@ local function text(s,u,x,y,w,line,scale,ink)
     gui.set_size(n,vmath.vector3(w/scale,57,0))
     gui.set_line_break(n,true)
 end
-local function subtitle(q)
-    local parts={}
-    if finite(q.years) then parts[#parts+1]="Срок: "..number(q.years).." г." end
-    if finite(q.work) then parts[#parts+1]="Работы: "..number(q.work) end
-    if finite(q.materials) then parts[#parts+1]="Материалы за работу: "..number(q.materials) end
-    return table.concat(parts,"   ·   ")
+-- Resolve readouts from the quoted actors and sites, never the selected
+-- species, a global science count, or an adjacent town picked as decoration.
+local function settlement(w,id,region,actor)
+    local r=w.planet.map.regions[region]
+    if not (r and r.id==region and type(id)=="string" and type(actor)=="string") then return end
+    for _,v in ipairs(w.civilization.settlements) do
+        if v.id==id and v.region_id==region and v.civilization_id==actor
+            and finite(v.population) and v.population>0 then return v end
+    end
 end
-local function scene(s,g,u)
+local function specialty(w,q)
+    if type(q.field)~="string" then return end
+    local science=EON.Science.summary(w,q.actor)
+    for _,field in ipairs(science and science.fields or {}) do
+        if field.id==q.field then return field.name end
+    end
+end
+local function presentation(w,q)
+    local origin=settlement(w,q.town,q.region,q.actor)
+    local target=settlement(w,q.other,q.destination,q.partner)
+    local field=origin and specialty(w,q)
+    local title,tag,site,aim,evidence=q.title,"ПРОЕКТ",nil,nil,nil
+    if origin then site="Поселение региона "..q.region end
+    if q.family=="research" then
+        tag,title="ИССЛЕДОВАНИЕ",field or "Поддержка исследований"
+        local science=origin and origin.science
+        local institute=science and science.focus==q.field and
+            (science.institute==1 and "Научная школа" or science.institute==2 and "Университет")
+        if institute then site=institute.." · регион "..q.region end
+        aim="Если работы по этой теме продолжатся, поселение получит дополнительные знания."
+    elseif q.family=="dissemination" then
+        tag,title="ОБМЕН ЗНАНИЯМИ",field or "Передача знаний"
+        if origin and target then site="Из региона "..q.region.." в поселение региона "..q.destination end
+        aim="При действующем обмене соседнее поселение сможет перенять часть знаний."
+    elseif q.family=="partnership" then
+        tag,title="ТОРГОВЛЯ","Поддержка обмена"
+        if origin and target then site="Поселения регионов "..q.region.." и "..q.destination end
+        aim="Если состоятся новые поставки, отношения между обществами могут улучшиться."
+        local r=q.route
+        if origin and target and type(r)=="table" and finite(r.year) and finite(r.amount) and r.amount>0 then
+            local forward=r.from==origin.id and r.to==target.id and r.from_region==q.region and r.to_region==q.destination
+            local reverse=r.from==target.id and r.to==origin.id and r.from_region==q.destination and r.to_region==q.region
+            local goods=r.goods=="food" and "пища" or r.goods=="materials" and "материалы"
+            if (forward or reverse) and goods then
+                evidence=("Записанная поставка: %s, из %d в %d · год %d"):format(goods,r.from_region,r.to_region,r.year)
+            end
+        end
+    end
+    return {title=title,tag=tag,site=site,aim=aim,evidence=evidence,
+        local_cost=origin and finite(q.materials) and q.materials>0}
+end
+local function scene(s,g,u,height)
     u.box(s,g.width*.5,g.height*.5,g.width,g.height,vmath.vector4(.012,.026,.046,.83))
     local hit=u.box(s,g.width*.5,g.height*.5,g.width,g.height,vmath.vector4(0,0,0,0))
     s.buttons[#s.buttons+1]={node=hit,action="projects_block"}
-    local w=math.min(660,g.width-2*g.margin)
-    local h=math.min(410,g.height-42)
+    local w=math.min(620,g.width-2*g.margin)
+    local h=math.min(height,g.height-42)
     local x,y=g.width*.5,g.height*.5
     u.box(s,x,y,w+4,h+4,u.colors.accent_dark)
     u.box(s,x,y,w,h,u.colors.panel)
@@ -108,72 +147,100 @@ function M.draw(s,g,u)
         u.button(s,g.side_left+g.side_width*.5,36,g.side_width-12,32,"ПРОЕКТЫ","projects_open",false)
         return
     end
-    local x,top,bottom,w=scene(s,g,u)
     local c=u.colors
-    u.text(s,x,top-29,"ПРОЕКТЫ   /   РЕГИОН "..p.region,.66,c.selected)
-    u.text(s,x,top-52,"ЭХО: "..number(s.world.creator.influence).."   ·   ХОД ОСТАНОВЛЕН",.44,c.muted)
-    u.button(s,x,bottom+24,172,32,"ЗАКРЫТЬ","projects_close",false)
+    local echo="ЭХО: "..number(s.world.creator.influence).."   ·   ВРЕМЯ СТОИТ"
+    local function close(x,y,w)
+        u.button(s,x,y,w,34,"ЗАКРЫТЬ","projects_close",false)
+    end
     if p.result then
+        local x,top,bottom,w=scene(s,g,u,213)
         local e=p.result
-        text(s,u,x,top-103,w-48,p.result_title or "ПРОЕКТ",.68,c.text)
-        u.text(s,x,top-148,(stages[e.kind] or "ЗАПИСЬ СОХРАНЕНА").."  ·  ГОД "..e.year,.55,c.selected)
+        u.text(s,x,top-23,"ПОДДЕРЖКА СОХРАНЕНА   /   РЕГИОН "..p.region,.55,c.selected)
+        text(s,u,x,top-57,w-48,p.result_title or "ПРОЕКТ",.66,c.text)
         local m=e.data and e.data.measure
-        if m and finite(m.echo) then
-            u.text(s,x,top-183,"Эхо списано: "..number(m.echo),.52,c.text)
-        end
-        text(s,u,x,top-223,w-48,"Время не изменилось. Работы учитываются в будущих ходах.",.56,c.muted)
-        u.button(s,x,bottom+67,214,32,"К СПИСКУ ПРОЕКТОВ","projects_list",false)
+        local fee=m and finite(m.echo) and "   ·   СПИСАНО: "..number(m.echo).." ЭХО" or ""
+        u.text(s,x,top-94,"ГОД "..e.year..fee,.49,c.text)
+        text(s,u,x,top-124,w-48,"Работы могут начаться в следующих ходах.",.51,c.muted)
+        u.button(s,x-91,bottom+26,168,34,"К СПИСКУ","projects_list",false)
+        close(x+91,bottom+26,168)
         return
     end
     if p.quote then
         local q=p.quote
-        text(s,u,x,top-107,w-48,q.title,.68,c.text)
-        u.text(s,x,top-151,subtitle(q),.49,c.muted)
-        local goal=aims[q.family]
-        if q.destination and s.world.planet.map.regions[q.destination] then
-            goal=(goal and goal.." " or "").."Цель: регион "..q.destination.."."
+        local offer=presentation(s.world,q)
+        local x,top,bottom,w=scene(s,g,u,316)
+        local inner=w-36
+        u.text(s,x,top-21,offer.tag.."   /   РЕГИОН "..p.region,.48,c.selected)
+        text(s,u,x,top-49,w-48,offer.title,.71,c.text)
+        u.text(s,x,top-73,echo,.42,c.muted)
+        u.box(s,x,top-161,inner,148,c.panel_alt)
+        u.box(s,x,top-87,inner-2,1.3,c.border)
+        local y=top-108
+        if offer.site then text(s,u,x,y,inner-24,offer.site,.53,c.accent);y=y-28 end
+        if offer.aim then text(s,u,x,y,inner-28,offer.aim,.52,c.text);y=y-28 end
+        if offer.evidence then text(s,u,x,y,inner-28,offer.evidence,.43,c.muted);y=y-20 end
+        if offer.local_cost then text(s,u,x,y,inner-26,"Материалы для работ берутся из местного запаса.",.46,c.muted) end
+        if finite(q.years) then
+            u.text(s,x-inner*.23,top-219,"СРОК   "..number(q.years).." Г.",.46,c.selected)
         end
-        if goal then text(s,u,x,top-183,w-56,goal,.48,c.accent) end
+        if finite(q.work) then
+            u.text(s,x+inner*.23,top-219,"РАБОТ   "..number(q.work),.46,c.selected)
+        end
         local live
         for _,v in ipairs(items) do if v.key==q.key and v.stamp==q.stamp then live=v;break end end
         local can=live and live.available==true and s.world.creator.influence>=live.cost
-        text(s,u,x,top-222,w-48,p.error or (can and "Поддержка не запускает ход."
-            or "Сейчас поддержка недоступна."),.54,can and not p.error and c.muted or c.disaster)
+        text(s,u,x,bottom+60,w-48,p.error or (can and "Расход Эха разовый. Успех не гарантирован."
+            or "Сейчас поддержка недоступна."),.49,can and not p.error and c.muted or c.disaster)
+        local back_w,close_w=math.min(112,(w-54)*.23),math.min(110,(w-54)*.23)
+        local inner_left,inner_right=x-inner*.5,x+inner*.5
+        u.button(s,inner_left+back_w*.5,bottom+27,back_w,34,"К СПИСКУ","projects_list",false)
+        close(inner_right-close_w*.5,bottom+27,close_w)
         if can then
-            u.button(s,x,bottom+105,280,36,"ПОДДЕРЖАТЬ · "..number(live.cost).." ЭХО","projects_confirm",true)
+            local width=math.min(266,inner-back_w-close_w-20)
+            u.button(s,x+(back_w-close_w)*.5,bottom+27,width,37,"ПОДДЕРЖАТЬ · "..number(live.cost).." ЭХО","projects_confirm",true)
         end
-        u.button(s,x,bottom+65,170,32,"К СПИСКУ","projects_list",false)
         return
     end
     -- A stable rendered snapshot, never an index into a newly ordered offer list.
     p.visible={}
-    if #items==0 then
-        u.text(s,x,top-106,"В ЭТОМ РЕГИОНЕ НЕТ НОВЫХ ПРЕДЛОЖЕНИЙ",.50,c.muted)
-    end
     local pages=math.max(1,math.ceil(#items/2))
     local page=math.min(p.page,pages)
-    for i=1,2 do
-        local q=items[(page-1)*2+i]
-        if q then
-            local y=top-106-(i-1)*77
-            local hit=u.box(s,x,y,w-40,67,c.panel_alt)
-            s.buttons[#s.buttons+1]={node=hit,action="projects_pick_"..i}
-            u.box(s,x,y+32,w-42,2,q.available and c.accent or c.border)
-            text(s,u,x,y+8,w-88,q.title,.55,c.text)
-            u.text(s,x,y-19,number(q.cost).." ЭХО"..(q.available and "   ·   ПОДРОБНЕЕ ›" or "   ·   НЕДОСТУПНО"),.43,c.muted)
-            p.visible[i]=q
-        end
+    local visible=math.max(0,math.min(2,#items-2*(page-1)))
+    local h=128+math.max(1,visible)*63+(active and 27 or 0)+(last and 25 or 0)
+    local x,top,bottom,w=scene(s,g,u,h)
+    u.text(s,x,top-23,"ПРОЕКТЫ   /   РЕГИОН "..p.region,.62,c.selected)
+    u.text(s,x,top-49,echo,.44,c.muted)
+    local y=top-93
+    if #items==0 then
+        u.text(s,x,y,"В ЭТОМ РЕГИОНЕ НЕТ НОВЫХ ПРЕДЛОЖЕНИЙ",.49,c.muted)
+        y=y-37
     end
+    for i=1,visible do
+        local q=items[(page-1)*2+i]
+        local offer=presentation(s.world,q)
+        local hit=u.box(s,x,y,w-38,53,c.panel_alt)
+        s.buttons[#s.buttons+1]={node=hit,action="projects_pick_"..i}
+        u.box(s,x,y+26,w-40,1.4,q.available and c.accent or c.border)
+        text(s,u,x,y+9,w-88,offer.title,.58,c.text)
+        u.text(s,x,y-13,number(q.cost).." ЭХО"..(q.available and "   ·   ПОДРОБНЕЕ ›" or "   ·   НЕДОСТУПНО"),.44,c.muted)
+        p.visible[i]=q
+        y=y-63
+    end
+    if visible>0 then y=y+22 end
     if active then
         local progress=finite(active.completed) and finite(active.work)
             and "   ·   РАБОТЫ "..number(active.completed).."/"..number(active.work) or ""
-        text(s,u,x,top-237,w-48,"В РАБОТЕ: "..(active.title or "ПРОЕКТ")..progress,.47,c.accent)
+        text(s,u,x,y,w-48,"В РАБОТЕ: "..(presentation(s.world,active).title or "ПРОЕКТ")..progress,.48,c.accent)
+        y=y-27
     end
     if last then
-        text(s,u,x,top-266,w-48,"ПОСЛЕДНЯЯ ЗАПИСЬ: "..stages[last.kind].."   ·   ГОД "..last.year,.46,c.muted)
+        text(s,u,x,y,w-48,"ПОСЛЕДНЯЯ ЗАПИСЬ: "..stages[last.kind].."   ·   ГОД "..last.year,.44,c.muted)
     end
     if pages>1 then
-        u.button(s,x,bottom+68,210,32,"ЕЩЁ ПРОЕКТЫ  ·  "..page.."/"..pages,"projects_next",false)
+        u.button(s,x-116,bottom+26,206,34,"ЕЩЁ ПРОЕКТЫ  ·  "..page.."/"..pages,"projects_next",false)
+        close(x+116,bottom+26,172)
+    else
+        close(x,bottom+26,196)
     end
 end
 local function probe(s,what,id)
@@ -225,7 +292,7 @@ function M.action(s,action,persist)
                 s.projects_preview=nil
                 s.rng=EON.RNG.for_biosphere(w)
                 if s.archive_previews then s.archive_previews[p.slot]=nil end
-                p.quote,p.error,p.result,p.result_title=nil,nil,r,q.title
+                p.quote,p.error,p.result,p.result_title=nil,nil,r,presentation(w,q).title
                 probe(s,"SAVED",r and (r.ref or (r.data and r.data.id)))
             else
                 s.projects_preview=nil

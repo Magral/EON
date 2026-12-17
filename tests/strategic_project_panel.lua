@@ -97,7 +97,42 @@ local function run(region,family,cost)
     assert(page.projects_block and page.projects_pick_1 and not page.projects_confirm)
     press(s,"projects_pick_1")
     assert(s.projects_sheet.quote.family==family and s.projects_sheet.quote.cost==cost)
-    assert(draw(s,1200,540).projects_confirm)
+    for _,width in ipairs({1200,960}) do
+        local buttons,art=draw(s,width,540)
+        local text=table.concat(art.texts," ")
+        assert(buttons.projects_confirm and text:find("из местного запаса",1,true))
+        assert(not text:find("0,08",1,true) and not text:find("0,04",1,true))
+        local row=art.buttons.projects_confirm
+        for _,id in ipairs({"projects_list","projects_close"}) do
+            local side=art.buttons[id]
+            assert(side.y==row.y and math.abs(side.x-row.x)>(side.w+row.w)*.5)
+        end
+        if family=="research" then
+            assert(text:find("Биология",1,true))
+            assert(text:find("Научная школа · регион 44",1,true) or text:find("Университет · регион 44",1,true))
+            assert(text:find("получит дополнительные знания",1,true))
+        else
+            assert(text:find("Поселения регионов 60 и 59",1,true))
+            assert(text:find("Записанная поставка: пища, из 60 в 59 · год 222",1,true))
+            assert(text:find("Если состоятся новые поставки",1,true))
+        end
+    end
+    -- Stale/malformed references must not be interpreted as a known local
+    -- institution or as a confirmed trading partner.
+    local quote=s.projects_sheet.quote
+    local broken=copy(quote)
+    if family=="research" then broken.town="not-a-current-settlement"
+    else broken.other="not-a-current-settlement" end
+    s.projects_sheet.quote=broken
+    local _,unknown=draw(s,1200,540)
+    local text=table.concat(unknown.texts," ")
+    if family=="research" then
+        assert(not text:find("Научная школа",1,true) and not text:find("Университет",1,true))
+    else
+        assert(not text:find("Поселения регионов 60 и 59",1,true) and not text:find("Записанная поставка",1,true))
+    end
+    s.projects_sheet.quote=quote
+    draw(s,1200,540)
     for _,action in ipairs({"turn_go","view_creator","view_worlds","creator_choice_1_observe","projects_block"}) do press(s,action) end
     assert(stamp(s.world)==base and s.world==start and s.selected_region==region)
     assert(cam.x==2.41 and cam.z==-8.2)
