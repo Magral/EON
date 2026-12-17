@@ -130,9 +130,24 @@ assert(not screen.first_society_preview and calls==count)
 screen.seed_entry="1331161550"
 View.open(screen)
 View.action(screen,"first_society_prepare")
-while screen.first_society_preview.phase=="preparing" do View.tick(screen) end
+local function cheap_clock() return 0 end
+local t=0
+local function exhausted_clock() t=t+.006;return t end
+View.tick(screen,exhausted_clock)
+assert(screen.first_society_preview.progress.seasons==1)
+screen.scene_dirty=nil
+View.tick(screen,cheap_clock)
+assert(screen.first_society_preview.progress.seasons==9 and not screen.scene_dirty)
+View.tick(screen,cheap_clock)
+assert(screen.first_society_preview.progress.seasons==17 and screen.scene_dirty)
+while screen.first_society_preview.phase=="preparing" do
+    local n=screen.first_society_preview.progress.seasons
+    View.tick(screen,cheap_clock)
+    local diff=screen.first_society_preview.progress.seasons-n
+    assert(diff>=1 and diff<=8)
+end
 local p=screen.first_society_preview.progress
-assert(p.stop=="creator" and p.year==22 and p.creator_kind=="recovery" and p.creator_observed==1)
+assert(p.stop=="creator" and p.year==22 and p.creator_kind=="recovery" and p.creator_observed==1 and p.seasons==88)
 assert(controls().first_society_play and not controls().first_society_prepare and calls==count)
 assert(p.card.seed==1331161550 and p.card.year==22 and p.card.preview.regions[1])
 p.card.preview.regions[1].biome="forged"

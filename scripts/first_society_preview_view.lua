@@ -2,6 +2,7 @@
 local Slots=require "scripts.world_slots"
 local Start=require "scripts.chronicle_start_view"
 local M={}
+local FRAME_STEPS,FRAME_SECONDS=8,.005
 
 function M.allowed(s)
     return s.view=="worlds" and Start.allowed(s) and not s.seed_shaorn and not s.archive_preview_enabled
@@ -60,11 +61,19 @@ function M.action(s,action)
     end
 end
 
-function M.tick(s)
+function M.tick(s,clock)
     local a=s.first_society_preview
     if not valid(s,a) then M.close(s);s.scene_dirty=true;return end
     if a.phase~="preparing" then return end
-    local p,why=Slots.step_first_society(a.ticket)
+    local before=a.progress.seasons
+    local deadline=clock and clock()+FRAME_SECONDS
+    local p,why
+    -- Every official season still checks its own stop. The slice shares a
+    -- small wall-time budget with the Archive UI; one season is indivisible.
+    for _=1,deadline and FRAME_STEPS or 1 do
+        p,why=Slots.step_first_society(a.ticket)
+        if not p or p.phase~="preparing" or clock and clock()>=deadline then break end
+    end
     if not p then
         M.close(s)
         s.world_status="Расчёт прерван. Мир не записан."
@@ -73,7 +82,7 @@ function M.tick(s)
         return
     end
     a.progress,a.phase=p,p.phase
-    if p.phase=="ready" or p.seasons%16==0 then s.scene_dirty=true end
+    if p.phase=="ready" or math.floor(p.seasons/16)>math.floor(before/16) then s.scene_dirty=true end
     if p.phase=="ready" then
         print(("EON FIRST SOCIETY READY seed=%d year=%d stop=%s observations=%d echo=%d"):format(
             p.seed,p.year,p.stop,p.creator_observed,p.echo_spent))

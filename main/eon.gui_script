@@ -6742,7 +6742,7 @@ function update(self, dt)
     if not self.orbital_target then self.orbital_job=nil end
     if self.view == "worlds" then
         self.planet_surface_job = nil
-        if self.first_society_preview then require("scripts.first_society_preview_view").tick(self) end
+        if self.first_society_preview then require("scripts.first_society_preview_view").tick(self,socket.gettime) end
         if self.chronicle_entry then require("scripts.chronicle_start_view").tick(self) end
         if self.scene_dirty or self.scene_width ~= gui.get_width() or self.scene_height ~= gui.get_height() then
             render(self)
