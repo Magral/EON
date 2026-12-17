@@ -68,7 +68,23 @@ function M.read(e,entries)
     end
     local m=total.last
     if total.reason~="completed" or not site(d.completed) or type(m)~="table" then return end
-    if d.family=="dissemination" then
+    if d.family=="research" then
+        local subject=d.field=="information" and "информатике" or fields[d.field]
+        -- Research pays the same local materials on each of its two
+        -- recorded works, with a positive knowledge increment each time.
+        -- Never derive historical work or access from a current school.
+        if not (subject and d.id:match("^project_[1-9]%d*$") and d.completed==2
+            and d.other==nil and d.partner==nil and d.destination==nil
+            and positive(m.knowledge) and positive(total.knowledge) and total.knowledge>m.knowledge
+            and positive(m.materials) and positive(total.materials)
+            and near(total.materials,m.materials*d.completed)) then return end
+        local body=("В школе региона %d завершили оба этапа исследования по %s: +%s к запасу знаний поселения за %s ед. местных материалов."):
+            format(r,subject,number(total.knowledge,5),number(total.materials,4))
+        if total.funded_access_opened==true then
+            body=body.." Это открыло возможность поделиться знаниями по этой теме с подходящими соседями; для передачи нужно отдельное решение."
+        end
+        return {title="Школа завершила исследование",body=body}
+    elseif d.family=="dissemination" then
         local transfer=ResearchSource.transfer(e)
         if not (transfer and fields[transfer.field]) then return end
         local research_source=not e.related_id and ResearchSource.source_chapter(e,entries) or nil

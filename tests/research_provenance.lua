@@ -2,6 +2,7 @@ local E=require "scripts.eon"
 local W=require "scripts.world_slots"
 local T=require "scripts.civilization_turn"
 local P=require "scripts.research_provenance"
+local View=require "scripts.chronicle_project_result"
 
 local function copy(t)
     if type(t)~="table" then return t end
@@ -95,6 +96,11 @@ local function one(seed,first,train,src,dst,offer,done,field,source_id,child_id,
         E.Civilization.region(failed,src).science.knowledge=12
         failed=until_year(failed,train+3)
         assert(item(failed,author.data.id,"strategic_failed") and not item(failed,author.data.id,"strategic_finished"))
+        local expired
+        for _,e in ipairs(failed.chronicle.entries) do
+            if e.kind=="strategic_failed" and e.data.id==author.data.id then expired=e;break end
+        end
+        assert(expired and expired.data.measure.reason=="deadline" and not View.read(expired))
         local science=E.Civilization.region(failed,src).science
         assert(not science.funded_origins and not (science.funded_fields or {})[field])
     end
@@ -123,6 +129,13 @@ local function one(seed,first,train,src,dst,offer,done,field,source_id,child_id,
     funded=roundtrip(funded)
     local a,b=assert(chapter(funded,author.data.id)),assert(chapter(funded,transfer.data.id))
     assert(a.id==source_id and b.id==child_id and not b.related_id)
+    local chapter_result=assert(View.read(a,funded.chronicle.entries))
+    assert(chapter_result.title=="Школа завершила исследование" and not chapter_result.recipient
+        and not chapter_result.research_source and chapter_result.body:find("оба этапа исследования",1,true)
+        and chapter_result.body:find("0,16 ед. местных материалов",1,true)
+        and chapter_result.body:find("для передачи нужно отдельное решение",1,true)
+        and not chapter_result.body:find("открыли технологию",1,true))
+    print("FUNDED CHAPTER",seed,a.id,a.year,chapter_result.body)
     assert(P.witness(b).ref==a.ref and P.source_chapter(b,funded.chronicle.entries)==a)
     local read=assert(P.transfer(b))
     assert(read.from.town==r.town and read.from.actor==r.actor and read.from.region==src
@@ -143,6 +156,18 @@ local function one(seed,first,train,src,dst,offer,done,field,source_id,child_id,
         learned.research_source.actor,learned.research_source.field,learned.knowledge)
 
     if not test_edges then return end
+    local no_access=copy(a);no_access.data.measure.funded_access_opened=nil
+    assert(not assert(View.read(no_access)).body:find("поделиться",1,true))
+    local damaged=copy(a);damaged.data.measure.last=nil
+    assert(not View.read(damaged))
+    damaged=copy(a);damaged.data.measure.knowledge=damaged.data.measure.last.knowledge
+    assert(not View.read(damaged))
+    damaged=copy(a);damaged.data.measure.materials=damaged.data.measure.last.materials
+    assert(not View.read(damaged))
+    damaged=copy(a);damaged.data.completed=1
+    assert(not View.read(damaged))
+    damaged=copy(a);damaged.data.destination=336
+    assert(not View.read(damaged))
     local stale=copy(b);stale.data.measure.last.research_source.model="unknown"
     assert(not P.witness(stale))
     stale=copy(b);stale.data.measure.last.research_source.actor=b.data.partner
