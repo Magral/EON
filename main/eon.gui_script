@@ -4850,17 +4850,25 @@ local function draw_archive_dossier(self,entry,x,bottom,width,height)
     add_box(self,x,bottom+height*.5,width-2,height-2,COLORS.panel)
     add_box(self,x,top-1,width-2,2,COLORS.selected)
     add_text(self,x,top-17,"ТЕКУЩИЙ МИР",.62,COLORS.selected)
-    if not preview then return end
-    local id=self.selected_region or 1
-    local region=Observatory.region_summary(self.world,id)
+    local region=require("scripts.archive_dossier_art").selected_site(self.world,entry,self.selected_region)
     local biome=region and EON.Biomes[region.biome]
-    if region and biome then
-        add_box(self,x,top-94,inner+2,106,COLORS.accent_dark)
-        add_box(self,x,top-94,inner,104,COLORS.background)
-        self.archive_dossier={region=region,x=x,y=top-94,width=inner}
+    add_box(self,x,top-94,inner+2,106,COLORS.accent_dark)
+    add_box(self,x,top-94,inner,104,COLORS.background)
+    local painted=ChronicleArt.habitat(self,biome and region or nil,x,top-94,inner,104,
+        {box=add_box,text=add_text,colors=COLORS},true)
+    if painted then
         add_text(self,x,top-159,compact_species_name(biome.name,inner-12,.53),.53,COLORS.accent)
-        add_text(self,x,top-175,"РЕГИОН "..region.id,.42,COLORS.muted)
+        add_text(self,x,top-175,"ВЫБРАННЫЙ РЕГИОН "..region.id,.42,COLORS.muted)
     end
+    if self.android_probe then
+        local key=("%d/%d/%d/%d/%s"):format(self.world_index,self.world.meta.seed,self.world.meta.year,
+            painted and region.id or 0,painted and region.biome or "neutral")
+        if self.archive_dossier_probe~=key then
+            self.archive_dossier_probe=key
+            print("EON ARCHIVE CURRENT ART "..key)
+        end
+    end
+    if not preview then return end
     local readings={
         {"ВИДОВ",integer(preview.living_species),COLORS.producer},
         {"ПОПУЛЯЦИЯ",archive_population(preview.population),COLORS.text},
@@ -4897,7 +4905,6 @@ local function can_preview_archive(self)
 end
 
 local function draw_worlds(self, g)
-    self.archive_dossier=nil
     local center = g.width * .5
     local width = g.width - g.margin * 4
     local modal=self.seed_slot or self.confirm_slot
@@ -6647,13 +6654,6 @@ function update(self, dt)
             render(self)
         else
             advance_archive_portrait(self)
-            local target=self.archive_dossier
-            local portraits=self.archive_portrait_targets
-            if target and not self.archive_portrait_job and (not portraits or not next(portraits)) then
-                self.archive_dossier=nil
-                self.biome_colors=vector_palette(ProceduralIdentity.planet(self.world).biome_colors)
-                draw_region_landscape(self,target.region,target.x,target.y,target.width,104,false)
-            end
         end
         return
     end
