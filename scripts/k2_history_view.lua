@@ -78,7 +78,7 @@ function M.clear_focus(state)
     if state.history_visit_kind and state.pixel_focus_kind==state.history_visit_kind then
         state.pixel_focus_region,state.pixel_focus_kind=nil,nil
     end
-    state.history_visit,state.history_visit_kind,state.history_visit_recipient=nil,nil,nil
+    state.history_visit,state.history_visit_kind,state.history_visit_recipient,state.history_visit_turn=nil,nil,nil,nil
 end
 
 function M.stamp(stage)

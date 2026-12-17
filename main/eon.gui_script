@@ -5604,7 +5604,8 @@ local function set_world(self, world, index, save_blocked)
     self.shaorn_crossing_error,self.shaorn_crossing_unsaved,self.shaorn_notice=nil,nil,nil
     self.species_habitat_owner, self.species_habitat_biome = nil, nil
     self.history_reading_site=nil
-    self.history_visit,self.history_visit_kind,self.history_visit_recipient,self.pixel_focus_region,self.pixel_focus_kind=nil,nil,nil,nil,nil
+    self.history_visit,self.history_visit_kind,self.history_visit_recipient,self.history_visit_turn=nil,nil,nil,nil
+    self.pixel_focus_region,self.pixel_focus_kind=nil,nil
     if world.planet.shaorn_origin then
         local origin=EON.ShaornWater.status(world)
         if origin then
@@ -6103,6 +6104,7 @@ local function apply_action(self, action)
         local site=c or record
         if site and require("pixel.scene").enabled() then
             self.school_chapter_origin,self.school_project_link=nil,nil
+            self.history_visit_turn=TurnUI.chapter_visit(self,e)
             self.history_visit,self.history_reading_site=e.id,e.id
             self.history_visit_recipient=recipient or nil
             self.selected_region,self.region_species_pinned=site.region_id,false
@@ -6120,8 +6122,9 @@ local function apply_action(self, action)
             local e=ChronicleView.links(self.world,self.history_visit)
             Navigation.show(self,"history")
             self.history_offset,self.history_event=offset,e and e.id
-            local kind=self.history_visit_kind
+            local kind,origin=self.history_visit_kind,self.history_visit_turn
             K2History.clear_focus(self)
+            TurnUI.resume_chapter_visit(self,origin)
             if self.android_probe and e and kind then print("EON "..kind.." RETURN event="..e.id.." region="..e.region_id.." year="..self.world.meta.year.." season="..self.world.planet.climate.season_index) end
             self.scene_dirty=true
             return

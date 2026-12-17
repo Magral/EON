@@ -37,6 +37,24 @@ function M.can_continue_chapter(s,focus)
     return focus and focus.id==s.history_event or false
 end
 
+-- Remember only a genuine current turn before marking a map excursion as a
+-- historical read. The token exists only in this UI and cannot grant a turn.
+function M.chapter_visit(s,event)
+    if event and s.history_event==event.id and M.can_continue_chapter(s) then
+        return {world=s.world,slot=s.world_index,id=event.id,sequence=s.world.chronicle.sequence}
+    end
+end
+
+function M.resume_chapter_visit(s,origin)
+    if not origin or origin.world~=s.world or origin.slot~=s.world_index
+        or origin.id~=s.history_event or origin.id~=s.history_reading_site
+        or origin.sequence~=s.world.chronicle.sequence then return false end
+    s.history_reading_site=nil
+    if M.can_continue_chapter(s) then return true end
+    s.history_reading_site=origin.id
+    return false
+end
+
 function M.label(s)
     if s.turn_driving then return "ИДЁТ ХОД…","turn_stay" end
     if s.view=="map" and s.history_visit_kind=="CHRONICLE REGION" then return "К ЗАПИСИ","history_return" end

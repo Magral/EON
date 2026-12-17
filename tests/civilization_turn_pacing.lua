@@ -179,7 +179,7 @@ assert(#packets==3 and packets[1].id==146 and packets[1].related[1]==144)
 assert(packets[2].id==145 and not packets[2].related and packets[3].id==147 and not packets[3].related)
 assert(#Selector.packets({a,b},177*4)==2) -- old backlog has no proven tick
 -- A genuine normal-turn chapter can call the same command directly.
--- An archive page, pending work, or reading/return from a recorded site cannot.
+-- Archive pages, unresolved choices, and visits on the map cannot run the clock.
 local normal=assert(Slots.new_standard(1466206,true,true))
 while normal.meta.year<113 do
     plain_step(normal)
@@ -219,6 +219,30 @@ assert(with_pending.view=="history" and not with_pending.turn_driving)
 local read=copy(live)
 assert(Nav.show(read,"map")) -- the existing «К планете» still just navigates
 assert(not UI.tick(read,save) and E.Save.boundary_stamp(read.world)==baseline)
+-- Only an exact current-chapter round trip can restore the Continue button.
+-- The map and archived site reads are still paused and never advance by return.
+local trip=copy(live)
+local travel_event=assert(entry(trip.world,current.event_id))
+local origin=assert(UI.chapter_visit(trip,travel_event))
+trip.history_visit,trip.history_reading_site,trip.history_visit_kind=travel_event.id,travel_event.id,"CHRONICLE REGION"
+Nav.show(trip,"map")
+assert(not UI.ready(trip) and not UI.tick(trip,save))
+Nav.show(trip,"history")
+trip.history_event=travel_event.id
+require("scripts.k2_history_view").clear_focus(trip)
+assert(not UI.can_continue_chapter(trip))
+assert(UI.resume_chapter_visit(trip,origin) and UI.can_continue_chapter(trip))
+assert(not UI.tick(trip,save) and E.Save.boundary_stamp(trip.world)==baseline)
+local archived=copy(trip)
+archived.history_event,archived.history_reading_site=old_id,old_id
+assert(not UI.chapter_visit(archived,entry(archived.world,old_id))
+    and not UI.resume_chapter_visit(archived,origin) and not UI.can_continue_chapter(archived))
+trip.history_reading_site=travel_event.id
+trip.world_index=2
+assert(not UI.resume_chapter_visit(trip,origin) and not UI.can_continue_chapter(trip))
+trip.world_index=origin.slot
+trip.world.creator.pending=copy(next_choice)
+assert(not UI.resume_chapter_visit(trip,origin) and not UI.can_continue_chapter(trip))
 local direct=show(live.world,3)
 assert(UI.can_continue_chapter(direct))
 UI.go(direct,save)
