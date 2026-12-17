@@ -1,4 +1,5 @@
 -- Planetary institutions, diplomacy, trade and conflicts. Deterministic Lua 5.1.
+local Projects=require "scripts.strategic_projects"
 local M = {}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function positive(x) return math.max(0,tonumber(x) or 0) end
@@ -192,6 +193,8 @@ function M.step(world,year,situations)
             rel.attitude=clamp((rel.attitude or 0)+.002*(similarity-.5)-.001*(rel.tension or 0),-1,1)
             rel.tension=clamp((rel.tension or 0)+contacts*.002+.001*(1-math.min(a.stability or .5,b.stability or .5))-
                 math.max(0,rel.attitude)*.001,0,1)
+            -- Coordination only counts a native directed delivery that really ran this year.
+            Projects.partnership(world,rel,year)
             if rel.treaty~="war" and rel.treaty~="alliance" then
                 if rel.attitude>=.65 and (rel.trade_volume or 0)>=.2 then
                     local prior_trust=rel.trust_years or 0

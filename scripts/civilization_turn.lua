@@ -5,10 +5,12 @@ local Runtime=require "scripts.situation_runtime"
 local Events=require "scripts.turn_event_selector"
 local Observations=require "scripts.turn_observation_policy"
 local Community=require "scripts.civilization_turn_situations"
+local Projects=require "scripts.strategic_projects"
 local M={MODEL="eon:world-turn-v1",MAX_CHUNK=8,MAX_SEASONS=128}
 local boundaries={
     civilization={founding=true,settlement=true,abandoned=true,collapse=true,revival=true,fragmentation=true},
-    politics={war=true,peace=true,alliance=true}
+    politics={war=true,peace=true,alliance=true},
+    strategy={strategic_finished=true,strategic_failed=true}
 }
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
 local function int(n) return finite(n) and n>=0 and n%1==0 end
@@ -261,6 +263,52 @@ local function persist_candidate(w,save)
     local ok,saved,reason=pcall(save,w)
     if not ok or saved~=true then return nil,"normal_situation_save_failed",ok and reason or saved end
     return w,M.status(w)
+end
+
+function M.strategic_active(w) return Projects.active(w) end
+function M.strategic_journal(w) return Projects.journal(w) end
+
+local function strategic_blocked(w)
+    if not Projects.enabled(w) or Community.blocker(w) or legacy_busy(w) then return true end
+    local r=row(w)
+    if r and r.phase=="seeking" then return true end
+    local q,why=Community.status(w)
+    return q~=nil or why~=nil
+end
+
+function M.strategic_offers(w,region)
+    if strategic_blocked(w) then return {} end
+    local offers=Projects.offers(w,region)
+    if #offers>0 then
+        local stamp=E.Save.boundary_stamp(w)
+        if not stamp then return {} end
+        for _,q in ipairs(offers) do q.stamp=stamp end
+    end
+    return offers
+end
+
+function M.support_project(w,requested,save)
+    if type(save)~="function" then return nil,"strategic_save_required" end
+    if type(requested)~="table" or type(requested.key)~="string" or type(requested.stamp)~="string"
+        or requested.model~=Projects.MODEL or requested.version~=1 then return nil,"invalid_strategic_quote" end
+    local selected
+    for _,q in ipairs(M.strategic_offers(w,requested.region)) do
+        if q.key==requested.key and q.stamp==requested.stamp and q.cost==requested.cost
+            and q.actor==requested.actor and q.town==requested.town
+            and q.family==requested.family and q.field==requested.field
+            and q.other==requested.other and q.destination==requested.destination and q.partner==requested.partner then
+            selected=q
+            break
+        end
+    end
+    if not selected then return nil,"stale_strategic_quote" end
+    if not selected.available then return nil,"strategic_unavailable" end
+    local candidate=detached_copy(w)
+    local receipt=Projects.start(candidate,selected)
+    if not receipt or not E.Creator.fund_project(candidate,receipt) then return nil,"strategic_unavailable" end
+    local ok,saved,reason=pcall(save,candidate)
+    if not ok or saved~=true then return nil,"strategic_save_failed",ok and reason or saved end
+    return candidate,receipt
 end
 
 function M.community_quote(w)

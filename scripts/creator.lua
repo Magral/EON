@@ -7,7 +7,7 @@ local function number(x,d) return tonumber(x) or d or 0 end
 local cadence={low=28,medium=16,high=8}
 local Rules=require "scripts.situation_rule_catalog"
 local function log(c,year,kind,id,detail,cost,region_id,outcome)
-    local key=({chosen="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[kind]
+    local key=({chosen="chosen",strategic_support="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[kind]
     if key and c.accounting then c.accounting[key]=(c.accounting[key] or 0)+1 end
     if cost and c.accounting then c.accounting.spent=c.accounting.spent+cost end
     c.log[#c.log+1]={year=year,kind=kind,event_id=id,detail=detail,cost=cost,region_id=region_id,outcome=outcome}
@@ -25,9 +25,9 @@ function M.initialize(world)
     if not c.accounting then
         local a={chosen=0,observed=0,expired=0,completed=0,lost=0,spent=0,partial=c.sequence>0}
         for _,e in ipairs(c.log) do
-            local key=({chosen="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[e.kind]
+            local key=({chosen="chosen",strategic_support="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[e.kind]
             if key then a[key]=a[key]+1 end
-            if e.kind=="chosen" then
+            if e.kind=="chosen" or e.kind=="strategic_support" then
                 -- Early saves recorded the displayed choice, but not its paid cost.
                 local cost=e.cost or Rules.legacy_cost(e.detail)
                 a.spent=a.spent+number(cost)
@@ -94,6 +94,17 @@ function M.choose(world,event_id,choice_id)
     if effect.remaining>0 then c.effects[#c.effects+1]=effect end
     log(c,year,"chosen",e.id,chosen.label,chosen.cost,nil,outcome)
     c.pending=nil
+    return true
+end
+-- Called on a detached world after the exact project quote has been verified.
+-- Project support and random signs share the existing finite Echo pool.
+function M.fund_project(world,receipt)
+    local c=world.creator
+    local data=receipt and receipt.data
+    local cost=data and data.measure and data.measure.echo
+    if type(cost)~="number" or cost~=cost or cost<=0 or cost>100 or c.influence<cost then return false end
+    c.influence=c.influence-cost
+    log(c,world.meta.year,"strategic_support",data.id,receipt.detail,cost,receipt.region_id)
     return true
 end
 local SURVEY_COST=4

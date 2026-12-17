@@ -1,4 +1,5 @@
 -- Autonomous scientific networks, energy transitions and urban society (Lua 5.1).
+local Projects=require "scripts.strategic_projects"
 local M={}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function n(x,d) return tonumber(x) or d or 0 end
@@ -107,6 +108,7 @@ local function pair_key(a,b) if a<b then return a.."|"..b end return b.."|"..a e
 local function exchange(world,towns,by_id)
     local c,map=world.civilization,world.planet.map
     local snapshot,delta={},{}
+    local links=Projects.has_transfer(world) and {}
     for i,s in ipairs(towns) do snapshot[i]=s.science.knowledge; delta[i]=0; s.science.imported=0 end
     for i=1,#towns do
         local a=towns[i]
@@ -126,7 +128,15 @@ local function exchange(world,towns,by_id)
                 if va.science.discoveries.information or vb.science.discoveries.information then rate=rate*1.5 end
                 -- Knowledge is copied, not consumed. Use a snapshot and cap total imports.
                 delta[to]=delta[to]+math.min(.18,gap*rate)
+                if links and gap>=.08 then links[#links+1]={from,to,gap} end
             end
+        end
+    end
+    if links then
+        for _,link in ipairs(links) do
+            local from,to,gap=link[1],link[2],link[3]
+            local room=math.min(.30,12-snapshot[to])-delta[to]
+            delta[to]=delta[to]+Projects.dissemination(world,towns[from],towns[to],gap,room,world.meta.year)
         end
     end
     for i,s in ipairs(towns) do
@@ -217,6 +227,7 @@ function M.step(world,year)
             local gain=(.012+.035*t.literacy+.025*unit(v.culture.curiosity))*
                 q.institute*security*funding*(.5+.5*s.energy_coverage)
             local before=q.knowledge
+            gain=gain+Projects.research(world,town,q,gain,year)
             q.knowledge=math.min(12,q.knowledge+gain)
             if institution and q.knowledge>before then
                 -- Measure the institution's own work before inter-town copying.

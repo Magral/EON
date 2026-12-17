@@ -14,7 +14,7 @@ local civic_quote,community_result
 function M.ready(s)
     return s.view=="map" and not s.creator_modal and not s.history_visit
         and not s.history_reading_site and not s.story_map and not s.story_step
-        and not s.legacy_modal and not s.story_wait and not s.founding_read and not s.figure_line
+        and not s.legacy_modal and not s.projects_sheet and not s.story_wait and not s.founding_read and not s.figure_line
 end
 
 function M.label(s)

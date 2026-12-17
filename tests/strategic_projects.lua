@@ -1,0 +1,142 @@
+local E=require "scripts.eon"
+local Slots=require "scripts.world_slots"
+local T=require "scripts.civilization_turn"
+local P=require "scripts.strategic_projects"
+local function copy(t)
+    if type(t)~="table" then return t end
+    local out={}
+    for k,v in pairs(t) do out[k]=copy(v) end
+    return out
+end
+local function equal(a,b)
+    if type(a)~=type(b) then return false end
+    if type(a)~="table" then return a==b end
+    for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k]==nil then return false end end
+    return true
+end
+local function near(a,b) return math.abs(a-b)<1e-10 end
+local function annual_setup(w,year)
+    while w.meta.year<year do
+        local rng=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,rng);w.rng_states.biosphere=rng:get_state()
+        if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+    end
+    return w
+end
+local function locate(list,family,destination)
+    for _,q in ipairs(list) do
+        if q.family==family and (not destination or q.destination==destination) then return q end
+    end
+end
+local function until_year(w,year,settle)
+    for _=1,120 do
+        local r=T.status(w)
+        if w.meta.year>=year and (not settle or not r or r.phase~="seeking") and not w.creator.pending then return w,r end
+        if not r or r.phase~="seeking" then
+            if w.creator.pending then
+                assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w)
+            elseif r and r.phase=="choice" and r.choice_kind=="community" then
+                w=assert(T.resolve_community(w,r.choice_id,"delegate",function()return true end))
+            end
+            r=assert(T.start(w))
+        end
+        if r.phase=="seeking" then w=assert(T.advance_detached(w,function()return true end)) end
+    end
+    error("no ordinary turn boundary")
+end
+local function row(w,name,family)
+    for _,e in ipairs(T.strategic_journal(w)) do
+        if e.kind==name and e.data.family==family then return e end
+    end
+end
+local files={}
+if not sys or not sys.get_save_file then
+    sys={get_save_file=function(_,n)return n end,
+        save=function(file,data) files[file]=copy(data); return true end,
+        load=function(file)return copy(files[file] or {})end}
+end
+-- Stable generated case, not a fixture in EON: school on r95.
+local w=annual_setup(assert(Slots.new_standard(87867631,true,true)),147)
+local q=assert(locate(T.strategic_offers(w,95),"research"))
+assert(q.available and q.cost==10 and q.field=="information")
+assert(not locate(T.strategic_offers(w,95),"dissemination"))
+local before=copy(w)
+local x,reason=T.support_project(w,q,function() return false,"test_failure" end)
+assert(not x and reason=="strategic_save_failed" and equal(w,before))
+x,reason=T.support_project(w,q,function() error("test failure") end)
+assert(not x and reason=="strategic_save_failed" and equal(w,before))
+local forged=copy(q); forged.cost=0
+x,reason=T.support_project(w,forged,function() error("must not save") end)
+assert(not x and reason=="stale_strategic_quote" and equal(w,before))
+local candidate,paid=assert(T.support_project(w,q,function(c)return E.Save.save(c,"project-candidate")end))
+assert(paid.data.measure.echo==q.cost and equal(w,before))
+assert(near(candidate.creator.influence,w.creator.influence-q.cost))
+assert(candidate.creator.accounting.chosen==w.creator.accounting.chosen+1
+    and near(candidate.creator.accounting.spent,w.creator.accounting.spent+q.cost))
+assert(equal(w.meta,candidate.meta) and equal(w.planet,candidate.planet)
+    and equal(w.rng_states,candidate.rng_states) and equal(w.civilization,candidate.civilization))
+local funded=assert(E.Save.load("project-candidate"))
+assert(equal(candidate,funded))
+x,reason=T.support_project(funded,q,function() error("stale after adoption") end)
+assert(not x and reason=="stale_strategic_quote")
+local control=until_year(copy(w),149,false)
+funded=until_year(funded,149,true)
+local follow=assert(locate(T.strategic_offers(funded,95),"dissemination",111))
+assert(follow.available and control.meta.year==funded.meta.year)
+assert(not locate(P.offers(control,95),"dissemination"),"control unlocked a grant")
+assert(row(funded,"strategic_finished","research").data.completed==2)
+local recorded=false
+for _,e in ipairs(funded.chronicle.entries) do
+    if e.kind=="strategic_finished" and e.region_id==95 and e.data.family=="research" then recorded=true end
+end
+assert(recorded)
+local supported=assert(T.support_project(funded,follow,function(c)return E.Save.save(c,"project-transfer")end))
+supported=until_year(assert(E.Save.load("project-transfer")),150,true)
+local work=assert(row(supported,"strategic_work","dissemination"))
+local m=work.data.measure
+assert(m.knowledge>0 and m.materials==follow.materials and m.from==follow.town and m.to==follow.other)
+local target
+for _,t in ipairs(supported.civilization.settlements) do if t.id==m.to then target=t end end
+assert(target and target.region_id==111 and target.science.knowledge>=m.knowledge
+    and target.science.received_studies[m.from.."/"..follow.field])
+assert(not locate(P.offers(supported,95),"dissemination",111))
+print(("EON PROJECTS: seed=%d start=%d r%d funded twice; control no dissemination; r%d received %.8f knowledge y%d"):
+    format(w.meta.seed,w.meta.year,q.region,follow.destination,m.knowledge,work.year))
+local old=annual_setup(E.WorldGen.generate(87867631),147)
+local snapshot=copy(old)
+assert(#T.strategic_offers(old,95)==0 and not P.enable(old) and equal(snapshot,old))
+assert(#T.strategic_journal(old)==0 and #T.strategic_active(old)==0)
+print("EON PROJECTS: exact echo debit, stale and failed saves reject; old slot stayed off")
+
+-- Two real cases of the same family. A trade scar is not a forecast.
+local function partnership(year)
+    local market=annual_setup(assert(Slots.new_standard(87867631,true,true)),year)
+    local q=assert(locate(T.strategic_offers(market,60),"partnership",59))
+    assert(q.available and q.route.amount>0 and q.route.year<=year and q.partner~=q.actor)
+    assert(#T.strategic_journal(market)==0)
+    local sponsored=assert(T.support_project(market,q,function()return true end))
+    return q,until_year(sponsored,year+4,true)
+end
+local _,stalled=partnership(222)
+local stalled_end=assert(row(stalled,"strategic_failed","partnership"))
+assert(stalled_end.data.measure.reason=="deadline" and stalled_end.data.completed==0)
+assert(not row(stalled,"strategic_work","partnership"))
+
+local market,connected=partnership(488)
+local finished=assert(row(connected,"strategic_finished","partnership"))
+assert(finished.data.completed==2 and near(finished.data.measure.materials,market.materials*2))
+local count=0
+for _,e in ipairs(T.strategic_journal(connected)) do
+    if e.kind=="strategic_work" and e.data.family=="partnership" then
+        local m=e.data.measure
+        assert(m.route.year==e.year and m.route.amount>0 and m.route.from~=m.route.to)
+        assert(m.route.from_region==60 and m.route.to_region==59 or m.route.from_region==59 and m.route.to_region==60)
+        assert(m.attitude_after>=m.attitude_before and m.tension_after<=m.tension_before)
+        assert(m.attitude_after>m.attitude_before or m.tension_after<m.tension_before)
+        count=count+1
+        print(("EON PROJECTS: real exchange y%d r%d→r%d %.8f; attitude +%.5f; tension -%.5f"):
+            format(e.year,m.route.from_region,m.route.to_region,m.route.amount,
+                m.attitude_after-m.attitude_before,m.tension_before-m.tension_after))
+    end
+end
+assert(count==2)

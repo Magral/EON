@@ -1007,7 +1007,7 @@ local function create_planet_controls(self,g)
 end
 
 local function draw_planet_modes(self,g,legend)
-    local modal=self.legacy_modal or self.creator_modal and self.world.creator.pending
+    local modal=self.projects_sheet or self.legacy_modal or self.creator_modal and self.world.creator.pending
     if not modal then
         local cached=self.planet_controls
         if not cached or cached.width~=g.width or cached.height~=g.height or cached.layer~=self.layer or cached.close_frame~=g.close_frame or cached.pixel_ground~=require("pixel.scene").ground(self) then
@@ -5249,7 +5249,7 @@ local function render(self)
     clear_scene(self)
     self.shaorn_card_offer,self.current_choice_preview=nil,nil
     self.pixel_map_node=nil;self.pixel_paint=nil
-    if self.view~="map" or self.legacy_modal or self.creator_modal and self.world.creator.pending then
+    if self.view~="map" or self.projects_sheet or self.legacy_modal or self.creator_modal and self.world.creator.pending then
         clear_planet_controls(self)
     end
     release_hidden_illustrations(self)
@@ -5373,6 +5373,8 @@ local function render(self)
             add_button(self,center,94,226,33,"ВЕРНУТЬСЯ К ЗАПИСИ","history_return",true)
         end
     end
+    require("scripts.strategic_project_panel").draw(self,g,
+        {box=add_box,text=add_text,button=add_button,colors=COLORS})
     draw_creator_decision_modal(self,g)
     if self.turn_clock and self.legacy_modal and not self.creator_modal then
         local panel=require "scripts.legacy_turn_panel"
@@ -5490,6 +5492,7 @@ local function change_audio_settings(self, action)
 end
 
 local function set_world(self, world, index, save_blocked)
+    self.projects_sheet,self.projects_entry,self.projects_preview=nil,nil,nil
     self.shore_survey_anchor,self.shore_survey_modal,self.shore_survey_error,self.shore_survey_unsaved=nil,nil,nil,nil
     if self.archive_previews then
         self.archive_previews[self.world_index or index] = nil
@@ -5794,6 +5797,9 @@ end
 local function apply_action(self, action)
     if self.turn_clock then
         if TurnUI.legacy_action(self,action) then sync_audio(self);return end
+        if require("scripts.strategic_project_panel").action(self,action,function(candidate,slot)
+            return WorldSlots.save(slot,candidate)
+        end) then return end
         if (self.legacy_saved or TurnUI.community_waiting(self)) and (action:match("^creator_level_") or action:match("^creator_choice_")
             or action:match("^origin_survey_") or action:match("^kalduzh_capture_") or action:match("^kalduzh_tidal_stress_")
             or action=="reserve_use" or action=="reserve_hold" or action=="shore_survey_pay" or action=="outcome_continue"
@@ -6885,7 +6891,7 @@ function update(self, dt)
 end
 
 function on_input(self, action_id, action)
-    if not action.pressed and self.legacy_modal then return true end
+    if not action.pressed and (self.legacy_modal or self.projects_sheet) then return true end
     if not action.pressed and require("pixel.scene").input(self,action_id,action) then return true end
     if action_id == hash("touch") and action.pressed then
         -- Defold releases deleted GUI nodes after the frame. Rebuild once in update.
@@ -6898,7 +6904,7 @@ function on_input(self, action_id, action)
             end
         end
 
-        if self.story_wait or require("pixel.scene").input(self,action_id,action) then return true end
+        if self.projects_sheet or self.story_wait or require("pixel.scene").input(self,action_id,action) then return true end
         if self.map_position_node and action.screen_x and action.screen_y then
             -- action.x/y are normalized to the project resolution, not the
             -- active display profile. Reuse an unanchored box in the map's
