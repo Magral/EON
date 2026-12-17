@@ -1,19 +1,11 @@
--- Select scenery for a decision without changing its simulated scope.
+-- Only an explicit event region can ground an environmental illustration.
+-- A society, confirmed or otherwise, does not locate a particular event.
 local M={}
-
 function M.region(world,event)
     local regions=world.planet.map.regions
-    if event.region_id then return regions[event.region_id] end
-    if event.kind~="insight" then return end
-    local largest
-    for _,town in ipairs(world.civilization.settlements) do
-        if town.civilization_id==event.society_id and town.population>0 and regions[town.region_id]
-            and (not largest or town.population>largest.population
-                or (town.population==largest.population and town.region_id<largest.region_id)) then
-            largest=town
-        end
-    end
-    return largest and regions[largest.region_id]
+    local id=event.region_id
+    if type(id)~="number" or id%1~=0 or id<1 or id>#regions then return end
+    local region=regions[id]
+    if region and region.id==id then return region end
 end
-
 return M

@@ -432,7 +432,7 @@ PY2
     read -r event_id event_region event_kind < <(sed -nE 's/.*CREATOR EXPECTED id=([0-9]+) region=([0-9]+|none) kind=([a-z_]+).*/\1 \2 \3/p' "$reports/$phase.log" | tail -n 1)
     [[ "$event_id" =~ ^[0-9]+$ && "$event_kind" =~ ^[a-z_]+$ ]]
     if [[ "$event_region" == "none" ]]; then
-        wait_log "EON ANDROID CREATOR FALLBACK id=$event_id kind=$event_kind atlas=$event_kind"
+        wait_log "EON ANDROID CREATOR FALLBACK id=$event_id kind=$event_kind art=record"
     else
         [[ "$event_region" =~ ^[0-9]+$ ]]
         wait_log "EON ANDROID CREATOR SCENE region=$event_region biome="

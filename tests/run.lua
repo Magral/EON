@@ -1985,7 +1985,7 @@ test("creator scenery uses the real region or a scope-appropriate fallback",func
         {civilization_id="s",region_id=4,population=0},
     }
     local insight={kind="insight",society_id="s"}
-    check(Context.region(w,insight).id==7)
+    check(Context.region(w,insight)==nil)
     check(insight.region_id==nil)
     check(Context.region(w,{kind="war",society_id="s"})==nil)
     check(Context.region(w,{kind="insight",society_id="absent"})==nil)

@@ -50,3 +50,7 @@ materials {
   name: "pixel_present"
   material: "/pixel/present.material"
 }
+materials {
+  name: "chronicle_plate"
+  material: "/hybrid/chronicle_plate.material"
+}

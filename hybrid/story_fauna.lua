@@ -66,5 +66,23 @@ function M.draw(species,seed,x,y,height,opts)
     gui.set_color(node,vmath.vector4(tint[1]*shade,tint[2]*shade,tint[3]*shade,opts.alpha or 1))
     return node
 end
+-- A quiet study card, not a proxy animal (nor a role atlased as a
+-- likeness). Bare symbols share the Chronicle plate and stay legible in
+-- portrait rails. In-world residents omit their body if it is unrecorded.
+function M.unrecorded(x,y,diameter,opts)
+    opts=opts or {}
+    local scene=opts.portrait==false and not opts.notice
+    local h=math.max(1,diameter*.39)
+    local w=math.max(1,math.min(opts.max_width or diameter,diameter*.86))
+    local node=gui.new_box_node(vmath.vector3(x,y+(opts.anchored and h*.5 or 0),0),vmath.vector3(w,h,0))
+    if scene then
+        gui.set_color(node,vmath.vector4(0,0,0,0))
+    else
+        gui.set_material(node,"chronicle_plate")
+        gui.set(node,"plate_view",vmath.vector4(4,.5,w/h,4))
+        gui.set(node,"plate_land",vmath.vector4(.29,.50,.53,0))
+    end
+    return node
+end
 M.supported=function(species,seed) return shape(species,seed)~=nil end
 return M

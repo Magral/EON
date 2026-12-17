@@ -9,12 +9,6 @@ local reasons = {
     unrealized = "На момент первого итога прошло не менее 500 лет без обществ. Наблюдение можно продолжить."
 }
 
-local art = {
-    life = "recovery", sapience = "evolution", cities = "agriculture", alliance = "insight",
-    science = "science", clean = "science", heritage = "industry", prespace = "space",
-    balance = "recovery"
-}
-
 -- Only describe a return when the saved first outcome was a world without
 -- societies and the current snapshot truly has living ones.
 function M.after_first(kind,first_year,current_year,living)
@@ -51,7 +45,7 @@ function M.present(info, show_current)
         -- After observation starts, never mix newly earned milestones into the first outcome.
         local year
         if outcome then year = saved[item.id] else year = item.year end
-        local entry = { id = item.id, name = item.name, year = year, art = art[item.id] or "recovery" }
+        local entry = { id = item.id, name = item.name, year = year }
         achievements[#achievements + 1] = entry
         if year then milestones[#milestones + 1] = entry end
     end

@@ -5,5 +5,9 @@ images { image: "/hybrid/bank/d_succulent.png" }
 images { image: "/hybrid/bank/f_birch.png" }
 images { image: "/hybrid/bank/f_fern.png" }
 images { image: "/hybrid/bank/slate.png" }
+images { image: "/assets/landscape/middle-ground/grove.png" }
+images { image: "/assets/landscape/riverbank/archwood.png" }
+images { image: "/assets/landscape/riverbank/lacefern.png" }
+images { image: "/assets/landscape/boreal/firs.png" }
 extrude_borders: 2
 inner_padding: 2

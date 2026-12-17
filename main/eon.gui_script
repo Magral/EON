@@ -10,6 +10,7 @@ local PlanetMap = require "scripts.planet_map"
 local ValleyIllustration = require "scripts.temperate_illustration"
 local OceanIllustration = require "scripts.ocean_illustration"
 local ProceduralIdentity = require "scripts.procedural_identity"
+local ChronicleArt = require "scripts.chronicle_art"
 local StoryFauna = require "hybrid.story_fauna"
 local Story=require "scripts.story_view"
 local SpeciesFloor = require "hybrid.story_ocean_floor"
@@ -23,8 +24,6 @@ local UiChrome = require "scripts.ui_chrome"
 local WaterMotion = require "visual_core.water_motion"
 local PanoramaForeground = require "scripts.panorama_foreground"
 local CreatorCardArt = require "scripts.creator_card_art"
-local CreatorScene = require "scripts.creator_scene"
-local CreatorSceneContext=require "scripts.creator_scene_context"
 local LightMask = require "visual_core.light_mask"
 
 -- Shared cache for reusable local art; paused map layers have their own budget.
@@ -170,15 +169,16 @@ local function species_art_role(role)
     return "herbivore"
 end
 
-local function add_species_portrait(self, species, x, y, diameter, cutout, habitat_region, options)
+local function add_species_portrait(self,species,x,y,diameter,cutout,habitat_region,options)
     local opts=options or {portrait=true,max_width=diameter*.99}
     local node=StoryFauna.draw(species,self.world.meta.seed,x,y,diameter*.92,opts)
-    if node then
-        self.nodes[#self.nodes+1]=node
-    else
-        node=add_atlas_image(self,x,y,diameter*.74,diameter*.74,species_art_role(species.role),.25)
+    if not node and opts.role_marker and species then
+        return add_atlas_image(self,x,y,diameter*.74,diameter*.74,species_art_role(species.role),.25)
     end
-    return node
+    local pictured=node~=nil
+    node=node or StoryFauna.unrecorded(x,y,diameter,opts)
+    self.nodes[#self.nodes+1]=node
+    return node,pictured
 end
 
 local ROLE_LABELS = {
@@ -716,7 +716,7 @@ local function advance_clouds(self)
 end
 
 local function organism_thumbnail(self, species, slot, x, y, size)
-    return add_species_portrait(self,species,x,y,size,nil,nil,{portrait=true,max_width=size*.97})
+    return add_species_portrait(self,species,x,y,size,nil,nil,{portrait=true,max_width=size*.97,role_marker=slot=="map"})
 end
 
 local function planet_raster_snapshot(regions)
@@ -1260,7 +1260,6 @@ local function draw_map(self, g)
             end
         end
         local placed, used = skyline_points, {}
-        local portrait_slot = 0
         local glyph_colors = { predator = COLORS.disaster, omnivore = COLORS.selected,
             herbivore = COLORS.consumer, producer = COLORS.producer }
         local separation = math.max(34, g.planet_diameter * .105)
@@ -1281,8 +1280,7 @@ local function draw_map(self, g)
                             gui.set_inner_radius(edge, 13.8)
                             -- The tree and globe are separate views. Share the
                             -- same eight thumbnail slots instead of growing GPU allocations.
-                            portrait_slot = portrait_slot + 1
-                            organism_thumbnail(self, mark.species, portrait_slot, x, y, 27, true)
+                            organism_thumbnail(self, mark.species, "map", x, y, 27)
                             placed[#placed+1] = { x = x, y = y }
                             used[mark.region] = true
                             break
@@ -1492,7 +1490,7 @@ local function advance_forest_detail(self)
     end
 end
 
-local function draw_region_landscape(self, region, x, y, width, height, panorama)
+local function draw_region_landscape(self, region, x, y, width, height, panorama, habitat_card)
     local seed = self.world.meta.seed
     local color = self.biome_colors[region.biome] or self.biome_colors.ocean
     -- Fine seasonal color drift should not trigger a new landscape raster.
@@ -1523,6 +1521,18 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local cold_card = self.view=="tree" and (paint_biome=="tundra" or paint_biome=="alpine")
     local layered = ValleyIllustration.supports(paint_biome) and band == 0
         and (cold_card or (paint_biome~="tundra" and paint_biome~="alpine"))
+    if habitat_card and (not layered or region.biome=="ocean") then
+        local ok=ChronicleArt.habitat(self,region,x,y,width,height,{box=add_box,text=add_text,colors=COLORS},true)
+        if self.android_probe then
+            local key=self.view..":"..tostring(region.id)..":"..tostring(region.biome)
+            if self.habitat_card_probe~=key then
+                self.habitat_card_probe=key
+                print(("EON HABITAT ILLUSTRATION view=%s region=%d biome=%s art=%s"):format(
+                    self.view,region.id,region.biome,ok and "layered-2d" or "record-only"))
+            end
+        end
+        return nil,ok
+    end
     local arid = layered and region.biome == "desert"
     local close_forest = layered and not panorama and self.view=="map" and region.biome=="temperate_forest"
     if arid or layered and (paint_biome=="savanna" or cold_card) then
@@ -1783,13 +1793,13 @@ local function draw_region_panel(self, g)
             end
         end
     else
-        local texture=draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false)
+        local texture,painted=draw_region_landscape(self,summary,center,picture_y,scene_width,picture_height,false,true)
         local held=self.legacy_modal
         local quote=held and held.mode=="community" and held.quote
-        if texture and quote and held.world==self.world and held.slot==self.world_index
+        if (texture or painted) and quote and held.world==self.world and held.slot==self.world_index
             and quote.region==summary.id and local_city and quote.actor==local_city.id then
             self.current_choice_preview={world=self.world,slot=self.world_index,quote=quote,texture=texture,
-                width=scene_width,height=picture_height}
+                region=painted and summary or nil,width=scene_width,height=picture_height}
         end
     end
     local title_band=add_box(self,center,action_y,scene_width,42,vmath.vector4(.051,.117,.148,1))
@@ -2640,7 +2650,11 @@ local function draw_species_panel(self, g)
         local role_color = life_color(species,false)
         local seed=self.world.meta.seed
         local portrait_size=math.min(207,w*.90)
-        if region and region.biome=="ocean" then
+        local file=StoryFauna.shape(species,seed)
+        if not file then
+            add_species_portrait(self,nil,center,scene_y+2,portrait_size,true,nil)
+            add_text(self,center,scene_y-49,"ОБЛИК НЕ РЕКОНСТРУИРОВАН",.44,COLORS.muted)
+        elseif region and region.biome=="ocean" then
             local floor=SpeciesFloor.mount(region,seed,center,scene_y,w-2,scene_h-2)
             for _,node in ipairs(floor.nodes) do self.nodes[#self.nodes+1]=node end
             local at=.50
@@ -2659,13 +2673,18 @@ local function draw_species_panel(self, g)
                 {portrait=not anchored,anchored=anchored,max_width=max_width,shade=anchored and .86 or .95})
             gui.set_parent(organism,floor.panel,true)
         else
-            if region then draw_region_landscape(self,region,center,scene_y,w-2,scene_h-2,true) end
+            if region then draw_region_landscape(self,region,center,scene_y,w-2,scene_h-2,true,true) end
             add_box(self,center,scene_y,w-2,scene_h-2,vmath.vector4(.023,.055,.085,.17))
             if region then
                 draw_species_bank(self,species,region,center,scene_y,w-2,scene_h-2,portrait_size)
             else
                 add_species_portrait(self,species,center,scene_y+6,portrait_size,true,region)
             end
+        end
+        if self.android_probe and self.dossier_portrait_probe~=species then
+            self.dossier_portrait_probe=species
+            print(("EON PORTRAIT DOSSIER species=%s year=%d art=%s"):format(
+                species.id,self.world.meta.year,file or "record-only"))
         end
         local caption_y=scene_y-scene_h*.5+14
         add_box(self,center,caption_y,w-2,27,vmath.vector4(.019,.046,.066,.89))
@@ -3048,7 +3067,7 @@ local function draw_diplomacy(self, g)
     local index = math.min(self.diplomacy_index or 1, #pairs)
     local pair = pairs[index]
     if not pair then
-        add_atlas_image(self, x, g.height * .54, 100, 79, "insight", .24)
+        ChronicleArt.topic(self,nil,x,g.height*.54,100,79,{box=add_box},false)
         add_text(self, x, g.height * .40, "Нет двух действующих обществ с поселениями.", .57, COLORS.text)
         if self.android_probe and self.diplomacy_probe ~= "none" then
             self.diplomacy_probe = "none"
@@ -3241,6 +3260,7 @@ local function draw_technology_panel(self,g)
     local x=g.width*.5
     local w=g.width-2*g.margin
     local y=g.height-78
+    local art={box=add_box}
     add_box(self,x,g.height*.48,w,g.height-112,COLORS.panel)
     add_text(self,x,y,"ТЕХНОЛОГИЧЕСКАЯ ЗРЕЛОСТЬ ПЛАНЕТЫ",.76,COLORS.accent)
     local active={}
@@ -3266,14 +3286,13 @@ local function draw_technology_panel(self,g)
             return (a.total_population or 0) > (b.total_population or 0)
         end)
 
-        add_text(self,x,y-161,"ПУТЬ ОТ БИОСФЕРЫ К ТЕХНОСФЕРЕ",.58,COLORS.accent)
+        add_text(self,x,y-154,"ПУТЬ ОТ БИОСФЕРЫ К ТЕХНОСФЕРЕ  ·  УСЛОВНЫЕ ЗНАКИ",.50,COLORS.accent)
         local stages = {
-            {"БИОСФЕРА", tostring(#species) .. " ЖИВЫХ ВИДОВ", true},
-            {"РАЗУМ", "ЕЩЁ НЕ ВОЗНИК", false},
-            {"ОБЩЕСТВО", "СРЕДА И КУЛЬТУРА", false},
-            {"ТЕХНОСФЕРА", "ЭНЕРГИЯ И ОТКРЫТИЯ", false}
+            {"БИОСФЕРА", tostring(#species) .. " ЖИВЫХ ВИДОВ", true, "biosphere"},
+            {"РАЗУМ", "ЕЩЁ НЕ ВОЗНИК", false, "reason"},
+            {"ОБЩЕСТВО", "СРЕДА И КУЛЬТУРА", false, "society"},
+            {"ТЕХНОСФЕРА", "ЭНЕРГИЯ И ОТКРЫТИЯ", false, "technosphere"}
         }
-        local era_images={"agriculture","industry","science","space"}
         local card_width, card_gap = w*.215, w*.025
         local stage_width = card_width*4+card_gap*3
         local first_x = x-stage_width*.5+card_width*.5
@@ -3284,13 +3303,10 @@ local function draw_technology_panel(self,g)
                 add_box(self,sx+card_width*.5+card_gap*.5,y-213,card_gap,2,COLORS.border)
             end
             add_box(self,sx,y-213,card_width,96,stage[3] and COLORS.accent_dark or COLORS.panel_alt)
-            add_atlas_image(self,sx,y-213,card_width,96,era_images[index],.12)
-            local veil=gui.new_box_node(vmath.vector3(sx,y-213,.26),vmath.vector3(card_width,96,0))
-            gui.set_color(veil,vmath.vector4(.025,.055,.07,.58))
-            self.nodes[#self.nodes+1]=veil
-            add_pie(self,sx-card_width*.40,y-191,10,10,color)
-            add_text(self,sx+card_width*.02,y-192,stage[1],.48,stage[3] and COLORS.accent or COLORS.text)
-            add_text(self,sx,y-230,stage[2],.39,stage[3] and COLORS.text or COLORS.muted)
+            ChronicleArt.topic(self,stage[4],sx,y-213,card_width-2,94,art,stage[3])
+            add_pie(self,sx-card_width*.40,y-182,9,9,color)
+            add_text(self,sx,y-182,stage[1],.48,stage[3] and COLORS.accent or COLORS.text)
+            add_text(self,sx,y-246,stage[2],.39,stage[3] and COLORS.text or COLORS.muted)
         end
 
         add_text(self,x,y-278,"ЖИВАЯ БИОСФЕРА · ВЕДУЩИЕ ВИДЫ",.51,COLORS.muted)
@@ -3312,13 +3328,13 @@ local function draw_technology_panel(self,g)
     add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
 
     local eras=EON.Technology.eras()
-    local era_images={"agriculture","industry","science","insight","space"}
     local info_w=w*.451
     local x_right=x+w*.272
     local scene_w=w*.516
     local x_left=g.margin+scene_w*.5
     local gap=7
     local card_width=(info_w-2*gap)/3
+    add_text(self,x_right,428,"ТЕМЫ ЭПОХ  ·  УСЛОВНЫЕ ЗНАКИ",.37,COLORS.muted)
     for index,era in ipairs(eras) do
         local row=index<=3 and 0 or 1
         local column=row==0 and index-2 or index-4.5
@@ -3329,10 +3345,7 @@ local function draw_technology_panel(self,g)
         local tint=current and COLORS.season or (future and COLORS.muted or COLORS.accent)
         add_box(self,cx,cy,card_width,89,current and COLORS.accent_dark or COLORS.panel_alt)
         add_box(self,cx,cy+44,card_width,current and 3 or 1,current and tint or COLORS.border)
-        add_atlas_image(self,cx,cy+17,card_width-5,49,era_images[index],.16)
-        local veil=gui.new_box_node(vmath.vector3(cx,cy+17,.27),vmath.vector3(card_width-5,49,0))
-        gui.set_color(veil,vmath.vector4(.018,.035,.055,future and .35 or .10))
-        self.nodes[#self.nodes+1]=veil
+        ChronicleArt.topic(self,era.id,cx,cy+17,card_width-5,49,art,not future)
         local title_scale=.36
         local title=add_text(self,cx,cy-19,era.name,title_scale,COLORS.text)
         gui.set_size(title,vmath.vector3((card_width-8)/(title_scale*1.3),26,0))
@@ -3342,8 +3355,8 @@ local function draw_technology_panel(self,g)
         add_pie(self,cx-card_width*.5+9,cy-37,5,5,tint)
     end
 
-    -- The actual settlement leads; illustrations of other epochs are
-    -- labelled context, not a fabricated snapshot of this planet.
+    -- The inhabited settlement is current context, not the location
+    -- of an era transition or an illustrated claim about a future era.
     local town_count,leading=0,nil
     for _,settlement in ipairs(c.settlements) do
         if settlement.civilization_id==v.id and settlement.population>0 then
@@ -3359,6 +3372,8 @@ local function draw_technology_panel(self,g)
     add_box(self,x_left,scene_y,scene_w,scene_h+2,COLORS.border)
     if region then
         draw_settlement_scene(self,region,leading,v,x_left,scene_y,scene_w-2,scene_h,true,nil,true)
+        add_box(self,x_left,scene_y-scene_h*.5+10,201,19,COLORS.panel)
+        add_text(self,x_left,scene_y-scene_h*.5+10,"ПОСЕЛЕНИЕ СЕЙЧАС  ·  ИЛЛЮСТРАЦИЯ",.34,COLORS.text)
     else
         add_box(self,x_left,scene_y,scene_w-2,scene_h,COLORS.panel_alt)
         add_text(self,x_left,scene_y,"НЕТ АКТИВНОГО ПОСЕЛЕНИЯ",.48,COLORS.muted)
@@ -3459,17 +3474,10 @@ local function draw_science_panel(self,g)
     local area_y=y-189
     add_box(self,left_x,area_y,left_w,239,COLORS.panel_alt)
     add_box(self,right_x,area_y,right_w,239,COLORS.panel_alt)
-    add_text(self,left_x,y-86,"ПОСЕЛЕНИЕ ОБЩЕСТВА",.52,COLORS.accent)
     add_text(self,right_x,y-86,"ИССЛЕДОВАНИЯ И ОТКРЫТИЯ",.52,COLORS.accent)
-    local leading
-    for _,town in ipairs(self.world.civilization.settlements or {}) do
-        if town.civilization_id==v.id and town.population>0 and
-            (not leading or town.population>leading.population or
-              (town.population==leading.population and town.region_id<leading.region_id)) then
-            leading=town
-        end
-    end
-    local region=leading and self.world.planet.map.regions[leading.region_id]
+    local region,leading=ChronicleArt.science_site(self.world,v)
+    add_text(self,left_x,y-86,region and "ТЕКУЩЕЕ ПОСЕЛЕНИЕ  ·  ИЛЛЮСТРАЦИЯ"
+        or "ПОСЕЛЕНИЕ ОБЩЕСТВА",.52,COLORS.accent)
     local scene_y=y-166
     if region then
         draw_settlement_scene(self,region,leading,v,left_x,scene_y,left_w-22,126,true)
@@ -3481,7 +3489,8 @@ local function draw_science_panel(self,g)
             print("EON ANDROID SCIENCE SCENE region="..region.id.." biome="..region.biome)
         end
     else
-        add_atlas_image(self,left_x,scene_y,left_w-22,126,"science",.16)
+        ChronicleArt.topic(self,"science_unlocated",left_x,scene_y+11,left_w-22,104,{box=add_box},false)
+        add_text(self,left_x,scene_y-37,"УСЛОВНЫЙ ЗНАК  ·  МЕСТО НЕ ПОДТВЕРЖДЕНО",.36,COLORS.muted)
         add_text(self,left_x,y-243,"НЕТ АКТИВНОГО ПОСЕЛЕНИЯ",.44,COLORS.muted)
     end
     add_text(self,left_x,y-270,"ЦЕНТРОВ "..integer(info.schools).."   ·   СЕТЕЙ ОБУЧЕНИЯ "..integer(info.universities),.45,COLORS.text)
@@ -3512,7 +3521,6 @@ end
 
 local HISTORY_PAGE_SIZE = 4
 local ChronicleView = require "scripts.chronicle_view"
-local ChronicleArt = require "scripts.chronicle_art"
 local OutcomeView = require "scripts.outcome_view"
 
 local function history_wrap(self, x, y, width, value, scale, color)
@@ -3523,33 +3531,9 @@ local function history_wrap(self, x, y, width, value, scale, color)
     return node
 end
 
-local function history_landscape(self,event,biome,slot,x,y,w,h,earlier)
-    local seed=self.world.meta.seed
-    self.history_colors=self.history_colors or ProceduralIdentity.planet(self.world).biome_colors
-    local color=self.history_colors[biome]
-    local earlier_color=earlier and self.history_colors[earlier]
-    if not color or (earlier and not earlier_color) then return false end
-    local region=self.world.planet.map.regions[event.region_id]
-    local elevation=math.floor((region and region.elevation or .55)*16+.5)
-    local climate=self.world.planet.climate
-    local light=math.floor(((climate and climate.insolation) or .80)*12+.5)
-    local aspect=math.floor(w/h*8+.5)/8
-    local name="eon_history_biome_"..slot
-    local key=table.concat({seed,event.region_id,biome,earlier or "-",elevation,light,aspect,color.r,color.g,color.b,
-        earlier_color and earlier_color.r or "-",earlier_color and earlier_color.g or "-",
-        earlier_color and earlier_color.b or "-"},":")
-    local texture=self.dynamic_textures[name]
-    if not texture or texture.revision~=key then
-        local pixels=cached_pixels(self,"history-landscape",key,function()
-            return ChronicleArt.raster(seed,event.region_id,biome,color,elevation/16,light,aspect,earlier,earlier_color)
-        end)
-        if not upload_texture(self,name,ChronicleArt.WIDTH,ChronicleArt.HEIGHT,pixels,key) then
-            return false
-        end
-    end
-    local node=add_box(self,x,y,w,h,vmath.vector4(1,1,1,1))
-    gui.set_texture(node,name)
-    return true
+local function history_landscape(self,event,biome,x,y,w,h,earlier)
+    return ChronicleArt.draw(self,event,biome,x,y,w,h,earlier,
+        {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS})
 end
 
 -- Keep historical evidence distinct from the present-day, isolated stock.
@@ -3734,7 +3718,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local image_width=w*.43
     local ix=left+image_width*.5+12
     local from,to=ChronicleView.biomes(event)
-    local founder=first and species_by_id(self.world,self.founding_species)
+    local founder=first and ChronicleArt.origin(self.world,self.founding_species,event.year)
     local site=history_site(self,event)
     local reserve_scene=ChronicleView.civic_reserve_scene(self.world,event)
     local grouped=TurnUI.chapter_group(self,event)
@@ -3790,24 +3774,21 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         self.nodes[#self.nodes+1]=panel
         add_text(self,ix,heading-74,"КАЛЬДУЖИ  ·  ПОДО ЛЬДОМ",.58,COLORS.migration)
         add_text(self,ix,heading-310,"ЩИТКИ  ·  УВЕЛИЧЕНО",.46,COLORS.muted)
-    elseif founder then
+    elseif first then
         add_box(self,ix,heading-192,image_width,287,COLORS.panel_alt)
         add_species_portrait(self,founder,ix,heading-177,math.min(240,image_width*.73),true,nil)
-        add_text(self,ix,heading-308,"ВИД ОСНОВАТЕЛЕЙ",.56,COLORS.accent)
-    elseif from and to and
-        history_landscape(self,event,to,2,ix,heading-266,image_width,138) and
-        history_landscape(self,event,from,1,ix,heading-118,image_width,138) then
-        add_box(self,ix,heading-62,100,23,COLORS.panel)
-        add_box(self,ix,heading-210,100,23,COLORS.panel)
-        add_text(self,ix,heading-62,"ДО",.53,COLORS.text)
-        add_text(self,ix,heading-210,"ПОСЛЕ",.53,COLORS.accent)
+        add_text(self,ix,heading-288,"ВИД ОСНОВАТЕЛЕЙ",.56,COLORS.accent)
+        add_text(self,ix,heading-308,founder and "РЕКОНСТРУКЦИЯ ОБЛИКА ПРИ ВОЗНИКНОВЕНИИ ВИДА"
+            or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.41,COLORS.muted)
+    elseif event.source=="speciation" or event.source=="biome" then
+        history_landscape(self,event,to,ix,heading-192,image_width,287,from)
     elseif event.source=="civilization" and event.kind=="k2_tidal_survey_measured" then
         require("scripts.k2_tidal_survey_panel").chronicle(self,ix,heading-192,image_width,287,event,
             {box=add_box,text=add_text,colors=COLORS})
     elseif event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
         draw_shaorn_history_plate(self,ix,heading-192,image_width,287,event)
     elseif turn_region then
-        if not history_landscape(self,event,turn_region.biome,3,ix,heading-192,image_width,287) then
+        if not history_landscape(self,event,turn_region.biome,ix,heading-192,image_width,287) then
             add_box(self,ix,heading-192,image_width,287,COLORS.panel_alt)
         end
         add_box(self,ix,heading-310,image_width,23,COLORS.panel)
@@ -3820,7 +3801,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         history_wrap(self,ix,heading-181,image_width-35,event.title,.72,COLORS.selected)
         add_text(self,ix,heading-229,"ГОД "..event.year,.50,COLORS.muted)
     else
-        add_atlas_image(self,ix,heading-192,image_width,287,ChronicleView.art(event),.20)
+        ChronicleArt.record(self,event,event.source,ix,heading-192,image_width,287,
+            {box=add_box,text=add_text,colors=COLORS},
+            {site=ChronicleView.recorded_site(self.world,event.id)})
     end
     local tx=left+image_width+22+(w-image_width-34)*.5
     local tw=w-image_width-46
@@ -4037,7 +4020,7 @@ local function draw_figures_episode(self,g,v)
     local hero_h=math.min(253,g.height*.475)
     local cy=top-34-hero_h*.5
     local low=top-34-hero_h
-    local species=species_by_id(self.world,v.line.species_id)
+    local species=ChronicleArt.origin(self.world,v.line.species_id,e.year)
     add_text(self,cx,top,page.what,.87,COLORS.selected)
     add_text(self,cx,top-20,"ГОД "..e.year.."  ·  "..page.who.."  ·  РЕГИОН "..e.region_id,.54,COLORS.accent)
     add_box(self,cx,cy,width+4,hero_h+4,COLORS.selected)
@@ -4055,9 +4038,14 @@ local function draw_figures_episode(self,g,v)
             end
         end
         Story.picture(self,Story.ui,c,cx,cy,width,hero_h)
+        if species then
+            add_box(self,cx,low+12,width,23,COLORS.panel)
+            add_text(self,cx,low+12,"В ОБЛИКЕ ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  РЕКОНСТРУКЦИЯ",.42,COLORS.muted)
+        end
     else
-        if species then add_species_portrait(self,species,cx,cy,220,true,nil) end
-        add_text(self,cx,low+19,"СОХРАНИЛАСЬ ЗАПИСЬ, НО НЕ ВИД МЕСТА",.46,COLORS.muted)
+        add_species_portrait(self,species,cx,cy,220,true,nil)
+        add_text(self,cx,low+19,species and "РЕКОНСТРУКЦИЯ ВИДА  ·  МЕСТО НЕ ВОССОЗДАНО"
+            or "ОБЛИК И МЕСТО НЕ РЕКОНСТРУИРОВАНЫ",.46,COLORS.muted)
     end
     add_text(self,cx,low-15,page.switch,.55,COLORS.selected)
     history_wrap(self,cx,low-30,math.min(820,width-30),page.prose,.61,COLORS.text)
@@ -4112,10 +4100,19 @@ local function draw_figures_reader(self,g)
         end
         if i==v.person_index then add_box(self,lx-col*.49,y+7,2,34,gold) end
     end
-    local species=species_by_id(self.world,line.species_id)
-    if species then
-        add_species_portrait(self,species,rx,heading-127,math.min(166,detail*.46),true,nil)
-        add_text(self,rx,heading-207,"ВИД РОДА · "..Story.names.display(self.world.meta.seed,species),.48,COLORS.muted)
+    local species,origin_year=ChronicleArt.origin(self.world,line.species_id,person.first_seen)
+    local file=StoryFauna.shape(species,self.world.meta.seed)
+    add_species_portrait(self,species,rx,heading-120,math.min(147,detail*.42),true,nil)
+    local known=species_by_id(self.world,line.species_id)
+    if known then
+        add_text(self,rx,heading-193,"ВИД РОДА · "..Story.names.display(self.world.meta.seed,known),.48,COLORS.accent)
+    end
+    add_text(self,rx,heading-209,species and ("ОБЛИК ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  "..origin_year.."-Й ГОД")
+        or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.40,COLORS.muted)
+    if self.android_probe and self.figures_portrait_probe~=person then
+        self.figures_portrait_probe=person
+        print(("EON PORTRAIT FIGURE species=%s year=%s art=%s origin=%s"):format(
+            line.species_id,tostring(person.first_seen),file or "record-only",tostring(origin_year)))
     end
     local note=linked and FiguresReader.keeper_story(v) or FiguresReader.story(v)
     local dates=not linked and FiguresReader.life_labels(v,self.world.meta.year) or {}
@@ -4240,7 +4237,8 @@ local function draw_history(self, g)
         local image_height=card_height*.47
         local iy=top-29-image_height*.5
         local from,to=ChronicleView.biomes(event)
-        local pair=from and to and history_landscape(self,event,to,index,x,iy,card_width-12,image_height,from)
+        local pair=from and to
+        local subject
         local site=history_site(self,event)
         local reserve_scene=ChronicleView.civic_reserve_scene(self.world,event)
         local civic=EON.Chronicle.civic_founding(event)
@@ -4269,15 +4267,13 @@ local function draw_history(self, g)
                 {box=add_box,text=add_text,colors=COLORS})
         elseif event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
             draw_shaorn_history_plate(self,x,iy,card_width-12,image_height,event)
-        elseif not pair then
-            add_atlas_image(self,x,iy,card_width-12,image_height,ChronicleView.art(event),.20)
+        elseif event.source=="speciation" or event.source=="biome" then
+            local _,portrait=history_landscape(self,event,to,x,iy,card_width-12,image_height,from)
+            subject=portrait
         else
-            local frame_y=iy-image_height*.5+9
-            add_box(self,x,iy,1.5,image_height,COLORS.season)
-            add_box(self,x,frame_y,card_width-12,18,vmath.vector4(.023,.055,.083,.92))
-            local dx=(card_width-12)*.25
-            add_text(self,x-dx,frame_y,"ДО",.43,COLORS.muted)
-            add_text(self,x+dx,frame_y,"ПОСЛЕ",.43,COLORS.accent)
+            ChronicleArt.record(self,event,event.source,x,iy,card_width-12,image_height,
+                {box=add_box,text=add_text,colors=COLORS},
+                {site=ChronicleView.recorded_site(self.world,event.id)})
         end
         local stamp="ГОД "..event.year
         if role=="current" then stamp="ТЕКУЩИЙ ХОД  ·  "..stamp
@@ -4292,6 +4288,9 @@ local function draw_history(self, g)
             local where=edit.region and ("РЕГИОН "..edit.region)
             if edit.recap then history_wrap(self,x,title_y-35,card_width-26,edit.recap,.49,COLORS.text) end
             if where then add_text(self,x,title_y-61,where,.44,COLORS.muted) end
+        elseif subject then
+            add_text(self,x,title_y-35,Story.names.display(self.world.meta.seed,subject),.49,COLORS.text)
+            add_text(self,x,title_y-61,"РЕГИОН "..event.region_id,.44,COLORS.muted)
         else
             local subtitle=pair and ("Было: "..EON.Biomes[from].name) or milestone_kind or ChronicleView.category(event)
             add_text(self,x,title_y-(pair and 37 or 50),subtitle,.49,COLORS.muted)
@@ -4556,12 +4555,14 @@ local function draw_outcome(self, g)
         local count = #milestones - start + 1
         local card_width = math.min(249, (band_width - 14) / 4)
         add_box(self, band_x, 76, (count - 1) * card_width + card_width * .78, 1, tint)
+        local art={box=add_box}
         for index = start, #milestones do
             local milestone = milestones[index]
             local x = band_x + (index - start - (count - 1) * .5) * card_width
             local inner = card_width - 8
             add_box(self, x, 112, inner + 2, 73, COLORS.border)
-            add_atlas_image(self, x, 112, inner, 71, milestone.art, .18)
+            add_box(self, x, 112, inner, 71, COLORS.panel)
+            ChronicleArt.milestone(self,milestone.id,x,124,inner-2,45,art)
             add_box(self, x, 90, inner, 17, COLORS.panel_alt)
             add_text(self, x, 90, milestone.name, .36, COLORS.text)
             add_pie(self, x, 76, 5, 5, tint)
@@ -5043,50 +5044,6 @@ local function draw_worlds(self, g)
     end
 end
 
-local function creator_region_banner(self, event, region, x, y, w, h)
-    local world=self.world
-    local biome=region and EON.Biomes[region.biome]
-    if not biome then return false end
-
-    local palette=ProceduralIdentity.planet(world).biome_colors
-    local color=palette[region.biome]
-    if not color then return false end
-    local seed=world.meta.seed
-    local name="eon_creator_biome"
-    local light=math.floor(((world.planet.climate and world.planet.climate.insolation) or .80)*12+.5)
-    local aspect=math.floor(w/h*8+.5)/8
-    local ice=math.floor(PlanetMap.sea_ice_strength(region)*8+.5)
-    if ice<=4 then ice=0 end
-    local impact,band=PlanetMap.landscape_impact(region)
-    local w_px,h_px=PlanetMap.REGION_WIDTH * 2,PlanetMap.REGION_HEIGHT
-    local elevation=math.floor(math.max(0,math.min(1, tonumber(region.elevation) or .55))*16+.5)
-    local flora=PanoramaForeground.settings(region)
-    local moisture
-    if region.biome == "boreal_forest" or region.biome == "temperate_forest" or region.biome == "rainforest" then
-        moisture=math.floor(math.max(0,math.min(1, tonumber(region.climate_mean_moisture or region.moisture) or 0))*8+.5)
-    end
-    local key=table.concat({seed,region.id,region.biome,color.r,color.g,color.b,light,aspect,ice,
-        impact or "-",band or 0,elevation,flora and flora.key or "-",moisture or "-",
-        event.kind,event.year or 0,CreatorScene.REVISION},":")
-    local texture=self.dynamic_textures[name]
-    if not texture or texture.revision~=key then
-        local pixels=cached_pixels(self,"creator-landscape",key,function()
-            local site={id=region.id,biome=region.biome,elevation=elevation/16}
-            local base=PlanetMap.landscape(site,color,seed,w_px,h_px,aspect,light,ice/8,impact,band,
-                moisture and moisture/8)
-            base = PanoramaForeground.compose(base,w_px,h_px,seed,region.id,flora,light)
-            return CreatorScene.compose(base,w_px,h_px,seed,region.id,event.kind,event.year or 0,light)
-        end)
-        if not upload_texture(self,name,w_px,h_px,pixels,key) then return false end
-    end
-
-    local node=add_box(self,x,y,w,h,vmath.vector4(1,1,1,1))
-    gui.set_texture(node,name)
-    add_box(self,x,y-h*.5+11,w,22,vmath.vector4(.025,.055,.085,.94))
-    add_text(self,x,y-h*.5+11,"РЕГИОН "..region.id.."  ·  "..biome.name,.49,COLORS.text)
-    return true
-end
-
 local function wrap_creator_description(value,width,scale)
     local limit=math.max(12,math.floor(width/(12*1.25*scale)))
     local lines,line,count={},"",0
@@ -5127,32 +5084,22 @@ local function draw_creator_decision_modal(self,g)
     add_text(self,x,y+h*.5-47,sheet.header(situation),.79,gold)
     add_text(self,x,y+h*.5-72,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
-    local event_art = {
-        recovery = "recovery",
-        disease = "disease",
-        famine = "famine",
-        war = "war",
-        insight = "insight",
-        evolution = "evolution"
-    }
     local banner_w, banner_h = w-48, math.min(142,h*.29)
     local banner_y = y+h*.5-87-banner_h*.5
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
-    local art=event_art[event.kind] or "recovery"
-    local region=CreatorSceneContext.region(self.world,event)
-    local regional_art=creator_region_banner(self,event,region,x,banner_y,banner_w,banner_h)
-    if not regional_art then
-        add_atlas_image(self,x,banner_y,banner_w,banner_h,art,.2)
-    end
+    local region=ChronicleArt.creator_site(self.world,event)
+    local biome=region and EON.Biomes[region.biome]
+    local regional_art=ChronicleArt.record(self,event,event.kind,x,banner_y,banner_w,banner_h,
+        {box=add_box,text=add_text,colors=COLORS},{creator=true,live=biome and region,biome=biome and biome.name})
     if self.android_probe and self.creator_banner_probe~=event then
         self.creator_banner_probe=event
-        print("EON ANDROID CREATOR EXPECTED id="..event.id.." region="..(region and region.id or "none")
+        print("EON ANDROID CREATOR EXPECTED id="..event.id.." region="..(regional_art and region.id or "none")
             .." kind="..event.kind)
         if regional_art then
             print("EON ANDROID CREATOR SCENE region="..region.id.." biome="..region.biome
                 .." kind="..event.kind.." year="..integer(event.year).." id="..event.id)
         else
-            print("EON ANDROID CREATOR FALLBACK id="..event.id.." kind="..event.kind.." atlas="..art)
+            print("EON ANDROID CREATOR FALLBACK id="..event.id.." kind="..event.kind.." art=record")
         end
     end
 
@@ -5201,11 +5148,6 @@ local function draw_creator_decision_modal(self,g)
         end
         local ready=texture and texture.revision==key
         local tone=ready and (affordable and 1 or .57) or nil
-        if regional_art then
-            local tint=affordable and .65 or .42
-            local backdrop=add_box(self,cx,art_y,card_w-4,art_h,vmath.vector4(tint,tint,tint,1))
-            gui.set_texture(backdrop,"eon_creator_biome")
-        end
         local preview=add_box(self,cx,art_y,card_w-4,art_h,
             tone and vmath.vector4(tone,tone,tone,1) or accent)
         if ready then gui.set_texture(preview,name) end
@@ -5289,7 +5231,7 @@ local function release_hidden_illustrations(self)
     end
     if self.creator_art_visible and not modal then
         for name in pairs(self.dynamic_textures) do
-            if name=="eon_creator_biome" or name:sub(1,19)=="eon_creator_choice_" then
+            if name:sub(1,19)=="eon_creator_choice_" then
                 release_texture(self,name)
             end
         end
@@ -5433,12 +5375,15 @@ local function render(self)
         local u={box=add_box,text=add_text,button=add_button,colors=COLORS,wrap=history_wrap}
         if self.legacy_modal.mode=="community_result" then panel.result(self,g,self.legacy_modal.receipt,u)
         else
-            -- Reuse the texture the same-region panel already drew this frame.
-            -- No new art/cache job, and never substitute a different region.
+            -- Repeat the very same painted site when a regional preview is
+            -- already visible, not the landscape of another selected sector.
             u.place_preview=function(host,quote,x,y,w,h)
                 local p=host.current_choice_preview
                 if not (p and p.world==host.world and p.slot==host.world_index and p.quote==quote) then return false end
                 local scale=math.min(1,w/p.width,h/p.height)
+                if p.region then
+                    return ChronicleArt.habitat(host,p.region,x,y,p.width*scale,p.height*scale,u,false)
+                end
                 local node=add_box(host,x,y,p.width*scale,p.height*scale,vmath.vector4(1,1,1,1))
                 gui.set_texture(node,p.texture)
                 return true
@@ -5592,7 +5537,7 @@ local function set_world(self, world, index, save_blocked)
             require("pixel.scene").focus(self,origin.home_id,"SHAORN ORIGIN")
         end
     end
-    self.history_offset, self.history_filter, self.history_event, self.history_colors = nil, nil, nil, nil
+    self.history_offset, self.history_filter, self.history_event = nil, nil, nil
     self.history_group_anchor,self.history_group_first=nil,nil
     self.founding_notice,self.founding_read,self.founding_species=nil,nil,nil
     self.figure_actor_event,self.figure_origin,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil,nil
