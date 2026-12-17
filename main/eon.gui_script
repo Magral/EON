@@ -3729,6 +3729,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local previous_research=project and project.research_source
     if previous_lesson and not cause then cause=previous_lesson end
     if previous_research and not cause and not event.related_id then cause=previous_research end
+    local previous_contract=project and project.contract
+    if previous_contract and not cause and not event.related_id then cause=previous_contract end
     local turn_region=not milestone_kind and (TurnUI.current_chapter(self,event) or grouped) and self.world.planet.map.regions[event.region_id]
     local observations=require "scripts.chronicle_situation_view"
     local civic=EON.Chronicle.civic_founding(event)
@@ -3876,6 +3878,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         if not (grouped and grouped.lookup[cause.id]) then
             local hazard=ChronicleView.is_disaster(cause)
             local label=previous_lesson and cause.id==previous_lesson.id and "ПРЕЖНИЙ УРОК"
+                or previous_contract and cause.id==previous_contract.id and "ПОДПИСАННЫЙ ДОГОВОР"
                 or previous_research and cause.id==previous_research.id and "ПРЕЖНЕЕ ИССЛЕДОВАНИЕ"
                 or hazard and "СВЯЗАННАЯ ЗАПИСЬ" or "ПРЕДЫСТОРИЯ"
             draw_link(reserve_scene and heading-285 or heading-219,label,cause)
@@ -4334,7 +4337,7 @@ local function draw_history(self, g)
         local hit=add_box(self,x,top-card_height*.5,card_width,card_height,vmath.vector4(0,0,0,0))
         self.buttons[#self.buttons+1]={node=hit,action="history_event_"..event.id}
         local _,cause,effect=ChronicleView.links(self.world,event.id,links)
-        if not cause and project then cause=project.lesson end
+        if not cause and project then cause=project.lesson or project.contract end
         local y=top-card_height+28
         local footer=card_width-24
         if cause and effect then

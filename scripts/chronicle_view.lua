@@ -2,11 +2,14 @@ local SpeciesNames=require "scripts.species_names"
 -- Read-only presentation of the retained causal log, including old saves.
 local M={}
 local ProjectResult=require "scripts.chronicle_project_result"
-M.project_result=ProjectResult.read
+local PassageResult=require "scripts.chronicle_passage_result"
+function M.project_result(event,entries)
+    return ProjectResult.read(event,entries) or PassageResult.read(event,entries)
+end
 local category={
     disaster="Бедствия", extinction="Биосфера", speciation="Биосфера", biome="Биосфера",
     adaptation="Биосфера", recovery="Биосфера", creator="Создатель", politics="Политика", civilization="Общество",
-    lifecycle="Эпохи"
+    lifecycle="Эпохи", passage="Договоры"
 }
 local artwork={
     disaster="famine", extinction="disease", speciation="evolution", biome="insight",

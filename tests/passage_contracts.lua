@@ -185,3 +185,33 @@ assert(stamp(old)==original and old.civilization.politics.passage_contracts==nil
 print(("EON PASSAGE A/B %s, y492 r60↔r59: paid %.5f treasury, delivered %.5f materials vs %.5f energy research after two real costs"):
     format(base,paid.price,paid.amount,trained.work))
 print("save/reload kept orders; cancel -> stale; war -> no cargo; no consent -> no permit; no clock/Echo change at signing; old worlds have no contract state")
+
+-- The ordinary Chronicle reads completed contracts, not current balances,
+-- and opens only the actual matching signature if it is still retained.
+local Chronicle=require "scripts.chronicle_view"
+for _,case in ipairs({{m,"passage_traded","Договор принёс материалы","0,3 ед. материалов","0,12 из казны"},
+    {s,"passage_trained","Договор дал доступ к обучению","0,1426 очка исследований по энергетике","0,08 ед. материалов у гостей и 0,04 у хозяев"}}) do
+    local world,kind,title,effect,cost=unpack(case)
+    E.Chronicle.collect(world)
+    local before=assert(stamp(world))
+    local entries=world.chronicle.entries
+    local event=assert(find(entries,"kind",kind))
+    local signature=assert(find(entries,"kind","passage_signed"))
+    local prose=assert(Chronicle.project_result(event,entries))
+    assert(prose.title==title and prose.contract==signature and prose.body:find(effect,1,true)
+        and prose.body:find(cost,1,true) and not prose.body:find("открыли технологию",1,true))
+    local signed=assert(Chronicle.project_result(signature))
+    assert(signed.body:find("работу ещё не назначили",1,true))
+    local without=assert(Chronicle.project_result(event,{}))
+    assert(without.body==prose.body and not without.contract)
+    local wrong,duplicate=copy(signature),copy(signature)
+    wrong.data.partner="unrelated"
+    assert(not assert(Chronicle.project_result(event,{wrong})).contract)
+    assert(not assert(Chronicle.project_result(event,{signature,duplicate})).contract)
+    local damaged=copy(event)
+    if kind=="passage_traded" then damaged.data.measure.posting.from_region=event.region_id
+    else damaged.data.measure.field="biology" end
+    assert(not Chronicle.project_result(damaged,entries))
+    assert(stamp(world)==before)
+    print("PASSAGE CHRONICLE",world.meta.seed,event.id,event.year,event.region_id,kind,"signed",signature.id,signature.year,prose.body)
+end
