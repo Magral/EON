@@ -291,6 +291,27 @@ function M.strategic_offers(w,region)
     return offers
 end
 
+-- A boolean map hint, not a quote: no Save.boundary_stamp or public
+-- command payload per settlement. Only the existing local quote may commit.
+function M.available_plan_regions(w)
+    local found={}
+    if strategic_blocked(w) then return found end
+    local regions,candidates=w.planet.map.regions,{}
+    for _,town in ipairs(w.civilization.settlements) do
+        local region=regions[town.region_id]
+        if town.population>0 and region and region.id==town.region_id then
+            candidates[town.region_id]=true
+        end
+    end
+    for id in pairs(candidates) do
+        for _,q in ipairs(Projects.offers(w,id)) do
+            if q.available==true then found[id]=true;break end
+        end
+    end
+    Passages.plan_regions(w,candidates,found)
+    return found
+end
+
 function M.support_project(w,requested,save)
     if type(save)~="function" then return nil,"strategic_save_required" end
     if type(requested)~="table" or type(requested.key)~="string" or type(requested.stamp)~="string"

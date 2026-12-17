@@ -65,10 +65,92 @@ local function natural(seed,year)
     assert(count==5 and w.meta.year==year, "not an actual 5th early turn")
     return w
 end
+local View=require "scripts.strategic_project_panel"
+local ui={
+    box=function() error("a locator must not open a sheet") end,
+    text=function() error("a locator must not open a sheet") end,
+    button=function(s,x,y,width,height,label,id)
+        assert(x-width/2>=s.geometry.side_left and x+width/2<=s.geometry.width and y-height/2>=0)
+        s.buttons[id]={x=x,w=width,label=label}
+    end
+}
+local function locator(w,r,slot)
+    return {world=w,world_index=slot or 1,selected_region=r,turn_clock=true,view="map",
+        layer="biome",pixel_paint={cam={mode="orbit"}}}
+end
+local function draw(s,width)
+    local side=width==1200 and 312 or 232
+    s.buttons,s.geometry={},{width=width,height=540,side_left=width-side-20,side_width=side}
+    View.draw(s,s.geometry,ui)
+    return s.buttons
+end
+local function find_action(s)
+    local region
+    assert(View.action(s,"projects_find",function() error("finding projects must not save") end,
+        function(_,r) region=r end))
+    assert(not s.projects_sheet)
+    return region
+end
+local function no_plans(w)
+    return next(T.available_plan_regions(w))==nil
+end
+assert(no_plans(W.new_standard(87867631,true,true)) and no_plans(E.WorldGen.generate(87867631)))
+
+local function locator_checks(w,year,region)
+    local base=E.Save.boundary_stamp(w)
+    local raw,stamp=T.available_plan_regions,E.Save.boundary_stamp
+    local rebuilds,elapsed=0,0
+    T.available_plan_regions=function(world)
+        rebuilds=rebuilds+1
+        local start=os.clock()
+        E.Save.boundary_stamp=function()error("map discovery attempted a quote stamp")end
+        local x=raw(world)
+        E.Save.boundary_stamp=stamp
+        elapsed=elapsed+(os.clock()-start)
+        return x
+    end
+    local where=locator(w,1)
+    local found=draw(where,1200)
+    assert(found.projects_find and found.projects_find.label=="НАЙТИ ПРОЕКТЫ" and not found.projects_open)
+    assert(where.projects_locator.sites.ids[1]==region and rebuilds==1)
+    for _=1,20 do assert(draw(where,960).projects_find) end
+    where.pixel_paint.cam.mode="ground";assert(not draw(where,1200).projects_find)
+    where.pixel_paint.cam.mode="orbit";assert(draw(where,1200).projects_find and rebuilds==1)
+    where.view="region";assert(not draw(where,1200).projects_find)
+    where.view="map";assert(draw(where,1200).projects_find and rebuilds==1)
+    assert(find_action(where)==region and where.selected_region==region)
+    local selected=draw(where,1200)
+    assert(selected.projects_open and rebuilds==1 and w.meta.year==year and stamp(w)==base)
+    if selected.projects_find then
+        local a,b=selected.projects_open,selected.projects_find
+        assert(a.x+a.w/2<b.x-b.w/2)
+    end
+    local insufficient=copy(w)
+    insufficient.creator.influence=0
+    assert(no_plans(insufficient),"cannot mark a place with only unaffordable alternatives")
+    where.selected_region=1
+    assert(draw(where,1200).projects_find)
+    where.world,where.world_index=insufficient,2
+    assert(find_action(where)==nil and where.selected_region==1)
+    assert(not draw(where,1200).projects_find and not where.projects_locator)
+    where.world,where.world_index=w,1
+    where.history_visit=1
+    assert(not draw(where,1200).projects_find and not where.projects_locator)
+    where.history_visit=nil
+    assert(draw(where,1200).projects_find)
+    local pending=copy(w)
+    pending.creator.pending={id=1,year=year}
+    assert(no_plans(pending))
+    assert(stamp(w)==base)
+    T.available_plan_regions=raw
+    print(("PROJECT LOCATOR %d y%d: no hashing, 1 rebuild through 20 redraws+orbit/ground/panorama, %.3f ms mean across %d read builds; no offers in the no-Echo and pending controls"):
+        format(w.meta.seed,year,elapsed*1000/rebuilds,rebuilds))
+end
 local cases={{87867631,150,95,111},{1466206,118,75,76}}
 for _,case in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==case[1] then
     local seed,year,region,dest=unpack(case)
     local w=natural(seed,year)
+    locator_checks(w,year,region)
     local original=E.Save.boundary_stamp(w)
     local offers=T.strategic_offers(w,region)
     local a,b=assert(pick(offers,"workshop_program")),assert(pick(offers,"outreach_program"))
@@ -82,6 +164,15 @@ for _,case in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==cas
     assert(w.meta.year==first.meta.year and near(w.creator.influence-first.creator.influence,6))
     assert(near(w.creator.influence-second.creator.influence,6))
     assert(not pick(P.offers(first,region),"outreach_program") and not pick(P.offers(second,region),"workshop_program"))
+    assert(not T.available_plan_regions(first)[region] and not T.available_plan_regions(second)[region],
+        "a course already in work is not a new local plan")
+    local map=locator(w,1)
+    assert(draw(map,1200).projects_find)
+    local prior=map.project_marks
+    map.world=second
+    draw(map,1200)
+    assert(map.project_marks~=prior and not (map.projects_locator and map.projects_locator.target==region))
+    assert(map.project_marks.year==prior.year and map.project_marks.season==prior.season)
     local control=until_year(copy(w),year+1)
     local as,bs
     first,as=until_year(first,year+1)

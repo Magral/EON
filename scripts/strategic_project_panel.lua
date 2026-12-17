@@ -38,6 +38,32 @@ local function eligible(s)
     -- blocks Projects; don't advance time just to clear the archived stop.
     return not t or t.phase~="seeking" and (t.phase~="choice" or t.choice_kind=="creator")
 end
+local function plan_sites(s,clock)
+    local view=s.pixel_paint
+    if not view or view.cam.mode~="orbit" or type(Turn.available_plan_regions)~="function" then return end
+    local w=s.world
+    local y,z,e=w.meta.year,w.planet.climate.season_index,w.creator.influence
+    local seq=w.chronicle.sequence
+    local c=s.project_marks
+    if not c or c.world~=w or c.slot~=s.world_index or c.year~=y or c.season~=z or c.echo~=e or c.sequence~=seq then
+        local start=s.android_probe and clock and clock()
+        local ids={}
+        for id in pairs(Turn.available_plan_regions(w)) do ids[#ids+1]=id end
+        table.sort(ids)
+        c={world=w,slot=s.world_index,year=y,season=z,echo=e,sequence=seq,ids=ids}
+        s.project_marks=c
+        if start then
+            print(("EON PROJECT LOCATOR BUILD seed=%d y%d s%d regions=%d ms=%.3f"):
+                format(w.meta.seed,y,z,#ids,(clock()-start)*1000))
+        end
+    end
+    return c
+end
+local function next_site(s,c)
+    if not c then return end
+    for _,id in ipairs(c.ids) do if id>s.selected_region then return id end end
+    if c.ids[1]~=s.selected_region then return c.ids[1] end
+end
 local function current(s)
     local p=s.projects_sheet
     return p and eligible(s) and p.world==s.world and p.slot==s.world_index and p.region==s.selected_region and p or nil
@@ -187,18 +213,34 @@ local function scene(s,g,u,height)
     return x,y+h*.5,y-h*.5,w
 end
 function M.draw(s,g,u)
-    s.projects_entry=nil
+    s.projects_entry,s.projects_locator=nil,nil
     if not eligible(s) then
         s.projects_sheet,s.projects_preview=nil,nil
+        -- A different page or map layer merely hides the locator. Leaving
+        -- an ordinary snapshot guarded (pending or unsaved) invalidates it.
+        if s.view=="map" and s.layer=="biome" then s.project_marks=nil end
         return
     end
     local p=current(s)
     if not p then s.projects_sheet=nil end
     local items,active,last,right,preparation=state(s)
     if not p then
-        if #items==0 and not active and not last and not right and not preparation then return end
-        s.projects_entry={world=s.world,slot=s.world_index,region=s.selected_region}
-        u.button(s,g.side_left+g.side_width*.5,36,g.side_width-12,32,"ПРОЕКТЫ","projects_open",false)
+        local local_entry=#items>0 or active or last or right or preparation
+        local sites=plan_sites(s,u.clock)
+        local target=next_site(s,sites)
+        local width=g.side_width-12
+        local left=g.side_left+6
+        if local_entry then
+            s.projects_entry={world=s.world,slot=s.world_index,region=s.selected_region}
+            local w=target and math.floor(width*.42) or width
+            u.button(s,left+w*.5,36,w,32,"ПРОЕКТЫ","projects_open",false)
+            left,width=left+w+5,width-w-5
+        end
+        if target then
+            s.projects_locator={sites=sites,origin=s.selected_region,target=target}
+            local label=(not local_entry or width>=127) and "НАЙТИ ПРОЕКТЫ" or "НАЙТИ"
+            u.button(s,left+width*.5,36,width,32,label,"projects_find",false)
+        end
         return
     end
     local c=u.colors
@@ -343,14 +385,26 @@ local function probe(s,what,id)
             what,w.meta.seed,s.selected_region,w.meta.year,w.planet.climate.season_index,w.creator.influence,tostring(id)))
     end
 end
-function M.action(s,action,persist)
+function M.action(s,action,persist,focus)
     local p=current(s)
     if not p then s.projects_sheet=nil end
     if not p and not action:match("^projects_") then
         s.projects_preview=nil
         return false
     end
-    if action=="projects_open" and not p then
+    if action=="projects_find" and not p then
+        local a=s.projects_locator
+        if a and a.origin==s.selected_region and type(focus)=="function" and eligible(s) then
+            local sites=plan_sites(s)
+            if sites==a.sites and next_site(s,sites)==a.target then
+                s.selected_region,s.region_species_pinned=a.target,false
+                focus(s,a.target)
+                if s.android_probe then
+                    print(("EON PROJECT LOCATOR FOCUS region=%d y%d s%d"):format(a.target,sites.year,sites.season))
+                end
+            end
+        end
+    elseif action=="projects_open" and not p then
         local a=s.projects_entry
         if a and eligible(s) and a.world==s.world and a.slot==s.world_index and a.region==s.selected_region then
             s.projects_preview=nil

@@ -65,6 +65,21 @@ local materials=assert(find(options,"kind","materials"))
 local school=assert(find(options,"kind","schools"))
 assert(school.field=="energy" and school.stamp==base and materials.stamp==base)
 assert(not school.consent and not materials.consent and #T.passage_actions(w,60)==0)
+local function passage_only_sites(world)
+    -- Separate the actually permitted contract and the actual available use
+    -- from ordinary paid projects, even if those exist at the same site.
+    local local_state=copy(world)
+    local_state.creator.influence=0
+    local stamp=E.Save.boundary_stamp
+    E.Save.boundary_stamp=function() error("locator attempted to hash its candidates") end
+    local start=os.clock()
+    local sites=T.available_plan_regions(local_state)
+    local elapsed=(os.clock()-start)*1000
+    E.Save.boundary_stamp=stamp
+    return sites,elapsed
+end
+local loc,loc_cost=passage_only_sites(w)
+assert(loc[60])
 local no,why=T.sign_passage(w,materials,function()return false end)
 assert(not no and why=="passage_save_failed" and stamp(w)==base)
 local m,mo=assert(T.sign_passage(w,materials,persist))
@@ -92,8 +107,14 @@ local rq=assert(find(T.passage_offers(refused,60),"kind","materials"))
 local r,denial=assert(T.sign_passage(refused,rq,persist))
 assert(denial.kind=="passage_refused" and denial.data.measure.reason=="no_consent"
     and r.creator.influence==refused.creator.influence and #T.passage_actions(r,60)==0)
+assert(not passage_only_sites(r)[60] and not passage_only_sites(annulled)[60],
+    "no plans are advertised for refusal or cancellation alone")
 local m_order=round_trip(assert(T.act_on_passage(m,ma,persist)),"material-contract")
 local s_order=round_trip(assert(T.act_on_passage(s,sa,persist)),"academic-contract")
+assert(passage_only_sites(m)[60] and not passage_only_sites(m_order)[60],
+    "a usable contract is a plan but existing scheduled work is not")
+print(("PROJECT LOCATOR late seed87867631 y492: permit/use present, refusal/close-only/planned absent; %.3f ms for one rebuild"):
+    format(loc_cost))
 local contested=copy(m_order)
 local cr=assert(E.Politics.relation(contested,a.id,b.id))
 cr.treaty="war" -- controlled invalidation; the game must not fulfil this order

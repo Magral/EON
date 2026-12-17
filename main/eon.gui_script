@@ -5405,7 +5405,7 @@ local function render(self)
         end
     end
     require("scripts.strategic_project_panel").draw(self,g,
-        {box=add_box,text=add_text,button=add_button,colors=COLORS})
+        {box=add_box,text=add_text,button=add_button,colors=COLORS,clock=socket.gettime})
     draw_creator_decision_modal(self,g)
     if self.turn_clock and self.legacy_modal and not self.creator_modal then
         local panel=require "scripts.legacy_turn_panel"
@@ -5830,6 +5830,9 @@ local function apply_action(self, action)
         if TurnUI.legacy_action(self,action) then sync_audio(self);return end
         if require("scripts.strategic_project_panel").action(self,action,function(candidate,slot)
             return WorldSlots.save(slot,candidate)
+        end,function(host,region)
+            require("pixel.scene").focus(host,region,"PROJECTS")
+            sync_audio(host)
         end) then return end
         if (self.legacy_saved or TurnUI.community_waiting(self)) and (action:match("^creator_level_") or action:match("^creator_choice_")
             or action:match("^origin_survey_") or action:match("^kalduzh_capture_") or action:match("^kalduzh_tidal_stress_")

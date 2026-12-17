@@ -74,11 +74,10 @@ local function visit(a,b,av,bv,field)
     local q=TERMS.schools
     return field_known(b,av,bv,field) and n(a.materials)>=q.price and n(b.materials)>=q.host_price
 end
-function M.offers(w,region)
+local function offers(w,region,journal)
     if not Projects.enabled(w) then return {} end
     local s=store(w)
     local out,seen={},{}
-    local journal=Projects.journal(w)
     for i=#journal,1,-1 do
         local e=journal[i]
         local r=e.region_id==region and credential(e)
@@ -103,6 +102,9 @@ function M.offers(w,region)
         end
     end
     return out
+end
+function M.offers(w,region)
+    return offers(w,region,Projects.journal(w))
 end
 local function record(w,s,p,kind,measure)
     local row={year=w.meta.year,kind=kind,civilization_id=p.actor,region_id=p.region,
@@ -187,6 +189,25 @@ function M.actions(w,region)
     end
     table.sort(out,function(a,b)return a.key<b.key end)
     return out
+end
+-- This is discovery only: use the same local alternatives as the sheet,
+-- without cloning the whole project journal or stamping each region.
+function M.plan_regions(w,candidates,out)
+    if not Projects.enabled(w) then return end
+    local journal
+    for region in pairs(candidates) do
+        if not out[region] then
+            for _,q in ipairs(M.actions(w,region)) do
+                if q.command=="use" and q.available==true then out[region]=true;break end
+            end
+        end
+        if not out[region] then
+            journal=journal or Projects.journal(w)
+            for _,q in ipairs(offers(w,region,journal)) do
+                if not q.consent then out[region]=true;break end
+            end
+        end
+    end
 end
 function M.commit(w,q)
     local s=store(w)
