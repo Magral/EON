@@ -59,6 +59,39 @@ local function before_disaster_impact(projected,k)
     end
     for id in ipairs(k.disasters) do assert(seen[id],"missing validated archive disaster "..id) end
 end
+-- The pinned expansion digests predate founding evidence. Match it in
+-- both logs to the original founding event, removing only the new field.
+local origins={
+    [1331161550]={{94,112,109,1,"grazer","grassland","pastoral"}},
+    [69651375]={{92,119,40,1,"grazer","grassland","pastoral"},{101,128,50,2,"filter_feeder","ocean","aquatic"}},
+    [1466206]={{93,81,75,1,"filter_feeder","ocean","aquatic"}},
+}
+local function before_founding_evidence(w)
+    local expected=assert(origins[w.meta.seed],"no pinned founding record for this fixture")
+    for _,pair in ipairs({{w.civilization.events,false},{w.chronicle.entries,true}}) do
+        local seen={}
+        for _,e in ipairs(pair[1]) do
+            if e.society_origin then
+                local match
+                for _,o in ipairs(expected) do if o[2]==e.year and o[3]==e.region_id then match=o;break end end
+                local id,year,region,num,species,biome,subsistence=unpack(assert(match))
+                local society="civilization_"..num
+                assert(not seen[id] and e.kind=="founding")
+                if pair[2] then
+                    assert(e.source=="civilization" and e.id==id and e.society_id==society)
+                else
+                    assert(e.domain=="civilization" and e.civilization_id==society)
+                end
+                assert(equal(e.society_origin,{version=1,year=year,region_id=region,society_id=society,
+                    species_id=species,biome=biome,headcount=60,subsistence=subsistence}))
+                e.society_origin=nil
+                seen[id]=true
+            end
+        end
+        for _,o in ipairs(expected) do assert(seen[o[1]],"missing founding evidence") end
+    end
+end
+
 local fixtures={
     {seed=1331161550,year=142,id=120,from=109,to=110,source_biome="grassland",dest_biome="temperate_forest",
         parent="settlement_1",society="civilization_1",fit=.62,stamp="37f38253",modern="3a91cec6",rng=408753647,
@@ -107,6 +140,7 @@ for slot,k in ipairs(fixtures) do
     world=assert(Slots.load(slot));entry=assert(by_id(world,k.id))
     assert(equal(R.observation(entry),storage) and E.Chronicle.collect(world)==0)
     local projected=copy(world)
+    before_founding_evidence(projected)
     local raw_count,proof_count=0,0
     for _,q in ipairs(projected.civilization.events) do if q.expansion then
         assert(q.kind=="settlement" and q.detail=="expansion" and q.year==k.year and q.region_id==k.to)
