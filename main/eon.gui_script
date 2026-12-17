@@ -3724,6 +3724,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local milestone_kind=ChronicleView.society_milestone_kind(event)
     local milestone=milestone_kind and read_society_milestone(self.world,event)
     local disaster=ChronicleView.disaster(self.world,event)
+    local project=ChronicleView.project_result(event)
     local turn_region=not milestone_kind and (TurnUI.current_chapter(self,event) or grouped) and self.world.planet.map.regions[event.region_id]
     local observations=require "scripts.chronicle_situation_view"
     local civic=EON.Chronicle.civic_founding(event)
@@ -3829,10 +3830,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     history_wrap(self,tx,heading-83,tw,founder and Story.names.display(self.world.meta.seed,founder)
         or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or voice_title
         or disaster and disaster.title or milestone and milestone.title or edit and edit.family and edit.title
-        or event.title,.74,COLORS.selected)
+        or project and project.title or event.title,.74,COLORS.selected)
     local description=first and "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества." or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or voice_body or observed and observed.body
         or disaster and disaster.body or milestone and milestone.body or milestone_kind and "Запись относится ко всему обществу. Подтверждённых подробностей нет."
-        or ChronicleView.detail(event,self.world)
+        or project and project.body or ChronicleView.detail(event,self.world)
     history_wrap(self,tx,reserve_scene and heading-122 or heading-133,tw,description,.59,COLORS.text)
     if disaster and disaster.confirmed then
         local loss="ДИКИЕ ПОПУЛЯЦИИ  ·  СОКРАЩЕНИЕ: "..disaster.wild_loss.." УСЛ. ЕД."
@@ -3918,6 +3919,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     elseif site and require("pixel.scene").enabled() then
         footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
         footer(cx+120,59,228,34,site.survey and "НА КАРТЕ" or "ПОКАЗАТЬ НА ПЛАНЕТЕ","history_site",true)
+    elseif project and project.recipient and require("pixel.scene").enabled()
+        and ChronicleView.recorded_site(self.world,event.id,"recipient") then
+        footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
+        footer(cx+120,59,228,34,"К РЕГИОНУ "..project.recipient,"history_recipient",true)
     elseif require("pixel.scene").enabled() and ChronicleView.recorded_site(self.world,event.id) then
         footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
         footer(cx+120,59,228,34,"НА КАРТЕ","history_site",true)
@@ -4292,13 +4297,16 @@ local function draw_history(self, g)
         add_text(self,x,top-15,stamp,.50,tint)
 
         local title_y=top-image_height-42
+        local project=ChronicleView.project_result(event)
         local first=edit and edit.title or pair and EON.Biomes[to].name or reserve_scene and reserve_scene.title
-            or disaster and disaster.title or milestone and milestone.title or event.title
+            or disaster and disaster.title or milestone and milestone.title or project and project.title or event.title
         history_wrap(self,x,title_y,card_width-20,first,.63,tint)
         if edit then
             local where=edit.region and ("РЕГИОН "..edit.region)
             if edit.recap then history_wrap(self,x,title_y-35,card_width-26,edit.recap,.49,COLORS.text) end
             if where then add_text(self,x,title_y-61,where,.44,COLORS.muted) end
+        elseif project and project.recipient then
+            add_text(self,x,title_y-50,"ПОЛУЧАТЕЛЬ · РЕГИОН "..project.recipient,.49,COLORS.muted)
         elseif subject then
             add_text(self,x,title_y-35,Story.names.display(self.world.meta.seed,subject),.49,COLORS.text)
             add_text(self,x,title_y-61,"РЕГИОН "..event.region_id,.44,COLORS.muted)
@@ -5380,11 +5388,13 @@ local function render(self)
         end
         add_button(self,center,94,194,33,"ВЕРНУТЬСЯ К ГЛАВЕ","story_open",true)
     elseif self.view=="map" and self.history_visit_kind==HISTORY_REGION_FOCUS then
-        local record=ChronicleView.recorded_site(self.world,self.history_visit)
+        local recipient=self.history_visit_recipient
+        local record=ChronicleView.recorded_site(self.world,self.history_visit,recipient and "recipient" or nil)
         if record then
             local center=g.width*.5
-            add_box(self,center,124,310,24,COLORS.panel)
-            add_text(self,center,124,("РЕГИОН ЗАПИСИ %d  ·  ГОД %d"):format(record.region_id,record.year),.54,COLORS.text)
+            add_box(self,center,124,recipient and 346 or 310,24,COLORS.panel)
+            local label=recipient and "ПОЛУЧАТЕЛЬ · РЕГИОН %d  ·  ГОД %d" or "РЕГИОН ЗАПИСИ %d  ·  ГОД %d"
+            add_text(self,center,124,label:format(record.region_id,record.year),.54,COLORS.text)
             add_button(self,center,94,226,33,"ВЕРНУТЬСЯ К ЗАПИСИ","history_return",true)
         end
     end
@@ -5552,7 +5562,7 @@ local function set_world(self, world, index, save_blocked)
     self.shaorn_crossing_error,self.shaorn_crossing_unsaved,self.shaorn_notice=nil,nil,nil
     self.species_habitat_owner, self.species_habitat_biome = nil, nil
     self.history_reading_site=nil
-    self.history_visit,self.history_visit_kind,self.pixel_focus_region,self.pixel_focus_kind=nil,nil,nil,nil
+    self.history_visit,self.history_visit_kind,self.history_visit_recipient,self.pixel_focus_region,self.pixel_focus_kind=nil,nil,nil,nil,nil
     if world.planet.shaorn_origin then
         local origin=EON.ShaornWater.status(world)
         if origin then
@@ -6025,13 +6035,15 @@ local function apply_action(self, action)
         and (action:sub(1,5)=="view_" or action:sub(1,6)=="layer_" or action=="history_list" or action=="founding_open" or action=="story_open") then
         self.history_reading_site=nil
     end
-    if action=="history_site" and self.view=="history" and not self.creator_modal then
+    if (action=="history_site" or action=="history_recipient") and self.view=="history" and not self.creator_modal then
         local e=ChronicleView.links(self.world,self.history_event)
-        local c=history_site(self,e)
-        local record=not c and e and ChronicleView.recorded_site(self.world,e.id)
+        local recipient=action=="history_recipient"
+        local c=not recipient and history_site(self,e)
+        local record=not c and e and ChronicleView.recorded_site(self.world,e.id,recipient and "recipient" or nil)
         local site=c or record
         if site and require("pixel.scene").enabled() then
             self.history_visit,self.history_reading_site=e.id,e.id
+            self.history_visit_recipient=recipient or nil
             self.selected_region,self.region_species_pinned=site.region_id,false
             self.map_layers.map="biome"
             Navigation.show(self,"map")

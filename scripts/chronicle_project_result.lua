@@ -1,0 +1,95 @@
+-- Compact prose from an already-recorded project receipt. The narrator and
+-- the simulation do not take part in this read-only projection.
+local M={}
+local fields={energy="энергетике",engineering="инженерии",biology="биологии",information="работе с информацией"}
+local unfinished={
+    outreach_lesson="Выездной урок не состоялся",joint_research="Школы не завершили исследование",
+    workshop_program="Практический курс не завершился",outreach_program="Подготовка урока не завершилась",
+    workshop_retool="Производство не переоснастили",workshop_practical="Подготовку технологии остановили",
+}
+local function positive(v)
+    return type(v)=="number" and v>0 and v<math.huge
+end
+local function site(v) return positive(v) and v%1==0 end
+local function id(v) return type(v)=="string" and v~="" end
+local function debit(before,after,amount)
+    return positive(amount) and positive(before) and (after==0 or positive(after))
+        and math.abs(before-after-amount)<1e-8
+end
+local function near(a,b) return type(a)=="number" and type(b)=="number" and math.abs(a-b)<1e-8 end
+local function number(v,digits)
+    local p=10^-digits
+    if v<p*.5 then return "меньше "..number(p,digits) end
+    return (("%."..digits.."f"):format(v):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
+end
+local function dossier(e)
+    local d=type(e)=="table" and e.data
+    if not (e.source=="strategy" and (e.kind=="strategic_finished" or e.kind=="strategic_failed")
+        and site(e.id) and site(e.year) and site(e.region_id) and type(d)=="table"
+        and id(d.id) and id(d.town) and id(d.actor) and d.actor==e.society_id and e.kind==d.stage
+        and e.ref==d.id.."/"..e.kind.."/"..e.year and type(d.measure)=="table") then return end
+    return d,d.measure
+end
+local function pair(e,d)
+    return site(d.destination) and d.destination~=e.region_id and id(d.other)
+        and d.other~=d.town and d.partner==d.actor
+end
+function M.read(e)
+    if type(e)~="table" then return end
+    local d,total=dossier(e)
+    if not d then return end
+    local r=e.region_id
+    if e.kind=="strategic_failed" then
+        local title=unfinished[d.family]
+        local why=total.reason=="deadline" and "Работы не удалось выполнить в срок."
+            or total.reason=="lost_target" and "Проект больше не мог продолжаться с прежними участниками."
+        if title and why then return {title=title,body=why} end
+        return
+    end
+    local m=total.last
+    if total.reason~="completed" or not site(d.completed) or type(m)~="table" then return end
+    if d.family=="outreach_lesson" and pair(e,d)
+        and m.from==d.town and m.to==d.other and id(m.school_program) and positive(m.knowledge)
+        and debit(m.material_before,m.material_after,m.materials)
+        and debit(m.recipient_before,m.recipient_after,m.recipient_materials)
+        and near(total.knowledge,m.knowledge) then
+        return {title="Урок у соседей",recipient=d.destination,
+            body=("Школа региона %d провела урок для поселения в регионе %d. Поселение получило %s очка знаний."):
+                format(r,d.destination,number(m.knowledge,5))}
+    elseif d.family=="joint_research" and pair(e,d) and fields[d.field]
+        and m.learner==d.town and m.teacher==d.other and m.field==d.field and id(m.lesson)
+        and positive(m.teacher_work) and positive(m.learner_work) and positive(m.knowledge)
+        and debit(m.material_before,m.material_after,m.materials)
+        and debit(m.partner_before,m.partner_after,m.partner_materials)
+        and near(total.knowledge,m.knowledge) then
+        return {title="Исследование двух школ",
+            body=("Школы регионов %d и %d объединили работу по %s. Общество получило ещё %s очка исследований."):
+                format(r,d.destination,fields[d.field],number(m.knowledge,5))}
+    elseif d.family=="workshop_retool" and positive(m.industry_added)
+        and near(m.industry_after,type(m.industry_before)=="number" and m.industry_before+m.industry_added)
+        and debit(m.material_before,m.material_after,m.materials) then
+        return {title="Переоснащение производства",
+            body=("Поселение региона %d вложило часть запасов в производство. Промышленный показатель общества вырос на %s."):
+                format(r,number(m.industry_added,6))}
+    elseif d.family=="workshop_practical" then
+        local t=m.technology_target
+        if type(t)~="table" or not id(t.name) or not id(t.id) or not positive(m.knowledge)
+            or not debit(m.material_before,m.material_after,m.materials) then return end
+        if m.native_opened==true and m.native_technology==t.id and m.native_name==t.name
+            and m.native_ref==d.id.."/native/"..e.year then
+            return {title="Подготовка помогла открыть технологию",
+                body=("После прикладной работы в регионе %d общество открыло технологию «%s». Подготовка шла за счёт запасов поселения."):
+                    format(r,t.name)}
+        elseif m.native_opened==false then
+            return {title="Прикладная подготовка",
+                body=("В регионе %d провели подготовку к технологии «%s». В этот ход её не открыли."):format(r,t.name)}
+        end
+    elseif d.family=="workshop_program" and m.program=="workshop_retool" and positive(m.ordinary_school_work) then
+        return {title="Школа завершила практический курс",
+            body=("Школа региона %d завершила курс для будущего переоснащения производства. Для оснащения нужно отдельное решение."):format(r)}
+    elseif d.family=="outreach_program" and m.program=="outreach_lesson" and positive(m.ordinary_school_work) and pair(e,d) then
+        return {title="Школа подготовила урок",
+            body=("Школа региона %d подготовила урок для поселения в регионе %d. Сам урок ещё не состоялся."):format(r,d.destination)}
+    end
+end
+return M

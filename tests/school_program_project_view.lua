@@ -3,6 +3,7 @@ local E=require "scripts.eon"
 local W=require "scripts.world_slots"
 local T=require "scripts.civilization_turn"
 local P=require "scripts.strategic_projects"
+local Chronicle=require "scripts.chronicle_view"
 local function copy(t)
     if type(t)~="table" then return t end
     local out={}
@@ -17,6 +18,14 @@ local function record(w,family,kind)
     for _,e in ipairs(T.strategic_journal(w)) do
         if e.data.family==family and e.kind==kind then return e end
     end
+end
+local function chronicle_result(w,raw)
+    for _,e in ipairs(w.chronicle.entries) do
+        if e.source=="strategy" and e.ref==raw.ref then
+            return e,assert(Chronicle.project_result(e),e.ref)
+        end
+    end
+    error("missing actual Chronicle receipt")
 end
 local function important(phase)
     return phase=="chapter" or phase=="choice" or phase=="community_result" or phase=="outcome"
@@ -205,6 +214,32 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
         local verify=open(done,region)
         local _,result=draw(verify)
         assert(result:find(names[4],1,true),result)
+        local before=assert(E.Save.boundary_stamp(done))
+        local strategic=assert(record(done,names[2],"strategic_finished"))
+        local event,prose=chronicle_result(done,strategic)
+        if names[2]=="outreach_lesson" then
+            assert(prose.body:find("поселения в регионе "..neighbor,1,true) and prose.recipient==neighbor)
+            local historical=assert(Chronicle.recorded_site(done,event.id,"recipient"))
+            assert(historical.event_id==event.id and historical.region_id==neighbor and historical.year==event.year)
+            assert(Chronicle.recorded_site(done,event.id).region_id==region)
+            local moved=copy(done)
+            local town=assert(E.Civilization.region(moved,neighbor))
+            town.region_id=town.region_id+1
+            assert(Chronicle.recorded_site(moved,event.id,"recipient").region_id==neighbor)
+            for _,e in ipairs(moved.chronicle.entries) do
+                if e.id==event.id then e.data.measure.last.to="wrong";assert(not Chronicle.project_result(e));break end
+            end
+            assert(not Chronicle.recorded_site(moved,event.id,"recipient"))
+            local bad_grid=copy(done)
+            bad_grid.planet.map.regions[neighbor].x=0
+            assert(not Chronicle.recorded_site(bad_grid,event.id,"recipient"))
+            assert(not Chronicle.recorded_site(done,event.id+1000,"recipient"))
+        else
+            assert(prose.body:find("Промышленный показатель",1,true))
+            assert(not Chronicle.recorded_site(done,event.id,"recipient"))
+        end
+        assert(E.Save.boundary_stamp(done)==before)
+        print("PROJECT CHRONICLE",seed,event.id,prose.title,prose.body)
         if candidate then
             assert(result:find("ещё не списаны",1,true) and not result:find("Открыта технология",1,true))
             local School=require "scripts.school_project_view"
@@ -223,6 +258,13 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
                 end
             end
             assert(found and target.target.id==candidate.id)
+            local chapter,summary=chronicle_result(opened,effect)
+            assert(summary.body:find("открыло технологию",1,true) and summary.body:find(candidate.name,1,true))
+            assert(assert(Chronicle.links(opened,chapter.related_id)).ref==native.native_ref)
+            local uncertain=copy(chapter)
+            uncertain.data.measure.last.native_technology="different"
+            assert(not Chronicle.project_result(uncertain))
+            print("PROJECT CHRONICLE TECH",seed,chapter.id,summary.body)
             local _,complete=draw(open(opened,region))
             assert(complete:find("Открыта технология «"..candidate.name.."»",1,true)
                 and complete:find("Расход на подготовку: 0,1",1,true))
@@ -253,6 +295,18 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
             assert(worked.meta.year==joint_year+1)
             local effect=assert(record(worked,"joint_research","strategic_finished"))
             assert(effect.data.measure.last.knowledge>0)
+            local chapter,prose=chronicle_result(worked,effect)
+            assert(prose.body:find("работу по биологии",1,true) and prose.body:find(tostring(region),1,true)
+                and prose.body:find(tostring(neighbor),1,true) and not prose.recipient)
+            assert(not Chronicle.recorded_site(worked,chapter.id,"recipient"))
+            local failed=copy(chapter)
+            failed.kind="strategic_failed";failed.data.stage=failed.kind
+            failed.ref=failed.data.id.."/"..failed.kind.."/"..failed.year
+            failed.data.measure={reason="deadline",materials=0}
+            local blocked=assert(Chronicle.project_result(failed))
+            assert(blocked.body:find("в срок",1,true) and not blocked.recipient)
+            failed.data.measure.reason="not_a_rule";assert(not Chronicle.project_result(failed))
+            print("PROJECT CHRONICLE JOINT",seed,chapter.id,prose.body)
             local _,summary=draw(open(worked,neighbor))
             assert(summary:find("к исследованиям",1,true) and summary:find("ученик 0,08",1,true)
                 and summary:find("наставник 0,04",1,true) and not summary:find("Открыта технология",1,true))

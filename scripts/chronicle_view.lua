@@ -1,6 +1,8 @@
 local SpeciesNames=require "scripts.species_names"
 -- Read-only presentation of the retained causal log, including old saves.
 local M={}
+local ProjectResult=require "scripts.chronicle_project_result"
+M.project_result=ProjectResult.read
 local category={
     disaster="Бедствия", extinction="Биосфера", speciation="Биосфера", biome="Биосфера",
     adaptation="Биосфера", recovery="Биосфера", creator="Создатель", politics="Политика", civilization="Общество",
@@ -441,7 +443,7 @@ function M.disaster(world,e)
     }
 end
 
-function M.recorded_site(world,id)
+function M.recorded_site(world,id,role)
     local map=type(world.planet)=="table" and world.planet.map
     local h=type(world.chronicle)=="table" and world.chronicle.entries
     if type(map)~="table" or type(map.regions)~="table" or type(h)~="table" or type(world.meta)~="table" then return end
@@ -451,6 +453,13 @@ function M.recorded_site(world,id)
             if dedicated_sites[e.kind] or M.society_milestone_kind(e) or not grid_index(e.id,1,math.huge)
                 or not grid_index(e.year,0,world.meta.year)
                 or not grid_index(e.region_id,1,#map.regions) then return end
+            if role=="recipient" then
+                local project=ProjectResult.read(e)
+                local region=project and project.recipient
+                if not (region and exact_grid(map,e.region_id) and exact_grid(map,region)) then return end
+                return {event_id=e.id,region_id=region,year=e.year}
+            end
+            if role then return end
             if M.is_disaster(e) then
                 local row=read_disaster(e)
                 if not row or #row.region_ids~=1 or row.region_ids[1]~=e.region_id then return end
