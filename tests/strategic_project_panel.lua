@@ -93,9 +93,22 @@ local function run(region,family,cost)
     assert(draw(s,960,540).projects_open and draw(s,1200,540).projects_open and UI.ready(s))
     press(s,"projects_open")
     assert(s.projects_sheet and not cam.drag and not UI.ready(s))
-    local page=draw(s,1200,540)
-    assert(page.projects_block and page.projects_pick_1 and not page.projects_confirm)
-    press(s,"projects_pick_1")
+    local function choose_family()
+        for _=1,8 do
+            local page=draw(s,1200,540)
+            assert(page.projects_block and page.projects_pick_1 and not page.projects_confirm)
+            for i,card in ipairs(s.projects_sheet.visible) do
+                if card.flow=="project" and card.quote.family==family then
+                    press(s,"projects_pick_"..i)
+                    return
+                end
+            end
+            if not page.projects_next then break end
+            press(s,"projects_next")
+        end
+        error("missing strategic card: "..family)
+    end
+    choose_family()
     assert(s.projects_sheet.quote.family==family and s.projects_sheet.quote.cost==cost)
     for _,width in ipairs({1200,960}) do
         local buttons,art=draw(s,width,540)
@@ -140,7 +153,7 @@ local function run(region,family,cost)
     assert(stamp(s.world)==base and s.world==start and s.projects_sheet.error)
     press(s,"projects_close")
     assert(s.projects_sheet==nil and s.pixel_job.cam==cam and UI.ready(s))
-    draw(s,1200,540);press(s,"projects_open");draw(s,1200,540);press(s,"projects_pick_1")
+    draw(s,1200,540);press(s,"projects_open");choose_family()
     local writes=0
     press(s,"projects_confirm",function(candidate,slot)
         assert(candidate~=start and slot==1)

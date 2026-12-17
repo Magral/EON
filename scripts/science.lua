@@ -228,6 +228,7 @@ function M.step(world,year)
             local gain=(.012+.035*t.literacy+.025*unit(v.culture.curiosity))*
                 q.institute*security*funding*(.5+.5*s.energy_coverage)
             local before=q.knowledge
+            local ordinary_gain=gain
             gain=gain+Projects.research(world,town,q,gain,year)
             q.knowledge=math.min(12,q.knowledge+gain)
             if institution and q.knowledge>before then
@@ -237,6 +238,7 @@ function M.step(world,year)
             end
             local list=contributions[v.id]
             list[q.focus]=n(list[q.focus])+gain
+            Projects.school_program(world,town,ordinary_gain,year)
         end
         if institution then
             local school=institution.to==1

@@ -1,0 +1,191 @@
+-- Readout/transaction test using natural school data; no Defold GUI renderer.
+local E=require "scripts.eon"
+local W=require "scripts.world_slots"
+local T=require "scripts.civilization_turn"
+local P=require "scripts.strategic_projects"
+local function copy(t)
+    if type(t)~="table" then return t end
+    local out={}
+    for k,v in pairs(t) do out[k]=copy(v) end
+    return out
+end
+local function save()return true end
+local function pick(list,family)
+    for _,q in ipairs(list)do if q.family==family then return q end end
+end
+local function record(w,family,kind)
+    for _,e in ipairs(T.strategic_journal(w)) do
+        if e.data.family==family and e.kind==kind then return e end
+    end
+end
+local function important(phase)
+    return phase=="chapter" or phase=="choice" or phase=="community_result" or phase=="outcome"
+end
+local function until_year(w,goal,settle)
+    local stops=0
+    for _=1,130 do
+        local r=T.status(w)
+        if w.meta.year>=goal and not w.creator.pending and (not settle or not r or r.phase~="seeking") then return w,stops end
+        if not r or r.phase~="seeking" then
+            if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w)
+            elseif r and r.phase=="choice" and r.choice_kind=="community" then
+                w=assert(T.resolve_community(w,r.choice_id,"delegate",save))
+            end
+            r=assert(T.start(w))
+            if important(r.phase) then stops=stops+1 end
+        end
+        if r.phase=="seeking" then
+            local world,next= T.advance_detached(w,save)
+            assert(world,next);w=world
+            if important(next.phase) then stops=stops+1 end
+        end
+    end
+    error("ordinary turn did not reach requested stop")
+end
+local function natural(seed,year)
+    local w=assert(W.new_standard(seed,true,true))
+    while #w.civilization.settlements==0 and w.meta.year<year do
+        local rng=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,rng);w.rng_states.biosphere=rng:get_state()
+        if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+    end
+    local count=0
+    for _=1,10 do
+        local r=assert(T.start(w))
+        while r.phase=="seeking" do
+            local a,b=T.advance_detached(w,save)
+            assert(a,b);w,r=a,b
+        end
+        if important(r.phase) then count=count+1 end
+        if r.phase=="choice" then
+            if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w)
+            elseif r.choice_kind=="community" then w=assert(T.resolve_community(w,r.choice_id,"delegate",save)) end
+        end
+        if count==5 then break end
+    end
+    assert(count==5 and w.meta.year==year, "not an actual 5th early turn")
+    return w
+end
+local UI=require "scripts.strategic_project_panel"
+vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
+gui={set_size=function()end,set_line_break=function()end}
+local slots={}
+sys={get_save_file=function(_,slot)return slot end,
+    save=function(p,w)slots[p]=copy(w);return true end,
+    load=function(p)return copy(slots[p]) end}
+local function host(w,r)
+    local cam={mode="orbit",x=2.41,z=-8.2,drag={}}
+    return {world=w,world_index=1,selected_region=r,turn_clock=true,view="map",
+        layer="biome",paused=true,pixel_job={world=w,cam=cam},pixel_paint={cam=cam}}
+end
+local function draw(s)
+    local nav,text={},{}
+    local g={width=1200,height=540,margin=21.6,side_left=853.6,side_width=324.8}
+    s.buttons={}
+    UI.draw(s,g,{
+        box=function(_,x,y,w,h)return {x=x,y=y,w=w,h=h}end,
+        text=function(_,x,y,v)
+            assert(type(v)=="string" and x>=0 and x<=1200 and y>=0 and y<=540)
+            text[#text+1]=v;return {}
+        end,
+        button=function(_,x,y,w,h,caption,id)
+            assert(x-w*.5>=0 and x+w*.5<=1200 and y-h*.5>=0 and y+h*.5<=540)
+            s.buttons[#s.buttons+1]={action=id};text[#text+1]=caption
+        end,colors={},
+    })
+    for _,button in ipairs(s.buttons) do nav[button.action]=true end
+    return nav,table.concat(text," ")
+end
+local function press(s,action,persist)
+    assert(UI.action(s,action,persist or function()error("unexpected write")end))
+end
+local function open(w,r)
+    local s=host(w,r)
+    assert(draw(s).projects_open)
+    press(s,"projects_open")
+    return s
+end
+local function stop_choice(w)
+    local t=T.status(w)
+    if t and t.phase=="choice" and t.choice_kind=="community" then
+        return assert(T.resolve_community(w,t.choice_id,"delegate",save))
+    end
+    return w
+end
+local function choose(s,k)
+    for _=1,4 do
+        local buttons=draw(s)
+        for i,q in ipairs(s.projects_sheet.visible) do
+            if q.quote.family==k then press(s,"projects_pick_"..i);return end
+        end
+        if not buttons.projects_next then break end
+        press(s,"projects_next")
+    end
+    error("missing " .. k)
+end
+local function committed(s,k,delta)
+    local previous=s.world
+    local last=E.Save.boundary_stamp(previous)
+    local calls=0
+    press(s,"projects_confirm",function()return false end)
+    assert(s.world==previous and E.Save.boundary_stamp(s.world)==last and s.projects_sheet.error)
+    press(s,"projects_confirm",function(nextw)
+        calls=calls+1
+        assert(nextw~=previous and E.Save.save(nextw,k))
+        return true
+    end)
+    assert(s.projects_sheet.result and s.projects_sheet.result.data.family==k)
+    local _,readout=draw(s)
+    assert(s.world.meta.year==previous.meta.year and
+        s.world.planet.climate.season_index==previous.planet.climate.season_index and
+        math.abs(previous.creator.influence-s.world.creator.influence-delta)<1e-10
+        and s.pixel_job.world==s.world and s.pixel_job.cam.x==2.41)
+    press(s,"projects_confirm")
+    assert(calls==1 and E.Save.boundary_stamp(s.world)==E.Save.boundary_stamp(assert(E.Save.load(k))))
+    press(s,"projects_close")
+    return assert(E.Save.load(k)),readout
+end
+local world0=assert(W.new_standard(1466206,true,true))
+assert(not draw(host(world0,75)).projects_open)
+if not P.school_program then print("PASS without school program domain");return end
+for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
+    local seed,year,region,neighbor=unpack(case)
+    local w=natural(seed,year)
+    local base=assert(E.Save.boundary_stamp(w))
+    local setup=open(w,region)
+    local _,list=draw(setup)
+    assert(list:find("Практическая мастерская",1,true) and list:find("Выездное обучение",1,true))
+    for _,names in ipairs({
+        {"workshop_program","workshop_retool","Оснастить производство","Производство усилено"},
+        {"outreach_program","outreach_lesson","Провести выездной урок","Поселение региона "..neighbor.." получило"}
+    }) do
+        local s=open(w,region);choose(s,names[1])
+        local buttons,text=draw(s)
+        assert(buttons.projects_confirm and text:find("У школы одна программа за раз",1,true))
+        if names[1]=="outreach_program" then assert(text:find("поселение региона "..neighbor,1,true)) end
+        press(s,"turn_go")
+        assert(E.Save.boundary_stamp(w)==base)
+        local started,payment=committed(s,names[1],6)
+        assert(payment:find("Подготовка ещё не началась",1,true))
+        assert(not pick(T.strategic_offers(started,region),names[2]))
+        local ready=stop_choice(until_year(started,year+2,true))
+        local view=open(ready,region)
+        local _,unlocked=draw(view)
+        assert(unlocked:find("новое действие открыто",1,true))
+        choose(view,names[2])
+        local allowed,detail=draw(view)
+        assert(allowed.projects_confirm and detail:find(names[3],1,true)
+            and detail:find("Эхо не расходуется",1,true))
+        if names[2]=="outreach_lesson" then
+            assert(detail:find("принимающее поселение",1,true) and detail:find("поселение региона "..neighbor,1,true))
+        end
+        local working,plan=committed(view,names[2],0)
+        assert(plan:find("Работа назначена, но ещё не выполнена",1,true))
+        local done=stop_choice(until_year(working,year+3,true))
+        local verify=open(done,region)
+        local _,result=draw(verify)
+        assert(result:find(names[4],1,true),result)
+        print("SCHOOL PROJECT UI",seed,year,region,names[1],"unlocked",ready.meta.year,"outcome",done.meta.year,result)
+    end
+    assert(E.Save.boundary_stamp(w)==base)
+end
+print("PASS: real early project plans, unlock, locally funded follow-up, and separate native economy/knowledge receipts")

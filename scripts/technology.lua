@@ -1,4 +1,5 @@
 -- Planetary technological maturity. Independent of the legacy 0..4 civic-tech ladder.
+local Projects=require "scripts.strategic_projects"
 local M={}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function positive(x) return math.max(0,tonumber(x) or 0) end
@@ -85,16 +86,22 @@ local function step_society(world,v,year)
     local infra_share=.48
     local industry_share=.52
     local invested=0
+    local workshop_town=Projects.workshop_target(world,v.id,year)
+    local ordinary_town_spend=0
     for _,s in ipairs(towns) do
         local share=investment*s.population/population
         local spend=math.min(positive(s.materials),share)
         s.materials=s.materials-spend
         invested=invested+spend
+        if s.id==workshop_town then ordinary_town_spend=spend end
     end
     local access_factor=(.35+.65*security)*(.55+.45*stability)
     t.infrastructure=clamp(t.infrastructure+.0008+invested*infra_share*.012*access_factor,0,1)
     local industrial_factor=(t.era>=1 and 1.35 or .65)*(.40+.60*power)*(discoveries.engineering and 1.25 or 1)
     t.industry=clamp(t.industry+.0005+invested*industry_share*.012*industrial_factor*(1-.25*conservation),0,1)
+    local workshop=Projects.workshop(world,v,.012*industrial_factor*(1-.25*conservation),1-t.industry,year,
+        ordinary_town_spend,industry_share)
+    t.industry=clamp(t.industry+workshop,0,1)
     local renewables=clamp(.25+t.infrastructure*.28+conservation*.20,0,.85)
     if science.energy_demand and science.energy_demand>0 then renewables=clamp(science.clean_share or 0,0,1) end
     t.energy_access=clamp(.08+t.infrastructure*.40+t.industry*.32+t.literacy*.12,0,1)

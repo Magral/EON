@@ -307,7 +307,7 @@ function M.support_project(w,requested,save)
     if not selected.available then return nil,"strategic_unavailable" end
     local candidate=detached_copy(w)
     local receipt=Projects.start(candidate,selected)
-    if not receipt or not E.Creator.fund_project(candidate,receipt) then return nil,"strategic_unavailable" end
+    if not receipt or (selected.cost>0 and not E.Creator.fund_project(candidate,receipt)) then return nil,"strategic_unavailable" end
     local ok,saved,reason=pcall(save,candidate)
     if not ok or saved~=true then return nil,"strategic_save_failed",ok and reason or saved end
     return candidate,receipt

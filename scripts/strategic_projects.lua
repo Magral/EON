@@ -4,7 +4,11 @@ local M={MODEL="eon:strategic-projects-v1",MAX_ACTIVE=6,MAX_JOURNAL=128}
 local rules={
     research={cost=10,years=3,work=2,materials=.08,title="Поддержать исследование"},
     partnership={cost=8,years=4,work=2,materials=.04,title="Поддержать обмен"},
-    dissemination={cost=6,years=3,work=1,materials=.05,title="Открыть доступ к знаниям"}
+    dissemination={cost=6,years=3,work=1,materials=.05,title="Открыть доступ к знаниям"},
+    workshop_program={cost=6,years=3,work=2,materials=.04,title="Практическая мастерская",followup="workshop_retool"},
+    outreach_program={cost=6,years=3,work=2,materials=.04,title="Выездное обучение",followup="outreach_lesson"},
+    workshop_retool={cost=0,years=2,work=1,materials=.20,title="Оснастить производство"},
+    outreach_lesson={cost=0,years=2,work=1,materials=.06,recipient_materials=.02,title="Провести выездной урок"}
 }
 local fields={energy=true,engineering=true,biology=true,information=true}
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
@@ -36,7 +40,7 @@ end
 function M.has_transfer(w)
     local s=state(w)
     if s then
-        for _,p in ipairs(s.active) do if p.family=="dissemination" then return true end end
+        for _,p in ipairs(s.active) do if p.family=="dissemination" or p.family=="outreach_lesson" then return true end end
     end
     return false
 end
@@ -117,6 +121,19 @@ end
 local function full(s,family,actor)
     for _,p in ipairs(s.active) do if p.family==family and p.actor==actor then return true end end
 end
+local function school_slot(s,t,year)
+    for _,p in ipairs(s.active) do
+        local rule=rules[p.family]
+        if p.town==t.id and ((rule and rule.followup) or p.family=="research") then return false end
+    end
+    local ready=s.certificates and s.certificates[t.id]
+    return not ready or ready.used or year>ready.expires
+end
+local function certificate(s,t,family,year)
+    local r=s.certificates and s.certificates[t.id]
+    if r and r.family==family and r.actor==t.civilization_id and r.region==t.region_id
+        and not r.used and year<=r.expires then return r end
+end
 function M.offers(w,region)
     local s=state(w)
     if not s or #s.active>=M.MAX_ACTIVE or not recorded_region(w,region) then return {} end
@@ -134,7 +151,9 @@ function M.offers(w,region)
         local r=rules[family]
         local q={version=1,model=M.MODEL,family=family,title=r.title,actor=v.id,town=t.id,region=region,
             cost=r.cost,years=r.years,work=r.work,materials=r.materials,field=field,route=evidence,
-            available=number(w.creator.influence)>=r.cost and number(t.materials)>=r.materials}
+            recipient_materials=r.recipient_materials,followup=r.followup,
+            available=number(w.creator.influence)>=r.cost and number(t.materials)>=r.materials
+                and (not r.recipient_materials or other and number(other.materials)>=r.recipient_materials)}
         if other then
             q.other,q.destination,q.partner=other.id,other.region_id,other.civilization_id
         end
@@ -142,11 +161,18 @@ function M.offers(w,region)
         out[#out+1]=q
     end
     local q=t.science
-    if q and number(q.institute)>0 and fields[q.focus] and v.science and not v.science.discoveries[q.focus]
+    local now=w.meta.year
+    local school=q and number(q.institute)>0
+    local open=school and school_slot(s,t,now)
+    if open and number(v.technology and v.technology.industry)<1 then add("workshop_program") end
+    if school and certificate(s,t,"workshop_retool",now) and number(v.technology and v.technology.industry)<1 then
+        add("workshop_retool")
+    end
+    local schooled=school and certificate(s,t,"outreach_lesson",now)
+    if open and fields[q.focus] and v.science and not v.science.discoveries[q.focus]
         and not (q.funded_fields and q.funded_fields[q.focus]) then
         add("research",nil,q.focus)
     end
-    local now=w.meta.year
     for _,other in ipairs(w.civilization.settlements) do
         if other~=t and live_town(w,other) and adjacent(w,t.region_id,other.region_id) then
             if other.civilization_id~=t.civilization_id then
@@ -156,6 +182,11 @@ function M.offers(w,region)
                     local evidence=posted(w,t,other,now-4,now)
                     if evidence then add("partnership",other,nil,evidence) end
                 end
+            end
+            if other.civilization_id==t.civilization_id and school and knowledge_pair(w,t,other) then
+                if open then add("outreach_program",other) end
+                if schooled and schooled.other==other.id and schooled.destination==other.region_id
+                    and schooled.partner==other.civilization_id then add("outreach_lesson",other) end
             end
             if q and number(q.institute)>0 and q.funded_fields and knowledge_pair(w,t,other) then
                 for field,trained in pairs(q.funded_fields) do
@@ -167,7 +198,17 @@ function M.offers(w,region)
             end
         end
     end
-    table.sort(out,function(a,b) return a.key<b.key end)
+    -- Keep the established choices in their former order. A prepared action
+    -- takes priority; new course proposals follow older choices until selected.
+    local function priority(q)
+        if q.cost==0 then return 0 end
+        return q.followup and 2 or 1
+    end
+    table.sort(out,function(a,b)
+        local av,bv=priority(a),priority(b)
+        if av~=bv then return av<bv end
+        return a.key<b.key
+    end)
     return out
 end
 local function record(w,s,p,kind,data)
@@ -202,6 +243,65 @@ local function progress(w,s,p,year,data)
     p.last_effect=copy(data)
     record(w,s,p,"strategic_work",data)
 end
+-- Optional paid practice runs after the ordinary school maintenance/work is
+-- computed. It creates a right, not additional ordinary research points.
+function M.school_program(w,town,gain,year)
+    local s=state(w)
+    if not s or gain<=0 or #s.active==0 then return end
+    for _,p in ipairs(s.active) do
+        local rule=rules[p.family]
+        if rule and rule.followup and p.town==town.id and p.region==town.region_id and p.actor==town.civilization_id
+            and ready(p,year) and number(town.materials)>=p.materials then
+            local guest=p.other and target(w,p.other,p.destination,p.partner)
+            if not p.other or (guest and guest.civilization_id==town.civilization_id and knowledge_pair(w,town,guest)) then
+                local before=town.materials
+                town.materials=before-p.materials
+                progress(w,s,p,year,{materials=p.materials,material_before=before,material_after=town.materials,
+                    ordinary_school_work=gain,program=rule.followup})
+                if p.completed==p.work then
+                    s.certificates=s.certificates or {}
+                    s.certificates[town.id]={family=rule.followup,project=p.id,actor=p.actor,region=p.region,
+                        other=p.other,destination=p.destination,partner=p.partner,expires=year+8}
+                end
+            end
+        end
+    end
+end
+-- Workshop money is not abstract science: add only purchased capital to the
+-- existing industry formula, after ordinary allocations and their own cap.
+function M.workshop_target(w,actor,year)
+    local s=state(w)
+    if s then
+        for _,p in ipairs(s.active) do
+            if p.family=="workshop_retool" and p.actor==actor and ready(p,year) then return p.town end
+        end
+    end
+end
+function M.workshop(w,society,coefficient,room,year,ordinary_town_spend,ordinary_industry_share)
+    local s=state(w)
+    if not s or room<=0 or coefficient<=0 then return 0 end
+    for _,p in ipairs(s.active) do
+        if p.family=="workshop_retool" and p.actor==society.id and ready(p,year) then
+            local town=target(w,p.town,p.region,p.actor)
+            local cert=town and certificate(s,town,p.family,year)
+            if cert and town.science and number(town.science.institute)>0 and number(town.materials)>=p.materials then
+                local actual=math.min(room,p.materials*coefficient)
+                if actual<=0 then return 0 end
+                local paid=math.min(p.materials,actual/coefficient)
+                local before=town.materials
+                town.materials=before-paid
+                cert.used=true
+                progress(w,s,p,year,{materials=paid,material_before=before,material_after=town.materials,
+                    industry_before=1-room,industry_after=math.min(1,1-room+actual),
+                    industry_added=actual,coefficient=coefficient,school_program=cert.project,
+                    ordinary_town_spend=ordinary_town_spend,
+                    ordinary_industry_equivalent=ordinary_town_spend*ordinary_industry_share*coefficient})
+                return actual
+            end
+        end
+    end
+    return 0
+end
 -- Existing Science contribution, funded by the local workshop; no new
 -- institute, discovery or knowledge is conjured by merely opening a panel.
 function M.research(w,town,q,gain,year)
@@ -229,17 +329,43 @@ function M.dissemination(w,from,to,gap,room,year)
     local s=state(w)
     if not s or room<=0 or gap<.08 then return 0 end
     for _,p in ipairs(s.active) do
-        if p.family=="dissemination" and p.town==from.id and p.other==to.id
+        if (p.family=="dissemination" or p.family=="outreach_lesson") and p.town==from.id and p.other==to.id
             and p.region==from.region_id and p.destination==to.region_id and p.actor==from.civilization_id
             and p.partner==to.civilization_id and ready(p,year) and number(from.materials)>=p.materials
-            and from.science.funded_fields and from.science.funded_fields[p.field] and knowledge_pair(w,from,to) then
-            local copied=math.min(room,.10,gap*.18)
-            if copied<=0 then return 0 end
-            from.materials=from.materials-p.materials
-            to.science.received_studies=to.science.received_studies or {}
-            to.science.received_studies[p.town.."/"..p.field]=true
-            progress(w,s,p,year,{materials=p.materials,knowledge=copied,from=from.id,to=to.id})
-            return copied
+            and knowledge_pair(w,from,to) then
+            local lesson=p.family=="outreach_lesson"
+            local cert=lesson and certificate(s,from,p.family,year)
+            local qualifies
+            if lesson then
+                qualifies=cert and cert.other==to.id and cert.destination==to.region_id
+                    and cert.partner==to.civilization_id and number(from.science.institute)>0
+                    and from.civilization_id==to.civilization_id and number(to.materials)>=p.recipient_materials
+            else
+                qualifies=from.science.funded_fields and from.science.funded_fields[p.field]
+            end
+            if qualifies then
+                local copied=math.min(room,.10,gap*.18)
+                if copied<=0 then return 0 end
+                local before=from.materials
+                from.materials=before-p.materials
+                local recipient_paid,recipient_before
+                if lesson then
+                    recipient_paid=p.recipient_materials
+                    recipient_before=to.materials
+                    to.materials=recipient_before-recipient_paid
+                    cert.used=true
+                else
+                    to.science.received_studies=to.science.received_studies or {}
+                    to.science.received_studies[p.town.."/"..p.field]=true
+                end
+                local measure={materials=p.materials,knowledge=copied,from=from.id,to=to.id}
+                if lesson then
+                    measure.recipient_materials,measure.recipient_before,measure.recipient_after=recipient_paid,recipient_before,to.materials
+                    measure.material_before,measure.material_after,measure.school_program=before,from.materials,cert.project
+                end
+                progress(w,s,p,year,measure)
+                return copied
+            end
         end
     end
     return 0
@@ -284,5 +410,8 @@ function M.finish_year(w,year)
         end
     end
     s.active=active
+    for town,cert in pairs(s.certificates or {}) do
+        if year>cert.expires or not target(w,town,cert.region,cert.actor) then s.certificates[town]=nil end
+    end
 end
 return M

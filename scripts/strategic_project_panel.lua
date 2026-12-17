@@ -2,6 +2,7 @@
 local Turn=require "scripts.civilization_turn"
 local EON=require "scripts.eon"
 local Passage=require "scripts.passage_project_view"
+local School=require "scripts.school_project_view"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН"}
@@ -31,7 +32,10 @@ local function eligible(s)
     if w.planetary and w.planetary.outcome and not w.planetary.observing then return false end
     if w.planet.kalduzh_origin and EON.Civilization.k2_reserve_offer(w) then return false end
     local t=Turn.status(w)
-    return not t or t.phase~="choice" and t.phase~="seeking"
+    -- The archived stop is still marked "choice" after a Creator choice
+    -- has been explicitly resolved. Only the live pending sign (above)
+    -- blocks Projects; don't advance time just to clear the archived stop.
+    return not t or t.phase~="seeking" and (t.phase~="choice" or t.choice_kind=="creator")
 end
 local function current(s)
     local p=s.projects_sheet
@@ -43,9 +47,16 @@ local function valid(q,region)
 end
 local function quotes(w,region)
     local items=Passage.entries(w,region)
+    local local_offers={}
     for _,q in ipairs(Turn.strategic_offers(w,region) or {}) do
-        if valid(q,region) then items[#items+1]={flow="project",quote=q} end
+        if valid(q,region) then local_offers[#local_offers+1]={flow="project",quote=q} end
     end
+    table.sort(local_offers,function(a,b)
+        local rank1,rank2=School.order(a.quote.family),School.order(b.quote.family)
+        if rank1~=rank2 then return rank1<rank2 end
+        return a.quote.key<b.quote.key
+    end)
+    for _,row in ipairs(local_offers) do items[#items+1]=row end
     return items
 end
 local function state(s)
@@ -137,7 +148,16 @@ local function presentation(w,q)
         local_cost=origin and finite(q.materials) and q.materials>0}
 end
 local function quote_view(w,q,flow)
-    if flow=="project" then return presentation(w,q) end
+    if flow=="project" then
+        if School.order(q.family)<4 then
+            local origin=settlement(w,q.town,q.region,q.actor)
+            local sc=origin and origin.science
+            local institute=sc and (sc.institute==1 and "Научная школа" or sc.institute==2 and "Университет")
+            local offer=School.describe(q,origin,institute,settlement(w,q.other,q.destination,q.partner))
+            if offer then return offer end
+        end
+        return presentation(w,q)
+    end
     return Passage.describe(q,flow,settlement(w,q.town,q.region,q.actor),
         settlement(w,q.other,q.destination,q.partner),specialty(w,q))
 end
@@ -180,9 +200,10 @@ function M.draw(s,g,u)
         u.text(s,x,top-23,(stage or "ПОДДЕРЖКА СОХРАНЕНА").."   /   РЕГИОН "..p.region,.55,c.selected)
         text(s,u,x,top-57,w-48,p.result_title or "ПРОЕКТ",.66,c.text)
         local m=e.data and e.data.measure
-        local fee=m and finite(m.echo) and "   ·   СПИСАНО: "..number(m.echo).." ЭХО" or ""
+        local fee=m and finite(m.echo) and (m.echo>0 and "   ·   СПИСАНО: "..number(m.echo).." ЭХО"
+            or "   ·   ЭХО НЕ РАСХОДУЕТСЯ") or ""
         u.text(s,x,top-94,"ГОД "..e.year..fee,.49,c.text)
-        text(s,u,x,top-124,w-48,note or (stage and "Решение сохранено. Время не изменилось."
+        text(s,u,x,top-124,w-48,p.result_note or note or (stage and "Решение сохранено. Время не изменилось."
             or "Работы могут начаться в следующих ходах."),.51,c.muted)
         u.button(s,x-91,bottom+26,168,34,"К СПИСКУ","projects_list",false)
         close(x+91,bottom+26,168)
@@ -203,7 +224,9 @@ function M.draw(s,g,u)
         if offer.site then text(s,u,x,y,inner-24,offer.site,.53,c.accent);y=y-28 end
         if offer.aim then text(s,u,x,y,inner-28,offer.aim,.52,c.text);y=y-28 end
         if offer.evidence then text(s,u,x,y,inner-28,offer.evidence,.43,c.muted);y=y-20 end
-        if offer.local_cost then text(s,u,x,y,inner-26,"Материалы для работ берутся из местного запаса.",.46,c.muted) end
+        if offer.funding or offer.local_cost then
+            text(s,u,x,y,inner-26,offer.funding or "Материалы для работ берутся из местного запаса.",.46,c.muted)
+        end
         if flow=="project" then
             if finite(q.years) then
                 u.text(s,x-inner*.23,top-219,"СРОК   "..number(q.years).." Г.",.46,c.selected)
@@ -241,9 +264,9 @@ function M.draw(s,g,u)
     local pages=math.max(1,math.ceil(#items/2))
     local page=math.min(p.page,pages)
     local visible=math.max(0,math.min(2,#items-2*(page-1)))
-    local outcome=last and Passage.outcome(last,specialty(s.world,{
+    local outcome=last and (School.outcome(last,items) or Passage.outcome(last,specialty(s.world,{
         actor=last.civilization_id,field=last.data and last.data.field
-    }))
+    })))
     local h=128+math.max(1,visible)*63+(active and 27 or 0)+(last and 25 or 0)
         +(right and 27 or 0)+(outcome and 24 or 0)
     local x,top,bottom,w=scene(s,g,u,h)
@@ -263,7 +286,8 @@ function M.draw(s,g,u)
         s.buttons[#s.buttons+1]={node=hit,action="projects_pick_"..i}
         u.box(s,x,y+26,w-40,1.4,available and c.accent or c.border)
         text(s,u,x,y+9,w-88,q.command=="close" and q.title or offer.title,.58,c.text)
-        local caption=flow=="project" and number(q.cost).." ЭХО"
+        local caption=flow=="project" and (School.is_followup(q.family)
+            and "РАБОТЫ ИЗ МЕСТНЫХ ЗАПАСОВ" or number(q.cost).." ЭХО")
             or flow=="passage_sign" and (q.consent and "ЗАПРОС ДОГОВОРА" or "ДОГОВОР БЕЗ ОПЛАТЫ")
             or q.command=="use" and (q.plan and "РАБОТА УЖЕ НАЗНАЧЕНА" or "НАЗНАЧЕНИЕ БЕЗ ОПЛАТЫ")
             or "ДЕЙСТВУЮЩИЙ ДОГОВОР"
@@ -275,7 +299,7 @@ function M.draw(s,g,u)
     if active then
         local progress=finite(active.completed) and finite(active.work)
             and "   ·   РАБОТЫ "..number(active.completed).."/"..number(active.work) or ""
-        text(s,u,x,y,w-48,"В РАБОТЕ: "..(presentation(s.world,active).title or "ПРОЕКТ")..progress,.48,c.accent)
+        text(s,u,x,y,w-48,"В РАБОТЕ: "..(quote_view(s.world,active,"project").title or "ПРОЕКТ")..progress,.48,c.accent)
         y=y-27
     end
     if right then
@@ -322,7 +346,7 @@ function M.action(s,action,persist)
             probe(s,"CLOSE")
             s.projects_sheet=nil
         elseif action=="projects_list" then
-            p.quote,p.flow,p.error,p.result,p.result_title=nil,nil,nil,nil,nil
+            p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=nil,nil,nil,nil,nil,nil
         elseif action=="projects_next" and not (p.quote or p.result) then
             local items=state(s)
             local n=math.max(1,math.ceil(#items/2))
@@ -348,6 +372,7 @@ function M.action(s,action,persist)
                 s.rng=EON.RNG.for_biosphere(w)
                 if s.archive_previews then s.archive_previews[p.slot]=nil end
                 p.quote,p.flow,p.error,p.result,p.result_title=nil,nil,nil,r,title
+                p.result_note=flow=="project" and School.result_note(q,r) or nil
                 probe(s,"SAVED",r and (r.ref or (r.data and r.data.id)))
             else
                 s.projects_preview=nil
