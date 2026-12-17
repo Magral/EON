@@ -18,6 +18,14 @@ end
 local function society_number(id)
     return type(id)=="string" and id:match("^civilization_(%d+)$")
 end
+local function culture_read(label,b,z)
+    if b==z then
+        return label..(z==1 and ": уже на пределе, без изменения." or ": без изменения.")
+    elseif percent(b)==percent(z) then
+        return label..": рост менее 0,01 п. п."
+    end
+    return label..": "..percent(b).." → "..percent(z).."."
+end
 local function creator_read(world,entry)
     if entry.kind~="chosen" or not world then return end
     local r=Creator.outcome(world,entry.ref,entry.year)
@@ -48,9 +56,28 @@ local function creator_read(world,entry)
             o.body="Зафиксирован первый эффект укрытий."
         end
         if o.body and context then o.body=o.body.." "..context end
+    elseif r.kind=="insight" then
+        o.short_caption="ПЕРВЫЙ ЭФФЕКТ"
+        local id=society_number(r.actors[1].id)
+        local short=id and ("Общество "..id) or "Общество"
+        o.place,o.short_place=z.society.name or short,short.." · "..amount(r.costs[1].amount).." Эха"
+        if r.action=="inspire" then
+            from,to=b.society.knowledge,z.society.knowledge
+            o.family,o.metric,o.title="ЗНАНИЯ","ЗАПАС ЗНАНИЙ ОБЩЕСТВА","Дар вдохновения"
+            local delta=to-from
+            local first=delta==0 and "Запас знаний не изменился." or
+                ("К общему запасу знаний прибавилось "..amount(delta)..".")
+            o.body=first.." "..culture_read("Почитание",b.society.reverence,z.society.reverence)
+            o.before,o.after=amount(from),amount(to)
+        else
+            from,to=b.society.conservation,z.society.conservation
+            o.family,o.metric,o.title="КУЛЬТУРА","БЕРЕЖЛИВОСТЬ · ШКАЛА","Выбор бережливости"
+            o.body=culture_read("Бережливость",from,to).." "..
+                culture_read("Сотрудничество",b.society.cooperation,z.society.cooperation)
+        end
     end
     if from==nil or to==nil then return end
-    o.before,o.after=percent(from),percent(to)
+    o.before,o.after=o.before or percent(from),o.after or percent(to)
     o.short_before,o.short_after=o.before,o.after
     return o
 end
@@ -146,7 +173,7 @@ function M.draw(s,x,y,w,h,o,u)
         u.text(s,x,y-h*.28,o.place,.48,C.muted)
         if o.note then u.text(s,x,y-h*.40,o.note,.45,C.text) end
     else
-        u.text(s,x,y-h*.33,o.place,.42,C.muted)
+        u.text(s,x,y-h*.33,o.short_place or o.place,.42,C.muted)
     end
 end
 return M

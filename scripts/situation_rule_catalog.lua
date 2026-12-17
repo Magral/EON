@@ -1,6 +1,7 @@
 -- Rules used by the live simulation, not authored episodes. A rule enumerates
 -- genuine subjects, scores eligible conditions and owns allowed actions.
 -- External views receive snapshots, never mutable world references.
+local SpeciesNames=require "scripts.species_names"
 local M={}
 local function num(x,d) return tonumber(x) or d or 0 end
 local function clamp(x,lo,hi) return math.max(lo,math.min(hi,x)) end
@@ -515,6 +516,35 @@ local function diplomacy_outcome(r,a,b)
         end
     end
 end
+local insight_fields={
+    inspire={knowledge=true,reverence=true},
+    conserve={conservation=true,cooperation=true},
+}
+local function insight_outcome(s,action_key)
+    local fields=insight_fields[action_key]
+    if not fields or type(s)~="table" or not present(s.id)
+        or (s.name~=nil and (not present(s.name) or #s.name>256)) then return end
+    local out={id=s.id,name=s.name}
+    for metric in pairs(fields) do
+        local n=s[metric]
+        if metric=="knowledge" then
+            if not finite(n) or n<0 then return end
+        elseif not probability(n) then return end
+        out[metric]=n
+    end
+    return out
+end
+local function insight_step(action_key,b,z,cost)
+    local chosen=choice("insight",action_key)
+    if not chosen or chosen.cost~=cost or b.id~=z.id or b.name~=z.name then return false end
+    for _,effect in ipairs(chosen.effects) do
+        local metric=effect.metric
+        local value=b[metric]+effect.amount
+        if metric~="knowledge" then value=clamp(value,0,1) end
+        if math.abs(z[metric]-value)>1e-10 then return false end
+    end
+    return true
+end
 function M.creator_outcome_snapshot(world,event,action_key)
     local echo=world.creator.influence
     if not finite(echo) then return end
@@ -531,6 +561,24 @@ function M.creator_outcome_snapshot(world,event,action_key)
     elseif event.kind=="recovery" and action_key=="restore" then
         local land=terrain_outcome(region(world,event.region_id))
         if land and land.id==event.region_id then return {echo=echo,region=land} end
+    elseif event.kind=="insight" and insight_fields[action_key] then
+        local v=society(world,event.society_id)
+        if not (v and type(v.culture)=="table") then return end
+        local display=present(v.name) and SpeciesNames.society(world,v)
+        -- The name seen in the live offer, not the legacy ecological role.
+        -- If the display falls back to the original label, retain only the ID.
+        local snapshot={id=v.id,name=display~=v.name and display or nil}
+        for metric in pairs(insight_fields[action_key]) do
+            local value
+            if metric=="knowledge" then value=v.knowledge else value=v.culture[metric] end
+            -- Newly founded societies do not have a reverence field until
+            -- the first use. Both existing effects read unset metrics as 0.
+            -- Bad non-numeric data still fails the typed reader below.
+            if value==nil then value=0 end
+            snapshot[metric]=value
+        end
+        local data=insight_outcome(snapshot,action_key)
+        if data then return {echo=echo,society=data} end
     end
 end
 
@@ -543,6 +591,9 @@ local function committed_facts(kind,action_key,t)
     elseif kind=="recovery" and action_key=="restore" then
         local r=terrain_outcome(t.region)
         if r then return {echo=t.echo,region=r} end
+    elseif kind=="insight" then
+        local v=insight_outcome(t.society,action_key)
+        if v then return {echo=t.echo,society=v} end
     end
 end
 
@@ -555,6 +606,9 @@ function M.creator_outcome(event_id,year,kind,action_key,cost,before,after)
     if kind=="war" then
         if b.relation.key~=z.relation.key or b.societies[1].id~=z.societies[1].id or b.societies[2].id~=z.societies[2].id then return end
         actors={actor("society",b.societies[1].id),actor("society",b.societies[2].id)}
+    elseif kind=="insight" then
+        if not insight_step(action_key,b.society,z.society,cost) then return end
+        actors={actor("society",b.society.id)}
     else
         if b.region.id~=z.region.id then return end
         actors={actor("region",b.region.id,b.region.id)}
@@ -569,6 +623,14 @@ function M.read_creator_outcome(log)
     if type(r)~="table" or r.model~=M.CREATOR_OUTCOME_MODEL or r.channel~="creator" or r.phase~="initial"
         or r.event_id~=log.event_id or r.year~=log.year then return end
     local x=M.creator_outcome(log.event_id,log.year,r.kind,r.action,log.cost,r.before,r.after)
-    if x and x.family==r.family and x.rule_id==r.rule_id then return x end
+    if not x or x.family~=r.family or x.rule_id~=r.rule_id then return end
+    if r.kind=="insight" then
+        local subject=type(r.actors)=="table" and r.actors[1]
+        local paid=type(r.costs)=="table" and r.costs[1]
+        if type(subject)~="table" or subject.kind~="society" or subject.id~=log.society_id
+            or subject.id~=x.actors[1].id or subject.region_id~=nil or r.actors[2]~=nil
+            or type(paid)~="table" or paid.resource~="echo" or paid.amount~=log.cost or r.costs[2]~=nil then return end
+    end
+    return x
 end
 return M

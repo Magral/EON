@@ -104,5 +104,132 @@ for _,p in ipairs({{1466206,150,10,110,"temperate_forest"},{87867631,182,12,52,"
     assert(changed.planet.map.regions[p[4]].disturbance==b.disturbance)
 end
 
-print("EON CREATOR OUTCOMES PASS: three genuine diplomacy choices, two restoration worlds, native costs and measured initial effects, no invented peace or legacy facts")
+local Slots=require "scripts.world_slots"
+local View=require "scripts.chronicle_situation_view"
+local SpeciesNames=require "scripts.species_names"
+local function ordinary_insight(seed,year,event_id)
+    local w=assert(Slots.new_standard(seed,true,true))
+    local function persist() return true end
+    for _=1,28 do
+        local r=assert(T.start(w))
+        while r.phase=="seeking" do w,r=T.advance_detached(w,persist);assert(w,r) end
+        local q=w.creator.pending
+        if q then
+            if q.kind=="insight" and q.id==event_id and w.meta.year==year then return w,q end
+            assert(E.Creator.choose(w,q.id,"observe"));E.Chronicle.collect(w)
+        elseif r.phase=="choice" and r.choice_kind=="community" then
+            w=assert(T.resolve_community(w,r.choice_id,"delegate",persist))
+        end
+        if w.meta.year>year then break end
+    end
+    error("missing insight in a fresh, normal turn: "..seed.."/"..year)
+end
+local function chronicle_record(w,q)
+    E.Chronicle.collect(w)
+    for i=#w.chronicle.entries,1,-1 do
+        local e=w.chronicle.entries[i]
+        if e.source=="creator" and e.kind=="chosen" and e.ref==tostring(q.id) and e.year==w.meta.year then return e end
+    end
+    error("missing ordinary Chronicle record")
+end
+local function layout(v,width,height)
+    local text={}
+    View.draw({},width/2,height/2,width,height,v,{
+        box=function()end,
+        text=function(_,_,_,line) text[#text+1]=line end,
+        colors={}
+    })
+    return table.concat(text," ")
+end
+for _,p in ipairs({{1466206,86,6,"inspire",12},{87867631,118,8,"conserve",9}}) do
+    local seed,year,id,action,cost=unpack(p)
+    local w,q=ordinary_insight(seed,year,id)
+    local v=assert(find_society(w,q.society_id))
+    local display=assert(SpeciesNames.society(w,v))
+    assert(display~=v.name,"native receipt must use the same procedural name as the Creator prompt")
+    local no,unrecorded=choose(w,q,"observe")
+    assert(not unrecorded and no.creator.influence==w.creator.influence)
+    local out,r=choose(w,q,action)
+    local live=assert(find_society(out,q.society_id))
+    assert(r.kind=="insight" and r.action==action and r.family=="knowledge" and r.rule_id=="society_knowledge"
+        and r.phase=="initial" and r.costs[1].amount==cost and r.actors[1].id==v.id and not r.actors[1].region_id
+        and not r.actors[2] and w.creator.influence-out.creator.influence==cost)
+    assert(r.before.society.name==display and r.before.society.id==v.id
+        and r.after.society.id==v.id and r.after.society.name==display)
+    assert(equal(w.rng_states,out.rng_states) and equal(v.science,live.science)
+        and equal(v.technology,live.technology) and v.tech_level==live.tech_level)
+    assert(out.creator.effects[#out.creator.effects].remaining==(action=="inspire" and 4 or 5))
+    local b,z=r.before.society,r.after.society
+    if action=="inspire" then
+        assert(near(b.knowledge,v.knowledge) and near(z.knowledge,live.knowledge)
+            and near(z.knowledge-b.knowledge,.22) and near(z.reverence,math.min(1,b.reverence+.018))
+            and not z.conservation and v.culture.conservation==live.culture.conservation
+            and v.culture.cooperation==live.culture.cooperation)
+    else
+        assert(not b.knowledge and not z.knowledge and z.conservation>b.conservation and z.cooperation>b.cooperation
+            and near(z.conservation,math.min(1,b.conservation+.018))
+            and near(z.cooperation,math.min(1,b.cooperation+.009)) and z.conservation==live.culture.conservation
+            and z.cooperation==live.culture.cooperation and v.knowledge==live.knowledge)
+    end
+    local entry=chronicle_record(out,q)
+    local view=assert(View.read(entry,out))
+    assert(view.place==display and not view.region and view.caption=="НАЧАЛЬНЫЙ ЭФФЕКТ"
+        and view.note:find(tostring(cost).." Эха",1,true))
+    assert(not view.body:find("технолог",1,true) and not view.body:find("лет",1,true))
+    local edit=assert(require("scripts.chronicle_view").timeline_edit(out,entry,view))
+    assert(edit.title==(action=="inspire" and "Дар вдохновения" or "Выбор бережливости")
+        and edit.recap==display and not edit.region)
+    local wide,small=layout(view,456,287),layout(view,263,140)
+    assert(wide:find(view.place,1,true) and wide:find(tostring(cost).." Эха",1,true)
+        and small:find(tostring(cost).." Эха",1,true) and small:find("ПЕРВЫЙ ЭФФЕКТ",1,true))
+    if action=="inspire" then assert(view.before:find("%%")==nil and view.after:find("%%")==nil) end
+    assert(E.Save.save(out,"insight-receipt"))
+    local loaded=assert(E.Save.load("insight-receipt"))
+    assert(equal(r,E.Creator.outcome(loaded,id,year)))
+    local changed=assert(find_society(loaded,v.id))
+    changed.knowledge=123
+    changed.culture.conservation,changed.culture.cooperation=0,0
+    changed.name="Новое название"
+    assert(equal(view,View.read(entry,loaded))) -- no lookups of subsequent actors or cultures
+    local last=loaded.creator.log[#loaded.creator.log]
+    local current=copy(last)
+    local mutations={
+        function(e)e.outcome=nil end,
+        function(e)e.society_id="civilization_99" end,
+        function(e)e.outcome.actors[1].region_id=1 end,
+        function(e)e.outcome.costs[1].amount=1 end,
+        function(e)e.outcome.after.society.id="civilization_99" end,
+        function(e)e.outcome.after.society[action=="inspire" and "knowledge" or "conservation"]=-1 end,
+        function(e)e.outcome.after.society[action=="inspire" and "reverence" or "cooperation"]=.001 end,
+    }
+    for _,patch in ipairs(mutations) do
+        local damaged=copy(current);patch(damaged)
+        loaded.creator.log[#loaded.creator.log]=damaged
+        assert(not View.read(entry,loaded),"damaged/absent data must use the old Chronicle path")
+    end
+    local without_name=copy(w)
+    local unnamed=assert(find_society(without_name,v.id))
+    unnamed.species_id="old_missing_taxon"
+    assert(SpeciesNames.society(without_name,unnamed)==v.name)
+    local fallback,nil_name=choose(without_name,q,action)
+    assert(not nil_name.before.society.name and not nil_name.after.society.name)
+    assert(View.read(chronicle_record(fallback,q),fallback).place=="Общество "..v.id:match("%d+$"))
+    -- Controls are copies of the legitimate prompt, not claimed as natural saturation.
+    local capped=copy(w)
+    local culture=assert(find_society(capped,v.id)).culture
+    culture.conservation,culture.cooperation,culture.reverence=1,1,1
+    local limit=choose(capped,q,action)
+    local capped_view=assert(View.read(chronicle_record(limit,q),limit))
+    assert(capped_view.body:find("уже на пределе, без изменения",1,true))
+    assert((capped_view.before==capped_view.after)==(action=="conserve"))
+    culture.conservation,culture.cooperation,culture.reverence=.999999,.999999,.999999
+    local slight=choose(capped,q,action)
+    local slight_view=assert(View.read(chronicle_record(slight,q),slight))
+    assert(slight_view.body:find("рост менее 0,01 п. п.",1,true)
+        and not slight_view.body:find("без изменения",1,true))
+    print(("EON INSIGHT initial seed=%d y%d/s%d event=%d chronicle=%d actor=%s choice=%s echo %.2f->%.2f: %s"):
+        format(seed,year,out.planet.climate.season_index,id,entry.id,v.id,action,r.before.echo,r.after.echo,display.." · "..view.body))
+end
+
+print("EON CREATOR OUTCOMES PASS: three genuine diplomacy choices, two restoration worlds, two new insight worlds, native costs and measured initial effects, no invented peace or legacy facts")
 return true

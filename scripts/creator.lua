@@ -6,11 +6,12 @@ local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function number(x,d) return tonumber(x) or d or 0 end
 local cadence={low=28,medium=16,high=8}
 local Rules=require "scripts.situation_rule_catalog"
-local function log(c,year,kind,id,detail,cost,region_id,outcome)
+local function log(c,year,kind,id,detail,cost,region_id,outcome,society_id)
     local key=({chosen="chosen",strategic_support="chosen",observed="observed",expired="expired",effect_complete="completed",effect_lost="lost"})[kind]
     if key and c.accounting then c.accounting[key]=(c.accounting[key] or 0)+1 end
     if cost and c.accounting then c.accounting.spent=c.accounting.spent+cost end
-    c.log[#c.log+1]={year=year,kind=kind,event_id=id,detail=detail,cost=cost,region_id=region_id,outcome=outcome}
+    c.log[#c.log+1]={year=year,kind=kind,event_id=id,detail=detail,cost=cost,region_id=region_id,
+        outcome=outcome,society_id=society_id}
     if #c.log>128 then table.remove(c.log,1) end
 end
 function M.initialize(world)
@@ -92,7 +93,7 @@ function M.choose(world,event_id,choice_id)
     local after=before and Rules.creator_outcome_snapshot(world,e,choice_id)
     local outcome=Rules.creator_outcome(e.id,year,e.kind,choice_id,chosen.cost,before,after)
     if effect.remaining>0 then c.effects[#c.effects+1]=effect end
-    log(c,year,"chosen",e.id,chosen.label,chosen.cost,nil,outcome)
+    log(c,year,"chosen",e.id,chosen.label,chosen.cost,nil,outcome,outcome and e.kind=="insight" and e.society_id or nil)
     c.pending=nil
     return true
 end

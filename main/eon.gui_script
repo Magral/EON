@@ -5107,6 +5107,12 @@ local function draw_creator_decision_modal(self,g)
     local w=math.min(g.width*.88,1080)
     local h=math.min(g.height*.84,700)
     local x,y=g.width*.5,g.height*.5
+    local card_h=math.min(154,h*.34)
+    local card_y=y-h*.238
+    local goals=require "scripts.creator_civic_goal"
+    local goal=w>=700 and goals.lines(goals.read(self.world,situation))
+    local facts_h=goal and (goal.stocks and 64 or 39)
+    local facts_bottom=card_y+card_h*.5+5
     local gold=vmath.vector4(.78,.56,.28,1)
     add_box(self,x,y,w+4,h+4,vmath.vector4(.14,.25,.32,1))
     add_box(self,x,y,w,h,vmath.vector4(.028,.062,.10,1))
@@ -5118,7 +5124,13 @@ local function draw_creator_decision_modal(self,g)
     add_text(self,x,y+h*.5-72,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
     local banner_w, banner_h = w-48, math.min(142,h*.29)
-    local banner_y = y+h*.5-87-banner_h*.5
+    local banner_top=y+h*.5-87
+    if goal then
+        local available=banner_top-facts_bottom-facts_h-6
+        if available>=72 then banner_h=math.min(banner_h,available)
+        else goal=nil end
+    end
+    local banner_y = banner_top-banner_h*.5
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
     local region=ChronicleArt.creator_site(self.world,event)
     local biome=region and EON.Biomes[region.biome]
@@ -5136,10 +5148,22 @@ local function draw_creator_decision_modal(self,g)
         end
     end
 
-    add_box(self,x,y-13,banner_w,31,vmath.vector4(.035,.075,.095,.98))
-    local context=add_text(self,x,y-13,sheet.context(situation,Story.names.context(self.world,event),self.world),.49,COLORS.muted)
-    gui.set_size(context,vmath.vector3((banner_w-30)/.49,58,0))
-    gui.set_line_break(context,true)
+    local caption=sheet.context(situation,Story.names.context(self.world,event),self.world)
+    if goal then
+        local top=facts_bottom+facts_h
+        add_box(self,x,top-facts_h*.5,banner_w,facts_h,vmath.vector4(.035,.075,.095,.98))
+        add_text(self,x,top-10,caption,.43,COLORS.muted)
+        add_text(self,x,top-24,goal.title,.48,COLORS.text)
+        if goal.stocks then
+            add_text(self,x,top-38,goal.stocks,.43,COLORS.muted)
+            add_text(self,x,top-52,goal.note,.44,COLORS.selected)
+        end
+    else
+        add_box(self,x,y-13,banner_w,31,vmath.vector4(.035,.075,.095,.98))
+        local context=add_text(self,x,y-13,caption,.49,COLORS.muted)
+        gui.set_size(context,vmath.vector3((banner_w-30)/.49,58,0))
+        gui.set_line_break(context,true)
+    end
 
     local options=sheet.options(situation,EON.Creator.options(self.world))
     local seed=self.world.meta.seed
@@ -5147,9 +5171,7 @@ local function draw_creator_decision_modal(self,g)
     local light=math.floor(((climate and climate.insolation) or .80)*12+.5)
     local count=math.max(1,#options)
     local gap=12
-    local card_h=math.min(154,h*.34)
     local card_w=(w-48-gap*(count-1))/count
-    local card_y=y-h*.238
     local art_h=card_h*.45
     local accents={
         vmath.vector4(.12,.45,.40,1),

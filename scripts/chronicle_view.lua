@@ -361,6 +361,10 @@ end
 -- for the existing Facts plate. An older bare title remains a bare title.
 function M.timeline_edit(world,event,observed,biomes)
     if observed then
+        if observed.origin=="creator" and observed.rule=="society_knowledge" and observed.title
+            and event.source=="creator" and event.kind=="chosen" then
+            return {title=observed.title,family=observed.family,recap=observed.place}
+        end
         local title
         if observed.rule=="education_institution" then
             title=observed.short_after=="Школа" and "Открылась школа"
