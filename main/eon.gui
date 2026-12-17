@@ -54,3 +54,12 @@ materials {
   name: "chronicle_plate"
   material: "/hybrid/chronicle_plate.material"
 }
+
+textures {
+  name: "alpine_kit"
+  texture: "/hybrid/alpine_kit.atlas"
+}
+materials {
+  name: "alpine_backdrop"
+  material: "/hybrid/alpine_backdrop.material"
+}

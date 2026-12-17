@@ -2003,8 +2003,12 @@ local function draw_region_panorama(self, g)
     local scene_y, scene_height = 287, 298
     add_box(self, center, scene_y, width, scene_height + 2, COLORS.border)
     add_box(self, center, scene_y, width - 2, scene_height, COLORS.panel_alt)
-    draw_region_landscape(self, summary, center, scene_y, width - 2, scene_height, true)
-    draw_ocean_glints(self, summary, center, scene_y, width - 2, scene_height)
+    local alpine = summary.biome=="alpine" and require("scripts.alpine_panorama").draw(
+        self,summary,center,scene_y,width-2,scene_height,{box=add_box})
+    if not alpine then
+        draw_region_landscape(self, summary, center, scene_y, width - 2, scene_height, true)
+        draw_ocean_glints(self, summary, center, scene_y, width - 2, scene_height)
+    end
 
     -- Captions belong to the frame, never to the illustration or motion layer.
     local caption_y, column = 108, width * .5 - 5
