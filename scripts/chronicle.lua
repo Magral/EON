@@ -227,6 +227,7 @@ local function normalize(world,source,e)
         item.region_id=(e.region_ids or {})[1] or 0
     elseif source=="biome" then item.kind="biome"; item.detail=tostring(e.from).." → "..tostring(e.to)
     elseif source=="recovery" then item.kind="recovery"; item.detail=tostring(e.cause or "")
+    elseif source=="civilization" and e.kind=="technology" then item.ref=e.ref
     elseif source=="strategy" or source=="passage" then item.ref=e.ref;item.data=e.data
     elseif source=="creator" then item.ref=tostring(e.event_id or "")
     elseif source=="politics" then item.ref=tostring(e.a_id or "").."|"..tostring(e.b_id or "")
@@ -506,6 +507,15 @@ function M.collect(world,native_disaster)
         e.id=h.sequence
         e.order=nil; e.index=nil
         -- Only link actual logged relationships, not guessed correlations.
+        local applied=e.source=="strategy" and e.kind=="strategic_finished" and e.data
+            and e.data.family=="workshop_practical" and e.data.measure and e.data.measure.last
+        if applied and type(applied.native_ref)=="string" then
+            for i=#h.entries,1,-1 do
+                local p=h.entries[i]
+                if p.source=="civilization" and p.kind=="technology" and p.ref==applied.native_ref
+                    and p.society_id==e.society_id then e.related_id=p.id;break end
+            end
+        end
         if e.source=="creator" or e.kind=="peace" or e.predecessor_id or e.kind=="extinction" or e.kind=="collapse_record" or e.kind=="k2_civic_reserve_used" or e.kind=="k2_tidal_survey_measured" then
         for i=#h.entries,1,-1 do
             local p=h.entries[i]

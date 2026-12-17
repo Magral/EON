@@ -1,6 +1,8 @@
 -- Autonomous civilization simulation, population counts are people;
 -- one biosphere population unit corresponds to 100 individuals at founding.
 local M = {}
+local CivicTech=require "scripts.civic_technology_rules"
+local Projects=require "scripts.strategic_projects"
 local K2Supply = require "scripts.kalduzh_settlement_supply"
 local K2Reserve = require "scripts.kalduzh_civic_reserve"
 M.k2_reserve_offer=K2Reserve.offer
@@ -23,15 +25,7 @@ end
 local function species_by_id(world,id)
     for _, s in ipairs(world.planet.biosphere.species) do if s.id==id then return s end end
 end
-local SUBSISTENCE = {
-    general = {name="Смешанное хозяйство", technology="Земледелие и разведение"},
-    kalduzh_subglacial = {name="Подлёдные маты",technology="Защищённое хранение"},
-    kalduzh_tidal = {name="Береговые маты",technology="Береговые упоры"},
-    aquatic = {name="Водное хозяйство", innovation="managed_filtration", technology="Управляемые фильтрационные угодья",
-        biomes={ocean=true, wetland=true}},
-    pastoral = {name="Маршрутное хозяйство", innovation="seasonal_ranges", technology="Сезонные маршруты выпаса",
-        biomes={grassland=true, savanna=true}}
-}
+local SUBSISTENCE=CivicTech.subsistence
 
 local function founding_subsistence(species, biome)
     if SUBSISTENCE.aquatic.biomes[biome] and (species.habitats.ocean or 0) >= .60 then
@@ -378,13 +372,7 @@ local function harvest(world,r,amount)
     end
     return taken,best_source,best_name,best_taken,total*.12
 end
-local TECHS={
-    {id="tools",name="Ранние орудия",knowledge=1.5,materials=.3},
-    {id="agriculture",name="Земледелие и разведение",knowledge=5,materials=1.2},
-    {id="metallurgy",name="Металлургия",knowledge=12,materials=3},
-    {id="urbanism",name="Городское хозяйство",knowledge=24,materials=5}
-}
-M.TECHS=TECHS
+M.TECHS=CivicTech.list
 -- One evaluator for native ranking and the optional exact civic quote.
 local function expansion_site(world,i,used,source,profile)
     local r=world.planet.map.regions[i]
@@ -502,8 +490,15 @@ local function develop(world,v,year,choose_expansion,record_intake)
     v.culture.cooperation=unit(v.culture.cooperation+.008*(.7-security))
     v.culture.curiosity=unit(v.culture.curiosity+.006*(security-.4))
     v.culture.conservation=unit(v.culture.conservation+.004*(1-security)-.001*security)
-    v.knowledge=v.knowledge+(.045+.12*v.culture.curiosity)*security*math.min(3,.5+population/100)
-    local tech=TECHS[v.tech_level+1]
+    local regular=CivicTech.annual_knowledge(v.culture.curiosity,security,population)
+    v.knowledge=v.knowledge+regular
+    local tech=CivicTech.next(v)
+    local application=Projects.applied_training(world,v,year,tech,regular,materials)
+    if application then
+        v.knowledge=v.knowledge+application.knowledge
+        materials=materials-application.materials
+    end
+    local opened,native_name,native_ref
     if tech and v.knowledge>=tech.knowledge and materials>=tech.materials then
         local left=tech.materials
         for _,s in ipairs(c.settlements) do
@@ -512,10 +507,15 @@ local function develop(world,v,year,choose_expansion,record_intake)
             end
         end
         v.tech_level=v.tech_level+1
-        local specialized_technology=v.tech_level==2 and profile.innovation
-        v.technologies[#v.technologies+1]=specialized_technology or tech.id
-        event(world,"technology",year,v,0,specialized_technology and profile.technology or tech.name)
+        opened,native_name=CivicTech.native_outcome(v,tech)
+        v.technologies[#v.technologies+1]=opened
+        local native=event(world,"technology",year,v,0,native_name)
+        if application then
+            native_ref=application.p.id.."/native/"..year
+            native.ref=native_ref
+        end
     end
+    if application then Projects.confirm_applied_training(world,application,opened,native_name,native_ref) end
     if v.tech_level<1 then return end
     local used=occupied(c)
     local parent,best,best_score,best_site=nil,nil,0,nil

@@ -197,6 +197,7 @@ function M.step(world,year)
     end
     -- Stable order; energy and institute investments draw on actual settlement stocks.
     local clean,weighted,contributions={},{},{}
+    local school_work=Projects.has_joint_research(world) and {}
     for _,v in ipairs(c.societies) do
         if by_id[v.id] then clean[v.id]=0; weighted[v.id]=0; contributions[v.id]={} end
     end
@@ -229,6 +230,9 @@ function M.step(world,year)
                 q.institute*security*funding*(.5+.5*s.energy_coverage)
             local before=q.knowledge
             local ordinary_gain=gain
+            if school_work then
+                school_work[town.id]={field=q.focus,gain=math.min(ordinary_gain,math.max(0,12-before))}
+            end
             gain=gain+Projects.research(world,town,q,gain,year)
             q.knowledge=math.min(12,q.knowledge+gain)
             if institution and q.knowledge>before then
@@ -324,6 +328,9 @@ function M.step(world,year)
                 local gain=n(list[f.id])
                 local learning=.012+.035*t.literacy+.025*unit(v.culture.curiosity)
                 gain=gain+Passages.teach(world,v,f.id,12-s.progress[f.id]-gain,year,learning)
+                if school_work and not s.discoveries[f.id] and s.progress[f.id]+gain<f.threshold then
+                    gain=gain+Projects.joint_research(world,v,f.id,school_work,12-s.progress[f.id]-gain,year)
+                end
                 if gain>highest then highest=gain; s.focus=f.id end
                 s.progress[f.id]=clamp(s.progress[f.id]+gain,0,12)
                 if not s.discoveries[f.id] and s.progress[f.id]>=f.threshold and (f.id~="information" or t.era>=2) then

@@ -5,7 +5,8 @@ local Passage=require "scripts.passage_project_view"
 local School=require "scripts.school_project_view"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
-    strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН"}
+    strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН",
+    strategic_preparation_ended="ПОДГОТОВКА ЗАКРЫТА"}
 local failures={
     strategic_unavailable="Не хватает ресурсов или изменились условия.",
     strategic_save_failed="Не удалось сохранить поддержку. Эхо не списано.",
@@ -64,7 +65,7 @@ local function state(s)
     local cache=s.projects_preview
     local y,z,e=w.meta.year,w.planet.climate.season_index,w.creator.influence
     if cache and cache.world==w and cache.region==r and cache.year==y
-        and cache.season==z and cache.echo==e then return cache.items,cache.active,cache.last,cache.right end
+        and cache.season==z and cache.echo==e then return cache.items,cache.active,cache.last,cache.right,cache.preparation end
     local a,entry
     for _,p in ipairs(Turn.strategic_active and Turn.strategic_active(w) or {}) do
         if p.region==r then a=p;break end
@@ -86,10 +87,21 @@ local function state(s)
     for _,p in ipairs(Turn.passage_rights and Turn.passage_rights(w) or {}) do
         if p.to==r and (p.mode=="schools" or p.mode=="materials") then right=p;break end
     end
+    local plan
+    for actor,p in pairs(Turn.strategic_technology_preparations and Turn.strategic_technology_preparations(w) or {}) do
+        if p.actor==actor and p.region==r and type(p.id)=="string" and type(p.parent)=="string"
+            and finite(p.deadline) and p.deadline>=y then
+            for _,town in ipairs(w.civilization.settlements) do
+                if town.id==p.town and town.region_id==r and town.civilization_id==actor
+                    and finite(town.population) and town.population>0 and (not plan or p.id<plan.id) then plan=p;break end
+            end
+        end
+    end
+    local preparation=School.preparation(plan)
     local items=quotes(w,r)
     -- Avoid hashing the whole world on repeated map redraws.
-    s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry,right=right}
-    return items,a,entry,right
+    s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry,right=right,preparation=preparation}
+    return items,a,entry,right,preparation
 end
 local function text(s,u,x,y,w,line,scale,ink)
     local n=u.text(s,x,y,line,scale,ink)
@@ -153,7 +165,8 @@ local function quote_view(w,q,flow)
             local origin=settlement(w,q.town,q.region,q.actor)
             local sc=origin and origin.science
             local institute=sc and (sc.institute==1 and "Научная школа" or sc.institute==2 and "Университет")
-            local offer=School.describe(q,origin,institute,settlement(w,q.other,q.destination,q.partner))
+            local offer=School.describe(q,origin,institute,settlement(w,q.other,q.destination,q.partner),
+                q.family=="joint_research" and origin and specialty(w,q) or nil)
             if offer then return offer end
         end
         return presentation(w,q)
@@ -181,9 +194,9 @@ function M.draw(s,g,u)
     end
     local p=current(s)
     if not p then s.projects_sheet=nil end
-    local items,active,last,right=state(s)
+    local items,active,last,right,preparation=state(s)
     if not p then
-        if #items==0 and not active and not last and not right then return end
+        if #items==0 and not active and not last and not right and not preparation then return end
         s.projects_entry={world=s.world,slot=s.world_index,region=s.selected_region}
         u.button(s,g.side_left+g.side_width*.5,36,g.side_width-12,32,"ПРОЕКТЫ","projects_open",false)
         return
@@ -268,7 +281,7 @@ function M.draw(s,g,u)
         actor=last.civilization_id,field=last.data and last.data.field
     })))
     local h=128+math.max(1,visible)*63+(active and 27 or 0)+(last and 25 or 0)
-        +(right and 27 or 0)+(outcome and 24 or 0)
+        +(right and 27 or 0)+(preparation and 25 or 0)+(outcome and 24 or 0)
     local x,top,bottom,w=scene(s,g,u,h)
     u.text(s,x,top-23,"ПРОЕКТЫ   /   РЕГИОН "..p.region,.62,c.selected)
     u.text(s,x,top-49,echo,.44,c.muted)
@@ -301,6 +314,10 @@ function M.draw(s,g,u)
             and "   ·   РАБОТЫ "..number(active.completed).."/"..number(active.work) or ""
         text(s,u,x,y,w-48,"В РАБОТЕ: "..(quote_view(s.world,active,"project").title or "ПРОЕКТ")..progress,.48,c.accent)
         y=y-27
+    end
+    if preparation then
+        text(s,u,x,y,w-48,preparation,.48,c.accent)
+        y=y-25
     end
     if right then
         local kind=right.mode=="materials" and "ПОСТАВКИ" or "УНИВЕРСИТЕТ"

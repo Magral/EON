@@ -269,6 +269,8 @@ end
 
 function M.strategic_active(w) return Projects.active(w) end
 function M.strategic_journal(w) return Projects.journal(w) end
+function M.strategic_technology_preparations(w) return Projects.technology_preparation(w) end
+function M.strategic_mentorships(w) return Projects.mentorships(w) end
 
 local function strategic_blocked(w)
     if not Projects.enabled(w) or Community.blocker(w) or legacy_busy(w) then return true end

@@ -5,9 +5,10 @@ local labels={
     outreach_program={"Выездное обучение","ПОДГОТОВКА ОБУЧЕНИЯ"},
     workshop_retool={"Оснастить производство","ОТКРЫТЫЙ ПРОЕКТ"},
     outreach_lesson={"Провести выездной урок","ОТКРЫТЫЙ ПРОЕКТ"},
+    joint_research={"Совместное исследование","РАБОТА ДВУХ ШКОЛ"},
 }
 local first={workshop_program=true,outreach_program=true}
-local follow={workshop_retool=true,outreach_lesson=true}
+local follow={workshop_retool=true,outreach_lesson=true,joint_research=true}
 function M.order(kind)
     if follow[kind] then return 1 end
     if kind=="workshop_program" then return 2 end
@@ -23,7 +24,21 @@ end
 local function number(v,digits)
     return (("%."..digits.."f"):format(v):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
 end
-function M.describe(q,origin,institution,target)
+local function tech(raw)
+    if type(raw)~="table" or type(raw.id)~="string" or raw.id==""
+        or type(raw.name)~="string" or raw.name=="" or not n(raw.knowledge) or raw.knowledge<=0
+        or not n(raw.materials) or raw.materials<=0 or not n(raw.fee) or raw.fee<=0
+        or not n(raw.years) or raw.years<1 or raw.years%1~=0 then return end
+    return raw
+end
+local function joint(q,origin,target)
+    return origin and target and origin.science and target.science
+        and n(origin.science.institute) and origin.science.institute>0
+        and n(target.science.institute) and target.science.institute>0
+        and type(q.mentorship)=="string" and q.mentorship~="" and n(q.materials) and q.materials>0
+        and n(q.partner_materials) and q.partner_materials>0
+end
+function M.describe(q,origin,institution,target,field)
     local info=labels[q.family]
     if not info then return end
     local site=institution and (institution.." · регион "..q.region)
@@ -35,6 +50,15 @@ function M.describe(q,origin,institution,target)
         p.aim="Школа подготовит занятия. Если справится, можно будет назначить урок у соседей."
     elseif q.family=="workshop_retool" then
         p.aim="При выполнении работ поселение вложит материалы в производство своего общества."
+    elseif q.family=="joint_research" then
+        p.aim="Результат возможен, только если обе школы выполнят свои работы."
+        if joint(q,origin,target) then
+            p.site="Школа ученика — регион "..q.region.." · наставник — регион "..q.destination
+            p.evidence=field and "Общая тема: "..field.."." or nil
+            p.local_cost=false
+            p.funding="За работу из запасов: ученик "..number(q.materials,4).." ед., наставник "
+                ..number(q.partner_materials,4).." ед. материалов."
+        end
     else
         p.aim="Если урок состоится, соседнее поселение получит часть знаний школы."
         if origin and target and n(q.recipient_materials) and q.recipient_materials>0 then
@@ -49,19 +73,77 @@ function M.describe(q,origin,institution,target)
         p.note="У школы одна программа за раз. Поддержка не запускает ход."
     else
         p.note="Эхо не расходуется. Материалы списываются только за выполненную работу."
-        p.button=q.family=="workshop_retool" and "НАЗНАЧИТЬ ОСНАЩЕНИЕ" or "НАЗНАЧИТЬ УРОК"
+        p.button=q.family=="workshop_retool" and "НАЗНАЧИТЬ ОСНАЩЕНИЕ"
+            or q.family=="joint_research" and "НАЗНАЧИТЬ ИССЛЕДОВАНИЕ" or "НАЗНАЧИТЬ УРОК"
+    end
+    local candidate=q.family=="workshop_retool" and origin and tech(q.technology_target)
+    if candidate and n(q.materials) and q.materials>0 then
+        p.aim="Возможная технология: "..candidate.name.."."
+        p.evidence="Для открытия: "..number(candidate.knowledge,4).." очков знаний и "
+            ..number(candidate.materials,4).." ед. материалов общества."
+        p.funding="Местные материалы: оснащение до "..number(q.materials,4).." ед., подготовка отдельно "
+            ..number(candidate.fee,4).." ед. при выполнении условий."
+        p.local_cost=false
+        p.note="До "..candidate.years.." лет после оснащения. Открытие не гарантировано."
+    elseif q.family=="joint_research" then
+        p.note="Назначение не тратит Эхо или материалы. Открытие не гарантировано."
     end
     return p
 end
 function M.result_note(q,e)
     if not labels[q.family] or e.kind~="strategic_supported" then return end
+    local m=e.data and e.data.measure or {}
+    local t=q.family=="workshop_retool" and tech(m.technology_target)
+    if t then return "Оснащение назначено. Подготовка к «"..t.name.."» ещё не началась." end
+    if q.family=="joint_research" then
+        return "Работа двух школ назначена. Материалы не списаны, открытия ещё нет."
+    end
     return first[q.family] and "Подготовка ещё не началась. Новое действие откроется после завершения программы."
         or "Работа назначена, но ещё не выполнена. Пока материалы не списаны."
 end
+local ended={
+    deadline="срок прошёл, условия не сложились",
+    lost_school="школа больше не может вести работу",
+    target_changed="цель больше не актуальна",
+    requirements_already_met="условия уже выполнены без подготовки",
+}
+function M.preparation(row)
+    local t=row and tech(row.target)
+    if t and n(row.deadline) then
+        return t.name.." · подготовка до "..row.deadline.." г. · "..number(t.fee,4).." ед. ещё не списаны"
+    end
+end
 function M.outcome(e,current_offers)
     local d=e and e.data
-    if not d or not labels[d.family] then return end
+    if not d then return end
     local m=d.measure or {}
+    if d.family=="workshop_practical" then
+        if e.kind=="strategic_preparation_ended" then
+            local t,why=tech(m.technology_target),ended[m.reason]
+            if t and why and m.materials==0 then
+                return t.name..": "..why..". Расхода не было."
+            end
+        elseif e.kind=="strategic_finished" then
+            m=m.last or {}
+            local t=tech(m.technology_target)
+            if t and n(m.materials) and m.materials>0 then
+                local paid="Расход на подготовку: "..number(m.materials,4).." ед."
+                if m.native_opened==true and m.native_technology==t.id
+                    and (m.native_name==nil or m.native_name==t.name) then
+                    return "Открыта технология «"..t.name.."». "..paid
+                elseif m.native_opened==false then
+                    return paid.." Технология в этот ход не открылась."
+                end
+                return paid
+            end
+        end
+        return
+    end
+    if not labels[d.family] then return end
+    if e.kind=="strategic_failed" and d.family=="joint_research" then
+        if m.reason=="deadline" then return "Школы не выполнили совместную работу в срок." end
+        if m.reason=="lost_target" then return "Одна из школ больше не может участвовать." end
+    end
     if e.kind=="strategic_finished" then
         if first[d.family] then
             local kind=d.family=="workshop_program" and "workshop_retool" or "outreach_lesson"
@@ -75,6 +157,13 @@ function M.outcome(e,current_offers)
             end
         end
         m=m.last or m
+    end
+    if d.family=="joint_research" and (e.kind=="strategic_finished" or e.kind=="strategic_work")
+        and m.teacher==d.other and m.learner==d.town and m.field==d.field
+        and n(m.materials) and m.materials>0 and n(m.partner_materials) and m.partner_materials>0
+        and n(m.knowledge) and m.knowledge>0 then
+        return "+"..number(m.knowledge,5).." к исследованиям. Расход: ученик "
+            ..number(m.materials,4)..", наставник "..number(m.partner_materials,4).." ед. материалов."
     end
     if d.family=="workshop_retool" and n(m.industry_added) and m.industry_added>0 then
         return "Производство усилено: +"..number(m.industry_added,6).." к промышленному показателю."

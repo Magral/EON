@@ -111,6 +111,22 @@ local function stop_choice(w)
     end
     return w
 end
+local function ordinary_stop(w)
+    local r=assert(T.start(w))
+    local count=0
+    while r.phase=="seeking" do
+        w,r=T.advance_detached(w,save)
+        assert(w,r)
+        count=count+1
+        assert(count<400)
+    end
+    if r.phase=="choice" and r.choice_kind=="creator" then
+        assert(E.Creator.choose(w,r.choice_id,"observe"));E.Chronicle.collect(w)
+    elseif r.phase=="choice" and r.choice_kind=="community" then
+        w=assert(T.resolve_community(w,r.choice_id,"delegate",save))
+    end
+    return w
+end
 local function choose(s,k)
     for _=1,4 do
         local buttons=draw(s)
@@ -173,17 +189,75 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
         assert(unlocked:find("новое действие открыто",1,true))
         choose(view,names[2])
         local allowed,detail=draw(view)
+        local candidate=view.projects_sheet.quote.technology_target
         assert(allowed.projects_confirm and detail:find(names[3],1,true)
-            and detail:find("Эхо не расходуется",1,true))
+            and detail:find(candidate and "Открытие не гарантировано" or "Эхо не расходуется",1,true))
+        if candidate then
+            assert(detail:find("Возможная технология: "..candidate.name,1,true)
+                and detail:find("оснащение до 0,2",1,true) and detail:find("подготовка отдельно 0,1",1,true))
+        end
         if names[2]=="outreach_lesson" then
             assert(detail:find("принимающее поселение",1,true) and detail:find("поселение региона "..neighbor,1,true))
         end
         local working,plan=committed(view,names[2],0)
-        assert(plan:find("Работа назначена, но ещё не выполнена",1,true))
+        assert(plan:find(candidate and "ещё не началась" or "Работа назначена, но ещё не выполнена",1,true))
         local done=stop_choice(until_year(working,year+3,true))
         local verify=open(done,region)
         local _,result=draw(verify)
         assert(result:find(names[4],1,true),result)
+        if candidate then
+            assert(result:find("ещё не списаны",1,true) and not result:find("Открыта технология",1,true))
+            local School=require "scripts.school_project_view"
+            local _,actor=E.Civilization.region(done,region)
+            local target=assert(T.strategic_technology_preparations(done)[actor.id])
+            local opened=stop_choice(until_year(copy(done),seed==1466206 and 141 or 174,true))
+            local effect=assert(record(opened,"workshop_practical","strategic_finished"))
+            local native=effect.data.measure.last
+            assert(native.native_opened==true and native.native_technology==candidate.id
+                and native.native_name==candidate.name and native.native_ref)
+            local found=false
+            for _,e in ipairs(opened.civilization.events) do
+                if e.ref==native.native_ref then
+                    assert(e.kind=="technology" and e.civilization_id==actor.id and e.detail==candidate.name)
+                    found=true
+                end
+            end
+            assert(found and target.target.id==candidate.id)
+            local _,complete=draw(open(opened,region))
+            assert(complete:find("Открыта технология «"..candidate.name.."»",1,true)
+                and complete:find("Расход на подготовку: 0,1",1,true))
+            local blocked=copy(done)
+            local _,group=E.Civilization.region(blocked,region)
+            group.knowledge=candidate.knowledge
+            blocked=stop_choice(until_year(blocked,done.meta.year+5,true))
+            local ended=assert(record(blocked,"workshop_practical","strategic_preparation_ended"))
+            local explanation=assert(School.outcome(ended))
+            assert(explanation:find("Расхода не было",1,true) and not explanation:find("Открыта технология",1,true))
+            print("TECH UI READOUT",seed,complete,explanation)
+        elseif names[2]=="outreach_lesson" and T.strategic_mentorships then
+            local joint_year=seed==1466206 and 166 or 198
+            local ready=copy(done)
+            for _=1,10 do
+                ready=ordinary_stop(ready)
+                if pick(T.strategic_offers(ready,neighbor),"joint_research") then break end
+            end
+            assert(ready.meta.year==joint_year)
+            local two=open(ready,neighbor);choose(two,"joint_research")
+            local _,qtext=draw(two)
+            assert(qtext:find("Общая тема: Биология",1,true)
+                and qtext:find("ученик 0,08",1,true) and qtext:find("наставник 0,04",1,true)
+                and qtext:find("не гарантировано",1,true))
+            local ordered,receipt=committed(two,"joint_research",0)
+            assert(receipt:find("Материалы не списаны",1,true))
+            local worked=ordinary_stop(ordered)
+            assert(worked.meta.year==joint_year+1)
+            local effect=assert(record(worked,"joint_research","strategic_finished"))
+            assert(effect.data.measure.last.knowledge>0)
+            local _,summary=draw(open(worked,neighbor))
+            assert(summary:find("к исследованиям",1,true) and summary:find("ученик 0,08",1,true)
+                and summary:find("наставник 0,04",1,true) and not summary:find("Открыта технология",1,true))
+            print("JOINT UI READOUT",seed,qtext,receipt,summary)
+        end
         print("SCHOOL PROJECT UI",seed,year,region,names[1],"unlocked",ready.meta.year,"outcome",done.meta.year,result)
     end
     assert(E.Save.boundary_stamp(w)==base)
