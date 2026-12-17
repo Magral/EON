@@ -169,7 +169,17 @@ assert(result.title=="Знания переданы соседям" and result.r
     and result.body:find("К общему запасу добавилось 0,02652",1,true)
     and result.body:find("0,05 ед. материалов",1,true)
     and not result.body:find("технолог",1,true) and not result.body:find("договор",1,true)
-    and not result.research_source and not result.lesson)
+    and not result.lesson)
+local origin=assert(result.research_source)
+assert(origin.kind=="strategic_finished" and origin.year==149 and origin.region_id==95
+    and origin.data.family=="research" and origin.data.field==follow.field
+    and origin.data.town==follow.town and origin.data.actor==follow.actor)
+-- A legacy record can still describe the same verified transfer, but cannot
+-- link an earlier research chapter without the committed source evidence.
+local without_source=copy(entry)
+without_source.data.measure.last.research_source=nil
+local legacy_result=assert(ChronicleView.project_result(without_source,supported.chronicle.entries))
+assert(not legacy_result.research_source and legacy_result.body==result.body and legacy_result.recipient==result.recipient)
 local site=assert(ChronicleView.recorded_site(supported,entry.id,"recipient"))
 assert(site.event_id==entry.id and site.region_id==111 and site.year==150)
 assert(E.Save.boundary_stamp(supported)==stamp)
