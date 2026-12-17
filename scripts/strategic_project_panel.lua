@@ -1,6 +1,7 @@
 -- Planet overlay only. The turn adapter owns every world mutation.
 local Turn=require "scripts.civilization_turn"
 local EON=require "scripts.eon"
+local Passage=require "scripts.passage_project_view"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН"}
@@ -8,6 +9,9 @@ local failures={
     strategic_unavailable="Не хватает ресурсов или изменились условия.",
     strategic_save_failed="Не удалось сохранить поддержку. Эхо не списано.",
     stale_strategic_quote="Условия изменились. Открой проект заново.",
+    stale_passage_quote="Договор или его условия изменились. Открой список заново.",
+    passage_save_failed="Не удалось сохранить решение. Договор не изменён.",
+    passage_unavailable="Сейчас это действие недоступно.",
 }
 local function finite(n)
     return type(n)=="number" and n==n and n>=0 and n<math.huge
@@ -38,9 +42,9 @@ local function valid(q,region)
         and type(q.title)=="string" and q.title~="" and finite(q.cost)
 end
 local function quotes(w,region)
-    local items={}
+    local items=Passage.entries(w,region)
     for _,q in ipairs(Turn.strategic_offers(w,region) or {}) do
-        if valid(q,region) then items[#items+1]=q end
+        if valid(q,region) then items[#items+1]={flow="project",quote=q} end
     end
     return items
 end
@@ -49,7 +53,7 @@ local function state(s)
     local cache=s.projects_preview
     local y,z,e=w.meta.year,w.planet.climate.season_index,w.creator.influence
     if cache and cache.world==w and cache.region==r and cache.year==y
-        and cache.season==z and cache.echo==e then return cache.items,cache.active,cache.last end
+        and cache.season==z and cache.echo==e then return cache.items,cache.active,cache.last,cache.right end
     local a,entry
     for _,p in ipairs(Turn.strategic_active and Turn.strategic_active(w) or {}) do
         if p.region==r then a=p;break end
@@ -59,10 +63,22 @@ local function state(s)
         local e=rows[i]
         if e.region_id==r and stages[e.kind] then entry=e;break end
     end
+    local passage_records=Passage.history(w)
+    for i=#passage_records,1,-1 do
+        local e=passage_records[i]
+        if e.region_id==r and Passage.label(e.kind) then
+            if not entry or e.year>=entry.year then entry=e end
+            break
+        end
+    end
+    local right
+    for _,p in ipairs(Turn.passage_rights and Turn.passage_rights(w) or {}) do
+        if p.to==r and (p.mode=="schools" or p.mode=="materials") then right=p;break end
+    end
     local items=quotes(w,r)
     -- Avoid hashing the whole world on repeated map redraws.
-    s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry}
-    return items,a,entry
+    s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry,right=right}
+    return items,a,entry,right
 end
 local function text(s,u,x,y,w,line,scale,ink)
     local n=u.text(s,x,y,line,scale,ink)
@@ -120,6 +136,11 @@ local function presentation(w,q)
     return {title=title,tag=tag,site=site,aim=aim,evidence=evidence,
         local_cost=origin and finite(q.materials) and q.materials>0}
 end
+local function quote_view(w,q,flow)
+    if flow=="project" then return presentation(w,q) end
+    return Passage.describe(q,flow,settlement(w,q.town,q.region,q.actor),
+        settlement(w,q.other,q.destination,q.partner),specialty(w,q))
+end
 local function scene(s,g,u,height)
     u.box(s,g.width*.5,g.height*.5,g.width,g.height,vmath.vector4(.012,.026,.046,.83))
     local hit=u.box(s,g.width*.5,g.height*.5,g.width,g.height,vmath.vector4(0,0,0,0))
@@ -140,9 +161,9 @@ function M.draw(s,g,u)
     end
     local p=current(s)
     if not p then s.projects_sheet=nil end
-    local items,active,last=state(s)
+    local items,active,last,right=state(s)
     if not p then
-        if #items==0 and not active and not last then return end
+        if #items==0 and not active and not last and not right then return end
         s.projects_entry={world=s.world,slot=s.world_index,region=s.selected_region}
         u.button(s,g.side_left+g.side_width*.5,36,g.side_width-12,32,"ПРОЕКТЫ","projects_open",false)
         return
@@ -155,19 +176,22 @@ function M.draw(s,g,u)
     if p.result then
         local x,top,bottom,w=scene(s,g,u,213)
         local e=p.result
-        u.text(s,x,top-23,"ПОДДЕРЖКА СОХРАНЕНА   /   РЕГИОН "..p.region,.55,c.selected)
+        local stage,note=Passage.receipt(e)
+        u.text(s,x,top-23,(stage or "ПОДДЕРЖКА СОХРАНЕНА").."   /   РЕГИОН "..p.region,.55,c.selected)
         text(s,u,x,top-57,w-48,p.result_title or "ПРОЕКТ",.66,c.text)
         local m=e.data and e.data.measure
         local fee=m and finite(m.echo) and "   ·   СПИСАНО: "..number(m.echo).." ЭХО" or ""
         u.text(s,x,top-94,"ГОД "..e.year..fee,.49,c.text)
-        text(s,u,x,top-124,w-48,"Работы могут начаться в следующих ходах.",.51,c.muted)
+        text(s,u,x,top-124,w-48,note or (stage and "Решение сохранено. Время не изменилось."
+            or "Работы могут начаться в следующих ходах."),.51,c.muted)
         u.button(s,x-91,bottom+26,168,34,"К СПИСКУ","projects_list",false)
         close(x+91,bottom+26,168)
         return
     end
     if p.quote then
         local q=p.quote
-        local offer=presentation(s.world,q)
+        local flow=p.flow
+        local offer=quote_view(s.world,q,flow)
         local x,top,bottom,w=scene(s,g,u,316)
         local inner=w-36
         u.text(s,x,top-21,offer.tag.."   /   РЕГИОН "..p.region,.48,c.selected)
@@ -180,24 +204,35 @@ function M.draw(s,g,u)
         if offer.aim then text(s,u,x,y,inner-28,offer.aim,.52,c.text);y=y-28 end
         if offer.evidence then text(s,u,x,y,inner-28,offer.evidence,.43,c.muted);y=y-20 end
         if offer.local_cost then text(s,u,x,y,inner-26,"Материалы для работ берутся из местного запаса.",.46,c.muted) end
-        if finite(q.years) then
-            u.text(s,x-inner*.23,top-219,"СРОК   "..number(q.years).." Г.",.46,c.selected)
-        end
-        if finite(q.work) then
-            u.text(s,x+inner*.23,top-219,"РАБОТ   "..number(q.work),.46,c.selected)
+        if flow=="project" then
+            if finite(q.years) then
+                u.text(s,x-inner*.23,top-219,"СРОК   "..number(q.years).." Г.",.46,c.selected)
+            end
+            if finite(q.work) then
+                u.text(s,x+inner*.23,top-219,"РАБОТ   "..number(q.work),.46,c.selected)
+            end
+        elseif #offer.rows>0 then
+            u.text(s,x,top-219,table.concat(offer.rows,"   ·   "),.45,c.selected)
         end
         local live
-        for _,v in ipairs(items) do if v.key==q.key and v.stamp==q.stamp then live=v;break end end
-        local can=live and live.available==true and s.world.creator.influence>=live.cost
-        text(s,u,x,bottom+60,w-48,p.error or (can and "Расход Эха разовый. Успех не гарантирован."
-            or "Сейчас поддержка недоступна."),.49,can and not p.error and c.muted or c.disaster)
+        for _,v in ipairs(items) do
+            if v.flow==flow and v.quote.key==q.key and v.quote.stamp==q.stamp then live=v.quote;break end
+        end
+        local can=live and (flow=="project" and live.available==true and s.world.creator.influence>=live.cost
+            or flow~="project" and Passage.available(flow,live))
+        local note=can and (offer.note or "Расход Эха разовый. Успех не гарантирован.")
+            or (q.plan and offer.note or (flow=="passage_act" and "Пока нет нужных запасов или условий."
+                or "Сейчас действие недоступно."))
+        text(s,u,x,bottom+60,w-48,p.error or note,.49,
+            can and not (p.error or offer.warning) and c.muted or c.disaster)
         local back_w,close_w=math.min(112,(w-54)*.23),math.min(110,(w-54)*.23)
         local inner_left,inner_right=x-inner*.5,x+inner*.5
         u.button(s,inner_left+back_w*.5,bottom+27,back_w,34,"К СПИСКУ","projects_list",false)
         close(inner_right-close_w*.5,bottom+27,close_w)
         if can then
             local width=math.min(266,inner-back_w-close_w-20)
-            u.button(s,x+(back_w-close_w)*.5,bottom+27,width,37,"ПОДДЕРЖАТЬ · "..number(live.cost).." ЭХО","projects_confirm",true)
+            local label=offer.button or "ПОДДЕРЖАТЬ · "..number(live.cost).." ЭХО"
+            u.button(s,x+(back_w-close_w)*.5,bottom+27,width,37,label,"projects_confirm",true)
         end
         return
     end
@@ -206,7 +241,11 @@ function M.draw(s,g,u)
     local pages=math.max(1,math.ceil(#items/2))
     local page=math.min(p.page,pages)
     local visible=math.max(0,math.min(2,#items-2*(page-1)))
+    local outcome=last and Passage.outcome(last,specialty(s.world,{
+        actor=last.civilization_id,field=last.data and last.data.field
+    }))
     local h=128+math.max(1,visible)*63+(active and 27 or 0)+(last and 25 or 0)
+        +(right and 27 or 0)+(outcome and 24 or 0)
     local x,top,bottom,w=scene(s,g,u,h)
     u.text(s,x,top-23,"ПРОЕКТЫ   /   РЕГИОН "..p.region,.62,c.selected)
     u.text(s,x,top-49,echo,.44,c.muted)
@@ -216,14 +255,20 @@ function M.draw(s,g,u)
         y=y-37
     end
     for i=1,visible do
-        local q=items[(page-1)*2+i]
-        local offer=presentation(s.world,q)
+        local item=items[(page-1)*2+i]
+        local q,flow=item.quote,item.flow
+        local offer=quote_view(s.world,q,flow)
+        local available=flow=="project" and q.available or Passage.available(flow,q)
         local hit=u.box(s,x,y,w-38,53,c.panel_alt)
         s.buttons[#s.buttons+1]={node=hit,action="projects_pick_"..i}
-        u.box(s,x,y+26,w-40,1.4,q.available and c.accent or c.border)
-        text(s,u,x,y+9,w-88,offer.title,.58,c.text)
-        u.text(s,x,y-13,number(q.cost).." ЭХО"..(q.available and "   ·   ПОДРОБНЕЕ ›" or "   ·   НЕДОСТУПНО"),.44,c.muted)
-        p.visible[i]=q
+        u.box(s,x,y+26,w-40,1.4,available and c.accent or c.border)
+        text(s,u,x,y+9,w-88,q.command=="close" and q.title or offer.title,.58,c.text)
+        local caption=flow=="project" and number(q.cost).." ЭХО"
+            or flow=="passage_sign" and (q.consent and "ЗАПРОС ДОГОВОРА" or "ДОГОВОР БЕЗ ОПЛАТЫ")
+            or q.command=="use" and (q.plan and "РАБОТА УЖЕ НАЗНАЧЕНА" or "НАЗНАЧЕНИЕ БЕЗ ОПЛАТЫ")
+            or "ДЕЙСТВУЮЩИЙ ДОГОВОР"
+        u.text(s,x,y-13,caption..(available and "   ·   ПОДРОБНЕЕ ›" or "   ·   НЕДОСТУПНО"),.44,c.muted)
+        p.visible[i]=item
         y=y-63
     end
     if visible>0 then y=y+22 end
@@ -233,8 +278,15 @@ function M.draw(s,g,u)
         text(s,u,x,y,w-48,"В РАБОТЕ: "..(presentation(s.world,active).title or "ПРОЕКТ")..progress,.48,c.accent)
         y=y-27
     end
+    if right then
+        local kind=right.mode=="materials" and "ПОСТАВКИ" or "УНИВЕРСИТЕТ"
+        local plan=right.planned and ("   ·   РАБОТА НА "..right.planned.." ГОД") or ""
+        text(s,u,x,y,w-48,kind.."   ·   ПРАВО ДО "..right.until_year.." ГОДА"..plan,.47,c.accent)
+        y=y-27
+    end
     if last then
-        text(s,u,x,y,w-48,"ПОСЛЕДНЯЯ ЗАПИСЬ: "..stages[last.kind].."   ·   ГОД "..last.year,.44,c.muted)
+        text(s,u,x,y,w-48,"ПОСЛЕДНЯЯ ЗАПИСЬ: "..(stages[last.kind] or Passage.label(last.kind)).."   ·   ГОД "..last.year,.44,c.muted)
+        if outcome then text(s,u,x,y-24,w-48,outcome,.49,c.text) end
     end
     if pages>1 then
         u.button(s,x-116,bottom+26,206,34,"ЕЩЁ ПРОЕКТЫ  ·  "..page.."/"..pages,"projects_next",false)
@@ -270,19 +322,22 @@ function M.action(s,action,persist)
             probe(s,"CLOSE")
             s.projects_sheet=nil
         elseif action=="projects_list" then
-            p.quote,p.error,p.result,p.result_title=nil,nil,nil,nil
+            p.quote,p.flow,p.error,p.result,p.result_title=nil,nil,nil,nil,nil
         elseif action=="projects_next" and not (p.quote or p.result) then
             local items=state(s)
             local n=math.max(1,math.ceil(#items/2))
             p.page=p.page%n+1
         elseif action=="projects_confirm" and p.quote and not p.result then
-            local q=p.quote
+            local q,flow=p.quote,p.flow
             local previous=s.world
+            local title=quote_view(previous,q,flow).title
+            local commit=flow=="project" and Turn.support_project or Passage.commit(flow)
+            if not commit then return true end
             local function save(w)
                 if current(s)~=p or s.save_blocked then return false,"save_blocked" end
                 return persist(w,p.slot)
             end
-            local w,r=Turn.support_project(previous,q,save)
+            local w,r=commit(previous,q,save)
             if w then
                 -- Support changes the ledger and Echo, not terrain, climate,
                 -- population, routing or clock. Keep existing streamed geometry.
@@ -292,7 +347,7 @@ function M.action(s,action,persist)
                 s.projects_preview=nil
                 s.rng=EON.RNG.for_biosphere(w)
                 if s.archive_previews then s.archive_previews[p.slot]=nil end
-                p.quote,p.error,p.result,p.result_title=nil,nil,r,presentation(w,q).title
+                p.quote,p.flow,p.error,p.result,p.result_title=nil,nil,nil,r,title
                 probe(s,"SAVED",r and (r.ref or (r.data and r.data.id)))
             else
                 s.projects_preview=nil
@@ -302,7 +357,7 @@ function M.action(s,action,persist)
         elseif not (p.quote or p.result) then
             local i=tonumber(action:match("^projects_pick_(%d+)$"))
             if i and p.visible and p.visible[i] then
-                p.quote,p.error=p.visible[i],nil
+                p.quote,p.flow,p.error=p.visible[i].quote,p.visible[i].flow,nil
                 probe(s,"DETAIL",p.quote.key)
             end
         end

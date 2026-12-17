@@ -1,5 +1,6 @@
 -- Planetary institutions, diplomacy, trade and conflicts. Deterministic Lua 5.1.
 local Projects=require "scripts.strategic_projects"
+local Passages=require "scripts.passage_contracts"
 local M = {}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function positive(x) return math.max(0,tonumber(x) or 0) end
@@ -70,6 +71,7 @@ function M.record_trade(p,year,a,b,food_from,food_to,food,materials,rel,postings
         rel.last_trade_year=year
         rel.attitude=clamp((rel.attitude or 0)+.012, -1,1)
     end
+    return route
 end
 local function trade(world,p,year,managed,selected_food_route)
     local c,map=world.civilization,world.planet.map
@@ -185,6 +187,12 @@ function M.step(world,year,situations)
     if situations then managed,selected_food_route=situations.before_trade(world,year) end
     trade(world,p,year,managed,selected_food_route)
     if situations then situations.after_trade(world,p,year) end
+    Passages.procure(world,year,function(from,to,amount,rel,permit)
+        local posting=transfer(from,to,"materials",amount)
+        local route=M.record_trade(p,year,from,to,from,to,0,amount,rel,{materials=posting})
+        route.passage_id=permit
+        return posting
+    end)
     for _,rel in ipairs(relations) do
         local a,b=society(c,rel.a_id),society(c,rel.b_id)
         if a and b and active(a) and active(b) then

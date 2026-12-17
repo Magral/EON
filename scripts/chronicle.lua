@@ -2,6 +2,7 @@
 local TidalSurvey=require "scripts.kalduzh_tidal_survey"
 local ShaornCrossing=require "scripts.shaorn_crossing"
 local Projects=require "scripts.strategic_projects"
+local Passages=require "scripts.passage_contracts"
 local M={}
 M.need_history=require("scripts.settlement_needs").history
 local function n(x,d) return tonumber(x) or d or 0 end
@@ -39,7 +40,10 @@ function M.confirm(run,event)
     if previous and previous.id<expired then event.previous=nil end
     return event.id
 end
-local names={strategic_support="Поддержан проект",strategic_finished="Проект завершён",
+local names={passage_signed="Подписан договор",passage_refused="В договоре отказано",
+    passage_ended="Договор прекращён",passage_traded="Заказ материалов выполнен",
+    passage_trained="Исследователи вернулись с результатом",passage_unused="Действие по договору не состоялось",
+    strategic_support="Поддержан проект",strategic_finished="Проект завершён",
     strategic_failed="Проект не состоялся",shaorn_wild_crossing_arrived="Вода дошла до низины",k2_tidal_survey_measured="Что показала зима у двух берегов",k2_civic_reserve_used="Община достала корм из запаса",kalduzh_dispersal_sustained="Первый корм в новой подлёдной нише",microshield_inherited="Мелкие щитки передались потомкам",planetary_outcome="Итог планетарной стадии",founding="Возникновение общества",settlement="Новое поселение",abandoned="Покинутое поселение",
     collapse="Крах общества",revival="Возрождение общества",fragmentation="Разделение общества",
     government="Смена власти",war="Начало войны",peace="Заключение мира",alliance="Союз",
@@ -223,7 +227,7 @@ local function normalize(world,source,e)
         item.region_id=(e.region_ids or {})[1] or 0
     elseif source=="biome" then item.kind="biome"; item.detail=tostring(e.from).." → "..tostring(e.to)
     elseif source=="recovery" then item.kind="recovery"; item.detail=tostring(e.cause or "")
-    elseif source=="strategy" then item.ref=e.ref;item.data=e.data
+    elseif source=="strategy" or source=="passage" then item.ref=e.ref;item.data=e.data
     elseif source=="creator" then item.ref=tostring(e.event_id or "")
     elseif source=="politics" then item.ref=tostring(e.a_id or "").."|"..tostring(e.b_id or "")
     elseif source=="k2_civic" and e.kind=="k2_civic_reserve_used" then
@@ -443,6 +447,11 @@ function M.collect(world,native_disaster)
         end
         if #reports>0 then sources[#sources+1]={"strategy",reports} end
     end
+    local passage_reports={}
+    for _,e in ipairs(Passages.journal(world)) do
+        if e.kind~="passage_planned" then passage_reports[#passage_reports+1]=e end
+    end
+    if #passage_reports>0 then sources[#sources+1]={"passage",passage_reports} end
     local civic=civic_reserve_event(world)
     if civic then sources[#sources+1]={"k2_civic",{civic}} end
     local survey=tidal_survey_event(world)

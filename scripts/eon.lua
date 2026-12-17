@@ -27,6 +27,7 @@ EON.Creator = Creator
 local Technology = require "scripts.technology"
 EON.Technology = Technology
 local Projects = require "scripts.strategic_projects"
+local Passages = require "scripts.passage_contracts"
 local Science = require "scripts.science"
 EON.Science = Science
 local SettlementNeeds = require "scripts.settlement_needs"
@@ -1523,6 +1524,7 @@ function Biosphere.season_step(world, rng)
     Technology.step(world, year)
     Science.step(world, year)
     Projects.finish_year(world,year)
+    Passages.finish(world,year)
     Creator.step(world, year)
     biosphere.civilization_population = world.civilization.population
     Biosphere.recalculate(map, biosphere)

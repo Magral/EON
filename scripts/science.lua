@@ -1,5 +1,6 @@
 -- Autonomous scientific networks, energy transitions and urban society (Lua 5.1).
 local Projects=require "scripts.strategic_projects"
+local Passages=require "scripts.passage_contracts"
 local M={}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function n(x,d) return tonumber(x) or d or 0 end
@@ -319,6 +320,8 @@ function M.step(world,year)
             local highest=0
             for _,f in ipairs(FIELDS) do
                 local gain=n(list[f.id])
+                local learning=.012+.035*t.literacy+.025*unit(v.culture.curiosity)
+                gain=gain+Passages.teach(world,v,f.id,12-s.progress[f.id]-gain,year,learning)
                 if gain>highest then highest=gain; s.focus=f.id end
                 s.progress[f.id]=clamp(s.progress[f.id]+gain,0,12)
                 if not s.discoveries[f.id] and s.progress[f.id]>=f.threshold and (f.id~="information" or t.era>=2) then

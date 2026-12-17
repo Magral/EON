@@ -6,11 +6,13 @@ local Events=require "scripts.turn_event_selector"
 local Observations=require "scripts.turn_observation_policy"
 local Community=require "scripts.civilization_turn_situations"
 local Projects=require "scripts.strategic_projects"
+local Passages=require "scripts.passage_contracts"
 local M={MODEL="eon:world-turn-v1",MAX_CHUNK=8,MAX_SEASONS=128}
 local boundaries={
     civilization={founding=true,settlement=true,abandoned=true,collapse=true,revival=true,fragmentation=true},
     politics={war=true,peace=true,alliance=true},
-    strategy={strategic_finished=true,strategic_failed=true}
+    strategy={strategic_finished=true,strategic_failed=true},
+    passage={passage_ended=true,passage_traded=true,passage_trained=true,passage_unused=true}
 }
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
 local function int(n) return finite(n) and n>=0 and n%1==0 end
@@ -309,6 +311,48 @@ function M.support_project(w,requested,save)
     local ok,saved,reason=pcall(save,candidate)
     if not ok or saved~=true then return nil,"strategic_save_failed",ok and reason or saved end
     return candidate,receipt
+end
+
+function M.passage_journal(w) return Passages.journal(w) end
+function M.passage_rights(w) return Passages.rights(w) end
+local function passage_choices(w,region,read)
+    if strategic_blocked(w) then return {} end
+    local list=read(w,region)
+    if #list>0 then
+        local stamp=E.Save.boundary_stamp(w)
+        if not stamp then return {} end
+        for _,q in ipairs(list) do q.stamp=stamp;q.model=Passages.MODEL;q.version=1 end
+    end
+    return list
+end
+function M.passage_offers(w,region) return passage_choices(w,region,Passages.offers) end
+function M.passage_actions(w,region) return passage_choices(w,region,Passages.actions) end
+
+local function passage_command(w,request,save,read,commit)
+    if type(save)~="function" then return nil,"passage_save_required" end
+    if type(request)~="table" or request.model~=Passages.MODEL or request.version~=1
+        or type(request.key)~="string" or type(request.stamp)~="string" then return nil,"invalid_passage_quote" end
+    local selected
+    for _,q in ipairs(read(w,request.region)) do
+        if q.key==request.key and q.stamp==request.stamp and q.edge==request.edge
+            and q.actor==request.actor and q.partner==request.partner and q.kind==request.kind
+            and q.town==request.town and q.other==request.other and q.destination==request.destination
+            and q.field==request.field then selected=q;break end
+    end
+    if not selected then return nil,"stale_passage_quote" end
+    if selected.available==false then return nil,"passage_unavailable" end
+    local candidate=detached_copy(w)
+    local result=commit(candidate,selected)
+    if not result then return nil,"passage_unavailable" end
+    local ok,saved,reason=pcall(save,candidate)
+    if not ok or saved~=true then return nil,"passage_save_failed",ok and reason or saved end
+    return candidate,result
+end
+function M.sign_passage(w,quote,save)
+    return passage_command(w,quote,save,M.passage_offers,Passages.sign)
+end
+function M.act_on_passage(w,quote,save)
+    return passage_command(w,quote,save,M.passage_actions,Passages.commit)
 end
 
 function M.community_quote(w)

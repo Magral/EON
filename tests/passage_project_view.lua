@@ -1,0 +1,153 @@
+-- LuaJIT real pair (seed 87867631): normal project started y488; two future
+-- supply records will open treaty alternatives after y492. GUI nodes are mocks.
+local E=require "scripts.eon"
+local W=require "scripts.world_slots"
+local T=require "scripts.civilization_turn"
+local P=require "scripts.strategic_project_panel"
+local function copy(t)
+    if type(t)~="table" then return t end
+    local out={}
+    for k,v in pairs(t) do out[k]=copy(v) end
+    return out
+end
+local files={}
+sys={get_save_file=function(_,slot)return slot end,
+    save=function(p,w)files[p]=copy(w);return true end,
+    load=function(p)return copy(files[p]) end}
+vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
+gui={set_size=function()end,set_line_break=function()end}
+local function stamp(w) return assert(E.Save.boundary_stamp(w)) end
+local function host(w,r)
+    local cam={mode="orbit",x=2.41,z=-8.2,drag={}}
+    return {world=w,world_index=1,selected_region=r,turn_clock=true,view="map",
+        layer="biome",paused=true,pixel_job={world=w,cam=cam},pixel_paint={cam=cam}}
+end
+local function draw(s)
+    local actions,text={},{}
+    local g={width=1200,height=540,margin=21.6,side_left=853.6,side_width=324.8}
+    s.buttons={}
+    P.draw(s,g,{
+        box=function(_,x,y,w,h)return {x=x,y=y,w=w,h=h}end,
+        text=function(_,x,y,v)
+            assert(type(v)=="string" and x>=0 and x<=1200 and y>=0 and y<=540)
+            text[#text+1]=v;return {}
+        end,
+        button=function(_,x,y,w,h,caption,id)
+            assert(x-w*.5>=0 and x+w*.5<=1200 and y-h*.5>=0 and y+h*.5<=540)
+            s.buttons[#s.buttons+1]={action=id};text[#text+1]=caption
+        end,colors={},
+    })
+    for _,button in ipairs(s.buttons) do actions[button.action]=true end
+    return actions,table.concat(text," ")
+end
+local function press(s,action,persist)
+    assert(P.action(s,action,persist or function()error("unexpected write")end))
+end
+local function seek(w,year)
+    for _=1,140 do
+        if w.meta.year>=year and not w.creator.pending then
+            local r=T.status(w)
+            if not r or r.phase~="seeking" then return w end
+        end
+        local r=T.status(w)
+        if not r or r.phase~="seeking" then
+            if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w)
+            elseif r and r.phase=="choice" and r.choice_kind=="community" then
+                w=assert(T.resolve_community(w,r.choice_id,"delegate",function()return true end))
+            end
+            r=assert(T.start(w))
+        end
+        if r.phase=="seeking" then w=assert(T.advance_detached(w,function()return true end)) end
+    end
+    error("ordinary turn did not reach requested stop")
+end
+local w=assert(W.new_standard(87867631,true,true))
+assert(not draw(host(w,60)).projects_open)
+if not T.passage_offers then
+    print("PASS without Treaties domain")
+    return
+end
+while w.meta.year<488 do
+    local rng=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,rng);w.rng_states.biosphere=rng:get_state()
+    if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+end
+local quote
+for _,q in ipairs(T.strategic_offers(w,60)) do if q.family=="partnership" then quote=q end end
+assert(quote and quote.destination==59 and #T.passage_offers(w,60)==0)
+w=seek(assert(T.support_project(w,quote,function()return true end)),492)
+assert(w.meta.year==492 and w.planet.climate.season_index==1)
+local before=stamp(w)
+assert(E.Save.save(w,"same-world"))
+local function run(kind)
+    local s=host(assert(E.Save.load("same-world")),60)
+    local old=s.world
+    local echo=old.creator.influence
+    local slots=0
+    local function save(nextw,slot)
+        assert(nextw~=s.world and slot==1);slots=slots+1
+        return E.Save.save(nextw,kind)
+    end
+    assert(draw(s).projects_open)
+    press(s,"projects_open")
+    local opts,labels=draw(s)
+    assert(opts.projects_pick_1 and opts.projects_pick_2 and labels:find("Поставка материалов",1,true)
+        and labels:find("Доступ к университету",1,true))
+    local first
+    for i,rec in ipairs(s.projects_sheet.visible) do if rec.quote.kind==kind then first=i;break end end
+    press(s,"projects_pick_"..assert(first))
+    local offer,text=draw(s)
+    assert(offer.projects_confirm)
+    assert(text:find("Подпись бесплатна.",1,true))
+    local expected=kind=="materials" and "Из региона 59 в поселение региона 60"
+        or "Ученики региона 60 · университет региона 59"
+    assert(text:find(expected,1,true))
+    assert(stamp(old)==before)
+    press(s,"turn_go")
+    press(s,"projects_confirm",function()return false end)
+    assert(s.world==old and stamp(old)==before and s.projects_sheet.error)
+    press(s,"projects_confirm",save)
+    assert(s.projects_sheet.result.kind=="passage_signed" and #T.passage_journal(s.world)==1)
+    local _,signed=draw(s)
+    assert(signed:find("Работа ещё не назначена.",1,true))
+    assert(s.world.meta.year==492 and s.world.creator.influence==echo)
+    press(s,"projects_list")
+    draw(s)
+    assert(s.projects_sheet.visible[1].quote.command=="use")
+    local right=T.passage_rights(s.world)[1]
+    assert(right.mode==kind and right.to==60 and right.from==59)
+    press(s,"projects_pick_1")
+    local cmd,price=draw(s)
+    assert(cmd.projects_confirm and price:find("не списывает ресурсы",1,true))
+    press(s,"projects_confirm",save)
+    local _,armed=draw(s)
+    assert(armed:find("Назначено на 493 год. Работа ещё не состоялась.",1,true))
+    assert(s.projects_sheet.result.kind=="passage_planned" and s.world.meta.year==492
+        and s.world.creator.influence==echo and #s.world.civilization.politics.trade_routes==#old.civilization.politics.trade_routes)
+    press(s,"projects_confirm")
+    assert(slots==2 and #T.passage_journal(s.world)==2 and s.pixel_job.world==s.world and s.pixel_job.cam.x==2.41)
+    local loaded=assert(E.Save.load(kind))
+    assert(stamp(loaded)==stamp(s.world))
+    local done=seek(loaded,493)
+    local phase=T.status(done)
+    if phase and phase.phase=="choice" and phase.choice_kind=="community" then
+        assert(not draw(host(done,60)).projects_open)
+        done=assert(T.resolve_community(done,phase.choice_id,"delegate",function()return true end))
+    end
+    local after=host(done,60)
+    assert(draw(after).projects_open)
+    press(after,"projects_open")
+    local _,answer=draw(after)
+    for _,receipt in ipairs(T.passage_journal(done)) do
+        print("PASSAGE RECEIPT",kind,receipt.kind,receipt.year,receipt.region_id)
+    end
+    print("PASSAGE UI READOUT",kind,T.status(done).phase,answer)
+    if kind=="materials" then
+        assert(answer:find("ПОСТАВКА ПОЛУЧЕНА",1,true) and answer:find("Из 59 в 60 получено",1,true))
+    else
+        assert(answer:find("ЗАНЯТИЯ ПРОШЛИ",1,true) and answer:find("Энергетика: получены дополнительные знания.",1,true))
+    end
+    print("TREATY VIEW",kind,"y492 sign/schedule; y493",answer)
+end
+run("materials")
+run("schools")
+print("PASS: real treaty alternatives, effect only after a turn, correct route, save rollback, read-only view")

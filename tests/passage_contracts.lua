@@ -1,0 +1,129 @@
+local E=require "scripts.eon"
+local W=require "scripts.world_slots"
+local T=require "scripts.civilization_turn"
+local R=require "scripts.situation_rule_catalog"
+local function copy(t)
+    if type(t)~="table" then return t end
+    local out={}
+    for k,v in pairs(t) do out[k]=copy(v) end
+    return out
+end
+local function near(a,b) return math.abs(a-b)<1e-10 end
+local function stamp(w) return E.Save.boundary_stamp(w) end
+local function persist() return true end
+local files={}
+if not sys or not sys.get_save_file then
+    sys={get_save_file=function(_,name)return name end,
+        save=function(file,data) files[file]=copy(data);return true end,
+        load=function(file)return copy(files[file] or {})end}
+end
+local function round_trip(w,slot)
+    assert(E.Save.save(w,slot))
+    local loaded=assert(E.Save.load(slot))
+    assert(stamp(loaded)==stamp(w))
+    return loaded
+end
+local function seek(w,year)
+    for _=1,140 do
+        if w.meta.year>=year and not w.creator.pending then
+            local r=T.status(w)
+            if not r or r.phase~="seeking" then return w end
+        end
+        local r=T.status(w)
+        if not r or r.phase~="seeking" then
+            if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w)
+            elseif r and r.phase=="choice" and r.choice_kind=="community" then
+                w=assert(T.resolve_community(w,r.choice_id,"delegate",persist))
+            end
+            r=assert(T.start(w))
+        end
+        if r.phase=="seeking" then w=assert(T.advance_detached(w,persist)) end
+    end
+    error("ordinary turn did not reach requested stop")
+end
+local function generate(year)
+    local w=assert(W.new_standard(87867631,true,true))
+    while w.meta.year<year do
+        local rng=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,rng);w.rng_states.biosphere=rng:get_state()
+        if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+    end
+    return w
+end
+local function find(list,key,value)
+    for _,row in ipairs(list) do if row[key]==value then return row end end
+end
+local w=generate(488)
+assert(#T.passage_offers(w,60)==0 and #T.passage_actions(w,60)==0)
+local offer=assert(find(T.strategic_offers(w,60),"family","partnership"))
+assert(offer.destination==59)
+w=seek(assert(T.support_project(w,offer,persist)),492)
+assert(w.meta.year==492)
+local base=assert(stamp(w))
+local options=T.passage_offers(w,60)
+local materials=assert(find(options,"kind","materials"))
+local school=assert(find(options,"kind","schools"))
+assert(school.field=="energy" and school.stamp==base and materials.stamp==base)
+assert(not school.consent and not materials.consent and #T.passage_actions(w,60)==0)
+local no,why=T.sign_passage(w,materials,function()return false end)
+assert(not no and why=="passage_save_failed" and stamp(w)==base)
+local m,mo=assert(T.sign_passage(w,materials,persist))
+local s,so=assert(T.sign_passage(w,school,persist))
+assert(mo.kind=="passage_signed" and so.kind=="passage_signed")
+assert(#T.passage_offers(m,60)==0 and #T.passage_offers(s,60)==0 and stamp(w)==base)
+local right=assert(T.passage_rights(m)[1])
+assert(right.mode=="materials" and right.from==59 and right.to==60 and not right.planned and #T.passage_rights(w)==0)
+local ma=assert(find(T.passage_actions(m,60),"command","use"))
+local sa=assert(find(T.passage_actions(s,60),"command","use"))
+assert(ma.kind=="materials" and ma.available and ma.amount>0 and sa.kind=="schools" and sa.available)
+assert(sa.host_price>0 and not sa.amount and ma.price>0)
+assert(m.meta.year==w.meta.year and s.meta.year==w.meta.year)
+assert(m.creator.influence==w.creator.influence and s.creator.influence==w.creator.influence)
+local cancel=assert(find(T.passage_actions(m,60),"command","close"))
+local annulled,ended=assert(T.act_on_passage(m,cancel,persist))
+assert(ended.data.measure.reason=="cancelled" and #T.passage_actions(annulled,60)==0 and #T.passage_rights(annulled)==0)
+no,why=T.act_on_passage(annulled,ma,persist)
+assert(not no and why=="stale_passage_quote")
+local refused=copy(w)
+local _,a=E.Civilization.region(refused,60);local _,b=E.Civilization.region(refused,59)
+-- Controlled negative, not claimed as a naturally occurring refusal.
+local rel=assert(E.Politics.relation(refused,a.id,b.id));rel.attitude=.1
+local rq=assert(find(T.passage_offers(refused,60),"kind","materials"))
+local r,denial=assert(T.sign_passage(refused,rq,persist))
+assert(denial.kind=="passage_refused" and denial.data.measure.reason=="no_consent"
+    and r.creator.influence==refused.creator.influence and #T.passage_actions(r,60)==0)
+local m_order=round_trip(assert(T.act_on_passage(m,ma,persist)),"material-contract")
+local s_order=round_trip(assert(T.act_on_passage(s,sa,persist)),"academic-contract")
+local contested=copy(m_order)
+local cr=assert(E.Politics.relation(contested,a.id,b.id))
+cr.treaty="war" -- controlled invalidation; the game must not fulfil this order
+contested=seek(contested,493)
+local ended_by_war=assert(find(T.passage_journal(contested),"kind","passage_ended"))
+assert(ended_by_war.data.measure.reason=="war" and not find(T.passage_journal(contested),"kind","passage_traded")
+    and #T.passage_rights(contested)==0)
+m=seek(m_order,493)
+s=seek(s_order,493)
+assert(m.meta.year==493 and s.meta.year==493)
+local shipment=assert(find(T.passage_journal(m),"kind","passage_traded"))
+local class=assert(find(T.passage_journal(s),"kind","passage_trained"))
+assert(not find(T.passage_journal(s),"kind","passage_traded") and not find(T.passage_journal(m),"kind","passage_trained"))
+local paid,trained=shipment.data.measure,class.data.measure
+assert(paid.amount>0 and near(paid.posting.from_before-paid.posting.from_after,paid.amount))
+assert(near(paid.posting.to_after-paid.posting.to_before,paid.amount)
+    and paid.price==ma.price and paid.posting.from_region==59 and paid.posting.to_region==60)
+local _,mv=E.Civilization.region(m,60)
+local _,sv=E.Civilization.region(s,60)
+assert(near(sv.science.progress.energy-mv.science.progress.energy,trained.work))
+assert(near(sv.treasury-mv.treasury,paid.price))
+assert(trained.guest_paid==sa.price and trained.host_paid==sa.host_price and trained.field=="energy")
+local posting
+for _,route in ipairs(m.civilization.politics.trade_routes) do
+    if route.passage_id==shipment.data.id then posting=R.trade_postings(route)[1]
+    end
+end
+assert(posting and posting.resource=="materials" and near(posting.amount,paid.amount))
+local old=E.WorldGen.generate(87867631);local original=stamp(old)
+assert(#T.passage_offers(old,60)==0 and #T.passage_actions(old,60)==0 and #T.passage_journal(old)==0)
+assert(stamp(old)==original and old.civilization.politics.passage_contracts==nil)
+print(("EON PASSAGE A/B %s, y492 r60↔r59: paid %.5f treasury, delivered %.5f materials vs %.5f energy research after two real costs"):
+    format(base,paid.price,paid.amount,trained.work))
+print("save/reload kept orders; cancel -> stale; war -> no cargo; no consent -> no permit; no clock/Echo change at signing; old worlds have no contract state")
