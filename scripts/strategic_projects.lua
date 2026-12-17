@@ -1,6 +1,7 @@
 -- Planetary projects. Only explicitly funded projects affect ordinary annual
 -- Science/Politics. No step, fabricated town, material, route or extra clock.
 local CivicTech=require "scripts.civic_technology_rules"
+local ResearchSource=require "scripts.research_provenance"
 local APPLIED_FEE,APPLIED_YEARS,MENTOR_YEARS=.10,32,64
 local M={MODEL="eon:strategic-projects-v1",MAX_ACTIVE=6,MAX_JOURNAL=128}
 local rules={
@@ -430,6 +431,12 @@ function M.confirm_applied_training(w,application,native_outcome,native_name,nat
 end
 -- Existing Science contribution, funded by the local workshop; no new
 -- institute, discovery or knowledge is conjured by merely opening a panel.
+local function fund_field(science,project)
+    science.funded_fields=science.funded_fields or {}
+    local old=science.funded_fields[project.field]
+    if old==nil or old==false then project.first_funding=true end
+    science.funded_fields[project.field]=true
+end
 function M.research(w,town,q,gain,year)
     local s=state(w)
     if not s or gain<=0 or q.knowledge>=12 then return 0 end
@@ -441,8 +448,7 @@ function M.research(w,town,q,gain,year)
             town.materials=town.materials-p.materials
             progress(w,s,p,year,{materials=p.materials,knowledge=added})
             if p.completed==p.work then
-                q.funded_fields=q.funded_fields or {}
-                q.funded_fields[p.field]=true
+                fund_field(q,p)
             end
             return added
         end
@@ -491,6 +497,8 @@ function M.dissemination(w,from,to,gap,room,year)
                 if lesson then
                     measure.recipient_materials,measure.recipient_before,measure.recipient_after=recipient_paid,recipient_before,to.materials
                     measure.material_before,measure.material_after,measure.school_program=before,from.materials,cert.project
+                else
+                    measure.research_source=ResearchSource.for_transfer(from,p.field,year)
                 end
                 progress(w,s,p,year,measure)
                 return copied
@@ -520,8 +528,7 @@ function M.joint_research(w,v,field,work,room,year)
                 learner.materials=lm-p.materials
                 teacher.materials=tm-p.partner_materials
                 link.used=true
-                learner.science.funded_fields=learner.science.funded_fields or {}
-                learner.science.funded_fields[field]=true
+                fund_field(learner.science,p)
                 progress(w,s,p,year,{materials=p.materials,material_before=lm,material_after=learner.materials,
                     partner_materials=p.partner_materials,partner_before=tm,partner_after=teacher.materials,
                     teacher=teacher.id,learner=learner.id,teacher_work=b.gain,learner_work=a.gain,
@@ -571,8 +578,9 @@ function M.finish_year(w,year)
         if reason then
             local kind=reason=="completed" and "strategic_finished" or "strategic_failed"
             if p.family=="joint_research" and p.completed==0 then kind="strategic_preparation_ended" end
-            record(w,s,p,kind,{reason=reason,materials=number(p.materials_used),
+            local entry=record(w,s,p,kind,{reason=reason,materials=number(p.materials_used),
                 knowledge=number(p.knowledge_gain),last=p.last_effect})
+            if kind=="strategic_finished" and p.first_funding and a then ResearchSource.remember(a,entry) end
         else
             active[#active+1]=p
         end

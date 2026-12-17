@@ -156,6 +156,41 @@ assert(withheld.meta.year==supported.meta.year and withheld.planet.climate.seaso
 assert(baseline and near(target.science.knowledge-baseline.science.knowledge,m.knowledge))
 assert(not (baseline.science.received_studies and baseline.science.received_studies[m.from.."/"..follow.field]))
 assert(not locate(P.offers(supported,95),"dissemination",111))
+local ChronicleView=require "scripts.chronicle_view"
+local entry
+for _,e in ipairs(supported.chronicle.entries) do
+    if e.kind=="strategic_finished" and e.data.family=="dissemination" then entry=e;break end
+end
+assert(entry)
+local stamp=E.Save.boundary_stamp(supported)
+local result=assert(ChronicleView.project_result(entry,supported.chronicle.entries))
+assert(result.title=="Знания переданы соседям" and result.recipient==111
+    and result.body:find("от соседей из региона 95",1,true)
+    and result.body:find("К общему запасу добавилось 0,02652",1,true)
+    and result.body:find("0,05 ед. материалов",1,true)
+    and not result.body:find("технолог",1,true) and not result.body:find("договор",1,true)
+    and not result.research_source and not result.lesson)
+local site=assert(ChronicleView.recorded_site(supported,entry.id,"recipient"))
+assert(site.event_id==entry.id and site.region_id==111 and site.year==150)
+assert(E.Save.boundary_stamp(supported)==stamp)
+-- Older or inconsistent entries never gain a confirmed result/recipient.
+local bad={
+    function(e) e.data.measure.last=nil end,
+    function(e) e.data.measure.last.to="settlement_999" end,
+    function(e) e.data.measure.last.from=e.data.other end,
+    function(e) e.society_id="civilization_999" end,
+    function(e) e.data.field="not-a-field" end,
+    function(e) e.data.measure.last.knowledge=0 end,
+    function(e) e.data.measure.materials=e.data.measure.last.materials+1 end,
+}
+for _,damage in ipairs(bad) do
+    local broken=copy(entry);damage(broken)
+    assert(not ChronicleView.project_result(broken,supported.chronicle.entries))
+    local historic={meta=supported.meta,planet=supported.planet,chronicle={entries={broken}}}
+    assert(not ChronicleView.recorded_site(historic,broken.id,"recipient"))
+end
+print(("EON KNOWLEDGE CHRONICLE #%d y%d: transfer r%d→r%d verified, recipient map exact, malformed legacy data not promoted"):
+    format(entry.id,entry.year,entry.region_id,result.recipient))
 print(("EON PROJECTS: seed=%d start=%d r%d funded twice; control no dissemination; r%d received %.8f knowledge y%d"):
     format(w.meta.seed,w.meta.year,q.region,follow.destination,m.knowledge,work.year))
 local old=annual_setup(E.WorldGen.generate(87867631),147)

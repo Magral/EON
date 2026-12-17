@@ -1,5 +1,6 @@
 -- Compact prose from an already-recorded project receipt. The narrator and
 -- the simulation do not take part in this read-only projection.
+local ResearchSource=require "scripts.research_provenance"
 local M={}
 local fields={energy="энергетике",engineering="инженерии",biology="биологии",information="работе с информацией"}
 local unfinished={
@@ -67,7 +68,15 @@ function M.read(e,entries)
     end
     local m=total.last
     if total.reason~="completed" or not site(d.completed) or type(m)~="table" then return end
-    if d.family=="outreach_lesson" and pair(e,d)
+    if d.family=="dissemination" then
+        local transfer=ResearchSource.transfer(e)
+        if not (transfer and fields[transfer.field]) then return end
+        local research_source=not e.related_id and ResearchSource.source_chapter(e,entries) or nil
+        return {title="Знания переданы соседям",recipient=transfer.to.region,research_source=research_source,
+            body=("Поселение региона %d получило знания по %s от соседей из региона %d. К общему запасу добавилось %s; отправитель израсходовал %s ед. материалов."):
+                format(transfer.to.region,fields[transfer.field],transfer.from.region,
+                    number(transfer.knowledge,5),number(transfer.materials,4))}
+    elseif d.family=="outreach_lesson" and pair(e,d)
         and m.from==d.town and m.to==d.other and id(m.school_program) and positive(m.knowledge)
         and debit(m.material_before,m.material_after,m.materials)
         and debit(m.recipient_before,m.recipient_after,m.recipient_materials)

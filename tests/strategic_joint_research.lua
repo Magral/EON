@@ -1,6 +1,7 @@
 local E=require "scripts.eon"
 local W=require "scripts.world_slots"
 local T=require "scripts.civilization_turn"
+local Source=require "scripts.research_provenance"
 local function copy(t)
  if type(t)~="table" then return t end
  local r={} for k,v in pairs(t) do r[k]=copy(v) end return r
@@ -99,7 +100,26 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
     assert(real.year==bio_year+1 and m.learner==b.id and m.teacher==a.id and m.lesson==l.lesson)
     assert(equal(m.material_before-m.material_after,.08) and equal(m.partner_before-m.partner_after,.04)
         and equal(m.knowledge,.6*(m.learner_work+m.teacher_work)))
-    assert(E.Civilization.region(accepted,learner).science.funded_fields.biology==true)
+    local learner_after=E.Civilization.region(accepted,learner)
+    local teacher_after=E.Civilization.region(accepted,teacher)
+    assert(learner_after.science.funded_fields.biology==true)
+    local source=assert(Source.for_transfer(learner_after,"biology",real.year+1))
+    assert(source.family=="joint_research" and source.ref==real.ref
+        and source.town==learner_after.id and source.teacher==teacher_after.id
+        and real.data.measure.funded_access_opened and not Source.for_transfer(teacher_after,"biology",real.year+1))
+    assert(not record(moot,"joint_research","strategic_finished"))
+    local legacy_funded=copy(w)
+    local legacy_learner=E.Civilization.region(legacy_funded,learner)
+    legacy_learner.science.funded_fields=legacy_learner.science.funded_fields or {}
+    legacy_learner.science.funded_fields.biology=true
+    assert(not Source.for_transfer(legacy_learner,"biology",legacy_funded.meta.year+1))
+    local prior_quote=assert(select_project(legacy_funded,learner,"joint_research"))
+    legacy_funded=assert(T.support_project(legacy_funded,prior_quote,persist))
+    legacy_funded=stop(legacy_funded)
+    local old_result=assert(record(legacy_funded,"joint_research","strategic_finished"))
+    assert(not old_result.data.measure.funded_access_opened
+        and not Source.for_transfer(E.Civilization.region(legacy_funded,learner),"biology",old_result.year+1)
+        and equal(old_result.data.measure.last.knowledge,m.knowledge))
     assert(T.strategic_mentorships(accepted)[a.id.."/"..b.id].used
         and not select_project(accepted,learner,"joint_research"))
     for _=1,3 do

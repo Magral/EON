@@ -1,0 +1,187 @@
+local E=require "scripts.eon"
+local W=require "scripts.world_slots"
+local T=require "scripts.civilization_turn"
+local P=require "scripts.research_provenance"
+
+local function copy(t)
+    if type(t)~="table" then return t end
+    local v={} for k,x in pairs(t) do v[k]=copy(x) end return v
+end
+local function yes() return true end
+local function near(a,b) return math.abs(a-b)<1e-10 end
+local function has(w,r,family,other)
+    for _,q in ipairs(T.strategic_offers(w,r)) do
+        if q.family==family and q.available and (not other or q.destination==other) then return q end
+    end
+end
+local function item(w,id,kind)
+    for _,e in ipairs(T.strategic_journal(w)) do
+        if e.data.id==id and e.kind==kind then return e end
+    end
+end
+local function chapter(w,id)
+    for _,e in ipairs(w.chronicle.entries) do
+        if e.source=="strategy" and e.kind=="strategic_finished" and e.data.id==id then return e end
+    end
+end
+local function observe(w)
+    assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w)
+end
+local function decide(w,r)
+    if r.phase=="choice" and r.choice_kind=="creator" then observe(w)
+    elseif r.phase=="choice" and r.choice_kind=="community" then
+        local q=assert(T.community_quote(w));w=assert(T.resolve_community(w,q.id,"delegate",yes))
+    else assert(r.phase~="outcome") end
+    return w
+end
+local function next(w)
+    local r=assert(T.start(w))
+    while r.phase=="seeking" do w,r=T.advance_detached(w,yes);assert(w,r) end
+    return decide(w,r)
+end
+local function until_year(w,year)
+    local r=assert(T.start(w))
+    while w.meta.year<year do
+        if r.phase=="seeking" then w,r=T.advance_detached(w,yes);assert(w,r)
+        else w=decide(w,r);r=assert(T.start(w)) end
+    end
+    assert(w.meta.year==year)
+    return w
+end
+local function prelude(seed,year)
+    local w=assert(W.new_standard(seed,true,true))
+    while w.meta.year<year do
+        local rng=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,rng);w.rng_states.biosphere=rng:get_state()
+        if w.creator.pending then observe(w) end
+    end
+    return w
+end
+local function roundtrip(w)
+    local sys_backup=sys
+    if not sys or not sys.get_save_file then
+        local files={}
+        sys={get_save_file=function(_,n)return "./"..n end,
+            save=function(path,x)files[path]=copy(x);return true end,
+            load=function(path)return copy(files[path] or {})end}
+    end
+    local key="research-provenance-test-"..tostring(w.meta.seed)
+    local stamp=assert(E.Save.boundary_stamp(w))
+    assert(E.Save.save(w,key))
+    local z=assert(E.Save.load(key))
+    sys=sys_backup
+    assert(E.Save.boundary_stamp(z)==stamp)
+    return z
+end
+local function project_projection(t)
+    if type(t)~="table" then return t end
+    local out={}
+    for k,v in pairs(t) do
+        if k~="research_source" and k~="funded_origins" and k~="funded_access_opened" then out[k]=project_projection(v) end
+    end
+    return out
+end
+
+local function one(seed,first,train,src,dst,offer,done,field,source_id,child_id,knowledge,test_edges)
+    local w=prelude(seed,first)
+    local q
+    while w.meta.year<=train do w=next(w);q=has(w,src,"research");if q then break end end
+    assert(q and w.meta.year==train and q.field==field)
+    local original=assert(E.Save.boundary_stamp(w))
+    local granted,author=assert(T.support_project(w,q,yes))
+    assert(granted.meta.year==train and near(w.creator.influence-granted.creator.influence,10))
+    assert(E.Save.boundary_stamp(w)==original)
+    if test_edges then
+        local failed=copy(granted)
+        E.Civilization.region(failed,src).science.knowledge=12
+        failed=until_year(failed,train+3)
+        assert(item(failed,author.data.id,"strategic_failed") and not item(failed,author.data.id,"strategic_finished"))
+        local science=E.Civilization.region(failed,src).science
+        assert(not science.funded_origins and not (science.funded_fields or {})[field])
+    end
+    local r
+    repeat
+        granted=next(granted)
+        r=has(granted,src,"dissemination",dst)
+    until (r and granted.meta.year>=offer) or granted.meta.year>offer
+    assert(r and granted.meta.year==offer and r.actor~=r.partner and r.field==field)
+    local completed=assert(item(granted,author.data.id,"strategic_finished"))
+    assert(completed.data.measure.funded_access_opened and completed.year==train+2
+        and completed.data.town==q.town and r.town==q.town)
+    granted=roundtrip(granted)
+    local source=assert(P.for_transfer(E.Civilization.region(granted,src),field,offer))
+    assert(source.ref==completed.ref and source.family=="research" and source.town==r.town)
+    local prior=assert(E.Save.boundary_stamp(granted))
+    local forbidden,error_reason=T.support_project(granted,r,function()return false end)
+    assert(not forbidden and error_reason=="strategic_save_failed" and E.Save.boundary_stamp(granted)==prior)
+    local funded,transfer=assert(T.support_project(granted,r,yes))
+    assert(funded.meta.year==offer and near(granted.creator.influence-funded.creator.influence,6) and transfer.data.measure.research_source==nil)
+    funded=until_year(funded,done)
+    local result=assert(item(funded,transfer.data.id,"strategic_finished"))
+    local learned=result.data.measure.last
+    assert(near(learned.knowledge,knowledge) and near(learned.materials,.05))
+    assert(learned.research_source.ref==completed.ref and result.data.other==r.other)
+    funded=roundtrip(funded)
+    local a,b=assert(chapter(funded,author.data.id)),assert(chapter(funded,transfer.data.id))
+    assert(a.id==source_id and b.id==child_id and not b.related_id)
+    assert(P.witness(b).ref==a.ref and P.source_chapter(b,funded.chronicle.entries)==a)
+    local read=assert(P.transfer(b))
+    assert(read.from.town==r.town and read.from.actor==r.actor and read.from.region==src
+        and read.to.town==r.other and read.to.actor==r.partner and read.to.region==dst
+        and read.field==field and near(read.knowledge,knowledge) and near(read.materials,.05))
+    local cut_raw=copy(funded)
+    for i=#cut_raw.chronicle.strategic_projects.journal,1,-1 do
+        if cut_raw.chronicle.strategic_projects.journal[i].data.id==author.data.id then
+            table.remove(cut_raw.chronicle.strategic_projects.journal,i)
+        end
+    end
+    assert(P.source_chapter(b,cut_raw.chronicle.entries).id==a.id)
+    for i=#cut_raw.chronicle.entries,1,-1 do
+        if cut_raw.chronicle.entries[i].id==a.id then table.remove(cut_raw.chronicle.entries,i) end
+    end
+    assert(P.witness(b) and not P.source_chapter(b,cut_raw.chronicle.entries))
+    print("FUNDED SOURCE",seed,a.id,a.ref,b.id,b.ref,learned.research_source.town,
+        learned.research_source.actor,learned.research_source.field,learned.knowledge)
+
+    if not test_edges then return end
+    local stale=copy(b);stale.data.measure.last.research_source.model="unknown"
+    assert(not P.witness(stale))
+    stale=copy(b);stale.data.measure.last.research_source.actor=b.data.partner
+    assert(not P.witness(stale))
+    assert(not P.source_chapter(b,{a,copy(a),b}))
+    stale=copy(b);stale.id=a.id
+    assert(not P.source_chapter(b,{a,stale,b}))
+    stale=copy(a);stale.data.measure.funded_access_opened=nil
+    assert(not P.source_chapter(b,{stale,b}))
+    stale=copy(a);stale.data.actor=b.data.partner
+    assert(not P.source_chapter(b,{stale,b}))
+    stale=copy(a);stale.ref=a.ref.."/wrong";stale.id=a.id+1
+    assert(not P.source_chapter(b,{a,stale,b}))
+    local donor=copy(E.Civilization.region(granted,src))
+    donor.science.focus=field=="energy" and "biology" or "energy"
+    assert(P.for_transfer(donor,field,offer).ref==completed.ref)
+    donor.civilization_id=r.partner;assert(not P.for_transfer(donor,field,offer))
+    donor.civilization_id=r.actor;donor.id="settlement_999"
+    assert(not P.for_transfer(donor,field,offer))
+    donor.id=r.town;donor.science.funded_origins[donor.science.focus]=source
+    assert(not P.for_transfer(donor,field,offer))
+
+    local legacy=copy(granted)
+    local town=E.Civilization.region(legacy,src)
+    town.science.funded_origins=nil
+    assert(town.science.funded_fields[field]==true and not P.for_transfer(town,field,offer))
+    assert(not has(legacy,src,"research") or has(legacy,src,"research").field~=field)
+    local legacy_q=assert(has(legacy,src,"dissemination",dst))
+    assert(legacy_q.key==r.key and legacy_q.cost==r.cost and legacy_q.materials==r.materials)
+    local n,rr=assert(T.support_project(legacy,legacy_q,yes))
+    n=until_year(n,done)
+    local ordinary=assert(item(n,rr.data.id,"strategic_finished"))
+    local old_chapter=assert(chapter(n,rr.data.id))
+    assert(not ordinary.data.measure.last.research_source and not P.witness(old_chapter))
+    assert(near(P.transfer(old_chapter).knowledge,knowledge))
+    assert(near(ordinary.data.measure.last.knowledge,knowledge) and near(ordinary.data.measure.last.materials,.05))
+    assert(E.Save.boundary_stamp(project_projection(n))==E.Save.boundary_stamp(project_projection(funded)))
+    print("LEGACY same result, prices, clock, resources and checksum after dropping only new evidence")
+end
+
+one(69651375,188,189,51,52,319,320,"biology",166,339,.047095999828506,true)
+one(3874973,170,171,101,100,434,435,"information",225,600,.05376,false)
