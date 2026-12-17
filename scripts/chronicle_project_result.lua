@@ -34,7 +34,26 @@ local function pair(e,d)
     return site(d.destination) and d.destination~=e.region_id and id(d.other)
         and d.other~=d.town and d.partner==d.actor
 end
-function M.read(e)
+-- A joint receipt already stored the mentorship's exact lesson id.
+-- Look up the witnessed earlier result, never a similar title, date or town.
+local function earlier_lesson(e,d,m,entries)
+    if type(entries)~="table" then return end
+    local match
+    for _,past in ipairs(entries) do
+        if type(past)=="table" and past.kind=="strategic_finished"
+            and type(past.data)=="table" and past.data.id==m.lesson then
+            local q,measure=dossier(past)
+            if not (q and q.family=="outreach_lesson" and past.id<e.id and past.year<e.year
+                and q.actor==d.actor and q.partner==d.partner and q.town==m.teacher and q.other==m.learner
+                and past.region_id==d.destination and q.destination==e.region_id
+                and measure.last and M.read(past)) or match then return end
+            match=past
+        end
+    end
+    if match and (not e.related_id or e.related_id==match.id) then return match end
+end
+
+function M.read(e,entries)
     if type(e)~="table" then return end
     local d,total=dossier(e)
     if not d then return end
@@ -62,6 +81,12 @@ function M.read(e)
         and debit(m.material_before,m.material_after,m.materials)
         and debit(m.partner_before,m.partner_after,m.partner_materials)
         and near(total.knowledge,m.knowledge) then
+        local lesson=earlier_lesson(e,d,m,entries)
+        if lesson then
+            return {title="Исследование двух школ",lesson=lesson,
+                body=("Сначала школа региона %d провела урок для поселения в регионе %d. Теперь обе школы ведут совместное исследование по %s."):
+                    format(d.destination,r,fields[d.field])}
+        end
         return {title="Исследование двух школ",
             body=("Школы регионов %d и %d объединили работу по %s. Общество получило ещё %s очка исследований."):
                 format(r,d.destination,fields[d.field],number(m.knowledge,5))}

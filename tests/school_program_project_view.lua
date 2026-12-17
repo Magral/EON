@@ -299,6 +299,39 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
             assert(prose.body:find("работу по биологии",1,true) and prose.body:find(tostring(region),1,true)
                 and prose.body:find(tostring(neighbor),1,true) and not prose.recipient)
             assert(not Chronicle.recorded_site(worked,chapter.id,"recipient"))
+            local snapshot=assert(E.Save.boundary_stamp(worked))
+            local entries=worked.chronicle.entries
+            local connected=assert(Chronicle.project_result(chapter,entries))
+            local earlier=assert(connected.lesson)
+            assert(earlier.data.id==effect.data.measure.last.lesson and earlier.region_id==region
+                and earlier.data.destination==neighbor and earlier.year<chapter.year)
+            assert((seed==1466206 and earlier.id==146 and chapter.id==217)
+                or (seed==87867631 and earlier.id==107 and chapter.id==148))
+            assert(connected.body:find("Сначала",1,true) and connected.body:find("Теперь обе школы",1,true)
+                and connected.body:find("по биологии",1,true) and not connected.body:find("основан",1,true)
+                and not connected.body:find("очка исследований",1,true))
+            local missing={}
+            for _,e in ipairs(entries) do if e.id~=earlier.id then missing[#missing+1]=e end end
+            assert(Chronicle.project_result(chapter,missing).body==prose.body
+                and not Chronicle.project_result(chapter,missing).lesson)
+            local mismatches={
+                function(e) e.data.other="wrong_town" end,
+                function(e) e.region_id=region-1 end,
+                function(e) e.data.actor="wrong_society" end,
+                function(e) e.year=chapter.year end,
+                function(e) e.data.measure.last.to="wrong_recipient" end,
+            }
+            for _,corrupt in ipairs(mismatches) do
+                local spoof=copy(earlier);corrupt(spoof)
+                assert(not Chronicle.project_result(chapter,{spoof}).lesson)
+            end
+            local conflicting=copy(chapter);conflicting.related_id=earlier.id-1
+            assert(not Chronicle.project_result(conflicting,entries).lesson)
+            conflicting.related_id=earlier.id
+            assert(Chronicle.project_result(conflicting,entries).lesson.id==earlier.id)
+            assert(not Chronicle.project_result(chapter,{earlier,copy(earlier)}).lesson)
+            assert(E.Save.boundary_stamp(worked)==snapshot)
+            print("PROJECT CHRONICLE FOLLOWUP",seed,earlier.id,chapter.id,connected.body)
             local failed=copy(chapter)
             failed.kind="strategic_failed";failed.data.stage=failed.kind
             failed.ref=failed.data.id.."/"..failed.kind.."/"..failed.year

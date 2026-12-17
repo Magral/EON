@@ -3724,7 +3724,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local milestone_kind=ChronicleView.society_milestone_kind(event)
     local milestone=milestone_kind and read_society_milestone(self.world,event)
     local disaster=ChronicleView.disaster(self.world,event)
-    local project=ChronicleView.project_result(event)
+    local project=ChronicleView.project_result(event,self.world.chronicle.entries)
+    local previous_lesson=project and project.lesson
+    if previous_lesson and not cause then cause=previous_lesson end
     local turn_region=not milestone_kind and (TurnUI.current_chapter(self,event) or grouped) and self.world.planet.map.regions[event.region_id]
     local observations=require "scripts.chronicle_situation_view"
     local civic=EON.Chronicle.civic_founding(event)
@@ -3865,12 +3867,15 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
 
     local function draw_link(y,label,target)
         add_button(self,tx,y,tw,31,label.." · ГОД "..target.year,"history_event_"..target.id,false)
-        history_wrap(self,tx,y-20,tw,target.title,.48,COLORS.muted)
+        local outcome=ChronicleView.project_result(target)
+        history_wrap(self,tx,y-20,tw,outcome and outcome.title or target.title,.48,COLORS.muted)
     end
     if cause then
         if not (grouped and grouped.lookup[cause.id]) then
             local hazard=ChronicleView.is_disaster(cause)
-            draw_link(reserve_scene and heading-285 or heading-219,hazard and "СВЯЗАННАЯ ЗАПИСЬ" or "ПРЕДЫСТОРИЯ",cause)
+            local label=previous_lesson and cause.id==previous_lesson.id and "ПРЕЖНИЙ УРОК"
+                or hazard and "СВЯЗАННАЯ ЗАПИСЬ" or "ПРЕДЫСТОРИЯ"
+            draw_link(reserve_scene and heading-285 or heading-219,label,cause)
         end
     elseif event.related_id then
         add_text(self,tx,heading-219,"Ранняя запись больше не хранится.",.49,COLORS.muted)
@@ -4297,7 +4302,7 @@ local function draw_history(self, g)
         add_text(self,x,top-15,stamp,.50,tint)
 
         local title_y=top-image_height-42
-        local project=ChronicleView.project_result(event)
+        local project=ChronicleView.project_result(event,self.world.chronicle.entries)
         local first=edit and edit.title or pair and EON.Biomes[to].name or reserve_scene and reserve_scene.title
             or disaster and disaster.title or milestone and milestone.title or project and project.title or event.title
         history_wrap(self,x,title_y,card_width-20,first,.63,tint)
@@ -4318,6 +4323,7 @@ local function draw_history(self, g)
         local hit=add_box(self,x,top-card_height*.5,card_width,card_height,vmath.vector4(0,0,0,0))
         self.buttons[#self.buttons+1]={node=hit,action="history_event_"..event.id}
         local _,cause,effect=ChronicleView.links(self.world,event.id,links)
+        if not cause and project then cause=project.lesson end
         local y=top-card_height+28
         local footer=card_width-24
         if cause and effect then
