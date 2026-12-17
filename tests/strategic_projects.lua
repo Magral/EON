@@ -55,10 +55,44 @@ if not sys or not sys.get_save_file then
         save=function(file,data) files[file]=copy(data); return true end,
         load=function(file)return copy(files[file] or {})end}
 end
+local View=require "scripts.strategic_project_panel"
+local function wording(w,q,width,list)
+    local height=540
+    local h={world=w,world_index=1,selected_region=q.region,turn_clock=true,view="map",layer="biome",buttons={}}
+    h.projects_sheet={world=w,slot=1,region=q.region,page=1,quote=not list and q or nil,flow="project"}
+    local lines={}
+    vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
+    gui={set_size=function()end,set_line_break=function()end}
+    local u={
+        colors={},box=function()return {}end,button=function()end,
+        text=function(_,x,y,t)
+            assert(x>=0 and x<=width and y>=0 and y<=height)
+            lines[#lines+1]=t
+            return {}
+        end
+    }
+    for page=1,list and 5 or 1 do
+        h.projects_sheet.page=page
+        lines={}
+        View.draw(h,{width=width,height=height,margin=18},u)
+        if not list then return table.concat(lines," ") end
+        for _,offer in ipairs(h.projects_sheet.visible) do
+            if offer.quote.key==q.key then return table.concat(lines," ") end
+        end
+    end
+    error("live quote missing from the list")
+end
+
 -- Stable generated case, not a fixture in EON: school on r95.
 local w=annual_setup(assert(Slots.new_standard(87867631,true,true)),147)
 local q=assert(locate(T.strategic_offers(w,95),"research"))
 assert(q.available and q.cost==10 and q.field=="information")
+for _,width in ipairs({1200,960}) do
+    local text=wording(w,q,width)
+    assert(text:find("Информатика",1,true) and text:find("Научная школа · регион 95",1,true)
+        and text:find("может открыть передачу знаний по этой теме соседям",1,true))
+    assert(not text:find("регион 111",1,true),"research does not already promise a recipient")
+end
 assert(not locate(T.strategic_offers(w,95),"dissemination"))
 local before=copy(w)
 local x,reason=T.support_project(w,q,function() return false,"test_failure" end)
@@ -83,6 +117,22 @@ local control=until_year(copy(w),149,false)
 funded=until_year(funded,149,true)
 local follow=assert(locate(T.strategic_offers(funded,95),"dissemination",111))
 assert(follow.available and control.meta.year==funded.meta.year)
+assert(follow.actor==follow.partner and follow.field==q.field and follow.route==nil)
+for _,r in ipairs(funded.civilization.politics.trade_routes) do
+    assert(not ((r.from==follow.town and r.to==follow.other) or (r.from==follow.other and r.to==follow.town)),
+        "intra-society school evidence needs no trade posting between its towns")
+end
+for _,width in ipairs({1200,960}) do
+    local text=wording(funded,follow,width)
+    assert(text:find("Информатика",1,true) and text:find("Школа региона 95 → поселение региона 111",1,true)
+        and text:find("Общий запас знаний получателя",1,true) and text:find("место для новых знаний",1,true)
+        and text:find("Торговый путь не нужен",1,true))
+    assert(not text:find("При действующем обмене",1,true) and not text:find("подходящие отношения",1,true))
+    local list=wording(funded,follow,width,true)
+    assert(list:find("Информатика → регион 111",1,true) and list:find("6 ЭХО",1,true))
+end
+local broken=copy(follow);broken.other="not-the-receiving-settlement"
+assert(not wording(funded,broken,1200):find("поселение региона 111",1,true))
 assert(not locate(P.offers(control,95),"dissemination"),"control unlocked a grant")
 assert(row(funded,"strategic_finished","research").data.completed==2)
 local recorded=false
@@ -90,6 +140,7 @@ for _,e in ipairs(funded.chronicle.entries) do
     if e.kind=="strategic_finished" and e.region_id==95 and e.data.family=="research" then recorded=true end
 end
 assert(recorded)
+local withheld=annual_setup(copy(funded),150)
 local supported=assert(T.support_project(funded,follow,function(c)return E.Save.save(c,"project-transfer")end))
 supported=until_year(assert(E.Save.load("project-transfer")),150,true)
 local work=assert(row(supported,"strategic_work","dissemination"))
@@ -99,6 +150,11 @@ local target
 for _,t in ipairs(supported.civilization.settlements) do if t.id==m.to then target=t end end
 assert(target and target.region_id==111 and target.science.knowledge>=m.knowledge
     and target.science.received_studies[m.from.."/"..follow.field])
+local baseline
+for _,town in ipairs(withheld.civilization.settlements) do if town.id==follow.other then baseline=town end end
+assert(withheld.meta.year==supported.meta.year and withheld.planet.climate.season_index==supported.planet.climate.season_index)
+assert(baseline and near(target.science.knowledge-baseline.science.knowledge,m.knowledge))
+assert(not (baseline.science.received_studies and baseline.science.received_studies[m.from.."/"..follow.field]))
 assert(not locate(P.offers(supported,95),"dissemination",111))
 print(("EON PROJECTS: seed=%d start=%d r%d funded twice; control no dissemination; r%d received %.8f knowledge y%d"):
     format(w.meta.seed,w.meta.year,q.region,follow.destination,m.knowledge,work.year))

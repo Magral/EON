@@ -155,7 +155,7 @@ local function presentation(w,q)
     local origin=settlement(w,q.town,q.region,q.actor)
     local target=settlement(w,q.other,q.destination,q.partner)
     local field=origin and specialty(w,q)
-    local title,tag,site,aim,evidence=q.title,"ПРОЕКТ",nil,nil,nil
+    local title,tag,site,aim,evidence,list_title=q.title,"ПРОЕКТ",nil,nil,nil,nil
     if origin then site="Поселение региона "..q.region end
     if q.family=="research" then
         tag,title="ИССЛЕДОВАНИЕ",field or "Поддержка исследований"
@@ -164,10 +164,23 @@ local function presentation(w,q)
             (science.institute==1 and "Научная школа" or science.institute==2 and "Университет")
         if institute then site=institute.." · регион "..q.region end
         aim="Если работы по этой теме продолжатся, поселение получит дополнительные знания."
+        if institute and field then
+            evidence="Завершённое исследование может открыть передачу знаний по этой теме соседям."
+        end
     elseif q.family=="dissemination" then
         tag,title="ОБМЕН ЗНАНИЯМИ",field or "Передача знаний"
-        if origin and target then site="Из региона "..q.region.." в поселение региона "..q.destination end
-        aim="При действующем обмене соседнее поселение сможет перенять часть знаний."
+        local sc=origin and origin.science
+        local source=sc and (sc.institute==1 and "Школа" or sc.institute==2 and "Университет")
+        if source and target and origin~=target then
+            site=("%s региона %d → поселение региона %d"):format(source,q.region,q.destination)
+            list_title=("%s → регион %d"):format(title,q.destination)
+            aim="Общий запас знаний получателя может вырасти, если есть место для новых знаний."
+            evidence=origin.civilization_id==target.civilization_id
+                and "Нужны общая граница, разница знаний и материалы школы. Торговый путь не нужен."
+                or "Нужны общая граница, разница знаний и подходящие отношения. Торговый путь не нужен."
+        else
+            aim="Для передачи знаний нужны два подтверждённых соседних поселения."
+        end
     elseif q.family=="partnership" then
         tag,title="ТОРГОВЛЯ","Поддержка обмена"
         if origin and target then site="Поселения регионов "..q.region.." и "..q.destination end
@@ -182,7 +195,7 @@ local function presentation(w,q)
             end
         end
     end
-    return {title=title,tag=tag,site=site,aim=aim,evidence=evidence,
+    return {title=title,list_title=list_title,tag=tag,site=site,aim=aim,evidence=evidence,
         local_cost=origin and finite(q.materials) and q.materials>0}
 end
 local function quote_view(w,q,flow)
@@ -340,7 +353,7 @@ function M.draw(s,g,u)
         local hit=u.box(s,x,y,w-38,53,c.panel_alt)
         s.buttons[#s.buttons+1]={node=hit,action="projects_pick_"..i}
         u.box(s,x,y+26,w-40,1.4,available and c.accent or c.border)
-        text(s,u,x,y+9,w-88,q.command=="close" and q.title or offer.title,.58,c.text)
+        text(s,u,x,y+9,w-88,q.command=="close" and q.title or offer.list_title or offer.title,.58,c.text)
         local caption=flow=="project" and (School.is_followup(q.family)
             and "РАБОТЫ ИЗ МЕСТНЫХ ЗАПАСОВ" or number(q.cost).." ЭХО")
             or flow=="passage_sign" and (q.consent and "ЗАПРОС ДОГОВОРА" or "ДОГОВОР БЕЗ ОПЛАТЫ")
