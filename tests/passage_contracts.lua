@@ -2,6 +2,7 @@ local E=require "scripts.eon"
 local W=require "scripts.world_slots"
 local T=require "scripts.civilization_turn"
 local R=require "scripts.situation_rule_catalog"
+local Map=require "pixel.observations"
 local function copy(t)
     if type(t)~="table" then return t end
     local out={}
@@ -123,6 +124,42 @@ end
 assert(posting and posting.resource=="materials" and near(posting.amount,paid.amount))
 local old=E.WorldGen.generate(87867631);local original=stamp(old)
 assert(#T.passage_offers(old,60)==0 and #T.passage_actions(old,60)==0 and #T.passage_journal(old)==0)
+local function projected(world,region)
+    local before=assert(stamp(world))
+    local towns,routes=Map.live(world)
+    local rights=Map.unused_passages(world,region,towns)
+    assert(stamp(world)==before)
+    return rights,routes
+end
+local unsig,previous=projected(w,60)
+local permits,current=projected(m_order,60)
+assert(#unsig==0 and #previous==#current and #permits==1)
+for i,p in ipairs(previous) do
+    local q=current[i];assert(p.source==q.source and p.recipient==q.recipient
+        and p.resource==q.resource and p.amount==q.amount and p.year==q.year)
+end
+assert(permits[1].source==right.source and permits[1].recipient==right.recipient
+    and permits[1].from==59 and permits[1].to==60 and permits[1].planned==493)
+assert(#projected(m_order,59)==1 and #projected(m_order,58)==0)
+assert(assert(projected(s_order,60)[1]).mode=="schools")
+local lost=copy(m_order)
+for _,town in ipairs(lost.civilization.settlements) do
+    if town.id==right.source then town.region_id=58 end
+end
+assert(#projected(lost,60)==0)
+local no_evidence=copy(m_order)
+no_evidence.civilization.politics.passage_contracts.journal={}
+assert(#T.passage_rights(no_evidence)==1 and #projected(no_evidence,60)==0)
+local expired=copy(m_order)
+expired.meta.year=right.until_year
+assert(#projected(expired,60)==0)
+assert(#projected(annulled,60)==0 and #projected(contested,60)==0
+    and #projected(r,60)==0 and #projected(old,60)==0)
+local used,settled=projected(m,60)
+assert(#T.passage_rights(m)==1 and #used==0)
+assert(find(settled,"resource","materials") and #projected(s,60)==0)
+print("GLOBE: unused signed permit only; current postings unchanged by signature/order; fulfilled, expired, disputed, or unconfirmed permit stays hidden")
+
 assert(stamp(old)==original and old.civilization.politics.passage_contracts==nil)
 print(("EON PASSAGE A/B %s, y492 r60↔r59: paid %.5f treasury, delivered %.5f materials vs %.5f energy research after two real costs"):
     format(base,paid.price,paid.amount,trained.work))

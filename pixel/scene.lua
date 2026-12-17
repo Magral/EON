@@ -240,6 +240,36 @@ function M.draw(self,g,a)
    end
   end
  end
+ -- The line is a relation between two projected settlement pins, not a
+ -- navigable path. Keep a single local mark in a separate, undirected lane.
+ local permit
+ for _,p in ipairs(Observations.unused_passages(w,selected and selected.id,towns)) do
+  local ax,ay=point(p.from)
+  local bx,by=point(p.to)
+  if ax and bx then
+   local dx,dy=bx-ax,by-ay
+   local len=math.sqrt(dx*dx+dy*dy)
+   if len>29 then
+    local offset=(p.from<p.to and 11 or -11)/len
+    ax,ay=ax-dy*offset,ay+dx*offset
+    local ink=V(.83,.72,1,.95)
+    local angle=vmath.vector3(0,0,math.atan2(dy,dx)*180/math.pi)
+    local span=math.min(8,(len-18)/6)
+    for i=-1,1 do
+     local t=.5+i*span*1.65/len
+     local mx,my=ax+dx*t,ay+dy*t
+     local back=a.box(self,mx,my,span+1.5,4,V(.055,.058,.094,.92))
+     local dash=a.box(self,mx,my,span,1.8,ink)
+     gui.set_rotation(back,angle);gui.set_rotation(dash,angle)
+    end
+    permit=p.mode
+    if self.android_probe then
+     print(("EON PIXEL UNUSED RIGHT seed=%d year=%d ends=%d/%d mode=%s"):format(w.meta.seed,w.meta.year,p.from,p.to,p.mode))
+    end
+    break
+   end
+  end
+ end
  local focus
  local idle=V(.51,.89,.82,1)
  for _,t in ipairs(towns) do
@@ -290,7 +320,14 @@ function M.draw(self,g,a)
    else line(i,rows[i].label,rows[i].resource=="food" and gold or cyan) end
   end
  end
- a.modes(self,g,visible and "ПОСТАВКИ ЗА ГОД  ·  ВЫБЕРИТЕ ПОСЕЛЕНИЕ" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА")
+ local legend
+ if permit then
+  legend=permit=="materials" and "ПУНКТИР: ПРАВО НА ПОСТАВКУ" or "ПУНКТИР: ДОСТУП К ШКОЛЕ"
+  if visible then legend=legend.."   ·   СТРЕЛКА: ФАКТ ПОСТАВКИ" end
+ else
+  legend=visible and "ПОСТАВКИ ЗА ГОД  ·  ВЫБЕРИТЕ ПОСЕЛЕНИЕ" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА"
+ end
+ a.modes(self,g,legend)
  return true
 end
 return M

@@ -70,6 +70,40 @@ function M.live(world)
  end
  return towns,routes
 end
+-- A right is not a timed movement. Show only a live, signed right that has
+-- never been fulfilled, and only from one of its exact settlement regions.
+function M.unused_passages(world,region,towns)
+ local out={}
+ if not region then return out end
+ local Turn=require "scripts.civilization_turn"
+ local rights=Turn.passage_rights(world)
+ if #rights==0 then return out end
+ local year=world.meta.year
+ local signed,fulfilled={},{}
+ for _,row in ipairs(Turn.passage_journal(world)) do
+  local d=row.data
+  if type(d)=="table" and type(d.id)=="string" and type(row.year)=="number"
+   and row.year<=year then
+   if row.kind=="passage_signed" then signed[d.id]=row
+   elseif row.kind=="passage_traded" or row.kind=="passage_trained" then fulfilled[d.id]=true end
+  end
+ end
+ local by={}
+ for _,t in ipairs(towns) do by[t.id]=t.region_id end
+ local map=world.planet.map.regions
+ for _,p in ipairs(rights) do
+  local sign=signed[p.id]
+  if (p.from==region or p.to==region) and sign and not fulfilled[p.id]
+   and (p.mode=="materials" or p.mode=="schools") and p.from~=p.to
+   and by[p.source]==p.from and by[p.recipient]==p.to and map[p.from] and map[p.to]
+   and sign.region_id==p.to and sign.data.destination==p.from and sign.data.mode==p.mode
+   and sign.data.town==p.recipient and sign.data.other==p.source
+   and type(sign.data.measure)=="table" and sign.data.measure.until_year==p.until_year then
+   out[#out+1]=p
+  end
+ end
+ return out
+end
 -- The town badge is a local account, not a reconstruction of a journey.
 function M.deliveries(routes,town_id)
  local rows={}
