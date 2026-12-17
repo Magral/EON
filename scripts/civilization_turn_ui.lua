@@ -127,7 +127,8 @@ local function show_stop(s,r)
         if event then
             Navigation.show(s,"history")
             s.history_event=event.id
-            s.school_chapter_origin=event.kind=="school" and event or nil
+            s.school_chapter_origin=(event.kind=="school"
+                or event.source=="strategy" and event.kind=="strategic_finished") and event or nil
             s.history_filter="all"
             if s.android_probe then
                 print(("EON TURN UI CHAPTER id=%d region=%s year=%d season=%d total=%d"):format(

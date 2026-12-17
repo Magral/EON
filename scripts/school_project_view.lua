@@ -44,10 +44,14 @@ function M.describe(q,origin,institution,target,field)
     local site=institution and (institution.." · регион "..q.region)
         or origin and ("Поселение региона "..q.region) or nil
     local p={title=info[1],tag=info[2],site=site,local_cost=origin and n(q.materials) and q.materials>0}
-    if q.family=="workshop_program" then
-        p.aim="Школа освоит практику. Если подготовка завершится, откроется оснащение производства."
-    elseif q.family=="outreach_program" then
-        p.aim="Школа подготовит занятия. Если справится, можно будет назначить урок у соседей."
+    if first[q.family] then
+        p.aim=q.family=="workshop_program"
+            and "Если школа завершит программу, станет доступно оснащение производства."
+            or "Если школа завершит программу, можно будет назначить урок у соседей."
+        if p.local_cost then
+            p.funding="Из местного запаса: "..number(q.materials,4).." ед. материалов за каждую выполненную работу."
+            p.local_cost=false
+        end
     elseif q.family=="workshop_retool" then
         p.aim="При выполнении работ поселение вложит материалы в производство своего общества."
     elseif q.family=="joint_research" then
@@ -61,16 +65,18 @@ function M.describe(q,origin,institution,target,field)
         end
     else
         p.aim="Если урок состоится, соседнее поселение получит часть знаний школы."
-        if origin and target and n(q.recipient_materials) and q.recipient_materials>0 then
+        if p.local_cost and target and n(q.recipient_materials) and q.recipient_materials>0 then
             p.local_cost=false
-            p.funding="За урок материалы расходуют и школа, и принимающее поселение."
+            p.funding="Местные материалы за урок: школа "..number(q.materials,4)..
+                " ед., принимающее поселение "..number(q.recipient_materials,4).." ед."
         end
     end
     if (q.family=="outreach_program" or q.family=="outreach_lesson") and origin and target then
-        p.evidence="Получатель знаний: поселение региона "..q.destination.."."
+        local who=q.family=="outreach_program" and "Кого можно будет обучить" or "Получатель знаний"
+        p.evidence=who..": поселение региона "..q.destination.."."
     end
     if first[q.family] then
-        p.note="У школы одна программа за раз. Поддержка не запускает ход."
+        p.note="У школы одна программа за раз. Эхо списывается разово; ход не начинается."
     else
         p.note="Эхо не расходуется. Материалы списываются только за выполненную работу."
         p.button=q.family=="workshop_retool" and "НАЗНАЧИТЬ ОСНАЩЕНИЕ"

@@ -4,6 +4,7 @@ local EON=require "scripts.eon"
 local Passage=require "scripts.passage_project_view"
 local School=require "scripts.school_project_view"
 local Catalog=require "scripts.situation_rule_catalog"
+local ProjectResult=require "scripts.chronicle_project_result"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН",
@@ -150,38 +151,68 @@ local function settlement(w,id,region,actor)
     end
 end
 local paid_school={research=true,workshop_program=true,outreach_program=true}
+local school_followup={workshop_program="workshop_retool",outreach_program="outreach_lesson"}
+local function completed_course_quote(w,event)
+    local d=event.data
+    local family=type(d)=="table" and school_followup[d.family]
+    if not family or d.completed~=2 or not ProjectResult.read(event) then return end
+    local state=w.chronicle.strategic_projects
+    local certificates=type(state)=="table" and state.certificates
+    local c=type(certificates)=="table" and certificates[d.town]
+    -- The right must come from this precise completion, not a later course
+    -- for a similar school or a lesson aimed at another settlement.
+    if not (type(c)=="table" and c.project==d.id and c.family==family and c.actor==d.actor
+        and c.region==event.region_id and c.other==d.other and c.destination==d.destination
+        and c.partner==d.partner and not c.used) then return end
+    for _,q in ipairs(Turn.strategic_offers(w,event.region_id) or {}) do
+        if valid(q,event.region_id) and q.available==true and q.family==family and q.cost==0
+            and q.town==d.town and q.actor==d.actor and q.other==d.other
+            and q.destination==d.destination and q.partner==d.partner then return q end
+    end
+end
 -- An entry opened from the ordinary turn, not an archived/related page.
 -- Cache the availability check, not a way to confirm a stale quote.
 function M.chapter_target(s,event,recheck)
-    if type(event)~="table" or event.kind~="school" or event.source~="civilization"
-        or s.view~="history" or s.history_event~=event.id or s.school_chapter_origin~=event
-        or s.projects_sheet or not available_context(s) then return end
+    if type(event)~="table" then return end
+    local founded=event.kind=="school" and event.source=="civilization"
+    local course=event.kind=="strategic_finished" and event.source=="strategy"
+    if not (founded or course) or s.view~="history" or s.history_event~=event.id
+        or s.school_chapter_origin~=event or s.projects_sheet or s.history_visit_kind
+        or s.turn_review or s.story_run or s.story_open or not available_context(s) then return end
     local w=s.world
     local c=Turn.status(w)
     if not (c and c.phase=="chapter" and c.event_id==event.id and w.meta.year==event.year) then return end
     local y,z,e,seq=w.meta.year,w.planet.climate.season_index,w.creator.influence,w.chronicle.sequence
     local cache=s.school_project_link
     if not recheck and cache and cache.world==w and cache.slot==s.world_index and cache.event==event
-        and cache.year==y and cache.season==z and cache.echo==e and cache.sequence==seq then return cache.region end
-    local region
-    local proof=Catalog.observation(event)
-    if proof and proof.rule_id=="education_institution" and proof.before.institution_level==0
-        and proof.after.institution_level==1 then
-        local actor,town=proof.actors[2].id,proof.actors[1].id
-        local local_town=settlement(w,town,event.region_id,actor)
-        if local_town and local_town.science and local_town.science.institute==1 then
-            for _,q in ipairs(Turn.strategic_offers(w,event.region_id) or {}) do
-                if valid(q,event.region_id) and paid_school[q.family] and q.available==true
-                    and q.town==town and q.actor==actor and q.cost>0 and q.cost<=e then
-                    region=event.region_id
-                    break
+        and cache.year==y and cache.season==z and cache.echo==e and cache.sequence==seq then
+        return cache.region,cache.followup
+    end
+    local region,followup
+    if course then
+        followup=completed_course_quote(w,event)
+        if followup then region=followup.region end
+    else
+        local proof=Catalog.observation(event)
+        if proof and proof.rule_id=="education_institution" and proof.before.institution_level==0
+            and proof.after.institution_level==1 then
+            local actor,town=proof.actors[2].id,proof.actors[1].id
+            local local_town=settlement(w,town,event.region_id,actor)
+            if local_town and local_town.science and local_town.science.institute==1 then
+                for _,q in ipairs(Turn.strategic_offers(w,event.region_id) or {}) do
+                    if valid(q,event.region_id) and paid_school[q.family] and q.available==true
+                        and q.town==town and q.actor==actor and q.cost>0 and q.cost<=e then
+                        region=event.region_id
+                        break
+                    end
                 end
             end
         end
     end
+    local family=followup and followup.family
     s.school_project_link={world=w,slot=s.world_index,event=event,
-        year=y,season=z,echo=e,sequence=seq,region=region}
-    return region
+        year=y,season=z,echo=e,sequence=seq,region=region,followup=family,key=followup and followup.key}
+    return region,family,followup
 end
 local function specialty(w,q)
     if type(q.field)~="string" then return end
@@ -447,10 +478,13 @@ function M.open_school(s,event,enter)
     local drawn=s.school_project_link
     if not (drawn and drawn.region and drawn.world==s.world and drawn.slot==s.world_index
         and drawn.event==event and type(enter)=="function") then return false end
-    local r=M.chapter_target(s,event,true)
-    if not r or r~=drawn.region then return false end
+    local r,family,quote=M.chapter_target(s,event,true)
+    if not r or r~=drawn.region or family~=drawn.followup or (quote and quote.key)~=drawn.key then return false end
     enter(s,r)
     open(s)
+    -- Read the now-available work immediately; the usual confirmation
+    -- button remains the only way to assign it.
+    if quote then s.projects_sheet.quote,s.projects_sheet.flow=quote,"project" end
     if s.android_probe then
         print(("EON SCHOOL PROJECT NAV chapter=%d year=%d region=%d"):format(event.id,event.year,r))
     end

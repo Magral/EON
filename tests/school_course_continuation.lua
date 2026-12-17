@@ -1,0 +1,157 @@
+local E=require "scripts.eon"
+local Slots=require "scripts.world_slots"
+local Turn=require "scripts.civilization_turn"
+local TurnUI=require "scripts.civilization_turn_ui"
+local Panel=require "scripts.strategic_project_panel"
+local View=require "scripts.chronicle_view"
+
+local function copy(t)
+    if type(t)~="table" then return t end
+    local o={}
+    for k,v in pairs(t) do o[k]=copy(v) end
+    return o
+end
+local function save() return true end
+local function clock(w) return w.meta.year*4+w.planet.climate.season_index end
+local function choose(w,r)
+    if r.phase=="choice" and r.choice_kind=="creator" then
+        assert(E.Creator.choose(w,r.choice_id,"observe"))
+        E.Chronicle.collect(w)
+    elseif r.phase=="choice" and r.choice_kind=="community" then
+        w=assert(Turn.resolve_community(w,r.choice_id,"delegate",save))
+    end
+    return w
+end
+local function step(w)
+    local r=assert(Turn.start(w))
+    local seasons=0
+    while r.phase=="seeking" do
+        w,r=Turn.advance_detached(w,save)
+        assert(w,r)
+        seasons=seasons+1
+        assert(seasons<400)
+    end
+    return w,r
+end
+local function first_courses(seed,year)
+    local w=assert(Slots.new_standard(seed,true,true))
+    while #w.civilization.settlements==0 and w.meta.year<year do
+        local rng=E.RNG.for_biosphere(w)
+        E.Biosphere.season_step(w,rng)
+        w.rng_states.biosphere=rng:get_state()
+        if w.creator.pending then
+            assert(E.Creator.choose(w,w.creator.pending.id,"observe"))
+            E.Chronicle.collect(w)
+        end
+    end
+    for _=1,5 do
+        local r
+        w,r=step(w)
+        w=choose(w,r)
+    end
+    assert(w.meta.seed==seed and w.meta.year==year)
+    return w
+end
+local function offer(w,region,family)
+    for _,q in ipairs(Turn.strategic_offers(w,region)) do
+        if q.family==family and q.available==true then return q end
+    end
+end
+local function stop_on_completion(w,course)
+    for _=1,10 do
+        local r
+        w,r=step(w)
+        local e=r.phase=="chapter" and View.links(w,r.event_id)
+        if e and e.kind=="strategic_finished" and e.data.family==course then return w,e end
+        w=choose(w,r)
+    end
+    error("ordinary turn did not stop at course completion")
+end
+local function host(w)
+    local s={world=w,world_index=1,selected_region=1,turn_clock=true,view="map",layer="biome"}
+    TurnUI.restore(s)
+    return s,assert(View.links(w,s.history_event))
+end
+local function enter(s,r)
+    s.view,s.selected_region,s.layer="map",r,"biome"
+end
+local function forbidden() error("a stale or historical offer must not open or save") end
+local worlds={{1466206,118,120,144,75,76},{87867631,150,152,106,95,111}}
+local courses={{"workshop_program","workshop_retool"},{"outreach_program","outreach_lesson"}}
+for _,world in ipairs(worlds) do
+    local seed,year,finished,chapter,region,destination=unpack(world)
+    local base=first_courses(seed,year)
+    local base_stamp=assert(E.Save.boundary_stamp(base))
+    for _,pair in ipairs(courses) do
+        local program,after=unpack(pair)
+        local q=assert(offer(base,region,program))
+        local w,e=stop_on_completion(assert(Turn.support_project(base,q,save)),program)
+        assert(w.meta.year==finished and e.id==chapter and e.region_id==region
+            and e.kind=="strategic_finished" and e.source=="strategy" and e.data.id=="project_1")
+        local next_quote=assert(offer(w,region,after))
+        assert(next_quote.town==q.town and next_quote.actor==q.actor)
+        assert((program=="workshop_program" and next_quote.other==nil)
+            or (next_quote.other==q.other and next_quote.destination==destination))
+        local checksum=assert(E.Save.boundary_stamp(w))
+        local s=host(w)
+        assert(s.school_chapter_origin==e and s.history_event==e.id and TurnUI.can_continue_chapter(s))
+        local old_read=Turn.strategic_offers
+        local reads=0
+        Turn.strategic_offers=function(...) reads=reads+1;return old_read(...) end
+        for _=1,20 do
+            local r,family=Panel.chapter_target(s,e)
+            assert(r==region and family==next_quote.family)
+        end
+        assert(reads==1 and Panel.open_school(s,e,enter) and reads==2)
+        Turn.strategic_offers=old_read
+        local opened=assert(s.projects_sheet)
+        assert(s.view=="map" and opened.region==region and opened.flow=="project"
+            and opened.quote.key==next_quote.key and opened.quote.stamp==next_quote.stamp and not opened.result)
+        assert(E.Save.boundary_stamp(s.world)==checksum and E.Save.boundary_stamp(base)==base_stamp
+            and #Turn.strategic_active(w)==0)
+        local writes=0
+        assert(Panel.action(s,"projects_confirm",function(candidate,slot)
+            writes=writes+1
+            assert(slot==1 and clock(candidate)==clock(w))
+            return true
+        end))
+        local receipt=assert(opened.result)
+        assert(writes==1 and receipt.data.family==after and receipt.kind=="strategic_supported"
+            and s.world.creator.influence==w.creator.influence and #Turn.strategic_active(s.world)==1)
+        assert(clock(s.world)==clock(w) and E.Save.boundary_stamp(w)==checksum)
+        print(("COURSE NEXT %d #%d y%d r%d %s -> %s (%s); read-only bridge, separate confirmation")
+            :format(seed,chapter,finished,region,program,after,next_quote.key))
+
+        local archived,entry=host(w)
+        archived.school_chapter_origin=nil
+        assert(not Panel.chapter_target(archived,entry) and not Panel.open_school(archived,entry,forbidden))
+        local visit=host(w)
+        visit.history_visit_kind="CHRONICLE REGION"
+        assert(not Panel.chapter_target(visit,e))
+        local untimed=host(w)
+        untimed.turn_clock=false
+        assert(not Panel.chapter_target(untimed,e))
+        local later=copy(w)
+        later.meta.year=later.meta.year+1
+        local old,older_entry=host(later)
+        assert(not Panel.chapter_target(old,older_entry))
+        local poor=copy(w)
+        local p,live=host(poor)
+        assert(Panel.chapter_target(p,live)==region)
+        E.Civilization.region(poor,program=="workshop_program" and region or destination).materials=0
+        assert(not Panel.open_school(p,live,forbidden) and not Panel.chapter_target(p,live))
+        local wrong=copy(w)
+        local moved,same=host(wrong)
+        assert(Panel.chapter_target(moved,same)==region)
+        local cert=assert(wrong.chronicle.strategic_projects.certificates[q.town])
+        cert.project="project_999"
+        assert(offer(wrong,region,after))
+        assert(not Panel.open_school(moved,same,forbidden) and not Panel.chapter_target(moved,same))
+        local legacy=copy(w)
+        legacy.chronicle.strategic_projects=nil
+        local l,retained=host(legacy)
+        assert(not Panel.chapter_target(l,retained))
+        assert(E.Save.boundary_stamp(w)==checksum)
+    end
+end
+print("PASS: archive, visit, untimed, later, lost affordability, different certificate, legacy")

@@ -3939,9 +3939,14 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         footer(cx+120,59,228,34,"ЛИЧНАЯ ЗАПИСЬ","history_keeper_open",true)
     else footer(cx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false) end
     if next_here then
-        local school=require("pixel.scene").enabled() and
-            require("scripts.strategic_project_panel").chapter_target(self,event)
-        if school then actions[#actions+1]={"ПРОЕКТЫ ШКОЛЫ","history_school_projects"} end
+        if require("pixel.scene").enabled() then
+            local school,followup=require("scripts.strategic_project_panel").chapter_target(self,event)
+            if school then
+                local label=followup=="outreach_lesson" and "К УРОКУ"
+                    or followup=="workshop_retool" and "К ОСНАЩЕНИЮ" or "ПРОЕКТЫ ШКОЛЫ"
+                actions[#actions+1]={label,"history_school_projects"}
+            end
+        end
         actions[#actions+1]={"СЛЕДУЮЩЕЕ СОБЫТИЕ","turn_go"}
         local width=math.min(228,(w-12*(#actions-1))/#actions)
         for i,item in ipairs(actions) do

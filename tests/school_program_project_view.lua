@@ -185,14 +185,24 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
     }) do
         local s=open(w,region);choose(s,names[1])
         local buttons,text=draw(s)
-        assert(buttons.projects_confirm and text:find("У школы одна программа за раз",1,true))
-        if names[1]=="outreach_program" then assert(text:find("поселение региона "..neighbor,1,true)) end
+        local quote=s.projects_sheet.quote
+        assert(quote.materials==.04 and quote.work==2 and quote.cost==6)
+        assert(buttons.projects_confirm and text:find("У школы одна программа за раз",1,true)
+            and text:find("0,04 ед. материалов за каждую выполненную работу",1,true)
+            and text:find("Эхо списывается разово",1,true) and text:find("РАБОТ   2",1,true)
+            and text:find("ПОДДЕРЖАТЬ · 6 ЭХО",1,true))
+        if names[1]=="outreach_program" then
+            assert(text:find("Кого можно будет обучить: поселение региона "..neighbor,1,true))
+        end
         press(s,"turn_go")
         assert(E.Save.boundary_stamp(w)==base)
         local started,payment=committed(s,names[1],6)
         assert(payment:find("Подготовка ещё не началась",1,true))
         assert(not pick(T.strategic_offers(started,region),names[2]))
         local ready=stop_choice(until_year(started,year+2,true))
+        local program=assert(record(ready,names[1],"strategic_finished"))
+        assert(program.data.completed==2 and program.data.measure.last.materials==quote.materials
+            and math.abs(program.data.measure.materials-2*quote.materials)<1e-10)
         local view=open(ready,region)
         local _,unlocked=draw(view)
         assert(unlocked:find("новое действие открыто",1,true))
@@ -206,7 +216,10 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
                 and detail:find("оснащение до 0,2",1,true) and detail:find("подготовка отдельно 0,1",1,true))
         end
         if names[2]=="outreach_lesson" then
-            assert(detail:find("принимающее поселение",1,true) and detail:find("поселение региона "..neighbor,1,true))
+            local q=view.projects_sheet.quote
+            assert(q.materials==.06 and q.recipient_materials==.02 and q.cost==0)
+            assert(detail:find("школа 0,06 ед., принимающее поселение 0,02 ед.",1,true)
+                and detail:find("поселение региона "..neighbor,1,true))
         end
         local working,plan=committed(view,names[2],0)
         assert(plan:find(candidate and "ещё не началась" or "Работа назначена, но ещё не выполнена",1,true))
@@ -218,6 +231,10 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
         local strategic=assert(record(done,names[2],"strategic_finished"))
         local event,prose=chronicle_result(done,strategic)
         if names[2]=="outreach_lesson" then
+            local paid=strategic.data.measure.last
+            assert(paid.materials==.06 and paid.recipient_materials==.02
+                and math.abs(paid.material_before-paid.material_after-.06)<1e-10
+                and math.abs(paid.recipient_before-paid.recipient_after-.02)<1e-10)
             assert(prose.body:find("поселения в регионе "..neighbor,1,true) and prose.recipient==neighbor)
             local historical=assert(Chronicle.recorded_site(done,event.id,"recipient"))
             assert(historical.event_id==event.id and historical.region_id==neighbor and historical.year==event.year)
