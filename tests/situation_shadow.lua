@@ -178,6 +178,36 @@ local function before_trade_postings(c)
     return civ
 end
 
+-- Compare the native and archived founding facts to exact reference rows.
+-- The old complete-save hashes below must still hold after removing only
+-- this one explicitly validated additive field from each of the two logs.
+local expected_origins={
+    [116]={74,95,"civilization_1","spore_fern","rainforest"},
+    [175]={117,44,"civilization_2","spore_fern_s10","temperate_forest"},
+    [222]={175,59,"civilization_3","spore_fern_s12","temperate_forest"},
+}
+local function before_society_origins(log,archive)
+    local projection,seen=shallow(log),{}
+    for index,e in ipairs(log) do
+        if e.society_origin then
+            local known=assert(expected_origins[e.year],"unexpected founding evidence")
+            assert(not seen[e.year] and e.kind=="founding" and e.region_id==known[2])
+            if archive then
+                assert(e.source=="civilization" and e.id==known[1] and e.society_id==known[3])
+            else
+                assert(e.domain=="civilization" and e.civilization_id==known[3])
+            end
+            equal(e.society_origin,{version=1,year=e.year,region_id=known[2],society_id=known[3],
+                species_id=known[4],biome=known[5],headcount=60,subsistence="general"},"origin."..e.year)
+            seen[e.year]=true
+            projection[index]=shallow(e)
+            projection[index].society_origin=nil
+        end
+    end
+    for year in pairs(expected_origins) do assert(seen[year],"missing founding evidence in "..year) end
+    return projection
+end
+
 local function simulate(mode)
     local w=E.WorldGen.generate(87867631)
     local run=E.Situations.configure(w,mode)
@@ -206,10 +236,15 @@ local function simulate(mode)
 
     local legacy_world=shallow(w)
     legacy_world.chronicle=shallow(w.chronicle)
-    legacy_world.chronicle.entries=before_disaster_impact(w.chronicle.entries,w.planet.climate.disaster_log)
+    legacy_world.civilization=shallow(w.civilization)
+    legacy_world.civilization.events=before_society_origins(saved.civilization.events,false)
+    legacy_world.chronicle.entries=before_society_origins(saved.chronicle.entries,true)
+    assert(E.Save.save(legacy_world))
+    local before_origins=saved.meta.integrity_checksum
+    legacy_world.chronicle.entries=before_disaster_impact(legacy_world.chronicle.entries,w.planet.climate.disaster_log)
     assert(E.Save.save(legacy_world))
     local before_disasters=saved.meta.integrity_checksum
-    legacy_world.civilization,legacy_world.chronicle.entries=before_expansion_receipts(w.civilization,legacy_world.chronicle.entries)
+    legacy_world.civilization,legacy_world.chronicle.entries=before_expansion_receipts(legacy_world.civilization,legacy_world.chronicle.entries)
     assert(E.Save.save(legacy_world))
     local before_expansions=saved.meta.integrity_checksum
     legacy_world.civilization=before_trade_postings(legacy_world.civilization)
@@ -230,10 +265,11 @@ local function simulate(mode)
     old_civ.figures=nil
     assert(E.Save.save(legacy_world))
     sys=previous_sys
-    print(mode,actual_checksum,before_disasters,before_expansions,before_trades,before_receipts,before_institutions,saved.meta.integrity_checksum,rng:get_state())
+    print(mode,actual_checksum,before_origins,before_disasters,before_expansions,before_trades,before_receipts,before_institutions,saved.meta.integrity_checksum,rng:get_state())
     assert(rng:get_state()==384296546)
     if jit and jit.arch=="x64" then
-        assert(actual_checksum=="32084a87","complete modern save changed")
+        assert(actual_checksum=="784143a8","complete modern save changed")
+        assert(before_origins=="32084a87","the change is not limited to validated founding facts")
         assert(before_disasters=="2d147daa","the change is not limited to eleven validated disaster archive proofs")
         assert(before_expansions=="0787988b","the change is not limited to four validated expansion postings and proofs")
         assert(before_trades=="7b079422","the change is not limited to directed trade postings")
@@ -245,4 +281,4 @@ local function simulate(mode)
 end
 
 equal(simulate("off"),simulate("shadow"),"run")
-print("Shadow parity: complete state, RNG, disaster and institution receipts match off; pre-receipt and legacy checksums unchanged")
+print("Shadow parity: complete state, RNG, founding, disaster and institution receipts match off; pre-receipt and legacy checksums unchanged")
