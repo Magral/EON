@@ -150,7 +150,7 @@ local function plate(self,event,biome,x,y,w,h,ui)
         local width=math.min(size*h*ratio[name],w*(1-2*math.abs(u)),(source_width[name] or 330)*.5)
         local height=width/ratio[name]
         -- Bury the basal cut edge of foreground pieces under the caption.
-        if not base then base=16/h end
+        if not base then base=ui.panorama and 0 or 16/h end
         local node=ui.box(self,x+u*w*side,y+(base-.5)*h+height*.5,width,height,
             vmath.vector4(light,light,light,alpha or 1))
         gui.set_texture(node,"species_bank")

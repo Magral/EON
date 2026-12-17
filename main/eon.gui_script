@@ -1523,8 +1523,14 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local cold_card = self.view=="tree" and (paint_biome=="tundra" or paint_biome=="alpine")
     local layered = ValleyIllustration.supports(paint_biome) and band == 0
         and (cold_card or (paint_biome~="tundra" and paint_biome~="alpine"))
-    if habitat_card and (not layered or region.biome=="ocean") then
-        local ok=ChronicleArt.habitat(self,region,x,y,width,height,{box=add_box,text=add_text,colors=COLORS},true)
+    -- Unlayered land has no detail pass: the old panorama kept a 384x128
+    -- preview forever. Project the same verified habitat as its map card at
+    -- screen resolution. Leave impact, alpine and ocean renderers intact.
+    local wide_land=panorama and self.view=="region" and band==0 and not layered
+        and region.biome~="alpine" and region.biome~="ocean"
+    if wide_land or habitat_card and (not layered or region.biome=="ocean") then
+        local ok=ChronicleArt.habitat(self,region,x,y,width,height,
+            {box=add_box,text=add_text,colors=COLORS,panorama=wide_land},true)
         if self.android_probe then
             local key=self.view..":"..tostring(region.id)..":"..tostring(region.biome)
             if self.habitat_card_probe~=key then
