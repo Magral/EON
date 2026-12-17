@@ -91,13 +91,21 @@ local function run(kind)
     press(s,"projects_open")
     local opts,labels=draw(s)
     assert(opts.projects_pick_1 and opts.projects_pick_2 and labels:find("Поставка материалов",1,true)
-        and labels:find("Доступ к университету",1,true))
+        and labels:find("Доступ к обучению",1,true))
     local first
     for i,rec in ipairs(s.projects_sheet.visible) do if rec.quote.kind==kind then first=i;break end end
     press(s,"projects_pick_"..assert(first))
     local offer,text=draw(s)
     assert(offer.projects_confirm)
-    assert(text:find("Подпись бесплатна.",1,true))
+    assert(text:find("Подпись бесплатна.",1,true)
+        and text:find("только один договор",1,true))
+    if kind=="materials" then
+        assert(text:find("Сейчас можно заказать до 0,3 ед. материалов.",1,true)
+            and text:find("0,12 ед. из казны покупателя.",1,true))
+    else
+        assert(text:find("Сейчас можно назначить занятия",1,true)
+            and text:find("0,08 ед. материалов у гостей, 0,04 у хозяев.",1,true))
+    end
     local expected=kind=="materials" and "Из региона 59 в поселение региона 60"
         or "Ученики региона 60 · университет региона 59"
     assert(text:find(expected,1,true))
