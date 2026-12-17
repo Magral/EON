@@ -3,6 +3,7 @@ local ReleaseCheck = require "scripts.release_check"
 local AudioDirector = require "scripts.audio_director"
 local EON = require "scripts.eon"
 local Observatory = require "scripts.observatory"
+local HabitatReadout = require "scripts.habitat_readout"
 local WorldSlots = require "scripts.world_slots"
 local Navigation = require "scripts.ui_navigation"
 local TurnUI = require "scripts.civilization_turn_ui"
@@ -520,7 +521,7 @@ local function draw_header(self, g)
         "  ·  СИД "..tostring(self.world.meta.seed)
     if g.width>=1100 then
         line=line.."  ·  ВИДОВ "..integer(self.world.planet.biosphere.living_species)
-        if climate.insolation then line=line.."  ·  СВЕТ "..integer(climate.insolation*100).."%" end
+        if climate.insolation then line=line.."  ·  СВЕТ: "..HabitatReadout.level("light",climate.insolation) end
     end
     local subtitle=add_text(self,g.margin+6,g.height-39,line,.43,COLORS.muted)
     gui.set_pivot(subtitle, gui.PIVOT_W)
@@ -1846,34 +1847,31 @@ local function draw_region_panel(self, g)
     local place=resident and not community and habitat_title or "Регион "..tostring(summary.id)
     text_at(left+10,action_y-8,compact_species_name(place.."  ·  "..summary.season,scene_width-91,.40),.40,COLORS.muted)
     text_at(right-9,action_y-8,"ОТКРЫТЬ ›",.39,COLORS.migration,gui.PIVOT_E)
-    -- Habitat model uses 0–1 indexes. Humidity is a percentage of the
-    -- model scale; do not imply that the temperature is a Celsius reading.
+    local sample = self.world.planet.map.regions[summary.id]
     local readings = {
-        { under_ice and "Тепло поверхности" or "Тепло", summary.temperature, COLORS.selected },
-        { under_ice and "Влажность поверхности" or "Влажность", summary.moisture, COLORS.migration },
-        { under_ice and "Плодородие поверхности" or "Плодородие", summary.fertility, COLORS.producer },
-        { under_ice and "Биомасса поверхности" or "Биомасса", summary.biomass, COLORS.accent },
+        { "Тепло", HabitatReadout.level("heat",sample.temperature), COLORS.selected },
+        { "Влажность", HabitatReadout.level("moisture",sample.moisture), COLORS.migration },
+        { "Плодородие", HabitatReadout.level("fertility",sample.fertility), COLORS.producer },
+        { "Биомасса", HabitatReadout.level("biomass",sample.biomass), COLORS.accent },
     }
+    text_at(left+10,top-228,under_ice and "ОЦЕНКА СРЕДЫ ПОВЕРХНОСТИ" or "ОЦЕНКА СРЕДЫ",.35,COLORS.muted)
     if resident then
-        text_at(left+10,top-229,"УСЛОВИЯ СРЕДЫ",.35,COLORS.muted)
         local column_width=(scene_width-8)*.5
         for i,reading in ipairs(readings) do
             local x=left+4+(i-1)%2*column_width
             local y=top-248-math.floor((i-1)/2)*17
-            local percent=integer(math.max(0,math.min(1,reading[2]))*100).."%"
             habitat_mark(self,x+9,y,i,reading[3])
             text_at(x+18,y,reading[1],.39,COLORS.muted)
-            text_at(x+column_width-5,y,percent,.42,COLORS.text,gui.PIVOT_E)
+            text_at(x+column_width-5,y,reading[2],.42,COLORS.text,gui.PIVOT_E)
         end
         add_box(self,center,top-276,scene_width-14,1,vmath.vector4(edge.x,edge.y,edge.z,.39))
     else
         for i, reading in ipairs(readings) do
-            local y = top-229-(i-1)*17
-            local percent = integer(math.max(0,math.min(1,reading[2]))*100) .. "%"
+            local y = top-242-(i-1)*14
             add_box(self,center,y-8,scene_width-10,1,vmath.vector4(edge.x,edge.y,edge.z,.33))
             habitat_mark(self,left+12,y,i,reading[3])
             text_at(left+23,y,reading[1],.46,COLORS.muted)
-            text_at(right-8,y,percent,.51,COLORS.text,gui.PIVOT_E)
+            text_at(right-8,y,reading[2],.48,COLORS.text,gui.PIVOT_E)
         end
     end
 
@@ -1886,7 +1884,7 @@ local function draw_region_panel(self, g)
     local number_y=top-298
     text_at(left+8,number_y,event or (under_ice and "Дикая жизнь на поверхности" or inhabited and "Численность в природе" or "Жизнь региона"),.44,highlight or COLORS.muted)
     local value = integer(summary.total_population)
-    if summary.disturbance>0 then value=integer(summary.disturbance*100).."%"
+    if summary.disturbance>0 then value=HabitatReadout.level("disturbance",summary.disturbance)
     elseif summary.recovery_active then value=integer((summary.recovery_progress or 0)*100).."%" end
     text_at(right-8,number_y,value,.49,highlight or COLORS.text,gui.PIVOT_E)
     if event then
@@ -2063,11 +2061,13 @@ local function draw_region_panorama(self, g)
     end
     caption(right_edge, 124, "ЖИЗНЬ РЕГИОНА  ·  " .. integer(summary.total_population), .47, COLORS.text)
     local impact, band, impact_name = PlanetMap.landscape_impact(summary)
-    local climate = "ТЕПЛО " .. number(summary.temperature) .. "  ·  ВЛАГА " .. number(summary.moisture)
-    caption(right_edge, 109, climate, .42, COLORS.accent)
+    local sample = self.world.planet.map.regions[summary.id]
+    local climate = "Тепло: " .. HabitatReadout.level("heat",sample.temperature)
+        .. "  ·  Влага: " .. HabitatReadout.level("moisture",sample.moisture)
+    caption(right_edge, 109, "ОЦЕНКА СРЕДЫ  ·  " .. climate, .42, COLORS.accent)
     caption(right_edge, 94, summary.disturbance > 0 and
-        ((impact_name or "НАРУШЕНИЕ СРЕДЫ") .. "  ·  " .. number(summary.disturbance)) or
-        ("ПЛОДОРОДИЕ  " .. number(summary.fertility)), .41,
+        ((impact_name or "НАРУШЕНИЕ СРЕДЫ") .. "  ·  " .. HabitatReadout.level("disturbance",summary.disturbance)) or
+        ("ПЛОДОРОДИЕ: " .. HabitatReadout.level("fertility",sample.fertility)), .41,
         summary.disturbance > 0 and COLORS.selected or COLORS.muted)
     local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
     local city_visible=local_city and local_society and not local_society.extinct
