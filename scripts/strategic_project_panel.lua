@@ -382,7 +382,7 @@ function M.draw(s,g,u)
         local can=live and (flow=="project" and live.available==true and s.world.creator.influence>=live.cost
             or flow~="project" and Passage.available(flow,live))
         local note=can and (offer.note or "Расход Эха разовый. Успех не гарантирован.")
-            or (q.plan and offer.note or (flow=="passage_act" and "Пока нет нужных запасов или условий."
+            or (q.plan and offer.note or (flow=="passage_act" and (Passage.work_limit(q) or "Пока нет нужных запасов или условий.")
                 or "Сейчас действие недоступно."))
         text(s,u,x,bottom+60,w-48,p.error or note,.49,
             can and not (p.error or offer.warning) and c.muted or c.disaster)

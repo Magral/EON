@@ -69,10 +69,24 @@ end
 local function cargo(a,b,av)
     local amount=math.min(.30,n(b.materials)-1.8,.85-n(a.materials))
     if amount>1e-8 and n(av.treasury)>=TERMS.materials.price then return amount end
+    if n(b.materials)-1.8<=1e-8 then return nil,"supplier_stock" end
+    if .85-n(a.materials)<=1e-8 then return nil,"buyer_stock" end
+    return nil,"buyer_treasury"
 end
 local function visit(a,b,av,bv,field)
     local q=TERMS.schools
-    return field_known(b,av,bv,field) and n(a.materials)>=q.price and n(b.materials)>=q.host_price
+    if not field_known(b,av,bv,field) then return false,"school_field" end
+    if n(a.materials)<q.price then return false,"guest_stock" end
+    if n(b.materials)<q.host_price then return false,"host_stock" end
+    return true
+end
+-- Current conditions, not a forecast of the next simulation year.
+local function current_work(q,a,b,av,bv)
+    if q.kind=="materials" then
+        local amount,reason=cargo(a,b,av)
+        return amount~=nil,reason,amount
+    end
+    return visit(a,b,av,bv,q.field)
 end
 local function offers(w,region,journal)
     if not Projects.enabled(w) then return {} end
@@ -93,6 +107,7 @@ local function offers(w,region,journal)
                         q.key="sign/"..r.project.."/"..kind..(f and "/"..f or "")
                         q.consent=consent(rel)
                         q.price,q.host_price=TERMS[kind].price,TERMS[kind].host_price
+                        q.work_possible,q.work_reason,q.current_amount=current_work(q,a,b,av,bv)
                         out[#out+1]=q
                     end
                     add("materials")
@@ -140,6 +155,7 @@ function M.sign(w,q)
     if s.active[q.edge] or s.used[q.project] then return end
     local why=consent(rel)
     local r=copy(q);r.stamp=nil
+    r.work_possible,r.work_reason,r.current_amount=nil,nil,nil
     r.id="passage/"..q.project
     if why then
         for _,previous in ipairs(s.journal) do
@@ -178,9 +194,8 @@ function M.actions(w,region)
                 local q=copy(p)
                 q.command,q.key="use","use/"..p.id
                 q.title=TERMS[p.kind].action
-                q.amount=p.kind=="materials" and cargo(a,b,av) or nil
-                q.available=not p.plan and (q.amount~=nil
-                    or p.kind=="schools" and not not visit(a,b,av,bv,p.field))
+                q.work_possible,q.work_reason,q.amount=current_work(q,a,b,av,bv)
+                q.available=not p.plan and q.work_possible
                 out[#out+1]=q
             end
             local close=copy(p);close.command,close.key,close.title,close.available="close","close/"..p.id,"Расторгнуть договор",true

@@ -58,28 +58,40 @@ end
 local function finite(n)
     return type(n)=="number" and n==n and n>=0 and n<math.huge
 end
-local function stock_share(part,stock)
-    if not finite(part) or not finite(stock) or stock<=0 then return end
-    local percent=part/stock*100
-    return percent<1 and "<1%" or number(math.floor(percent+.5)).."%"
+local work_limits={
+    supplier_stock="У поставщика сейчас нет излишка материалов.",
+    buyer_stock="У покупателя сейчас слишком много материалов для заказа.",
+    buyer_treasury="В казне покупателя сейчас не хватает средств.",
+    guest_stock="У гостей сейчас не хватает материалов для занятий.",
+    host_stock="У хозяев сейчас не хватает материалов для занятий.",
+    school_field="Школа сейчас не может принять гостей по этой теме.",
+}
+function M.work_limit(q)
+    return work_limits[q.work_reason]
 end
 function M.describe(q,flow,guest,host,field)
     local materials=q.kind=="materials"
-    local title=materials and "Поставка материалов" or "Доступ к университету"
+    local title=materials and "Поставка материалов" or "Доступ к обучению"
     local v={title=title,tag="ДОГОВОР",rows={}}
     if guest and host then
         if materials then
             v.site=("Из региона %d в поселение региона %d"):format(q.destination,q.region)
-        elseif host.science and host.science.institute==2 then
-            v.site=("Ученики региона %d · университет региона %d"):format(q.region,q.destination)
+        elseif host.science and (host.science.institute==1 or host.science.institute==2) then
+            local place=host.science.institute==2 and "университет" or "школа"
+            v.site=("Ученики региона %d · %s региона %d"):format(q.region,place,q.destination)
         end
     end
     if flow=="passage_sign" then
         v.button=q.consent and "ОТПРАВИТЬ ЗАПРОС" or "ПОДПИСАТЬ"
-        v.aim=materials and "Договор позволит отдельно заказать материалы у соседей."
-            or "Договор позволит отдельно назначить занятия у соседей."
+        if materials and finite(q.current_amount) and q.current_amount>0 then
+            v.aim="Сейчас можно заказать до "..number(q.current_amount).." ед. материалов."
+        elseif not materials and q.work_possible==true then
+            v.aim="Сейчас можно назначить занятия по этому направлению."
+        else
+            v.aim=M.work_limit(q) or "Работа по договору назначается отдельно."
+        end
         v.warning=reasons[q.consent]
-        v.note=v.warning or "Подпись бесплатна. Работа назначается отдельно."
+        v.note=v.warning or "Подпись бесплатна. На этом соглашении можно выбрать только один договор."
         if finite(q.years) then v.rows[#v.rows+1]="СРОК   "..number(q.years).." Г." end
     elseif q.command=="close" then
         v.button="РАСТОРГНУТЬ"
@@ -93,8 +105,8 @@ function M.describe(q,flow,guest,host,field)
             v.aim="Работа уже назначена. Результат появится только после хода."
             if finite(q.plan.year) then v.rows[#v.rows+1]="НАЗНАЧЕНО НА   "..q.plan.year.." ГОД" end
         else
-            v.aim=materials and "Поставка состоится, только если у продавца будут материалы."
-                or "Занятия состоятся, только если университет сможет принять гостей."
+            v.aim=materials and "Поставка состоится, если условия сохранятся к следующему году."
+                or "Занятия пройдут, если условия сохранятся к следующему году."
             if materials and finite(q.amount) and q.amount>0 then
                 v.rows[#v.rows+1]="МАТЕРИАЛЫ   ДО "..number(q.amount).." ИГР. ЕД."
             end
@@ -104,10 +116,8 @@ function M.describe(q,flow,guest,host,field)
     if materials and finite(q.price) then
         v.evidence="При доставке: "..number(q.price).." ед. из казны покупателя."
     elseif not materials then
-        local a=guest and stock_share(q.price,guest.materials)
-        local b=host and stock_share(q.host_price,host.materials)
-        if a and b then
-            v.evidence="За занятие: "..a.." и "..b.." от текущих запасов гостя и хозяина."
+        if finite(q.price) and finite(q.host_price) then
+            v.evidence="За занятие: "..number(q.price).." ед. материалов у гостей, "..number(q.host_price).." у хозяев."
         else
             v.evidence="За занятие платят материалами и гости, и хозяева."
         end

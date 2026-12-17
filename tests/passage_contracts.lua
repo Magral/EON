@@ -65,6 +65,38 @@ local materials=assert(find(options,"kind","materials"))
 local school=assert(find(options,"kind","schools"))
 assert(school.field=="energy" and school.stamp==base and materials.stamp==base)
 assert(not school.consent and not materials.consent and #T.passage_actions(w,60)==0)
+local View=require "scripts.passage_project_view"
+local guest=assert(E.Civilization.region(w,60))
+local host=assert(E.Civilization.region(w,59))
+assert(materials.work_possible and materials.current_amount>0 and school.work_possible)
+local mv=View.describe(materials,"passage_sign",guest,host)
+local sv=View.describe(school,"passage_sign",guest,host,"Энергетика")
+assert(mv.aim:find("Сейчас можно заказать",1,true)
+    and mv.note:find("только один договор",1,true)
+    and sv.aim:find("назначить занятия",1,true)
+    and sv.evidence:find("0,08",1,true) and sv.evidence:find("0,04",1,true))
+local cold=copy(w)
+local _,payer=E.Civilization.region(cold,60)
+payer.treasury=0
+local cold_before=stamp(cold)
+local cash=assert(find(T.passage_offers(cold,60),"kind","materials"))
+assert(cash.work_possible==false and cash.work_reason=="buyer_treasury" and not cash.current_amount)
+assert(View.available("passage_sign",cash) and View.work_limit(cash):find("казне",1,true))
+local cold_signed=assert(T.sign_passage(cold,cash,persist))
+local use=assert(find(T.passage_actions(cold_signed,60),"command","use"))
+assert(not use.available and use.work_reason==cash.work_reason and stamp(cold)==cold_before)
+local record=assert(T.passage_journal(cold_signed)[1])
+assert(not record.data.work_reason and not record.data.measure.work_reason)
+for _,rights in pairs(cold_signed.civilization.politics.passage_contracts.active) do
+    assert(rights.work_possible==nil and rights.work_reason==nil and rights.current_amount==nil)
+end
+local short=copy(w)
+local town=assert(E.Civilization.region(short,59))
+town.materials=.03
+local short_offers=T.passage_offers(short,60)
+assert(find(short_offers,"kind","materials").work_reason=="supplier_stock" and
+    find(short_offers,"kind","schools").work_reason=="host_stock")
+assert(stamp(w)==base)
 local function passage_only_sites(world)
     -- Separate the actually permitted contract and the actual available use
     -- from ordinary paid projects, even if those exist at the same site.
@@ -90,7 +122,8 @@ local right=assert(T.passage_rights(m)[1])
 assert(right.mode=="materials" and right.from==59 and right.to==60 and not right.planned and #T.passage_rights(w)==0)
 local ma=assert(find(T.passage_actions(m,60),"command","use"))
 local sa=assert(find(T.passage_actions(s,60),"command","use"))
-assert(ma.kind=="materials" and ma.available and ma.amount>0 and sa.kind=="schools" and sa.available)
+assert(ma.kind=="materials" and ma.available and ma.amount==materials.current_amount
+    and sa.kind=="schools" and sa.available)
 assert(sa.host_price>0 and not sa.amount and ma.price>0)
 assert(m.meta.year==w.meta.year and s.meta.year==w.meta.year)
 assert(m.creator.influence==w.creator.influence and s.creator.influence==w.creator.influence)
