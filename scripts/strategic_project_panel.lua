@@ -54,9 +54,12 @@ local function plan_sites(s,clock)
     if not c or c.world~=w or c.slot~=s.world_index or c.year~=y or c.season~=z or c.echo~=e or c.sequence~=seq then
         local start=s.android_probe and clock and clock()
         local ids={}
-        for id in pairs(Turn.available_plan_regions(w)) do ids[#ids+1]=id end
+        local available=Turn.available_plan_regions(w)
+        local running=Turn.running_project_regions(w)
+        for id in pairs(available) do ids[#ids+1]=id end
+        for id in pairs(running) do if not available[id] then ids[#ids+1]=id end end
         table.sort(ids)
-        c={world=w,slot=s.world_index,year=y,season=z,echo=e,sequence=seq,ids=ids}
+        c={world=w,slot=s.world_index,year=y,season=z,echo=e,sequence=seq,ids=ids,running=running}
         s.project_marks=c
         if start then
             print(("EON PROJECT LOCATOR BUILD seed=%d y%d s%d regions=%d ms=%.3f"):
@@ -321,7 +324,12 @@ function M.draw(s,g,u)
         end
         if target then
             s.projects_locator={sites=sites,origin=s.selected_region,target=target}
-            local label=(not local_entry or width>=127) and "НАЙТИ ПРОЕКТЫ" or "НАЙТИ"
+            local label
+            if sites.running[target] then
+                label=(not local_entry or width>=127) and "НАЙТИ РАБОТЫ" or "К РАБОТАМ"
+            else
+                label=(not local_entry or width>=127) and "НАЙТИ ПРОЕКТЫ" or "НАЙТИ"
+            end
             u.button(s,left+width*.5,36,width,32,label,"projects_find",false)
         end
         return
@@ -506,7 +514,8 @@ function M.action(s,action,persist,focus)
                 s.selected_region,s.region_species_pinned=a.target,false
                 focus(s,a.target)
                 if s.android_probe then
-                    print(("EON PROJECT LOCATOR FOCUS region=%d y%d s%d"):format(a.target,sites.year,sites.season))
+                    print(("EON PROJECT LOCATOR FOCUS region=%d y%d s%d work=%s"):
+                        format(a.target,sites.year,sites.season,tostring(sites.running[a.target]==true)))
                 end
             end
         end

@@ -312,6 +312,19 @@ function M.available_plan_regions(w)
     return found
 end
 
+-- Live work remains findable when its authorizing offer is spent. Pending
+-- decisions keep their existing priority over all project navigation.
+function M.running_project_regions(w)
+    local found={}
+    if strategic_blocked(w) then return found end
+    Projects.running_regions(w,found)
+    for _,p in ipairs(Passages.rights(w)) do
+        if type(p.planned)=="number" and p.planned>w.meta.year and p.planned<=p.until_year then
+            found[p.to]=true
+        end
+    end
+    return found
+end
 function M.support_project(w,requested,save)
     if type(save)~="function" then return nil,"strategic_save_required" end
     if type(requested)~="table" or type(requested.key)~="string" or type(requested.stamp)~="string"

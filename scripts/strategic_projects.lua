@@ -88,6 +88,20 @@ local function target(w,id,region,actor)
         end
     end
 end
+-- Running jobs are not additional offers. Resolve their original endpoints
+-- for the map without cloning active projects or inspecting older receipts.
+function M.running_regions(w,out)
+    local s=state(w)
+    if not s then return end
+    for _,p in ipairs(s.active) do
+        if rules[p.family] and finite(p.deadline) and p.deadline>w.meta.year
+            and finite(p.work) and number(p.completed)<p.work
+            and target(w,p.town,p.region,p.actor)
+            and (not p.other or target(w,p.other,p.destination,p.partner)) then
+            out[p.region]=true
+        end
+    end
+end
 local function relation(w,a,b)
     local p=w.civilization.politics
     if not p or not p.relations or a==b then return nil end

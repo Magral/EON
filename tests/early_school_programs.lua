@@ -170,9 +170,25 @@ for _,case in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==cas
     assert(draw(map,1200).projects_find)
     local prior=map.project_marks
     map.world=second
-    draw(map,1200)
-    assert(map.project_marks~=prior and not (map.projects_locator and map.projects_locator.target==region))
+    local working=draw(map,1200)
+    local saved=E.Save.boundary_stamp(second)
+    assert(map.project_marks~=prior and map.projects_locator.target==region)
+    assert(working.projects_find.label=="НАЙТИ РАБОТЫ" and T.running_project_regions(second)[region]
+        and not T.running_project_regions(w)[region])
     assert(map.project_marks.year==prior.year and map.project_marks.season==prior.season)
+    assert(find_action(map)==region and E.Save.boundary_stamp(second)==saved)
+    local stamp=E.Save.boundary_stamp
+    E.Save.boundary_stamp=function() error("running work locator must not stamp") end
+    assert(T.running_project_regions(second)[region])
+    local pending=copy(second)
+    pending.creator.pending={id=1,year=year}
+    assert(next(T.running_project_regions(pending))==nil)
+    E.Save.boundary_stamp=stamp
+    local absent=copy(second)
+    for _,town in ipairs(absent.civilization.settlements) do
+        if town.id==b.other then town.population=0 end
+    end
+    assert(not T.running_project_regions(absent)[region], "a job without its recipient is not findable")
     local control=until_year(copy(w),year+1)
     local as,bs
     first,as=until_year(first,year+1)
@@ -188,6 +204,7 @@ for _,case in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==cas
     first,a2=until_year(first,year+2,true)
     second,b2=until_year(second,year+2,true)
     assert(first.meta.year==year+2 and second.meta.year==year+2)
+    assert(not T.running_project_regions(first)[region] and not T.running_project_regions(second)[region])
     local fo,so=T.strategic_offers(first,region),T.strategic_offers(second,region)
     local f=assert(pick(fo,"workshop_retool"))
     local s=assert(pick(so,"outreach_lesson"))

@@ -146,6 +146,9 @@ local m_order=round_trip(assert(T.act_on_passage(m,ma,persist)),"material-contra
 local s_order=round_trip(assert(T.act_on_passage(s,sa,persist)),"academic-contract")
 assert(passage_only_sites(m)[60] and not passage_only_sites(m_order)[60],
     "a usable contract is a plan but existing scheduled work is not")
+assert(not T.running_project_regions(m)[60] and not T.running_project_regions(s)[60]
+    and T.running_project_regions(m_order)[60] and T.running_project_regions(s_order)[60],
+    "a signed right without an order remains a plan, not ongoing work")
 print(("PROJECT LOCATOR late seed87867631 y492: permit/use present, refusal/close-only/planned absent; %.3f ms for one rebuild"):
     format(loc_cost))
 local contested=copy(m_order)
@@ -158,6 +161,8 @@ assert(ended_by_war.data.measure.reason=="war" and not find(T.passage_journal(co
 m=seek(m_order,493)
 s=seek(s_order,493)
 assert(m.meta.year==493 and s.meta.year==493)
+assert(not T.running_project_regions(m)[60] and not T.running_project_regions(s)[60],
+    "fulfilled orders leave the work locator")
 local shipment=assert(find(T.passage_journal(m),"kind","passage_traded"))
 local class=assert(find(T.passage_journal(s),"kind","passage_trained"))
 assert(not find(T.passage_journal(s),"kind","passage_traded") and not find(T.passage_journal(m),"kind","passage_trained"))
