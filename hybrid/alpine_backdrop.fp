@@ -6,6 +6,7 @@ out vec4 out_fragColor;
 uniform fs_uniforms {
     highp vec4 alpine_view; // phase, sunlight x, aspect, talus mask pass
     highp vec4 alpine_land; // height, frost, wet ground, relief
+    highp vec4 alpine_impact; // recorded drought band / 8, ground pass only
 };
 float h(float p){ p=fract(p*.1031); p*=p+33.33; return fract(p*(p+p)); }
 float n(float p){ float t=fract(p),i=floor(p); return mix(h(i),h(i+1.),t*t*(3.-2.*t)); }
@@ -54,6 +55,23 @@ void main(){
         float drift=b(vec2(x*a*9.+k+y*13.,y*18.));
         float patch=smoothstep(.61,.79,drift+.09*frost-.13*strata)
             *smoothstep(.0,.115,lip-y)*frost;
+        if(alpine_impact.x>0.){
+            // Disturb only exposed fines between the rocks. The frozen
+            // patches, cutout faces, sky and ridge stay in the same view.
+            float near=smoothstep(.011,.115,lip-y);
+            vec2 ground=vec2(x*a*11.+k+y*15.,y*27.);
+            float warp=b(ground*.63+vec2(8.7,23.));
+            float soil=b(ground+vec2(1.7,-.9)*warp);
+            float pockets=smoothstep(.40,.64,soil+.17*planes-.12*facets);
+            float bedding=b(vec2(ground.x*2.3+1.6*strata,ground.y*2.9));
+            float edge=1.-smoothstep(.020,.068,abs(bedding+.17*soil-.55));
+            float grit=smoothstep(.35,.75,b(ground*vec2(5.,4.)+k));
+            vec3 sifted=mix(vec3(.33,.25,.185),vec3(.53,.43,.305),
+                .21+.27*light+.20*soil+.14*grit);
+            sifted=mix(sifted,vec3(.233,.197,.159),edge*.30);
+            float cover=alpine_impact.x*(.10+.76*pockets)*(.55+.45*near)*(1.-patch);
+            scree=mix(scree,sifted,cover);
+        }
         vec3 snow=mix(vec3(.60,.66,.68),vec3(.88,.85,.75),facets*light);
         scree=mix(scree,snow,patch*.56);
         float alpha=smoothstep(-stepAA*2.,stepAA*2.,lip-y);

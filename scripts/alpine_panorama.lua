@@ -36,8 +36,10 @@ function M.profile(world,region)
     if type(id)~="number" or id<1 or id%1~=0 or region.biome~="alpine" then return end
     local r=map.regions[id]
     if not r or r.id~=id or r.biome~="alpine" then return end
-    local _,impact=Map.landscape_impact(r)
-    if impact~=0 then return end -- preserve separately evidenced disturbance illustrations
+    local kind,impact=Map.landscape_impact(r)
+    -- Only a recorded drought has a compatible painted ground material.
+    -- Keep the original route for other recognized disturbance bands.
+    if impact>0 and (kind~="drought" or not number(r.disturbance)) then return end
     local e=r.elevation
     local t=r.climate_mean_temperature or r.temperature
     local m=r.climate_mean_moisture or r.moisture
@@ -48,7 +50,7 @@ function M.profile(world,region)
     -- Moist sheltered sites and dry open sites get distinct silhouettes.
     local ridge,grade,terrain_sheltered=ridge_shape(map,r,e,m)
     return {id=id,key=key,sheltered=m>=.60,elevation=e,frost=frost,wet=m,
-        ridge=ridge,grade=grade,terrain_sheltered=terrain_sheltered,
+        ridge=ridge,grade=grade,terrain_sheltered=terrain_sheltered,drought_band=impact,
         relief=unit(.34+e*.24+math.abs(m-.55)*.76+(key%37)/110),
         rocky=frost<.42}
 end
@@ -64,6 +66,7 @@ function M.draw(self,region,x,y,w,h,ui)
         gui.set_material(node,"alpine_backdrop")
         gui.set(node,"alpine_view",vmath.vector4((p.key%179)/23,sun,w/h,mode))
         gui.set(node,"alpine_land",vmath.vector4(p.elevation,p.frost,p.wet,p.relief))
+        gui.set(node,"alpine_impact",vmath.vector4(mode==1 and p.drought_band/8 or 0,0,0,0))
     end
     local function sprite(name,u,base,span,light,alpha,flip)
         -- Keep the outline and source proportions, on the same shaded plane.
@@ -109,13 +112,13 @@ function M.draw(self,region,x,y,w,h,ui)
         sprite(stones,-.34,.03,.158,.82,1,false)
     end
     if self.android_probe then
-        local key=p.id.."/"..self.world.meta.year
+        local key=p.id.."/"..self.world.meta.year.."/"..p.drought_band
         if key~=self.alpine_panorama_probe then
             self.alpine_panorama_probe=key
-            print(("EON ALPINE PAINTED region=%d frost=%.3f wet=%.3f relief=%.3f set=%s composition=%s ridge=%s grade=%s water=none"):
+            print(("EON ALPINE PAINTED region=%d frost=%.3f wet=%.3f relief=%.3f set=%s composition=%s ridge=%s grade=%s water=none drought_band=%d"):
                 format(p.id,p.frost,p.wet,p.relief,p.rocky and "scree" or "ridge+shelf",
                     p.sheltered and "lee" or "open",p.rocky and "none" or p.ridge,
-                    p.grade and ("%.3f"):format(p.grade) or "unknown"))
+                    p.grade and ("%.3f"):format(p.grade) or "unknown",p.drought_band))
         end
     end
     return true

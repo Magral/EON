@@ -29,3 +29,34 @@ wet.climate_mean_moisture=missing
 assert(A.profile(world,O.region_summary(world,14)).key==a.key)
 print(("PASS alpine provenance: r14 wet=%.3f/r15 wet=%.3f; no water claim and wrong region/report rejected"):format(
     a.wet,b.wet))
+
+-- Only the drawing reads the recorded drought, never a lookalike label.
+local old_type,old_disturbance=dry.disaster_type,dry.disturbance
+local baseline=assert(A.profile(world,O.region_summary(world,15)))
+assert(baseline.drought_band==0)
+local function no_draw_changes(w,site)
+    local before=assert(E.Save.boundary_stamp(w))
+    local value=A.profile(w,site)
+    assert(before==E.Save.boundary_stamp(w))
+    return value
+end
+dry.disaster_type,dry.disturbance="drought",.24
+local trace=assert(no_draw_changes(world,O.region_summary(world,15)))
+assert(trace.drought_band==6 and trace.ridge==baseline.ridge and trace.key==baseline.key)
+assert(trace.frost==baseline.frost and trace.wet==baseline.wet and not trace.water)
+assert(assert(A.profile(world,O.region_summary(world,14))).drought_band==0)
+dry.disturbance=.04
+assert(assert(no_draw_changes(world,O.region_summary(world,15))).drought_band==1)
+dry.disturbance=.01
+assert(assert(no_draw_changes(world,O.region_summary(world,15))).drought_band==0)
+dry.disturbance=nil
+assert(assert(no_draw_changes(world,O.region_summary(world,15))).drought_band==0)
+dry.disaster_type,dry.disturbance="unexpected",.24
+assert(assert(no_draw_changes(world,{id=15,biome="alpine",disaster_type="drought",disturbance=.24})).drought_band==0)
+for _,kind in ipairs({"wildfire","flood"}) do
+    dry.disaster_type=kind
+    assert(not no_draw_changes(world,O.region_summary(world,15)))
+end
+dry.disaster_type,dry.disturbance=old_type,old_disturbance
+assert(A.profile(world,dry).drought_band==baseline.drought_band)
+print("PASS alpine material: drought bands 6/1/0, other recorded damage stays legacy, missing/unknown adds no trace")
