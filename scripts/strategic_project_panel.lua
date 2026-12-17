@@ -3,6 +3,7 @@ local Turn=require "scripts.civilization_turn"
 local EON=require "scripts.eon"
 local Passage=require "scripts.passage_project_view"
 local School=require "scripts.school_project_view"
+local Catalog=require "scripts.situation_rule_catalog"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН",
@@ -21,15 +22,15 @@ end
 local function number(n)
     return (("%.3f"):format(n):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
 end
-local function eligible(s)
+local function available_context(s)
     if type(Turn.strategic_offers)~="function" or type(Turn.support_project)~="function"
-        or not s.turn_clock or s.story_book or s.view~="map" or s.layer~="biome"
+        or not s.turn_clock or s.story_book
         or s.save_blocked or s.turn_driving or s.turn_unsaved
         or s.creator_modal or s.legacy_modal or s.legacy_saved
         or s.history_visit or s.history_reading_site or s.story_map or s.story_step
         or s.story_wait or s.founding_read or s.figure_line then return false end
     local w=s.world
-    if not (w and w.creator and not w.creator.pending and w.planet.map.regions[s.selected_region]) then return false end
+    if not (w and w.creator and not w.creator.pending) then return false end
     if w.planetary and w.planetary.outcome and not w.planetary.observing then return false end
     if w.planet.kalduzh_origin and EON.Civilization.k2_reserve_offer(w) then return false end
     local t=Turn.status(w)
@@ -37,6 +38,10 @@ local function eligible(s)
     -- has been explicitly resolved. Only the live pending sign (above)
     -- blocks Projects; don't advance time just to clear the archived stop.
     return not t or t.phase~="seeking" and (t.phase~="choice" or t.choice_kind=="creator")
+end
+local function eligible(s)
+    return s.view=="map" and s.layer=="biome" and available_context(s)
+        and s.world.planet.map.regions[s.selected_region]~=nil
 end
 local function plan_sites(s,clock)
     local view=s.pixel_paint
@@ -143,6 +148,40 @@ local function settlement(w,id,region,actor)
         if v.id==id and v.region_id==region and v.civilization_id==actor
             and finite(v.population) and v.population>0 then return v end
     end
+end
+local paid_school={research=true,workshop_program=true,outreach_program=true}
+-- An entry opened from the ordinary turn, not an archived/related page.
+-- Cache the availability check, not a way to confirm a stale quote.
+function M.chapter_target(s,event,recheck)
+    if type(event)~="table" or event.kind~="school" or event.source~="civilization"
+        or s.view~="history" or s.history_event~=event.id or s.school_chapter_origin~=event
+        or s.projects_sheet or not available_context(s) then return end
+    local w=s.world
+    local c=Turn.status(w)
+    if not (c and c.phase=="chapter" and c.event_id==event.id and w.meta.year==event.year) then return end
+    local y,z,e,seq=w.meta.year,w.planet.climate.season_index,w.creator.influence,w.chronicle.sequence
+    local cache=s.school_project_link
+    if not recheck and cache and cache.world==w and cache.slot==s.world_index and cache.event==event
+        and cache.year==y and cache.season==z and cache.echo==e and cache.sequence==seq then return cache.region end
+    local region
+    local proof=Catalog.observation(event)
+    if proof and proof.rule_id=="education_institution" and proof.before.institution_level==0
+        and proof.after.institution_level==1 then
+        local actor,town=proof.actors[2].id,proof.actors[1].id
+        local local_town=settlement(w,town,event.region_id,actor)
+        if local_town and local_town.science and local_town.science.institute==1 then
+            for _,q in ipairs(Turn.strategic_offers(w,event.region_id) or {}) do
+                if valid(q,event.region_id) and paid_school[q.family] and q.available==true
+                    and q.town==town and q.actor==actor and q.cost>0 and q.cost<=e then
+                    region=event.region_id
+                    break
+                end
+            end
+        end
+    end
+    s.school_project_link={world=w,slot=s.world_index,event=event,
+        year=y,season=z,echo=e,sequence=seq,region=region}
+    return region
 end
 local function specialty(w,q)
     if type(q.field)~="string" then return end
@@ -398,6 +437,26 @@ local function probe(s,what,id)
             what,w.meta.seed,s.selected_region,w.meta.year,w.planet.climate.season_index,w.creator.influence,tostring(id)))
     end
 end
+local function open(s)
+    s.projects_preview=nil
+    s.projects_sheet={world=s.world,slot=s.world_index,region=s.selected_region,page=1}
+    if s.pixel_paint then s.pixel_paint.cam.drag=nil end
+    probe(s,"OPEN")
+end
+function M.open_school(s,event,enter)
+    local drawn=s.school_project_link
+    if not (drawn and drawn.region and drawn.world==s.world and drawn.slot==s.world_index
+        and drawn.event==event and type(enter)=="function") then return false end
+    local r=M.chapter_target(s,event,true)
+    if not r or r~=drawn.region then return false end
+    enter(s,r)
+    open(s)
+    if s.android_probe then
+        print(("EON SCHOOL PROJECT NAV chapter=%d year=%d region=%d"):format(event.id,event.year,r))
+    end
+    s.scene_dirty=true
+    return true
+end
 function M.action(s,action,persist,focus)
     local p=current(s)
     if not p then s.projects_sheet=nil end
@@ -420,10 +479,7 @@ function M.action(s,action,persist,focus)
     elseif action=="projects_open" and not p then
         local a=s.projects_entry
         if a and eligible(s) and a.world==s.world and a.slot==s.world_index and a.region==s.selected_region then
-            s.projects_preview=nil
-            s.projects_sheet={world=s.world,slot=s.world_index,region=s.selected_region,page=1}
-            if s.pixel_paint then s.pixel_paint.cam.drag=nil end
-            probe(s,"OPEN")
+            open(s)
         end
     elseif p then
         if action=="projects_close" then

@@ -29,7 +29,7 @@ jobs:
           for test in civilization_turn_situations directed_trade_postings \
             civilization_turn_pacing civilization_turn_book creator_outcomes creator_civic_goal \
             settlement_expansion_receipts civilization_turn_expansion first_society_preview \
-            civilization_turn_observations world_slots_fresh_observations disaster_impact settlement_needs strategic_projects strategic_project_panel passage_contracts passage_project_view early_school_programs school_program_project_view strategic_technology_application strategic_joint_research research_provenance; do
+            civilization_turn_observations world_slots_fresh_observations disaster_impact settlement_needs strategic_projects strategic_project_panel passage_contracts passage_project_view early_school_programs school_chapter_projects school_program_project_view strategic_technology_application strategic_joint_research research_provenance; do
             echo "Testing $test"
             EON_NEW_SLOT_TEST_DIR="$(mktemp -d)" luajit "tests/$test.lua"
           done

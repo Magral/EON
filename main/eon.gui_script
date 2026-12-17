@@ -3939,6 +3939,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         footer(cx+120,59,228,34,"ЛИЧНАЯ ЗАПИСЬ","history_keeper_open",true)
     else footer(cx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false) end
     if next_here then
+        local school=require("pixel.scene").enabled() and
+            require("scripts.strategic_project_panel").chapter_target(self,event)
+        if school then actions[#actions+1]={"ПРОЕКТЫ ШКОЛЫ","history_school_projects"} end
         actions[#actions+1]={"СЛЕДУЮЩЕЕ СОБЫТИЕ","turn_go"}
         local width=math.min(228,(w-12*(#actions-1))/#actions)
         for i,item in ipairs(actions) do
@@ -5602,6 +5605,7 @@ local function set_world(self, world, index, save_blocked)
         end
     end
     self.history_offset, self.history_filter, self.history_event = nil, nil, nil
+    self.school_chapter_origin,self.school_project_link=nil,nil
     self.history_group_anchor,self.history_group_first=nil,nil
     self.founding_notice,self.founding_read,self.founding_species=nil,nil,nil
     self.figure_actor_event,self.figure_origin,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil,nil
@@ -6069,13 +6073,28 @@ local function apply_action(self, action)
         and (action:sub(1,5)=="view_" or action:sub(1,6)=="layer_" or action=="history_list" or action=="founding_open" or action=="story_open") then
         self.history_reading_site=nil
     end
-    if (action=="history_site" or action=="history_recipient") and self.view=="history" and not self.creator_modal then
+    if action=="history_school_projects" then
+        local e=ChronicleView.links(self.world,self.history_event)
+        if e and require("pixel.scene").enabled() and TurnUI.can_continue_chapter(self) then
+            require("scripts.strategic_project_panel").open_school(self,e,function(host,r)
+                Navigation.show(host,"map")
+                host.map_layers.map,host.layer="biome","biome"
+                host.selected_region,host.region_species_pinned=r,false
+                host.school_chapter_origin,host.school_project_link=nil,nil
+                require("pixel.scene").focus(host,r,"PROJECTS")
+                sync_audio(host)
+            end)
+        end
+        self.scene_dirty=true
+        return
+    elseif (action=="history_site" or action=="history_recipient") and self.view=="history" and not self.creator_modal then
         local e=ChronicleView.links(self.world,self.history_event)
         local recipient=action=="history_recipient"
         local c=not recipient and history_site(self,e)
         local record=not c and e and ChronicleView.recorded_site(self.world,e.id,recipient and "recipient" or nil)
         local site=c or record
         if site and require("pixel.scene").enabled() then
+            self.school_chapter_origin,self.school_project_link=nil,nil
             self.history_visit,self.history_reading_site=e.id,e.id
             self.history_visit_recipient=recipient or nil
             self.selected_region,self.region_species_pinned=site.region_id,false
@@ -6236,6 +6255,7 @@ local function apply_action(self, action)
         local id=tonumber(string.sub(action,15))
         local entry=ChronicleView.links(self.world,id)
         if entry then
+            self.school_chapter_origin,self.school_project_link=nil,nil
             self.history_reading_site=(history_site(self,entry) or ChronicleView.civic_reserve_scene(self.world,entry)) and id or nil
             self.history_event=id
             if self.android_probe then print("EON ANDROID HISTORY EVENT "..id) end
@@ -6249,6 +6269,7 @@ local function apply_action(self, action)
         end
     elseif action=="history_list" then
         self.history_event=nil
+        self.school_chapter_origin,self.school_project_link=nil,nil
         if self.android_probe then print("EON ANDROID HISTORY LIST") end
     elseif string.sub(action,1,15)=="history_filter_" then
         self.history_filter=string.sub(action,16)
