@@ -4108,6 +4108,13 @@ end
 local function draw_figures_reader(self,g)
     local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
     if not v then self.figure_line,self.figure_episode=nil,nil; return end
+    local personal=require "scripts.figure_personal_duties"
+    local personal_state,personal_rows=personal.active(self,v)
+    if personal_state then
+        personal.draw(self,v,g,personal_state,personal_rows,{box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS})
+        return
+    end
+    self.figure_personal_duties=nil
     local context=require "scripts.figure_settlement_context"
     local open,rows=context.active(self,v)
     if open then
@@ -4140,7 +4147,9 @@ local function draw_figures_reader(self,g)
     local origin=self.figure_origin
     add_text(self,cx,heading,linked and "ЛИЧНАЯ ЗАПИСЬ" or ("РОД «"..line.name.."»"),.80,gold)
     if not linked then add_button(self,lx,heading,166,30,"ДЕРЕВО РОДА","figure_tree_open",false) end
-    if not linked and #FiguresReader.episodes(line)>0 then
+    if not linked and personal.rows(self,v)[1] then
+        add_button(self,rx,heading,176,30,"ЛИЧНЫЕ ДЕЛА","figure_personal_open",true)
+    elseif not linked and #FiguresReader.episodes(line)>0 then
         add_button(self,rx,heading,166,30,"ДЕЛО РОДА","figure_episode_first",true)
     end
     add_text(self,lx,heading-33,linked and "ИМЯ В ХРОНИКЕ" or ("ЖИЗНИ РОДА  ·  "..#line.people),.52,COLORS.accent)
@@ -4243,7 +4252,7 @@ local function draw_history(self, g)
         end
     end
     if self.figure_line then return draw_figures_reader(self,g) end
-    self.figure_context,self.figure_context_cache=nil,nil
+    self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
     if self.story_open then return Story.draw(self,g,Story.ui) end
     local center, heading_y = g.width * .5, g.height - 78
     local width = g.width - 2 * g.margin
@@ -5603,7 +5612,7 @@ local function change_audio_settings(self, action)
 end
 
 local function set_world(self, world, index, save_blocked)
-    self.figure_context,self.figure_context_cache=nil,nil
+    self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
     self.projects_sheet,self.projects_entry,self.projects_preview=nil,nil,nil
     self.shore_survey_anchor,self.shore_survey_modal,self.shore_survey_error,self.shore_survey_unsaved=nil,nil,nil,nil
     if self.archive_previews then
@@ -6085,6 +6094,19 @@ local function apply_action(self, action)
     end
     if action=="figure_open" or (self.figure_line and action:sub(1,7)=="figure_") then
         if self.creator_modal then return end
+        if action:sub(1,16)=="figure_personal_" then
+            local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
+            local personal=require "scripts.figure_personal_duties"
+            if v and personal.action(self,v,action) then
+                self.scene_dirty=true
+                if self.android_probe then
+                    local state,rows=personal.active(self,v)
+                    local row=state and rows[state.index]
+                    print(("EON FIGURE PERSONAL %s person=%s entry=%s"):format(action,v.person.id,row and row.id or "-"))
+                end
+            end
+            return
+        elseif self.figure_personal_duties and action~="figure_close" then return end
         if action:sub(1,15)=="figure_context_" then
             local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
             local context=require "scripts.figure_settlement_context"
@@ -6169,7 +6191,7 @@ local function apply_action(self, action)
         self.scene_dirty=true
         return
     elseif self.figure_line and action:sub(1,5)=="view_" then
-        self.figure_context,self.figure_context_cache=nil,nil
+        self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
         self.figure_actor_event,self.figure_origin,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil,nil
     end
     if self.history_reading_site and action~="history_site" and action~="history_return"

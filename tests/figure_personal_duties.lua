@@ -1,0 +1,100 @@
+local E=require "scripts.eon"
+local Slots=require "scripts.world_slots"
+local Personal=require "scripts.figure_personal_duties"
+local Context=require "scripts.figure_settlement_context"
+local Reader=require "scripts.figures_reader"
+local T=require "scripts.civilization_turn"
+local function dup(x)
+    if type(x)~="table" then return x end
+    local o={};for k,v in pairs(x) do o[k]=dup(v) end;return o
+end
+if not sys or not sys.get_save_file then
+    local f={};sys={get_save_file=function(_,n)return n end,save=function(k,w)f[k]=dup(w);return true end,
+        load=function(k)return dup(f[k] or {})end}
+end
+local function save(w) return Slots.save(1,w) end
+local function yes() return true end
+local function no() return false,"controlled_save_failure" end
+local function stamp(w) return assert(E.Save.boundary_stamp(w)) end
+local function find(list,k,v)
+    for _,q in ipairs(list) do if q[k]==v then return q end end
+end
+local function observe(w)
+    if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+end
+local function season(w)
+    local rng=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,rng);w.rng_states.biosphere=rng:get_state();observe(w)
+end
+local function resolve(w,r)
+    if r.phase=="choice" then
+        if r.choice_kind=="creator" then observe(w)
+        elseif r.choice_kind=="community" then w=assert(T.resolve_community(w,r.choice_id,"delegate",yes)) end
+    end
+    return w
+end
+local function next_boundary(w,resolve_now)
+    local r=assert(T.start(w))
+    while r.phase=="seeking" do w,r=T.advance_detached(w,yes);assert(w,r) end
+    if resolve_now then w=resolve(w,r) end
+    return w,r
+end
+local function until_year(w,y)
+    for i=1,28 do
+        if w.meta.year>=y then return w end
+        w=next_boundary(w,true)
+    end
+    error("normal time did not advance to "..y)
+end
+local function get(w,r,f)
+    return assert(find(T.strategic_offers(w,r),"family",f))
+end
+local function intent(a)
+    return {house=a.house_id,person=a.id}
+end
+
+-- Real workshop, no forged actor, and an independently declined variant.
+local craft=assert(Slots.new_standard(1466206,true,true))
+while #craft.civilization.settlements==0 and craft.meta.year<118 do season(craft) end
+for _=1,5 do craft=next_boundary(craft,true) end
+craft=until_year(assert(T.support_project(craft,get(craft,75,"workshop_program"),yes)),120)
+local q=get(craft,75,"workshop_retool")
+local adult=assert(find(T.house_duty_candidates(craft,q),"id","lineage.civilization_1.4"))
+local civic=assert(T.support_project(craft,q,yes))
+local w=assert(T.support_project(craft,q,save,intent(adult)))
+local choice=assert(find(T.house_duties(w,75)[1].handoffs,"target","lineage.civilization_1.8"))
+w=assert(T.act_on_house_duty(w,choice,save))
+local select_for=function(world, i) return assert(Reader.select(world,1,i)) end
+local pending={world=w,world_index=1,figure_person=8}
+assert(#Personal.rows(pending,select_for(w,8))==0
+    and not Personal.action(pending,select_for(w,8),"figure_personal_open"))
+local ordinary=until_year(civic,121)
+assert(#Personal.rows({world=ordinary,world_index=1},select_for(ordinary,8))==0)
+w=until_year(assert(Slots.load(1)),121)
+local parent,v=select_for(w,4),select_for(w,8)
+local before=stamp(w)
+local self={world=w,world_index=1,figure_person=8}
+assert(#Personal.rows(self,parent)==0 and not Personal.action(self,parent,"figure_personal_open"))
+local alias={line=v.line,person={id=parent.person.id,name=v.person.name}}
+assert(#Personal.rows(self,alias)==0,"using name instead of exact ID")
+assert(#Context.snapshot(self,v.line).records==1,"separate communal record missing")
+assert(Context.action(self,v,"figure_context_open") and not Personal.action(self,v,"figure_personal_open"))
+assert(Context.action(self,v,"figure_context_back"))
+assert(Personal.action(self,v,"figure_personal_open"))
+assert(not Personal.active(self,parent) and not Personal.action(self,v,"figure_personal_older"))
+local state,rows=Personal.active(self,v)
+assert(rows and #rows==1 and rows[1].holder_id==v.person.id and rows[1].holder_name==v.person.name
+    and rows[1].chapter_id==146 and rows[1].year==121)
+for _,g in ipairs({{width=960,height=540,margin=30},{width=1200,height=540,margin=30}}) do
+    local visible={}
+    local ui={colors={},box=function()end,
+        text=function(_,x,y,s)assert(x>=0 and x<=g.width and y>=0 and y<=g.height);visible[s]=true end,
+        wrap=function(_,x,y,b,s)assert(x>=0 and y>90 and b<g.width);visible[s]=true end,
+        button=function(_,x,y,b,h,s,action)assert(x>0 and y>0 and b<g.width and h>0);visible[s]=action end}
+    Personal.draw(self,v,g,state,rows,ui)
+    assert(visible["ЛИЧНЫЕ ДЕЛА"] and visible["К ПЕРСОНАЖУ"]=="figure_personal_back" and visible[rows[1].title])
+end
+self.world_index=2;assert(not Personal.active(self,v));self.world_index=1
+assert(Personal.action(self,v,"figure_personal_back") and self.figure_person==8 and not self.figure_personal_duties)
+assert(stamp(w)==before)
+print("EON PERSONAL DUTIES",w.meta.seed,w.meta.year,v.person.id,rows[1].chapter_id,"owner only, separate from settlement, return/no save write")
+if sys.get_application_path then assert(Slots.save(1,w)) end

@@ -7,6 +7,7 @@ local Observations=require "scripts.turn_observation_policy"
 local Community=require "scripts.civilization_turn_situations"
 local Projects=require "scripts.strategic_projects"
 local Passages=require "scripts.passage_contracts"
+local House=require "scripts.house_duties"
 local M={MODEL="eon:world-turn-v1",MAX_CHUNK=8,MAX_SEASONS=128}
 local boundaries={
     civilization={founding=true,settlement=true,abandoned=true,collapse=true,revival=true,fragmentation=true},
@@ -150,7 +151,10 @@ local function collect(w,r,committed_tick)
             if e.id<=r.cursor then break end
             if in_scope(e,r.scope) then
                 local kinds=boundaries[e.source]
-                if kinds and kinds[e.kind] then
+                -- Finished managed works keep the ordinary finished chapter.
+                -- Only a genuinely paid intermediate stage merits its own stop.
+                local work=e.kind=="strategic_work" and House.evidence(e)
+                if kinds and kinds[e.kind] or work and work.remaining>0 then
                     pending[#pending+1]=e
                 else
                     local proof=Observations.admit(w,e,committed_tick)
@@ -330,7 +334,10 @@ function M.running_project_regions(w)
     end
     return found
 end
-function M.support_project(w,requested,save)
+local function duty_blocked(w)
+    return w.creator.pending~=nil or (w.planetary and w.planetary.outcome and not w.planetary.observing)
+end
+function M.support_project(w,requested,save,appointment)
     if type(save)~="function" then return nil,"strategic_save_required" end
     if type(requested)~="table" or type(requested.key)~="string" or type(requested.stamp)~="string"
         or requested.model~=Projects.MODEL or requested.version~=1 then return nil,"invalid_strategic_quote" end
@@ -347,11 +354,65 @@ function M.support_project(w,requested,save)
     if not selected then return nil,"stale_strategic_quote" end
     if not selected.available then return nil,"strategic_unavailable" end
     local candidate=detached_copy(w)
-    local receipt=Projects.start(candidate,selected)
+    local duty
+    if appointment~=nil then
+        if duty_blocked(w) then return nil,"house_duty_unavailable" end
+        duty=Projects.house_duty_appointment(candidate,selected,appointment)
+        if not duty then return nil,"house_duty_ineligible" end
+    end
+    local receipt=Projects.start(candidate,selected,duty)
     if not receipt or (selected.cost>0 and not E.Creator.fund_project(candidate,receipt)) then return nil,"strategic_unavailable" end
     local ok,saved,reason=pcall(save,candidate)
     if not ok or saved~=true then return nil,"strategic_save_failed",ok and reason or saved end
     return candidate,receipt
+end
+
+-- Default civic actions still use exactly the unappointed project command.
+-- The old order and listing are untouched unless the player names a person.
+function M.house_duty_candidates(w,requested)
+    if type(requested)~="table" or duty_blocked(w) then return {} end
+    for _,q in ipairs(M.strategic_offers(w,requested.region)) do
+        if q.key==requested.key and q.stamp==requested.stamp and q.town==requested.town and q.family==requested.family then
+            return Projects.house_duty_candidates(w,q)
+        end
+    end
+    return {}
+end
+function M.house_duties(w,region)
+    if duty_blocked(w) or strategic_blocked(w) then return {} end
+    local duties=Projects.house_duties(w,region)
+    if #duties==0 then return duties end
+    local stamp=E.Save.boundary_stamp(w)
+    if not stamp then return {} end
+    for _,d in ipairs(duties) do
+        d.withdraw.stamp=stamp
+        for _,q in ipairs(d.handoffs) do q.stamp=stamp end
+    end
+    return duties
+end
+function M.act_on_house_duty(w,requested,save)
+    if type(save)~="function" then return nil,"house_duty_save_required" end
+    if type(requested)~="table" or type(requested.id)~="string" or type(requested.stamp)~="string"
+        or type(requested.key)~="string" or (requested.command~="withdraw" and requested.command~="handoff") then
+        return nil,"invalid_house_duty_quote"
+    end
+    local selected
+    local function match(q)
+        return q.key==requested.key and q.stamp==requested.stamp and q.command==requested.command
+            and q.target==requested.target and q.id==requested.id and q.region==requested.region
+    end
+    for _,d in ipairs(M.house_duties(w,requested.region)) do
+        if match(d.withdraw) then selected=d.withdraw;break end
+        for _,q in ipairs(d.handoffs) do if match(q) then selected=q;break end end
+        if selected then break end
+    end
+    if not selected then return nil,"stale_house_duty_quote" end
+    local candidate=detached_copy(w)
+    local result=Projects.manage_house_duty(candidate,selected)
+    if not result then return nil,"house_duty_unavailable" end
+    local ok,saved,reason=pcall(save,candidate)
+    if not ok or saved~=true then return nil,"house_duty_save_failed",ok and reason or saved end
+    return candidate,result
 end
 
 function M.passage_journal(w) return Passages.journal(w) end

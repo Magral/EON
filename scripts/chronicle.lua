@@ -448,7 +448,8 @@ function M.collect(world,native_disaster)
     if Projects.enabled(world) then
         local reports={}
         for _,e in ipairs(Projects.journal(world)) do
-            if e.kind=="strategic_finished" or e.kind=="strategic_failed" then reports[#reports+1]=e end
+            if e.kind=="strategic_finished" or e.kind=="strategic_failed"
+                or (e.kind=="strategic_work" and e.data.measure.house_work) then reports[#reports+1]=e end
         end
         if #reports>0 then sources[#sources+1]={"strategy",reports} end
     end

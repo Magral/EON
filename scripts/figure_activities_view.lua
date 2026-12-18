@@ -9,6 +9,7 @@ local Needs=require "scripts.settlement_needs"
 local Projects=require "scripts.strategic_projects"
 local Duty=require "scripts.house_duty_evidence"
 local DutyCatalog=require "scripts.house_duty_catalog"
+local House=require "scripts.house_duties"
 local M={VERSION=1,EMPTY="Личных дел с подтверждённым участником пока нет."}
 local function natural(n) return type(n)=="number" and n>=1 and n<math.huge and n%1==0 end
 local function number(n) return type(n)=="number" and n>=0 and n<math.huge end
@@ -50,11 +51,11 @@ function M.chapter(w,e)
         or e.year>w.meta.year then return end
     local chapters=w.chronicle.entries
     local d,t=e.data
-    if type(d)=="table" and e.source=="strategy" and activities[d.family] then
+    if type(d)=="table" and e.source=="strategy" and e.kind~="strategic_work" and activities[d.family] then
         local r=Chronicle.project_result(e,chapters)
         if r then
             local good=e.kind=="strategic_finished"
-            t=card("settlement",activities[d.family],good and "completed" or "failed","chapter:"..e.id,e.year,r.title,r.body)
+            t=card("settlement",activities[d.family],good and "completed" or "failed","chapter:"..e.id,e.year,r.title,r.institutional_body or r.body)
             t.settlement_id,t.society_id,t.region_id=d.town,d.actor,e.region_id
             t.chapter_id=e.id
             t.action_id,t.receipt_ref=d.id,e.ref
@@ -262,6 +263,21 @@ function M.read(w,line,include_counterparty)
         return other and other.id==line.settlement_id and other.society_id==line.society_id and other.region_id==f.region_id
     end
     for _,e in ipairs(w.chronicle.entries) do
+        local a=House.evidence(e)
+        if a and a.house==line.id and a.town==line.settlement_id and a.society==line.society_id and e.region_id==f.region_id then
+            local actor=people[a.person]
+            if witnessing(line,actor,e.year,year) and actor.name==a.name then
+                local r=Chronicle.project_result(e,w.chronicle.entries)
+                local c=r and card("person",activities[e.data.family],"completed","person:"..a.person..":"..e.id,e.year,r.title,r.body)
+                if c then
+                    c.family,c.group=a.family,DutyCatalog[a.family].group
+                    c.holder_id,c.holder_name,c.action,c.action_id,c.receipt_ref=a.person,a.name,e.data.family,a.project,e.ref
+                    c.settlement_id,c.society_id,c.region_id=a.town,a.society,e.region_id
+                    c.chapter_id=e.id
+                    add(view.personal,c)
+                end
+            end
+        end
         local c=M.chapter(w,e)
         if context(c) then add(c.scope=="creator" and view.creator or view.settlement,c) end
     end

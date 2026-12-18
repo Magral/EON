@@ -1,6 +1,7 @@
 -- Compact prose from an already-recorded project receipt. The narrator and
 -- the simulation do not take part in this read-only projection.
 local ResearchSource=require "scripts.research_provenance"
+local House=require "scripts.house_duties"
 local M={}
 local fields={energy="энергетике",engineering="инженерии",biology="биологии",information="работе с информацией"}
 local unfinished={
@@ -86,7 +87,7 @@ local function partnership(e,d,m)
     return {title="Обмен поддержали только один раз",body=delivery.." "..why.." "..cost}
 end
 
-function M.read(e,entries)
+local function read_project(e,entries)
     if type(e)~="table" then return end
     local d,total=dossier(e)
     if not d then return end
@@ -174,5 +175,38 @@ function M.read(e,entries)
         return {title="Школа подготовила урок",
             body=("Школа региона %d подготовила урок для поселения в регионе %d. Сам урок ещё не состоялся."):format(r,d.destination)}
     end
+end
+function M.read(e,entries)
+    local work=House.evidence(e)
+    if work then
+        local m=e.data.measure
+        if work.family=="craft" then
+            return {title="Работа мастерской завершена",body=("За переоснащение отвечал участник рода %s. Мастерская израсходовала %s ед. местных материалов."):
+                format(work.name,number(m.materials,4))}
+        end
+        return {title=work.remaining>0 and "Первый этап поддержки обмена" or "Второй этап поддержки обмена",
+            body=("За этот этап отвечал участник рода %s. После реальной поставки между регионами %d и %d поселение потратило %s ед. местных материалов на поддержку обмена."):
+                format(work.name,m.route.from_region,m.route.to_region,number(m.materials,4))}
+    end
+    local out=read_project(e,entries)
+    -- The ordinary completed chapter remains primary. Show the final actor
+    -- only when its exact paid-stage receipt is also present in the archive.
+    if out and e.kind=="strategic_finished" and type(e.data.measure.last)=="table"
+        and type(e.data.measure.last.house_work)=="table" and type(entries)=="table" then
+        local raw=e.data.measure.last.house_work
+        for i=#entries,1,-1 do
+            local step=entries[i]
+            if step.id<e.id and step.ref==e.data.id.."/strategic_work/"..e.year then
+                local a=House.evidence(step)
+                if a and a.stage==raw.stage and a.remaining==0 and a.person==raw.person and a.house==raw.house
+                    and a.name==raw.name and a.family==raw.family and a.town==raw.town then
+                    out.institutional_body=out.body
+                    out.body=out.body.." За последний выполненный этап отвечал участник рода "..a.name.."."
+                end
+                break
+            end
+        end
+    end
+    return out
 end
 return M

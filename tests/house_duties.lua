@@ -1,0 +1,200 @@
+local E=require "scripts.eon"
+local Slots=require "scripts.world_slots"
+local T=require "scripts.civilization_turn"
+local H=require "scripts.house_duties"
+local V=require "scripts.figure_activities_view"
+local R=require "scripts.chronicle_project_result"
+local function dup(x)
+    if type(x)~="table" then return x end
+    local o={};for k,v in pairs(x) do o[k]=dup(v) end;return o
+end
+if not sys or not sys.get_save_file then
+    local f={};sys={get_save_file=function(_,n)return n end,save=function(k,w)f[k]=dup(w);return true end,
+        load=function(k)return dup(f[k] or {})end}
+end
+local function save(w) return Slots.save(1,w) end
+local function yes() return true end
+local function no() return false,"controlled_save_failure" end
+local function stamp(w) return assert(E.Save.boundary_stamp(w)) end
+local function find(list,k,v)
+    for _,q in ipairs(list) do if q[k]==v then return q end end
+end
+local function observe(w)
+    if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+end
+local function season(w)
+    local rng=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,rng);w.rng_states.biosphere=rng:get_state();observe(w)
+end
+local function resolve(w,r)
+    if r.phase=="choice" then
+        if r.choice_kind=="creator" then observe(w)
+        elseif r.choice_kind=="community" then w=assert(T.resolve_community(w,r.choice_id,"delegate",yes)) end
+    end
+    return w
+end
+local function next_boundary(w,resolve_now)
+    local r=assert(T.start(w))
+    while r.phase=="seeking" do w,r=T.advance_detached(w,yes);assert(w,r) end
+    if resolve_now then w=resolve(w,r) end
+    return w,r
+end
+local function until_year(w,y)
+    for i=1,28 do
+        if w.meta.year>=y then return w end
+        w=next_boundary(w,true)
+    end
+    error("normal time did not advance to "..y)
+end
+local function get(w,r,f)
+    return assert(find(T.strategic_offers(w,r),"family",f))
+end
+local function town(w,id)
+    return assert(find(w.civilization.settlements,"id",id))
+end
+local function works(w,id)
+    local out={}
+    for _,e in ipairs(w.chronicle.entries) do
+        local a=H.evidence(e)
+        if a and a.project==id then out[#out+1]={a=a,e=e} end
+    end
+    return out
+end
+local function project_entry(w,id,kind)
+    for _,e in ipairs(w.chronicle.entries) do
+        if e.kind==kind and e.data and e.data.id==id then return e end
+    end
+end
+local function line(w,house)
+    return assert(find(w.civilization.figures.lines,"id",house))
+end
+local function intent(a)
+    return {house=a.house_id,person=a.id}
+end
+
+local craft=assert(Slots.new_standard(1466206,true,true))
+while #craft.civilization.settlements==0 and craft.meta.year<118 do season(craft) end
+for _=1,5 do craft=next_boundary(craft,true) end
+local course=get(craft,75,"workshop_program")
+assert(#T.house_duty_candidates(craft,course)==0)
+craft=until_year(assert(T.support_project(craft,course,yes)),120)
+local q=get(craft,75,"workshop_retool")
+local base=stamp(craft)
+local candidates=T.house_duty_candidates(craft,q)
+local adult=assert(find(candidates,"id","lineage.civilization_1.4"))
+local child=assert(find(candidates,"id","lineage.civilization_1.8"))
+assert(adult.first_seen<=craft.meta.year and child.birth_year<=craft.meta.year)
+assert(stamp(craft)==base and #T.house_duties(craft)==0)
+assert(select(2,T.support_project(craft,q,yes,{house=adult.house_id,person="unfounded_member"}))=="house_duty_ineligible")
+assert(select(2,T.support_project(craft,q,no,intent(adult)))=="strategic_save_failed" and stamp(craft)==base)
+local civic,civic_r=assert(T.support_project(craft,q,yes))
+local current,receipt=T.support_project(craft,q,save,intent(adult))
+assert(current and receipt.kind=="strategic_supported" and receipt.data.measure.house_duty.person_name==adult.name)
+assert(not civic_r.data.measure.house_duty and #T.house_duties(civic)==0)
+current=assert(Slots.load(1)); assert(#works(current,receipt.data.id)==0)
+local d=assert(T.house_duties(current,75)[1]);assert(d.id==receipt.data.id and d.person==adult.id and d.completed==0)
+local deliver=assert(find(d.handoffs,"target",child.id))
+local urgent=dup(current)
+urgent.creator.pending={id="controlled_pending",year=urgent.meta.year}
+assert(#T.house_duties(urgent,75)==0 and select(2,T.act_on_house_duty(urgent,deliver,yes))=="stale_house_duty_quote")
+assert(T.start(urgent).choice_kind=="creator","mandatory choice lost precedence")
+local adopted=stamp(current)
+assert(select(2,T.act_on_house_duty(current,deliver,no))=="house_duty_save_failed" and stamp(current)==adopted)
+local handed,hrec=T.act_on_house_duty(current,deliver,save)
+assert(handed and hrec.kind=="strategic_duty_handoff" and hrec.data.measure.from==adult.id and hrec.data.measure.to==child.id)
+assert(select(2,T.act_on_house_duty(handed,deliver,yes))=="stale_house_duty_quote")
+assert(stamp(current)==adopted)
+local reloaded=assert(Slots.load(1));d=assert(T.house_duties(reloaded,75)[1]);assert(d.person==child.id and d.deadline==122)
+assert(#V.read(reloaded,line(reloaded,adult.house_id)).personal==0,"appointment/handoff became a fake personal result")
+local closed,close=T.act_on_house_duty(reloaded,d.withdraw,yes)
+assert(closed and close.kind=="strategic_duty_withdrawn" and close.data.measure.paid==0 and #T.house_duties(closed)==0)
+assert(town(closed,q.town).materials==town(reloaded,q.town).materials and town(closed,q.town).science.institute>0)
+local lost=dup(reloaded)
+local known=line(lost,adult.house_id)
+local fish=assert(find(known.people,"id",child.id));fish.status,fish.death_year="dead",lost.meta.year
+require("scripts.figure_archive").finalize(fish,"death")
+for j,i in ipairs(known.archive.active) do if known.people[i]==fish then table.remove(known.archive.active,j);break end end
+assert(stamp(lost))
+local actual=assert(T.strategic_active(lost)[1]);local whole=require("scripts.strategic_projects").house_duties(lost,75)
+print("CONTROLLED VACANCY",#whole,whole[1] and whole[1].status,whole[1] and #whole[1].handoffs,actual.family,actual.house_duty.person,fish.id,fish.status,#known.archive.active,H.worker(lost,actual))
+local vacancy=assert(require("scripts.strategic_projects").house_duties(lost,75)[1]);assert(vacancy.status=="missing_actor" and #vacancy.handoffs==0)
+local absent=until_year(lost,123)
+assert(not project_entry(absent,d.id,"strategic_finished") and #works(absent,d.id)==0)
+local done=until_year(reloaded,121)
+local physical=until_year(civic,121)
+local paid=works(done,d.id)
+assert(#paid==1 and paid[1].a.person==child.id and paid[1].a.name==child.name and paid[1].a.remaining==0)
+local finale=assert(project_entry(done,d.id,"strategic_finished"))
+assert(R.read(finale,done.chronicle.entries).body:find(child.name,1,true))
+assert(T.status(done).event_id==finale.id and T.status(done).event_id~=paid[1].e.id)
+assert(done.rng_states.biosphere==physical.rng_states.biosphere and town(done,q.town).materials==town(physical,q.town).materials)
+assert(#works(physical,d.id)==0)
+local personal=V.read(done,line(done,adult.house_id)).personal
+assert(#personal==1 and personal[1].holder_id==child.id and personal[1].receipt_ref==paid[1].e.ref)
+print("HOUSE WORKSHOP",done.meta.seed,done.meta.year,adult.id,child.id,paid[1].e.id,finale.id,"reload, real debit, no double stop")
+
+-- Natural exchange path. The named requester and mature child are part of the
+-- original world for appointments only if the latter can be verified; here
+-- the known region-59 founding line lacks a natural living adult pair, so an
+-- explicitly controlled extra descendant is used for the inheritance branch.
+local market=assert(Slots.new_standard(87867631,true,true))
+while market.meta.year<488 do season(market) end
+local e=get(market,59,"partnership");assert(e.destination==60)
+local ms=stamp(market)
+local ec=T.house_duty_candidates(market,e)
+local parent
+for _,x in ipairs(ec) do if x.first_seen<=market.meta.year-14 then parent=x;break end end
+assert(parent and stamp(market)==ms)
+local experimental=dup(market)
+local l=line(experimental,parent.house_id)
+assert(l.archive and l.archive.next_ordinal==#l.people+1)
+local ordinal=l.archive.next_ordinal
+local observed=parent.first_seen+math.max(l.adult_age,1)
+local synthetic={id=l.id.."."..ordinal,lineage_id=l.id,species_id=l.species_id,name="Проверочный взрослый",
+    first_seen=observed,birth_year=observed,adult_year=observed+l.adult_age,aging_year=600,children=0,
+    parent_id=parent.id,relation="biological",status="resident"}
+assert(synthetic.adult_year<=market.meta.year)
+l.people[ordinal]=synthetic;l.archive.active[#l.archive.active+1]=ordinal;l.archive.next_ordinal=ordinal+1
+local authentic=get(experimental,59,"partnership")
+local trade,trec=T.support_project(experimental,authentic,yes,intent(parent))
+assert(trade and trec)
+local tid=trec.data.id
+assert(works(trade,tid)[1]==nil)
+local count,stop=0
+repeat
+    trade,stop=next_boundary(trade,true);count=count+1
+until #works(trade,tid)>=1 or count==20
+local first=assert(works(trade,tid)[1]);assert(first.a.person==parent.id and first.a.remaining==1)
+assert(stop.event_id==first.e.id or stop.choice_kind=="creator" or stop.choice_kind=="community",
+    "genuine intermediate exchange phase must be available as a stop")
+local pending=assert(find(T.house_duties(trade,59),"id",tid));assert(pending.completed==1)
+local h=assert(find(pending.handoffs,"target",synthetic.id))
+local canceled,cancel_note=T.act_on_house_duty(trade,pending.withdraw,yes)
+assert(canceled and cancel_note.data.measure.paid==.04 and town(canceled,e.town).materials==town(trade,e.town).materials)
+assert(#works(canceled,tid)==1 and #T.house_duties(canceled,59)==0)
+local continuing=assert(T.act_on_house_duty(trade,h,save))
+continuing=assert(Slots.load(1))
+local available=false
+for _=1,18 do
+    continuing=next_boundary(continuing,true)
+    if #works(continuing,tid)>=2 then available=true;break end
+end
+assert(available)
+local tw=works(continuing,tid)
+assert(tw[1].a.person==parent.id and tw[1].a.remaining==1 and tw[2].a.person==synthetic.id and tw[2].a.remaining==0)
+local tr=assert(project_entry(continuing,tid,"strategic_finished"));assert(tr.data.measure.materials==.08)
+local retained_roles=V.read(continuing,line(continuing,parent.house_id)).personal
+assert(#retained_roles==2)
+local p=find(T.passage_offers(continuing,59),"kind","materials")
+assert(p and p.project==tid,"a real permit may now be offered; it was not given as the work result")
+local signed=assert(T.sign_passage(continuing,p,yes))
+assert(#T.passage_rights(signed)==1)
+-- A separate later managed job may be withdrawn without cancelling the
+-- still-active signed permit from the finished job. The party pair is exact.
+local renewed=assert(find(T.strategic_offers(signed,59),"family","partnership"))
+local holder=assert(find(T.house_duty_candidates(signed,renewed),"id",synthetic.id))
+local managed=assert(T.support_project(signed,renewed,yes,intent(holder)))
+local another=assert(T.house_duties(managed,59)[1]);assert(another.id~=tid)
+local withdrawn=assert(T.act_on_house_duty(managed,another.withdraw,yes))
+assert(#T.passage_rights(withdrawn)==1 and T.passage_rights(withdrawn)[1].id==T.passage_rights(signed)[1].id)
+print("HOUSE EXCHANGE",market.meta.seed,first.e.year,tw[2].e.year,tw[1].e.id,tw[2].e.id,tr.id,
+    "native exchange / controlled descendant; ordinary permission still separate")

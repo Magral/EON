@@ -13,7 +13,8 @@ function M.snapshot(self,line)
     if cache and cache.world==w and cache.line==line and cache.sequence==h.sequence
         and cache.year==year and cache.season==season then return cache end
     local records={}
-    for _,row in ipairs(Activities.read(w,line,true).settlement) do
+    local activities=Activities.read(w,line,true)
+    for _,row in ipairs(activities.settlement) do
         if row.scope=="settlement" and row.status=="completed" and labels[row.group] and not row.holder_id then
             records[#records+1]=row
         end
@@ -24,7 +25,7 @@ function M.snapshot(self,line)
         if x~=y then return x>y end
         return a.id<b.id
     end)
-    cache={world=w,line=line,sequence=h.sequence,year=year,season=season,records=records}
+    cache={world=w,line=line,sequence=h.sequence,year=year,season=season,records=records,personal=activities.personal}
     self.figure_context_cache=cache
     return cache
 end

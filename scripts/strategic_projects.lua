@@ -2,6 +2,7 @@
 -- Science/Politics. No step, fabricated town, material, route or extra clock.
 local CivicTech=require "scripts.civic_technology_rules"
 local ResearchSource=require "scripts.research_provenance"
+local House=require "scripts.house_duties"
 local APPLIED_FEE,APPLIED_YEARS,MENTOR_YEARS=.10,32,64
 local M={MODEL="eon:strategic-projects-v1",MAX_ACTIVE=6,MAX_JOURNAL=128}
 local rules={
@@ -304,26 +305,29 @@ local function record(w,s,p,kind,data)
     return event
 end
 -- Internal: the Turn façade has validated the current offer and owns payment/saving.
-function M.start(w,q)
+function M.start(w,q,duty)
     local s=state(w)
     if not s or #s.active>=M.MAX_ACTIVE or not rules[q.family] or full(s,q.family,q.actor) then return end
     s.sequence=s.sequence+1
     local p=copy(q)
     p.id="project_"..s.sequence
     p.stamp,p.available=nil,nil
+    if duty then p.house_duty=copy(duty) end
     p.start_year,p.deadline,p.completed=w.meta.year,w.meta.year+p.years,0
     s.active[#s.active+1]=p
     return copy(record(w,s,p,"strategic_supported",{echo=p.cost,route=p.route,
-        technology_target=p.technology_target,mentorship=p.mentorship,partner_materials=p.partner_materials}))
+        technology_target=p.technology_target,mentorship=p.mentorship,partner_materials=p.partner_materials,
+        house_duty=duty and copy(duty) or nil}))
 end
 local function ready(p,year)
     return p.start_year<year and year<=p.deadline and p.completed<p.work and p.last_year~=year
 end
-local function progress(w,s,p,year,data)
+local function progress(w,s,p,year,data,person,line)
     p.last_year=year
     p.completed=p.completed+1
     p.materials_used=number(p.materials_used)+data.materials
     p.knowledge_gain=number(p.knowledge_gain)+number(data.knowledge)
+    if person then data.house_work=House.work(p,person,line) end
     p.last_effect=copy(data)
     record(w,s,p,"strategic_work",data)
 end
@@ -357,7 +361,8 @@ function M.workshop_target(w,actor,year)
     local s=state(w)
     if s then
         for _,p in ipairs(s.active) do
-            if p.family=="workshop_retool" and p.actor==actor and ready(p,year) then return p.town end
+            if p.family=="workshop_retool" and p.actor==actor and ready(p,year)
+                and (not p.house_duty or House.worker(w,p)) then return p.town end
         end
     end
 end
@@ -366,6 +371,11 @@ function M.workshop(w,society,coefficient,room,year,ordinary_town_spend,ordinary
     if not s or room<=0 or coefficient<=0 then return 0 end
     for _,p in ipairs(s.active) do
         if p.family=="workshop_retool" and p.actor==society.id and ready(p,year) then
+            local person,line
+            if p.house_duty then
+                person,line=House.worker(w,p)
+                if not person then return 0 end
+            end
             local town=target(w,p.town,p.region,p.actor)
             local cert=town and certificate(s,town,p.family,year)
             if cert and town.science and number(town.science.institute)>0 and number(town.materials)>=p.materials then
@@ -391,7 +401,7 @@ function M.workshop(w,society,coefficient,room,year,ordinary_town_spend,ordinary
                     industry_added=actual,coefficient=coefficient,school_program=cert.project,
                     ordinary_town_spend=ordinary_town_spend,
                     ordinary_industry_equivalent=ordinary_town_spend*ordinary_industry_share*coefficient,
-                    technology_prepared=planned and copy(planned.target),technology_deadline=planned and planned.deadline})
+                    technology_prepared=planned and copy(planned.target),technology_deadline=planned and planned.deadline},person,line)
                 return actual
             end
         end
@@ -563,7 +573,9 @@ function M.partnership(w,rel,year)
         if p.family=="partnership" and ready(p,year)
             and ((p.actor==rel.a_id and p.partner==rel.b_id) or (p.actor==rel.b_id and p.partner==rel.a_id)) then
             local a,b=target(w,p.town,p.region,p.actor),target(w,p.other,p.destination,p.partner)
-            if a and b and adjacent(w,a.region_id,b.region_id) and number(a.materials)>=p.materials then
+            local person,line
+            if p.house_duty then person,line=House.worker(w,p) end
+            if (not p.house_duty or person) and a and b and adjacent(w,a.region_id,b.region_id) and number(a.materials)>=p.materials then
                 local route=posted(w,a,b,year,year)
                 local before,tension=number(rel.attitude),number(rel.tension)
                 if route and (before<1 or tension>0) then
@@ -571,9 +583,53 @@ function M.partnership(w,rel,year)
                     rel.attitude=math.min(1,before+.045)
                     rel.tension=math.max(0,tension-.025)
                     progress(w,s,p,year,{materials=p.materials,route=route,attitude_before=before,
-                        attitude_after=rel.attitude,tension_before=tension,tension_after=rel.tension})
+                        attitude_after=rel.attitude,tension_before=tension,tension_after=rel.tension},person,line)
                 end
             end
+        end
+    end
+end
+-- Only the existing strategic project can carry a mandate. Management is
+-- called from Turn's detached, revalidated/save-or-rollback transaction.
+function M.house_duty_candidates(w,q)
+    local s=state(w)
+    return s and House.candidates(w,q,s.active) or {}
+end
+function M.house_duty_appointment(w,q,intent)
+    local s=state(w)
+    return s and House.appoint(w,q,s.active,intent)
+end
+function M.house_duties(w,region)
+    local s=state(w)
+    local out={}
+    for _,p in ipairs(s and s.active or {}) do
+        if p.house_duty and (not region or region==p.region) then
+            local item=House.management(w,p)
+            if item then out[#out+1]=item end
+        end
+    end
+    return out
+end
+function M.manage_house_duty(w,q)
+    local s=state(w)
+    for i,p in ipairs(s and s.active or {}) do
+        if p.id==q.id and p.region==q.region then
+            local item=House.management(w,p)
+            if not item then return end
+            if q.command=="withdraw" and q.key==item.withdraw.key then
+                table.remove(s.active,i)
+                return record(w,s,p,"strategic_duty_withdrawn",{reason="withdrawn",paid=number(p.materials_used),
+                    person=p.house_duty.person,house=p.house_duty.house})
+            end
+            if q.command=="handoff" then
+                for _,handoff in ipairs(item.handoffs) do
+                    if handoff.key==q.key and handoff.target==q.target then
+                        local x=House.handoff(w,p,q.target)
+                        if x then return record(w,s,p,"strategic_duty_handoff",{from=x.from,to=x.to,house=p.house_duty.house}) end
+                    end
+                end
+            end
+            return
         end
     end
 end

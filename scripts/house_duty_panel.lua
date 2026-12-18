@@ -1,0 +1,212 @@
+-- Two established Projects flows. This view never creates an offer, a
+-- relationship, a holder or a debit. Only Turn can commit a stamped quote.
+local M={}
+local allowed={workshop_retool=true,partnership=true}
+local PAGE=3
+local function key(s) return type(s)=="string" and #s>0 end
+local function number(n) return type(n)=="number" and n>=0 and n<math.huge end
+local function label(x) return type(x)=="table" and key(x.name) and key(x.house_name) and key(x.id) and key(x.house_id) end
+local function snapshot(s,p)
+    local w=s.world
+    local h=w.chronicle
+    local y,z=w.meta.year,w.planet.climate.season_index
+    local c=p.duty_cache
+    if not c or c.world~=w or c.year~=y or c.season~=z or c.sequence~=h.sequence then
+        c={world=w,year=y,season=z,sequence=h.sequence}
+        p.duty_cache=c
+    end
+    return c
+end
+function M.clear(p)
+    p.duty_mode,p.duty_page,p.duty_id,p.duty_pick,p.duty_visible,p.duty_error,p.duty_notice=nil,nil,nil,nil,nil,nil,nil
+end
+function M.choices(s,p,q,Turn)
+    if not (q and allowed[q.family] and q.available==true and type(Turn.house_duty_candidates)=="function") then return {} end
+    local c=snapshot(s,p)
+    if c.candidate_quote~=q then
+        local list={}
+        for _,r in ipairs(Turn.house_duty_candidates(s.world,q) or {}) do if label(r) then list[#list+1]=r end end
+        c.candidate_quote,c.candidates=q,list
+    end
+    return c.candidates
+end
+function M.rows(s,p,Turn)
+    if type(Turn.house_duties)~="function" or type(Turn.act_on_house_duty)~="function" then return {} end
+    local c=snapshot(s,p)
+    if not c.rows then
+        c.rows={}
+        for _,row in ipairs(Turn.house_duties(s.world,p.region) or {}) do
+            if type(row)=="table" and allowed[row.family] and row.region==p.region and key(row.id)
+                and key(row.title) and key(row.house_name) and key(row.person_name) then c.rows[#c.rows+1]=row end
+        end
+    end
+    return c.rows
+end
+local function active(s,p,T)
+    for _,row in ipairs(M.rows(s,p,T)) do if row.id==p.duty_id then return row end end
+end
+local function action_quote(q,command,row)
+    return type(q)=="table" and q.command==command and q.id==row.id and q.region==row.region
+        and key(q.key) and q.stamp~=nil and (command=="withdraw" or key(q.target_name))
+end
+local function fee(q,num)
+    return q.cost>0 and (num(q.cost).." ЭХО") or "БЕЗ ЭХА"
+end
+local function dates(born,seen)
+    if number(born) then return "  ·  р. "..born end
+    if number(seen) then return "  ·  запись "..seen end
+    return ""
+end
+local function name(p) return p.name.."  ·  род «"..p.house_name.."»"..dates(p.birth_year,p.first_seen) end
+
+-- Opening/choosing/back touches only this modal. Confirm receives the
+-- exact selected identifier, not the current index of a changing list.
+function M.appointment(s,p,T)
+    if p.duty_mode~="appoint" or not p.duty_pick then return end
+    for _,r in ipairs(M.choices(s,p,p.quote,T)) do
+        if r.id==p.duty_pick.id and r.house_id==p.duty_pick.house_id then
+            return {house=r.house_id,person=r.id}
+        end
+    end
+end
+
+function M.draw(s,p,g,u,T,scene,wrap,num,offer)
+    local mode=p.duty_mode
+    if not mode then return false end
+    local c=u.colors
+    local x,top,bottom,w=scene(s,g,u,320)
+    local function text(y,a,scale,color) wrap(s,u,x,y,w-48,a,scale or .53,color or c.text) end
+    local function btn(dx,y,width,a,k,active) return u.button(s,x+dx,y,width,34,a,k,active) end
+    local function back() btn(-w*.34,bottom+24,math.min(151,w*.24),"НАЗАД","projects_duty_back",false) end
+    local function selectable(list,caption)
+        local pages=math.max(1,math.ceil(#list/PAGE))
+        local pg=math.min(p.duty_page or 1,pages)
+        local labels={}
+        for i=1,PAGE do
+            local item=list[(pg-1)*PAGE+i]
+            if item then
+                local y=top-113-(i-1)*39
+                local current=p.duty_pick and (p.duty_pick==item or item.id and p.duty_pick.id==item.id
+                    and item.house_id and p.duty_pick.house_id==item.house_id)
+                btn(0,y,w-61,caption(item),"projects_duty_row_"..i,current)
+                labels[i]=item
+            end
+        end
+        p.duty_visible,p.duty_pages,p.duty_visible_mode=labels,pages,mode
+        if pages>1 then btn(w*.34,bottom+24,math.min(150,w*.24),"ЕЩЁ  "..pg.."/"..pages,"projects_duty_more",false) end
+    end
+    p.duty_visible,p.duty_pages,p.duty_visible_mode=nil,nil,nil
+    if p.duty_error then text(bottom+60,p.duty_error,.48,c.disaster) end
+    if mode=="appoint" then
+        local candidates=M.choices(s,p,p.quote,T)
+        text(top-24,"НАЗНАЧИТЬ ИЗ РОДА",.61,c.selected)
+        text(top-52,offer and offer.title or p.quote.title,.53,c.text)
+        text(top-76,fee(p.quote,num)..(number(p.quote.materials) and p.quote.materials>0
+            and " · до "..num(p.quote.materials).." ед. местных материалов за работу" or ""),.44,c.muted)
+        if #candidates==0 then text(top-127,"Для этого дела сейчас нет подтверждённых кандидатов.",.51,c.muted)
+        else selectable(candidates,name) end
+        if not p.duty_error then text(bottom+66,"До подтверждения проект не назначен. Время стоит.",.45,c.muted) end
+        back()
+        if M.appointment(s,p,T) then
+            btn(0,bottom+24,math.min(206,w*.34),"НАЗНАЧИТЬ · "..fee(p.quote,num),"projects_confirm",true)
+        end
+    elseif mode=="list" then
+        text(top-27,"ПОРУЧЕНИЯ РОДАМ",.62,c.selected)
+        text(top-58,"РЕГИОН "..p.region.." · ВРЕМЯ СТОИТ",.45,c.muted)
+        if p.duty_notice then text(bottom+65,p.duty_notice,.49,c.accent) end
+        local rows=M.rows(s,p,T)
+        if #rows==0 then text(top-127,"Здесь больше нет действующих поручений.",.51,c.muted)
+        else selectable(rows,function(a)return a.title.."  ·  "..a.person_name end) end
+        back()
+    else
+        local row=active(s,p,T)
+        if not row then text(top-57,"Поручение больше не действует.",.58,c.muted);back();return true end
+        text(top-24,row.title,.62,c.selected)
+        local actor=row.status=="missing_actor" and "Последний ответственный: " or ""
+        text(top-54,actor..row.person_name.."  ·  род «"..row.house_name.."»",.53,c.text)
+        local deadline=number(row.deadline) and "Срок: до "..row.deadline.." г." or nil
+        local steps=number(row.completed) and number(row.work) and "Работы: "..row.completed.." / "..row.work or nil
+        if deadline or steps then text(top-79,deadline and steps and deadline.."  ·  "..steps or deadline or steps,.46,c.accent) end
+        if mode=="handoff" then
+            local quotes={}
+            for _,q in ipairs(row.handoffs or {}) do if action_quote(q,"handoff",row) then quotes[#quotes+1]=q end end
+            if #quotes==0 then text(top-125,"Передача сейчас недоступна.",.51,c.muted)
+            else selectable(quotes,function(q)return q.target_name..dates(q.target_birth_year,q.target_first_seen) end) end
+            if not p.duty_error then text(bottom+66,"Передача не меняет срок и уже выполненные работы.",.45,c.muted) end
+            back()
+            if action_quote(p.duty_pick,"handoff",row) then btn(0,bottom+24,192,"ПЕРЕДАТЬ · БЕЗ ДОПЛАТЫ","projects_duty_apply",true) end
+        elseif mode=="withdraw" then
+            text(top-127,"Снять только незавершённое: остальные работы по поручению не начнутся.",.54,c.text)
+            text(top-166,"Выполненное останется в истории. Уже потраченное не возвращается.",.51,c.muted)
+            text(top-207,"За снятие доплаты нет. Время стоит.",.46,c.muted)
+            back()
+            if action_quote(p.duty_pick,"withdraw",row) then btn(w*.24,bottom+24,218,"СНЯТЬ ОСТАВШЕЕСЯ","projects_duty_apply",true) end
+        else
+            local handoff=false
+            for _,q in ipairs(row.handoffs or {}) do
+                if action_quote(q,"handoff",row) then handoff=true;break end
+            end
+            local withdrawal=action_quote(row.withdraw,"withdraw",row)
+            if row.status=="missing_actor" then
+                text(top-126,"Ответственный больше не может вести поручение.",.52,c.text)
+            elseif row.completed==0 then
+                text(top-126,"Ни один этап ещё не завершён.",.52,c.text)
+            elseif steps then
+                text(top-126,"Этапов осталось: "..math.max(0,row.work-row.completed)..".",.52,c.text)
+            end
+            if not p.duty_error then
+                text(top-170,handoff and withdrawal and "Передать или снять поручение можно без доплаты."
+                    or handoff and "Передать поручение можно без доплаты."
+                    or withdrawal and "Передача недоступна. Снять можно без доплаты."
+                    or "Передача и снятие сейчас недоступны.",.47,c.muted)
+            end
+            btn(-w*.29,bottom+24,math.min(179,w*.31),"ОСТАВИТЬ КАК ЕСТЬ","projects_duty_back",false)
+            if handoff then btn(0,bottom+24,math.min(165,w*.29),"ПЕРЕДАТЬ","projects_duty_handoff",false) end
+            if withdrawal then btn(w*.29,bottom+24,math.min(179,w*.31),"СНЯТЬ","projects_duty_withdraw",false) end
+        end
+    end
+    return true
+end
+
+function M.action(s,p,a,T,commit)
+    local mode=p.duty_mode
+    if a=="projects_duty_choose" then
+        if p.flow=="project" and not p.result and M.choices(s,p,p.quote,T)[1] then
+            M.clear(p);p.duty_mode="appoint"
+        end
+    elseif a=="projects_duty_open" then
+        if not (p.quote or p.result or mode) and M.rows(s,p,T)[1] then M.clear(p);p.duty_mode="list" end
+    elseif a=="projects_duty_back" then
+        if mode=="handoff" or mode=="withdraw" then p.duty_mode="detail"
+        elseif mode=="detail" then p.duty_mode,p.duty_id="list",nil
+        else M.clear(p) end
+        p.duty_pick,p.duty_page,p.duty_error=nil,nil,nil
+    elseif a=="projects_duty_more" and mode and p.duty_pages and p.duty_pages>1 then
+        p.duty_page=(p.duty_page or 1)%p.duty_pages+1
+        p.duty_pick=nil
+    elseif a=="projects_duty_handoff" and mode=="detail" then
+        local row=active(s,p,T)
+        if row and (row.handoffs or {})[1] then p.duty_mode,p.duty_page,p.duty_pick="handoff",1,nil end
+    elseif a=="projects_duty_withdraw" and mode=="detail" then
+        local row=active(s,p,T)
+        if row and action_quote(row.withdraw,"withdraw",row) then p.duty_mode,p.duty_pick="withdraw",row.withdraw end
+    elseif a=="projects_duty_apply" and (mode=="handoff" or mode=="withdraw") then
+        local q,row=p.duty_pick,active(s,p,T)
+        if row and action_quote(q,mode,row) then
+            local ok,reason=commit(q)
+            if ok then
+                local message=mode=="handoff" and ("Поручение передано: "..q.target_name..".") or "Незавершённые работы сняты."
+                M.clear(p);p.duty_mode,p.duty_notice="list",message
+            else
+                p.duty_error=reason=="house_duty_save_failed" and "Сохранить не удалось. Поручение не изменено."
+                    or "Условия изменились. Вернись к списку и проверь поручение."
+            end
+        end
+    else
+        local i=tonumber(a:match("^projects_duty_row_(%d+)$"))
+        local choice=mode and p.duty_visible_mode==mode and p.duty_visible and i and p.duty_visible[i]
+        if choice and mode=="list" then p.duty_id,p.duty_mode,p.duty_page,p.duty_pick=choice.id,"detail",1,nil
+        elseif choice and (mode=="appoint" or mode=="handoff") then p.duty_pick=choice end
+    end
+end
+return M

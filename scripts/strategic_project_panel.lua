@@ -5,6 +5,7 @@ local Passage=require "scripts.passage_project_view"
 local School=require "scripts.school_project_view"
 local Catalog=require "scripts.situation_rule_catalog"
 local ProjectResult=require "scripts.chronicle_project_result"
+local DutyPanel=require "scripts.house_duty_panel"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН",
@@ -381,17 +382,23 @@ function M.draw(s,g,u)
     local function close(x,y,w)
         u.button(s,x,y,w,34,"ЗАКРЫТЬ","projects_close",false)
     end
+    if DutyPanel.draw(s,p,g,u,Turn,scene,text,number,
+        p.duty_mode=="appoint" and p.quote and quote_view(s.world,p.quote,p.flow) or nil) then return end
     if p.result then
         local x,top,bottom,w=scene(s,g,u,213)
         local e=p.result
         local stage,note=Passage.receipt(e)
+        local m=e.data and e.data.measure
+        local duty=m and m.house_duty
+        local named=type(duty)=="table" and type(duty.person)=="string" and type(duty.person_name)=="string"
+            and type(duty.house)=="string" and type(duty.house_name)=="string"
+        if named then stage,note="ПОРУЧЕНИЕ СОХРАНЕНО",duty.person_name.." · род «"..duty.house_name.."». Работы ещё не выполнены." end
         u.text(s,x,top-23,(stage or "ПОДДЕРЖКА СОХРАНЕНА").."   /   РЕГИОН "..p.region,.55,c.selected)
         text(s,u,x,top-57,w-48,p.result_title or "ПРОЕКТ",.66,c.text)
-        local m=e.data and e.data.measure
         local fee=m and finite(m.echo) and (m.echo>0 and "   ·   СПИСАНО: "..number(m.echo).." ЭХО"
             or "   ·   ЭХО НЕ РАСХОДУЕТСЯ") or ""
         u.text(s,x,top-94,"ГОД "..e.year..fee,.49,c.text)
-        text(s,u,x,top-124,w-48,p.result_note or note or (stage and "Решение сохранено. Время не изменилось."
+        text(s,u,x,top-124,w-48,(named and note) or p.result_note or note or (stage and "Решение сохранено. Время не изменилось."
             or "Работы могут начаться в следующих ходах."),.51,c.muted)
         local next_work=signed_action(p,items)
         if next_work then
@@ -410,7 +417,14 @@ function M.draw(s,g,u)
         local q=p.quote
         local flow=p.flow
         local offer=quote_view(s.world,q,flow)
-        local x,top,bottom,w=scene(s,g,u,316)
+        local live
+        for _,v in ipairs(items) do
+            if v.flow==flow and v.quote.key==q.key and v.quote.stamp==q.stamp then live=v.quote;break end
+        end
+        local can=live and (flow=="project" and live.available==true and s.world.creator.influence>=live.cost
+            or flow~="project" and Passage.available(flow,live))
+        local named=can and flow=="project" and DutyPanel.choices(s,p,live,Turn)[1]
+        local x,top,bottom,w=scene(s,g,u,named and 362 or 316)
         local inner=w-36
         u.text(s,x,top-21,offer.tag.."   /   РЕГИОН "..p.region,.48,c.selected)
         text(s,u,x,top-49,w-48,offer.title,.71,c.text)
@@ -434,18 +448,15 @@ function M.draw(s,g,u)
         elseif #offer.rows>0 then
             u.text(s,x,top-219,table.concat(offer.rows,"   ·   "),.45,c.selected)
         end
-        local live
-        for _,v in ipairs(items) do
-            if v.flow==flow and v.quote.key==q.key and v.quote.stamp==q.stamp then live=v.quote;break end
-        end
-        local can=live and (flow=="project" and live.available==true and s.world.creator.influence>=live.cost
-            or flow~="project" and Passage.available(flow,live))
         if can and flow=="project" and w>=490 then
             local dest=partner_site(s,live)
             if dest then
                 p.partner_link={key=q.key,stamp=q.stamp,region=dest}
                 u.button(s,x+inner*.5-68,top-23,128,26,"К НАСТАВНИКУ","projects_mentor_map",false)
             end
+        end
+        if named then
+            u.button(s,x,bottom+104,math.min(w-54,258),34,"НАЗНАЧИТЬ ИЗ РОДА","projects_duty_choose",false)
         end
         local note=can and (offer.note or "Расход Эха разовый. Успех не гарантирован.")
             or (q.plan and offer.note or (flow=="passage_act" and (Passage.work_limit(q) or "Пока нет нужных запасов или условий.")
@@ -458,7 +469,8 @@ function M.draw(s,g,u)
         close(inner_right-close_w*.5,bottom+27,close_w)
         if can then
             local width=math.min(266,inner-back_w-close_w-20)
-            local label=offer.button or "ПОДДЕРЖАТЬ · "..number(live.cost).." ЭХО"
+            local label=named and ("ОСТАВИТЬ ОБЩИНЕ · "..(live.cost>0 and number(live.cost).." ЭХО" or "БЕЗ ЭХА"))
+                or offer.button or "ПОДДЕРЖАТЬ · "..number(live.cost).." ЭХО"
             u.button(s,x+(back_w-close_w)*.5,bottom+27,width,37,label,"projects_confirm",true)
         end
         return
@@ -473,7 +485,9 @@ function M.draw(s,g,u)
     })))
     local h=128+math.max(1,visible)*63+(active and 27 or 0)+(last and 25 or 0)
         +(right and 27 or 0)+(preparation and 25 or 0)+(outcome and 24 or 0)
+    local duties=DutyPanel.rows(s,p,Turn)
     if school then h=h+129 end
+    if duties[1] then h=h+34 end
     local x,top,bottom,w=scene(s,g,u,h)
     u.text(s,x,top-23,"ПРОЕКТЫ   /   РЕГИОН "..p.region,.62,c.selected)
     u.text(s,x,top-49,echo,.44,c.muted)
@@ -524,6 +538,10 @@ function M.draw(s,g,u)
             and "   ·   РАБОТЫ "..number(active.completed).."/"..number(active.work) or ""
         text(s,u,x,y,w-48,"В РАБОТЕ: "..(quote_view(s.world,active,"project").title or "ПРОЕКТ")..progress,.48,c.accent)
         y=y-27
+    end
+    if duties[1] then
+        u.button(s,x,y,math.min(w-50,292),30,"ПОРУЧЕНИЯ РОДАМ  ·  "..#duties,"projects_duty_open",false)
+        y=y-34
     end
     if preparation then
         text(s,u,x,y,w-48,preparation,.48,c.accent)
@@ -576,6 +594,20 @@ function M.open_school(s,event,enter)
     s.scene_dirty=true
     return true
 end
+local function accepted(s,p,previous,w)
+    local job=s.pixel_job
+    if job and job.world==previous then job.world=w end
+    s.world,p.world=w,w
+    s.projects_preview,p.duty_cache=nil,nil
+    s.rng=EON.RNG.for_biosphere(w)
+    if s.archive_previews then s.archive_previews[p.slot]=nil end
+end
+local function guarded_save(s,p,persist)
+    return function(w)
+        if current(s)~=p or s.save_blocked then return false,"save_blocked" end
+        return persist(w,p.slot)
+    end
+end
 function M.action(s,action,persist,focus)
     local p=current(s)
     if not p then s.projects_sheet=nil end
@@ -606,7 +638,17 @@ function M.action(s,action,persist,focus)
             probe(s,"CLOSE")
             s.projects_sheet=nil
         elseif action=="projects_list" then
+            DutyPanel.clear(p)
             p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=nil,nil,nil,nil,nil,nil
+        elseif action:match("^projects_duty_") then
+            DutyPanel.action(s,p,action,Turn,function(q)
+                local previous=s.world
+                local w,r=Turn.act_on_house_duty(previous,q,guarded_save(s,p,persist))
+                if not w then p.duty_cache=nil;return false,r end
+                accepted(s,p,previous,w)
+                probe(s,"DUTY SAVED",q.key)
+                return true
+            end)
         elseif action=="projects_mentor_map" then
             local q,link=p.quote,p.partner_link
             if q and p.flow=="project" and not p.result and link and link.key==q.key
@@ -639,26 +681,24 @@ function M.action(s,action,persist,focus)
             local title=quote_view(previous,q,flow).title
             local commit=flow=="project" and Turn.support_project or Passage.commit(flow)
             if not commit then return true end
-            local function save(w)
-                if current(s)~=p or s.save_blocked then return false,"save_blocked" end
-                return persist(w,p.slot)
-            end
-            local w,r=commit(previous,q,save)
+            local appointment=DutyPanel.appointment(s,p,Turn)
+            if p.duty_mode and not appointment then return true end
+            local save=guarded_save(s,p,persist)
+            local w,r
+            if appointment then w,r=commit(previous,q,save,appointment)
+            else w,r=commit(previous,q,save) end
             if w then
                 -- Support changes the ledger and Echo, not terrain, climate,
                 -- population, routing or clock. Keep existing streamed geometry.
-                local job=s.pixel_job
-                if job and job.world==previous then job.world=w end
-                s.world,p.world=w,w
-                s.projects_preview=nil
-                s.rng=EON.RNG.for_biosphere(w)
-                if s.archive_previews then s.archive_previews[p.slot]=nil end
+                accepted(s,p,previous,w)
+                DutyPanel.clear(p)
                 p.quote,p.flow,p.error,p.result,p.result_title=nil,nil,nil,r,title
                 p.result_note=flow=="project" and School.result_note(q,r) or nil
                 probe(s,"SAVED",r and (r.ref or (r.data and r.data.id)))
             else
                 s.projects_preview=nil
                 p.error=failures[r] or "Не удалось поддержать проект."
+                if p.duty_mode=="appoint" then p.duty_error=p.error;p.duty_cache=nil end
                 probe(s,"REJECTED",r)
             end
         elseif not (p.quote or p.result) then
