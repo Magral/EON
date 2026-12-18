@@ -6220,13 +6220,14 @@ local function apply_action(self, action)
         return
     end
     local previous_slot = self.world_index
+    local settings_return
     if action == "view_worlds" or self.view == "worlds" then
         apply_world_action(self, action)
     elseif action == "view_settings" then
         Navigation.enter_settings(self)
     elseif action == "settings_close" and self.view == "settings" then
         Navigation.close_settings(self)
-        if self.android_probe then print("EON ANDROID SETTINGS RETURN "..self.view) end
+        settings_return = self.view
     elseif self.view == "settings" and action == "release_check" then
         check_release(self)
     elseif self.view == "settings" and SETTINGS_ACTIONS[action] then
@@ -6532,7 +6533,11 @@ local function apply_action(self, action)
     end
     self.scene_dirty = true
     if self.android_probe then
-        print("EON ANDROID VIEW " .. self.view)
+        -- Record a confirmed back action and the destination atomically. The
+        -- smoke still requires the dedicated settings_close marker, rather than
+        -- treating a generic tab switch to the map as a successful back action.
+        local reason = settings_return and (" | EON ANDROID SETTINGS RETURN " .. settings_return) or ""
+        print("EON ANDROID VIEW " .. self.view .. reason)
         if previous_slot ~= self.world_index then
             print("EON ANDROID WORLD slot=" .. self.world_index .. " seed=" .. self.world.meta.seed ..
                 " year=" .. self.world.meta.year)
