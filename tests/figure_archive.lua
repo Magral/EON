@@ -105,6 +105,22 @@ local function verify(seed,line_idx,from,to)
     for j,f in ipairs(line.people) do assert((ix[j]==true)==(f.status=="resident")) end
     local recipe=assert(Portrait.describe(line,p));assert(recipe)
     assert(#control.civilization.figures.lines[line_idx].people==32)
+    local last_late,ends
+    local known,parent_of=K.links(line,new.meta.year)
+    for j=33,#line.people do
+        local nav=F.navigation(line,j,new.meta.year)
+        assert(nav.first==1)
+        if nav.live then
+            local k,c=nav.live,known(nav.live)
+            assert(c and c.status=="resident" and c.adult_year<=new.meta.year)
+            repeat k=parent_of(k) until not k or k==j
+            assert(k==j,"navigation jumped to a different branch")
+            last_late,ends=j,nav.live
+        end
+    end
+    assert(last_late and ends,"long archive lacks an eligible recorded descendant")
+    assert(same(snap,new.civilization.figures),"navigation writes archive")
+    print("EON FAMILY ARCHIVE FOCUS PASS",seed,last_late,line.people[last_late].name,ends,line.people[ends].name)
     new.civilization.figures,control.civilization.figures=nil,nil
     for _,k in ipairs({"planet","civilization","rng_states","creator","era","outcome"}) do
         local diff=divergence(new[k],control[k],k);assert(not diff,"world data changed: "..(diff or ""))
@@ -138,6 +154,7 @@ for _,p in ipairs(dead.people) do
 end
 assert(found)
 assert(not F.follow_generation(dead,gone.meta.year))
+assert(F.navigation(dead,2,gone.meta.year).first==1 and not F.navigation(dead,2,gone.meta.year).live)
 print("EON FAMILY ARCHIVE LOST CONTACT PASS",dead.name,dead.untraced,#dead.people)
 
 -- An open signed offer of an already-enrolled pre-archive world remains

@@ -3206,6 +3206,10 @@ test("individual portrait recipes survive an ordinary birth, death and reload in
     dofile("tests/figure_portrait.lua")
 end)
 
+test("figure shortcuts keep the selected bloodline and first recorded life separate", function()
+    dofile("tests/figure_navigation.lua")
+end)
+
 test("species nomenclature agrees across retained chapters, cards and populations", function()
     dofile("tests/species_names.lua")
 end)

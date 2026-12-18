@@ -4098,6 +4098,13 @@ local function draw_figures_episode(self,g,v)
     return true
 end
 
+local function figure_shortcuts(self,line,focus,x1,x2,y,w)
+    local target=FiguresReader.navigation(line,focus,self.world.meta.year)
+    if target.first then add_button(self,x1,y,w,26,"ПЕРВАЯ ЗАПИСЬ","figure_focus_first",false) end
+    if target.live then add_button(self,x2,y,w,26,"ЖИВОЙ ПОТОМОК","figure_focus_live",false) end
+    return target
+end
+
 local function draw_figures_reader(self,g)
     local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
     if not v then self.figure_line,self.figure_episode=nil,nil; return end
@@ -4107,6 +4114,8 @@ local function draw_figures_reader(self,g)
         if page then
             local paint=require("hybrid.figure_portrait").draw
             tree.draw(self,g,v,page,{box=add_box,text=add_text,button=add_button,colors=COLORS,portrait=paint})
+            local cx,span=g.width*.5,math.min(1080,g.width-2*g.margin)
+            figure_shortcuts(self,v.line,page.selected,cx-span*.36,cx+span*.36,g.height-78,152)
             return
         end
     end
@@ -4133,11 +4142,10 @@ local function draw_figures_reader(self,g)
     add_box(self,lx,heading-205,col+17,302,COLORS.panel)
     add_box(self,rx,heading-205,detail,305,COLORS.border)
     add_box(self,rx,heading-205,detail-3,302,COLORS.panel)
-    if origin and v.person_index==1 then
-        local alive=FiguresReader.follow_generation(line,self.world.meta.year)
-        if alive then
-            add_button(self,lx,59,col*.80,32,"ЖИВОЙ ПОТОМОК · "..line.people[alive].name,"figure_member_"..alive,false)
-        end
+    local shortcuts
+    if not linked then
+        local width=math.min(150,col*.32)
+        shortcuts=figure_shortcuts(self,line,v.person_index,lx-col*.34,lx+col*.34,heading-33,width)
     end
     local first=linked and v.person_index or v.page_first
     local last=linked and first or math.min(#line.people,first+FiguresReader.PAGE_SIZE-1)
@@ -4184,7 +4192,7 @@ local function draw_figures_reader(self,g)
         add_button(self,rx-detail*.24,heading-327,detail*.44,30,
             "РОДИТЕЛЬ · "..line.people[v.parent].name,"figure_member_"..v.parent,false)
     end
-    if not linked and v.child then
+    if not linked and v.child and v.child~=shortcuts.live then
         add_button(self,rx+detail*.24,heading-327,detail*.44,30,
             "ПОТОМОК · "..line.people[v.child].name,"figure_member_"..v.child,false)
     end
@@ -6065,6 +6073,23 @@ local function apply_action(self, action)
     end
     if action=="figure_open" or (self.figure_line and action:sub(1,7)=="figure_") then
         if self.creator_modal then return end
+        if action=="figure_focus_first" or action=="figure_focus_live" then
+            if self.figure_actor_event or self.figure_episode then return end
+            local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
+            if not v then return end
+            local tree=self.figure_tree and self.figure_tree.line==v.line and self.figure_tree
+            local from=tree and tree.focus or v.person_index
+            local target=FiguresReader.navigation(v.line,from,self.world.meta.year)
+            local to=action=="figure_focus_first" and target.first or action=="figure_focus_live" and target.live
+            if not to then return end
+            if tree then tree.focus=to else self.figure_person=to end
+            self.scene_dirty=true
+            if self.android_probe then
+                print(("EON FIGURE FOCUS %s from=%s to=%s mode=%s year=%d"):format(action,
+                    v.line.people[from].id,v.line.people[to].id,tree and "tree" or "cards",self.world.meta.year))
+            end
+            return
+        end
         if action:sub(1,12)=="figure_tree_" then
             if self.figure_actor_event or self.figure_episode then return end
             local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)

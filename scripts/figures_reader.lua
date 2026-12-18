@@ -149,6 +149,37 @@ function M.follow_generation(line,year)
     return best,min_depth
 end
 
+-- Record navigation does not imply ancestry from the first observed member.
+-- The other direction uses only proven biological edges from the selected
+-- figure. Different branches, apprentices, minors and lost traces never qualify.
+function M.navigation(line,focus,year)
+    local targets={}
+    if type(line)~="table" or type(line.people)~="table" or not positive_id(focus)
+        or not line.people[focus] or not positive_id(year) then return targets end
+    local first=line.people[1]
+    if focus~=1 and type(first)=="table" and key(first.id)
+        and first.lineage_id==line.id and first.species_id==line.species_id
+        and positive_id(first.first_seen) and first.first_seen<=year then
+        targets.first=1
+    end
+    if line.untraced then return targets end
+    local known,parent_of=Kin.links(line,year)
+    if not known(focus) then return targets end
+    local depth,best={[focus]=0},nil
+    -- Archived people retain their original append-only order.
+    for i=focus+1,#line.people do
+        local parent=parent_of(i)
+        if parent and depth[parent] then
+            local p=known(i)
+            depth[i]=depth[parent]+1
+            if p.status=="resident" and positive_id(p.adult_year) and p.adult_year<=year
+                and (not best or depth[i]<depth[best]) then best=i end
+        end
+    end
+    targets.live=best
+    return targets
+end
+
 -- Dates already stored on the figure; aging_year is never a death date.
 function M.life_labels(v,year)
     local p,line=v.person,v.line
