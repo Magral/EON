@@ -3202,6 +3202,10 @@ test("historical ocean settlements show only their recorded aquatic residents", 
     dofile("tests/story_ocean_residents.lua")
 end)
 
+test("species dossier artwork preserves frame, proportions, and source size", function()
+    dofile("tests/species_dossier.lua")
+end)
+
 test("individual portrait recipes survive an ordinary birth, death and reload in two worlds", function()
     dofile("tests/figure_portrait.lua")
 end)

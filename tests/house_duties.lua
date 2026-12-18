@@ -126,6 +126,9 @@ assert(current and receipt.kind=="strategic_supported" and receipt.data.measure.
 assert(not civic_r.data.measure.house_duty and #T.house_duties(civic)==0)
 current=assert(Slots.load(1)); assert(#works(current,receipt.data.id)==0)
 local d=assert(T.house_duties(current,75)[1]);assert(d.id==receipt.data.id and d.person==adult.id and d.completed==0)
+assert(d.terms and d.terms.family=="workshop_retool" and d.terms.region==75
+    and d.terms.cost==0 and d.terms.materials==.2 and d.terms.paid==0)
+
 route(current,nil,d.id)
 local deliver=assert(find(d.handoffs,"target",child.id))
 local urgent=dup(current)
@@ -202,6 +205,9 @@ local first=assert(works(trade,tid)[1]);assert(first.a.person==parent.id and fir
 assert(stop.event_id==first.e.id or stop.choice_kind=="creator" or stop.choice_kind=="community",
     "genuine intermediate exchange phase must be available as a stop")
 local pending=assert(find(T.house_duties(trade,59),"id",tid));assert(pending.completed==1)
+assert(pending.terms and pending.terms.family=="partnership" and pending.terms.region==59
+    and pending.terms.destination==60 and pending.terms.cost==8 and pending.terms.materials==.04 and pending.terms.paid==.04)
+
 local h=assert(find(pending.handoffs,"target",synthetic.id))
 local canceled,cancel_note=T.act_on_house_duty(trade,pending.withdraw,yes)
 assert(canceled and cancel_note.data.measure.paid==.04 and town(canceled,e.town).materials==town(trade,e.town).materials)

@@ -3,8 +3,14 @@
 local M={}
 local Ecotype=require "scripts.story_ecotype"
 local Morphology=require "hybrid.story_morphology"
+-- Keep the established proportions (including the procedural body factor).
 local aspect={alpine_fern=700/260,warm_burrow=700/216,grazer_a=539/470,grazer_b=535/358,filter_a=611/220,filter_b=608/229,
     mats=466/242,plant=501/355,burrow=471/226,stalker=503/359,scavenger=469/299,apex=507/344}
+-- Native dimensions of the current packed atlas source files. Several
+-- original paintings have since been constrained to 480 pixels wide.
+local raster={alpine_fern={480,178},warm_burrow={480,148},grazer_a={480,419},grazer_b={480,321},
+    filter_a={480,173},filter_b={480,181},mats={466,242},plant={480,340},burrow={471,226},
+    stalker={480,343},scavenger={469,299},apex={480,326}}
 local name_by_root={grazer="grazer",filter_feeder="filter",cyanobacteria="mats",spore_fern="plant",
     burrower="burrow",stalker="stalker",scavenger="scavenger",apex="apex"}
 local color_profiles={
@@ -41,6 +47,25 @@ local function shape(species,seed)
     return file,plan and plan.ratio or aspect[file]*body,tint,family=="filter",plan
 end
 M.shape=shape
+-- Fit against the occupied scene area and the actual raster, not a
+-- square slot. Only the dossier uses this; story residents and tree icons
+-- keep their existing scale and poses. Multipart reconstructions retain
+-- their original cap because the stamped pieces have different bounds.
+function M.dossier_box(species,seed,max_w,max_h,pixels_per_unit)
+    local file,ratio,_,_,plan=shape(species,seed)
+    if not file then return 0,0 end
+    if plan then
+        max_h=math.min(max_h,190.44)
+        max_w=max_w*.82
+    else
+        local source=raster[file]
+        local scale=math.max(.001,pixels_per_unit or 1)
+        max_w=math.min(max_w,source[1]/scale)
+        max_h=math.min(max_h,source[2]/scale)
+    end
+    local h=math.min(max_w/ratio,max_h)
+    return h*ratio,h
+end
 function M.draw(species,seed,x,y,height,opts)
     opts=opts or {}
     local file,ratio,tint,swims,plan=shape(species,seed)

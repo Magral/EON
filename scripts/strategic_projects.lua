@@ -605,7 +605,26 @@ function M.house_duties(w,region)
     for _,p in ipairs(s and s.active or {}) do
         if p.house_duty and (not region or region==p.region) then
             local item=House.management(w,p)
-            if item then out[#out+1]=item end
+            if item then
+                -- Readout only: committed costs and the exact still-inhabited participants.
+                local origin=target(w,p.town,p.region,p.actor)
+                local partner=p.other and target(w,p.other,p.destination,p.partner)
+                if origin and (p.family~="partnership" or partner) then
+                    item.terms={family=p.family,region=origin.region_id,cost=p.cost,
+                        materials=p.materials,paid=number(p.materials_used),
+                        destination=partner and partner.region_id}
+                    local t=p.technology_target
+                    if p.family=="workshop_retool" and t then
+                        local v=active_society(w,p.actor)
+                        local next_tech=v and CivicTech.next(v)
+                        if next_tech and next_tech.id==t.base_id and CivicTech.native_outcome(v,next_tech)==t.id
+                            and number(v.knowledge)<next_tech.knowledge and not (s.applied and s.applied[v.id]) then
+                            item.terms.technology_target={id=t.id,name=t.name,years=t.years}
+                        end
+                    end
+                end
+                out[#out+1]=item
+            end
         end
     end
     return out

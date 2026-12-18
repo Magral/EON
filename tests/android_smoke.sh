@@ -229,6 +229,11 @@ modal_width = min(logical_width * .88, 1080)
 free_choice = logical_width / 2 + (modal_width - 36) / 3
 side_left = margin + map_area + 28
 side_width = max(180, logical_width - map_area - 2*margin - 28)
+tree_area = logical_width * .62
+tree_width = min(tree_area, min(540 * .68, tree_area * .59) * 1.76)
+tree_left = margin + (tree_area - tree_width) / 2
+tree_sidebar_left = margin + tree_area + 28
+tree_sidebar_width = max(180, logical_width - tree_area - 2*margin - 28)
 founder_x = side_left + side_width * .10 + 17
 civ_scene_bottom = 540 - 100 - 540 * .263
 founder_y = civ_scene_bottom - 79 + 1
@@ -236,16 +241,16 @@ founder_y = civ_scene_bottom - 79 + 1
 settings_tap_y = 27
 print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin * 2 + archive_card / 2), x(margin * 2 + archive_card * 1.5 + logical_width*.018), y(413),
-      tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(side_left + side_width / 2), gui_y(75), tab(4), tab(5), tab(6),
+      tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(tree_sidebar_left + tree_sidebar_width / 2), gui_y(75), tab(4), tab(5), tab(6),
       x(species_layer), gui_y(layer_y), x(species_layer + 104), x(logical_width / 2), gui_y(540 * .40),
       x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
       x(side_left + side_width / 2), gui_y(civ_scene_bottom - 37),
-      x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(map_left + map_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
+      x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(tree_left + tree_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
       x(side_left + side_width / 2), gui_y(540 - 70 - 164), gui_y(58), x(logical_width/2-131),
       x(map_left + map_width / 2 + 2.5 * planet_diameter / 16 * (1-(1/8)**2)**.5),
       gui_y(planet_y - planet_diameter / 16), gui_y(73),
-      x(map_left + map_width - 12 - 75), x(map_left + 12 + (map_width - 24) * .375), gui_y(325), x(side_left + side_width / 2), gui_y(540 - 117),
+      x(tree_left + tree_width - 12 - 75), x(tree_left + 12 + (tree_width - 24) * .375), gui_y(325), x(side_left + side_width / 2), gui_y(540 - 117),
       x(margin + map_area - 55), gui_y(layer_y),
       x(map_left + map_width / 2 - 7.5 * full_diameter / 16 * (1-(7/8)**2)**.5),
       gui_y(overview_y_center + 7 * full_diameter / 16),

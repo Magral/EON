@@ -59,6 +59,31 @@ local function dates(born,seen)
 end
 local function name(p) return p.name.."  ·  род «"..p.house_name.."»"..dates(p.birth_year,p.first_seen) end
 
+-- Both entry points explain what the requested work buys, without turning
+-- a projected effect into a receipt. An active sheet uses real paid debits.
+local function terms(q,active,num)
+    if not (q and allowed[q.family] and number(q.cost) and number(q.materials)
+        and q.materials>0 and number(q.region) and q.region>0) then return end
+    local trade=q.family=="partnership"
+    if trade and not (number(q.destination) and q.destination>0 and q.destination~=q.region) then return end
+    local funds
+    if active and number(q.paid) then
+        funds="Уже потрачено: "..num(q.cost).." Эхо · "..num(q.paid).." ед. местных материалов."
+    elseif not active then
+        funds=q.cost>0 and "При назначении спишется "..num(q.cost).." Эхо." or "Назначение не расходует Эхо."
+    end
+    local material="Регион "..q.region..": "..(trade and "" or "до ")..num(q.materials)
+        .." ед. местных материалов за выполненный этап."
+    if trade then
+        return funds,material,"Этап требует новой поставки между регионами "..q.region.." и "..q.destination..".",
+            "Два этапа могут открыть предложение о проходе. Подписание отдельно."
+    end
+    local t=q.technology_target
+    local next_step=type(t)=="table" and key(t.id) and key(t.name) and number(t.years) and t.years>0
+        and ("Возможная подготовка: «"..t.name.."». Открытие не гарантировано.") or nil
+    return funds,material,"Оснащение усилит производство, если работу удастся выполнить.",next_step
+end
+
 -- Opening/choosing/back touches only this modal. Confirm receives the
 -- exact selected identifier, not the current index of a changing list.
 function M.appointment(s,p,T)
@@ -74,18 +99,26 @@ function M.draw(s,p,g,u,T,scene,wrap,num,offer)
     local mode=p.duty_mode
     if not mode then return false end
     local c=u.colors
-    local x,top,bottom,w=scene(s,g,u,320)
+    local tall=mode=="appoint" or mode=="detail"
+    local x,top,bottom,w=scene(s,g,u,tall and 414 or 320)
     local function text(y,a,scale,color) wrap(s,u,x,y,w-48,a,scale or .53,color or c.text) end
     local function btn(dx,y,width,a,k,active) return u.button(s,x+dx,y,width,34,a,k,active) end
     local function back() btn(-w*.34,bottom+24,math.min(151,w*.24),"НАЗАД","projects_duty_back",false) end
-    local function selectable(list,caption)
+    local function readout(q,live,y)
+        local funds,materials,purpose,next_step=terms(q,live,num)
+        if funds then text(y,funds,.48,c.accent);y=y-23 end
+        if materials then text(y,materials,.48,c.muted);y=y-24 end
+        if purpose then text(y,purpose,.51,c.text);y=y-24 end
+        if next_step then text(y,next_step,.46,c.muted) end
+    end
+    local function selectable(list,caption,start)
         local pages=math.max(1,math.ceil(#list/PAGE))
         local pg=math.min(p.duty_page or 1,pages)
         local labels={}
         for i=1,PAGE do
             local item=list[(pg-1)*PAGE+i]
             if item then
-                local y=top-113-(i-1)*39
+                local y=top-(start or 113)-(i-1)*39
                 local current=p.duty_pick and (p.duty_pick==item or item.id and p.duty_pick.id==item.id
                     and item.house_id and p.duty_pick.house_id==item.house_id)
                 btn(0,y,w-61,caption(item),"projects_duty_row_"..i,current)
@@ -101,13 +134,20 @@ function M.draw(s,p,g,u,T,scene,wrap,num,offer)
         local candidates=M.choices(s,p,p.quote,T)
         text(top-24,"НАЗНАЧИТЬ ИЗ РОДА",.61,c.selected)
         text(top-52,offer and offer.title or p.quote.title,.53,c.text)
-        text(top-76,fee(p.quote,num)..(number(p.quote.materials) and p.quote.materials>0
-            and " · до "..num(p.quote.materials).." ед. местных материалов за работу" or ""),.44,c.muted)
-        if #candidates==0 then text(top-127,"Для этого дела сейчас нет подтверждённых кандидатов.",.51,c.muted)
-        else selectable(candidates,name) end
-        if not p.duty_error then text(bottom+66,"До подтверждения проект не назначен. Время стоит.",.45,c.muted) end
+        if #candidates==0 then
+            text(top-127,"Для этого дела сейчас нет подтверждённых кандидатов.",.51,c.muted)
+        else
+            if offer and offer.site then readout(p.quote,false,top-77) end
+            selectable(candidates,name,198)
+        end
+        local chosen=M.appointment(s,p,T)
+        if not p.duty_error then
+            local message=chosen and ("Ответственный: "..p.duty_pick.name..". Время стоит.")
+                or "Выбери ответственного. Время стоит."
+            if #candidates>0 then text(bottom+71,message,.47,c.muted) end
+        end
         back()
-        if M.appointment(s,p,T) then
+        if chosen then
             btn(0,bottom+24,math.min(206,w*.34),"НАЗНАЧИТЬ · "..fee(p.quote,num),"projects_confirm",true)
         end
     elseif mode=="list" then
@@ -148,15 +188,13 @@ function M.draw(s,p,g,u,T,scene,wrap,num,offer)
                 if action_quote(q,"handoff",row) then handoff=true;break end
             end
             local withdrawal=action_quote(row.withdraw,"withdraw",row)
-            if row.status=="missing_actor" then
-                text(top-126,"Ответственный больше не может вести поручение.",.52,c.text)
-            elseif row.completed==0 then
-                text(top-126,"Ни один этап ещё не завершён.",.52,c.text)
-            elseif steps then
-                text(top-126,"Этапов осталось: "..math.max(0,row.work-row.completed)..".",.52,c.text)
-            end
+            if row.terms then readout(row.terms,true,top-119) end
+            local status=row.status=="missing_actor" and "Ответственный больше не может вести поручение."
+                or row.completed==0 and "Ни один этап ещё не завершён."
+                or steps and "Этапов осталось: "..math.max(0,row.work-row.completed).."." or nil
+            if status then text(top-(row.terms and 224 or 126),status,.49,c.text) end
             if not p.duty_error then
-                text(top-170,handoff and withdrawal and "Передать или снять поручение можно без доплаты."
+                text(top-(row.terms and 267 or 170),handoff and withdrawal and "Передать или снять поручение можно без доплаты."
                     or handoff and "Передать поручение можно без доплаты."
                     or withdrawal and "Передача недоступна. Снять можно без доплаты."
                     or "Передача и снятие сейчас недоступны.",.47,c.muted)

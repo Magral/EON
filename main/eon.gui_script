@@ -299,7 +299,8 @@ local function get_geometry(self)
     local width = gui.get_width()
     local height = gui.get_height()
     local margin = math.max(14, width * 0.018)
-    local map_area = width * 0.67
+    -- Only the dossier needs the larger right-hand picture, not the globe.
+    local map_area = width * (self.view == "tree" and .62 or .67)
     local _, _, _, _, grid_width, grid_height = ScreenLayout.fit(
         1.76, 1, map_area, math.min(height * 0.68, map_area * 0.59), "contain")
     -- The Planet tab uses most of the available height for the scene.
@@ -1531,7 +1532,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         and region.biome~="alpine" and region.biome~="ocean"
     if wide_land or habitat_card and (not layered or region.biome=="ocean") then
         local ok=ChronicleArt.habitat(self,region,x,y,width,height,
-            {box=add_box,text=add_text,colors=COLORS,panorama=wide_land},true)
+            {box=add_box,text=add_text,colors=COLORS,panorama=wide_land},self.view~="tree")
         if self.android_probe then
             local key=self.view..":"..tostring(region.id)..":"..tostring(region.biome)
             if self.habitat_card_probe~=key then
@@ -2257,7 +2258,7 @@ local function draw_habitat_choices(self,g,species,left,width,gallery)
     if self.species_details or (self.tree_focus and not gallery) then return end
     local options,index=species_habitat(self,species)
     if #options<2 then return end
-    local wide=gallery and left>=93 and g.side_left-left-width>=90
+    local wide=gallery and left>=79 and g.side_left-left-width>=83
     local strip_y=g.height-(gallery and 136 or 141)
     local first=math.floor((index-1)/6)*6+1
     local right_edge=left+width
@@ -2628,7 +2629,7 @@ local function species_contact_shadow(self,x,y,w,h,opacity)
     return node
 end
 
-local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
+local function draw_species_bank(self,species,region,cx,cy,w,h,span,portrait_h)
     local seed=self.world.meta.seed
     local climate=self.world.planet.climate or {}
     local wet=math.max(0,math.min(1,region.climate_mean_moisture or region.moisture or .45))
@@ -2638,9 +2639,10 @@ local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
     local fern=(biome=="rainforest" or biome=="temperate_forest") and not cold
     local light=math.max(.68,math.min(1.05,.74+(climate.insolation or .8)*.25))
     local jitter=(seed%941+(region.id or 0)*31)%37/37
-    local floor_y=cy-h*.5+36
+    local floor_y=cy-h*.5+34
     local function spr(name,u,y,height,shade,opacity)
-        local width=height*bank_ratio[name]
+        local width=math.min(height*bank_ratio[name],w*(1-2*math.abs(u)))
+        height=width/bank_ratio[name]
         local node=add_box(self,cx+u*w,y,width,height,vmath.vector4(shade,shade,shade,opacity or 1))
         gui.set_texture(node,"species_bank")
         gui.play_flipbook(node,name)
@@ -2657,14 +2659,12 @@ local function draw_species_bank(self,species,region,cx,cy,w,h,diameter)
     -- body. The generator's river stays behind it rather than under the feet.
     spr(stone,-.13,floor_y-11,49,light*.65)
     spr(stone,.13,floor_y-10,52,light*.73)
-    local _,ratio=StoryFauna.shape(species,seed)
-    local span=math.min(w*.67,diameter*.92*(ratio or 1))
     species_contact_shadow(self,cx,floor_y+1,span*.93,cold and 19 or 22,cold and .50 or .58)
-    add_species_portrait(self,species,cx,floor_y,diameter,true,region,
+    add_species_portrait(self,species,cx,floor_y,portrait_h/.92,true,region,
         {portrait=false,anchored=true,max_width=span,shade=light})
     if foliage then
-        spr(plant,-.34,floor_y+2,(25+9*wet)*plant_scale,light)
-        spr(plant,.34,floor_y+4,(23+8*wet)*plant_scale,light*.92)
+        spr(plant,-.39,floor_y-3,(23+8*wet)*plant_scale,light)
+        spr(plant,.39,floor_y-1,(21+7*wet)*plant_scale,light*.92)
     end
 end
 
@@ -2673,9 +2673,11 @@ local FiguresReader=require "scripts.figures_reader"
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
-    life_frame(self,center,g.height*.480,g.side_width,g.height*.766,COLORS.accent)
-    add_text(self,center,g.height-86,self.species_details and "АДАПТАЦИИ ВИДА" or "ВИД И ЕГО СРЕДА",
-        .51,COLORS.accent)
+    life_frame(self,center,g.height*.462,g.side_width,g.height*.803,COLORS.accent)
+    if self.species_details or not species then
+        add_text(self,center,g.height-86,self.species_details and "АДАПТАЦИИ ВИДА" or "КАРТОЧКА ВИДА",
+            .51,COLORS.accent)
+    end
     if species and not self.species_details then
         local habitats, habitat_index = species_habitat(self, species)
         local region = habitats[habitat_index]
@@ -2686,45 +2688,66 @@ local function draw_species_panel(self, g)
         local scene_y,scene_h = g.height - 259,258
         life_frame(self,center,scene_y,w+2,scene_h+3,COLORS.migration)
         add_box(self,center,scene_y,w,scene_h,COLORS.border)
-        add_box(self,center,scene_y,w-2,scene_h-2,COLORS.panel_alt)
+        local matte=add_box(self,center,scene_y,w-2,scene_h-2,COLORS.panel_alt)
+        -- Screen coordinates account for 16:9/20:9 and high-DPI scaling.
+        -- Never give a close-up more pixels than exist in its source.
+        local center_on_screen=gui.get_screen_position(matte)
+        local px_probe=gui.new_box_node(vmath.vector3(center+16,scene_y,0),vmath.vector3(1,1,0))
+        local pixels_per_unit=math.abs(gui.get_screen_position(px_probe).x-center_on_screen.x)/16
+        gui.delete_node(px_probe)
         local role_color = life_color(species,false)
         local seed=self.world.meta.seed
-        local portrait_size=math.min(207,w*.90)
         local file=StoryFauna.shape(species,seed)
+        local draw_width,portrait_h=0,0
         if not file then
-            add_species_portrait(self,nil,center,scene_y+2,portrait_size,true,nil)
+            add_species_portrait(self,nil,center,scene_y+2,math.min(207,w*.90),true,nil)
             add_text(self,center,scene_y-49,"ОБЛИК НЕ РЕКОНСТРУИРОВАН",.44,COLORS.muted)
         elseif region and region.biome=="ocean" then
             local floor=SpeciesFloor.mount(region,seed,center,scene_y,w-2,scene_h-2)
             for _,node in ipairs(floor.nodes) do self.nodes[#self.nodes+1]=node end
             local at=.50
             local anchored=species.role=="producer" or StoryFauna.is_mineral_colony(species)
-            local max_width=w*(anchored and .65 or .73)
-            local _,ratio=StoryFauna.shape(species,seed)
-            local draw_width=math.min(portrait_size*.92*(ratio or 1),max_width)
+            draw_width,portrait_h=StoryFauna.dossier_box(species,seed,w*(anchored and .76 or .85),
+                scene_h*(anchored and .74 or .65),pixels_per_unit)
             local bottom=scene_y-(scene_h-2)*.5
-            local fy=anchored and floor.support(at,draw_width/(w-2)) or floor.swim(at,.31)
+            local fy=anchored and floor.support(at,draw_width/(w-2)) or floor.swim(at,.34)
             local yy=bottom+(scene_h-2)*fy
             if anchored then
                 local shadow=species_contact_shadow(self,center,yy+1,draw_width*.92,scene_h*.07,.57)
                 if shadow then gui.set_parent(shadow,floor.panel,true) end
             end
-            local organism=add_species_portrait(self,species,center,yy,portrait_size,true,region,
-                {portrait=not anchored,anchored=anchored,max_width=max_width,shade=anchored and .86 or .95})
+            local organism=add_species_portrait(self,species,center,yy,portrait_h/.92,true,region,
+                {portrait=not anchored,anchored=anchored,max_width=draw_width,shade=anchored and .90 or .98})
             gui.set_parent(organism,floor.panel,true)
         else
             if region then draw_region_landscape(self,region,center,scene_y,w-2,scene_h-2,true,true) end
-            add_box(self,center,scene_y,w-2,scene_h-2,vmath.vector4(.023,.055,.085,.17))
+            draw_width,portrait_h=StoryFauna.dossier_box(species,seed,w*.83,scene_h-(region and 47 or 64),pixels_per_unit)
             if region then
-                draw_species_bank(self,species,region,center,scene_y,w-2,scene_h-2,portrait_size)
+                draw_species_bank(self,species,region,center,scene_y,w-2,scene_h-2,draw_width,portrait_h)
             else
-                add_species_portrait(self,species,center,scene_y+6,portrait_size,true,region)
+                add_species_portrait(self,species,center,scene_y+6,portrait_h/.92,true,nil,
+                    {portrait=true,max_width=draw_width})
             end
         end
-        if self.android_probe and self.dossier_portrait_probe~=species then
-            self.dossier_portrait_probe=species
-            print(("EON PORTRAIT DOSSIER species=%s year=%d art=%s"):format(
-                species.id,self.world.meta.year,file or "record-only"))
+        if region and file then
+            -- The caption sits outside the artwork, so it cannot hide a
+            -- tall silhouette. This is the selected habitat, not an origin.
+            local art=add_text(self,center-w*.5+6,g.height-86,"РЕКОНСТРУКЦИЯ",.42,COLORS.accent)
+            gui.set_pivot(art,gui.PIVOT_W)
+            local place=add_text(self,center+w*.5-6,g.height-86,
+                "МЕСТО НАБЛЮДЕНИЯ · СЕКТОР "..tostring(region.id),.41,COLORS.text)
+            gui.set_pivot(place,gui.PIVOT_E)
+        else
+            add_text(self,center,g.height-86,file and "РЕКОНСТРУКЦИЯ" or "КАРТОЧКА ВИДА",.51,COLORS.accent)
+        end
+        if self.android_probe then
+            local key=species.id..":"..tostring(region and region.id)..":"..g.width
+            if self.dossier_portrait_probe~=key then
+                self.dossier_portrait_probe=key
+                print(("EON PORTRAIT DOSSIER species=%s year=%d art=%s region=%s biome=%s art_px=%.0fx%.0f"):format(
+                    species.id,self.world.meta.year,file or "record-only",tostring(region and region.id),
+                    tostring(region and region.biome),draw_width*pixels_per_unit,portrait_h*pixels_per_unit))
+            end
         end
         local caption_y=scene_y-scene_h*.5+14
         add_box(self,center,caption_y,w-2,27,vmath.vector4(.019,.046,.066,.89))
@@ -2737,7 +2760,7 @@ local function draw_species_panel(self, g)
         else
             add_text(self,center,caption_y,compact_species_name(habitat,w-12,.43),.43,COLORS.accent)
         end
-        add_text(self,center,g.height-112,compact_species_name(Story.names.display(self.world.meta.seed,species),w-10,.65),.65,COLORS.text)
+        add_text(self,center,g.height-112,compact_species_name(Story.names.display(self.world.meta.seed,species),w-10,.71),.71,COLORS.text)
         local left=center-w*.5
         local band_y=g.height-396
         add_box(self,center,band_y,w-2,19,vmath.vector4(.069,.139,.174,1))
