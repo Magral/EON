@@ -3158,6 +3158,10 @@ test("genealogy uses verified links and opens any member through branches", func
     dofile("tests/figure_family_tree.lua")
 end)
 
+test("active capacity is not a lifetime family limit", function()
+    dofile("tests/figure_archive.lua")
+end)
+
 test("named founder and verified living descendant through ordinary turns and restart", function()
     dofile("tests/founding_families.lua")
 end)

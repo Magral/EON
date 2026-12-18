@@ -1,7 +1,8 @@
 -- Optional save data for named members of newly settled societies. This samples
 -- births and deaths already counted by settlements; it does not add population.
 local M={}
-local MAX_LINES,MAX_PEOPLE,MAX_EVENTS=6,32,144
+local Archive=require "scripts.figure_archive"
+local MAX_LINES,MAX_EVENTS=6,144
 local starts={"Саи","Тар","Ори","Ил","Вей","Ка","Нар","Сев","Таи","Шел","Уль","Реи"}
 local ends={"ан","ет","ис","ор","ай","ен","ир","ам","ель","ош","ун","э"}
 local clans={"Тал","Ор","Вейр","Сар","Нел","Рун","Айр","Коль","Мей","Лаир","Ном","Кер"}
@@ -21,8 +22,9 @@ local function record(registry,person,town,year,kind)
     if #registry.events>MAX_EVENTS then table.remove(registry.events,1) end
 end
 
-local function add_person(world,registry,line,town,year,parent)
-    local id=line.id.."."..(#line.people+1)
+local function add_person(world,registry,line,town,year,parent,archive)
+    local ordinal=archive and archive.next_ordinal or #line.people+1
+    local id=line.id.."."..ordinal
     local n=key(world.meta.seed,id)
     local adult_age=line.adult_age
     local p={
@@ -39,7 +41,11 @@ local function add_person(world,registry,line,town,year,parent)
         parent.last_birth=year
     end
     require("hybrid.figure_portrait").record(world,line,p)
-    line.people[#line.people+1]=p
+    line.people[ordinal]=p
+    if archive then
+        archive.next_ordinal=ordinal+1
+        archive.active[#archive.active+1]=ordinal
+    end
     record(registry,p,town,year,parent and "birth" or "observed")
     return p
 end
@@ -71,6 +77,7 @@ function M.at_founding(world,society,town,e)
     -- this attested origin, not a second event stream or a second figure.
     line.founding={version=1,event_id=h.sequence,person_id=p.id,region_id=town.region_id,
         settlement_id=town.id,society_id=society.id,year=e.year,cohort=town.population}
+    if not c.figures_work_enabled then Archive.enable(line) end
 end
 
 function M.step(world,year)
@@ -99,14 +106,20 @@ function M.step(world,year)
     registry.last_year=year
     for _,line in ipairs(registry.lines) do
         local town=settlements[line.settlement_id]
+        local archive=c.founding_families_version==1 and not c.figures_work_enabled and Archive.enable(line)
+        local active=archive and archive.active
+        local count=active and #active or #line.people
         if town and town.civilization_id==line.society_id and town.population>0 and not line.untraced then
-            local parent
+            local parent,kept
             local deaths=math.floor(town.deaths or 0)
-            for _,p in ipairs(line.people) do
-                if p.status=="resident" and year>p.first_seen then
+            for i=1,count do
+                local ordinal=active and active[i] or i
+                local p=line.people[ordinal]
+                if p and p.status=="resident" and year>p.first_seen then
                     if deaths>0 and year>=p.aging_year then
                         deaths=deaths-1
                         p.status,p.death_year="dead",year
+                        if archive then Archive.finalize(p,"death") end
                         record(registry,p,town,year,"death")
                     elseif not parent and year>=p.adult_year+2 and p.children<2 and
                         year-(p.last_birth or p.adult_year)>=4 and
@@ -114,21 +127,30 @@ function M.step(world,year)
                         parent=p
                     end
                 end
+                if active and p and p.status=="resident" then
+                    kept=(kept or 0)+1;active[kept]=ordinal
+                end
             end
-            if parent and (town.births or 0)>=1 and #line.people<MAX_PEOPLE then
-                add_person(world,registry,line,town,year,parent)
+            if active then for i=count,(kept or 0)+1,-1 do active[i]=nil end end
+            local tracked=active and #active or #line.people
+            if parent and (town.births or 0)>=1 and tracked<Archive.MAX_ACTIVE then
+                add_person(world,registry,line,town,year,parent,archive)
             end
         elseif not line.untraced then
             -- Loss of the settlement (or a change of political affiliation) is
             -- not proof of death or migration by any particular member.
             line.untraced=year
-            for _,p in ipairs(line.people) do
-                if p.status=="resident" then
+            local why=archive and Archive.loss_reason(town,line)
+            for i=1,count do
+                local p=line.people[active and active[i] or i]
+                if p and p.status=="resident" then
                     p.status="untraced"
+                    if archive then Archive.finalize(p,why) end
                     record(registry,p,{id=line.settlement_id,civilization_id=line.society_id,
                         region_id=town and town.region_id or nil},year,"untraced")
                 end
             end
+            if archive then archive.active={} end
         end
     end
 end
