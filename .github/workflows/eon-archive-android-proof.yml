@@ -1,0 +1,79 @@
+name: EON one-off Android family archive proof
+on:
+  pull_request:
+    types: [synchronize, reopened]
+    paths:
+      - '.github/workflows/eon-archive-android-proof.yml'
+      - 'tests/android-family-one-off/**'
+permissions:
+  contents: read
+concurrency:
+  group: eon-family-archive-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  family:
+    if: github.event.pull_request.number == 271 && github.event.pull_request.head.repo.full_name == 'Magral/EON'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: harness
+          persist-credentials: false
+          sparse-checkout: tests/android-family-one-off
+      - name: Confirm the single opt-in harness commit
+        id: opt
+        run: |
+          if [[ "$(git -C harness log -1 --format=%s)" == 'test: one-off Android family archive proof' ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo 'No opt-in commit; skip any build or simulator launch.'
+          fi
+      - uses: actions/checkout@v4
+        if: steps.opt.outputs.enabled == 'true'
+        with:
+          ref: 6f6eff189ae862d71c3dd27d517096f54e79e3b6
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        if: steps.opt.outputs.enabled == 'true'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install host fixture and screenshot dependencies
+        if: steps.opt.outputs.enabled == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglu1-mesa libopenal1 libvulkan1 imagemagick
+      - name: Generate the exact world in a temporary native fixture and bundle unmodified Android GUI
+        if: steps.opt.outputs.enabled == 'true'
+        run: bash harness/tests/android-family-one-off/prepare.sh source "$RUNNER_TEMP/one-family"
+      - name: Enable KVM as in existing Android CI
+        if: steps.opt.outputs.enabled == 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Follow the archive in the normal Android touch route, then restart
+        if: steps.opt.outputs.enabled == 'true'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: bash harness/tests/android-family-one-off/verify.sh "$RUNNER_TEMP/one-family" "$GITHUB_WORKSPACE/family-visual-proof"
+      - name: Temporarily retain only captured UI and checked markers
+        if: always() && steps.opt.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eon-family-archive-android-api35
+          retention-days: 3
+          path: |
+            family-visual-proof/*.png
+            family-visual-proof/markers.txt
+            family-visual-proof/result.txt
+          if-no-files-found: ignore
