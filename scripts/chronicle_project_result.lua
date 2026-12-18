@@ -4,7 +4,7 @@ local ResearchSource=require "scripts.research_provenance"
 local M={}
 local fields={energy="энергетике",engineering="инженерии",biology="биологии",information="работе с информацией"}
 local unfinished={
-    outreach_lesson="Выездной урок не состоялся",joint_research="Школы не завершили исследование",
+    outreach_lesson="Выездной урок не состоялся",joint_research="Совместное исследование не завершилось",
     workshop_program="Практический курс не завершился",outreach_program="Подготовка урока не завершилась",
     workshop_retool="Производство не переоснастили",workshop_practical="Подготовку технологии остановили",
 }
@@ -78,12 +78,12 @@ function M.read(e,entries)
             and positive(m.knowledge) and positive(total.knowledge) and total.knowledge>m.knowledge
             and positive(m.materials) and positive(total.materials)
             and near(total.materials,m.materials*d.completed)) then return end
-        local body=("В школе региона %d завершили оба этапа исследования по %s: +%s к запасу знаний поселения за %s ед. местных материалов."):
+        local body=("В регионе %d завершили оба этапа исследования по %s: +%s к запасу знаний поселения за %s ед. местных материалов."):
             format(r,subject,number(total.knowledge,5),number(total.materials,4))
         if total.funded_access_opened==true then
             body=body.." Это открыло возможность поделиться знаниями по этой теме с подходящими соседями; для передачи нужно отдельное решение."
         end
-        return {title="Школа завершила исследование",body=body}
+        return {title="Исследование завершилось",body=body}
     elseif d.family=="dissemination" then
         local transfer=ResearchSource.transfer(e)
         if not (transfer and fields[transfer.field]) then return end
@@ -108,12 +108,12 @@ function M.read(e,entries)
         and near(total.knowledge,m.knowledge) then
         local lesson=earlier_lesson(e,d,m,entries)
         if lesson then
-            return {title="Исследование двух школ",lesson=lesson,
-                body=("Сначала школа региона %d провела урок для поселения в регионе %d. Теперь обе школы ведут совместное исследование по %s."):
+            return {title="Совместное исследование",lesson=lesson,
+                body=("Сначала школа региона %d провела урок для поселения в регионе %d. Позже оба поселения завершили совместную работу по %s."):
                     format(d.destination,r,fields[d.field])}
         end
-        return {title="Исследование двух школ",
-            body=("Школы регионов %d и %d объединили работу по %s. Общество получило ещё %s очка исследований."):
+        return {title="Совместное исследование",
+            body=("Поселения регионов %d и %d объединили работу по %s. Общество получило ещё %s очка исследований."):
                 format(r,d.destination,fields[d.field],number(m.knowledge,5))}
     elseif d.family=="workshop_retool" and positive(m.industry_added)
         and near(m.industry_after,type(m.industry_before)=="number" and m.industry_before+m.industry_added)

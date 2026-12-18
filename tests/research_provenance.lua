@@ -130,7 +130,7 @@ local function one(seed,first,train,src,dst,offer,done,field,source_id,child_id,
     local a,b=assert(chapter(funded,author.data.id)),assert(chapter(funded,transfer.data.id))
     assert(a.id==source_id and b.id==child_id and not b.related_id)
     local chapter_result=assert(View.read(a,funded.chronicle.entries))
-    assert(chapter_result.title=="Школа завершила исследование" and not chapter_result.recipient
+    assert(chapter_result.title=="Исследование завершилось" and not chapter_result.recipient
         and not chapter_result.research_source and chapter_result.body:find("оба этапа исследования",1,true)
         and chapter_result.body:find("0,16 ед. местных материалов",1,true)
         and chapter_result.body:find("для передачи нужно отдельное решение",1,true)

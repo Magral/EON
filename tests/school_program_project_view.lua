@@ -326,7 +326,7 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
                 and earlier.data.destination==neighbor and earlier.year<chapter.year)
             assert((seed==1466206 and earlier.id==146 and chapter.id==218)
                 or (seed==87867631 and earlier.id==107 and chapter.id==148))
-            assert(connected.body:find("Сначала",1,true) and connected.body:find("Теперь обе школы",1,true)
+            assert(connected.body:find("Сначала",1,true) and connected.body:find("оба поселения завершили совместную работу",1,true) and not connected.body:find("обе школы",1,true)
                 and connected.body:find(subject,1,true) and not connected.body:find("основан",1,true)
                 and not connected.body:find("очка исследований",1,true))
             local missing={}

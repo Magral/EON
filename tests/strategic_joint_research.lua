@@ -82,6 +82,11 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
     assert(school_visible and planned and w.meta.year==bio_year and n==9 and planned.field==field)
     assert(planned.other==a.id and planned.town==b.id and planned.mentorship==l.lesson
         and planned.cost==0 and planned.materials==.08 and planned.partner_materials==.04)
+    local ProjectView=require "scripts.school_project_view"
+    local ordinary=assert(ProjectView.describe(planned,b,"Научная школа",a,field))
+    assert(ordinary.tag==(a.science.institute==1 and b.science.institute==1 and "РАБОТА ДВУХ ШКОЛ"
+        or a.science.institute>=2 and b.science.institute>=2 and "РАБОТА ДВУХ УНИВЕРСИТЕТОВ"
+        or "РАБОТА ДВУХ ПОСЕЛЕНИЙ"))
     -- Synthetic boundary on copies of the live offer, not an ordinary occurrence.
     if seed==1466206 then
         local boundary=copy(w)
@@ -101,7 +106,12 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
         assert(select_project(boundary,learner,"research").field=="energy")
         assert(not select_project(boundary,learner,"joint_research"))
         instructor.science.institute=2
-        assert(select_project(boundary,learner,"joint_research").field=="energy")
+        local grid_quote=assert(select_project(boundary,learner,"joint_research"))
+        assert(grid_quote.field=="energy")
+        local label=assert(ProjectView.describe(grid_quote,pupil,"Университет",instructor,"Энергетика"))
+        assert(label.tag=="РАБОТА ДВУХ УНИВЕРСИТЕТОВ" and not label.site:find("Школа",1,true))
+        local unknown=assert(ProjectView.describe(grid_quote,nil,nil,nil,"Энергетика"))
+        assert(unknown.tag=="РАБОТА ДВУХ ПОСЕЛЕНИЙ" and not unknown.site)
         print("ENERGY ACCESS: no grid/schools rejected; active grid plus universities accepted")
     end
     local before,unplanned=E.Save.boundary_stamp(w),copy(w)

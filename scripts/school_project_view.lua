@@ -5,7 +5,7 @@ local labels={
     outreach_program={"Выездное обучение","ПОДГОТОВКА ОБУЧЕНИЯ"},
     workshop_retool={"Оснастить производство","ОТКРЫТЫЙ ПРОЕКТ"},
     outreach_lesson={"Провести выездной урок","ОТКРЫТЫЙ ПРОЕКТ"},
-    joint_research={"Совместное исследование","РАБОТА ДВУХ ШКОЛ"},
+    joint_research={"Совместное исследование","РАБОТА ДВУХ ПОСЕЛЕНИЙ"},
 }
 local first={workshop_program=true,outreach_program=true}
 local follow={workshop_retool=true,outreach_lesson=true,joint_research=true}
@@ -55,9 +55,13 @@ function M.describe(q,origin,institution,target,field)
     elseif q.family=="workshop_retool" then
         p.aim="При выполнении работ поселение вложит материалы в производство своего общества."
     elseif q.family=="joint_research" then
-        p.aim="Результат возможен, только если обе школы выполнят свои работы."
+        p.aim="Результат возможен, только если обе стороны выполнят свою работу."
         if joint(q,origin,target) then
-            p.site="Школа ученика — регион "..q.region.." · наставник — регион "..q.destination
+            local both_universities=origin.science.institute>=2 and target.science.institute>=2
+            local both_schools=origin.science.institute==1 and target.science.institute==1
+            if both_universities then p.tag="РАБОТА ДВУХ УНИВЕРСИТЕТОВ"
+            elseif both_schools then p.tag="РАБОТА ДВУХ ШКОЛ" end
+            p.site="Ученик — регион "..q.region.." · наставник — регион "..q.destination
             p.evidence=field and "Общая тема: "..field.."." or nil
             p.local_cost=false
             p.funding="За работу из запасов: ученик "..number(q.materials,4).." ед., наставник "
@@ -102,7 +106,7 @@ function M.result_note(q,e)
     local t=q.family=="workshop_retool" and tech(m.technology_target)
     if t then return "Оснащение назначено. Подготовка к «"..t.name.."» ещё не началась." end
     if q.family=="joint_research" then
-        return "Работа двух школ назначена. Материалы не списаны, открытия ещё нет."
+        return "Совместная работа назначена. Материалы не списаны, открытия ещё нет."
     end
     return first[q.family] and "Подготовка ещё не началась. Новое действие откроется после завершения программы."
         or "Работа назначена, но ещё не выполнена. Пока материалы не списаны."
@@ -147,8 +151,8 @@ function M.outcome(e,current_offers)
     end
     if not labels[d.family] then return end
     if e.kind=="strategic_failed" and d.family=="joint_research" then
-        if m.reason=="deadline" then return "Школы не выполнили совместную работу в срок." end
-        if m.reason=="lost_target" then return "Одна из школ больше не может участвовать." end
+        if m.reason=="deadline" then return "Участники не выполнили совместную работу в срок." end
+        if m.reason=="lost_target" then return "Одна из сторон больше не может участвовать." end
     end
     if e.kind=="strategic_finished" then
         if first[d.family] then
