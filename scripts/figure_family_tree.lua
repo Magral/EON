@@ -2,19 +2,25 @@
 -- the topmost parent moves it back. Unrelated or absent parents have no edge.
 local Kin=require "scripts.figure_kin_story"
 local M={}
-function M.view(line,selected,year)
+function M.index(line,year)
     if type(line)~="table" or type(line.people)~="table" then return end
     local known,parent_of=Kin.links(line,year)
-    local current=known(selected)
-    if not current then return end
-    local root=parent_of(selected) or selected
-    local children={}
+    local children,parents={},{}
     for i=1,#line.people do
         local parent=parent_of(i)
         if parent then
+            parents[i]=parent
             local row=children[parent] or {};children[parent]=row;row[#row+1]=i
         end
     end
+    return {line=line,year=year,size=#line.people,known=known,parents=parents,children=children}
+end
+function M.view(line,selected,year,graph)
+    graph=graph or M.index(line,year)
+    if not graph or graph.line~=line or graph.year~=year or not graph.known(selected) then return end
+    local selected_parent=graph.parents[selected]
+    local root=selected_parent or selected
+    local children=graph.children
     local nodes,edges,leaves={},{},0
     local function layout(i,depth)
         local descendants=depth<2 and children[i] or nil
@@ -36,8 +42,46 @@ function M.view(line,selected,year)
     layout(root,0)
     local by_index={}
     for _,n in ipairs(nodes) do n.x=n.x/leaves;by_index[n.index]=n end
-    return {nodes=nodes,edges=edges,by_index=by_index,selected=selected,leaves=leaves,root=root}
+    return {nodes=nodes,edges=edges,by_index=by_index,selected=selected,leaves=leaves,root=root,
+        parent=selected_parent}
 end
+
+-- Cache the validated links and each displayed focus until a different
+-- observation replaces the open tree. The map has no per-frame genealogy pass.
+function M.page(state,year)
+    local line=state.line
+    if not line then return end
+    local graph=state.graph
+    if not graph or graph.line~=line or graph.year~=year or graph.size~=#line.people then
+        graph=M.index(line,year)
+        state.graph,state.window,state.history=graph,nil,{}
+    end
+    if state.window and state.window.selected==state.focus then return state.window end
+    local p=M.view(line,state.focus,year,graph)
+    if p then
+        p.shortcuts=require("scripts.figures_reader").navigation(line,state.focus,year)
+        p.previous=state.history[#state.history]
+    end
+    state.window=p
+    return p
+end
+function M.choose(state,year,index)
+    local p=M.page(state,year)
+    if not p or not index or state.focus==index or not (p.by_index[index]
+        or index==p.shortcuts.first or index==p.shortcuts.live) then return false end
+    local history=state.history
+    if #history==32 then table.remove(history,1) end
+    history[#history+1]=state.focus
+    state.focus,state.window=index,nil
+    return true
+end
+function M.previous(state,year)
+    local p=M.page(state,year)
+    if not p or not p.previous or not state.graph.known(p.previous) then return false end
+    state.focus,state.window=table.remove(state.history),nil
+    return true
+end
+
 function M.draw(self,g,v,view,ui)
     local C=ui.colors
     local span=math.min(1080,g.width-2*g.margin)
@@ -46,6 +90,18 @@ function M.draw(self,g,v,view,ui)
     ui.text(self,cx,top,"ДЕРЕВО РОДА «"..v.line.name.."»",.77,C.selected)
     ui.text(self,cx,top-29,#view.nodes==1 and "Других подтверждённых связей пока нет"
         or "Линия связывает родителя и ребёнка. Под именем указан год первой записи.",.48,C.accent)
+    local current=v.line.people[view.selected]
+    local parent=view.parent and v.line.people[view.parent]
+    local relation=parent and ("ПОДТВЕРЖДЁННЫЙ РОДИТЕЛЬ: "..parent.name.."   →   "..current.name.."  ·  ВЫБРАН")
+        or ("ВЫБРАН: "..current.name.."  ·  родитель не подтверждён")
+    ui.text(self,cx,top-55,relation,.49,parent and C.selected or C.muted)
+    local shortcuts=view.shortcuts or {}
+    if shortcuts.first then
+        ui.button(self,cx-span*.36,top,152,26,"ПЕРВАЯ ЗАПИСЬ","figure_focus_first",false)
+    end
+    if shortcuts.live then
+        ui.button(self,cx+span*.36,top,152,26,"ЖИВОЙ ПОТОМОК","figure_focus_live",false)
+    end
     local nodew=math.min(194,span/view.leaves-12)
     local nodeh=58
     local y0=top-102
@@ -54,15 +110,21 @@ function M.draw(self,g,v,view,ui)
         return cx-span*.5+span*n.x,y0-spacing*n.depth
     end
     -- Orthogonal connectors on their own layer, behind every nameplate.
-    for _,link in ipairs(view.edges) do
+    local selected_link
+    local function connector(link,ink,size)
         local ax,ay=point(view.by_index[link[1]])
         local bx,by=point(view.by_index[link[2]])
         local a,b=ay-nodeh/2,by+nodeh/2
         local mid=(a+b)*.5
-        ui.box(self,ax,(a+mid)*.5,2,a-mid,C.accent)
-        if math.abs(bx-ax)>1 then ui.box(self,(ax+bx)*.5,mid,math.abs(bx-ax),2,C.accent) end
-        ui.box(self,bx,(mid+b)*.5,2,mid-b,C.accent)
+        ui.box(self,ax,(a+mid)*.5,size,a-mid,ink)
+        if math.abs(bx-ax)>1 then ui.box(self,(ax+bx)*.5,mid,math.abs(bx-ax),size,ink) end
+        ui.box(self,bx,(mid+b)*.5,size,mid-b,ink)
     end
+    for _,link in ipairs(view.edges) do
+        if link[2]==view.selected and link[1]==view.parent then selected_link=link
+        else connector(link,C.accent,2) end
+    end
+    if selected_link then connector(selected_link,C.selected,4) end
     for _,n in ipairs(view.nodes) do
         local p=n.person;local x,y=point(n);local on=n.index==view.selected
         ui.box(self,x,y,nodew,nodeh,on and C.selected or C.border)
@@ -81,7 +143,12 @@ function M.draw(self,g,v,view,ui)
         ui.text(self,tx,y-13,label,.42,C.muted)
         self.buttons[#self.buttons+1]={node=hit,action="figure_tree_node_"..n.index}
     end
-    ui.button(self,cx-span*.22,59,math.min(217,span*.42),34,"НАЗАД","figure_tree_back",false)
-    ui.button(self,cx+span*.22,59,math.min(268,span*.50),34,"ИСТОРИЯ · "..v.line.people[view.selected].name,"figure_tree_story",true)
+    local button=math.min(245,(span-26)/3)
+    local shift=view.previous and button+13 or span*.22
+    ui.button(self,cx-shift,59,button,34,"К РОДУ","figure_tree_back",false)
+    if view.previous then
+        ui.button(self,cx,59,button,34,"НАЗАД ПО ПРОСМОТРУ","figure_tree_previous",false)
+    end
+    ui.button(self,cx+shift,59,button,34,"ИСТОРИЯ · "..current.name,"figure_tree_story",true)
 end
 return M

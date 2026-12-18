@@ -73,7 +73,21 @@ function M.describe(l,p)
     end
     return f
 end
-function M.draw(l,p,x,y,diameter,epoch)
+-- Native sizes of the flat painted plates used by the ordinary reader.
+-- Large frames are opt-in: history, trees and unknown multipart pivots
+-- retain the old scale. Do not trade a larger box for a magnified atlas.
+local flat_pixels={
+    filter_a={480,173}, filter_b={480,181},
+    grazer_a={480,419}, grazer_b={480,321},
+    plant={480,340}, burrow={471,226},
+}
+function M.fit_frame(f,fit,sx,sy)
+    local pixels=not f.plan and flat_pixels[f.file]
+    if not (pixels and fit and fit.w>0 and fit.h>0 and sx>0 and sy>0 and f.ratio>0) then return end
+    local h=math.min(fit.h,fit.w/f.ratio,pixels[2]/sy,pixels[1]/(sx*f.ratio))
+    return h*f.ratio,h
+end
+function M.draw(l,p,x,y,diameter,epoch,fit)
     local f=M.describe(l,p)
     if not f then return end
     local h=diameter*.92
@@ -94,7 +108,18 @@ function M.draw(l,p,x,y,diameter,epoch)
     gui.set_position(root,vmath.vector3(x+w,y+h,0))
     local nextpos=gui.get_screen_position(root)
     gui.set_position(root,vmath.vector3(x,y,0))
-    local bounds=vmath.vector4(a.x,a.y,math.max(1,nextpos.x-a.x),math.max(1,nextpos.y-a.y))
+    local pixel_w,pixel_h=math.max(1,nextpos.x-a.x),math.max(1,nextpos.y-a.y)
+    if fit then
+        local sx,sy=pixel_w/w,pixel_h/h
+        local fitted_w,fitted_h=M.fit_frame(f,fit,sx,sy)
+        if fitted_w then
+            w,h=fitted_w,fitted_h
+            gui.set_size_mode(root,gui.SIZE_MODE_MANUAL)
+            gui.set_size(root,vmath.vector3(w,h,0))
+            pixel_w,pixel_h=w*sx,h*sy
+        end
+    end
+    local bounds=vmath.vector4(a.x,a.y,pixel_w,pixel_h)
     gui.set_scale(root,vmath.vector3(f.flip,1,1))
     local function dye(n)
         gui.set_material(n,"figure_paint")

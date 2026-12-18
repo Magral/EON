@@ -25,6 +25,42 @@ local function tree(i)
 end
 local first=tree(1);assert(#first.nodes>=4 and #first.edges==#first.nodes-1)
 for i=1,#l.people do assert(reachable[i]);tree(i) end
+local state={line=l,focus=1}
+local year=w.meta.year
+local before=assert(E.Save.boundary_stamp(w))
+local initial=assert(Tree.page(state,year))
+local graph=state.graph
+assert(Tree.page(state,year)==initial and not initial.previous and not initial.parent)
+local child
+for _,edge in ipairs(initial.edges) do if edge[1]==1 then child=edge[2];break end end
+assert(child and Tree.choose(state,year,child))
+local close=assert(Tree.page(state,year))
+assert(state.graph==graph and close.parent==1 and close.previous==1 and not Tree.choose(state,year,99999))
+local view={nodes={},buttons={}}
+local colors={selected="selected",accent="accent",muted="muted",text="text",border="border",panel="panel"}
+local actual,highlight={},0
+Tree.draw(view,{width=1200,height=540,margin=30},{line=l},close,{
+    colors=colors,
+    text=function(_,x,y,s) actual[s]=true end,
+    box=function(_,x,y,ww,hh,ink)
+        if ink=="selected" and (ww==4 or hh==4) then highlight=highlight+1 end
+        return {}
+    end,
+    button=function(_,x,y,w,h,caption,action) actual[action]=caption end,
+})
+assert(highlight>=2 and actual["ПОДТВЕРЖДЁННЫЙ РОДИТЕЛЬ: "..l.people[1].name.."   →   "..l.people[child].name.."  ·  ВЫБРАН"])
+assert(actual.figure_tree_previous=="НАЗАД ПО ПРОСМОТРУ" and actual.figure_tree_back=="К РОДУ")
+assert(Tree.previous(state,year) and Tree.page(state,year).selected==1 and not Tree.previous(state,year))
+-- A browsing shortcut may jump across several true links, not a new
+-- immediate edge. Keep its reversible origin separate from the parent.
+local live=Tree.page(state,year).shortcuts.live
+if live then
+    assert(Tree.choose(state,year,live))
+    local p=Tree.page(state,year)
+    assert(p.parent==parent(live) and p.previous==1)
+    assert(Tree.previous(state,year))
+end
+assert(E.Save.boundary_stamp(w)==before)
 local p=l.people[2];p.relation="apprentice"
 assert(not tree(1).by_index[2] and tree(2).root==2)
 print("EON FAMILY TREE PASS",#l.people,#first.nodes,#first.edges,"all members reachable; uncertain edges absent")

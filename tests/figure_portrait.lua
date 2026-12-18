@@ -55,3 +55,24 @@ local b={id="p2",lineage_id=l.id,species_id=l.species_id}
 Art.record(w,l,a);Art.record(w,l,b);local aa,bb=Art.describe(l,a),Art.describe(l,b)
 assert(aa.plan.kind=="mineral_colony" and #aa.plan.parts==#bb.plan.parts and not eq(aa.plan.parts,bb.plan.parts))
 print("EON PORTRAIT LAYERED PASS parts="..#aa.plan.parts)
+
+
+-- Large reader frames preserve the identity's ratio, fit the safe
+-- label-to-border gap, and never exceed either native texture dimension.
+local F=require "hybrid.figure_portrait"
+local function fit(file,ratio,sx,sy,pw,ph)
+ local box={w=430,h=124}
+ local w,h=F.fit_frame({file=file,ratio=ratio},box,sx,sy)
+ assert(w<=box.w and h<=box.h and math.abs(w/h-ratio)<1e-8)
+ assert(w*sx<=pw+1e-8 and h*sy<=ph+1e-8)
+ return w,h
+end
+local w,h=fit("filter_b",2.69,2,2,480,181)
+assert(w>224 and h<91)
+w,h=fit("plant",1.33,2,2,480,340)
+assert(w>160 and h==124)
+fit("burrow",2.06,2.4,2.4,471,226)
+fit("grazer_a",1.13,3,3,480,419)
+assert(not F.fit_frame({file="filter_b",ratio=2.69,plan={}}, {w=430,h=124},2,2))
+assert(not F.fit_frame({file="unrecorded",ratio=1.5}, {w=430,h=124},2,2))
+print("EON PORTRAIT FIT PASS native dimensions, same ratio, and conservative multipart fallback")
