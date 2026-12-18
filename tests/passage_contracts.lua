@@ -42,8 +42,8 @@ local function seek(w,year)
     end
     error("ordinary turn did not reach requested stop")
 end
-local function generate(year)
-    local w=assert(W.new_standard(87867631,true,true))
+local function generate(year,seed)
+    local w=assert(W.new_standard(seed or 87867631,true,true))
     while w.meta.year<year do
         local rng=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,rng);w.rng_states.biosphere=rng:get_state()
         if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
@@ -253,3 +253,35 @@ for _,case in ipairs({{m,"passage_traded","Договор принёс мате�
     assert(stamp(world)==before)
     print("PASSAGE CHRONICLE",world.meta.seed,event.id,event.year,event.region_id,kind,"signed",signature.id,signature.year,prose.body)
 end
+
+-- Another natural pair: the first real shipment improves the relation,
+-- but the second never happens before the clock reaches the deadline.
+local partial=generate(403,15050)
+local qualified=assert(find(T.strategic_offers(partial,12),"family","partnership"))
+assert(qualified.destination==11 and #T.passage_offers(partial,12)==0)
+local before=stamp(partial)
+local failed=seek(assert(T.support_project(partial,qualified,persist)),407)
+assert(stamp(partial)==before and #T.passage_offers(failed,12)==0 and #T.passage_rights(failed)==0)
+E.Chronicle.collect(failed)
+local e
+for _,event in ipairs(failed.chronicle.entries) do
+    if event.kind=="strategic_failed" and event.data.family=="partnership" then e=event end
+end
+assert(e and e.year==407 and e.data.completed==1)
+local proof=assert(Chronicle.project_result(e))
+assert(proof.title=="Обмен поддержали только один раз" and proof.body:find("В 404-м году из региона 12 в регион 11",1,true)
+    and proof.body:find("До конца срока второй работы не было",1,true) and proof.body:find("0,04 ед.",1,true))
+local altered=copy(e)
+altered.data.measure.last.route.to_region=12
+assert(not Chronicle.project_result(altered))
+local stable=assert(round_trip(failed,"partial-partnership"))
+assert(stable.chronicle.entries[#stable.chronicle.entries].id==failed.chronicle.entries[#failed.chronicle.entries].id)
+local success
+for _,event in ipairs(w.chronicle.entries) do
+    if event.kind=="strategic_finished" and event.data.family=="partnership" then success=event end
+end
+assert(success and success.data.completed==2)
+local success_prose=assert(Chronicle.project_result(success))
+assert(success_prose.body:find("0,08 ед.",1,true) and success_prose.body:find("оформить отдельно",1,true)
+    and #T.passage_offers(w,60)==2)
+print("PARTNERSHIP TWO WORLDS",e.id,proof.body,success.id,success_prose.body)

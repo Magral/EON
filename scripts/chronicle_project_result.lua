@@ -54,11 +54,44 @@ local function earlier_lesson(e,d,m,entries)
     if match and (not e.related_id or e.related_id==match.id) then return match end
 end
 
+-- The supporting project may spend materials and improve a relationship
+-- on a real shipment yet fail to complete. Its last posting is not a
+-- shipment ordered under a signed contract, even on the success branch.
+local function partnership(e,d,m)
+    if not (site(d.destination) and d.destination~=e.region_id and id(d.other) and d.other~=d.town
+        and id(d.partner) and d.partner~=d.actor and d.field==nil) then return end
+    local done=e.kind=="strategic_finished" and m.reason=="completed" and d.completed==2
+    local stopped=e.kind=="strategic_failed" and (m.reason=="deadline" or m.reason=="lost_target")
+    if stopped and d.completed==0 and m.materials==0 and m.last==nil then
+        local why=m.reason=="deadline" and "Срок вышел до первой подтверждённой работы."
+            or "Одно из поселений перестало участвовать до начала работ."
+        return {title="Поддержка обмена не началась",body=why.." Местные материалы не израсходовали."}
+    end
+    if not done and not (stopped and d.completed==1) then return end
+    local last=m.last
+    local r=type(last)=="table" and last.route
+    if not (type(r)=="table" and site(r.year) and r.year<=e.year and positive(r.amount)
+        and positive(last.materials) and near(m.materials,last.materials*d.completed)) then return end
+    local out=r.from==d.town and r.to==d.other and r.from_region==e.region_id and r.to_region==d.destination
+    local back=r.to==d.town and r.from==d.other and r.to_region==e.region_id and r.from_region==d.destination
+    local goods=r.goods=="food" and "пищу" or r.goods=="materials" and "материалы"
+    if not (goods and (out or back)) then return end
+    local delivery=("В %d-м году из региона %d в регион %d доставили %s."):format(r.year,r.from_region,r.to_region,goods)
+    local cost=("Поддержка обмена стоила %s ед. местных материалов."):format(number(m.materials,4))
+    if done then
+        return {title="Две поставки поддержали обмен",body="Обе работы завершились. "..delivery.." "..cost.." Сам договор ещё нужно оформить отдельно."}
+    end
+    local why=m.reason=="deadline" and "До конца срока второй работы не было."
+        or "Вторую работу не смогли провести с прежними участниками."
+    return {title="Обмен поддержали только один раз",body=delivery.." "..why.." "..cost}
+end
+
 function M.read(e,entries)
     if type(e)~="table" then return end
     local d,total=dossier(e)
     if not d then return end
     local r=e.region_id
+    if d.family=="partnership" then return partnership(e,d,total) end
     if e.kind=="strategic_failed" then
         local title=unfinished[d.family]
         local why=total.reason=="deadline" and "Работы не удалось выполнить в срок."
