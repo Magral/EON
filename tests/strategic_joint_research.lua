@@ -53,9 +53,10 @@ local function discovery(w,region,field)
     return v.science.discoveries[field]
 end
 local function equal(a,b)return math.abs(a-b)<1e-10 end
-local cases={{87867631,150,95,111,162,198,203},{1466206,118,75,76,132,166,170}}
+local cases={{87867631,150,95,111,162,198,203},{1466206,118,75,76,132,166,178}}
 for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==item[1] then
     local seed,year,teacher,learner,school_year,bio_year,vanilla_year=unpack(item)
+    local field=seed==1466206 and "engineering" or "biology"
     local base=founding(seed,year)
     local w=assert(T.support_project(base,assert(select_project(base,teacher,"outreach_program")),persist))
     w=stop(w)
@@ -76,11 +77,33 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
             school_visible=n
         end
         planned=select_project(w,learner,"joint_research")
-        if planned and planned.field=="biology" then break end
+        if planned and planned.field==field then break end
     end
-    assert(school_visible and planned and w.meta.year==bio_year and n==9 and planned.field=="biology")
+    assert(school_visible and planned and w.meta.year==bio_year and n==9 and planned.field==field)
     assert(planned.other==a.id and planned.town==b.id and planned.mentorship==l.lesson
         and planned.cost==0 and planned.materials==.08 and planned.partner_materials==.04)
+    -- Synthetic boundary on copies of the live offer, not an ordinary occurrence.
+    if seed==1466206 then
+        local boundary=copy(w)
+        local instructor,actor=E.Civilization.region(boundary,teacher)
+        local pupil=E.Civilization.region(boundary,learner)
+        instructor.science.focus,pupil.science.focus="energy","energy"
+        actor.science.discoveries.energy=nil
+        actor.technology.era=0
+        actor.science.energy_supply,actor.science.energy_demand=0,0
+        assert(not select_project(boundary,learner,"joint_research"))
+        assert(not select_project(boundary,learner,"research"))
+        actor.technology.era=1
+        actor.science.energy_supply,actor.science.energy_demand=.2,.2
+        assert(not select_project(boundary,learner,"joint_research"))
+        assert(not select_project(boundary,learner,"research"))
+        pupil.science.institute=2
+        assert(select_project(boundary,learner,"research").field=="energy")
+        assert(not select_project(boundary,learner,"joint_research"))
+        instructor.science.institute=2
+        assert(select_project(boundary,learner,"joint_research").field=="energy")
+        print("ENERGY ACCESS: no grid/schools rejected; active grid plus universities accepted")
+    end
     local before,unplanned=E.Save.boundary_stamp(w),copy(w)
     local wrong,why=T.support_project(w,planned,function()return false end)
     assert(not wrong and why=="strategic_save_failed" and E.Save.boundary_stamp(w)==before)
@@ -89,7 +112,7 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
         and E.Civilization.region(accepted,learner).materials==E.Civilization.region(w,learner).materials)
     local moot=copy(accepted)
     local _,natural_society=E.Civilization.region(moot,learner)
-    natural_society.science.progress.biology=1.59
+    natural_society.science.progress[field]=field=="engineering" and 1.99 or 1.59
     moot=stop(moot)
     local unpaid=assert(record(moot,"joint_research","strategic_preparation_ended"))
     assert(unpaid.data.measure.reason=="requirements_already_met" and unpaid.data.measure.materials==0
@@ -102,31 +125,31 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
         and equal(m.knowledge,.6*(m.learner_work+m.teacher_work)))
     local learner_after=E.Civilization.region(accepted,learner)
     local teacher_after=E.Civilization.region(accepted,teacher)
-    assert(learner_after.science.funded_fields.biology==true)
-    local source=assert(Source.for_transfer(learner_after,"biology",real.year+1))
+    assert(learner_after.science.funded_fields[field]==true)
+    local source=assert(Source.for_transfer(learner_after,field,real.year+1))
     assert(source.family=="joint_research" and source.ref==real.ref
         and source.town==learner_after.id and source.teacher==teacher_after.id
-        and real.data.measure.funded_access_opened and not Source.for_transfer(teacher_after,"biology",real.year+1))
+        and real.data.measure.funded_access_opened and not Source.for_transfer(teacher_after,field,real.year+1))
     assert(not record(moot,"joint_research","strategic_finished"))
     local legacy_funded=copy(w)
     local legacy_learner=E.Civilization.region(legacy_funded,learner)
     legacy_learner.science.funded_fields=legacy_learner.science.funded_fields or {}
-    legacy_learner.science.funded_fields.biology=true
-    assert(not Source.for_transfer(legacy_learner,"biology",legacy_funded.meta.year+1))
+    legacy_learner.science.funded_fields[field]=true
+    assert(not Source.for_transfer(legacy_learner,field,legacy_funded.meta.year+1))
     local prior_quote=assert(select_project(legacy_funded,learner,"joint_research"))
     legacy_funded=assert(T.support_project(legacy_funded,prior_quote,persist))
     legacy_funded=stop(legacy_funded)
     local old_result=assert(record(legacy_funded,"joint_research","strategic_finished"))
     assert(not old_result.data.measure.funded_access_opened
-        and not Source.for_transfer(E.Civilization.region(legacy_funded,learner),"biology",old_result.year+1)
+        and not Source.for_transfer(E.Civilization.region(legacy_funded,learner),field,old_result.year+1)
         and equal(old_result.data.measure.last.knowledge,m.knowledge))
     assert(T.strategic_mentorships(accepted)[a.id.."/"..b.id].used
         and not select_project(accepted,learner,"joint_research"))
     for _=1,3 do
-        if not discovery(accepted,learner,"biology") then accepted=stop(accepted) end
-        if not discovery(unplanned,learner,"biology") then unplanned=stop(unplanned) end
+        if not discovery(accepted,learner,field) then accepted=stop(accepted) end
+        if not discovery(unplanned,learner,field) then unplanned=stop(unplanned) end
     end
-    local earlier,ordinary=discovery(accepted,learner,"biology"),discovery(unplanned,learner,"biology")
+    local earlier,ordinary=discovery(accepted,learner,field),discovery(unplanned,learner,field)
     assert(ordinary==vanilla_year and earlier==ordinary-1)
     local unavailable=copy(w)
     unavailable.chronicle.strategic_projects.mentorships=nil
@@ -134,6 +157,6 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
     local no_school=copy(w)
     E.Civilization.region(no_school,teacher).science.institute=0
     assert(not select_project(no_school,learner,"joint_research"))
-    print(("JOINT A/B seed=%d teacher r%d / learner r%d; real school y%d at +%d, right at +%d y%d; spending learner .08 teacher .04 → %.8f native Biology y%d vs y%d. No late fee without recorded mentorship/school."):
-        format(seed,teacher,learner,school_year,school_visible,n,bio_year,m.knowledge,earlier,ordinary))
+    print(("JOINT A/B seed=%d teacher r%d / learner r%d; real school y%d at +%d, right at +%d y%d; spending learner .08 teacher .04 → %.8f native %s y%d vs y%d. No late fee without recorded mentorship/school."):
+        format(seed,teacher,learner,school_year,school_visible,n,bio_year,m.knowledge,field,earlier,ordinary))
 end end

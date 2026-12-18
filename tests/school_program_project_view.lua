@@ -303,7 +303,9 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
             assert(ready.meta.year==joint_year)
             local two=open(ready,neighbor);choose(two,"joint_research")
             local _,qtext=draw(two)
-            assert(qtext:find("Общая тема: Биология",1,true)
+            local theme=seed==1466206 and "Инженерия" or "Биология"
+            local subject=seed==1466206 and "по инженерии" or "по биологии"
+            assert(qtext:find("Общая тема: "..theme,1,true)
                 and qtext:find("ученик 0,08",1,true) and qtext:find("наставник 0,04",1,true)
                 and qtext:find("не гарантировано",1,true))
             local ordered,receipt=committed(two,"joint_research",0)
@@ -313,7 +315,7 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
             local effect=assert(record(worked,"joint_research","strategic_finished"))
             assert(effect.data.measure.last.knowledge>0)
             local chapter,prose=chronicle_result(worked,effect)
-            assert(prose.body:find("работу по биологии",1,true) and prose.body:find(tostring(region),1,true)
+            assert(prose.body:find("работу "..subject,1,true) and prose.body:find(tostring(region),1,true)
                 and prose.body:find(tostring(neighbor),1,true) and not prose.recipient)
             assert(not Chronicle.recorded_site(worked,chapter.id,"recipient"))
             local snapshot=assert(E.Save.boundary_stamp(worked))
@@ -322,10 +324,10 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
             local earlier=assert(connected.lesson)
             assert(earlier.data.id==effect.data.measure.last.lesson and earlier.region_id==region
                 and earlier.data.destination==neighbor and earlier.year<chapter.year)
-            assert((seed==1466206 and earlier.id==146 and chapter.id==217)
+            assert((seed==1466206 and earlier.id==146 and chapter.id==218)
                 or (seed==87867631 and earlier.id==107 and chapter.id==148))
             assert(connected.body:find("Сначала",1,true) and connected.body:find("Теперь обе школы",1,true)
-                and connected.body:find("по биологии",1,true) and not connected.body:find("основан",1,true)
+                and connected.body:find(subject,1,true) and not connected.body:find("основан",1,true)
                 and not connected.body:find("очка исследований",1,true))
             local missing={}
             for _,e in ipairs(entries) do if e.id~=earlier.id then missing[#missing+1]=e end end

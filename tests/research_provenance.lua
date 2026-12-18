@@ -208,5 +208,5 @@ local function one(seed,first,train,src,dst,offer,done,field,source_id,child_id,
     print("LEGACY same result, prices, clock, resources and checksum after dropping only new evidence")
 end
 
-one(69651375,188,189,51,52,319,320,"biology",166,339,.047095999828506,true)
-one(3874973,170,171,101,100,434,435,"information",225,600,.05376,false)
+one(69651375,188,189,51,52,319,320,"biology",166,338,.047095999828506,true)
+one(3874973,170,171,101,100,434,435,"information",225,598,.05376,false)

@@ -14,6 +14,7 @@ local rules={
     outreach_lesson={cost=0,years=2,work=1,materials=.06,recipient_materials=.02,title="Провести выездной урок"},
     joint_research={cost=0,years=2,work=1,materials=.08,partner_materials=.04,title="Провести совместное исследование"}
 }
+local Ready=require "scripts.research_readiness"
 local fields={energy=true,engineering=true,biology=true,information=true}
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
 local function number(n) return finite(n) and n or 0 end
@@ -167,11 +168,12 @@ local function mentor_link(s,teacher,learner,year)
         and teacher.civilization_id==learner.civilization_id and p.region==teacher.region_id
         and p.destination==learner.region_id then return p end
 end
-local function joint_field(v,teacher,learner)
+local function joint_field(v,teacher,learner,grid)
     local a,b=teacher.science,learner.science
     local f=a and a.focus
     if not fields[f] or not b or b.focus~=f or number(a.institute)<=0 or number(b.institute)<=0
         or not v.science or v.science.discoveries[f]
+        or not Ready.institution(f,a,grid) or not Ready.institution(f,b,grid)
         or (f=="information" and number(v.technology and v.technology.era)<2) then return end
     return f
 end
@@ -245,6 +247,7 @@ function M.offers(w,region)
     end
     local schooled=school and certificate(s,t,"outreach_lesson",now)
     if open and fields[q.focus] and v.science and not v.science.discoveries[q.focus]
+        and Ready.institution(q.focus,q,Ready.measured_grid(v))
         and not (q.funded_fields and q.funded_fields[q.focus]) then
         add("research",nil,q.focus)
     end
@@ -260,7 +263,7 @@ function M.offers(w,region)
             end
             if other.civilization_id==t.civilization_id and open and school_slot(s,other,now) then
                 local link=mentor_link(s,other,t,now)
-                local field=link and joint_field(v,other,t)
+                local field=link and joint_field(v,other,t,Ready.measured_grid(v))
                 if field then add("joint_research",other,field,nil,link) end
             end
             if other.civilization_id==t.civilization_id and school and knowledge_pair(w,t,other) then
@@ -451,9 +454,9 @@ local function fund_field(science,project)
     if old==nil or old==false then project.first_funding=true end
     science.funded_fields[project.field]=true
 end
-function M.research(w,town,q,gain,year)
+function M.research(w,town,q,gain,year,grid)
     local s=state(w)
-    if not s or gain<=0 or q.knowledge>=12 then return 0 end
+    if not s or gain<=0 or q.knowledge>=12 or not Ready.institution(q.focus,q,grid) then return 0 end
     for _,p in ipairs(s.active) do
         if p.family=="research" and p.town==town.id and p.region==town.region_id and p.actor==town.civilization_id
             and p.field==q.focus and ready(p,year) and number(town.materials)>=p.materials then
@@ -524,7 +527,7 @@ end
 -- An actual taught pair may pool still-active work in the same recorded
 -- direction after both institutes exist. This is not a new school or an
 -- unearned discovery; the existing Science accumulator owns the decision.
-function M.joint_research(w,v,field,work,room,year)
+function M.joint_research(w,v,field,work,room,year,grid)
     local s=state(w)
     if not s or room<=0 then return 0 end
     for _,p in ipairs(s.active) do
@@ -533,7 +536,7 @@ function M.joint_research(w,v,field,work,room,year)
             local teacher=target(w,p.other,p.destination,p.partner)
             local a,b=work[p.town],work[p.other]
             local link=learner and teacher and mentor_link(s,teacher,learner,year)
-            if link and link.lesson==p.mentorship and joint_field(v,teacher,learner)==field
+            if link and link.lesson==p.mentorship and joint_field(v,teacher,learner,grid)==field
                 and adjacent(w,learner.region_id,teacher.region_id) and a and b
                 and a.field==field and b.field==field and a.gain>0 and b.gain>0
                 and number(learner.materials)>=p.materials and number(teacher.materials)>=p.partner_materials then
