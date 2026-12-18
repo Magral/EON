@@ -1,5 +1,7 @@
 -- «Дела поселения» is read-only context, not a resident's biography.
 local Activities=require "scripts.figure_activities_view"
+local Art=require "scripts.chronicle_art"
+local Story=require "scripts.figure_settlement_story"
 local M={}
 local labels={craft="МАСТЕРСКАЯ",supplies="ПОСТАВКИ",treaties="ДОГОВОРЫ",community_aid="ПОМОЩЬ ОБЩИНЕ"}
 
@@ -51,24 +53,70 @@ function M.action(self,v,action)
     return false
 end
 
+-- Large live-generated plates by archive coordinates, not photographs of
+-- the recorded year. The record's participant ordering drives the arrow.
+local function landscapes(self,ui,story,x,y,w,h)
+    local C=ui.colors
+    local count=#story.places
+    if count==0 then
+        Art.record(self,{},"unconfirmed_habitat",x,y,w,h,ui)
+        return
+    end
+    local column=count==1 and w or (w-15)*.5
+    local art={box=ui.box,text=ui.text,colors=C,panorama=true,civic=true}
+    for i,place in ipairs(story.places) do
+        local px=count==1 and x or x+(i==1 and -1 or 1)*(column+15)*.5
+        ui.box(self,px,y,column,h,C.border)
+        ui.box(self,px,y,column-4,h-4,C.panel)
+        Art.habitat(self,place.region,px,y+8,column-6,h-72,art,false)
+        ui.text(self,px,y+h*.5-17,place.role,.47,C.accent)
+        ui.text(self,px,y-h*.5+35,place.label,.61,C.text)
+        ui.text(self,px,y-h*.5+15,place.index,.40,C.muted)
+    end
+    if count==2 and story.direction then
+        ui.box(self,x,y+8,29,30,C.panel)
+        ui.text(self,x,y+8,"→",.78,C.selected)
+    end
+end
+
 function M.draw(self,v,g,state,rows,ui)
     local C=ui.colors
     local cx,y=g.width*.5,g.height-78
-    local width=math.min(850,g.width-2*g.margin)
+    local width=math.min(1120,g.width-2*g.margin)
     local row=rows[state.index]
     local site=v.line.founding.region_id
-    ui.text(self,cx,y,"ДЕЛА ПОСЕЛЕНИЯ",.79,C.selected)
-    ui.text(self,cx,y-30,"РЕГИОН "..site.."  ·  ЗАПИСИ ОБ ОБЩИНЕ, НЕ О РОДЕ",.52,C.accent)
-    ui.box(self,cx,y-182,width,238,C.border)
-    ui.box(self,cx,y-182,width-3,235,C.panel)
-    ui.text(self,cx,y-86,labels[row.group].."  ·  "..row.year.."-Й ГОД",.54,C.accent)
-    if row.region_id~=site then
-        ui.text(self,cx,y-109,"В ЗАПИСИ УЧАСТВУЮТ ДВА ПОСЕЛЕНИЯ",.48,C.muted)
+    local story=Story.read(self.world,row,site) or {title=row.title,did="Подробности результата не подтверждены.",places={}}
+    local h=math.min(292,y-135)
+    local cy=y-60-h*.5
+    local left=cx-width*.5
+    local image_w=math.floor(width*.545)
+    local body_w=width-image_w-18
+    local image_x=left+image_w*.5
+    local text_x=left+image_w+18+body_w*.5
+    ui.text(self,cx,y,"ДЕЛА ПОСЕЛЕНИЯ",.80,C.selected)
+    ui.text(self,cx,y-24,labels[row.group].."  ·  "..row.year.."-Й ГОД  ·  ЗАПИСЬ ОБ ОБЩИНЕ",.53,C.accent)
+    landscapes(self,ui,story,image_x,cy,image_w,h)
+    if #story.places>0 then
+        ui.text(self,image_x,cy-h*.5-13,"ИЛЛЮСТРАЦИЯ МЕСТНОСТИ  ·  НЕ ВИД ТОГО ГОДА",.39,C.muted)
     end
-    ui.wrap(self,cx,y-136,width-54,row.title,.75,C.selected)
-    ui.wrap(self,cx,y-181,width-72,row.body,.61,C.text)
-    ui.text(self,cx,131,state.index.." / "..#rows,.52,C.muted)
-    local w=math.min(210,width*.27)
+    ui.box(self,text_x,cy,body_w,h,C.border)
+    ui.box(self,text_x,cy,body_w-3,h-3,C.panel)
+    local top=cy+h*.5
+    ui.text(self,text_x,top-29,story.title,.81,C.selected)
+    ui.box(self,text_x,top-47,body_w-34,1,C.border)
+    local gap=h<255 and 55 or 65
+    ui.text(self,text_x,top-67,"ЧТО СДЕЛАЛИ",.48,C.accent)
+    ui.wrap(self,text_x,top-80,body_w-37,story.did,.58,C.text)
+    if story.effect then
+        ui.text(self,text_x,top-67-gap,"ЧТО ИЗМЕНИЛОСЬ",.48,C.accent)
+        ui.wrap(self,text_x,top-80-gap,body_w-37,story.effect,.58,C.text)
+    end
+    if story.source then
+        ui.box(self,text_x,cy-h*.5+49,body_w-34,1,C.border)
+        ui.wrap(self,text_x,cy-h*.5+39,body_w-35,story.source,.46,C.muted)
+    end
+    ui.text(self,cx,88,state.index.." / "..#rows,.47,C.muted)
+    local w=math.min(214,width*.25)
     if rows[state.index-1] then ui.button(self,cx-width*.34,59,w,34,"◀ ПОЗЖЕ","figure_context_newer",false) end
     ui.button(self,cx,59,w,34,"К РОДУ","figure_context_back",true)
     if rows[state.index+1] then ui.button(self,cx+width*.34,59,w,34,"РАНЬШЕ ▶","figure_context_older",false) end

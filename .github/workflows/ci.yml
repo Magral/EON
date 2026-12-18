@@ -26,6 +26,7 @@ jobs:
         run: |
           luajit tests/house_duty_evidence.lua
           luajit tests/figure_activities_view.lua
+          luajit tests/figure_settlement_story.lua
       - run: luajit tests/narrator_evidence.lua > /tmp/prose.md && diff -u docs/evidence/narrator/PROSE.md /tmp/prose.md
       - name: Check turn transactions and actual outcome evidence
         run: |

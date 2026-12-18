@@ -192,6 +192,7 @@ function M.aid(w)
             c.settlement_id,c.society_id,c.region_id=h.actor,h.society,h.region
             c.action,c.action_id=r.action,r.quote_id
             c.family,c.group="community_aid",DutyCatalog.community_aid.group
+            c.delivery={other_region=r.other_region,food_received=r.food_received}
             result[#result+1]=c
         end
     end
