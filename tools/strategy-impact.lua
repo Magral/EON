@@ -10,6 +10,8 @@ local function copy(t)
     return out
 end
 local seed=assert(tonumber(arg[1]))
+local long=arg[2]=="--long"
+assert(arg[2]==nil or long,"unknown audit argument")
 local function out(kind,...)
     local x={seed,kind,...}
     for i,v in ipairs(x) do x[i]=tostring(v) end
@@ -114,6 +116,33 @@ local function marks(w,actor,dest)
     table.sort(dates)
     return table.concat(dates,",")
 end
+-- A consequence is more than a different stock total: record the identities
+-- of future actions the player can actually take, not just displayed cards.
+local function action_keys(w,actor)
+    local result={}
+    for _,town in ipairs(w.civilization.settlements) do
+        if town.civilization_id==actor and town.population>0 then
+            local r=town.region_id
+            for _,q in ipairs(T.strategic_offers(w,r)) do
+                if q.actor==actor and q.available==true and q.cost<=w.creator.influence then
+                    result[#result+1]=table.concat({q.family,r,q.destination or 0,q.field or "-"},"/")
+                end
+            end
+            for _,q in ipairs(T.passage_offers(w,r)) do
+                if q.actor==actor and not q.consent then
+                    result[#result+1]=table.concat({"sign_"..q.kind,r,q.destination,q.field or "-"},"/")
+                end
+            end
+            for _,q in ipairs(T.passage_actions(w,r)) do
+                if q.actor==actor and q.command=="use" and q.available==true then
+                    result[#result+1]=table.concat({"use_"..q.kind,r,q.destination,q.field or "-"},"/")
+                end
+            end
+        end
+    end
+    table.sort(result)
+    return #result>0 and table.concat(result,",") or "-"
+end
 local function run(name,quote,follow)
     local lane=copy(w)
     local taken,seen,at={},{},{}
@@ -124,7 +153,7 @@ local function run(name,quote,follow)
     end
     local function inspect(s)
         local y=s.meta.year-y0
-        if (y==5 or y==10 or y==20 or y==30) and s.planet.climate.season_index==1 and not at[y] then
+        if (y==5 or y==10 or y==20 or y==30 or long and (y==45 or y==60)) and s.planet.climate.season_index==1 and not at[y] then
             at[y]=true;out("SAMPLE",name,s.meta.year,state(s,a.actor,b.other))
         end
         for _,r in ipairs(T.strategic_journal(s)) do
@@ -153,8 +182,13 @@ local function run(name,quote,follow)
             end
         end
     end
-    for i=1,12 do
+    for i=1,(long and 40 or 12) do
         inspect(lane)
+        if long then
+            local r=T.status(lane)
+            assert(not (r and r.phase=="seeking") and not lane.creator.pending)
+            out("AVAILABLE",name,lane.meta.year,lane.planet.climate.season_index,action_keys(lane,a.actor))
+        end
         local q=eligible(follow,a.region)
         if not q and name=="outreach" and taken.outreach_lesson then
             q=eligible("joint_research",b.destination)
@@ -166,7 +200,7 @@ local function run(name,quote,follow)
         end
         local r
         lane,r=stop(lane,inspect)
-        if r.phase=="outcome" then break end
+        if r.phase=="outcome" or long and at[60] then break end
         lane=acknowledge(lane)
     end
     inspect(lane)
@@ -175,4 +209,5 @@ end
 run("control")
 run("workshop",a,"workshop_retool")
 run("outreach",b,"outreach_lesson")
+if long then run("lesson_only",b,"outreach_lesson") end
 assert(E.Save.boundary_stamp(w)==proof)
