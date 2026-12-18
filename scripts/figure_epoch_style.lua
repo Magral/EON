@@ -18,6 +18,9 @@ local function shape(b)
     if b.f=="grazer_a" or b.f=="grazer_b" then return 2 end
     -- Flat burrower only. Multipart plans have different bearing surfaces.
     if b.s=="burrower" and b.f=="burrow" and b.kind==nil and b.parts==nil then return 3 end
+    -- Flat fronds have a single known load-bearing base. Rosette/canopy
+    -- plans need dedicated anchors instead of inheriting this overlay.
+    if b.f=="plant" and b.kind==nil and b.parts==nil then return 4 end
 end
 
 -- A dated chapter is resolved by its original ID, not by the active

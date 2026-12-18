@@ -110,7 +110,8 @@ function M.draw(l,p,x,y,diameter,epoch)
     local kit_material
     if epoch and diameter>=75 then
         if epoch.form==1 or epoch.form==2 then kit_material="figure_epoch_kit"
-        elseif epoch.form==3 and f.file=="burrow" and not f.plan then kit_material="figure_epoch_burrow" end
+        elseif epoch.form==3 and f.file=="burrow" and not f.plan then kit_material="figure_epoch_burrow"
+        elseif epoch.form==4 and f.file=="plant" and not f.plan then kit_material="figure_epoch_plant" end
     end
     if kit_material then
         local kit=gui.new_box_node(vmath.vector3(0,0,0),vmath.vector3(w,h,0))
