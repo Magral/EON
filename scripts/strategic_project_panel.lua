@@ -24,13 +24,13 @@ end
 local function number(n)
     return (("%.3f"):format(n):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
 end
-local function available_context(s)
+local function available_context(s,from_house)
     if type(Turn.strategic_offers)~="function" or type(Turn.support_project)~="function"
         or not s.turn_clock or s.story_book
         or s.save_blocked or s.turn_driving or s.turn_unsaved
         or s.creator_modal or s.legacy_modal or s.legacy_saved
         or s.history_visit or s.history_reading_site or s.story_map or s.story_step
-        or s.story_wait or s.founding_read or s.figure_line then return false end
+        or s.story_wait or s.founding_read or (s.figure_line and not from_house) then return false end
     local w=s.world
     if not (w and w.creator and not w.creator.pending) then return false end
     if w.planetary and w.planetary.outcome and not w.planetary.observing then return false end
@@ -380,7 +380,7 @@ function M.draw(s,g,u)
     local c=u.colors
     local echo="ЭХО: "..number(s.world.creator.influence).."   ·   ВРЕМЯ СТОИТ"
     local function close(x,y,w)
-        u.button(s,x,y,w,34,"ЗАКРЫТЬ","projects_close",false)
+        u.button(s,x,y,w,34,p.house_return and "К РОДУ" or "ЗАКРЫТЬ","projects_close",false)
     end
     if DutyPanel.draw(s,p,g,u,Turn,scene,text,number,
         p.duty_mode=="appoint" and p.quote and quote_view(s.world,p.quote,p.flow) or nil) then return end
@@ -577,6 +577,74 @@ local function open(s)
     if s.pixel_paint then s.pixel_paint.cam.drag=nil end
     probe(s,"OPEN")
 end
+-- Only existing offers for this exact, still inhabited founding settlement.
+-- A course enables later municipal work; it is not itself a house duty.
+function M.house_target(s,line,refresh)
+    local f=line and line.founding
+    if not (s.view=="history" and s.figure_line and type(f)=="table" and f.version==1
+        and not line.untraced and not s.figure_origin and not s.figure_actor_event and not s.figure_tree
+        and not s.figure_episode and not s.figure_context and not s.figure_personal_duties
+        and not s.figure_epoch_gallery and available_context(s,true)) then return end
+    local w=s.world
+    local r,y,z=f.region_id,w.meta.year,w.planet.climate.season_index
+    local seq,echo=w.chronicle.sequence,w.creator.influence
+    local c=s.house_project_target
+    if not refresh and c and c.world==w and c.line==line and c.slot==s.world_index
+        and c.year==y and c.season==z and c.sequence==seq and c.echo==echo then return c.target end
+    local target
+    if r and f.settlement_id==line.settlement_id and f.society_id==line.society_id
+        and settlement(w,line.settlement_id,r,line.society_id) then
+        for _,d in ipairs(Turn.house_duties(w,r) or {}) do
+            if d.house==line.id and d.town==line.settlement_id then
+                target={region=r,duty=d.id,label="ДЕЙСТВУЮЩЕЕ ПОРУЧЕНИЕ"}
+                break
+            end
+        end
+        if not target then
+            local ready,course
+            for _,q in ipairs(Turn.strategic_offers(w,r) or {}) do
+                if valid(q,r) and q.available==true and q.town==line.settlement_id and q.actor==line.society_id then
+                    if q.family=="workshop_program" then course=q
+                    elseif not ready and (q.family=="workshop_retool" or q.family=="partnership") then
+                        for _,person in ipairs(Turn.house_duty_candidates(w,q) or {}) do
+                            if person.house_id==line.id then ready=q;break end
+                        end
+                    end
+                end
+            end
+            local chosen=ready or course
+            if chosen then
+                target={region=r,quote=chosen,label=ready and "НАЗНАЧИТЬ ПОРУЧЕНИЕ" or "ПОДГОТОВИТЬ МАСТЕРСКУЮ"}
+            end
+        end
+    end
+    s.house_project_target={world=w,line=line,slot=s.world_index,year=y,season=z,
+        sequence=seq,echo=echo,target=target}
+    return target
+end
+
+function M.open_house(s,v,enter)
+    local c=s.house_project_target
+    if not (c and c.world==s.world and c.slot==s.world_index and c.line==v.line and c.target
+        and type(enter)=="function") then return false end
+    local drawn=c.target
+    local target=M.house_target(s,v.line,true)
+    if not target or target.region~=drawn.region or target.duty~=drawn.duty
+        or (target.quote and target.quote.key)~=(drawn.quote and drawn.quote.key)
+        or (target.quote and target.quote.stamp)~=(drawn.quote and drawn.quote.stamp) then return false end
+    local origin={slot=s.world_index,seed=s.world.meta.seed,line=v.line.id,person=v.person.id,
+        line_index=v.line_index,person_index=v.person_index}
+    enter(s,target.region)
+    if not eligible(s) then return false end
+    open(s)
+    local p=s.projects_sheet
+    p.house_return=origin
+    if target.duty then p.duty_mode,p.duty_id="detail",target.duty
+    else p.quote,p.flow=target.quote,"project" end
+    probe(s,"HOUSE",target.duty or target.quote.key)
+    s.scene_dirty=true
+    return true
+end
 function M.open_school(s,event,enter)
     local drawn=s.school_project_link
     if not (drawn and drawn.region and drawn.world==s.world and drawn.slot==s.world_index
@@ -608,7 +676,7 @@ local function guarded_save(s,p,persist)
         return persist(w,p.slot)
     end
 end
-function M.action(s,action,persist,focus)
+function M.action(s,action,persist,focus,return_house)
     local p=current(s)
     if not p then s.projects_sheet=nil end
     if not p and not action:match("^projects_") then
@@ -637,6 +705,7 @@ function M.action(s,action,persist,focus)
         if action=="projects_close" then
             probe(s,"CLOSE")
             s.projects_sheet=nil
+            if p.house_return and type(return_house)=="function" then return_house(s,p.house_return) end
         elseif action=="projects_list" then
             DutyPanel.clear(p)
             p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=nil,nil,nil,nil,nil,nil

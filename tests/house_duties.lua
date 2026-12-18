@@ -74,10 +74,44 @@ end
 local craft=assert(Slots.new_standard(1466206,true,true))
 while #craft.civilization.settlements==0 and craft.meta.year<118 do season(craft) end
 for _=1,5 do craft=next_boundary(craft,true) end
+local Panel=require "scripts.strategic_project_panel"
+local Reader=require "scripts.figures_reader"
+local function route(w,family,duty)
+    local v=assert(Reader.select(w,1,1))
+    local host={world=w,world_index=1,view="history",turn_clock=true,figure_line=1}
+    local before=stamp(w)
+    local target=assert(Panel.house_target(host,v.line))
+    assert(target.region==75 and target.duty==duty and (target.quote and target.quote.family)==family)
+    local old=v.line.founding
+    v.line.founding={version=1,region_id=75,settlement_id="different",society_id=v.line.society_id}
+    assert(not Panel.house_target(host,v.line,true))
+    v.line.founding=old
+    local reads=0
+    local function enter(s,r)
+        assert(r==75 and s.view=="history")
+        s.figure_line,s.view,s.layer,s.selected_region=nil,"map","biome",r
+        reads=reads+1
+    end
+    assert(not Panel.open_house(host,v,enter),"stale/mismatched drawn target must not open")
+    assert(Panel.house_target(host,v.line,true))
+    host.creator_modal=true
+    assert(not Panel.open_house(host,v,enter),"mandatory choice must block")
+    host.creator_modal=nil
+    assert(Panel.open_house(host,v,enter) and reads==1)
+    local p=host.projects_sheet
+    assert(p.house_return.line==v.line.id and p.house_return.person==v.person.id and p.house_return.slot==1)
+    assert((p.quote and p.quote.family)==family and p.duty_id==duty and (p.duty_mode=="detail")==not not duty)
+    assert(Panel.action(host,"projects_close",function() error("opening or closing must not save") end,nil,function(h,origin)
+        assert(h==host and origin==p.house_return);reads=reads+1
+    end))
+    assert(reads==2 and not host.projects_sheet and stamp(w)==before)
+end
+route(craft,"workshop_program")
 local course=get(craft,75,"workshop_program")
 assert(#T.house_duty_candidates(craft,course)==0)
 craft=until_year(assert(T.support_project(craft,course,yes)),120)
 local q=get(craft,75,"workshop_retool")
+route(craft,"workshop_retool")
 local base=stamp(craft)
 local candidates=T.house_duty_candidates(craft,q)
 local adult=assert(find(candidates,"id","lineage.civilization_1.4"))
@@ -92,6 +126,7 @@ assert(current and receipt.kind=="strategic_supported" and receipt.data.measure.
 assert(not civic_r.data.measure.house_duty and #T.house_duties(civic)==0)
 current=assert(Slots.load(1)); assert(#works(current,receipt.data.id)==0)
 local d=assert(T.house_duties(current,75)[1]);assert(d.id==receipt.data.id and d.person==adult.id and d.completed==0)
+route(current,nil,d.id)
 local deliver=assert(find(d.handoffs,"target",child.id))
 local urgent=dup(current)
 urgent.creator.pending={id="controlled_pending",year=urgent.meta.year}

@@ -4240,14 +4240,26 @@ local function draw_figures_reader(self,g)
         "figure_member_"..(v.page_first-FiguresReader.PAGE_SIZE),false) end
     if not linked and v.page_first+FiguresReader.PAGE_SIZE<=#line.people then add_button(self,lx+col*.24,heading-330,col*.44,26,"ПОЗЖЕ ▶",
         "figure_member_"..(v.page_first+FiguresReader.PAGE_SIZE),false) end
-    if not linked and not origin and v.line_count>1 then
-        add_button(self,lx,59,col*.66,32,"ДРУГОЙ РОД  ·  "..v.line_index.."/"..v.line_count,"figure_next_line",false)
+    local has_context=not linked and context.snapshot(self,line).records[1]
+    local target=not linked and not origin and require("pixel.scene").enabled()
+        and require("scripts.strategic_project_panel").house_target(self,line)
+    local list_label,back_action=(linked or origin) and "К ГЛАВЕ" or "КО ВСЕЙ ХРОНИКЕ",
+        linked and "history_keeper_back" or origin and "history_family_back" or "figure_close"
+    if target then
+        local actions={}
+        if v.line_count>1 then actions[#actions+1]={"ДРУГОЙ РОД  ·  "..v.line_index.."/"..v.line_count,"figure_next_line"} end
+        if has_context then actions[#actions+1]={"ДЕЛА ПОСЕЛЕНИЯ","figure_context_open"} end
+        actions[#actions+1]={target.label,"figure_projects",true}
+        actions[#actions+1]={list_label,back_action}
+        local width=math.min(241,(span-12*(#actions-1))/#actions)
+        for i,a in ipairs(actions) do add_button(self,cx+(width+12)*(i-(#actions+1)*.5),59,width,34,a[1],a[2],a[3]) end
+    else
+        if not linked and not origin and v.line_count>1 then
+            add_button(self,lx,59,col*.66,32,"ДРУГОЙ РОД  ·  "..v.line_index.."/"..v.line_count,"figure_next_line",false)
+        end
+        if has_context then add_button(self,cx,59,196,34,"ДЕЛА ПОСЕЛЕНИЯ","figure_context_open",false) end
+        add_button(self,rx,59,228,34,list_label,back_action,true)
     end
-    if not linked and context.snapshot(self,line).records[1] then
-        add_button(self,cx,59,196,34,"ДЕЛА ПОСЕЛЕНИЯ","figure_context_open",false)
-    end
-    add_button(self,rx,59,228,34,(linked or origin) and "К ГЛАВЕ" or "КО ВСЕЙ ХРОНИКЕ",
-        linked and "history_keeper_back" or origin and "history_family_back" or "figure_close",true)
 end
 
 local function draw_history(self, g)
@@ -5980,6 +5992,18 @@ local function apply_action(self, action)
         end,function(host,region)
             require("pixel.scene").focus(host,region,"PROJECTS")
             sync_audio(host)
+        end,function(host,origin)
+            if origin.slot~=host.world_index or origin.seed~=host.world.meta.seed then return end
+            local v=FiguresReader.select(host.world,origin.line_index,origin.person_index)
+            if not (v and v.line.id==origin.line and v.person.id==origin.person) then return end
+            Navigation.show(host,"history")
+            host.figure_line,host.figure_person,host.figure_episode=v.line_index,v.person_index,nil
+            host.house_project_target=nil
+            if host.android_probe then
+                print(("EON PROJECT UI HOUSE RETURN line=%s person=%s year=%d season=%d"):format(
+                    v.line.id,v.person.id,host.world.meta.year,host.world.planet.climate.season_index))
+            end
+            sync_audio(host)
         end) then return end
         if (self.legacy_saved or TurnUI.community_waiting(self)) and (action:match("^creator_level_") or action:match("^creator_choice_")
             or action:match("^origin_survey_") or action:match("^kalduzh_capture_") or action:match("^kalduzh_tidal_stress_")
@@ -6187,6 +6211,22 @@ local function apply_action(self, action)
                     print(("EON FIGURE CONTEXT %s region=%d person=%s entry=%s group=%s"):format(
                         action,v.line.founding.region_id,v.person.id,row and row.id or "-",row and row.group or "-"))
                 end
+            end
+            return
+        end
+        if action=="figure_projects" then
+            local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
+            if v and require("pixel.scene").enabled() then
+                require("scripts.strategic_project_panel").open_house(self,v,function(host,r)
+                    host.figure_line,host.figure_person,host.figure_episode=nil,nil,nil
+                    host.figure_context,host.figure_context_cache=nil,nil
+                    host.figure_epoch_gallery,host.figure_epoch_gallery_cache=nil,nil
+                    Navigation.show(host,"map")
+                    host.map_layers.map,host.layer="biome","biome"
+                    host.selected_region,host.region_species_pinned=r,false
+                    require("pixel.scene").focus(host,r,"PROJECTS")
+                    sync_audio(host)
+                end)
             end
             return
         end
