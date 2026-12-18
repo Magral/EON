@@ -3,7 +3,7 @@ local M={}
 local labels={
     workshop_program={"Практическая мастерская","ПОДГОТОВКА ПРОИЗВОДСТВА"},
     outreach_program={"Выездное обучение","ПОДГОТОВКА ОБУЧЕНИЯ"},
-    workshop_retool={"Оснастить производство","ОТКРЫТЫЙ ПРОЕКТ"},
+    workshop_retool={"Оснастить производство","ПРОИЗВОДСТВЕННЫЙ ПРОЕКТ"},
     outreach_lesson={"Провести выездной урок","ОТКРЫТЫЙ ПРОЕКТ"},
     joint_research={"Совместное исследование","РАБОТА ДВУХ ПОСЕЛЕНИЙ"},
 }
@@ -53,7 +53,8 @@ function M.describe(q,origin,institution,target,field)
             p.local_cost=false
         end
     elseif q.family=="workshop_retool" then
-        p.aim="При выполнении работ поселение вложит материалы в производство своего общества."
+        p.site=origin and ("Производство поселения · регион "..q.region) or nil
+        p.aim="Поселение вложит материалы в оснащение производства."
     elseif q.family=="joint_research" then
         p.aim="Результат возможен, только если обе стороны выполнят свою работу."
         if joint(q,origin,target) then
@@ -88,13 +89,12 @@ function M.describe(q,origin,institution,target,field)
     end
     local candidate=q.family=="workshop_retool" and origin and tech(q.technology_target)
     if candidate and n(q.materials) and q.materials>0 then
-        p.aim="Возможная технология: "..candidate.name.."."
-        p.evidence="Для открытия: "..number(candidate.knowledge,4).." очков знаний и "
-            ..number(candidate.materials,4).." ед. материалов общества."
-        p.funding="Местные материалы: оснащение до "..number(q.materials,4).." ед., подготовка отдельно "
-            ..number(candidate.fee,4).." ед. при выполнении условий."
+        p.evidence="После оснащения возможна подготовка: «"..candidate.name.."»."
+        p.funding="Из местного запаса: оснащение до "..number(q.materials,4).." ед., подготовка отдельно "
+            ..number(candidate.fee,4).." ед.\nДля открытия обществу нужно "..number(candidate.knowledge,4)
+            .." очков знаний и "..number(candidate.materials,4).." ед. материалов."
         p.local_cost=false
-        p.note="До "..candidate.years.." лет после оснащения. Открытие не гарантировано."
+        p.note="На подготовку до "..candidate.years.." лет после оснащения. Открытие не гарантировано."
     elseif q.family=="joint_research" then
         p.note="Назначение не тратит Эхо или материалы. Открытие не гарантировано."
     end
@@ -113,7 +113,7 @@ function M.result_note(q,e)
 end
 local ended={
     deadline="срок прошёл, условия не сложились",
-    lost_school="школа больше не может вести работу",
+    lost_school="в поселении больше нет школы для подготовки",
     target_changed="цель больше не актуальна",
     requirements_already_met="условия уже выполнены без подготовки",
 }

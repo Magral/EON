@@ -118,6 +118,9 @@ function M.draw(l,p,x,y,diameter,epoch)
         gui.set_parent(kit,root,false)
         gui.set_material(kit,kit_material)
         local anchor=(f.file=="grazer_b" or f.file=="filter_a") and 1 or 0
+        -- Flat swimmer plate has a known shoulder edge; use no inferred
+        -- attachment point on the moving, multipart morphologies.
+        if epoch.form==1 and epoch.kit>=3 and f.file=="filter_b" and not f.plan then anchor=2 end
         gui.set(kit,"epoch_kit",vmath.vector4(epoch.form,epoch.kit,f.variation,anchor))
     end
     return root,f

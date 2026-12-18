@@ -78,7 +78,7 @@ vec4 contact_shadow(float edgeDistance,float receiver,vec3 ink) {
 // Working loads follow the lower attachment points of a swimmer; there is no
 // human sleeve or helmet. Flexible pack -> carried case on a rigid skid.
 vec4 marine_gear(vec2 p,float style,float phase,float g) {
-    vec2 s=p-vec2(epoch_kit.w*0.025,epoch_kit.w*0.025);
+    vec2 s=p-vec2(epoch_kit.w>0.5 ? 0.025 : 0.0);
     Brush paint=study(s,phase,g);
     vec3 dark=vec3(0.092,0.188,0.194);
     vec3 fibre=mix(vec3(0.23,0.35,0.31),vec3(0.37,0.39,0.26),phase*0.65);
@@ -126,6 +126,66 @@ vec4 marine_gear(vec2 p,float style,float phase,float g) {
                       cord(s,vec2(-0.198,0.354),vec2(0.077,0.306),0.025));
         ink=top(hard_surface(bar,metal,rim,0.45+0.25*sin(s.y*20.0),paint),ink);
         ink=top(hard_surface(casing(s,vec2(-0.064,0.304),vec2(0.066,0.067),0.020),dark,rim,0.5,paint),ink);
+    }
+    return ink;
+}
+
+// Flat filter_b only: a body-shaped work mantle keeps the delicate head,
+// filtering fringe, foil fins and tail clear. The case hangs independently
+// at the soft edge, clear of the fins; it is not the costume by itself.
+vec4 swimmer_work_mantle(vec2 p,float style,float phase,float g) {
+    if(p.x<-.33 || p.x>.263 || p.y<-.46 || p.y>.43) return vec4(0.0);
+    Brush brush=study(p,phase,g);
+    vec3 shadow=vec3(.085,.107,.116);
+    vec3 indigo=vec3(.103,.201,.254);
+    vec3 flax=mix(vec3(.64,.379,.205),vec3(.72,.445,.255),phase*.58);
+    vec3 linen=vec3(.96,.729,.473);
+    vec3 steel=vec3(.274,.384,.393);
+    // The top follows the shoulder's rise. The flank falls in an asymmetric
+    // scallop so its soft silhouette is distinct from the machined case.
+    float hi=.369-2.55*(p.x-.066)*(p.x-.066)+.018*sin(p.x*11.+1.2);
+    float lo=-.089+.44*(p.x+.043)+.026*sin(p.x*15.+.53)
+        -.034*exp(-93.*(p.x+.111)*(p.x+.111));
+    float rear=-.206+.34*(p.y-.086)*(p.y-.086)+.08*(p.y-.20);
+    float front=.215-.79*(p.y-.181)*(p.y-.181)-.005*sin(p.y*18.);
+    float cloth=max(max(p.y-hi,lo-p.y),max(rear-p.x,p.x-front));
+    float domain=oval(p,vec2(.01,.163),vec2(.270,.258));
+    vec4 ink=contact_shadow(cloth-.009,domain,shadow*.55);
+    // Directional large folds with irregular frequency, lit along the
+    // shoulder rather than the rectangular UV box. Painted nap remains low.
+    float fold=p.x+(.337+.089*sin(p.x*8.46))*p.y+sin(p.y*8.4+p.x*9.1)*.018;
+    float fan=.13*sin(fold*57.)+.11*sin(fold*31.+.9)+.07*sin(fold*93.+.78);
+    float shoulder=smoothstep(lo-.013,hi+.09,p.y+.061*sin(p.x*11.));
+    float paint=.29+fan+.31*shoulder+.22*brush.topLight;
+    ink=top(surface(cloth,indigo,flax,paint,brush),ink);
+    float vent=p.x+.09-.145*p.y+.024*sin(p.y*17.);
+    float underFlap=max(cloth+.008,abs(vent)-.022);
+    ink=top(surface(underFlap,indigo,flax,.58+fan,brush),ink);
+    float lapel=max(cloth+.010,abs(vent+.024)-.006);
+    ink=top(surface(lapel,indigo,linen,.57,brush),ink);
+    float throatEdge=max(cloth+.005,abs(p.x-front+.022)-.005);
+    float braid=max(max(abs(p.y-lo-.014)-.006,rear+.012-p.x), p.x-front+.010);
+    ink=top(surface(min(throatEdge,braid),indigo,linen,.45+.25*sin(p.x*162.)+.12*fan,brush),ink);
+    float band=max(max(abs(p.y-lo-.032)-.011,rear+.019-p.x),p.x-front+.013);
+    ink=top(surface(band,indigo,steel,.35+.24*sin(p.x*84.)+.18*paint,brush),ink);
+    // A compact, restrained belly clasp and stock-shaped case leave nearly
+    // the whole mantle readable as clothing, not armor or an external mount.
+    float belt=cord(p,vec2(-.165,-.095),vec2(.131,-.057),.021);
+    float hitch=cord(p,vec2(.047,-.058),vec2(.023,-.224),.020);
+    ink=top(surface(min(belt,hitch),shadow,flax,.66+fan,brush),ink);
+    vec2 q=vec2(p.x+.14*p.y,p.y-.16*p.x);
+    float clasp=max(oval(q,vec2(.045,-.104),vec2(.047,.054)),
+                    -oval(q,vec2(.045,-.103),vec2(.026,.030)));
+    ink=top(hard_surface(clasp,shadow,linen,.48,brush),ink);
+    float load=casing(q,vec2(-.068,-.275),vec2(.108,.105),.047);
+    float lid=casing(q,vec2(-.061,-.205),vec2(.108,.035),.025);
+    ink=top(hard_surface(load,shadow,steel,.50+.49*(q.y+.22),brush),ink);
+    ink=top(hard_surface(lid,steel,linen,.39,brush),ink);
+    float streak=cord(q,vec2(-.149,-.300),vec2(.011,-.300),.006);
+    ink=top(surface(streak,steel,linen,.46+fan,brush),ink);
+    if(style>3.5) {
+        float brace=max(casing(q,vec2(-.068,-.266),vec2(.13,.129),.058),-load+.016);
+        ink=top(hard_surface(brace,shadow,steel,.49,brush),ink);
     }
     return ink;
 }
@@ -192,7 +252,11 @@ void main() {
     vec3 matte=epoch_kit.x<1.5 ? vec3(0.72,0.60,0.36) : vec3(0.32,0.43,0.39);
     matte=mix(matte,matte*vec3(0.88,1.1,1.15),phase*0.36);
     if(style>1.5) {
-        fragColor=epoch_kit.x<1.5 ? marine_gear(p,style,phase,grain) : ground_gear(p,style,phase,grain);
+        if(epoch_kit.x<1.5 && epoch_kit.w>1.5 && style>2.5) {
+            fragColor=swimmer_work_mantle(p,style,phase,grain);
+        } else {
+            fragColor=epoch_kit.x<1.5 ? marine_gear(p,style,phase,grain) : ground_gear(p,style,phase,grain);
+        }
         return;
     }
     vec3 sheen=vec3(0.79,0.65,0.41);

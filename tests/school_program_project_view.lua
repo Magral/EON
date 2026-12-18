@@ -191,6 +191,8 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
             and text:find("0,04 ед. материалов за каждую выполненную работу",1,true)
             and text:find("Эхо списывается разово",1,true) and text:find("РАБОТ   2",1,true)
             and text:find("ПОДДЕРЖАТЬ · 6 ЭХО",1,true))
+        assert(text:find("Научная школа · регион "..region,1,true)
+            or text:find("Университет · регион "..region,1,true))
         if names[1]=="outreach_program" then
             assert(text:find("Кого можно будет обучить: поселение региона "..neighbor,1,true))
         end
@@ -211,8 +213,15 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
         local candidate=view.projects_sheet.quote.technology_target
         assert(allowed.projects_confirm and detail:find(names[3],1,true)
             and detail:find(candidate and "Открытие не гарантировано" or "Эхо не расходуется",1,true))
+        if names[2]=="workshop_retool" then
+            assert(detail:find("ПРОИЗВОДСТВЕННЫЙ ПРОЕКТ",1,true)
+                and detail:find("Производство поселения · регион "..region,1,true)
+                and detail:find("Поселение вложит материалы в оснащение производства.",1,true)
+                and not detail:find("Научная школа",1,true) and not detail:find("Университет",1,true))
+        end
         if candidate then
-            assert(detail:find("Возможная технология: "..candidate.name,1,true)
+            assert(detail:find("После оснащения возможна подготовка: «"..candidate.name.."».",1,true)
+                and detail:find("Для открытия обществу нужно ",1,true)
                 and detail:find("оснащение до 0,2",1,true) and detail:find("подготовка отдельно 0,1",1,true))
         end
         if names[2]=="outreach_lesson" then
