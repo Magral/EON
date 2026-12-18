@@ -178,6 +178,41 @@ local function urban_migration(world,towns,by_id)
         end
     end
 end
+local SCHOOL_TECH,SCHOOL_POPULATION,SCHOOL_LITERACY,SCHOOL_SECURITY,SCHOOL_MATERIALS=2,35,.12,.75,.8
+
+-- The preview and the annual decision use the same thresholds.
+local function school_ready(tech,population,literacy,security,materials)
+    return tech>=SCHOOL_TECH and population>=SCHOOL_POPULATION and literacy>=SCHOOL_LITERACY
+        and security>=SCHOOL_SECURITY and materials>=SCHOOL_MATERIALS
+end
+function M.school_requirements(world,region)
+    local c=world.civilization
+    local site=world.planet.map.regions[region]
+    if not site or site.id~=region then return end
+    local town,society
+    for _,candidate in ipairs(c.settlements) do
+        if candidate.region_id==region and candidate.population>0 then
+            for _,v in ipairs(c.societies) do
+                if candidate.civilization_id==v.id and not v.extinct and v.population>0
+                    and (not town or candidate.id<town.id) then
+                    town,society=candidate,v
+                end
+            end
+        end
+    end
+    if not town or n(town.science and town.science.institute)>0 then return end
+    local literacy=n(society.technology and society.technology.literacy)
+    local security=unit(town.food_security,1)
+    local stock=n(town.materials)
+    local tech=n(society.tech_level)
+    return {
+        ready=school_ready(tech,town.population,literacy,security,stock),
+        tech=tech,population=town.population,literacy=literacy,security=security,materials=stock,
+        min_tech=SCHOOL_TECH,min_population=SCHOOL_POPULATION,min_literacy=SCHOOL_LITERACY,
+        min_security=SCHOOL_SECURITY,min_materials=SCHOOL_MATERIALS,
+    }
+end
+
 function M.step(world,year)
     local c=world.civilization
     local state=M.initialize(world)
@@ -208,9 +243,8 @@ function M.step(world,year)
         local security=unit(town.food_security,1)
         local conservation=unit(v.culture.conservation)
         local institution
-        if v.tech_level>=2 and q.institute==0 and town.population>=35 and t.literacy>=.12
-            and security>=.75 and town.materials>=.8 then
-            local paid=spend(town,.8); q.institute=1
+        if q.institute==0 and school_ready(v.tech_level,town.population,t.literacy,security,town.materials) then
+            local paid=spend(town,SCHOOL_MATERIALS); q.institute=1
             q.focus=focus(v,s,r)
             institution={settlement=town.id,from=0,to=1,paid=paid}
         elseif q.institute==1 and t.era>=1 and town.population>=80 and t.literacy>=.32

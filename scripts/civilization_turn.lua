@@ -280,6 +280,11 @@ local function strategic_blocked(w)
     return q~=nil or why~=nil
 end
 
+function M.school_requirements(w,region)
+    if strategic_blocked(w) then return end
+    return E.Science.school_requirements(w,region)
+end
+
 function M.strategic_offers(w,region)
     if strategic_blocked(w) then return {} end
     local offers=Projects.offers(w,region)

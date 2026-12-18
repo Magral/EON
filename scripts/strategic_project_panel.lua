@@ -100,7 +100,7 @@ local function state(s)
     local cache=s.projects_preview
     local y,z,e=w.meta.year,w.planet.climate.season_index,w.creator.influence
     if cache and cache.world==w and cache.region==r and cache.year==y
-        and cache.season==z and cache.echo==e then return cache.items,cache.active,cache.last,cache.right,cache.preparation end
+        and cache.season==z and cache.echo==e then return cache.items,cache.active,cache.last,cache.right,cache.preparation,cache.school end
     local a,entry
     for _,p in ipairs(Turn.strategic_active and Turn.strategic_active(w) or {}) do
         if p.region==r then a=p;break end
@@ -134,9 +134,13 @@ local function state(s)
     end
     local preparation=School.preparation(plan)
     local items=quotes(w,r)
+    local school
+    if #items==0 and not (a or right or preparation) and Turn.school_requirements then
+        school=Turn.school_requirements(w,r)
+    end
     -- Avoid hashing the whole world on repeated map redraws.
-    s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry,right=right,preparation=preparation}
-    return items,a,entry,right,preparation
+    s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry,right=right,preparation=preparation,school=school}
+    return items,a,entry,right,preparation,school
 end
 local function text(s,u,x,y,w,line,scale,ink)
     local n=u.text(s,x,y,line,scale,ink)
@@ -309,9 +313,9 @@ function M.draw(s,g,u)
     end
     local p=current(s)
     if not p then s.projects_sheet=nil end
-    local items,active,last,right,preparation=state(s)
+    local items,active,last,right,preparation,school=state(s)
     if not p then
-        local local_entry=#items>0 or active or last or right or preparation
+        local local_entry=#items>0 or active or last or right or preparation or school
         local sites=plan_sites(s,u.clock)
         local target=next_site(s,sites)
         local width=g.side_width-12
@@ -415,11 +419,29 @@ function M.draw(s,g,u)
     })))
     local h=128+math.max(1,visible)*63+(active and 27 or 0)+(last and 25 or 0)
         +(right and 27 or 0)+(preparation and 25 or 0)+(outcome and 24 or 0)
+    if school then h=h+129 end
     local x,top,bottom,w=scene(s,g,u,h)
     u.text(s,x,top-23,"ПРОЕКТЫ   /   РЕГИОН "..p.region,.62,c.selected)
     u.text(s,x,top-49,echo,.44,c.muted)
     local y=top-93
-    if #items==0 then
+    if school then
+        u.text(s,x,y,"УСЛОВИЯ ДЛЯ ПЕРВОЙ ШКОЛЫ",.54,c.accent)
+        y=y-22
+        local function row(label,value,need,format)
+            local met=value>=need
+            text(s,u,x,y,w-48,label..": "..format(value).." / "..format(need)..
+                (met and "  ·  ДОСТАТОЧНО" or "  ·  НЕ ХВАТАЕТ"),.48,met and c.text or c.muted)
+            y=y-20
+        end
+        local function pct(n) return number(n*100).."%" end
+        row("Уровень развития",school.tech,school.min_tech,number)
+        row("Жители",school.population,school.min_population,number)
+        row("Грамотность",school.literacy,school.min_literacy,pct)
+        row("Обеспеченность пищей",school.security,school.min_security,pct)
+        row("Местные материалы",school.materials,school.min_materials,number)
+        text(s,u,x,y-4,w-48,"Школу открывает само поселение, когда выполнит условия.",.48,c.accent)
+        y=y-44
+    elseif #items==0 then
         u.text(s,x,y,"В ЭТОМ РЕГИОНЕ НЕТ НОВЫХ ПРЕДЛОЖЕНИЙ",.49,c.muted)
         y=y-37
     end

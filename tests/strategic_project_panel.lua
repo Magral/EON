@@ -73,6 +73,36 @@ local function next_stop(world)
     end
     return world,r
 end
+-- An ordinary new society can inspect its goal before it has a school.
+local early=assert(W.new_standard(1865790641,true,true))
+local school,site
+for i=1,21 do
+    early=next_stop(early)
+    for _,town in ipairs(early.civilization.settlements) do
+        school=T.school_requirements(early,town.region_id)
+        if school then site=town.region_id;break end
+    end
+    if school then break end
+end
+assert(school and not school.ready and early.meta.year==86 and site==58)
+assert(school.population==60 and school.min_population==35 and school.min_materials==.8)
+assert(#T.strategic_offers(early,site)==0)
+assert(not T.available_plan_regions(early)[site] and not T.running_project_regions(early)[site])
+local early_stamp=stamp(early)
+local early_ui=host(early,site)
+assert(draw(early_ui,1200,540).projects_open)
+press(early_ui,"projects_open")
+for _,width in ipairs({960,1200}) do
+    local nav,drawn=draw(early_ui,width,540)
+    local gathered=table.concat(drawn.texts,"\n")
+    assert(nav.projects_close and not nav.projects_confirm and not nav.projects_pick_1)
+    assert(gathered:find("УСЛОВИЯ ДЛЯ ПЕРВОЙ ШКОЛЫ",1,true)
+        and gathered:find("Местные материалы: 0 / 0,8",1,true)
+        and gathered:find("Школу открывает само поселение",1,true))
+end
+press(early_ui,"projects_close")
+assert(stamp(early)==early_stamp and early.meta.year==86)
+
 for n=1,24 do w=next_stop(w) end
 assert(saw_creator and w.meta.year==222 and w.planet.climate.season_index==1)
 if not saw_community then
