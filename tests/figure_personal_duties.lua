@@ -84,14 +84,31 @@ assert(not Personal.active(self,parent) and not Personal.action(self,v,"figure_p
 local state,rows=Personal.active(self,v)
 assert(rows and #rows==1 and rows[1].holder_id==v.person.id and rows[1].holder_name==v.person.name
     and rows[1].chapter_id==146 and rows[1].year==121)
+local doc=assert(Personal.document(w,v,rows[1]))
+assert(doc.place and doc.place.region.id==75 and doc.did:find("переоснащение",1,true)
+    and doc.effect:find("Производство общества усилилось",1,true)
+    and not doc.effect:match("%d"),"personal facts and place must come from the paid work")
+local tampered=dup(rows[1]);tampered.receipt_ref="fake"
+assert(not Personal.document(w,v,tampered) and not Personal.document(w,parent,rows[1]))
+local site=w.planet.map.regions[75]
+w.planet.map.regions[75]=nil
+assert(not assert(Personal.document(w,v,rows[1])).place,"missing terrain cannot be guessed")
+w.planet.map.regions[75]=site
 for _,g in ipairs({{width=960,height=540,margin=30},{width=1200,height=540,margin=30}}) do
     local visible={}
     local ui={colors={},box=function()end,
         text=function(_,x,y,s)assert(x>=0 and x<=g.width and y>=0 and y<=g.height);visible[s]=true end,
         wrap=function(_,x,y,b,s)assert(x>=0 and y>90 and b<g.width);visible[s]=true end,
-        button=function(_,x,y,b,h,s,action)assert(x>0 and y>0 and b<g.width and h>0);visible[s]=action end}
+        button=function(_,x,y,b,h,s,action)assert(x>0 and y>0 and b<g.width and h>0);visible[s]=action end,
+        portrait=function(_,who,x,y,d)
+            assert(who.person.id==v.person.id and x-d*.5>0 and y-d*.5>90 and d>=220);return true
+        end,
+        habitat=function(_,region,x,y,ww,hh)
+            assert(region==site and x+ww*.5<g.width and y-hh*.5>90 and hh>70);visible.location=true
+        end}
     Personal.draw(self,v,g,state,rows,ui)
-    assert(visible["ЛИЧНЫЕ ДЕЛА"] and visible["К ПЕРСОНАЖУ"]=="figure_personal_back" and visible[rows[1].title])
+    assert(visible["ЛИЧНЫЕ ДЕЛА"] and visible["К ПЕРСОНАЖУ"]=="figure_personal_back" and visible[doc.title]
+        and visible["ЧТО СДЕЛАЛ"] and visible["ЧТО ИЗМЕНИЛОСЬ"] and visible.location)
 end
 self.world_index=2;assert(not Personal.active(self,v));self.world_index=1
 assert(Personal.action(self,v,"figure_personal_back") and self.figure_person==8 and not self.figure_personal_duties)

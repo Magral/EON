@@ -1,5 +1,8 @@
 -- A personal reader, never a project panel and never a view of communal work.
 local Context=require "scripts.figure_settlement_context"
+local House=require "scripts.house_duties"
+local Art=require "scripts.chronicle_art"
+local Geography=require "scripts.figure_settlement_story"
 local M={}
 local labels={workshop_retool="МАСТЕРСКАЯ",partnership="ПОДДЕРЖКА ОБМЕНА"}
 function M.rows(self,v)
@@ -31,20 +34,94 @@ function M.action(self,v,action)
     if offset and rows[s.index+offset] then s.index=s.index+offset;return true end
     return false
 end
+-- Read exact paid-stage facts, not the assignment or the town's final result.
+-- For exchange the holder is responsible for support, not for shipping the cargo.
+function M.document(w,v,row)
+    if row.scope~="person" or row.status~="completed" or row.holder_id~=v.person.id or not labels[row.action] then return end
+    local e
+    for _,record in ipairs(w.chronicle.entries) do
+        if record.id==row.chapter_id then
+            if e then return end
+            e=record
+        end
+    end
+    local work=House.evidence(e)
+    if not (work and e.ref==row.receipt_ref and e.year==row.year and e.region_id==row.region_id
+        and e.data.family==row.action and work.project==row.action_id
+        and work.person==v.person.id and work.name==v.person.name and work.house==v.line.id
+        and work.town==v.line.settlement_id and work.society==v.line.society_id) then return end
+    local m=e.data.measure
+    local document={}
+    if work.family=="craft" then
+        document.title="Переоснащение мастерской"
+        document.did="Отвечал за переоснащение. На работу ушла часть местных запасов."
+        document.effect="Мастерская завершила переоснащение. Производство общества усилилось."
+    else
+        local route=m.route
+        local cargo=route.goods=="food" and "пищу" or route.goods=="materials" and "материалы" or "груз"
+        document.title=work.stage==1 and "Первый этап поддержки обмена" or "Второй этап поддержки обмена"
+        document.did="Отвечал за поддержку обмена. Из региона "..route.from_region.." в регион "..route.to_region.." доставили "..cargo.."."
+        local improved=type(m.attitude_after)=="number" and type(m.attitude_before)=="number" and m.attitude_after>m.attitude_before
+        local eased=type(m.tension_after)=="number" and type(m.tension_before)=="number" and m.tension_after<m.tension_before
+        document.effect=eased and "После поддержки обмена напряжение между обществами снизилось."
+            or improved and "Поддержка обмена улучшила отношения между обществами."
+            or "Этап поддержки завершён после подтверждённой поставки."
+    end
+    local place=Geography.place(w,e.region_id)
+    document.place=place
+    return document
+end
+
+local function portrait(self,v,x,y,d)
+    local node=require("hybrid.figure_portrait").draw(v.line,v.person,x,y,d)
+    if node then self.nodes[#self.nodes+1]=node end
+    return node
+end
+
 function M.draw(self,v,g,state,rows,ui)
     local C,row=ui.colors,rows[state.index]
     local cx,y=g.width*.5,g.height-78
-    local width=math.min(878,g.width-2*g.margin)
-    local h=math.min(219,y-130)
-    local top=y-59
+    local width=math.min(1080,g.width-2*g.margin)
+    local document=M.document(self.world,v,row)
+    local h=math.min(303,y-153)
+    local top=y-52
+    local floor=top-h
+    local cy=top-h*.5
+    local left=cx-width*.5
+    local pw=math.floor(width*.43)
+    local dw=width-pw-16
+    local px=left+pw*.5
+    local dx=left+pw+16+dw*.5
     ui.text(self,cx,y,"ЛИЧНЫЕ ДЕЛА",.82,C.selected)
-    ui.text(self,cx,y-25,tostring(v.person.name).."  ·  РОД «"..v.line.name.."»",.59,C.accent)
-    ui.box(self,cx,top-h*.5,width,h,C.border)
-    ui.box(self,cx,top-h*.5,width-3,h-3,C.panel)
-    ui.text(self,cx,top-23,labels[row.action].."  ·  "..row.year.."-Й ГОД  ·  РЕГИОН "..row.region_id,.54,C.accent)
-    ui.text(self,cx,top-62,row.title,.80,C.selected)
-    ui.wrap(self,cx,top-89,width-58,row.body,.61,C.text)
-    ui.text(self,cx,88,state.index.." / "..#rows,.47,C.muted)
+    ui.text(self,cx,y-25,tostring(v.person.name).."  ·  РОД «"..v.line.name.."»  ·  "..row.year.."-Й ГОД",.59,C.accent)
+    ui.box(self,px,cy,pw,h,C.border)
+    ui.box(self,px,cy,pw-3,h-3,C.panel)
+    ui.text(self,px,top-23,labels[row.action],.49,C.accent)
+    ui.box(self,px,top-40,pw-34,1,C.border)
+    local has_portrait=(ui.portrait or portrait)(self,v,px,cy,math.min(264,h-67,pw-25))
+    ui.text(self,px,floor+21,has_portrait and "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА" or "ЛИЧНЫЙ ПОРТРЕТ НЕ СОХРАНИЛСЯ",.43,C.muted)
+
+    ui.box(self,dx,cy,dw,h,C.border)
+    ui.box(self,dx,cy,dw-3,h-3,C.panel)
+    if document then
+        ui.text(self,dx,top-25,document.title,.68,C.selected)
+        ui.box(self,dx,top-44,dw-34,1,C.border)
+        ui.text(self,dx,top-62,"ЧТО СДЕЛАЛ",.48,C.accent)
+        ui.wrap(self,dx,top-77,dw-49,document.did,.57,C.text)
+        ui.text(self,dx,top-118,"ЧТО ИЗМЕНИЛОСЬ",.48,C.accent)
+        ui.wrap(self,dx,top-134,dw-49,document.effect,.57,C.text)
+        if document.place and (ui.habitat or Art.habitat_profile(self.world,document.place.region)) then
+            local ih=math.min(93,math.max(49,h-198))
+            local art={box=ui.box,text=ui.text,colors=C,panorama=true,civic=true}
+            local habitat=ui.habitat or Art.habitat
+            habitat(self,document.place.region,dx,floor+29+ih*.5,dw-32,ih,art,false)
+            ui.text(self,dx,floor+16,("РЕГИОН %d · ИЛЛЮСТРАЦИЯ МЕСТНОСТИ"):format(document.place.region.id),.41,C.muted)
+        end
+    else
+        ui.text(self,dx,top-25,"Запись о личной работе",.68,C.selected)
+        ui.wrap(self,dx,top-64,dw-49,"Подробности результата больше не подтверждаются.",.57,C.muted)
+    end
+    if #rows>1 then ui.text(self,cx,88,state.index.." / "..#rows,.47,C.muted) end
     local bw=math.min(214,width*.31)
     if rows[state.index-1] then ui.button(self,cx-width*.34,59,bw,34,"◀ ПОЗЖЕ","figure_personal_newer",false) end
     ui.button(self,cx,59,bw,34,"К ПЕРСОНАЖУ","figure_personal_back",true)
