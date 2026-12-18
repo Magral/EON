@@ -4108,6 +4108,14 @@ end
 local function draw_figures_reader(self,g)
     local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
     if not v then self.figure_line,self.figure_episode=nil,nil; return end
+    local gallery=require "scripts.figure_epoch_gallery"
+    local gallery_rows=gallery.active(self,v)
+    if gallery_rows then
+        gallery.draw(self,v,g,gallery_rows,{box=add_box,text=add_text,wrap=history_wrap,button=add_button,
+            colors=COLORS,portrait=require("hybrid.figure_portrait").draw})
+        return
+    end
+    self.figure_epoch_gallery=nil
     local personal=require "scripts.figure_personal_duties"
     local personal_state,personal_rows=personal.active(self,v)
     if personal_state then
@@ -4193,9 +4201,13 @@ local function draw_figures_reader(self,g)
     if known then
         add_text(self,rx,heading-193,"ВИД РОДА · "..Story.names.display(self.world.meta.seed,known),.48,COLORS.accent)
     end
-    add_text(self,rx,heading-209,portrait and (epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."
-        or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or species and ("ОБЛИК ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  "..origin_year.."-Й ГОД")
-        or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.40,COLORS.muted)
+    if portrait and gallery.rows(self,v)[2] then
+        add_button(self,rx,heading-211,211,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
+    else
+        add_text(self,rx,heading-209,portrait and (epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."
+            or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or species and ("ОБЛИК ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  "..origin_year.."-Й ГОД")
+            or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.40,COLORS.muted)
+    end
     if self.android_probe and self.figures_portrait_probe~=person then
         self.figures_portrait_probe=person
         print(("EON PORTRAIT FIGURE species=%s year=%s art=%s origin=%s"):format(
@@ -4259,6 +4271,7 @@ local function draw_history(self, g)
     end
     if self.figure_line then return draw_figures_reader(self,g) end
     self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
+    self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil
     if self.story_open then return Story.draw(self,g,Story.ui) end
     local center, heading_y = g.width * .5, g.height - 78
     local width = g.width - 2 * g.margin
@@ -5619,6 +5632,7 @@ end
 
 local function set_world(self, world, index, save_blocked)
     self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
+    self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil
     self.projects_sheet,self.projects_entry,self.projects_preview=nil,nil,nil
     self.shore_survey_anchor,self.shore_survey_modal,self.shore_survey_error,self.shore_survey_unsaved=nil,nil,nil,nil
     if self.archive_previews then
@@ -6100,6 +6114,20 @@ local function apply_action(self, action)
     end
     if action=="figure_open" or (self.figure_line and action:sub(1,7)=="figure_") then
         if self.creator_modal then return end
+        if action=="figure_epoch_gallery_open" or action=="figure_epoch_gallery_back" then
+            local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
+            local gallery=require "scripts.figure_epoch_gallery"
+            if v and gallery.action(self,v,action) then
+                self.scene_dirty=true
+                if self.android_probe then
+                    local labels={}
+                    for _,r in ipairs(gallery.active(self,v) or {}) do labels[#labels+1]=r.year..":"..(r.event_id or "live") end
+                    print(("EON FIGURE EPOCH GALLERY %s person=%s key=%d dates=%s"):format(
+                        action,v.person.id,v.person.portrait.k,table.concat(labels,",")))
+                end
+            end
+            return
+        elseif self.figure_epoch_gallery and action~="figure_close" then return end
         if action:sub(1,16)=="figure_personal_" then
             local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
             local personal=require "scripts.figure_personal_duties"
@@ -6198,6 +6226,7 @@ local function apply_action(self, action)
         return
     elseif self.figure_line and action:sub(1,5)=="view_" then
         self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
+        self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil
         self.figure_actor_event,self.figure_origin,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil,nil
     end
     if self.history_reading_site and action~="history_site" and action~="history_return"
