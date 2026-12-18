@@ -45,7 +45,7 @@ function M.draw(self,g,v,view,ui)
     local top=g.height-78
     ui.text(self,cx,top,"ДЕРЕВО РОДА «"..v.line.name.."»",.77,C.selected)
     ui.text(self,cx,top-29,#view.nodes==1 and "Других подтверждённых связей пока нет"
-        or "Линия связывает родителя и ребёнка. Выбери имя, чтобы проследить ветвь.",.48,C.accent)
+        or "Линия связывает родителя и ребёнка. Под именем указан год первой записи.",.48,C.accent)
     local nodew=math.min(194,span/view.leaves-12)
     local nodeh=58
     local y0=top-102
@@ -67,8 +67,9 @@ function M.draw(self,g,v,view,ui)
         local p=n.person;local x,y=point(n);local on=n.index==view.selected
         ui.box(self,x,y,nodew,nodeh,on and C.selected or C.border)
         local hit=ui.box(self,x,y,nodew-3,nodeh-3,C.panel)
-        local label=p.death_year and ("Жизнь до "..p.death_year.." г.")
-            or p.status=="untraced" and "След потерян" or "В поселении"
+        local state=p.death_year and ("ум. "..p.death_year)
+            or p.status=="untraced" and "след потерян" or "в поселении"
+        local label=p.first_seen.." г. · "..state
         -- Keep this view bounded even when a family has many layered bodies.
         -- Never substitute a generic "face" for a missing individual record.
         local base=v.line.portrait_base
