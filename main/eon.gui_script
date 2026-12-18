@@ -3840,6 +3840,11 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local description=first and (ChronicleView.founding_body(event,self.world) or "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества.") or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or voice_body or observed and observed.body
         or disaster and disaster.body or milestone and milestone.body or milestone_kind and "Запись относится ко всему обществу. Подтверждённых подробностей нет."
         or project and project.body or ChronicleView.detail(event,self.world)
+    if family and family.founder then
+        description="Среди первых жителей — "..family.founder..". С этого имени начинается история рода «"..family.family.."»."
+        local origin=ChronicleView.founding_body(event,self.world)
+        if origin then description=description.." "..origin end
+    end
     history_wrap(self,tx,reserve_scene and heading-122 or heading-133,tw,description,.59,COLORS.text)
     if disaster and disaster.confirmed then
         local loss="ДИКИЕ ПОПУЛЯЦИИ  ·  СОКРАЩЕНИЕ: "..disaster.wild_loss.." УСЛ. ЕД."
@@ -3924,7 +3929,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         local width=math.min(w/3-9,214)
         local back=first and "К ПЛАНЕТЕ" or "КО ВСЕЙ ХРОНИКЕ"
         footer(cx-width*(on_map and 1.05 or .53),59,width,34,back,first and "founding_return" or "history_list",false)
-        footer(cx+(on_map and 0 or width*.53),59,width,34,"РОД В ХРОНИКЕ","history_family_open",true)
+        footer(cx+(on_map and 0 or width*.53),59,width,34,family.family and ("РОД «"..family.family.."»") or "РОД В ХРОНИКЕ","history_family_open",true)
         if on_map then footer(cx+width*1.05,59,width,34,"НА КАРТЕ","history_site",false) end
     elseif first then footer(cx,59,228,34,"К ПЛАНЕТЕ","founding_return",true)
     elseif site and require("pixel.scene").enabled() then
@@ -4117,6 +4122,12 @@ local function draw_figures_reader(self,g)
     add_box(self,lx,heading-205,col+17,302,COLORS.panel)
     add_box(self,rx,heading-205,detail,305,COLORS.border)
     add_box(self,rx,heading-205,detail-3,302,COLORS.panel)
+    if origin and v.person_index==1 then
+        local alive=FiguresReader.follow_generation(line,self.world.meta.year)
+        if alive then
+            add_button(self,lx,59,col*.80,32,"ЖИВОЙ ПОТОМОК · "..line.people[alive].name,"figure_member_"..alive,false)
+        end
+    end
     local first=linked and v.person_index or v.page_first
     local last=linked and first or math.min(#line.people,first+FiguresReader.PAGE_SIZE-1)
     for i=first,last do

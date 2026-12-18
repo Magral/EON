@@ -51,7 +51,25 @@ local function start(world,registry,society,town,year)
         settlement_id=town.id,adult_age=6+n%7,origin_year=year,people={}}
     registry.lines[#registry.lines+1]=line
     registry.started[society.id]=true
-    add_person(world,registry,line,town,year,nil)
+    local first=add_person(world,registry,line,town,year,nil)
+    return line,first
+end
+
+-- Called while the real cohort is settled, not inferred later from an archive
+-- date. The named member samples that existing population: no new inhabitant.
+function M.at_founding(world,society,town,e)
+    local c=world.civilization
+    if c.founding_families_version~=1 or society.predecessor_id or e.kind~="founding"
+        or e.civilization_id~=society.id or town.civilization_id~=society.id
+        or town.region_id~=e.region_id or society.origin_year~=e.year or town.population<1 then return end
+    local h=c.figures or {last_year=e.year-1,lines={},events={},started={},sequence=0}
+    if #h.lines>=MAX_LINES or h.started[society.id] then return end
+    c.figures=h
+    local line,p=start(world,h,society,town,e.year)
+    -- Bounded demographic event ring may later evict this row; retain only
+    -- this attested origin, not a second event stream or a second figure.
+    line.founding={version=1,event_id=h.sequence,person_id=p.id,region_id=town.region_id,
+        settlement_id=town.id,society_id=society.id,year=e.year,cohort=town.population}
 end
 
 function M.step(world,year)

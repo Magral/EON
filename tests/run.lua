@@ -3154,6 +3154,10 @@ test("first society handoff resolves the original Chronicle record in a real wor
     check(pace.founding_entry(world)==nil,"expansion cannot substitute for founding")
 end)
 
+test("named founder and verified living descendant through ordinary turns and restart", function()
+    dofile("tests/founding_families.lua")
+end)
+
 test("named figures are saved, without a change in aggregate history", function()
     dofile("tests/figures.lua")
 end)

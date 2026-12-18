@@ -105,10 +105,48 @@ function M.founding_target(world,id)
             record=e
         end
     end
+    local f=match.founding
+    local attested=type(f)=="table" and f.version==1 and positive_id(f.event_id)
+        and f.year==event.year and f.person_id==first.id and f.society_id==society.id
+        and f.region_id==event.region_id and f.settlement_id==match.settlement_id and positive_id(f.cohort)
+    if not record and attested then
+        local oldest=registry.events[1]
+        -- An evicted origin still exists in the family's own record. Missing
+        -- or damaged records inside the live ring do NOT acquire that status.
+        if #registry.events==144 and positive_id(registry.sequence) and type(oldest)=="table"
+            and positive_id(oldest.id) and oldest.id==registry.sequence-143 and oldest.id>f.event_id then
+            return {event_id=id,line_index=line_index,line_id=match.id,founder=first.name,family=match.name}
+        end
+    end
     if not record or not positive_id(record.id) or record.lineage_id~=match.id or record.society_id~=event.society_id
         or record.settlement_id~=match.settlement_id or record.region_id~=event.region_id
         or record.year~=event.year or record.parent_id~=nil then return end
+    if attested and f.event_id==record.id then
+        return {event_id=id,line_index=line_index,line_id=match.id,founder=first.name,family=match.name}
+    end
     return {event_id=id,line_index=line_index,line_id=match.id}
+end
+
+-- Reading focus, not a title or a job. Closest living adult biological
+-- descendant by proved parent edges; never substitute an unrelated resident.
+function M.follow_generation(line,year)
+    if type(line)~="table" or type(line.people)~="table" or type(line.founding)~="table"
+        or line.untraced or not positive_id(year) then return end
+    local known,parent_of=Kin.links(line,year)
+    local first=known(1)
+    if not first or line.founding.version~=1 or line.founding.person_id~=first.id or first.status~="dead"
+        or line.founding.year~=first.first_seen or line.founding.settlement_id~=line.settlement_id then return end
+    local depth,best,min_depth={[1]=0}
+    for i=2,#line.people do
+        local parent=parent_of(i)
+        if parent and depth[parent] then
+            local p=known(i)
+            depth[i]=depth[parent]+1
+            if p.status=="resident" and positive_id(p.adult_year) and p.adult_year<=year
+                and (not min_depth or depth[i]<min_depth) then best,min_depth=i,depth[i] end
+        end
+    end
+    return best,min_depth
 end
 
 -- Dates already stored on the figure; aging_year is never a death date.

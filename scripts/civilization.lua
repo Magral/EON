@@ -298,6 +298,7 @@ function M.found(world,species_id,region_id,year,predecessor)
     local town=new_settlement(c,v,region_id,founders,founders/100*.5,0)
     local origin=event(world,"founding",year,v,region_id,s.id)
     origin.society_origin=SocietyOrigin.capture(origin,town,v,r.biome)
+    if not predecessor then require("scripts.figures").at_founding(world,v,town,origin) end
     if predecessor then
         local heritage=predecessor.heritage
         v.predecessor_id=predecessor.id
@@ -629,9 +630,10 @@ local function found_k2(world,year)
     town.food_security=paid.amount/demand
     town.harvest=paid.amount
     o.community_id=v.id
-    event(world,"founding",year,v,o.site,tidal
+    local founded=event(world,"founding",year,v,o.site,tidal
         and "Приливная община основана после самостоятельной повторной постройки берегового упора."
         or "Община основана подо льдом после передачи и самостоятельного повторения местного приёма хранения.")
+    require("scripts.figures").at_founding(world,v,town,founded)
 end
 
 function M.k2_season(world,season)

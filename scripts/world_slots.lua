@@ -59,6 +59,7 @@ function M.new_standard(seed,normal_turns,fresh_observations)
     if normal_turns==true then
         local ok,why=NormalTurns.enable(world,true)
         if not ok then return nil,why end
+        world.civilization.founding_families_version=1 -- opt in only at standard creation; never migrate archived inhabitants
         if not Projects.enable(world) then return nil,"strategic_projects_fresh_required" end
         if fresh_observations==true then
             local marked,reason=Turn.enable_observations(world)

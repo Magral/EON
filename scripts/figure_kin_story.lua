@@ -2,7 +2,7 @@
 -- event log. A parent link says nothing about a job, a meeting or a bequest.
 local M={}
 
-function M.trace(line,index,year)
+function M.links(line,year)
     local people,by_id=line.people,{}
     for i,p in ipairs(people) do
         if p.id then
@@ -33,6 +33,12 @@ function M.trace(line,index,year)
             return j
         end
     end
+    return known,parent_of
+end
+
+function M.trace(line,index,year)
+    local people=line.people
+    local known,parent_of=M.links(line,year)
     local parent,child=parent_of(index)
     for i,p in ipairs(people) do
         if parent_of(i)==index and (not child or p.birth_year<people[child].birth_year) then child=i end
