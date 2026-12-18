@@ -81,6 +81,11 @@ local function valid(q,region)
     return type(q)=="table" and q.region==region and type(q.key)=="string" and q.stamp~=nil
         and type(q.title)=="string" and q.title~="" and finite(q.cost)
 end
+-- Surface a real post-lesson decision, not a school or an expected discovery.
+local function actionable_joint(q)
+    return q.family=="joint_research" and q.available==true
+        and type(q.mentorship)=="string" and q.mentorship~=""
+end
 local function quotes(w,region)
     local items=Passage.entries(w,region)
     local local_offers={}
@@ -88,7 +93,8 @@ local function quotes(w,region)
         if valid(q,region) then local_offers[#local_offers+1]={flow="project",quote=q} end
     end
     table.sort(local_offers,function(a,b)
-        local rank1,rank2=School.order(a.quote.family),School.order(b.quote.family)
+        local rank1=actionable_joint(a.quote) and 0 or School.order(a.quote.family)
+        local rank2=actionable_joint(b.quote) and 0 or School.order(b.quote.family)
         if rank1~=rank2 then return rank1<rank2 end
         return a.quote.key<b.quote.key
     end)
@@ -341,7 +347,12 @@ function M.draw(s,g,u)
         if local_entry then
             s.projects_entry={world=s.world,slot=s.world_index,region=s.selected_region}
             local w=target and math.floor(width*.42) or width
-            u.button(s,left+w*.5,36,w,32,"ПРОЕКТЫ","projects_open",false)
+            local joint=false
+            for _,item in ipairs(items) do
+                if item.flow=="project" and actionable_joint(item.quote) then joint=true;break end
+            end
+            local caption=joint and w>=175 and "СОВМЕСТНАЯ РАБОТА" or joint and "ПРОЕКТЫ  •" or "ПРОЕКТЫ"
+            u.button(s,left+w*.5,36,w,32,caption,"projects_open",joint)
             left,width=left+w+5,width-w-5
         end
         if target then
@@ -481,7 +492,8 @@ function M.draw(s,g,u)
         s.buttons[#s.buttons+1]={node=hit,action="projects_pick_"..i}
         u.box(s,x,y+26,w-40,1.4,available and c.accent or c.border)
         text(s,u,x,y+9,w-88,q.command=="close" and q.title or offer.list_title or offer.title,.58,c.text)
-        local caption=flow=="project" and (School.is_followup(q.family)
+        local caption=flow=="project" and actionable_joint(q) and ("С НАСТАВНИКОМ ИЗ РЕГИОНА "..q.destination)
+            or flow=="project" and (School.is_followup(q.family)
             and "РАБОТЫ ИЗ МЕСТНЫХ ЗАПАСОВ" or number(q.cost).." ЭХО")
             or flow=="passage_sign" and (q.consent and "ЗАПРОС ДОГОВОРА" or "ДОГОВОР БЕЗ ОПЛАТЫ")
             or q.command=="use" and (q.plan and "РАБОТА УЖЕ НАЗНАЧЕНА" or "НАЗНАЧЕНИЕ БЕЗ ОПЛАТЫ")

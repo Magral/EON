@@ -301,7 +301,19 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
                 if pick(T.strategic_offers(ready,neighbor),"joint_research") then break end
             end
             assert(ready.meta.year==joint_year)
-            local two=open(ready,neighbor);choose(two,"joint_research")
+            local unchanged=assert(E.Save.boundary_stamp(ready))
+            local map=host(ready,neighbor)
+            local _,map_labels=draw(map)
+            assert(map_labels:find("СОВМЕСТНАЯ РАБОТА",1,true) or map_labels:find("ПРОЕКТЫ  •",1,true))
+            local _,before_labels=draw(host(done,neighbor))
+            assert(not before_labels:find("СОВМЕСТНАЯ РАБОТА",1,true)
+                and not before_labels:find("ПРОЕКТЫ  •",1,true))
+            press(map,"projects_open")
+            local _,projects=draw(map)
+            assert(map.projects_sheet.visible[1].quote.family=="joint_research"
+                and projects:find("С НАСТАВНИКОМ ИЗ РЕГИОНА "..region,1,true))
+            assert(E.Save.boundary_stamp(ready)==unchanged)
+            local two=map;choose(two,"joint_research")
             local _,qtext=draw(two)
             local theme=seed==1466206 and "Инженерия" or "Биология"
             local subject=seed==1466206 and "по инженерии" or "по биологии"
