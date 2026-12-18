@@ -21,7 +21,7 @@ function M.profile(r,seed,shoal)
     end
     return {key=stable,depth=depth,base=base,amplitude=amplitude,phase=phase,crest=crest,bed=bed}
 end
-function M.mount(r,seed,cx,cy,W,H,shoal)
+function M.mount(r,seed,cx,cy,W,H,shoal,soft_surface)
     local p=M.profile(r,seed,shoal)
     local nodes={}
     local function pos(x,y) return vmath.vector3((x-.5)*W,(y-.5)*H,0) end
@@ -40,6 +40,7 @@ function M.mount(r,seed,cx,cy,W,H,shoal)
     local params=vmath.vector4((p.key%940)/49,0,W/H,p.depth)
     gui.set(scene,"floor_parameters",params)
     gui.set(scene,"floor_shape",vmath.vector4(p.base,p.amplitude,p.phase,p.crest))
+    if soft_surface then gui.set(scene,"surface_optics",vmath.vector4(1,0,0,0)) end
     local function sprite(name,x,y,width,h,rgb,alpha,anchor)
         local node=box(x,y,width,h)
         gui.set_texture(node,"ocean_sprites")

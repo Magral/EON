@@ -164,6 +164,15 @@ assert(#paid==1 and paid[1].a.person==child.id and paid[1].a.name==child.name an
 local finale=assert(project_entry(done,d.id,"strategic_finished"))
 assert(R.read(finale,done.chronicle.entries).body:find(child.name,1,true))
 assert(T.status(done).event_id==finale.id and T.status(done).event_id~=paid[1].e.id)
+local ProjectPanel=require "scripts.strategic_project_panel"
+local function chapter_host(w,e)
+    return {world=w,world_index=1,view="history",turn_clock=true,history_event=e.id,
+        history_paid_origin={world=w,slot=1,id=e.id}}
+end
+local workshop_host=chapter_host(done,finale)
+local workshop_result=R.read(finale,done.chronicle.entries)
+assert(workshop_result.paid_entry.id==paid[1].e.id and not ProjectPanel.paid_target(workshop_host,workshop_result.paid_entry))
+
 assert(done.rng_states.biosphere==physical.rng_states.biosphere and town(done,q.town).materials==town(physical,q.town).materials)
 assert(#works(physical,d.id)==0)
 local personal=V.read(done,line(done,adult.house_id)).personal
@@ -207,11 +216,38 @@ assert(stop.event_id==first.e.id or stop.choice_kind=="creator" or stop.choice_k
 local pending=assert(find(T.house_duties(trade,59),"id",tid));assert(pending.completed==1)
 assert(pending.terms and pending.terms.family=="partnership" and pending.terms.region==59
     and pending.terms.destination==60 and pending.terms.cost==8 and pending.terms.materials==.04 and pending.terms.paid==.04)
+local hop_stamp=stamp(trade)
+local hop=chapter_host(trade,first.e)
+assert(T.status(trade).event_id==first.e.id)
+local route=assert(ProjectPanel.paid_target(hop,first.e))
+assert(route.duty==tid and route.region==59)
+assert(not ProjectPanel.paid_target(hop,done.chronicle.entries[#done.chronicle.entries]))
+hop.turn_review=true;assert(not ProjectPanel.paid_target(hop,first.e));hop.turn_review=nil
+hop.save_blocked=true;assert(not ProjectPanel.paid_target(hop,first.e));hop.save_blocked=nil
+local counterfeit=dup(first.e)
+counterfeit.data.measure.house_work.house="incorrect"
+assert(not ProjectPanel.paid_target(hop,counterfeit))
+assert(ProjectPanel.open_paid(hop,first.e,function(host,region)
+    assert(region==59)
+    host.history_paid_origin=nil
+    host.view,host.layer,host.selected_region="map","biome",region
+end))
+assert(hop.projects_sheet.duty_mode=="detail" and hop.projects_sheet.duty_id==tid)
+local returned=false
+assert(ProjectPanel.action(hop,"projects_close",function() error("read-only route tried to save") end,nil,nil,function(host,origin)
+    assert(host==hop and origin.id==first.e.id and origin.year==trade.meta.year and origin.slot==1)
+    returned=true
+end))
+assert(returned and not hop.projects_sheet and stamp(trade)==hop_stamp)
+
 
 local h=assert(find(pending.handoffs,"target",synthetic.id))
 local canceled,cancel_note=T.act_on_house_duty(trade,pending.withdraw,yes)
 assert(canceled and cancel_note.data.measure.paid==.04 and town(canceled,e.town).materials==town(trade,e.town).materials)
 assert(#works(canceled,tid)==1 and #T.house_duties(canceled,59)==0)
+assert(not ProjectPanel.paid_target(chapter_host(canceled,first.e),first.e),
+    "a withdrawn obligation is not a finished record or a live action")
+
 local continuing=assert(T.act_on_house_duty(trade,h,save))
 continuing=assert(Slots.load(1))
 local available=false

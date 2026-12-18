@@ -158,7 +158,8 @@ function M.draw(s,p,g,u,T,scene,wrap,num,offer)
         if #rows==0 then text(top-127,"Здесь больше нет действующих поручений.",.51,c.muted)
         else selectable(rows,function(a)return a.title.."  ·  "..a.person_name end) end
         back()
-        if p.house_return then btn(0,bottom+24,math.min(151,w*.24),"К РОДУ","projects_close",false) end
+        if p.paid_return then btn(0,bottom+24,math.min(198,w*.30),"К ЛИЧНОМУ ДЕЛУ","projects_close",false)
+        elseif p.house_return then btn(0,bottom+24,math.min(151,w*.24),"К РОДУ","projects_close",false) end
     else
         local row=active(s,p,T)
         if not row then text(top-57,"Поручение больше не действует.",.58,c.muted);back();return true end
@@ -199,7 +200,8 @@ function M.draw(s,p,g,u,T,scene,wrap,num,offer)
                     or withdrawal and "Передача недоступна. Снять можно без доплаты."
                     or "Передача и снятие сейчас недоступны.",.47,c.muted)
             end
-            btn(-w*.29,bottom+24,math.min(179,w*.31),"ОСТАВИТЬ КАК ЕСТЬ","projects_duty_back",false)
+            btn(-w*.29,bottom+24,math.min(179,w*.31),p.paid_return and "К ЛИЧНОМУ ДЕЛУ" or "ОСТАВИТЬ КАК ЕСТЬ",
+                p.paid_return and "projects_close" or "projects_duty_back",false)
             if handoff then btn(0,bottom+24,math.min(165,w*.29),"ПЕРЕДАТЬ","projects_duty_handoff",false) end
             if withdrawal then btn(w*.29,bottom+24,math.min(179,w*.31),"СНЯТЬ","projects_duty_withdraw",false) end
         end

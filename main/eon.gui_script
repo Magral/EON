@@ -2703,7 +2703,7 @@ local function draw_species_panel(self, g)
             add_species_portrait(self,nil,center,scene_y+2,math.min(207,w*.90),true,nil)
             add_text(self,center,scene_y-49,"ОБЛИК НЕ РЕКОНСТРУИРОВАН",.44,COLORS.muted)
         elseif region and region.biome=="ocean" then
-            local floor=SpeciesFloor.mount(region,seed,center,scene_y,w-2,scene_h-2)
+            local floor=SpeciesFloor.mount(region,seed,center,scene_y,w-2,scene_h-2,false,true)
             for _,node in ipairs(floor.nodes) do self.nodes[#self.nodes+1]=node end
             local at=.50
             local anchored=species.role=="producer" or StoryFauna.is_mineral_colony(species)
@@ -4319,9 +4319,14 @@ local function draw_history(self, g)
         local e=anchor.world==self.world and anchor.slot==self.world_index and self.history_event==anchor.id and ChronicleView.links(self.world,anchor.id)
         local personal=require "scripts.figure_personal_duties"
         if e then
-            local v,row=personal.chapter(self,ChronicleView.project_result(e,self.world.chronicle.entries))
+            local project=ChronicleView.project_result(e,self.world.chronicle.entries)
+            local v,row=personal.chapter(self,project)
             if v then
-                personal.draw(self,v,g,{index=1,public=true},{row},{box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS})
+                local active=require("pixel.scene").enabled()
+                    and require("scripts.strategic_project_panel").paid_target(self,project.paid_entry)
+                personal.draw(self,v,g,{index=1,public=true,current_duty=active~=nil and active~=false,
+                    public_finished=e.kind=="strategic_finished"},{row},
+                    {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS})
                 return
             end
         end
@@ -6023,6 +6028,21 @@ end
 
 local function apply_action(self, action)
     if self.history_paid_origin then
+        if action=="history_paid_duty" and require("pixel.scene").enabled() then
+            local e=ChronicleView.links(self.world,self.history_event)
+            local project=ChronicleView.project_result(e,self.world.chronicle.entries)
+            if project and require("scripts.figure_personal_duties").chapter(self,project) then
+                require("scripts.strategic_project_panel").open_paid(self,project.paid_entry,function(host,r)
+                    host.history_paid_origin=nil
+                    Navigation.show(host,"map")
+                    host.map_layers.map,host.layer="biome","biome"
+                    host.selected_region,host.region_species_pinned=r,false
+                    require("pixel.scene").focus(host,r,"PROJECTS")
+                    sync_audio(host)
+                end)
+            end
+            return
+        end
         if action=="history_paid_back" or action:sub(1,5)=="view_" then
             self.history_paid_origin=nil
             self.scene_dirty=true
@@ -6055,6 +6075,20 @@ local function apply_action(self, action)
             if host.android_probe then
                 print(("EON PROJECT UI HOUSE RETURN line=%s person=%s year=%d season=%d"):format(
                     v.line.id,v.person.id,host.world.meta.year,host.world.planet.climate.season_index))
+            end
+            sync_audio(host)
+        end,function(host,origin)
+            local w=host.world
+            if origin.slot~=host.world_index or origin.seed~=w.meta.seed or origin.year~=w.meta.year
+                or origin.season~=w.planet.climate.season_index then return end
+            local e=ChronicleView.links(w,origin.id)
+            local project=ChronicleView.project_result(e,w.chronicle.entries)
+            if not (project and require("scripts.figure_personal_duties").chapter(host,project)) then return end
+            Navigation.show(host,"history")
+            host.history_event=origin.id
+            host.history_paid_origin={world=w,slot=origin.slot,id=origin.id}
+            if host.android_probe then
+                print(("EON PAID DUTY RETURN chapter=%d year=%d season=%d"):format(origin.id,origin.year,origin.season))
             end
             sync_audio(host)
         end) then return end

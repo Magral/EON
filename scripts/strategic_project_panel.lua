@@ -6,6 +6,8 @@ local School=require "scripts.school_project_view"
 local Catalog=require "scripts.situation_rule_catalog"
 local ProjectResult=require "scripts.chronicle_project_result"
 local DutyPanel=require "scripts.house_duty_panel"
+local House=require "scripts.house_duties"
+local TurnUI=require "scripts.civilization_turn_ui"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН",
@@ -380,7 +382,7 @@ function M.draw(s,g,u)
     local c=u.colors
     local echo="ЭХО: "..number(s.world.creator.influence).."   ·   ВРЕМЯ СТОИТ"
     local function close(x,y,w)
-        u.button(s,x,y,w,34,p.house_return and "К РОДУ" or "ЗАКРЫТЬ","projects_close",false)
+        u.button(s,x,y,w,34,p.paid_return and "К ЛИЧНОМУ ДЕЛУ" or p.house_return and "К РОДУ" or "ЗАКРЫТЬ","projects_close",false)
     end
     if DutyPanel.draw(s,p,g,u,Turn,scene,text,number,
         p.duty_mode=="appoint" and p.quote and quote_view(s.world,p.quote,p.flow) or nil) then return end
@@ -645,6 +647,38 @@ function M.open_house(s,v,enter)
     s.scene_dirty=true
     return true
 end
+-- Only the current, already-paid stop can open its still-active mandate.
+-- A receipt names the past worker, not necessarily today's responsible person.
+function M.paid_target(s,e)
+    local w=s.world
+    local work=House.evidence(e)
+    if not (work and work.remaining>0 and w and e.id==s.history_event and e.year==w.meta.year
+        and available_context(s) and TurnUI.can_continue_chapter(s)) then return end
+    for _,d in ipairs(Turn.house_duties(w,e.region_id) or {}) do
+        if d.id==work.project and d.house==work.house and d.town==work.town
+            and d.region==e.region_id and d.family==e.data.family and d.completed==work.stage
+            and d.work-d.completed==work.remaining and d.terms and d.terms.destination==e.data.destination then
+            return {region=e.region_id,duty=d.id}
+        end
+    end
+end
+function M.open_paid(s,e,enter)
+    local a=s.history_paid_origin
+    local target=a and a.world==s.world and a.slot==s.world_index and e and a.id==e.id
+        and M.paid_target(s,e)
+    if not target or type(enter)~="function" then return false end
+    local origin={slot=a.slot,id=a.id,seed=s.world.meta.seed,year=s.world.meta.year,
+        season=s.world.planet.climate.season_index}
+    enter(s,target.region)
+    if not eligible(s) then return false end
+    open(s)
+    local p=s.projects_sheet
+    p.paid_return=origin
+    p.duty_mode,p.duty_id="detail",target.duty
+    probe(s,"PAID DUTY",target.duty)
+    s.scene_dirty=true
+    return true
+end
 function M.open_school(s,event,enter)
     local drawn=s.school_project_link
     if not (drawn and drawn.region and drawn.world==s.world and drawn.slot==s.world_index
@@ -676,7 +710,7 @@ local function guarded_save(s,p,persist)
         return persist(w,p.slot)
     end
 end
-function M.action(s,action,persist,focus,return_house)
+function M.action(s,action,persist,focus,return_house,return_paid)
     local p=current(s)
     if not p then s.projects_sheet=nil end
     if not p and not action:match("^projects_") then
@@ -705,7 +739,8 @@ function M.action(s,action,persist,focus,return_house)
         if action=="projects_close" then
             probe(s,"CLOSE")
             s.projects_sheet=nil
-            if p.house_return and type(return_house)=="function" then return_house(s,p.house_return) end
+            if p.paid_return and type(return_paid)=="function" then return_paid(s,p.paid_return)
+            elseif p.house_return and type(return_house)=="function" then return_house(s,p.house_return) end
         elseif action=="projects_list" then
             DutyPanel.clear(p)
             p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=nil,nil,nil,nil,nil,nil

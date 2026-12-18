@@ -230,8 +230,16 @@ function M.draw(self,v,g,state,rows,ui)
     if #rows>1 then ui.text(self,cx,88,state.index.." / "..#rows,.47,C.muted) end
     local bw=math.min(214,width*.31)
     if rows[state.index-1] then ui.button(self,cx-width*.34,59,bw,34,"◀ ПОЗЖЕ","figure_personal_newer",false) end
-    ui.button(self,cx,59,bw,34,state.public and "К ГЛАВЕ" or state.house and "К РОДУ" or "К ПЕРСОНАЖУ",
-        state.public and "history_paid_back" or state.house and "figure_house_receipt_back" or "figure_personal_back",true)
+    if state.public and document then
+        local caption=state.public_finished and "ИТОГ ПОДТВЕРЖДЁН · ПОРУЧЕНИЕ ЗАВЕРШЕНО"
+            or state.current_duty and "ЭТАП ЗАВЕРШЁН · ПОРУЧЕНИЕ ЕЩЁ ДЕЙСТВУЕТ" or "ОПЛАЧЕННЫЙ ЭТАП ПОДТВЕРЖДЁН"
+        ui.text(self,cx,91,caption,.47,C.accent)
+    end
+    if state.current_duty then
+        ui.button(self,cx+bw*.56,59,bw,34,"К ОСТАВШЕЙСЯ РАБОТЕ","history_paid_duty",true)
+    end
+    ui.button(self,state.current_duty and cx-bw*.56 or cx,59,bw,34,state.public and "К ГЛАВЕ" or state.house and "К РОДУ" or "К ПЕРСОНАЖУ",
+        state.public and "history_paid_back" or state.house and "figure_house_receipt_back" or "figure_personal_back",not state.current_duty)
     if rows[state.index+1] then ui.button(self,cx+width*.34,59,bw,34,"РАНЬШЕ ▶","figure_personal_older",false) end
 end
 return M

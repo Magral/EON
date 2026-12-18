@@ -1,7 +1,7 @@
 #version 140
 in highp vec2 var_texcoord0;
 out vec4 out_fragColor;
-uniform fs_uniforms { highp vec4 floor_parameters; highp vec4 floor_shape; };
+uniform fs_uniforms { highp vec4 floor_parameters; highp vec4 floor_shape; highp vec4 surface_optics; };
 float S(float x){return smoothstep(0.,1.,clamp(x,0.,1.));}
 float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);vec2 t=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),t.x),mix(hash(i+vec2(0,1)),hash(i+1.),t.x),t.y);}
@@ -54,11 +54,26 @@ void main(){
     rock+=vec3(.055,.078,.050)*grade+vec3(.128,.155,.095)*caustics(q,t,k)*(.49+.43*attenuation);
     rock=mix(rock,deep*.84,clamp((sloped-.05)*2.65,0.,.70));
     c=mix(c,rock,smoothstep(-aa,aa,sloped));
-    float above=clamp((p.y-crest)*11.5,0.,1.);
-    float shimmer=n(vec2(p.x*aspect*8.6,(p.y-crest)*52.+t*.16)+k);
-    vec3 surface_cap=top+vec3(.105,.185,.129)*(.46+.45*shimmer)*(1.-above)+vec3(.009,.051,.056)*veil;
-    c=mix(c,surface_cap,smoothstep(-aa,aa,p.y-crest));
-    float surface=(1.-smoothstep(.002,.012,abs(p.y-crest)))*(.40+.51*n(vec2(p.x*33.+t*.12,k)));
-    c+=vec3(.163,.40,.30)*surface;
+    if(surface_optics.x>.5){
+        // Looking from below: broken reflections over a shallow light
+        // band, not an emissive outline tracing the whole water surface.
+        float lip=floor_shape.w+.0056*sin(p.x*17.+k+t*.11)+.0023*sin(p.x*39.-t*.27);
+        float d=p.y-lip;
+        float face=exp(-max(0.,d)*17.);
+        float fleck=n(vec2(p.x*aspect*8.6,d*31.+t*.16)+k);
+        vec3 reflection=mix(top*.94,shallow*.79,face)+vec3(.045,.065,.060)*fleck*face;
+        c=mix(c,reflection,smoothstep(-.037,.044,d));
+        // Small, intermittent glints remain distinct from the soft band.
+        float broken=smoothstep(.57,.83,n(vec2(p.x*26.+t*.12,k)));
+        float glint=(1.-smoothstep(.004+aa,.017+aa,abs(d+.005)))*broken;
+        c+=vec3(.104,.178,.134)*glint*(.42+.45*rays);
+    }else{
+        float above=clamp((p.y-crest)*11.5,0.,1.);
+        float shimmer=n(vec2(p.x*aspect*8.6,(p.y-crest)*52.+t*.16)+k);
+        vec3 surface_cap=top+vec3(.105,.185,.129)*(.46+.45*shimmer)*(1.-above)+vec3(.009,.051,.056)*veil;
+        c=mix(c,surface_cap,smoothstep(-aa,aa,p.y-crest));
+        float surface=(1.-smoothstep(.002,.012,abs(p.y-crest)))*(.40+.51*n(vec2(p.x*33.+t*.12,k)));
+        c+=vec3(.163,.40,.30)*surface;
+    }
     out_fragColor=vec4(clamp(c,0.,1.),1.);
 }
