@@ -308,8 +308,12 @@ function M.draw(self,g,a)
   if sx then
    local chosen=selected and selected.id==t.region_id
    local size=math.min(15,8+math.sqrt(t.population)*.46)
-   a.pie(self,sx,sy,size+4,size+4,V(.035,.099,.125,.95))
-   a.pie(self,sx,sy,size,size,chosen and gold or idle)
+   -- Two GUI nodes per town as before; the cartographic sign is not a building count.
+   local d=size+4
+   a.pie(self,sx,sy,d,d,V(.035,.089,.115,.96))
+   local pin=a.box(self,sx,sy,d,d,chosen and gold or idle)
+   gui.set_texture(pin,"eon_art")
+   gui.play_flipbook(pin,"settlement_pin")
    if chosen and (not focus or t.population>focus.t.population) then
     focus={x=sx,y=sy,t=t}
    end
