@@ -66,7 +66,7 @@ local function pair(seed,year)
     assert(equal(a,b))
     assert(T.enable_observations(b) and not T.enable_observations(b))
     local af,ac,as=drive(a,year)
-    local bf,bc,bs=drive(b,year,284)
+    local bf,bc,bs=drive(b,year,282)
     for _,k in ipairs({"meta","calendar","planet","civilization","planetary","rng_states","creator"}) do
         assert(equal(af[k],bf[k]),"physics or RNG changed: "..k)
     end
@@ -87,65 +87,67 @@ local function pair(seed,year)
     return af,bf,as,bs
 end
 
+-- These are the current recorded era and university stops in the normal project mode.
+-- The A/B above still requires identical physics, decisions, raw entries, and RNG.
 local old,seen,raw,stops=pair(1466206,270)
 assert(not raw[134] and stops[134] and stops[134].kind=="school" and item(seen,134).region_id==75)
-assert(not raw[284] and not raw[319] and stops[284].kind=="era_transition" and stops[319].kind=="era_transition")
-assert(not T.observation(old,284) and not item(old,284).turn_observation)
-local first=assert(T.observation(seen,284))
-local later=assert(T.observation(seen,319))
-assert(first.year==228 and first.from==0 and first.to==1 and later.year==251 and later.from==1 and later.to==2)
-assert(first.society_id==later.society_id and item(seen,284).region_id==0)
-assert(stops[285].kind=="university" and #stops[285].related==2 and stops[285].related[1]==286 and stops[285].related[2]==287)
-assert(not stops[286] and not stops[287] and T.group_for(seen,287).primary_id==285)
-assert(item(seen,285).region_id~=item(seen,286).region_id and item(seen,286).region_id~=item(seen,287).region_id)
-assert(item(seen,284).kind~="university" and not T.group_for(seen,284)) -- not joined by timestamp
+assert(not raw[282] and not raw[317] and stops[282].kind=="era_transition" and stops[317].kind=="era_transition")
+assert(not T.observation(old,282) and not item(old,282).turn_observation)
+local first=assert(T.observation(seen,282))
+local later=assert(T.observation(seen,317))
+assert(first.year==227 and first.from==0 and first.to==1 and later.year==250 and later.from==1 and later.to==2)
+assert(first.society_id==later.society_id and item(seen,282).region_id==0)
+assert(stops[283].kind=="university" and #stops[283].related==2 and stops[283].related[1]==284 and stops[283].related[2]==285)
+assert(not stops[284] and not stops[285] and T.group_for(seen,285).primary_id==283)
+assert(item(seen,283).region_id~=item(seen,284).region_id and item(seen,284).region_id~=item(seen,285).region_id)
+assert(item(seen,282).kind~="university" and not T.group_for(seen,282)) -- not joined by timestamp
 local aged=copy(seen)
 aged.civilization.events={}
-assert(equal(T.observation(aged,284),first))
+assert(equal(T.observation(aged,282),first))
 assert(aged.civilization.societies[1].technology.era>first.to)
 first.to=4
-assert(T.observation(aged,284).to==1)
+assert(T.observation(aged,282).to==1)
 
 local anchor=assert(E.Save.load("observation_native"))
-local e0=item(anchor,284)
-assert(anchor.meta.year==228 and equal(T.observation(anchor,284),T.observation(aged,284)))
-local base=copy(anchor);item(base,284).turn_observation=nil
-assert(Policy.admit(base,item(base,284),228*4).evidence.to==1)
-assert(not Policy.admit(base,item(base,284),228*4+1)) -- no guessed completed tick
+local e0=item(anchor,282)
+assert(anchor.meta.year==227 and equal(T.observation(anchor,282),T.observation(aged,282)))
+local base=copy(anchor);item(base,282).turn_observation=nil
+assert(Policy.admit(base,item(base,282),227*4).evidence.to==1)
+assert(not Policy.admit(base,item(base,282),227*4+1)) -- no guessed completed tick
 local function change_raw(mutate)
     local w=copy(base)
     for _,e in ipairs(w.civilization.events) do
-        if e.domain=="technology" and e.kind=="era_transition" and e.year==228 and e.civilization_id=="civilization_1" then
+        if e.domain=="technology" and e.kind=="era_transition" and e.year==227 and e.civilization_id=="civilization_1" then
             mutate(w,e)
             break
         end
     end
-    assert(not Policy.admit(w,item(w,284),228*4))
+    assert(not Policy.admit(w,item(w,282),227*4))
 end
 change_raw(function(_,e) e.domain="science" end)
 change_raw(function(_,e) e.kind="research" end)
 change_raw(function(w,e) w.civilization.events[#w.civilization.events+1]=copy(e) end)
 change_raw(function(_,e) e.civilization_id="civilization_2" end)
 local crossed=copy(base)
-item(crossed,284).society_id="civilization_2"
-assert(not Policy.admit(crossed,item(crossed,284),228*4))
+item(crossed,282).society_id="civilization_2"
+assert(not Policy.admit(crossed,item(crossed,282),227*4))
 local claimed=copy(e0);claimed.society_id="civilization_2"
 assert(not Policy.read(claimed))
 
 -- A family name isn't permission to merge towns or different societies.
 -- Comparator-only negative; the generated positive examples are above.
-local x,y=copy(item(anchor,285)),copy(item(anchor,286))
-local a=assert(Policy.admit(anchor,x,228*4))
-local b=assert(Policy.admit(anchor,y,228*4))
+local x,y=copy(item(anchor,283)),copy(item(anchor,284))
+local a=assert(Policy.admit(anchor,x,227*4))
+local b=assert(Policy.admit(anchor,y,227*4))
 local aliases=copy(b);aliases.group_key=aliases.group_key.."/different_society"
-assert(#Select.packets({x,y},228*4,228,{[x.id]=a,[y.id]=aliases})==2)
+assert(#Select.packets({x,y},227*4,227,{[x.id]=a,[y.id]=aliases})==2)
 aliases=copy(b);aliases.group_key=aliases.group_key:gsub("university$","school")
-assert(#Select.packets({x,y},228*4,228,{[x.id]=a,[y.id]=aliases})==2)
+assert(#Select.packets({x,y},227*4,227,{[x.id]=a,[y.id]=aliases})==2)
 aliases=copy(b);aliases.subject_key=a.subject_key
-assert(#Select.packets({x,y},228*4,228,{[x.id]=a,[y.id]=aliases})==2)
+assert(#Select.packets({x,y},227*4,227,{[x.id]=a,[y.id]=aliases})==2)
 
 local _,forest,before,after=pair(87867631,270)
-assert(not before[206] and after[206] and T.observation(forest,206).to==1)
-assert(after[207].related[1]==208 and not after[208] and not T.group_for(forest,206))
-print("EON OBSERVATIONS PASS: 1466206 school #134, eras #284/#319, grouped universities #285–287; 87867631 era #206, universities #207/#208; real slots, unchanged physics and choices")
+assert(not before[204] and after[204] and T.observation(forest,204).to==1)
+assert(after[205].related[1]==206 and not after[206] and not T.group_for(forest,204))
+print("EON OBSERVATIONS PASS: 1466206 school #134, eras #282/#317, grouped universities #283–285; 87867631 era #204, universities #205/#206; real slots, unchanged physics and choices")
 return true

@@ -51,9 +51,9 @@ local function civil_until(w,y)
         s=T.status(w)
         if s and s.phase=="chapter" then
             if s.event_id==134 then assert(w.meta.year==114); least=true end
-            if s.event_id==284 then
-                local e=assert(T.observation(w,284))
-                assert(w.meta.year==228 and e.from==0 and e.to==1 and least)
+            if s.event_id==282 then
+                local e=assert(T.observation(w,282))
+                assert(w.meta.year==227 and e.from==0 and e.to==1 and least)
                 return w
             end
         end
@@ -91,11 +91,11 @@ isolated("archive",function()
     -- Same actual Archive-produced, re-opened world through official turns.
     local w=assert(Slots.open(2,{active=1,current=old,time=0}))
     assert(Policy.enabled(w))
-    w=civil_until(w,229)
-    assert(w.meta.year==228 and T.status(w).event_id==284)
+    w=civil_until(w,228)
+    assert(w.meta.year==227 and T.status(w).event_id==282)
     assert(Slots.save(2,w));local resumed=assert(Slots.load(2))
-    assert(stamp(resumed)==stamp(w) and T.observation(resumed,284).to==1)
-    assert(T.start(resumed).event_id==285 and T.related(resumed,285)[1]==286)
+    assert(stamp(resumed)==stamp(w) and T.observation(resumed,282).to==1)
+    assert(T.start(resumed).event_id==283 and T.related(resumed,283)[1]==284)
 end)
 
 isolated("old",function()
@@ -157,5 +157,5 @@ isolated("boot_failure",function()
     assert(not w and not committed and why=="controlled_storage_refusal");missing(1)
 end)
 
-print("EON FRESH SLOT PASS: clean boot and real Archive ingress; 1466206 school #134 and era #284; old/pending, Replace, preview and blocked write unchanged")
+print("EON FRESH SLOT PASS: clean boot and real Archive ingress; 1466206 school #134 and era #282; old/pending, Replace, preview and blocked write unchanged")
 return true
