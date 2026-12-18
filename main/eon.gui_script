@@ -4183,20 +4183,26 @@ local function draw_figures_reader(self,g)
     end
     local species,origin_year=ChronicleArt.origin(self.world,line.species_id,person.first_seen)
     local file=StoryFauna.shape(species,self.world.meta.seed)
-    local portrait,recipe=require("hybrid.figure_portrait").draw(line,person,rx,heading-120,math.min(147,detail*.42))
+    local epoch_style=require "scripts.figure_epoch_style"
+    local when=epoch_style.date(self.world,line,person,self.figure_actor_event or origin and origin.id)
+    local epoch=epoch_style.resolve(self.world,line,person,when)
+    local portrait,recipe=require("hybrid.figure_portrait").draw(line,person,rx,heading-120,math.min(147,detail*.42),epoch)
     if portrait then self.nodes[#self.nodes+1]=portrait
     else add_species_portrait(self,species,rx,heading-120,math.min(147,detail*.42),true,nil) end
     local known=species_by_id(self.world,line.species_id)
     if known then
         add_text(self,rx,heading-193,"ВИД РОДА · "..Story.names.display(self.world.meta.seed,known),.48,COLORS.accent)
     end
-    add_text(self,rx,heading-209,portrait and "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА" or species and ("ОБЛИК ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  "..origin_year.."-Й ГОД")
+    add_text(self,rx,heading-209,portrait and (epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."
+        or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or species and ("ОБЛИК ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  "..origin_year.."-Й ГОД")
         or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.40,COLORS.muted)
     if self.android_probe and self.figures_portrait_probe~=person then
         self.figures_portrait_probe=person
         print(("EON PORTRAIT FIGURE species=%s year=%s art=%s origin=%s"):format(
             line.species_id,tostring(person.first_seen),recipe and recipe.file or file or "record-only",tostring(origin_year)))
         if portrait then print(("EON FIGURE LIKENESS id=%s family=%s v=%d key=%d"):format(person.id,line.id,person.portrait.v,person.portrait.k)) end
+        if portrait then print(("EON FIGURE EPOCH id=%s y=%d style=%d form=%d proof=%d"):format(
+            person.id,when and when.year or 0,epoch and epoch.kit or 0,epoch and epoch.form or 0,epoch and epoch.source or 0)) end
     end
     local note=linked and FiguresReader.keeper_story(v) or FiguresReader.story(v)
     local dates=not linked and FiguresReader.life_labels(v,self.world.meta.year) or {}

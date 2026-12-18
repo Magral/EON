@@ -73,7 +73,7 @@ function M.describe(l,p)
     end
     return f
 end
-function M.draw(l,p,x,y,diameter)
+function M.draw(l,p,x,y,diameter,epoch)
     local f=M.describe(l,p)
     if not f then return end
     local h=diameter*.92
@@ -107,6 +107,12 @@ function M.draw(l,p,x,y,diameter)
         -- Morphology uses independent GUI children for the individual pigment.
         for _,n in ipairs(f.plan.portrait_nodes or {}) do dye(n) end
     else dye(root) end
+    if epoch and diameter>=75 then
+        local kit=gui.new_box_node(vmath.vector3(0,0,0),vmath.vector3(w,h,0))
+        gui.set_parent(kit,root,false)
+        gui.set_material(kit,"figure_epoch_kit")
+        gui.set(kit,"epoch_kit",vmath.vector4(epoch.form,epoch.kit,f.variation,0))
+    end
     return root,f
 end
 return M

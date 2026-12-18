@@ -3,6 +3,7 @@ local Context=require "scripts.figure_settlement_context"
 local House=require "scripts.house_duties"
 local Art=require "scripts.chronicle_art"
 local Geography=require "scripts.figure_settlement_story"
+local Epoch=require "scripts.figure_epoch_style"
 local M={}
 local labels={workshop_retool="МАСТЕРСКАЯ",partnership="ПОДДЕРЖКА ОБМЕНА"}
 function M.rows(self,v)
@@ -72,8 +73,8 @@ function M.document(w,v,row)
     return document
 end
 
-local function portrait(self,v,x,y,d)
-    local node=require("hybrid.figure_portrait").draw(v.line,v.person,x,y,d)
+local function portrait(self,v,x,y,d,epoch)
+    local node=require("hybrid.figure_portrait").draw(v.line,v.person,x,y,d,epoch)
     if node then self.nodes[#self.nodes+1]=node end
     return node
 end
@@ -98,8 +99,11 @@ function M.draw(self,v,g,state,rows,ui)
     ui.box(self,px,cy,pw-3,h-3,C.panel)
     ui.text(self,px,top-23,labels[row.action],.49,C.accent)
     ui.box(self,px,top-40,pw-34,1,C.border)
-    local has_portrait=(ui.portrait or portrait)(self,v,px,cy,math.min(264,h-67,pw-25))
-    ui.text(self,px,floor+21,has_portrait and "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА" or "ЛИЧНЫЙ ПОРТРЕТ НЕ СОХРАНИЛСЯ",.43,C.muted)
+    local when=document and Epoch.date(self.world,v.line,v.person,row.chapter_id)
+    local epoch=Epoch.resolve(self.world,v.line,v.person,when)
+    local has_portrait=(ui.portrait or portrait)(self,v,px,cy,math.min(264,h-67,pw-25),epoch)
+    ui.text(self,px,floor+21,has_portrait and (epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ"
+        or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or "ЛИЧНЫЙ ПОРТРЕТ НЕ СОХРАНИЛСЯ",.43,C.muted)
 
     ui.box(self,dx,cy,dw,h,C.border)
     ui.box(self,dx,cy,dw-3,h-3,C.panel)
