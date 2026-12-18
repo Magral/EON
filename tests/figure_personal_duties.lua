@@ -66,9 +66,14 @@ w=assert(T.act_on_house_duty(w,choice,save))
 local select_for=function(world, i) return assert(Reader.select(world,1,i)) end
 local pending={world=w,world_index=1,figure_person=8}
 assert(#Personal.rows(pending,select_for(w,8))==0
-    and not Personal.action(pending,select_for(w,8),"figure_personal_open"))
+    and not Personal.action(pending,select_for(w,8),"figure_personal_open")
+    and not Personal.house_summary(pending,select_for(w,8))
+    and not Personal.house_action(pending,select_for(w,8),"figure_house_receipt_open"))
 local ordinary=until_year(civic,121)
-assert(#Personal.rows({world=ordinary,world_index=1},select_for(ordinary,8))==0)
+local ordinary_host={world=ordinary,world_index=1}
+assert(#Personal.rows(ordinary_host,select_for(ordinary,8))==0
+    and not Personal.house_summary(ordinary_host,select_for(ordinary,8)),
+    "communal result must not become a house deed")
 w=until_year(assert(Slots.load(1)),121)
 local parent,v=select_for(w,4),select_for(w,8)
 local before=stamp(w)
@@ -76,6 +81,16 @@ local self={world=w,world_index=1,figure_person=8}
 assert(#Personal.rows(self,parent)==0 and not Personal.action(self,parent,"figure_personal_open"))
 local alias={line=v.line,person={id=parent.person.id,name=v.person.name}}
 assert(#Personal.rows(self,alias)==0,"using name instead of exact ID")
+local house={world=w,world_index=1,figure_line=1,figure_person=4}
+local recent=assert(Personal.house_summary(house,parent))
+assert(recent.actor.person==v.person and recent.row.chapter_id==146 and recent.row.year==121
+    and recent.label:find("расход: 0,2 ед.",1,true) and recent.label:find("Производство усилено",1,true))
+assert(Personal.house_summary(house,v)==recent,"switching displayed person must reuse exact house archive")
+assert(Personal.house_action(house,parent,"figure_house_receipt_open"))
+assert(Personal.house_active(house,parent)==recent and not Personal.house_active(house,v))
+house.world_index=2;assert(not Personal.house_active(house,parent));house.world_index=1
+assert(Personal.house_action(house,parent,"figure_house_receipt_back"))
+assert(house.figure_line==1 and house.figure_person==parent.person_index and not Personal.house_active(house,parent))
 assert(#Context.snapshot(self,v.line).records==1,"separate communal record missing")
 assert(Context.action(self,v,"figure_context_open") and not Personal.action(self,v,"figure_personal_open"))
 assert(Context.action(self,v,"figure_context_back"))

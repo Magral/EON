@@ -219,6 +219,18 @@ assert(tw[1].a.person==parent.id and tw[1].a.remaining==1 and tw[2].a.person==sy
 local tr=assert(project_entry(continuing,tid,"strategic_finished"));assert(tr.data.measure.materials==.08)
 local retained_roles=V.read(continuing,line(continuing,parent.house_id)).personal
 assert(#retained_roles==2)
+local rr
+local Reader=require "scripts.figures_reader"
+for i,l in ipairs(Reader.lines(continuing)) do
+    if l.id==parent.house_id then rr=Reader.select(continuing,i,1);break end
+end
+local house_host={world=continuing,world_index=1}
+local completed=assert(Panel and require("scripts.figure_personal_duties").house_summary(house_host,rr))
+assert(completed.actor.person.id==tw[2].a.person and completed.row.chapter_id==tw[2].e.id
+    and completed.title:find("ЭТАП 2",1,true) and completed.label:find("расход: 0,04 ед.",1,true)
+    and completed.label:find("Поставка:",1,true))
+assert(retained_roles[2],"the other participant's paid stage remains in the archive")
+
 local p=find(T.passage_offers(continuing,59),"kind","materials")
 assert(p and p.project==tid,"a real permit may now be offered; it was not given as the work result")
 local signed=assert(T.sign_passage(continuing,p,yes))

@@ -4114,6 +4114,14 @@ end
 local function draw_figures_reader(self,g)
     local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
     if not v then self.figure_line,self.figure_episode=nil,nil; return end
+    local personal=require "scripts.figure_personal_duties"
+    local house_receipt=personal.house_active(self,v)
+    if house_receipt then
+        personal.draw(self,house_receipt.actor,g,{index=1,house=true},{house_receipt.row},
+            {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS})
+        return
+    end
+    self.figure_house_receipt=nil
     local gallery=require "scripts.figure_epoch_gallery"
     local gallery_rows=gallery.active(self,v)
     if gallery_rows then
@@ -4122,7 +4130,6 @@ local function draw_figures_reader(self,g)
         return
     end
     self.figure_epoch_gallery=nil
-    local personal=require "scripts.figure_personal_duties"
     local personal_state,personal_rows=personal.active(self,v)
     if personal_state then
         personal.draw(self,v,g,personal_state,personal_rows,{box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS})
@@ -4159,6 +4166,7 @@ local function draw_figures_reader(self,g)
     local gold=COLORS.selected
     local linked=self.figure_actor_event~=nil
     local origin=self.figure_origin
+    local last_work=not linked and not origin and personal.house_summary(self,v)
     add_text(self,cx,heading,linked and "ЛИЧНАЯ ЗАПИСЬ" or ("РОД «"..line.name.."»"),.80,gold)
     if not linked then add_button(self,lx,heading,166,30,"ДЕРЕВО РОДА","figure_tree_open",false) end
     if not linked and personal.rows(self,v)[1] then
@@ -4181,7 +4189,7 @@ local function draw_figures_reader(self,g)
     local last=linked and first or math.min(#line.people,first+FiguresReader.PAGE_SIZE-1)
     for i=first,last do
         local p=line.people[i]
-        local y=heading-89-(i-first)*49
+        local y=heading-89-(i-first)*(last_work and 35 or 49)
         add_box(self,lx,y,col,1,COLORS.border)
         local period=p.birth_year and (p.birth_year..(p.death_year and " — "..p.death_year or "")) or
             ("С "..p.first_seen.."-ГО")
@@ -4190,10 +4198,20 @@ local function draw_figures_reader(self,g)
         local when=add_text(self,lx+col*.46,y+6,period,.51,COLORS.muted)
         gui.set_pivot(when,gui.PIVOT_E)
         if not linked then
-            local hit=add_box(self,lx,y+6,col,42,vmath.vector4(0,0,0,0))
+            local hit=add_box(self,lx,y+6,col,last_work and 32 or 42,vmath.vector4(0,0,0,0))
             self.buttons[#self.buttons+1]={node=hit,action="figure_member_"..i}
         end
         if i==v.person_index then add_box(self,lx-col*.49,y+7,2,34,gold) end
+    end
+    if last_work then
+        local y=heading-273
+        add_box(self,lx,y,col-10,63,COLORS.panel_alt)
+        add_box(self,lx,y+31,col-11,1,COLORS.border)
+        add_text(self,lx,y+19,"ИТОГ РОДА  ·  "..last_work.row.year.."-Й ГОД  ·  "..last_work.title,.45,COLORS.accent)
+        add_text(self,lx,y+3,last_work.label,.44,COLORS.text)
+        local bw=math.min(col-46,218)
+        local label=compact_species_name("ЗАПИСЬ · "..last_work.actor.person.name,bw-24,.46)
+        add_button(self,lx,y-17,bw,23,label,"figure_house_receipt_open",false)
     end
     local species,origin_year=ChronicleArt.origin(self.world,line.species_id,person.first_seen)
     local file=StoryFauna.shape(species,self.world.meta.seed)
@@ -4302,6 +4320,7 @@ local function draw_history(self, g)
     end
     if self.figure_line then return draw_figures_reader(self,g) end
     self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
+    self.figure_house_receipt,self.figure_house_summary_cache=nil,nil
     self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil
     if self.story_open then return Story.draw(self,g,Story.ui) end
     local center, heading_y = g.width * .5, g.height - 78
@@ -5663,6 +5682,7 @@ end
 
 local function set_world(self, world, index, save_blocked)
     self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
+    self.figure_house_receipt,self.figure_house_summary_cache=nil,nil
     self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil
     self.projects_sheet,self.projects_entry,self.projects_preview=nil,nil,nil
     self.shore_survey_anchor,self.shore_survey_modal,self.shore_survey_error,self.shore_survey_unsaved=nil,nil,nil,nil
@@ -6187,6 +6207,20 @@ local function apply_action(self, action)
             end
             return
         elseif self.figure_epoch_gallery and action~="figure_close" then return end
+        if action=="figure_house_receipt_open" or action=="figure_house_receipt_back" then
+            local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
+            local personal=require "scripts.figure_personal_duties"
+            if v and personal.house_action(self,v,action) then
+                self.scene_dirty=true
+                if self.android_probe then
+                    local t=personal.house_active(self,v)
+                    print(("EON HOUSE RECEIPT %s selected=%s performer=%s entry=%s year=%d season=%d"):format(
+                        action,v.person.id,t and t.actor.person.id or "-",t and t.row.chapter_id or "-",
+                        self.world.meta.year,self.world.planet.climate.season_index))
+                end
+            end
+            return
+        elseif self.figure_house_receipt and action~="figure_close" then return end
         if action:sub(1,16)=="figure_personal_" then
             local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
             local personal=require "scripts.figure_personal_duties"
@@ -6301,6 +6335,7 @@ local function apply_action(self, action)
         return
     elseif self.figure_line and action:sub(1,5)=="view_" then
         self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
+        self.figure_house_receipt,self.figure_house_summary_cache=nil,nil
         self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil
         self.figure_actor_event,self.figure_origin,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil,nil
     end

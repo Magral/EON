@@ -52,13 +52,15 @@ function M.document(w,v,row)
         and work.person==v.person.id and work.name==v.person.name and work.house==v.line.id
         and work.town==v.line.settlement_id and work.society==v.line.society_id) then return end
     local m=e.data.measure
-    local document={}
+    local document={materials=m.materials,stage=work.stage}
     if work.family=="craft" then
+        document.industry=m.industry_added
         document.title="Переоснащение мастерской"
         document.did="Отвечал за переоснащение. На работу ушла часть местных запасов."
         document.effect="Мастерская завершила переоснащение. Производство общества усилилось."
     else
         local route=m.route
+        document.route_amount,document.route_goods=route.amount,route.goods
         local cargo=route.goods=="food" and "пищу" or route.goods=="materials" and "материалы" or "груз"
         document.title=work.stage==1 and "Первый этап поддержки обмена" or "Второй этап поддержки обмена"
         document.did="Отвечал за поддержку обмена. Из региона "..route.from_region.." в регион "..route.to_region.." доставили "..cargo.."."
@@ -96,6 +98,79 @@ function M.chapter(self,project)
     for _,row in ipairs(M.rows(self,v)) do
         if row.chapter_id==e.id and row.receipt_ref==e.ref and M.document(self.world,v,row) then return v,row end
     end
+end
+
+local function amount(v)
+    if v<.00005 then return "меньше 0,0001" end
+    return (("%.4f"):format(v):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
+end
+-- Scoped to the currently opened house. Cache the exact archive projection
+-- across person selection; never scan all houses or rebuild on each redraw.
+function M.house_summary(self,v)
+    local snapshot=Context.snapshot(self,v.line)
+    local memo=self.figure_house_summary_cache
+    if memo and memo.snapshot==snapshot then return memo.target end
+    local latest={}
+    for _,r in ipairs(snapshot.personal) do
+        if r.scope=="person" and r.status=="completed" and labels[r.action]
+            and r.holder_id and r.receipt_ref and type(r.chapter_id)=="number" then latest[#latest+1]=r end
+    end
+    table.sort(latest,function(a,b)
+        return a.year>b.year or a.year==b.year and a.chapter_id>b.chapter_id
+    end)
+    local by_id={}
+    for i,person in ipairs(v.line.people) do
+        local id=person.id
+        if id then
+            if by_id[id]==nil then by_id[id]=i else by_id[id]=false end
+        end
+    end
+    local Reader=require "scripts.figures_reader"
+    local target
+    for _,r in ipairs(latest) do
+        local index=by_id[r.holder_id]
+        if index then
+            local actor=Reader.select(self.world,v.line_index,index)
+            local d=actor and actor.line==v.line and M.document(self.world,actor,r)
+            if d then
+                local cargo=d.route_goods=="food" and "пищи" or d.route_goods=="materials" and "материалов" or "груза"
+                local effect=d.industry and "Производство усилено"
+                    or "Поставка: "..amount(d.route_amount).." ед. "..cargo
+                target={actor=actor,row=r,title=labels[r.action]..(d.route_amount and (" · ЭТАП "..d.stage) or ""),
+                    label=effect.." · расход: "..amount(d.materials).." ед. мат."}
+                break
+            end
+        end
+    end
+    self.figure_house_summary_cache={snapshot=snapshot,target=target}
+    return target
+end
+
+function M.house_active(self,v)
+    local s=self.figure_house_receipt
+    if s and s.world==self.world and s.slot==self.world_index and s.line==v.line and s.person==v.person.id then
+        local t=M.house_summary(self,v)
+        if t and t.row.chapter_id==s.chapter and t.row.receipt_ref==s.ref then return t end
+    end
+end
+
+function M.house_action(self,v,action)
+    if action=="figure_house_receipt_back" then
+        local active=M.house_active(self,v)
+        self.figure_house_receipt=nil
+        return active~=nil
+    end
+    if action=="figure_house_receipt_open" and not (self.figure_origin or self.figure_actor_event or self.figure_tree
+        or self.figure_episode or self.figure_context or self.figure_personal_duties or self.figure_epoch_gallery
+        or self.figure_house_receipt) then
+        local t=M.house_summary(self,v)
+        if t and M.document(self.world,t.actor,t.row) then
+            self.figure_house_receipt={world=self.world,slot=self.world_index,line=v.line,person=v.person.id,
+                chapter=t.row.chapter_id,ref=t.row.receipt_ref}
+            return true
+        end
+    end
+    return false
 end
 
 local function portrait(self,v,x,y,d,epoch)
@@ -153,7 +228,8 @@ function M.draw(self,v,g,state,rows,ui)
     if #rows>1 then ui.text(self,cx,88,state.index.." / "..#rows,.47,C.muted) end
     local bw=math.min(214,width*.31)
     if rows[state.index-1] then ui.button(self,cx-width*.34,59,bw,34,"◀ ПОЗЖЕ","figure_personal_newer",false) end
-    ui.button(self,cx,59,bw,34,state.public and "К ГЛАВЕ" or "К ПЕРСОНАЖУ",state.public and "history_paid_back" or "figure_personal_back",true)
+    ui.button(self,cx,59,bw,34,state.public and "К ГЛАВЕ" or state.house and "К РОДУ" or "К ПЕРСОНАЖУ",
+        state.public and "history_paid_back" or state.house and "figure_house_receipt_back" or "figure_personal_back",true)
     if rows[state.index+1] then ui.button(self,cx+width*.34,59,bw,34,"РАНЬШЕ ▶","figure_personal_older",false) end
 end
 return M
