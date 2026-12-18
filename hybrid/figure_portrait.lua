@@ -1,0 +1,112 @@
+-- Personal Chronicle likeness. No picture in a save: the family keeps the
+-- illustrated species cutout/parts as observed, and each member keeps a tiny
+-- versioned pigment/morph key. Never sample mutable appearance on the reader.
+local Fauna=require "hybrid.story_fauna"
+local Morph=require "hybrid.story_morphology"
+local M={VERSION=1}
+local MOD=2147483647
+local function mix(seed,text)
+    local k=math.floor(tonumber(seed) or 0)%MOD
+    for i=1,#text do k=(k*131+text:byte(i))%MOD end
+    for _=1,3 do k=(k*48271+17)%MOD end
+    return k
+end
+local function q(n)return math.floor(n*1000+.5) end
+function M.record(w,l,p)
+    if not (w.civilization and w.civilization.founding_families_version==1 and p and l and p.lineage_id==l.id
+        and l.species_id==p.species_id and type(p.id)=="string") then return end
+    if p.portrait then return end
+    local b=l.portrait_base
+    if not b then
+        local sp
+        for _,s in ipairs(w.planet.biosphere.species or {}) do if s.id==l.species_id then sp=s;break end end
+        local file,ratio,tint,_,plan=Fauna.shape(sp,w.meta.seed)
+        if not file then return end
+        -- All members pictured from the same observation share this immutable
+        -- base; do not duplicate plant fronds or mineral plates per person.
+        b={v=1,s=l.species_id,f=file,r=q(ratio),t={q(tint[1]),q(tint[2]),q(tint[3])},
+           k=mix(w.meta.seed,l.id..":"..l.species_id)}
+        if plan then
+            b.kind=plan.kind;b.parts={}
+            for _,e in ipairs(plan.parts) do
+                b.parts[#b.parts+1]={e.sprite,q(e.x),q(e.y),q(e.w),q(e.h),q(e.angle or 0),
+                    q(e.shade or 1),e.pivot=="center" and 1 or 0,e.mirror and 1 or 0}
+            end
+        end
+        l.portrait_base=b
+    end
+    if b.v==1 and b.s==p.species_id then
+        p.portrait={v=1,k=mix(b.k,p.id)}
+    end
+end
+local pigments={
+    {.96,.63,.24},{.35,.76,.69},{.80,.36,.22},{.72,.59,.79},
+    {.90,.78,.48},{.43,.68,.45},{.56,.69,.83},{.71,.41,.42}
+}
+local function random(k)
+    return function()k=(k*48271+17)%MOD; return k/MOD end
+end
+function M.describe(l,p)
+    if not (p and l and p.lineage_id==l.id and l.species_id==p.species_id) then return end
+    local b,r=l.portrait_base,p.portrait
+    if not (b and b.v==1 and b.s==l.species_id and type(b.k)=="number"
+        and type(b.f)=="string" and type(b.r)=="number" and type(b.t)=="table"
+        and r and r.v==1 and type(r.k)=="number") then return end
+    local roll=random(r.k)
+    local family=pigments[1+b.k%#pigments]
+    local individual=pigments[1+math.floor(roll()*#pigments)]
+    local f={file=b.f,ratio=b.r*.001*(.87+.28*roll()),tint={b.t[1]*.001,b.t[2]*.001,b.t[3]*.001},
+        family=family,ink=individual,pose=(roll()-.5)*2,mark_x=roll(),mark_y=roll(),variation=roll(),
+        flip=roll()<.5 and -1 or 1}
+    if b.parts and b.kind then
+        local plan={ratio=f.ratio,kind=b.kind,parts={}}
+        for i,e in ipairs(b.parts) do
+            -- Shift anchored painted parts gently; preserve overlaps, joints
+            -- and the count and type of organs recorded for this species.
+            local shape=.96+.09*roll()
+            local lean=(roll()-.5)*(e[8]==1 and 5 or 13)
+            plan.parts[i]={sprite=e[1],x=e[2]*.001,y=e[3]*.001,
+                w=e[4]*.001*shape,h=e[5]*.001*(.94+.14*roll()),
+                angle=e[6]*.001+lean,shade=e[7]*.001,pivot=e[8]==1 and "center" or nil,mirror=e[9]==1}
+        end
+        f.plan=plan
+    end
+    return f
+end
+function M.draw(l,p,x,y,diameter)
+    local f=M.describe(l,p)
+    if not f then return end
+    local h=diameter*.92
+    local w=h*f.ratio
+    if w>diameter*.99 then h=h*(diameter*.99/w);w=diameter*.99 end
+    local root
+    if f.plan then
+        f.plan.portrait_nodes={}
+        root=Morph.mount(f.plan,x,y,w,h,{f.tint[1],f.tint[2],f.tint[3],1},{portrait=true})
+    else
+        root=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(w,h,0))
+        gui.set_texture(root,"story_fauna");gui.play_flipbook(root,f.file)
+        gui.set_color(root,vmath.vector4(f.tint[1],f.tint[2],f.tint[3],1))
+    end
+    -- Screen-space bounds are measured via the GUI transform, not assumed
+    -- from a particular phone resolution or logical design reference.
+    local a=gui.get_screen_position(root)
+    gui.set_position(root,vmath.vector3(x+w,y+h,0))
+    local nextpos=gui.get_screen_position(root)
+    gui.set_position(root,vmath.vector3(x,y,0))
+    local bounds=vmath.vector4(a.x,a.y,math.max(1,nextpos.x-a.x),math.max(1,nextpos.y-a.y))
+    gui.set_scale(root,vmath.vector3(f.flip,1,1))
+    local function dye(n)
+        gui.set_material(n,"figure_paint")
+        gui.set(n,"figure_frame",bounds)
+        gui.set(n,"figure_ink",vmath.vector4(f.ink[1],f.ink[2],f.ink[3],f.pose))
+        gui.set(n,"family_ink",vmath.vector4(f.family[1],f.family[2],f.family[3],f.variation))
+        gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,f.plan and 0 or f.flip,f.flip))
+    end
+    if f.plan then
+        -- Morphology uses independent GUI children for the individual pigment.
+        for _,n in ipairs(f.plan.portrait_nodes or {}) do dye(n) end
+    else dye(root) end
+    return root,f
+end
+return M

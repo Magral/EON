@@ -38,6 +38,7 @@ local function add_person(world,registry,line,town,year,parent)
         parent.children=parent.children+1
         parent.last_birth=year
     end
+    require("hybrid.figure_portrait").record(world,line,p)
     line.people[#line.people+1]=p
     record(registry,p,town,year,parent and "birth" or "observed")
     return p

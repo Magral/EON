@@ -69,11 +69,12 @@ function M.draw(self,g,v,view,ui)
         local hit=ui.box(self,x,y,nodew-3,nodeh-3,C.panel)
         local label=p.death_year and ("Жизнь до "..p.death_year.." г.")
             or p.status=="untraced" and "След потерян" or "В поселении"
-        -- If the individual portrait module has a saved single-layer recipe,
-        -- paint it once (one GUI node). No generic "face" for a missing record.
+        -- Keep this view bounded even when a family has many layered bodies.
+        -- Never substitute a generic "face" for a missing individual record.
         local base=v.line.portrait_base
-        local portrait=ui.portrait and nodew>=130 and type(base)=="table" and not base.parts
-            and ui.portrait(v.line,p,x-nodew*.5+25,y,34)
+        local cheap=type(base)=="table" and (not base.parts or #base.parts*#view.nodes<=120)
+        local portrait=ui.portrait and nodew>=130 and cheap and ui.portrait(v.line,p,x-nodew*.5+25,y,34)
+        if portrait then self.nodes[#self.nodes+1]=portrait end
         local tx=x+(portrait and 17 or 0)
         ui.text(self,tx,y+9,p.name,.64,on and C.selected or C.text)
         ui.text(self,tx,y-13,label,.42,C.muted)

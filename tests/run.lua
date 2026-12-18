@@ -3198,6 +3198,10 @@ test("historical ocean settlements show only their recorded aquatic residents", 
     dofile("tests/story_ocean_residents.lua")
 end)
 
+test("individual portrait recipes survive an ordinary birth, death and reload in two worlds", function()
+    dofile("tests/figure_portrait.lua")
+end)
+
 test("species nomenclature agrees across retained chapters, cards and populations", function()
     dofile("tests/species_names.lua")
 end)

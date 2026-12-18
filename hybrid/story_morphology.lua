@@ -100,6 +100,7 @@ function M.mount(plan,x,y,w,h,color,opts)
         gui.play_flipbook(node,p.sprite)
         gui.set_pivot(node,p.pivot=="center" and gui.PIVOT_CENTER or (p.sprite=="morph_crown" and gui.PIVOT_S or gui.PIVOT_W))
         gui.set_parent(node,root,false)
+        if plan.portrait_nodes then plan.portrait_nodes[#plan.portrait_nodes+1]=node end
         gui.set_inherit_alpha(node,true)
         local lush=plan.kind=="canopy" and p.sprite=="morph_frond"
         gui.set_color(node,vmath.vector4(color[1]*p.shade*(lush and .93 or 1),color[2]*p.shade,

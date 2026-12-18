@@ -67,3 +67,5 @@ materials {
   name: "civic_home"
   material: "/hybrid/civic_home.material"
 }
+
+materials { name: "figure_paint" material: "/hybrid/figure_paint.material" }
