@@ -115,15 +115,36 @@ local function run(kind)
     assert(s.world==old and stamp(old)==before and s.projects_sheet.error)
     press(s,"projects_confirm",save)
     assert(s.projects_sheet.result.kind=="passage_signed" and #T.passage_journal(s.world)==1)
-    local _,signed=draw(s)
+    local next_step,signed=draw(s)
+    assert(next_step.projects_signed_work and signed:find("К НАЗНАЧЕНИЮ",1,true))
     assert(signed:find("Работа ещё не назначена.",1,true))
     assert(s.world.meta.year==492 and s.world.creator.influence==echo)
-    press(s,"projects_list")
-    draw(s)
-    assert(s.projects_sheet.visible[1].quote.command=="use")
+    local signed_stamp=stamp(s.world)
+    local false_receipt=copy(s.projects_sheet.result)
+    false_receipt.data.other="wrong-settlement"
+    local actual=s.projects_sheet.result
+    s.projects_sheet.result=false_receipt
+    assert(not draw(s).projects_signed_work)
+    press(s,"projects_signed_work")
+    assert(s.projects_sheet.result==false_receipt and not s.projects_sheet.quote)
+    s.projects_sheet.result=actual
+    local revised=host(copy(s.world),60)
+    local _,soc=E.Civilization.region(revised.world,60)
+    local _,partner=E.Civilization.region(revised.world,59)
+    local relation=assert(E.Politics.relation(revised.world,soc.id,partner.id))
+    relation.treaty="war"
+    draw(revised)
+    press(revised,"projects_open")
+    assert(revised.projects_sheet)
+    revised.projects_sheet.result=actual
+    assert(not draw(revised).projects_signed_work)
+    press(revised,"projects_signed_work")
+    assert(revised.projects_sheet.result==actual and not revised.projects_sheet.quote)
+    press(s,"projects_signed_work")
+    assert(stamp(s.world)==signed_stamp and s.projects_sheet.quote.command=="use"
+        and not s.projects_sheet.result and slots==1 and #T.passage_journal(s.world)==1)
     local right=T.passage_rights(s.world)[1]
     assert(right.mode==kind and right.to==60 and right.from==59)
-    press(s,"projects_pick_1")
     local cmd,price=draw(s)
     assert(cmd.projects_confirm and price:find("не списывает ресурсы",1,true))
     press(s,"projects_confirm",save)

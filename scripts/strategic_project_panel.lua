@@ -95,6 +95,24 @@ local function quotes(w,region)
     for _,row in ipairs(local_offers) do items[#items+1]=row end
     return items
 end
+-- A signature grants a specific existing right, not an order. Resolve
+-- its currently usable action by identity rather than by list position.
+local function signed_action(p,items)
+    local e=p.result
+    local d=e and e.data
+    if not (e and e.kind=="passage_signed" and e.region_id==p.region and d
+        and d.phase==e.kind and type(d.id)=="string" and d.measure
+        and finite(d.measure.until_year)) then return end
+    for _,row in ipairs(items) do
+        local q=row.quote
+        if row.flow=="passage_act" and q.command=="use" and q.available==true and not q.plan
+            and q.id==d.id and q.project==d.project and q.kind==d.mode and q.field==d.field
+            and q.actor==d.actor and q.partner==d.partner and q.town==d.town and q.other==d.other
+            and q.region==p.region and q.destination==d.destination and q.expires==d.measure.until_year then
+            return q
+        end
+    end
+end
 local function state(s)
     local w,r=s.world,s.selected_region
     local cache=s.projects_preview
@@ -355,8 +373,17 @@ function M.draw(s,g,u)
         u.text(s,x,top-94,"ГОД "..e.year..fee,.49,c.text)
         text(s,u,x,top-124,w-48,p.result_note or note or (stage and "Решение сохранено. Время не изменилось."
             or "Работы могут начаться в следующих ходах."),.51,c.muted)
-        u.button(s,x-91,bottom+26,168,34,"К СПИСКУ","projects_list",false)
-        close(x+91,bottom+26,168)
+        local next_work=signed_action(p,items)
+        if next_work then
+            local wing=math.min(108,(w-54)*.23)
+            local body=math.min(250,w-2*wing-58)
+            u.button(s,x-w*.5+18+wing*.5,bottom+26,wing,34,"К СПИСКУ","projects_list",false)
+            u.button(s,x,bottom+26,body,37,"К НАЗНАЧЕНИЮ","projects_signed_work",true)
+            close(x+w*.5-18-wing*.5,bottom+26,wing)
+        else
+            u.button(s,x-91,bottom+26,168,34,"К СПИСКУ","projects_list",false)
+            close(x+91,bottom+26,168)
+        end
         return
     end
     if p.quote then
@@ -552,6 +579,13 @@ function M.action(s,action,persist,focus)
             s.projects_sheet=nil
         elseif action=="projects_list" then
             p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=nil,nil,nil,nil,nil,nil
+        elseif action=="projects_signed_work" then
+            if p.result and p.result.kind=="passage_signed" then
+                local work=signed_action(p,Passage.entries(s.world,p.region))
+                if work then
+                    p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=work,"passage_act",nil,nil,nil,nil
+                end
+            end
         elseif action=="projects_next" and not (p.quote or p.result) then
             local items=state(s)
             local n=math.max(1,math.ceil(#items/2))
