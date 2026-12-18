@@ -2,6 +2,7 @@
 -- Society capabilities never establish ownership or a person's occupation.
 local Civic=require "scripts.civic_technology_rules"
 local Technology=require "scripts.technology"
+local Archive=require "scripts.figure_evidence_archive"
 local M={}
 local stages={
     tools={level=1,kit=1,material="local_stock"},
@@ -29,7 +30,7 @@ function M.date(w,line,p,event_id)
     if not (w and w.meta and natural(w.meta.year) and line and p and natural(p.first_seen)) then return end
     if event_id~=nil then
         local match
-        for _,e in ipairs(w.chronicle.entries) do
+        for e in Archive.reader(w,line.society_id,true,true) do
             if e.id==event_id then
                 if match then return end
                 match=e
@@ -91,7 +92,7 @@ local function evidence(w,society,facts,until_date,check_ids)
     end
     local transition=eras[1].name.." → "..mechanical_name
     local milestones,mechanical,ids={},nil,check_ids and {} or nil
-    for _,e in ipairs(w.chronicle.entries) do
+    for e in Archive.reader(w,society.id,true,false) do
         if ids and natural(e.id) then ids[e.id]=ids[e.id] and 2 or 1 end
         if e.source=="civilization" and e.society_id==society.id and e.region_id==0
             and as_of(e,until_date,society.origin_year) then

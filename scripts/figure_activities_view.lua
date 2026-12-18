@@ -262,7 +262,7 @@ function M.read(w,line,include_counterparty)
             and row.documented_scope and row.documented_scope.counterparty
         return other and other.id==line.settlement_id and other.society_id==line.society_id and other.region_id==f.region_id
     end
-    for _,e in ipairs(w.chronicle.entries) do
+    for e in require("scripts.figure_evidence_archive").reader(w,line.society_id,false,true) do
         local a=House.evidence(e)
         if a and a.house==line.id and a.town==line.settlement_id and a.society==line.society_id and e.region_id==f.region_id then
             local actor=people[a.person]
@@ -274,11 +274,12 @@ function M.read(w,line,include_counterparty)
                     c.holder_id,c.holder_name,c.action,c.action_id,c.receipt_ref=a.person,a.name,e.data.family,a.project,e.ref
                     c.settlement_id,c.society_id,c.region_id=a.town,a.society,e.region_id
                     c.chapter_id=e.id
+                    c.compact_evidence=e.compact_evidence or nil
                     add(view.personal,c)
                 end
             end
         end
-        local c=M.chapter(w,e)
+        local c=not e.compact_evidence and M.chapter(w,e)
         if context(c) then add(c.scope=="creator" and view.creator or view.settlement,c) end
     end
     for _,c in ipairs(M.aid(w)) do

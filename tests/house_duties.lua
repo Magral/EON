@@ -230,6 +230,25 @@ assert(completed.actor.person.id==tw[2].a.person and completed.row.chapter_id==t
     and completed.title:find("ЭТАП 2",1,true) and completed.label:find("расход: 0,04 ед.",1,true)
     and completed.label:find("Поставка:",1,true))
 assert(retained_roles[2],"the other participant's paid stage remains in the archive")
+local Biography=require "scripts.figure_biography"
+local words,where=Biography.read(house_host,completed.actor)
+local document=assert(require("scripts.figure_personal_duties").document(continuing,completed.actor,completed.row))
+local incoming={food="Из другого поселения пришла пища",materials="Из другого поселения пришли материалы"}
+local outgoing={food="Поселение отправило пищу",materials="Поселение отправило материалы"}
+local delivery=(document.route_to==completed.row.region_id and incoming or outgoing)[document.route_goods]
+assert(delivery)
+assert(where==59 and words:find(tw[1].a.name,1,true) and words:find(tw[2].a.name,1,true)
+    and words:find("Первый этап вёл",1,true)
+    and words:find("После передачи",1,true) and words:find(delivery,1,true)
+    and not words:find("открыл",1,true) and not words:find("договор",1,true))
+local pruned=dup(continuing)
+local journal=pruned.chronicle.strategic_projects.journal
+for i=#journal,1,-1 do if journal[i].kind=="strategic_duty_handoff" then table.remove(journal,i) end end
+local other=Reader.select(pruned,completed.actor.line_index,completed.actor.person_index)
+local words_only=Biography.read({world=pruned,world_index=1},other)
+assert(words_only:find(tw[1].a.name,1,true) and words_only:find(tw[2].a.name,1,true)
+    and not words_only:find("передач",1,true),"two paid stages are not proof of a handoff")
+
 
 local p=find(T.passage_offers(continuing,59),"kind","materials")
 assert(p and p.project==tid,"a real permit may now be offered; it was not given as the work result")

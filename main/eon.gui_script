@@ -4243,12 +4243,19 @@ local function draw_figures_reader(self,g)
         if portrait then print(("EON FIGURE EPOCH id=%s y=%d style=%d form=%d proof=%d"):format(
             person.id,when and when.year or 0,epoch and epoch.kit or 0,epoch and epoch.form or 0,epoch and epoch.source or 0)) end
     end
-    local note=linked and FiguresReader.keeper_story(v) or FiguresReader.story(v)
+    local note,place
+    if not linked and not origin then note,place=require("scripts.figure_biography").read(self,v) end
+    note=note or (linked and FiguresReader.keeper_story(v) or FiguresReader.story(v))
     local dates=not linked and FiguresReader.life_labels(v,self.world.meta.year) or {}
     if #dates>0 then
         add_text(self,rx,heading-230,table.concat(dates,"  ·  "),.49,COLORS.accent)
     end
-    history_wrap(self,rx,heading-(#dates>0 and 250 or 226),detail-35,note,.53,COLORS.text)
+    local note_top=heading-(#dates>0 and 250 or 226)
+    if place then
+        add_text(self,rx,note_top+3,"МЕСТО ДЕЛА  ·  РЕГИОН "..place,.43,COLORS.accent)
+        note_top=note_top-12
+    end
+    history_wrap(self,rx,note_top,detail-35,note,.53,COLORS.text)
     if not linked and v.parent then
         add_button(self,rx-detail*.24,heading-327,detail*.44,30,
             "РОДИТЕЛЬ · "..line.people[v.parent].name,"figure_member_"..v.parent,false)

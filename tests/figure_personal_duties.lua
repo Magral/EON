@@ -140,6 +140,24 @@ for _,g in ipairs({{width=960,height=540,margin=30},{width=1200,height=540,margi
 end
 self.world_index=2;assert(not Personal.active(self,v));self.world_index=1
 assert(Personal.action(self,v,"figure_personal_back") and self.figure_person==8 and not self.figure_personal_duties)
+local Biography=require "scripts.figure_biography"
+local authored, place=Biography.read(self,v)
+assert(place==75 and authored:find("Ориэ передал поручение",1,true)
+    and authored:find("Нарош принял его",1,true) and authored:find("производство общества усилилось",1,true)
+    and not authored:find("121",1,true))
+assert(Biography.read(self,parent)==authored,"the transferor must not be made the performer")
+local unknown=Biography.read(self,select_for(w,1))
+assert(unknown=="О делах этого жителя в Хронике нет подтверждённых записей.")
+assert(Biography.read(ordinary_host,select_for(ordinary,8))==unknown,"communal work is not a personal act")
+assert(Biography.read(pending,select_for(pending.world,8))==unknown,"unpaid transfer is not a completed act")
+local detached=dup(w)
+for _,e in ipairs(detached.chronicle.strategic_projects.journal) do
+    if e.kind=="strategic_duty_handoff" then e.data.town="foreign_town" end
+end
+local lost={world=detached,world_index=1}
+local own=Biography.read(lost,select_for(detached,8))
+assert(own:find("отвечал Нарош",1,true) and not own:find("Ориэ",1,true))
+assert(Biography.read(lost,select_for(detached,4))==unknown)
 assert(stamp(w)==before)
 print("EON PERSONAL DUTIES",w.meta.seed,w.meta.year,v.person.id,rows[1].chapter_id,"owner only, separate from settlement, return/no save write")
 if sys.get_application_path then assert(Slots.save(1,w)) end

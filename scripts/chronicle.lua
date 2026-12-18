@@ -3,6 +3,7 @@ local TidalSurvey=require "scripts.kalduzh_tidal_survey"
 local ShaornCrossing=require "scripts.shaorn_crossing"
 local Projects=require "scripts.strategic_projects"
 local Passages=require "scripts.passage_contracts"
+local FamilyArchive=require "scripts.figure_evidence_archive"
 local M={}
 M.need_history=require("scripts.settlement_needs").history
 local function n(x,d) return tonumber(x) or d or 0 end
@@ -537,7 +538,7 @@ function M.collect(world,native_disaster)
             if related then e.related_id=p.id; break end
         end
         end
-        bounded(h.entries,e,384)
+        FamilyArchive.append(world,e)
     end
     return #pending
 end
@@ -570,7 +571,7 @@ function M.commit_civic_arrival(world,quote,command,key,event)
     row.subject_name=display_names(world)[row.society_id] or ""
     h.sequence=h.sequence+1
     row.id=h.sequence
-    bounded(h.entries,row,384)
+    FamilyArchive.append(world,row)
     return row.id
 end
 

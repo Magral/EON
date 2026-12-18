@@ -40,7 +40,7 @@ end
 function M.document(w,v,row)
     if row.scope~="person" or row.status~="completed" or row.holder_id~=v.person.id or not labels[row.action] then return end
     local e
-    for _,record in ipairs(w.chronicle.entries) do
+    for record in require("scripts.figure_evidence_archive").reader(w,v.line.society_id,false,true) do
         if record.id==row.chapter_id then
             if e then return end
             e=record
@@ -52,7 +52,8 @@ function M.document(w,v,row)
         and work.person==v.person.id and work.name==v.person.name and work.house==v.line.id
         and work.town==v.line.settlement_id and work.society==v.line.society_id) then return end
     local m=e.data.measure
-    local document={materials=m.materials,stage=work.stage}
+    local document={materials=m.materials,stage=work.stage,
+        other=e.data.other,partner=e.data.partner,destination=e.data.destination}
     if work.family=="craft" then
         document.industry=m.industry_added
         document.title="Переоснащение мастерской"
@@ -61,6 +62,7 @@ function M.document(w,v,row)
     else
         local route=m.route
         document.route_amount,document.route_goods=route.amount,route.goods
+        document.route_from,document.route_to=route.from_region,route.to_region
         local cargo=route.goods=="food" and "пищу" or route.goods=="materials" and "материалы" or "груз"
         document.title=work.stage==1 and "Первый этап поддержки обмена" or "Второй этап поддержки обмена"
         document.did="Отвечал за поддержку обмена. Из региона "..route.from_region.." в регион "..route.to_region.." доставили "..cargo.."."
@@ -193,7 +195,7 @@ function M.draw(self,v,g,state,rows,ui)
     local dw=width-pw-16
     local px=left+pw*.5
     local dx=left+pw+16+dw*.5
-    ui.text(self,cx,y,"ЛИЧНЫЕ ДЕЛА",.82,C.selected)
+    ui.text(self,cx,y,row.compact_evidence and "АРХИВ РОДА · КРАТКАЯ ЗАПИСЬ" or "ЛИЧНЫЕ ДЕЛА",.82,C.selected)
     ui.text(self,cx,y-25,tostring(v.person.name).."  ·  РОД «"..v.line.name.."»  ·  "..row.year.."-Й ГОД",.59,C.accent)
     ui.box(self,px,cy,pw,h,C.border)
     ui.box(self,px,cy,pw-3,h-3,C.panel)

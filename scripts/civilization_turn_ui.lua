@@ -125,6 +125,12 @@ function M.inline_decline(s)
 end
 
 local function status_of(s)
+    -- An old turn's missing full chapter is not the personal record being read.
+    -- Do not hide save failures, active choices or other errors.
+    if s.turn_message=="ЗАПИСЬ БОЛЬШЕ НЕ ХРАНИТСЯ" and s.view=="history" and s.figure_line
+        and not (s.turn_driving or s.turn_unsaved or s.save_blocked or s.creator_modal or s.legacy_modal) then
+        return "ЧТЕНИЕ РОДОВОГО АРХИВА  ·  ВРЕМЯ СТОИТ"
+    end
     if s.turn_message then return s.turn_message end
     local r=Turn.status(s.world)
     if s.turn_driving then return "ИДЁТ ХОД  ·  СЕЗОНОВ "..(s.legacy_steps or r and r.total or 0) end
