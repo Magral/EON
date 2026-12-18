@@ -201,10 +201,12 @@ local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost)
  local val=.87+.23*n4+.07*(n2-.5)
  return r*val,g*val,b*val,.23+snow*.54
 end
-function M.generate(seed,world)
+function M.generate(seed,world,quick,previous)
  local w,measure=field(seed,world)
- local n=M.RES
- local yaw,pitch,face_land=look(seed,w,measure)
+ local n=quick and 40 or M.RES
+ local yaw,pitch,face_land
+ if previous then yaw,pitch,face_land=previous.yaw,previous.pitch,previous.face_land
+ else yaw,pitch,face_land=look(seed,w,measure) end
  local function tick(row) if world and row%6==0 then coroutine.yield() end end
  local faces={}
  local points=0

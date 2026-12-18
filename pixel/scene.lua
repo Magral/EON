@@ -117,18 +117,45 @@ local function show_marker(p)
   gui.set_color(u,ink);gui.set_color(v,ink);gui.set_enabled(u,true);gui.set_enabled(v,true)
  end end
 end
+local function build_task(job,quick)
+ return coroutine.create(function()
+  return Tiles.generate(job.seed,job.snapshot,quick,not quick and job.facts or nil)
+ end)
+end
+local function install(self,job,data,facts,preview)
+ resource.set_buffer(hash("/pixel/dummy.bufferc"),data)
+ job.data,job.facts=data,facts
+ if not job.cam then job.cam=Camera.new(job) end
+ if self.android_probe then
+  print(("EON PIXEL MAP %s seed=%d y%d tiles=%d ms=%.1f"):format(preview and "PREVIEW" or "DETAIL",
+   job.seed,job.world.meta.year,facts.tile_count,(socket.gettime()-job.started)*1000))
+ end
+ request(self,job.cam,not preview)
+ self.scene_dirty=true
+end
 function M.tick(self,dt)
  local s=self.pixel_job
  if s and s.world==self.world and not s.failed and not s.done then
   local deadline=socket.gettime()+.0045
   repeat
    local ok,data,facts=coroutine.resume(s.task)
-   if not ok then s.failed=true;print("EON PIXEL MAP FALLBACK "..tostring(data));return end
+   if not ok then
+    if s.cam then
+     s.done=true;print("EON PIXEL MAP DETAIL RETAIN PREVIEW "..tostring(data))
+    else
+     s.failed=true;print("EON PIXEL MAP FALLBACK "..tostring(data))
+    end
+    break
+   end
    if coroutine.status(s.task)=="dead" then
-    resource.set_buffer(hash("/pixel/dummy.bufferc"),data)
-    s.data=data;s.facts=facts;s.done=true;s.cam=Camera.new(s)
-    request(self,s.cam,true)
-    self.scene_dirty=true
+    if s.preview then
+     install(self,s,data,facts,true)
+     s.preview=false
+     s.task=build_task(s,false)
+     break
+    end
+    s.done=true
+    install(self,s,data,facts,false)
    end
   until s.done or socket.gettime()>=deadline
  end
@@ -154,10 +181,14 @@ function M.draw(self,g,a)
  local w=self.world
  if not self.pixel_job or self.pixel_job.world~=w then
   local snapshot=Surface.snapshot(w,false)
-  self.pixel_job={world=w,snapshot=snapshot,task=coroutine.create(function()return Tiles.generate(w.meta.seed,snapshot)end)}
+  local old=self.pixel_job
+  local job={world=w,snapshot=snapshot,seed=w.meta.seed,started=socket.gettime(),
+   preview=not old or old.seed~=w.meta.seed}
+  job.task=build_task(job,job.preview)
+  self.pixel_job=job
  end
  local job=self.pixel_job
- if job.failed or not job.done then return false end
+ if job.failed or not job.cam then return false end
  local cam=job.cam
  local region=w.planet.map.regions[self.pixel_focus_region or 0]
  if region then
@@ -325,7 +356,8 @@ function M.draw(self,g,a)
   legend=permit=="materials" and "ПУНКТИР: ПРАВО НА ПОСТАВКУ" or "ПУНКТИР: ДОСТУП К ШКОЛЕ"
   if visible then legend=legend.."   ·   СТРЕЛКА: ФАКТ ПОСТАВКИ" end
  else
-  legend=visible and "ПОСТАВКИ ЗА ГОД  ·  ВЫБЕРИТЕ ПОСЕЛЕНИЕ" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА"
+  legend=visible and "ПОСТАВКИ ЗА ГОД  ·  ВЫБЕРИТЕ ПОСЕЛЕНИЕ"
+   or not job.done and "КАРТА УТОЧНЯЕТСЯ  ·  МОЖНО ВЫБРАТЬ ПОСЕЛЕНИЕ" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА"
  end
  a.modes(self,g,legend)
  return true
