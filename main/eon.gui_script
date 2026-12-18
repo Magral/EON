@@ -4101,6 +4101,17 @@ end
 local function draw_figures_reader(self,g)
     local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
     if not v then self.figure_line,self.figure_episode=nil,nil; return end
+    if self.figure_tree and self.figure_tree.line==v.line and not self.figure_actor_event then
+        local tree=require("scripts.figure_family_tree")
+        local page=tree.view(v.line,self.figure_tree.focus,self.world.meta.year)
+        if page then
+            local portraits=package and package.loaded and package.loaded["hybrid.figure_portrait"]
+            local paint=type(portraits)=="table" and portraits.draw
+            tree.draw(self,g,v,page,{box=add_box,text=add_text,button=add_button,colors=COLORS,portrait=paint})
+            return
+        end
+    end
+    self.figure_tree=nil
     if self.figure_episode and draw_figures_episode(self,g,v) then return end
     local person,line=v.person,v.line
     local cx=g.width*.5
@@ -4113,6 +4124,7 @@ local function draw_figures_reader(self,g)
     local linked=self.figure_actor_event~=nil
     local origin=self.figure_origin
     add_text(self,cx,heading,linked and "ЛИЧНАЯ ЗАПИСЬ" or ("РОД «"..line.name.."»"),.80,gold)
+    if not linked then add_button(self,lx,heading,166,30,"ДЕРЕВО РОДА","figure_tree_open",false) end
     if not linked and #FiguresReader.episodes(line)>0 then
         add_button(self,rx,heading,166,30,"ДЕЛО РОДА","figure_episode_first",true)
     end
@@ -6051,6 +6063,24 @@ local function apply_action(self, action)
     end
     if action=="figure_open" or (self.figure_line and action:sub(1,7)=="figure_") then
         if self.creator_modal then return end
+        if action:sub(1,12)=="figure_tree_" then
+            if self.figure_actor_event or self.figure_episode then return end
+            local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
+            if not v then return end
+            if action=="figure_tree_open" then self.figure_tree={line=v.line,focus=v.person_index}
+            elseif self.figure_tree and self.figure_tree.line==v.line then
+                local t=self.figure_tree
+                if action=="figure_tree_story" then self.figure_person=t.focus;self.figure_tree=nil
+                elseif action=="figure_tree_back" then self.figure_tree=nil
+                else
+                    local i=tonumber(action:match("^figure_tree_node_(%d+)$"))
+                    local page=require("scripts.figure_family_tree").view(v.line,t.focus,self.world.meta.year)
+                    if i and page and page.by_index[i] then t.focus=i end
+                end
+            end
+            self.scene_dirty=true
+            return
+        end
         if action=="figure_close" then
             if self.android_probe then
                 print("EON FIGURES CLOSE year="..self.world.meta.year.." season="..self.world.planet.climate.season_index)
