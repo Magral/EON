@@ -328,6 +328,27 @@ function M.step(cam,world)
    local rooted=rooted_lineage(resident and species[resident.species_id],region)
    local count=math.min(24,math.max(1,floor(math.sqrt(t.population)*.93+.01)))
    local placed={}
+   local function build(i,p,compact)
+     placed[#placed+1]=p
+     local ink=rooted and paint({.67,.45,.245},.89+.08*(i%3)) or {.80,.68,.44}
+     local y,stone=platform(p)
+     local h=i==1 and 2.92 or 1.94+(i%4)*.26
+     if compact then
+      -- Reserve the front of this enclosed foundation for the entrance.
+      -- Even the rooted vault's overhanging lip stays above the footing.
+      p={x=p.x,z=p.z-.38,w=p.w,d=p.d-.38,lo=p.lo,hi=p.hi}
+      h=h*.84
+     end
+     if rooted then
+      -- A dominant wide arch and two smaller silhouettes from the same
+      -- rooted lineage. Growth retains earlier profiles and plot positions.
+      local profile=i==1 and 1 or 2+(i+t.region_id+world.meta.seed)%2
+      local rise=profile==2 and h*1.14 or profile==3 and h*.75 or h
+      vault(p.x,p.z,y,p.w,p.d,rise,ink,profile)
+     else
+      dwelling(p,y,stone,h,i)
+     end
+   end
    local bias=(t.region_id%19)*.132
    for i=1,count do
     local radius=i==1 and 0 or 4.28*sqrt(i-1)
@@ -358,22 +379,12 @@ function M.step(cam,world)
       best={x=sx,z=sz,w=w,d=d,lo=surface_lo,hi=surface_hi,cost=cost}
      end
     end
-    if best then
-     local p=best
-     placed[#placed+1]=p
-     local ink=rooted and paint({.67,.45,.245},.89+.08*(i%3)) or {.80,.68,.44}
-     local y,stone=platform(p)
-     local h=i==1 and 2.92 or 1.94+(i%4)*.26
-     if rooted then
-      -- A dominant wide arch and two smaller silhouettes from the same
-      -- rooted lineage. Growth retains earlier profiles and plot positions.
-      local profile=i==1 and 1 or 2+(i+t.region_id+world.meta.seed)%2
-      local rise=profile==2 and h*1.14 or profile==3 and h*.75 or h
-      vault(p.x,p.z,y,p.w,p.d,rise,ink,profile)
-     else
-      dwelling(p,y,stone,h,i)
-     end
-    end
+    if best then build(i,best,false) end
+   end
+   if #placed==0 then
+    local compact=require("pixel.slope_plots").find(function(px,pz) return bed(s,px,pz) end,
+       x,z,t.region_id,count,Patch.STEP)
+    for _,p in ipairs(compact) do build(p.index,p,true) end
    end
    -- Decorative paths, not a record of trade or constructed roads.
    for i=2,#placed do

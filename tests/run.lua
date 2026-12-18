@@ -26,6 +26,7 @@ end
 
 test("dry inland relief has seamless joins and preserves wet terraces", require("tests.pixel_relief").run)
 test("aquatic settlement reefs grow deterministically within open water", require("tests.pixel_reef").run)
+test("compact settlement foundations stay on supported dry terrain", require("tests.pixel_slope_plots").run)
 
 test("вид: местообитания включают только области с реальной популяцией", function()
     local world=EON.WorldGen.generate(7600193)
