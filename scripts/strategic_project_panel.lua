@@ -181,6 +181,15 @@ local function settlement(w,id,region,actor)
             and finite(v.population) and v.population>0 then return v end
     end
 end
+-- Link to an authored partner, not to the nearest visible town.
+local function partner_site(s,q)
+    local cam=s.pixel_paint and s.pixel_paint.cam
+    if not (cam and cam.mode=="orbit" and actionable_joint(q)
+        and q.destination~=q.region and q.other~=q.town
+        and settlement(s.world,q.town,q.region,q.actor)
+        and settlement(s.world,q.other,q.destination,q.partner)) then return end
+    return q.destination
+end
 local paid_school={research=true,workshop_program=true,outreach_program=true}
 local school_followup={workshop_program="workshop_retool",outreach_program="outreach_lesson"}
 local function completed_course_quote(w,event)
@@ -336,7 +345,7 @@ function M.draw(s,g,u)
         return
     end
     local p=current(s)
-    if not p then s.projects_sheet=nil end
+    if not p then s.projects_sheet=nil else p.partner_link=nil end
     local items,active,last,right,preparation,school=state(s)
     if not p then
         local local_entry=#items>0 or active or last or right or preparation or school
@@ -431,6 +440,13 @@ function M.draw(s,g,u)
         end
         local can=live and (flow=="project" and live.available==true and s.world.creator.influence>=live.cost
             or flow~="project" and Passage.available(flow,live))
+        if can and flow=="project" and w>=490 then
+            local dest=partner_site(s,live)
+            if dest then
+                p.partner_link={key=q.key,stamp=q.stamp,region=dest}
+                u.button(s,x+inner*.5-68,top-23,128,26,"К НАСТАВНИКУ","projects_mentor_map",false)
+            end
+        end
         local note=can and (offer.note or "Расход Эха разовый. Успех не гарантирован.")
             or (q.plan and offer.note or (flow=="passage_act" and (Passage.work_limit(q) or "Пока нет нужных запасов или условий.")
                 or "Сейчас действие недоступно."))
@@ -591,6 +607,21 @@ function M.action(s,action,persist,focus)
             s.projects_sheet=nil
         elseif action=="projects_list" then
             p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=nil,nil,nil,nil,nil,nil
+        elseif action=="projects_mentor_map" then
+            local q,link=p.quote,p.partner_link
+            if q and p.flow=="project" and not p.result and link and link.key==q.key
+                and link.stamp==q.stamp and type(focus)=="function" then
+                for _,live in ipairs(Turn.strategic_offers(s.world,p.region) or {}) do
+                    if valid(live,p.region) and live.key==link.key and live.stamp==link.stamp
+                        and partner_site(s,live)==link.region then
+                        s.selected_region,s.region_species_pinned=link.region,false
+                        s.projects_sheet,s.projects_preview=nil,nil
+                        focus(s,link.region)
+                        probe(s,"MENTOR MAP",live.key)
+                        break
+                    end
+                end
+            end
         elseif action=="projects_signed_work" then
             if p.result and p.result.kind=="passage_signed" then
                 local work=signed_action(p,Passage.entries(s.world,p.region))

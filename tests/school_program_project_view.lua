@@ -314,7 +314,24 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
                 and projects:find("С НАСТАВНИКОМ ИЗ РЕГИОНА "..region,1,true))
             assert(E.Save.boundary_stamp(ready)==unchanged)
             local two=map;choose(two,"joint_research")
-            local _,qtext=draw(two)
+            local buttons,qtext=draw(two)
+            assert(buttons.projects_mentor_map and qtext:find("К НАСТАВНИКУ",1,true))
+            local route=open(ready,neighbor);choose(route,"joint_research");draw(route)
+            local target
+            local hold=assert(E.Save.boundary_stamp(ready))
+            assert(UI.action(route,"projects_mentor_map",function()error("unexpected write")end,
+                function(_,id)target=id end))
+            assert(target==region and route.selected_region==region and not route.projects_sheet
+                and route.world==ready and E.Save.boundary_stamp(ready)==hold)
+
+            local stale=copy(ready)
+            local gone=open(stale,neighbor);choose(gone,"joint_research");draw(gone)
+            assert(draw(gone).projects_mentor_map)
+            assert(E.Civilization.region(stale,region)).materials=0
+            assert(UI.action(gone,"projects_mentor_map",function()error("unexpected write")end,
+                function()error("stale research must not open another location")end))
+            assert(gone.selected_region==neighbor and gone.projects_sheet)
+
             local theme=seed==1466206 and "Инженерия" or "Биология"
             local subject=seed==1466206 and "по инженерии" or "по биологии"
             assert(qtext:find("Общая тема: "..theme,1,true)
