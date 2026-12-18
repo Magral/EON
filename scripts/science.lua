@@ -85,7 +85,7 @@ local function spend(s,amount)
     s.materials=positive(s.materials)-used
     return used
 end
-local function focus(v,s,r,institute,grid)
+local function focus(v,s,r,institute,grid,mature_research)
     local t=v.technology
     local scores={
         energy=.15+.55*(1-s.energy_coverage)+.40*(v.culture.conservation or 0),
@@ -98,7 +98,7 @@ local function focus(v,s,r,institute,grid)
         local score=scores[f.id]+s.bias[f.id]*.50
         if s.discoveries[f.id] then score=score-.35 end
         if f.id=="information" and t.era<2 and s.progress[f.id]>=f.threshold then score=score-2 end
-        if Ready.institution(f.id,{institute=institute},grid) and score>value then best,value=f.id,score end
+        if (not mature_research or Ready.institution(f.id,{institute=institute},grid)) and score>value then best,value=f.id,score end
     end
     return best
 end
@@ -219,10 +219,12 @@ function M.step(world,year)
     local state=M.initialize(world)
     if year<=state.last_year then return false end
     state.last_year=year
+    -- Pre-project saves continue under their original science rules. No rules migrate on load.
+    local mature_research=Projects.enabled(world)
     local by_id,towns,grid={},{},{}
     for _,v in ipairs(c.societies) do
         if not v.extinct and v.population>0 then
-            grid[v.id]=Ready.measured_grid(v)
+            if mature_research then grid[v.id]=Ready.measured_grid(v) end
             by_id[v.id]=v
             local s=v.science
             s.schools,s.universities,s.exchange=0,0,0
@@ -247,7 +249,7 @@ function M.step(world,year)
         local institution
         if q.institute==0 and school_ready(v.tech_level,town.population,t.literacy,security,town.materials) then
             local paid=spend(town,SCHOOL_MATERIALS); q.institute=1
-            q.focus=focus(v,s,r,q.institute,grid[v.id])
+            q.focus=focus(v,s,r,q.institute,grid[v.id],mature_research)
             institution={settlement=town.id,from=0,to=1,paid=paid}
         elseif q.institute==1 and t.era>=1 and town.population>=80 and t.literacy>=.32
             and security>=.8 and town.materials>=2 then
@@ -260,9 +262,9 @@ function M.step(world,year)
         if q.institute>0 then
             local need=.015*q.institute
             local funding=spend(town,need)/need
-            if not q.focus or not Ready.institution(q.focus,q,grid[v.id])
+            if not q.focus or (mature_research and not Ready.institution(q.focus,q,grid[v.id]))
                 or s.discoveries[q.focus] or (q.focus=="information" and t.era<2 and s.progress.information>=2.3) then
-                q.focus=focus(v,s,r,q.institute,grid[v.id])
+                q.focus=focus(v,s,r,q.institute,grid[v.id],mature_research)
             end
             local gain=(.012+.035*t.literacy+.025*unit(v.culture.curiosity))*
                 q.institute*security*funding*(.5+.5*s.energy_coverage)
@@ -349,7 +351,7 @@ function M.step(world,year)
                     if town.population>=100 and town.science.urban>=.35 then urban_pop=urban_pop+town.population end
                     if town.science.institute>0 and town.science.focus then
                         local id=town.science.focus
-                        if id~="energy" then list[id]=n(list[id])+town.science.imported*.14 end
+                        if not mature_research or id~="energy" then list[id]=n(list[id])+town.science.imported*.14 end
                     end
                 end
             end
@@ -365,7 +367,7 @@ function M.step(world,year)
             for _,f in ipairs(FIELDS) do
                 local gain=n(list[f.id])
                 local learning=.012+.035*t.literacy+.025*unit(v.culture.curiosity)
-                if f.id~="energy" or (grid[v.id] and s.energy_demand>0 and s.energy_supply>0) then
+                if not mature_research or f.id~="energy" or (grid[v.id] and s.energy_demand>0 and s.energy_supply>0) then
                     gain=gain+Passages.teach(world,v,f.id,12-s.progress[f.id]-gain,year,learning)
                 end
                 if school_work and not s.discoveries[f.id] and s.progress[f.id]+gain<f.threshold then
@@ -374,7 +376,7 @@ function M.step(world,year)
                 if gain>highest then highest=gain; s.focus=f.id end
                 s.progress[f.id]=clamp(s.progress[f.id]+gain,0,12)
                 if not s.discoveries[f.id] and s.progress[f.id]>=f.threshold and (f.id~="information" or t.era>=2)
-                    and (f.id~="energy" or (grid[v.id] and s.energy_demand>0 and s.energy_supply>0 and s.universities>0 and gain>0)) then
+                    and (not mature_research or f.id~="energy" or (grid[v.id] and s.energy_demand>0 and s.energy_supply>0 and s.universities>0 and gain>0)) then
                     s.discoveries[f.id]=year
                     log(world,year,"scientific_discovery",v,0,f.discovery)
                 end
