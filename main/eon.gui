@@ -71,3 +71,4 @@ materials {
 materials { name: "figure_paint" material: "/hybrid/figure_paint.material" }
 
 materials { name: "figure_epoch_kit" material: "/hybrid/figure_epoch_kit.material" }
+materials { name: "figure_epoch_burrow" material: "/hybrid/figure_epoch_burrow.material" }

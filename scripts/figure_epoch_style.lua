@@ -16,6 +16,8 @@ local function shape(b)
     if type(b)~="table" or b.v~=1 then return end
     if b.kind=="filter_swimmer" or b.f=="filter_a" or b.f=="filter_b" then return 1 end
     if b.f=="grazer_a" or b.f=="grazer_b" then return 2 end
+    -- Flat burrower only. Multipart plans have different bearing surfaces.
+    if b.s=="burrower" and b.f=="burrow" and b.kind==nil and b.parts==nil then return 3 end
 end
 
 -- A dated chapter is resolved by its original ID, not by the active

@@ -19,6 +19,123 @@ vec4 pigment(float d, vec3 c, float grain) {
     return vec4(fill*a,a);
 }
 vec4 top(vec4 a, vec4 b) { return a+b*(1.0-a.a); }
+float halfplane(vec2 p, vec2 a, vec2 b) {
+    vec2 d=b-a;
+    vec2 t=p-a;
+    return (t.x*d.y-t.y*d.x)/length(d);
+}
+float panel(vec2 p, vec2 a, vec2 b, vec2 c, vec2 d) {
+    return max(max(halfplane(p,a,b),halfplane(p,b,c)),max(halfplane(p,c,d),halfplane(p,d,a)));
+}
+float casing(vec2 p, vec2 at, vec2 side, float corner) {
+    vec2 d=abs(p-at)-side+corner;
+    return length(max(d,0.0))+min(max(d.x,d.y),0.0)-corner;
+}
+vec4 surface(float d, vec3 base, vec3 light, float reflectance, float grain) {
+    float a=edge(d);
+    vec3 fill=mix(base,light,clamp(reflectance,0.0,1.0))+grain*base;
+    float rim=(1.0-smoothstep(0.004,0.020,abs(d)))*0.20;
+    return vec4(mix(fill,fill*0.52,rim)*a,a);
+}
+
+// Working loads follow the lower attachment points of a swimmer; there is no
+// human sleeve or helmet. Flexible pack -> carried case on a rigid skid.
+vec4 marine_gear(vec2 p,float style,float phase,float g) {
+    vec2 s=p-vec2(epoch_kit.w*0.025,epoch_kit.w*0.025);
+    vec3 dark=vec3(0.092,0.188,0.194);
+    vec3 fibre=mix(vec3(0.23,0.35,0.31),vec3(0.37,0.39,0.26),phase*0.65);
+    vec3 rock=vec3(0.74,0.59,0.33);
+    vec3 rim=vec3(0.82,0.84,0.72);
+    vec3 metal=vec3(0.27,0.43,0.45);
+    float aft=cord(s,vec2(-0.233,0.211),vec2(-0.174,-0.226),0.027);
+    float fore=cord(s,vec2(0.029,0.291),vec2(0.075,-0.184),0.025);
+    vec4 ink=surface(min(aft,fore),dark,rock,0.38+0.69*s.y,g);
+    if(style<2.5) {
+        float pack=panel(s,vec2(-0.245,-0.092),vec2(-0.223,-0.337),vec2(0.058,-0.388),vec2(0.103,-0.140));
+        float flap=panel(s,vec2(-0.250,-0.087),vec2(-0.233,-0.185),vec2(0.069,-0.241),vec2(0.112,-0.125));
+        ink=top(surface(pack,dark,fibre,0.76+1.18*(s.y+0.28),g),ink);
+        ink=top(surface(flap,fibre,rock,0.25+0.84*(s.y+0.22),g),ink);
+        float hem=cord(s,vec2(-0.215,-0.287),vec2(0.051,-0.340),0.009);
+        return top(surface(hem,dark,rock,0.5,g),ink);
+    }
+    // A lower U-skid keeps the container off the ground. The two upright
+    // stays, separate lid and forward D-clamp break the earlier silhouette.
+    float keel=min(cord(s,vec2(-0.288,-0.285),vec2(-0.225,-0.443),0.023),
+                   cord(s,vec2(-0.225,-0.443),vec2(0.142,-0.420),0.026));
+    keel=min(keel,cord(s,vec2(0.142,-0.420),vec2(0.198,-0.190),0.025));
+    float stays=min(cord(s,vec2(-0.258,0.156),vec2(-0.237,-0.377),0.031),
+                    cord(s,vec2(0.011,0.150),vec2(0.151,-0.356),0.029));
+    ink=top(surface(min(keel,stays),dark,rim,0.38+0.26*sin(s.y*12.0+1.2),g),ink);
+    vec2 q=vec2(s.x+0.116*s.y,s.y-0.18*s.x);
+    float load=casing(q,vec2(-0.091,-0.260),vec2(0.134,0.141),0.040);
+    float lid=casing(q,vec2(-0.091,-0.158),vec2(0.140,0.051),0.027);
+    ink=top(surface(load,dark,metal,0.71+0.91*(q.y+0.25),g),ink);
+    ink=top(surface(lid,metal,rim,0.46+0.40*sin(q.y*32.0+4.0),g),ink);
+    float seam=cord(q,vec2(-0.205,-0.288),vec2(0.020,-0.288),0.010);
+    ink=top(surface(seam,dark,rim,0.42,g),ink);
+    float clamp0=oval(s,vec2(0.112,-0.160),vec2(0.106,0.145));
+    float clamp1=oval(s,vec2(0.126,-0.160),vec2(0.069,0.093));
+    ink=top(surface(max(clamp0,-clamp1),metal,rim,0.44+0.30*sin(s.y*25.0),g),ink);
+    float locks=min(oval(q,vec2(-0.167,-0.186),vec2(0.018,0.023)),
+                    oval(q,vec2(-0.016,-0.186),vec2(0.018,0.023)));
+    ink=top(surface(locks,dark,rock,0.68,g),ink);
+    if(style>3.5) {
+        float bar=min(cord(s,vec2(-0.247,0.132),vec2(-0.198,0.354),0.025),
+                      cord(s,vec2(-0.198,0.354),vec2(0.077,0.306),0.025));
+        ink=top(surface(bar,metal,rim,0.45+0.25*sin(s.y*20.0),g),ink);
+        ink=top(surface(casing(s,vec2(-0.064,0.304),vec2(0.066,0.067),0.020),dark,rim,0.5,g),ink);
+    }
+    return ink;
+}
+
+// A work cover lies on the back of a quadruped; the waist pack and the
+// long-handled scoop hang from a broad belt. The head, throat and feet remain clear.
+vec4 ground_gear(vec2 p,float style,float phase,float g) {
+    vec2 s=p-vec2(-0.095,0.107)*epoch_kit.w;
+    vec3 dark=vec3(0.085,0.151,0.139);
+    vec3 fabric=mix(vec3(0.11,0.34,0.31),vec3(0.28,0.34,0.21),phase*0.60);
+    vec3 light=fabric*1.65;
+    vec3 trim=vec3(0.94,0.70,0.43);
+    vec3 bearing=vec3(0.44,0.28,0.17);
+    float along=(s.x+0.145)*5.5;
+    float fall=0.151+0.085*exp(-along*along);
+    float cape=max(panel(s,vec2(-0.303,0.265),vec2(-0.318,-0.102),vec2(0.097,-0.195),vec2(0.153,0.253)),s.y-fall);
+    float crease=0.20*sin(s.x*48.0+s.y*14.0)+0.48+0.72*s.y;
+    vec4 ink=surface(cape,dark,light,crease,g);
+    float back_seam=max(abs(s.y-fall+0.016)-0.011,max(-0.289-s.x,s.x-0.134));
+    float welt=min(back_seam,cord(s,vec2(-0.311,-0.092),vec2(0.093,-0.184),0.014));
+    ink=top(surface(welt,dark,fabric,0.86,g),ink);
+    float belt=panel(s,vec2(-0.31,0.093),vec2(-0.31,0.004),vec2(0.125,-0.109),vec2(0.134,-0.026));
+    ink=top(surface(belt,dark,bearing,0.94+g,g),ink);
+    float stitches=cord(s,vec2(-0.29,0.065),vec2(0.116,-0.045),0.012);
+    ink=top(surface(stitches,bearing,trim,0.64+0.36*sin(s.x*180.0),g),ink);
+    float pannier=casing(s,vec2(-0.197,-0.135),vec2(0.100,0.113),0.038);
+    float lid=panel(s,vec2(-0.305,-0.016),vec2(-0.295,-0.106),vec2(-0.094,-0.131),vec2(-0.071,-0.048));
+    ink=top(surface(pannier,dark,bearing,0.68+0.90*(s.y+0.1),g),ink);
+    ink=top(surface(lid,bearing,trim,0.41+1.8*(s.y+0.15),g),ink);
+    float shank=cord(s,vec2(-0.144,-0.142),vec2(0.154,0.080),0.023);
+    float scoop=panel(s,vec2(-0.271,-0.150),vec2(-0.252,-0.228),vec2(-0.156,-0.267),vec2(-0.113,-0.138));
+    float scoopWell=max(scoop+0.012,cord(s,vec2(-0.231,-0.180),vec2(-0.164,-0.179),0.032));
+    ink=top(surface(scoop,bearing,trim,0.78+0.18*sin(s.y*9.0),g),ink);
+    ink=top(surface(scoopWell,bearing*0.62,trim*0.80,0.36,g),ink);
+    ink=top(surface(cord(s,vec2(-0.251,-0.226),vec2(-0.156,-0.265),0.009),bearing,trim,0.95,g),ink);
+    ink=top(surface(shank,bearing,trim,0.71+0.22*sin(s.y*6.0),g),ink);
+    float buckle=casing(s,vec2(0.026,-0.041),vec2(0.041,0.047),0.015);
+    float pin=cord(s,vec2(0.010,-0.053),vec2(0.042,-0.018),0.007);
+    ink=top(surface(max(buckle,-casing(s,vec2(0.026,-0.041),vec2(0.021,0.025),0.010)),bearing,trim,0.81,g),ink);
+    ink=top(surface(pin,bearing,trim,0.77,g),ink);
+    if(style>2.5) {
+        vec2 q=vec2(s.x+sin(s.y*9.0)*0.023,s.y);
+        float plates=max(casing(q,vec2(-0.059,0.152),vec2(0.218,0.074),0.043),
+                         0.008-abs(mod(q.x+0.52,0.102)-0.051));
+        ink=top(surface(plates,vec3(0.20,0.28,0.29),vec3(0.79,0.78,0.66),0.44+0.2*sin(q.y*30.0),g),ink);
+    }
+    if(style>3.5) {
+        float lift=cord(s,vec2(-0.280,0.237),vec2(0.180,0.205),0.030);
+        ink=top(surface(lift,dark,trim,0.72,g),ink);
+    }
+    return ink;
+}
 void main() {
     vec2 p=var_texcoord0-vec2(0.5);
     float style=epoch_kit.y;
@@ -26,8 +143,11 @@ void main() {
     float grain=(sin(p.x*373.0+sin(p.y*123.0))*sin(p.y*228.0+phase*6.28))*0.028;
     vec3 matte=epoch_kit.x<1.5 ? vec3(0.72,0.60,0.36) : vec3(0.32,0.43,0.39);
     matte=mix(matte,matte*vec3(0.88,1.1,1.15),phase*0.36);
-    vec3 fitted=mix(matte,vec3(0.27,0.39,0.33),0.45);
-    vec3 sheen=style>2.5 ? vec3(0.58,0.67,0.65) : vec3(0.79,0.65,0.41);
+    if(style>1.5) {
+        fragColor=epoch_kit.x<1.5 ? marine_gear(p,style,phase,grain) : ground_gear(p,style,phase,grain);
+        return;
+    }
+    vec3 sheen=vec3(0.79,0.65,0.41);
     vec4 ink=vec4(0.0);
     if(epoch_kit.x<1.5) {
         // A streamlined floating grip and saddle loop below the carapace.
@@ -40,18 +160,6 @@ void main() {
         float recess=oval(p,vec2(0.064,-0.266),vec2(0.080,0.068));
         float grip=max(bow,-recess);
         ink=top(pigment(min(min(fastener,shaft),grip),sheen,grain),ink);
-        if(style>1.5) {
-            float floatpod=oval(p,vec2(-0.108,-0.11),vec2(0.116,0.086));
-            float hitch=cord(p,vec2(-0.202,0.12),vec2(-0.16,-0.123),0.025);
-            ink=top(pigment(min(floatpod,hitch),fitted,grain),ink);
-            ink=top(pigment(cord(p,vec2(-0.164,-0.087),vec2(-0.036,-0.117),0.013),sheen,grain),ink);
-        }
-        if(style>2.5) {
-            float shell=oval(p,vec2(-0.162,0.082),vec2(0.15,0.17));
-            float slit=oval(p,vec2(-0.134,0.090),vec2(0.091,0.073));
-            ink=top(pigment(max(shell,-slit),sheen,grain),ink);
-        }
-        if(style>3.5) ink=top(pigment(cord(p,vec2(-0.214,0.145),vec2(-0.265,-0.15),0.033),matte,grain),ink);
     } else {
         // Ground body: make a tool sling around the shoulders, not a human coat.
         float strap=min(cord(p,vec2(-0.071,0.254),vec2(0.077,-0.074),0.020),
@@ -61,18 +169,6 @@ void main() {
         float bar=cord(p,vec2(-0.090,-0.106),vec2(0.190,0.034),0.028);
         ink=top(pigment(min(scoop,bar),sheen,grain),ink);
         ink=top(pigment(oval(p,vec2(0.081,-0.028),vec2(0.034,0.049)),matte,grain),ink);
-        if(style>1.5) {
-            float drape=max(oval(p,vec2(-0.06,0.047),vec2(0.221,0.186)),p.y-0.155);
-            ink=top(pigment(drape,fitted,grain),ink);
-            ink=top(pigment(cord(p,vec2(-0.215,0.028),vec2(0.104,-0.069),0.016),sheen,grain),ink);
-        }
-        if(style>2.5) {
-            vec2 q=vec2(p.x+sin(p.y*9.0)*0.024,p.y);
-            float plates=max(oval(q,vec2(-0.053,0.06),vec2(0.205,0.134)),
-                             0.010-abs(mod(q.x+0.5,0.082)-0.041));
-            ink=top(pigment(plates,sheen,grain),ink);
-        }
-        if(style>3.5) ink=top(pigment(cord(p,vec2(-0.209,0.22),vec2(0.139,0.17),0.022),sheen,grain),ink);
     }
     fragColor=ink;
 }

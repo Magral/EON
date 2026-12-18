@@ -107,11 +107,17 @@ function M.draw(l,p,x,y,diameter,epoch)
         -- Morphology uses independent GUI children for the individual pigment.
         for _,n in ipairs(f.plan.portrait_nodes or {}) do dye(n) end
     else dye(root) end
+    local kit_material
     if epoch and diameter>=75 then
+        if epoch.form==1 or epoch.form==2 then kit_material="figure_epoch_kit"
+        elseif epoch.form==3 and f.file=="burrow" and not f.plan then kit_material="figure_epoch_burrow" end
+    end
+    if kit_material then
         local kit=gui.new_box_node(vmath.vector3(0,0,0),vmath.vector3(w,h,0))
         gui.set_parent(kit,root,false)
-        gui.set_material(kit,"figure_epoch_kit")
-        gui.set(kit,"epoch_kit",vmath.vector4(epoch.form,epoch.kit,f.variation,0))
+        gui.set_material(kit,kit_material)
+        local anchor=(f.file=="grazer_b" or f.file=="filter_a") and 1 or 0
+        gui.set(kit,"epoch_kit",vmath.vector4(epoch.form,epoch.kit,f.variation,anchor))
     end
     return root,f
 end

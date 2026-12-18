@@ -3208,6 +3208,7 @@ end)
 
 test("dated portrait equipment follows witnessed advances without leaking future culture", function()
     dofile("tests/figure_epoch_style.lua")
+    dofile("tests/figure_epoch_burrow.lua")
 end)
 
 test("figure shortcuts keep the selected bloodline and first recorded life separate", function()
