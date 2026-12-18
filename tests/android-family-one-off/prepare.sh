@@ -6,7 +6,7 @@ out=$(realpath -m "$2")
 expect=6f6eff189ae862d71c3dd27d517096f54e79e3b6
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux && "$(git -C "$src" rev-parse HEAD)" == "$expect" ]]
 [[ "$out/" == "${RUNNER_TEMP:?}/"* ]]
-mkdir -p "$out/home" "$out/save" "$out/fixture-src"
+mkdir -p "$out/home/data" "$out/save" "$out/fixture-src"
 bob="$out/bob.jar"
 curl -fsSL --retry 3 -o "$bob" https://github.com/defold/defold/releases/download/1.14.1/bob.jar
 git -C "$src" archive HEAD | tar -xf - -C "$out/fixture-src"
