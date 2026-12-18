@@ -73,6 +73,31 @@ function M.document(w,v,row)
     return document
 end
 
+-- Resolve a public chapter by stable house/person and by the paid receipt,
+-- not the current head of the house. Re-check the saved row on each open.
+function M.chapter(self,project)
+    local e=project and project.paid_entry
+    local work=House.evidence(e)
+    if not work then return end
+    local Reader=require "scripts.figures_reader"
+    local found
+    for i,line in ipairs(Reader.lines(self.world)) do
+        if line.id==work.house and line.settlement_id==work.town and line.society_id==work.society then
+            for j,person in ipairs(line.people) do
+                if person.id==work.person then
+                    if found or person.name~=work.name then return end
+                    found={i,j}
+                end
+            end
+        end
+    end
+    if not found then return end
+    local v=Reader.select(self.world,found[1],found[2])
+    for _,row in ipairs(M.rows(self,v)) do
+        if row.chapter_id==e.id and row.receipt_ref==e.ref and M.document(self.world,v,row) then return v,row end
+    end
+end
+
 local function portrait(self,v,x,y,d,epoch)
     local node=require("hybrid.figure_portrait").draw(v.line,v.person,x,y,d,epoch)
     if node then self.nodes[#self.nodes+1]=node end
@@ -128,7 +153,7 @@ function M.draw(self,v,g,state,rows,ui)
     if #rows>1 then ui.text(self,cx,88,state.index.." / "..#rows,.47,C.muted) end
     local bw=math.min(214,width*.31)
     if rows[state.index-1] then ui.button(self,cx-width*.34,59,bw,34,"◀ ПОЗЖЕ","figure_personal_newer",false) end
-    ui.button(self,cx,59,bw,34,"К ПЕРСОНАЖУ","figure_personal_back",true)
+    ui.button(self,cx,59,bw,34,state.public and "К ГЛАВЕ" or "К ПЕРСОНАЖУ",state.public and "history_paid_back" or "figure_personal_back",true)
     if rows[state.index+1] then ui.button(self,cx+width*.34,59,bw,34,"РАНЬШЕ ▶","figure_personal_older",false) end
 end
 return M

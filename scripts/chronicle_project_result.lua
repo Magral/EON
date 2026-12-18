@@ -181,10 +181,10 @@ function M.read(e,entries)
     if work then
         local m=e.data.measure
         if work.family=="craft" then
-            return {title="Работа мастерской завершена",body=("За переоснащение отвечал участник рода %s. Мастерская израсходовала %s ед. местных материалов."):
+            return {paid_entry=e,title="Работа мастерской завершена",body=("За переоснащение отвечал участник рода %s. Мастерская израсходовала %s ед. местных материалов."):
                 format(work.name,number(m.materials,4))}
         end
-        return {title=work.remaining>0 and "Первый этап поддержки обмена" or "Второй этап поддержки обмена",
+        return {paid_entry=e,title=work.remaining>0 and "Первый этап поддержки обмена" or "Второй этап поддержки обмена",
             body=("За этот этап отвечал участник рода %s. После реальной поставки между регионами %d и %d поселение потратило %s ед. местных материалов на поддержку обмена."):
                 format(work.name,m.route.from_region,m.route.to_region,number(m.materials,4))}
     end
@@ -194,17 +194,24 @@ function M.read(e,entries)
     if out and e.kind=="strategic_finished" and type(e.data.measure.last)=="table"
         and type(e.data.measure.last.house_work)=="table" and type(entries)=="table" then
         local raw=e.data.measure.last.house_work
-        for i=#entries,1,-1 do
-            local step=entries[i]
-            if step.id<e.id and step.ref==e.data.id.."/strategic_work/"..e.year then
-                local a=House.evidence(step)
-                if a and a.stage==raw.stage and a.remaining==0 and a.person==raw.person and a.house==raw.house
-                    and a.name==raw.name and a.family==raw.family and a.town==raw.town then
-                    out.institutional_body=out.body
-                    out.body=out.body.." За последний выполненный этап отвечал участник рода "..a.name.."."
-                end
-                break
+        local match
+        for _,step in ipairs(entries) do
+            if type(step)=="table" and step.ref==e.data.id.."/strategic_work/"..e.year then
+                if match then return out end
+                match=step
             end
+        end
+        local a=House.evidence(match)
+        if a and match.id<e.id and match.year==e.year and match.region_id==e.region_id
+            and match.data.family==e.data.family and match.data.other==e.data.other
+            and match.data.partner==e.data.partner and match.data.destination==e.data.destination
+            and a.stage==raw.stage and a.remaining==0 and raw.remaining==0 and a.project==raw.project
+            and a.person==raw.person and a.house==raw.house and a.name==raw.name
+            and a.family==raw.family and a.town==raw.town and a.town==e.data.town
+            and raw.version==a.version and a.society==raw.society and a.society==e.society_id then
+            out.paid_entry=match
+            out.institutional_body=out.body
+            out.body=out.body.." За последний выполненный этап отвечал участник рода "..a.name.."."
         end
     end
     return out

@@ -19,6 +19,15 @@ vec4 paint(float d,vec3 tone,float grain,float y) {
     return vec4(fill*a,a);
 }
 vec4 over(vec4 pigment,vec4 ground) { return pigment+ground*(1.0-pigment.a); }
+// Four clockwise straight edges form one tapered gore; no internal seam.
+// Edges are constant per panel, so only four dot products vary by fragment.
+float edge(vec2 p,vec2 a,vec2 b) {
+    vec2 d=b-a;
+    return dot(p-a,vec2(-d.y,d.x)*inversesqrt(dot(d,d)));
+}
+vec4 panel(vec2 p,vec2 a,vec2 b,vec2 c,vec2 d,vec3 tone,float grain) {
+    return paint(max(max(edge(p,a,b),edge(p,b,c)),max(edge(p,c,d),edge(p,d,a))),tone,grain,p.y);
+}
 void main() {
     float kit=epoch_kit.y;
     if(abs(epoch_kit.x-4.0)>.1 || kit<.5 || kit>4.5) {
@@ -31,9 +40,28 @@ void main() {
     vec3 fibre=vec3(.74,.57,.31), dry_paste=vec3(.61,.49,.33);
     vec3 fitting=kit>2.5?vec3(.59,.66,.57):dry_paste;
     // A short padded clip, not a garment: only on the outward-facing base.
+    vec4 mantle=vec4(0.);
+    if(kit>1.5) {
+        // Split root mantle: low side gores bear the pouches, with a central
+        // opening left free. Stalks, fan leaves and terminal curls stay bare.
+        vec3 teal=mix(vec3(.12,.43,.42),vec3(.29,.50,.40),epoch_kit.z);
+        vec3 amber=vec3(.92,.62,.27);
+        mantle=panel(p,vec2(.304,.164),vec2(.439,.196),vec2(.457,.064),vec2(.247,.036),teal*.80,grain);
+        mantle=over(panel(p,vec2(.544,.185),vec2(.665,.164),vec2(.736,.047),vec2(.536,.062),teal*1.12,grain),mantle);
+        mantle=over(panel(p,vec2(.388,.192),vec2(.479,.199),vec2(.452,.046),vec2(.322,.029),teal*1.23,grain),mantle);
+        mantle=over(panel(p,vec2(.505,.199),vec2(.581,.183),vec2(.654,.035),vec2(.539,.052),teal*.94,grain),mantle);
+        float trim=min(strip(p,vec2(.253,.046),vec2(.327,.056),.005),
+                       strip(p,vec2(.330,.040),vec2(.447,.056),.006));
+        trim=min(trim,strip(p,vec2(.543,.061),vec2(.643,.046),.006));
+        trim=min(trim,strip(p,vec2(.646,.071),vec2(.723,.059),.005));
+        mantle=over(paint(trim,amber,grain,p.y),mantle);
+        float neck=min(strip(p,vec2(.305,.162),vec2(.476,.195),.011),
+                       strip(p,vec2(.508,.194),vec2(.665,.162),.011));
+        mantle=over(paint(neck,bark,grain,p.y),mantle);
+    }
     float brace=min(strip(p,vec2(.397,.103),vec2(.492,.081),.026),
                     strip(p,vec2(.492,.081),vec2(.607,.103),.026));
-    vec4 ink=paint(brace,bark,grain,p.y);
+    vec4 ink=over(paint(brace,bark,grain,p.y),mantle);
     float stitching=min(strip(p,vec2(.409,.094),vec2(.490,.076),.005),
                         strip(p,vec2(.495,.075),vec2(.598,.095),.005));
     ink=over(paint(stitching,fibre,grain,p.y),ink);

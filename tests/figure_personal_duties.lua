@@ -88,6 +88,19 @@ local doc=assert(Personal.document(w,v,rows[1]))
 assert(doc.place and doc.place.region.id==75 and doc.did:find("переоснащение",1,true)
     and doc.effect:find("Производство общества усилилось",1,true)
     and not doc.effect:match("%d"),"personal facts and place must come from the paid work")
+local Project=require "scripts.chronicle_project_result"
+local entries=w.chronicle.entries
+local paid,finish=find(entries,"id",146),find(entries,"id",147)
+for _,e in ipairs({paid,finish}) do
+    local actual,row=Personal.chapter(self,Project.read(e,entries))
+    assert(actual and actual.person==v.person and row.chapter_id==paid.id)
+end
+local shadow=dup(finish);shadow.data.measure.last.house_work.society="different"
+assert(not Personal.chapter(self,Project.read(shadow,entries)))
+local duplicates={paid,dup(paid),finish}
+assert(not Project.read(finish,duplicates).paid_entry)
+local communal=find(ordinary.chronicle.entries,"kind","strategic_finished")
+assert(not Personal.chapter({world=ordinary,world_index=1},Project.read(communal,ordinary.chronicle.entries)))
 local tampered=dup(rows[1]);tampered.receipt_ref="fake"
 assert(not Personal.document(w,v,tampered) and not Personal.document(w,parent,rows[1]))
 local site=w.planet.map.regions[75]
