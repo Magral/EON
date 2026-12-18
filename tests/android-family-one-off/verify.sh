@@ -90,6 +90,8 @@ start() {
     adb shell am start -W -n "$activity"
     wait_log "EON ANDROID START year=678 loaded=true" 150
     wait_log "EON ANDROID LAYOUT 1200x540" 45
+    # Viewport appears before the cold pixel globe is ready on SwiftShader.
+    wait_log "EON PIXEL MAP BAKED seed=87867631 year=678" 150
     wait_focus
 }
 snap() {
@@ -120,15 +122,16 @@ tap_to() {
     return 1
 }
 walk() {
-    tap_to 1686 54 "EON ANDROID VIEW history"
+    # The Android header uses a 48-unit inset and narrower tabs; physical 20:9 centers.
+    tap_to 1626 56 "EON ANDROID VIEW history"
     tap_to 1500 156 "EON FIGURES PAGE year=678 season=$season person=$person "
     wait_log "EON FIGURE LIKENESS id=$person family=lineage.civilization_1 v=1 key=1931601191"
     sleep 1
     snap "$report/$phase-family-before.png"
-    tap_to 1758 576 "EON FIGURE EPOCH GALLERY figure_epoch_gallery_open person=$person key=1931601191 dates=128:82,147:100"
+    tap_to 1757 578 "EON FIGURE EPOCH GALLERY figure_epoch_gallery_open person=$person key=1931601191 dates=128:82,147:100"
     sleep 1
     snap "$report/$phase-gallery.png"
-    tap_to 1200 963 "EON FIGURE EPOCH GALLERY figure_epoch_gallery_back person=$person key=1931601191 dates="
+    tap_to 1200 968 "EON FIGURE EPOCH GALLERY figure_epoch_gallery_back person=$person key=1931601191 dates="
     sleep 1
     snap "$report/$phase-family-back.png"
     # Compare screenshot pixels, not possible volatile PNG metadata. No moving
