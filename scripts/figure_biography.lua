@@ -1,69 +1,14 @@
 -- Ordinary biography: a named assignment is not work, a real delivery is
 -- not the holder's personal shipment, and contemporary public events alone
 -- say nothing about a particular figure. The saved receipts decide.
-local Kin=require "scripts.figure_kin_story"
+local Handoff=require "scripts.figure_handoff_evidence"
+local Archive=require "scripts.figure_evidence_archive"
 local Context=require "scripts.figure_settlement_context"
 local Personal=require "scripts.figure_personal_duties"
 local Projects=require "scripts.strategic_projects"
 local M={}
 local cache=setmetatable({}, {__mode="k"}) -- A closed world's archived view may be collected.
 local families={workshop_retool=true,partnership=true}
-local stage={"первый","второй"}
-local function valid_id(x) return type(x)=="string" and x~="" end
-local function adult_at(p,y)
-    return type(p.adult_year)=="number" and p.first_seen<=p.adult_year and p.adult_year<=y
-        and (not p.death_year or p.death_year>y)
-end
-local function register(w,line)
-    local known,parent_of=Kin.links(line,w.meta.year)
-    local by_id={}
-    for i=1,#line.people do
-        local p=known(i)
-        if p and valid_id(p.name) then by_id[p.id]={person=p,index=i} end
-    end
-    return by_id,parent_of
-end
-local function descendant(parent_of,old,new)
-    local i=parent_of(new)
-    while i do
-        if i==old then return true end
-        i=parent_of(i)
-    end
-    return false
-end
-
-local function same_project(j,entry,line)
-    local d,f=j.data,entry.document
-    local r=entry.row
-    return type(d)=="table" and d.id==r.action_id and d.family==r.action and d.stage==j.kind
-        and d.town==line.settlement_id and d.actor==line.society_id and j.civilization_id==d.actor
-        and j.region_id==r.region_id and d.other==f.other and d.partner==f.partner and d.destination==f.destination
-        and type(j.year)=="number" and j.year%1==0 and j.year>=line.founding.year and j.year<=r.year
-        and j.ref==d.id.."/"..j.kind.."/"..j.year
-end
-local function handoff(entry,line,journal,positions,people,parent_of)
-    local at=positions[entry.row.receipt_ref]
-    if not at then return end -- No dated order from today's appointment.
-    local work=journal[at]
-    local proof=work.data and work.data.measure and work.data.measure.house_work
-    if not (work.kind=="strategic_work" and same_project(work,entry,line) and work.year==entry.row.year
-        and type(proof)=="table" and proof.house==line.id and proof.person==entry.person.id
-        and proof.stage==entry.document.stage and work.data.completed==proof.stage) then return end
-    for i=at-1,1,-1 do
-        local before=journal[i]
-        if before.kind=="strategic_duty_handoff" and same_project(before,entry,line)
-            and before.data.completed==proof.stage-1 then
-            local m=before.data.measure
-            if positions[before.ref]~=i or type(m)~="table" or m.house~=line.id
-                or m.to~=entry.person.id or not valid_id(m.from) then return end
-            local other,person=people[m.from],people[m.to]
-            if other and person and adult_at(other.person,before.year) and adult_at(person.person,before.year)
-                and descendant(parent_of,other.index,person.index) then return other.person end
-            return
-        end
-    end
-end
-
 local function story(e,from,prior)
     local p,write=e.person.name,e.document
     if write.industry then
@@ -95,7 +40,7 @@ end
 
 local function compile(w,line,snapshot)
     local entries,projects,results={}, {}, {}
-    local people,parent_of=register(w,line)
+    local people,parent_of=Handoff.people(w,line)
     for _,row in ipairs(snapshot.personal) do
         local actor=people[row.holder_id]
         if actor and families[row.action] and row.status=="completed" and row.scope=="person" then
@@ -109,10 +54,8 @@ local function compile(w,line,snapshot)
         end
     end
     if #entries==0 or not line.founding then return results end
-    local journal,positions=Projects.journal(w),{}
-    for i,e in ipairs(journal) do
-        if valid_id(e.ref) then if positions[e.ref]==nil then positions[e.ref]=i else positions[e.ref]=false end end
-    end
+    local journal=Projects.journal(w)
+    local positions=Handoff.positions(journal)
     local function remember(p,e,body)
         local old=results[p.id]
         local r=e.row
@@ -123,7 +66,7 @@ local function compile(w,line,snapshot)
     for _,e in ipairs(entries) do
         local s=projects[e.row.action_id]
         if s[e.document.stage]==e then
-            local from=handoff(e,line,journal,positions,people,parent_of)
+            local from=Archive.handoff(w,line,e.document.paid_fact,journal,positions,people,parent_of)
             local p=e.document.stage==2 and s[1] or nil
             if p and not (p.row.chapter_id<e.row.chapter_id and p.row.year<=e.row.year
                 and p.row.action==e.row.action and p.row.region_id==e.row.region_id

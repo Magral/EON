@@ -3202,6 +3202,10 @@ test("historical ocean settlements show only their recorded aquatic residents", 
     dofile("tests/story_ocean_residents.lua")
 end)
 
+test("epoch readout separates studied technology from the next target", function()
+    dofile("tests/era_panel_readout.lua")
+end)
+
 test("species dossier artwork preserves frame, proportions, and source size", function()
     dofile("tests/species_dossier.lua")
 end)

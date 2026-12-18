@@ -1,0 +1,95 @@
+-- Only a paid stage with the latest exact prior handoff can become a memory.
+-- Phase ordering comes from the actual journal, never from residence today.
+local House=require "scripts.house_duties"
+local Kin=require "scripts.figure_kin_story"
+local M={}
+local function key(s) return type(s)=="string" and #s>0 and #s<=256 end
+local function adult(p,y)
+    return type(p.adult_year)=="number" and p.first_seen<=p.adult_year and p.adult_year<=y
+        and (not p.death_year or p.death_year>y)
+end
+function M.people(w,line)
+    local known,parent_of=Kin.links(line,w.meta.year)
+    local by_id={}
+    for i=1,#line.people do
+        local p=known(i)
+        if p and key(p.name) then by_id[p.id]={person=p,index=i} end
+    end
+    return by_id,parent_of
+end
+local function exact_line(line,e,a)
+    local f=line.founding
+    return f and f.version==1 and line.id==a.house and line.settlement_id==a.town
+        and line.society_id==a.society and f.society_id==a.society and f.settlement_id==a.town
+        and f.region_id==e.region_id and type(f.year)=="number" and e.year>=f.year
+end
+-- Independently revalidate the compact link against the saved relationships.
+function M.source(line,e,x,people,parent_of)
+    local a=House.evidence(e)
+    if not (a and exact_line(line,e,a) and type(x)=="table" and key(x.from)
+        and type(x.year)=="number" and x.year%1==0 and x.year>=line.founding.year and x.year<=e.year
+        and (not line.untraced or e.year<line.untraced)) then return end
+    local old,new=people[x.from],people[a.person]
+    if not (old and new and new.person.name==a.name and adult(old.person,x.year) and adult(new.person,x.year)
+        and adult(new.person,e.year)) then return end
+    local i=parent_of(new.index)
+    while i do
+        if i==old.index then return old.person end
+        i=parent_of(i)
+    end
+end
+local function same_project(j,e,line)
+    local d,f=j.data,e.data
+    return type(d)=="table" and d.id==f.id and d.family==f.family and d.stage==j.kind
+        and d.town==f.town and d.actor==f.actor and j.civilization_id==e.society_id
+        and j.region_id==e.region_id and d.other==f.other and d.partner==f.partner and d.destination==f.destination
+        and type(j.year)=="number" and j.year%1==0 and j.year>=line.founding.year and j.year<=e.year
+        and j.ref==d.id.."/"..j.kind.."/"..j.year
+end
+local function same_stage(j,e,a)
+    local m=j.data.measure
+    local proof=type(m)=="table" and m.house_work
+    if not (type(proof)=="table" and j.data.completed==a.stage and m.materials==e.data.measure.materials) then return end
+    for _,k in ipairs({"version","house","person","name","project","stage","remaining","town","society","family"}) do
+        if proof[k]~=a[k] then return end
+    end
+    if a.family=="pact" then
+        local r,f=m.route,e.data.measure.route
+        if type(r)~="table" then return end
+        for _,k in ipairs({"from","to","from_region","to_region","year","amount","goods"}) do
+            if r[k]~=f[k] then return end
+        end
+    elseif m.material_before~=e.data.measure.material_before or m.material_after~=e.data.measure.material_after
+        or m.industry_added~=e.data.measure.industry_added then return end
+    return true
+end
+function M.positions(journal)
+    local p={}
+    for i,e in ipairs(journal) do
+        if type(e)=="table" and key(e.ref) then if p[e.ref]==nil then p[e.ref]=i else p[e.ref]=false end end
+    end
+    return p
+end
+-- Second return: reject a contradictory live match rather than falling back.
+function M.confirm(line,e,journal,positions,people,parent_of)
+    local a=House.evidence(e)
+    if not (a and exact_line(line,e,a)) then return nil,true end
+    local at=positions[e.ref]
+    if at==false then return nil,true end
+    if not at then return end
+    local work=journal[at]
+    if not (work.kind=="strategic_work" and same_project(work,e,line) and work.year==e.year and same_stage(work,e,a)) then return nil,true end
+    for i=at-1,1,-1 do
+        local j=journal[i]
+        if type(j)=="table" and j.kind=="strategic_duty_handoff" and type(j.data)=="table"
+            and j.data.id==e.data.id and j.data.completed==a.stage-1 then
+            local m=j.data.measure
+            if not same_project(j,e,line) or positions[j.ref]~=i or type(m)~="table"
+                or m.house~=line.id or m.to~=a.person then return nil,true end
+            local x={from=m.from,year=j.year}
+            if M.source(line,e,x,people,parent_of) then return x,false,j.ref end
+            return nil,true
+        end
+    end
+end
+return M

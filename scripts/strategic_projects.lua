@@ -5,6 +5,13 @@ local ResearchSource=require "scripts.research_provenance"
 local House=require "scripts.house_duties"
 local APPLIED_FEE,APPLIED_YEARS,MENTOR_YEARS=.10,32,64
 local M={MODEL="eon:strategic-projects-v1",MAX_ACTIVE=6,MAX_JOURNAL=128}
+-- Chronicle owns the archival consumer. Do not make Projects depend
+-- on archive/technology presentation (static Defold dependency cycle).
+local retain_handoff
+function M.install_handoff_retention(archive)
+    assert(type(archive)=="function" and retain_handoff==nil)
+    retain_handoff=archive
+end
 local rules={
     research={cost=10,years=3,work=2,materials=.08,title="Поддержать исследование"},
     partnership={cost=8,years=4,work=2,materials=.04,title="Поддержать обмен"},
@@ -301,7 +308,12 @@ local function record(w,s,p,kind,data)
             id=p.id,family=p.family,stage=kind,town=p.town,actor=p.actor,other=p.other,destination=p.destination,
             partner=p.partner,field=p.field,completed=p.completed,measure=copy(data)}}
     s.journal[#s.journal+1]=event
-    if #s.journal>M.MAX_JOURNAL then table.remove(s.journal,1) end
+    if #s.journal>M.MAX_JOURNAL then
+        if retain_handoff and s.journal[1].kind=="strategic_duty_handoff" then
+            retain_handoff(w,s.journal[1],s.journal,M.MAX_JOURNAL)
+        end
+        table.remove(s.journal,1)
+    end
     return event
 end
 -- Internal: the Turn façade has validated the current offer and owns payment/saving.

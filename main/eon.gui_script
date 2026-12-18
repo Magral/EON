@@ -3283,7 +3283,7 @@ local function draw_technology_panel(self,g)
     local y=g.height-78
     local art={box=add_box}
     add_box(self,x,g.height*.48,w,g.height-112,COLORS.panel)
-    add_text(self,x,y,"ТЕХНОЛОГИЧЕСКАЯ ЗРЕЛОСТЬ ПЛАНЕТЫ",.76,COLORS.accent)
+    add_text(self,x,y,"ТЕХНОЛОГИЧЕСКИЕ ЭПОХИ",.76,COLORS.accent)
     local active={}
     for _,v in ipairs(c.societies or {}) do if not v.extinct and v.population>0 then active[#active+1]=v end end
     table.sort(active,function(a,b) return a.id<b.id end)
@@ -3353,35 +3353,13 @@ local function draw_technology_panel(self,g)
     local x_right=x+w*.272
     local scene_w=w*.516
     local x_left=g.margin+scene_w*.5
-    local gap=7
-    local card_width=(info_w-2*gap)/3
-    add_text(self,x_right,428,"ТЕМЫ ЭПОХ  ·  УСЛОВНЫЕ ЗНАКИ",.37,COLORS.muted)
-    for index,era in ipairs(eras) do
-        local row=index<=3 and 0 or 1
-        local column=row==0 and index-2 or index-4.5
-        local future=index-1>t.era
-        local current=index-1==t.era
-        local cx=x_right+column*(card_width+gap)
-        local cy=374-row*97
-        local tint=current and COLORS.season or (future and COLORS.muted or COLORS.accent)
-        add_box(self,cx,cy,card_width,89,current and COLORS.accent_dark or COLORS.panel_alt)
-        add_box(self,cx,cy+44,card_width,current and 3 or 1,current and tint or COLORS.border)
-        ChronicleArt.topic(self,era.id,cx,cy+17,card_width-5,49,art,not future)
-        local title_scale=.36
-        local title=add_text(self,cx,cy-19,era.name,title_scale,COLORS.text)
-        gui.set_size(title,vmath.vector3((card_width-8)/(title_scale*1.3),26,0))
-        gui.set_line_break(title,true)
-        local state=current and "ТЕКУЩАЯ" or (future and "ВПЕРЕДИ" or "ПРОЙДЕНА")
-        add_text(self,cx,cy-37,state,.29,tint)
-        add_pie(self,cx-card_width*.5+9,cy-37,5,5,tint)
-    end
-
     -- The inhabited settlement is current context, not the location
     -- of an era transition or an illustrated claim about a future era.
-    local town_count,leading=0,nil
+    local town_count,leading,materials=0,nil,0
     for _,settlement in ipairs(c.settlements) do
         if settlement.civilization_id==v.id and settlement.population>0 then
             town_count=town_count+1
+            materials=materials+math.max(0,settlement.materials or 0)
             if not leading or settlement.population>leading.population or
                 (settlement.population==leading.population and settlement.region_id<leading.region_id) then
                 leading=settlement
@@ -3400,22 +3378,75 @@ local function draw_technology_panel(self,g)
         add_text(self,x_left,scene_y,"НЕТ АКТИВНОГО ПОСЕЛЕНИЯ",.48,COLORS.muted)
     end
     add_box(self,x_left,407,scene_w-2,27,vmath.vector4(.025,.055,.085,.89))
-    local current=eras[t.era+1]
-    add_text(self,x_left,407,current and current.name or "",.55,COLORS.selected)
+    add_text(self,x_left,407,compact_species_name(Story.names.society(self.world,v),scene_w-22,.61),.61,COLORS.selected)
     if region then
         local biome=EON.Biomes[region.biome]
         add_text(self,x_left,95,"РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом")..
             " · "..integer(leading.population).." ЖИТ.",.44,COLORS.text)
     end
 
-    local info_h,info_y=156,139
-    local subsistence,early_technology=EON.Civilization.subsistence_summary(v)
-    add_box(self,x_right,info_y,info_w,info_h,COLORS.panel)
-    add_text(self,x_right,info_y+info_h*.5-7,compact_species_name(Story.names.society(self.world,v),info_w-24,.46),.46,COLORS.selected)
-    local card_gap=6
-    local stat_w=(info_w-24-card_gap*3)/4
-    local stat_y=info_y+39
-    local stat_x=x_right-info_w*.5+12
+    local read=require("scripts.era_panel_readout").read(v,t,eras,materials)
+    local inset=10
+    local left_edge=x_right-info_w*.5
+    local function named(cx,cy,width,name,scale,tint)
+        local node=add_text(self,cx,cy,name,scale,tint)
+        gui.set_size(node,vmath.vector3(width/(scale*1.3),35,0))
+        gui.set_line_break(node,true)
+    end
+    -- One visual lead: the actual current era, above the chronological rail.
+    life_frame(self,x_right,395,info_w,75,COLORS.selected)
+    local icon_w=math.min(108,info_w*.24)
+    ChronicleArt.topic(self,read.current.id,left_edge+icon_w*.5+7,395,icon_w,58,art,true)
+    local text_w=info_w-icon_w-22
+    local text_x=left_edge+icon_w+13+text_w*.5
+    add_text(self,text_x,418,"ТЕКУЩАЯ ЭПОХА · "..read.stage.."/"..#eras,.47,COLORS.selected)
+    named(text_x,395,text_w,read.current.name,.71,COLORS.text)
+    add_text(self,text_x,373,read.year and "ПЕРЕХОД ЗАПИСАН · ГОД "..read.year
+        or (read.stage==1 and "ИСХОДНАЯ ЭПОХА" or "ГОД ПЕРЕХОДА НЕ ЗАПИСАН"),.37,COLORS.muted)
+    local gap=5
+    local rail_w=(info_w-gap*(#eras-1))/#eras
+    for index,era in ipairs(eras) do
+        local cx=left_edge+(index-.5)*rail_w+(index-1)*gap
+        local past=index<read.stage
+        local current=index==read.stage
+        local target=index==read.stage+1
+        local tint=current and COLORS.selected or (past and COLORS.accent or (target and COLORS.migration or COLORS.muted))
+        add_box(self,cx,325,rail_w,56,current and COLORS.accent_dark or COLORS.panel_alt)
+        add_box(self,cx,352,rail_w,current and 2 or 1,current and tint or COLORS.border)
+        ChronicleArt.topic(self,era.id,cx,338,rail_w-4,26,art,past or current)
+        add_text(self,cx-rail_w*.5+10,345,tostring(index),.38,tint)
+        named(cx,317,rail_w-5,era.name,.33,current and COLORS.text or COLORS.muted)
+        add_text(self,cx,303,current and "СЕЙЧАС" or (past and "РАНЬШЕ" or (target and "СЛЕДУЮЩАЯ" or "ВПЕРЕДИ")),.31,tint)
+    end
+
+    local mastered_w=info_w*.425
+    local mastered_x=left_edge+mastered_w*.5
+    local target_w=info_w-mastered_w-gap
+    local target_x=left_edge+mastered_w+gap+target_w*.5
+    add_box(self,mastered_x,242,mastered_w,94,COLORS.panel_alt)
+    add_box(self,target_x,242,target_w,94,COLORS.panel_alt)
+    add_box(self,mastered_x,287,mastered_w,2,COLORS.accent)
+    add_box(self,target_x,287,target_w,2,COLORS.migration)
+    add_text(self,mastered_x,272,"ОСВОЕНО",.43,COLORS.accent)
+    named(mastered_x,246,mastered_w-16,read.mastered or "Нет записи",.50,
+        read.mastered and COLORS.text or COLORS.muted)
+    add_text(self,mastered_x,207,read.mastered and "ТЕХНОЛОГИЯ ОБЩЕСТВА" or "ОТКРЫТИЕ НЕ ПОДТВЕРЖДЕНО",.32,COLORS.muted)
+    local target=read.target
+    add_text(self,target_x,272,target and (target.kind=="tech" and "БЛИЖАЙШАЯ ТЕХНОЛОГИЯ" or "СЛЕДУЮЩИЙ РУБЕЖ")
+        or "ПРЕДЕЛ ЭПОХ",.43,COLORS.migration)
+    named(target_x,246,target_w-16,target and target.name or "Дальше нет ступеней",.52,COLORS.text)
+    if target and target.kind=="tech" then
+        add_text(self,target_x,219,"ЗНАНИЯ "..number(target.knowledge).."/"..number(target.needed_knowledge)
+            .." · МАТЕРИАЛЫ "..number(target.materials).."/"..number(target.needed_materials),.35,COLORS.muted)
+        add_text(self,target_x,205,"ТЕХНОЛОГИЯ ЕЩЁ НЕ ОСВОЕНА",.33,COLORS.migration)
+    elseif target then
+        add_text(self,target_x,219,target.research and ("ИССЛЕДОВАНИЯ К РУБЕЖУ · "..integer(target.research*100).."%")
+            or "ЭТО ЦЕЛЬ, А НЕ ОТКРЫТИЕ",.36,COLORS.muted)
+        add_text(self,target_x,205,"ПЕРЕХОД ЕЩЁ НЕ СОСТОЯЛСЯ",.34,COLORS.migration)
+    end
+
+    local stat_gap=5
+    local stat_w=(info_w-stat_gap*3)/4
     local stats={
         {"ЖИТЕЛИ",integer(v.population),COLORS.text},
         {"ПОСЕЛЕНИЯ",integer(town_count),COLORS.accent},
@@ -3423,45 +3454,32 @@ local function draw_technology_panel(self,g)
         {"ЭНЕРГИЯ",integer(t.energy_access*100).."%",COLORS.season}
     }
     for index,item in ipairs(stats) do
-        local cx=stat_x+stat_w*.5+(index-1)*(stat_w+card_gap)
-        add_box(self,cx,stat_y,stat_w,42,COLORS.panel_alt)
-        add_text(self,cx,stat_y+7,item[2],.46,item[3])
-        add_text(self,cx,stat_y-11,item[1],.29,COLORS.muted)
+        local cx=left_edge+(index-.5)*stat_w+(index-1)*stat_gap
+        add_box(self,cx,155,stat_w,58,COLORS.panel_alt)
+        add_text(self,cx,162,item[2],.59,item[3])
+        add_text(self,cx,140,item[1],.36,COLORS.muted)
     end
-    local row_x=x_right-info_w*.5+12
-    local row_width=info_w-24
-    add_text(self,row_x,info_y-2,
-        "ЗАПИСЬ ЗНАНИЙ "..integer(t.literacy*100).."%   ·   ПРОМЫШЛЕННОСТЬ "..integer(t.industry*100).."%",
-        .38,COLORS.text)
-    gui.set_pivot(self.nodes[#self.nodes],gui.PIVOT_W)
-    add_box(self,x_right,info_y-30,row_width,35,COLORS.accent_dark)
-    local research_x=x_right-row_width*.23
-    add_text(self,research_x,info_y-24,number(t.research),.55,COLORS.selected)
-    add_text(self,research_x,info_y-40,"ИССЛЕДОВАНИЯ",.31,COLORS.accent)
-    local next_x=x_right+row_width*.23
-    if eras[t.era+2] then
-        add_text(self,next_x,info_y-24,integer(t.progress*100).."%",.55,COLORS.season)
-        add_text(self,next_x,info_y-40,"ДО СЛЕДУЮЩЕЙ ЭПОХИ",.31,COLORS.text)
-    else
-        add_text(self,next_x,info_y-31,"ВЫСШАЯ ЭПОХА",.39,COLORS.season)
-    end
+    local detail=add_text(self,left_edge+inset,111,
+        "ЗАПИСЬ ЗНАНИЙ "..integer(t.literacy*100).."%  ·  ПРОМЫШЛЕННОСТЬ "..integer(t.industry*100).."%  ·  ИССЛЕД. "..number(t.research),
+        .37,COLORS.text)
+    gui.set_pivot(detail,gui.PIVOT_W)
+    local ecological=add_text(self,left_edge+inset,86,
+        "НАГРУЗКА "..integer(t.environmental_load*100).."%  ·  ВЫБРОСЫ "..number(t.cumulative_emissions),
+        .37,t.environmental_load>.55 and COLORS.disaster or COLORS.muted)
+    gui.set_pivot(ecological,gui.PIVOT_W)
     if self.android_probe then
         local key=v.id..":"..t.era
         if key~=self.technology_focus_probe then
             self.technology_focus_probe=key
-            print("EON ANDROID EPOCH FOCUS era="..t.era.." society="..v.id.." next="..tostring(eras[t.era+2]~=nil))
+            print("EON ANDROID EPOCH FOCUS era="..t.era.." society="..v.id.." next="..tostring(read.next_stage~=nil))
+        end
+        if self.era_readout_probe~=key then
+            self.era_readout_probe=key
+            print(("EON EPOCH READOUT society=%s era=%d site=%s mastered=%s target=%s:%s research=%s"):format(
+                v.id,t.era,tostring(region and region.id),tostring(read.mastered),target and target.kind or "none",
+                target and target.name or "none",tostring(target and target.research)))
         end
     end
-    local environmental=add_text(self,row_x,info_y-61,
-        "НАГРУЗКА "..integer(t.environmental_load*100).."%  ·  ВЫБРОСЫ "..number(t.cumulative_emissions),
-        .36,t.environmental_load>.55 and COLORS.disaster or COLORS.muted)
-    gui.set_pivot(environmental,gui.PIVOT_W)
-    local history=t.history or {}
-    local transition=history[#history]
-    local summary=transition and ("ПЕРЕХОД В "..transition.name.." · ГОД "..transition.year) or
-        (subsistence.." · "..early_technology)
-    local transition_node=add_text(self,x_right,info_y-75,summary,.34,COLORS.muted)
-    gui.set_size(transition_node,vmath.vector3(info_w/.42,18,0))
 
 end
 

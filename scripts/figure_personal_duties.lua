@@ -52,7 +52,7 @@ function M.document(w,v,row)
         and work.person==v.person.id and work.name==v.person.name and work.house==v.line.id
         and work.town==v.line.settlement_id and work.society==v.line.society_id) then return end
     local m=e.data.measure
-    local document={materials=m.materials,stage=work.stage,
+    local document={materials=m.materials,stage=work.stage,paid_fact=e,
         other=e.data.other,partner=e.data.partner,destination=e.data.destination}
     if work.family=="craft" then
         document.industry=m.industry_added

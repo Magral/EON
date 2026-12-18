@@ -5,6 +5,8 @@ local Personal=require "scripts.figure_personal_duties"
 local Reader=require "scripts.figures_reader"
 local T=require "scripts.civilization_turn"
 local Archive=require "scripts.figure_evidence_archive"
+local Biography=require "scripts.figure_biography"
+local Projects=require "scripts.strategic_projects"
 local function copy(t) if type(t)~="table" then return t end local o={} for k,v in pairs(t) do o[k]=copy(v) end return o end
 if not (sys and sys.get_save_file and sys.save and sys.load) then
     local files={};sys={get_save_file=function(_,n)return n end,save=function(k,w)files[k]=copy(w);return true end,load=function(k)return copy(files[k] or {})end}
@@ -76,6 +78,67 @@ local function plant()
     print("RETAIN BOTH",w.meta.year,w.chronicle.sequence,count(w));check_legacy(w,false)
     return w
 end
+-- Exercise real accepted player quotes until the 128-entry journal rolls
+-- over. No injected events, cursor advancing or direct changes to stocks.
+local function roll_journal(w)
+    local year=-1
+    while w.meta.year<180 do
+        if w.meta.year~=year then
+            year=w.meta.year
+            local regions={}
+            for r in pairs(T.available_plan_regions(w)) do regions[#regions+1]=r end
+            table.sort(regions)
+            local tasks=0
+            for _,r in ipairs(regions) do
+                for _,q in ipairs(T.strategic_offers(w,r)) do
+                    if q.available then
+                        local next_w=T.support_project(w,q,function() return true end)
+                        if next_w then w=next_w;tasks=tasks+1 end
+                        break
+                    end
+                end
+                if tasks>=3 then break end
+            end
+        end
+        local rows=Projects.journal(w)
+        if #rows==Projects.MAX_JOURNAL then
+            local present=false
+            for _,e in ipairs(rows) do if e.ref=="project_2/strategic_duty_handoff/120" then present=true;break end end
+            if not present then return w end
+        end
+        season(w)
+    end
+    error("ordinary strategic journal did not turn over")
+end
+local function biography(w)
+    local person=assert(Reader.select(w,1,8))
+    return Biography.read({world=w,world_index=1},person)
+end
+local function keep_handoff(w)
+    assert(biography(w):find("Ориэ передал",1,true))
+    local late=roll_journal(copy(w))
+    local sid=late.civilization.figures.lines[1].society_id
+    assert(full(late,146) and idcount(late,sid,146)==1)
+    assert(biography(late):find("Ориэ передал",1,true))
+    local packed=assert(late.chronicle.figure_evidence.societies[sid].paid[1])
+    assert(packed.i==146 and packed.x.from=="lineage.civilization_1.4" and packed.x.year==120)
+    -- Remains the same after the full paid chapter is naturally evicted too.
+    untilseq(late,531)
+    assert(save(late));late=assert(Slots.load(1))
+    assert(not full(late,146) and not full(late,147) and idcount(late,sid,146)==1)
+    local seal=E.Save.boundary_stamp(late)
+    assert(biography(late):find("Ориэ передал",1,true) and E.Save.boundary_stamp(late)==seal)
+    for _,x in ipairs({{from="lineage.civilization_2.4",year=120},{from="lineage.civilization_1.4",year=122}}) do
+        local damaged=copy(late)
+        damaged.chronicle.figure_evidence.societies[sid].paid[1].x=x
+        local text=biography(damaged)
+        assert(text:find("Нарош",1,true) and not text:find("передал",1,true))
+    end
+    local old=copy(late)
+    old.chronicle.figure_evidence.societies[sid].paid[1].x=nil
+    assert(not biography(old):find("передал",1,true),"older compact row must not recover an absent handoff")
+    print("RETAIN HANDOFF",late.meta.year,late.chronicle.sequence,"both retention boundaries, bad owners/dates, no read mutation")
+end
 local function craft()
     local function yes() return true end
     local function find(l,k,v) for _,x in ipairs(l) do if x[k]==v then return x end end end
@@ -97,7 +160,7 @@ local function craft()
     local h=find(T.house_duties(w,75)[1].handoffs,"target","lineage.civilization_1.8")
     w=assert(T.act_on_house_duty(w,h,save));w=assert(Slots.load(1))
     while w.meta.year<121 do w=advance(w) end
-    w=round(w,"124d4af0");assert(not check(w,true))
+    w=round(w,"124d4af0");assert(not check(w,true));keep_handoff(w)
     untilseq(w,530);w=round(w,"31c10322");assert(not full(w,146) and not full(w,147));assert(check(w,true))
     local sid=w.civilization.figures.lines[1].society_id
     assert(idcount(w,sid,146)==1 and idcount(w,sid,147)==0 and idcount(w,"unknown",146)==0)

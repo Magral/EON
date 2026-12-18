@@ -1,6 +1,9 @@
 -- Compact family evidence. Never a replacement for a full Chronicle chapter.
--- No writes on load/read; capture only a real, consecutively evicted row.
+-- No writes on load/read. An exact paid handoff can be packed early at
+-- project-journal eviction, but only surfaces as a compact paid row once
+-- the full Chronicle row also leaves its window.
 local House=require "scripts.house_duties"
+local Handoff=require "scripts.figure_handoff_evidence"
 local Civic=require "scripts.civic_technology_rules"
 local M={MAX_SOCIETIES=32,MAX_PAID=12,ERA_SLOTS=5,WINDOW=384}
 local function natural(n) return type(n)=="number" and n>=1 and n%1==0 and n<math.huge end
@@ -109,29 +112,37 @@ local function group(w,sid)
     end
     return type(g)=="table" and type(g.epochs)=="table" and type(g.paid)=="table" and g or nil
 end
-local function remember(w,e)
-    if not (w.civilization.founding_families_version==1 and key(e.society_id)
-        and natural(e.id) and natural(e.year) and e.year<=w.meta.year and e.id==w.chronicle.sequence-M.WINDOW) then return end
-    local slot=epoch_slot(w,e)
-    local work,paid
-    if not slot then
-        work=House.evidence(e)
-        if not work or not owner(w,e,work) then return end
-        paid=pack(e,work)
-        if not (paid and unpack_paid(paid,e.society_id)) then return end
+local function journal(w)
+    local s=w.chronicle.strategic_projects
+    if type(s)=="table" and s.version==1 and s.model=="eon:strategic-projects-v1" and type(s.journal)=="table" then
+        return s.journal
     end
-    -- Conflicting IDs must not become an apparently unique record after the window moves.
-    for i=2,#w.chronicle.entries do if w.chronicle.entries[i].id==e.id then return end end
-    local g=group(w,e.society_id);if not g then return end
-    if slot then
-        -- First native timestamp of each of the four civic tiers plus
-        -- the one industrial transition actually used by the wardrobe.
-        if g.epochs[slot]==nil then g.epochs[slot]={e.id,e.year,e.detail} end
-        return
+    return {}
+end
+local function identical(v,r)
+    for _,k in ipairs({"i","y","r","p","k","h","t","who","n","ref","s","b","lo","hi","add","peer","ps","dest"}) do
+        if v[k]~=r[k] then return false end
     end
+    if r.route then for k,x in pairs(r.route) do if type(v.route)~="table" or v.route[k]~=x then return false end end end
+    return true
+end
+local function add_paid(w,sid,paid)
+    local g=group(w,sid);if not g then return end
     local q=g.paid
     if #q>M.MAX_PAID then return end
-    for _,v in ipairs(q) do if type(v)~="table" or v.i==e.id or v.ref==e.ref then return end end
+    local match
+    for _,v in ipairs(q) do
+        if type(v)~="table" then return end
+        if v.i==paid.i or v.ref==paid.ref then
+            if match or not identical(v,paid) then return end
+            match=v
+        end
+    end
+    if match then
+        -- A handoff is never substituted for a previously captured one.
+        if not match.x and paid.x then match.x=paid.x end
+        return
+    end
     q[#q+1]=paid
     if #q>M.MAX_PAID then
         local first={}
@@ -139,6 +150,92 @@ local function remember(w,e)
             if first[v.k] then table.remove(q,i);break end
             first[v.k]=true
         end
+    end
+end
+local function bind(w,line,e,entries)
+    local positions=Handoff.positions(entries)
+    if not positions[e.ref] then return end
+    local people,parent_of=Handoff.people(w,line)
+    return Handoff.confirm(line,e,entries,positions,people,parent_of)
+end
+-- The 128-entry project journal can turn over before the 384-entry
+-- Chronicle. Rescue the proof at that earlier boundary, but only when
+-- the Chronicle already contains the exact paid stage.
+function M.strategy_eviction(w,during,entries,limit)
+    if not (w.civilization.founding_families_version==1 and entries==journal(w)
+        and natural(limit) and #entries==limit+1 and entries[1]==during
+        and during.kind=="strategic_duty_handoff" and type(during.data)=="table" and key(during.data.id)
+        and type(during.data.completed)=="number") then return end
+    local sid=during.civilization_id
+    local match,person
+    for e in M.reader(w,sid,false,true) do
+        local a=e.society_id==sid and House.evidence(e)
+        if a and a.project==during.data.id and a.stage==during.data.completed+1 then
+            if match then return end
+            match,person=e,a
+        end
+    end
+    if not match then return end
+    -- Do not rescue a row that would have been rejected as ambiguous at
+    -- normal Chronicle eviction (including a non-paid duplicate).
+    local seen=false
+    for e in M.reader(w,sid,false,true) do
+        if e.id==match.id or e.ref==match.ref then
+            if seen or e.id~=match.id or e.ref~=match.ref then return end
+            seen=true
+        end
+    end
+    local line=owner(w,match,person)
+    if not line then return end
+    local link,_,ref=bind(w,line,match,entries)
+    if not link or ref~=during.ref then return end
+    local packed=pack(match,person)
+    if not packed then return end
+    packed.x=link
+    add_paid(w,sid,packed)
+end
+-- Only the saved, exactly matching compact receipt can carry an old link.
+function M.handoff(w,line,e,entries,positions,people,parent_of)
+    local link,conflict=Handoff.confirm(line,e,entries,positions,people,parent_of)
+    if conflict then return end
+    if link then return Handoff.source(line,e,link,people,parent_of) end
+    local a=state(w);local g=a and a.societies[e.society_id]
+    if not (type(g)=="table" and type(g.paid)=="table" and #g.paid<=M.MAX_PAID) then return end
+    local proof=House.evidence(e)
+    local packed=proof and pack(e,proof)
+    if not packed then return end
+    local saved
+    for _,v in ipairs(g.paid) do
+        if type(v)~="table" then return end
+        if v.i==e.id or v.ref==e.ref then
+            if saved or not identical(v,packed) then return end
+            saved=v
+        end
+    end
+    if saved and saved.x then return Handoff.source(line,e,saved.x,people,parent_of) end
+end
+local function remember(w,e)
+    if not (w.civilization.founding_families_version==1 and key(e.society_id)
+        and natural(e.id) and natural(e.year) and e.year<=w.meta.year and e.id==w.chronicle.sequence-M.WINDOW) then return end
+    local slot=epoch_slot(w,e)
+    local work,paid
+    if not slot then
+        work=House.evidence(e)
+        local line=work and owner(w,e,work)
+        if not line then return end
+        paid=pack(e,work)
+        if not (paid and unpack_paid(paid,e.society_id)) then return end
+        paid.x=bind(w,line,e,journal(w))
+    end
+    -- Conflicting IDs must not become an apparently unique record after the window moves.
+    for i=2,#w.chronicle.entries do if w.chronicle.entries[i].id==e.id then return end end
+    if slot then
+        local g=group(w,e.society_id);if not g then return end
+        -- First native timestamp of each of the four civic tiers plus
+        -- the one industrial transition actually used by the wardrobe.
+        if g.epochs[slot]==nil then g.epochs[slot]={e.id,e.year,e.detail} end
+    else
+        add_paid(w,e.society_id,paid)
     end
 end
 function M.append(w,e)

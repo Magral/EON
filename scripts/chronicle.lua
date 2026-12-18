@@ -4,6 +4,7 @@ local ShaornCrossing=require "scripts.shaorn_crossing"
 local Projects=require "scripts.strategic_projects"
 local Passages=require "scripts.passage_contracts"
 local FamilyArchive=require "scripts.figure_evidence_archive"
+Projects.install_handoff_retention(FamilyArchive.strategy_eviction)
 local M={}
 M.need_history=require("scripts.settlement_needs").history
 local function n(x,d) return tonumber(x) or d or 0 end
