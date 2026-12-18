@@ -151,3 +151,60 @@ assert(not View.attested(w,line,assignment,fake))
 assert(#View.read(w,line).personal==0 and E.Save.boundary_stamp(w)==snapshot)
 print("EON HOUSE DUTY BRIDGE PASS",row.chapter_id,row.year,mentor.id,heir.id,
     "actual project, optional stamped adapter, old deed unchanged, default no attribution, exact save")
+
+-- Read-only screen entry and two ordinary generated worlds. The second world
+-- uses the recorded supplier's family context, NOT ownership of the buyer's
+-- order; the former's matching endpoint is explicitly documented.
+local Context=require "scripts.figure_settlement_context"
+local function context(w,li,expect)
+    local self={world=w,world_index=1}
+    local v=assert(Reader.select(w,li,2))
+    local mark=assert(E.Save.boundary_stamp(w))
+    local data=Context.snapshot(self,v.line)
+    assert(data==Context.snapshot(self,v.line),"same snapshot rebuilt while reading")
+    assert(#data.records>=#expect and Context.action(self,v,"figure_context_open"))
+    for i,group in ipairs(expect) do
+        local state,rows=Context.active(self,v)
+        assert(state and state.index==i and rows[i].group==group and not rows[i].holder_id
+            and rows[i].scope=="settlement" and rows[i].status=="completed")
+        assert(state.person==v.person.id)
+        if i<#expect then assert(Context.action(self,v,"figure_context_older")) end
+    end
+    assert(not Context.active(self,Reader.select(w,li,1)),"opened at another member")
+    assert(Context.action(self,v,"figure_context_back") and not self.figure_context)
+    assert(E.Save.boundary_stamp(w)==mark)
+    print("EON FIGURE SETTLEMENT CONTEXT PASS",w.meta.seed,w.meta.year,v.line.settlement_id,
+        v.line.founding.region_id,table.concat(expect,","),v.person.id,"save unchanged")
+    return w
+end
+context(w,1,{"craft"})
+
+local market=assert(Slots.new_standard(87867631,true,true))
+while market.meta.year<488 do
+    local bio=E.RNG.for_biosphere(market);E.Biosphere.season_step(market,bio);market.rng_states.biosphere=bio:get_state()
+    observe(market)
+end
+local function choose(list,key,want)
+    for _,q in ipairs(list) do if q[key]==want then return q end end
+end
+local offer=assert(choose(T.strategic_offers(market,60),"family","partnership"))
+assert(offer.destination==59)
+market=drive(assert(T.support_project(market,offer,yes)),492)
+local signed=assert(choose(T.passage_offers(market,60),"kind","materials"))
+market=assert(T.sign_passage(market,signed,yes))
+local order=assert(choose(T.passage_actions(market,60),"command","use"))
+assert(order.available and order.amount>0)
+market=drive(assert(T.act_on_passage(market,order,yes)),493)
+local supplier
+for i,line in ipairs(Reader.lines(market)) do
+    if line.settlement_id==signed.other and line.society_id==signed.partner then supplier=i;break end
+end
+assert(supplier,"actual supplier must have a documented lineage")
+local v=assert(Reader.select(market,supplier,1))
+local rows=Context.snapshot({world=market},v.line).records
+assert(rows[1].region_id~=v.line.founding.region_id and rows[1].documented_scope.counterparty.id==v.line.settlement_id)
+assert(rows[1].family=="cargo" and rows[2].family=="material_access" and rows[3].family=="pact")
+assert(rows[1].year==493 and rows[2].year==492 and rows[3].year==492)
+assert(rows[2].chapter_id>rows[3].chapter_id,"same year must show recent signed right before supporting work")
+assert(#View.read(market,v.line).personal==0)
+context(market,supplier,{"supplies","supplies","treaties"})

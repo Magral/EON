@@ -197,7 +197,7 @@ function M.aid(w)
     end
     return result
 end
-function M.read(w,line)
+function M.read(w,line,include_counterparty)
     local view={personal={},settlement={},creator={},personal_status="absent",empty_personal=M.EMPTY}
     local year=w.meta.year
     if not natural(year) or type(line)~="table" or type(line.people)~="table" then return view end
@@ -253,8 +253,12 @@ function M.read(w,line)
         return view
     end
     local function context(row)
-        return row and row.region_id==f.region_id and row.year>=f.year and (not line.untraced or row.year<line.untraced)
-            and (row.scope=="creator" or row.settlement_id==line.settlement_id and row.society_id==line.society_id)
+        if not (row and row.year>=f.year and (not line.untraced or row.year<line.untraced)) then return false end
+        if row.region_id==f.region_id and (row.scope=="creator" or row.settlement_id==line.settlement_id
+            and row.society_id==line.society_id) then return true end
+        local other=include_counterparty and row.scope=="settlement" and row.status=="completed"
+            and row.documented_scope and row.documented_scope.counterparty
+        return other and other.id==line.settlement_id and other.society_id==line.society_id and other.region_id==f.region_id
     end
     for _,e in ipairs(w.chronicle.entries) do
         local c=M.chapter(w,e)

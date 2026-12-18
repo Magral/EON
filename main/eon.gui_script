@@ -4108,6 +4108,13 @@ end
 local function draw_figures_reader(self,g)
     local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
     if not v then self.figure_line,self.figure_episode=nil,nil; return end
+    local context=require "scripts.figure_settlement_context"
+    local open,rows=context.active(self,v)
+    if open then
+        context.draw(self,v,g,open,rows,{box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS})
+        return
+    end
+    self.figure_context=nil
     if self.figure_tree and self.figure_tree.line==v.line and not self.figure_actor_event then
         local tree=require("scripts.figure_family_tree")
         local page=tree.view(v.line,self.figure_tree.focus,self.world.meta.year)
@@ -4203,6 +4210,9 @@ local function draw_figures_reader(self,g)
     if not linked and not origin and v.line_count>1 then
         add_button(self,lx,59,col*.66,32,"ДРУГОЙ РОД  ·  "..v.line_index.."/"..v.line_count,"figure_next_line",false)
     end
+    if not linked and context.snapshot(self,line).records[1] then
+        add_button(self,cx,59,196,34,"ДЕЛА ПОСЕЛЕНИЯ","figure_context_open",false)
+    end
     add_button(self,rx,59,228,34,(linked or origin) and "К ГЛАВЕ" or "КО ВСЕЙ ХРОНИКЕ",
         linked and "history_keeper_back" or origin and "history_family_back" or "figure_close",true)
 end
@@ -4233,6 +4243,7 @@ local function draw_history(self, g)
         end
     end
     if self.figure_line then return draw_figures_reader(self,g) end
+    self.figure_context,self.figure_context_cache=nil,nil
     if self.story_open then return Story.draw(self,g,Story.ui) end
     local center, heading_y = g.width * .5, g.height - 78
     local width = g.width - 2 * g.margin
@@ -5592,6 +5603,7 @@ local function change_audio_settings(self, action)
 end
 
 local function set_world(self, world, index, save_blocked)
+    self.figure_context,self.figure_context_cache=nil,nil
     self.projects_sheet,self.projects_entry,self.projects_preview=nil,nil,nil
     self.shore_survey_anchor,self.shore_survey_modal,self.shore_survey_error,self.shore_survey_unsaved=nil,nil,nil,nil
     if self.archive_previews then
@@ -6073,6 +6085,20 @@ local function apply_action(self, action)
     end
     if action=="figure_open" or (self.figure_line and action:sub(1,7)=="figure_") then
         if self.creator_modal then return end
+        if action:sub(1,15)=="figure_context_" then
+            local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
+            local context=require "scripts.figure_settlement_context"
+            if v and context.action(self,v,action) then
+                self.scene_dirty=true
+                if self.android_probe then
+                    local state,rows=context.active(self,v)
+                    local row=state and rows[state.index]
+                    print(("EON FIGURE CONTEXT %s region=%d person=%s entry=%s group=%s"):format(
+                        action,v.line.founding.region_id,v.person.id,row and row.id or "-",row and row.group or "-"))
+                end
+            end
+            return
+        end
         if action=="figure_focus_first" or action=="figure_focus_live" then
             if self.figure_actor_event or self.figure_episode then return end
             local v=FiguresReader.select(self.world,self.figure_line,self.figure_person)
@@ -6143,6 +6169,7 @@ local function apply_action(self, action)
         self.scene_dirty=true
         return
     elseif self.figure_line and action:sub(1,5)=="view_" then
+        self.figure_context,self.figure_context_cache=nil,nil
         self.figure_actor_event,self.figure_origin,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil,nil
     end
     if self.history_reading_site and action~="history_site" and action~="history_return"
