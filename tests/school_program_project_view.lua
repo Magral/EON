@@ -496,6 +496,9 @@ for _,k in ipairs({{1331161550,142,150,109,110,108},{69651375,159,166,50,66,51}}
     end
 end
 
+local Sites=require "scripts.chronicle_passage_sites"
+local Art=require "scripts.chronicle_art"
+local TurnUI=require "scripts.civilization_turn_ui"
 -- Take the same paid course on both branches. An old genuine lesson can
 -- expose an actionable current collaboration, but not create either school.
 local function teaching_offer(w,region,family,destination)
@@ -552,9 +555,57 @@ for _,k in ipairs({{1331161550,142,150,157,109,108,"engineering"},
     assert(a.science.institute==1 and b.science.institute==1 and a.science.focus==field and b.science.focus==field)
     assert(not teaching_offer(course_only,learner,"joint_research",teacher))
     assert(not UI.lesson_target(lesson_screen(course_only,earlier),earlier),"foreign archive IDs are not enough")
+    assert(not Sites.read_lesson(course_only,earlier),"a course alone must not get lesson artwork")
     local e=chronicle_result(w,raw)
     local s=lesson_screen(w,e)
     local before=assert(E.Save.boundary_stamp(w))
+    local pages=assert(Sites.read_lesson(w,e))
+    assert(#pages==2 and pages[1].region==w.planet.map.regions[teacher]
+        and pages[2].region==w.planet.map.regions[learner])
+    assert(pages[1].region.biome==pages[2].region.biome and pages[1].region.moisture~=pages[2].region.moisture)
+    if pages[1].region.biome=="grassland" then
+        local a,b=Art.habitat_profile(w,pages[1].region,true),Art.habitat_profile(w,pages[2].region,true)
+        assert(a.meadow_relief>b.meadow_relief*2 and a.meadow_moisture>b.meadow_moisture)
+        assert(Art.habitat_profile(w,pages[1].region).meadow_relief==nil,"other archive views keep their composition")
+    end
+    assert(not Sites.read_lesson(w,copy(e)),"detached copy is not the world's retained chapter")
+    local alternate=copy(w)
+    local history=alternate.chronicle.entries
+    local retained
+    for _,row in ipairs(history) do if row.id==e.id then retained=row;break end end
+    assert(retained and Sites.read_lesson(alternate,retained))
+    history[#history+1]=copy(retained)
+    assert(not Sites.read_lesson(alternate,retained))
+    history[#history]=nil
+    local receipt=retained.data.measure
+    local cost=receipt.last.recipient_materials
+    receipt.last.recipient_materials=nil
+    assert(not Sites.read_lesson(alternate,retained),"legacy receipt lacks paid work on both ends")
+    receipt.last.recipient_materials=cost
+    local confirmed=receipt.materials
+    receipt.materials=0
+    assert(not Sites.read_lesson(alternate,retained),"corrupt completed debit")
+    receipt.materials=confirmed
+    local map=alternate.planet.map.regions
+    local site=map[learner]
+    map[learner]=nil
+    assert(not Sites.read_lesson(alternate,retained),"do not create a site missing from the world")
+    map[learner]=site
+    local wrong
+    for _,region in ipairs(map) do
+        if region.id~=teacher and region.id~=learner and region.biome==site.biome then
+            wrong=region.id;break
+        end
+    end
+    retained.data.destination=assert(wrong)
+    assert(not Sites.read_lesson(alternate,retained),"another real site of the same biome is not the recipient")
+    retained.data.destination=learner
+    local civic=alternate.civilization.settlements
+    for i=#civic,1,-1 do
+        if civic[i].region_id==learner then table.remove(civic,i) end
+    end
+    assert(Sites.read_lesson(alternate,retained),"no current settlement is implied by a current biome")
+    assert(E.Save.boundary_stamp(w)==before)
     local quote=assert(UI.lesson_target(s,e))
     assert(quote.region==learner and quote.destination==teacher and quote.field==field and quote.mentorship==e.data.id)
     local function enter(host,r)
@@ -563,7 +614,15 @@ for _,k in ipairs({{1331161550,142,150,157,109,108,"engineering"},
     s.world_index=2
     assert(not UI.open_lesson(s,e,function() error("stale slot opened") end))
     s.world_index=1
-    assert(UI.open_lesson(s,e,enter))
+    s.view,s.history_visit,s.history_reading_site="map",e.id,e.id
+    assert(not UI.lesson_target(s,e) and not TurnUI.ready(s),"a passive map visit cannot offer work or advance time")
+    s.view,s.history_visit="history",nil
+    s.history_reading_site=e.id+1
+    assert(not UI.lesson_target(s,e),"must return from the same historical receipt")
+    s.history_reading_site=e.id
+    assert(UI.lesson_target(s,e) and s.history_reading_site==e.id and not TurnUI.can_continue_chapter(s),
+        "the exact archived return may offer work but cannot advance time")
+    assert(UI.open_lesson(s,e,enter) and s.history_reading_site==nil)
     local actions,labels=draw(s)
     assert(actions.projects_confirm and labels:find("Ученик — регион "..learner,1,true))
     assert(s.world==w and E.Save.boundary_stamp(w)==before)
@@ -574,5 +633,6 @@ for _,k in ipairs({{1331161550,142,150,157,109,108,"engineering"},
     assert(settlement_cost.lesson==e.data.id and settlement_cost.knowledge>0)
     local archived=chronicle_result(done,raw)
     assert(not UI.lesson_target(lesson_screen(done,archived),archived),"an expended mentorship is not an available project")
+    assert(Sites.read_lesson(done,archived),"historical sites outlast the live offer")
     print("LIVE LESSON LINK",seed,e.id,joint_year,learner,teacher,field,actual.year,settlement_cost.knowledge)
 end

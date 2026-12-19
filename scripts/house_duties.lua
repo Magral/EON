@@ -122,14 +122,22 @@ function M.management(w,p)
     end
     return view
 end
+-- Keep the original identifier for a single transfer in a year.
+-- Further transfers on the same paused turn carry the exact role revision.
+function M.handoff_ref(project,year,revision)
+    local ref=project.."/strategic_duty_handoff/"..year
+    if revision==nil then return ref end
+    if pos(revision) and revision>=3 then return ref.."/"..revision end
+end
 function M.handoff(w,p,target)
     local view=M.management(w,p)
     for _,q in ipairs(view and view.handoffs or {}) do
         if q.target==target then
             local r=p.house_duty
             local previous=r.person
+            local repeated=r.revision>1 and r.appointed==w.meta.year
             r.person,r.person_name,r.revision,r.appointed=q.target,q.target_name,r.revision+1,w.meta.year
-            return {kind="house_duty_handoff",project=p.id,from=previous,to=q.target,year=w.meta.year}
+            return {from=previous,to=q.target,same_year_revision=repeated and r.revision or nil}
         end
     end
 end

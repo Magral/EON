@@ -139,7 +139,18 @@ local function plate(self,event,biome,x,y,w,h,ui)
     local key=((self.world.meta.seed%65521)*53+(event.region_id or 0)*7907)%65521
     local side=(key%2==0 and 1 or -1)
     local p=palette[biome]
+    -- For two local meadow views, use current moisture to show dry
+    -- yellow grass versus greener growth; the brushwork is still artistic.
+    if ui.local_climate and biome=="grassland" and event.meadow_moisture then
+        local wet=math.max(0,math.min(1,(event.meadow_moisture-.24)/.28))
+        p={.96-.47*wet,.56+.24*wet,.16+.15*wet,.02+.12*wet}
+    end
     local mode=biome=="study" and 1 or biome=="ocean" and 2 or biome=="wetland" and 3 or (ui.civic_ground and -1 or 0)
+    if mode==0 and ui.local_climate and event.meadow_relief then
+        -- Fractional land mode scales the ridge relief from neighbouring
+        -- elevations. It does not claim a camera heading or precise profile.
+        mode=math.min(.95,.17+2.55*event.meadow_relief)
+    end
     local n=ui.box(self,x,y,w,h,vmath.vector4(1,1,1,1))
     gui.set_material(n,"chronicle_plate")
     gui.set(n,"plate_view",vmath.vector4((key%179)/23,.5+side*(.10+key%11/100),w/h,mode))
@@ -173,7 +184,9 @@ local function plate(self,event,biome,x,y,w,h,ui)
         end
         local tuft=woods and (biome=="rainforest" and "lacefern" or "f_fern") or dry and "d_succulent" or "a_grasses"
         if biome~="wetland" then
-            spr(cold and "a_stones" or dry and "d_stones" or "slate",.311,0,.203,.74)
+            if not (ui.local_climate and event.meadow_relief and event.meadow_relief<.20) then
+                spr(cold and "a_stones" or dry and "d_stones" or "slate",.311,0,.203,.74)
+            end
             spr(tuft,-.412,0,.226,.88)
             spr(tuft,.389,0,.193,.94,1,true)
         end
@@ -215,7 +228,23 @@ function M.habitat_region(world,region)
         or not palette[actual.biome] or actual.biome=="study" then return end
     return actual
 end
-function M.habitat_profile(world,region)
+local function elevation(r)
+    local z=r and r.elevation
+    if type(z)=="number" and z>=0 and z<=1 then return z end
+end
+local function meadow_relief(actual,regions)
+    local local_z=elevation(actual)
+    if not local_z then return end
+    local low,high,count=local_z,local_z,0
+    for _,id in ipairs(actual.neighbors or {}) do
+        local r=regions[id]
+        local z=r and r.id==id and id~=actual.id and r.biome~="ocean" and elevation(r)
+        if z then low,high,count=math.min(low,z),math.max(high,z),count+1 end
+    end
+    if count>0 then return high-low end
+end
+
+function M.habitat_profile(world,region,local_climate)
     local actual=M.habitat_region(world,region)
     if not actual then return end
     local id,map=actual.id,world.planet.map
@@ -228,12 +257,17 @@ function M.habitat_profile(world,region)
         if coast and coast.coast~=0 then out.coast=math.max(.14,out.coast) end
         out.ice=require("scripts.planet_map").sea_ice_strength(actual)
         out.warmth=coast and coast.temp or .50
+    elseif local_climate and out.biome=="grassland" then
+        if type(actual.moisture)=="number" and actual.moisture>=0 and actual.moisture<=1 then
+            out.meadow_moisture=actual.moisture
+        end
+        out.meadow_relief=meadow_relief(actual,map.regions)
     end
     return out
 end
 
 function M.habitat(self,region,x,y,w,h,ui,caption)
-    local p=M.habitat_profile(self.world,region)
+    local p=M.habitat_profile(self.world,region,ui.local_climate)
     if not p then
         M.record(self,{},"unconfirmed_habitat",x,y,w,h,ui)
         return false

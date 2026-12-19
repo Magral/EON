@@ -323,3 +323,82 @@ local withdrawn=assert(T.act_on_house_duty(managed,another.withdraw,yes))
 assert(#T.passage_rights(withdrawn)==1 and T.passage_rights(withdrawn)[1].id==T.passage_rights(signed)[1].id)
 print("HOUSE EXCHANGE",market.meta.seed,first.e.year,tw[2].e.year,tw[1].e.id,tw[2].e.id,tr.id,
     "native exchange / controlled descendant; ordinary permission still separate")
+
+-- Three naturally living generations can transfer one task twice before
+-- the clock advances. Each previous signature must survive the reload.
+do
+    local seed=15050
+    local world=assert(Slots.new_standard(seed,true,true))
+    while world.meta.year<451 do season(world) end
+    local q=get(world,11,"partnership");assert(q.destination==12 and q.cost==8 and q.materials==.04)
+    local prefix="lineage.civilization_3."
+    local a,b,c=prefix.."3",prefix.."6",prefix.."11"
+    local appointed=assert(find(T.house_duty_candidates(world,q),"id",a))
+    local working,start=assert(T.support_project(world,q,save,intent(appointed)))
+    local id=start.data.id
+    local function live(w) return assert(find(T.house_duties(w,11),"id",id)) end
+    local function reload(state)
+        local loaded=assert(Slots.load(1))
+        assert(stamp(loaded)==stamp(state))
+        return loaded
+    end
+    working=reload(working)
+    local echo=working.creator.influence
+    local stock=town(working,q.town).materials
+    local to_child=assert(find(live(working).handoffs,"target",b))
+    local once,first=assert(T.act_on_house_duty(working,to_child,save))
+    once=reload(once)
+    assert(live(once).person==b and live(once).completed==0)
+    assert(select(2,T.act_on_house_duty(once,to_child,yes))=="stale_house_duty_quote")
+    local to_grandchild=assert(find(live(once).handoffs,"target",c))
+    local twice,second=assert(T.act_on_house_duty(once,to_grandchild,save))
+    twice=reload(twice)
+    local active=live(twice)
+    assert(active.person==c and active.completed==0 and active.terms.paid==0 and active.deadline==live(once).deadline)
+    assert(twice.meta.year==451 and twice.creator.influence==echo and town(twice,q.town).materials==stock)
+    local mark="project_1/strategic_duty_handoff/451"
+    assert(first.ref==mark and first.data.measure.from==a and first.data.measure.to==b)
+    assert(second.ref==mark.."/3" and second.data.measure.from==b and second.data.measure.to==c)
+    local Projects=require "scripts.strategic_projects"
+    local Handoff=require "scripts.figure_handoff_evidence"
+    local positions=Handoff.positions(Projects.journal(twice))
+    assert(positions[first.ref] and positions[second.ref]==positions[first.ref]+1)
+
+    local finished=until_year(twice,452)
+    assert(save(finished));finished=reload(finished)
+    local paid=assert(works(finished,id)[1]);assert(paid.e.id==404 and paid.e.year==452)
+    assert(paid.a.stage==1 and paid.a.person==c and paid.e.data.measure.materials==.04)
+    local function proof(w)
+        local l=line(w,appointed.house_id)
+        local people,parents=Handoff.people(w,l)
+        local journal=Projects.journal(w)
+        return Handoff.confirm(l,paid.e,journal,Handoff.positions(journal),people,parents)
+    end
+    local from,conflict,ref=proof(finished)
+    assert(from and from.from==b and conflict==false and ref==second.ref)
+    local function prose(w)
+        for i,l in ipairs(Reader.lines(w)) do
+            if l.id==appointed.house_id then
+                for j,p in ipairs(l.people) do
+                    if p.id==c then
+                        return assert(require("scripts.figure_biography").read({world=w,world_index=1},Reader.select(w,i,j)))
+                    end
+                end
+            end
+        end
+        error("actual person missing")
+    end
+    local body=prose(finished)
+    assert(body:find("Нарор передал работу по обмену, а Таиир продолжил её.",1,true))
+    assert(not body:find("Шелам передал",1,true))
+    -- A pre-fix save may have two conflicting records with the original
+    -- format. Preserve both; never select a plausible author by name.
+    local legacy=dup(finished)
+    local j=assert(find(legacy.chronicle.strategic_projects.journal,"ref",second.ref))
+    j.ref,j.data.measure.same_year_revision=first.ref,nil
+    assert(Slots.save(2,legacy));legacy=assert(Slots.load(2))
+    local unknown,ambiguous=proof(legacy)
+    assert(not unknown and ambiguous and not prose(legacy):find("передал",1,true))
+    assert(works(legacy,id)[1].a.person==c,"legacy receipt must not be erased")
+    print("SAME-YEAR HOUSE HANDOFFS",seed,451,452,first.ref,second.ref,body)
+end

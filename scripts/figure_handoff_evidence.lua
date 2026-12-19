@@ -40,11 +40,16 @@ function M.source(line,e,x,people,parent_of)
 end
 local function same_project(j,e,line)
     local d,f=j.data,e.data
-    return type(d)=="table" and d.id==f.id and d.family==f.family and d.stage==j.kind
+    if not (type(d)=="table" and d.id==f.id and d.family==f.family and d.stage==j.kind
         and d.town==f.town and d.actor==f.actor and j.civilization_id==e.society_id
         and j.region_id==e.region_id and d.other==f.other and d.partner==f.partner and d.destination==f.destination
-        and type(j.year)=="number" and j.year%1==0 and j.year>=line.founding.year and j.year<=e.year
-        and j.ref==d.id.."/"..j.kind.."/"..j.year
+        and type(j.year)=="number" and j.year%1==0 and j.year>=line.founding.year and j.year<=e.year) then return end
+    if j.kind=="strategic_duty_handoff" then
+        local m=d.measure
+        local ref=type(m)=="table" and House.handoff_ref(d.id,j.year,m.same_year_revision)
+        return ref and j.ref==ref
+    end
+    return j.ref==d.id.."/"..j.kind.."/"..j.year
 end
 local function same_stage(j,e,a)
     local m=j.data.measure

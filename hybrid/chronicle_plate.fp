@@ -213,6 +213,14 @@ void main(){
     float h=.389+.308*ridge(u*2.7)+.23*flank+.055*abs(noise(u*12.)-.36);
     float b=.344+.151*ridge(u*4.5+9.)+.188*flank;
     float distant=.279+.101*ridge(u*3.8+3.)+.179*flank;
+    if(plate_view.w>0. && plate_view.w<1.){
+        // Local meadow: neighbouring elevations control the relief of
+        // the drawn ridges, not the precise outline of the real skyline.
+        float relief=plate_view.w;
+        h=.375+(h-.375)*relief;
+        b=.306+(b-.306)*relief;
+        distant=.245+(distant-.245)*relief;
+    }
     float cover=trees*(.65+.35*edge);
     float tuft=noise(u*145.)*.58+noise(u*58.)*.42;
     float grass=noise(u*193.)*noise(u*76.);

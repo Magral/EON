@@ -302,9 +302,9 @@ function M.offers(w,region)
     end)
     return out
 end
-local function record(w,s,p,kind,data)
+local function record(w,s,p,kind,data,ref)
     local event={year=w.meta.year,kind=kind,civilization_id=p.actor,region_id=p.region,
-        ref=p.id.."/"..kind.."/"..w.meta.year,detail=p.title,data={
+        ref=ref or p.id.."/"..kind.."/"..w.meta.year,detail=p.title,data={
             id=p.id,family=p.family,stage=kind,town=p.town,actor=p.actor,other=p.other,destination=p.destination,
             partner=p.partner,field=p.field,completed=p.completed,measure=copy(data)}}
     s.journal[#s.journal+1]=event
@@ -656,7 +656,11 @@ function M.manage_house_duty(w,q)
                 for _,handoff in ipairs(item.handoffs) do
                     if handoff.key==q.key and handoff.target==q.target then
                         local x=House.handoff(w,p,q.target)
-                        if x then return record(w,s,p,"strategic_duty_handoff",{from=x.from,to=x.to,house=p.house_duty.house}) end
+                        if x then
+                            x.house=p.house_duty.house
+                            local ref=House.handoff_ref(p.id,w.meta.year,x.same_year_revision)
+                            return record(w,s,p,"strategic_duty_handoff",x,ref)
+                        end
                     end
                 end
             end

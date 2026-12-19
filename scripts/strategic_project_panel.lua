@@ -28,12 +28,12 @@ end
 local function number(n)
     return (("%.3f"):format(n):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
 end
-local function available_context(s,from_house)
+local function available_context(s,from_house,returned_lesson)
     if type(Turn.strategic_offers)~="function" or type(Turn.support_project)~="function"
         or not s.turn_clock or s.story_book
         or s.save_blocked or s.turn_driving or s.turn_unsaved
         or s.creator_modal or s.legacy_modal or s.legacy_saved
-        or s.history_visit or s.history_reading_site or s.story_map or s.story_step
+        or s.history_visit or (s.history_reading_site and not returned_lesson) or s.story_map or s.story_step
         or s.story_wait or s.founding_read or (s.figure_line and not from_house) then return false end
     local w=s.world
     if not (w and w.creator and not w.creator.pending) then return false end
@@ -298,7 +298,8 @@ function M.lesson_target(s,event,refresh)
     local d=type(event)=="table" and event.data
     if not (type(d)=="table" and event.kind=="strategic_finished" and d.family=="outreach_lesson"
         and s.view=="history" and s.history_event==event.id and not s.projects_sheet
-        and not s.turn_review and not s.story_run and not s.story_open and available_context(s)) then return end
+        and not s.turn_review and not s.story_run and not s.story_open
+        and available_context(s,false,s.history_reading_site==event.id)) then return end
     local w=s.world
     local y,z,e,seq=w.meta.year,w.planet.climate.season_index,w.creator.influence,w.chronicle.sequence
     local c=s.lesson_project_link
@@ -800,8 +801,12 @@ function M.open_lesson(s,event,enter)
         and drawn.event==event and type(enter)=="function") then return false end
     local q=M.lesson_target(s,event,true)
     if not q or q.key~=drawn.quote.key or q.stamp~=drawn.quote.stamp then return false end
+    -- A map visit is still an archived read. Leave it only when the
+    -- player explicitly opens the newly revalidated live project.
+    local reading=s.history_reading_site
+    s.history_reading_site=nil
     enter(s,q.region)
-    if not eligible(s) then return false end
+    if not eligible(s) then s.history_reading_site=reading;return false end
     open(s)
     s.projects_sheet.quote,s.projects_sheet.flow=q,"project"
     probe(s,"LESSON JOINT",q.key)
