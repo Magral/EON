@@ -119,6 +119,59 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
         if e.id==linked then correct=e.ref==m.native_ref and e.kind=="technology" end
     end
     assert(correct and not next(T.strategic_technology_preparations(improved)))
+    local View=require "scripts.chronicle_view"
+    local native_view=assert(View.links(improved,linked))
+    local applied,refu
+    for _,e in ipairs(improved.chronicle.entries) do
+        if e.ref==new.ref then applied=e
+        elseif e.data and e.data.family=="workshop_retool" and e.data.id==m.project then refu=e end
+    end
+    assert(applied and refu)
+    local all=improved.chronicle.entries
+    local stamp=E.Save.boundary_stamp(improved)
+    local from=assert(View.project_result(refu,all))
+    local to=assert(View.project_result(applied,all))
+    assert(from.applied_training==applied and from.body:find("Металлургия",1,true))
+    assert(to.prepared_by==refu and to.technology_opening==native_view)
+    local before,after=View.workshop_links(to,native_view)
+    assert(before==refu and after==native_view)
+    assert(select(2,View.workshop_links(from,nil))==applied)
+    assert(not View.project_result(refu,{refu,applied}).applied_training)
+    assert(not View.project_result(refu,{refu,copy(refu),applied,native_view}).applied_training)
+    assert(not View.project_result(refu,{refu,applied,copy(applied),native_view}).applied_training)
+    local bad_data={kind="strategic_finished",id=50000,data=23}
+    assert(View.project_result(refu,{bad_data,refu,applied,native_view}).applied_training==applied)
+    assert(View.project_result(applied,{bad_data,refu,applied,native_view}).prepared_by==refu)
+    local false_retool=copy(refu)
+    false_retool.data.measure.last.industry_after=false_retool.data.measure.last.industry_before
+    assert(not View.project_result(false_retool,{false_retool,applied,native_view}))
+    assert(not View.project_result(applied,{false_retool,applied,native_view}).prepared_by)
+    for _,damage in ipairs({
+        function(x) x.data.measure.last.project="project_999" end,
+        function(x) x.data.measure.last.technology_target.id="other" end,
+        function(x) x.data.measure.last.material_after=x.data.measure.last.material_before end,
+        function(x) x.data.measure.last.native_opened=false end,
+        function(x) x.related_id=linked+1 end,
+    }) do
+        local false_application=copy(applied);damage(false_application)
+        assert(not View.project_result(refu,{refu,false_application,native_view}).applied_training)
+    end
+    assert(E.Save.boundary_stamp(improved)==stamp)
+    local sys_backup=sys
+    if not sys then
+        local files={}
+        sys={get_save_file=function(_,n)return "./"..n end,
+            save=function(path,x)files[path]=copy(x);return true end,
+            load=function(path)return copy(files[path] or {})end}
+    end
+    local slot="workshop-chain-"..seed
+    assert(E.Save.save(improved,slot))
+    local loaded=assert(E.Save.load(slot))
+    assert(E.Save.boundary_stamp(loaded)==stamp)
+    local again=View.links(loaded,refu.id)
+    assert(View.project_result(again,loaded.chronicle.entries).applied_training.id==applied.id)
+    sys=sys_backup
+    print("WORKSHOP CHAIN",seed,refu.id,refu.year,applied.id,applied.year,native_view.id,native_view.detail)
     -- Controlled blocker cloned from the same natural state. Already-qualified
     -- knowledge bypasses preparation; the ordinary civic gate can still run.
     local fake=copy(pruned)

@@ -3791,6 +3791,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local previous_contract=project and project.contract
     if previous_contract and not cause and not event.related_id then cause=previous_contract end
     if not effect and project then effect=project.execution end
+    cause,effect=ChronicleView.workshop_links(project,cause,effect)
     local turn_region=not milestone_kind and (TurnUI.current_chapter(self,event) or grouped) and self.world.planet.map.regions[event.region_id]
     local observations=require "scripts.chronicle_situation_view"
     local civic=EON.Chronicle.civic_founding(event)
@@ -3945,6 +3946,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             local label=previous_lesson and cause.id==previous_lesson.id and "ПРЕЖНИЙ УРОК"
                 or previous_contract and cause.id==previous_contract.id and "ПОДПИСАННЫЙ ДОГОВОР"
                 or previous_research and cause.id==previous_research.id and "ПРЕЖНЕЕ ИССЛЕДОВАНИЕ"
+                or project and project.prepared_by==cause and "ПЕРЕОСНАЩЕНИЕ"
                 or hazard and "СВЯЗАННАЯ ЗАПИСЬ" or "ПРЕДЫСТОРИЯ"
             draw_link(reserve_scene and heading-285 or heading-219,label,cause)
         end
@@ -3955,6 +3957,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         if project and project.execution==effect then
             draw_link((cause or event.related_id) and heading-281 or heading-219,
                 effect.kind=="passage_traded" and "ПОСТАВКА" or "ЗАНЯТИЯ",effect)
+        elseif project and (project.applied_training==effect or project.technology_opening==effect) then
+            draw_link((cause or event.related_id) and heading-281 or heading-219,
+                project.applied_training==effect and "ПРИКЛАДНАЯ РАБОТА" or "ТЕХНОЛОГИЯ",effect)
         else
             draw_link(disaster and heading-322 or heading-281,disaster and "СВЯЗАННАЯ ЗАПИСЬ" or "ПОСЛЕДСТВИЕ",effect)
         end
@@ -4541,6 +4546,7 @@ local function draw_history(self, g)
         local _,cause,effect=ChronicleView.links(self.world,event.id,links)
         if not cause and project then cause=project.lesson or project.contract end
         if not effect and project then effect=project.execution end
+        cause,effect=ChronicleView.workshop_links(project,cause,effect)
         local y=top-card_height+28
         local footer=card_width-24
         if cause and effect then
@@ -4552,6 +4558,7 @@ local function draw_history(self, g)
             add_button(self,x,y,footer,32,label.." · ГОД "..cause.year,"history_event_"..cause.id,false)
         elseif effect then
             local label=project and project.execution==effect and (effect.kind=="passage_traded" and "ПОСТАВКА" or "ЗАНЯТИЯ")
+                or project and project.applied_training==effect and "ПРИМЕНЕНИЕ"
                 or disaster and "СВЯЗЬ" or "СЛЕДСТВИЕ"
             add_button(self,x,y,footer,32,label.." · ГОД "..effect.year,"history_event_"..effect.id,false)
         else

@@ -7,6 +7,17 @@ local PassageResult=require "scripts.chronicle_passage_result"
 function M.project_result(event,entries)
     return ProjectResult.read(event,entries) or PassageResult.read(event,entries)
 end
+-- The native opening is stored earlier in the same year's ledger.
+-- Label the witnessed workshop chain in player order, not row order.
+function M.workshop_links(project,cause,effect)
+    if project then
+        if project.prepared_by and project.technology_opening==cause and not effect then
+            return project.prepared_by,project.technology_opening
+        end
+        if not effect then effect=project.applied_training end
+    end
+    return cause,effect
+end
 local category={
     disaster="Бедствия", extinction="Биосфера", speciation="Биосфера", biome="Биосфера",
     adaptation="Биосфера", recovery="Биосфера", creator="Создатель", politics="Политика", civilization="Общество",

@@ -87,6 +87,80 @@ local function partnership(e,d,m)
     return {title="Обмен поддержали только один раз",body=delivery.." "..why.." "..cost}
 end
 
+-- Use only the recorded contract between paid retooling, its later
+-- application and the exact native opening. Never resolve by title alone.
+local function stage(e,family)
+    local d,all=dossier(e)
+    local m=all and all.last
+    if e.kind=="strategic_finished" and d and d.family==family and d.completed==1
+        and all.reason=="completed" and type(m)=="table" and near(all.materials,m.materials)
+        and debit(m.material_before,m.material_after,m.materials) then return d,m end
+end
+local function target(a,b)
+    return type(a)=="table" and type(b)=="table" and id(a.id) and id(a.base_id) and id(a.name)
+        and a.id==b.id and a.base_id==b.base_id and a.name==b.name
+        and positive(a.knowledge) and near(a.knowledge,b.knowledge) and positive(a.materials)
+        and near(a.materials,b.materials) and positive(a.fee) and near(a.fee,b.fee)
+        and site(a.years) and a.years==b.years
+end
+local function measured_retool(m)
+    return positive(m.industry_added) and type(m.industry_before)=="number" and m.industry_before>=0
+        and near(m.industry_after,m.industry_before+m.industry_added)
+        and debit(m.material_before,m.material_after,m.materials)
+end
+local function workshop_chain(source,application,entries)
+    local d,m=stage(source,"workshop_retool")
+    local a,n=stage(application,"workshop_practical")
+    local t=m and m.technology_prepared
+    if not (d and a and t and measured_retool(m) and target(t,n.technology_target) and source.id<application.id
+        and source.year<application.year and m.technology_deadline==source.year+t.years
+        and application.year<=m.technology_deadline
+        and a.id==d.id.."/practical" and n.project==d.id and a.town==d.town and a.actor==d.actor
+        and source.region_id==application.region_id and near(n.materials,t.fee)
+        and n.native_opened==true and n.native_technology==t.id and n.native_name==t.name
+        and n.native_ref==a.id.."/native/"..application.year and site(application.related_id)
+        and positive(n.knowledge) and positive(n.knowledge_before) and n.knowledge_before<t.knowledge
+        and near(n.knowledge_after,n.knowledge_before+n.knowledge) and n.knowledge_after>=t.knowledge) then return end
+    local opening,seen_source,seen_application
+    for _,e in ipairs(entries) do
+        if type(e)=="table" then
+            if e.id==source.id or e.ref==source.ref then
+                if seen_source or e~=source then return end
+                seen_source=true
+            end
+            if e.id==application.id or e.ref==application.ref then
+                if seen_application or e~=application then return end
+                seen_application=true
+            end
+            if e.id==application.related_id or e.ref==n.native_ref then
+                if opening or e.source~="civilization" or e.kind~="technology" or e.id~=application.related_id
+                    or e.ref~=n.native_ref or e.detail~=t.name or e.society_id~=d.actor or e.year~=application.year
+                    or e.id>=application.id or e.id<=source.id then return end
+                opening=e
+            end
+        end
+    end
+    if seen_source and seen_application then return opening end
+end
+local function paired_workshop(e,d,entries)
+    if type(entries)~="table" then return end
+    local is_source=d.family=="workshop_retool"
+    local parent=d.measure.last.project
+    if not is_source and not id(parent) then return end
+    local ref=is_source and (d.id.."/practical") or parent
+    local counterpart
+    for _,x in ipairs(entries) do
+        if type(x)=="table" and x.kind=="strategic_finished" and type(x.data)=="table" and x.data.id==ref then
+            if counterpart then return end
+            counterpart=x
+        end
+    end
+    if not counterpart then return end
+    local source,application=is_source and e or counterpart,is_source and counterpart or e
+    local native=workshop_chain(source,application,entries)
+    if native then return counterpart,native end
+end
+
 local function read_project(e,entries)
     if type(e)~="table" then return end
     local d,total=dossier(e)
@@ -148,19 +222,20 @@ local function read_project(e,entries)
         return {title="Совместное исследование",
             body=("Поселения в регионах %d и %d закончили общую работу по %s. Каждое выполнило свою часть и выделило на неё материалы."):
                 format(r,d.destination,fields[d.field])}
-    elseif d.family=="workshop_retool" and positive(m.industry_added)
-        and near(m.industry_after,type(m.industry_before)=="number" and m.industry_before+m.industry_added)
-        and debit(m.material_before,m.material_after,m.materials) then
-        return {title="Переоснащение производства",
-            body=("Поселение региона %d вложило часть запасов в производство. Промышленный показатель общества вырос на %s."):
-                format(r,number(m.industry_added,6))}
+    elseif d.family=="workshop_retool" and measured_retool(m) then
+        local applied,native=paired_workshop(e,d,entries)
+        local body=("Поселение региона %d оснастило производство за счёт местных запасов."):format(r)
+        if native then body=body..(" Позже прикладная работа этой мастерской помогла открыть технологию «%s»."):format(native.detail)
+        else body=body..(" Промышленный показатель общества вырос на %s."):format(number(m.industry_added,6)) end
+        return {title="Переоснащение производства",applied_training=applied,body=body}
     elseif d.family=="workshop_practical" then
         local t=m.technology_target
         if type(t)~="table" or not id(t.name) or not id(t.id) or not positive(m.knowledge)
             or not debit(m.material_before,m.material_after,m.materials) then return end
         if m.native_opened==true and m.native_technology==t.id and m.native_name==t.name
             and m.native_ref==d.id.."/native/"..e.year then
-            return {title="Подготовка помогла открыть технологию",
+            local prepared,opening=paired_workshop(e,d,entries)
+            return {title="Подготовка помогла открыть технологию",prepared_by=prepared,technology_opening=opening,
                 body=("После прикладной работы в регионе %d общество открыло технологию «%s». Подготовка шла за счёт запасов поселения."):
                     format(r,t.name)}
         elseif m.native_opened==false then
