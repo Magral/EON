@@ -537,7 +537,21 @@ function M.recorded_site(world,id,role)
             end
             local r=exact_grid(map,e.region_id)
             if not r then return end
-            return {event_id=e.id,region_id=r.id,year=e.year}
+            local record={event_id=e.id,region_id=r.id,year=e.year}
+            if e.source=="speciation" and e.kind=="speciation"
+                and type(e.species_id)=="string" and e.species_id~="" then
+                local biosphere=world.planet.biosphere
+                for index,s in ipairs(biosphere and biosphere.species or {}) do
+                    -- The chapter points to a new branch, not the current
+                    -- dominant resident at the archived site.
+                    if s.id==e.species_id and s.origin_year==e.year and
+                        type(s.parent_species_id)=="string" and s.parent_species_id~="" then
+                        record.species_index=index
+                        break
+                    end
+                end
+            end
+            return record
         end
     end
 end

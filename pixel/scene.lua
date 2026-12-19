@@ -265,8 +265,13 @@ function M.draw(self,g,a)
   if sx then a.pie(self,sx,sy,15,15,V(.92,.9,.72,.44)) end
  end
  if self.layer=="species" then
-  local legend=(a.archival_delivery or self.history_visit) and "МЕСТА ИЗ ЗАПИСИ"
-    or SpeciesRange.draw(self,paint,a,a.species)
+  local legend
+  if a.archival_delivery or self.history_visit and not self.history_visit_species then
+   legend="МЕСТА ИЗ ЗАПИСИ"
+  else
+   legend=SpeciesRange.draw(self,paint,a,a.species)
+   if self.history_visit_species then legend="СЕЙЧАС: "..legend end
+  end
   a.modes(self,g,legend)
   return true
  end

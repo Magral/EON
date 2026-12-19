@@ -79,7 +79,7 @@ function M.clear_focus(state)
         state.pixel_focus_region,state.pixel_focus_kind=nil,nil
     end
     state.history_visit,state.history_visit_kind,state.history_visit_recipient,state.history_visit_turn=nil,nil,nil,nil
-    state.history_visit_delivery=nil
+    state.history_visit_delivery,state.history_visit_species=nil,nil
 end
 
 function M.stamp(stage)

@@ -287,6 +287,50 @@ local function read_project(e,entries)
             body=("Школа региона %d подготовила урок для поселения в регионе %d. Сам урок ещё не состоялся."):format(r,d.destination)}
     end
 end
+
+-- An expired one-stage exchange can lead to the verified personal receipt,
+-- not to an inferred second delivery or a new appointment.
+local function expired_exchange(e,entries)
+    local d,m=e.data,e.data.measure
+    local last=m.last
+    local a=type(last)=="table" and last.house_work
+    if not (e.kind=="strategic_failed" and d.family=="partnership" and d.completed==1
+        and m.reason=="deadline" and type(a)=="table" and type(entries)=="table"
+        and type(last.route)=="table" and type(last.route.year)=="number" and last.route.year<e.year) then return end
+    local step,retained
+    for _,x in ipairs(entries) do
+        if type(x)=="table" then
+            local q=type(x.data)=="table" and x.data
+            if x.id==e.id or x.ref==e.ref or q and q.id==d.id and
+                (x.kind=="strategic_failed" or x.kind=="strategic_finished") then
+                if x~=e or retained then return end
+                retained=true
+            end
+            if x.ref==d.id.."/strategic_work/"..last.route.year
+                or q and q.id==d.id and x.kind=="strategic_work" then
+                if step then return end
+                step=x
+            end
+        end
+    end
+    local measured=House.evidence(step)
+    if not (retained and measured and step.id<e.id and step.year==last.route.year
+        and step.region_id==e.region_id and step.society_id==e.society_id
+        and step.data.family==d.family and step.data.town==d.town and step.data.partner==d.partner
+        and step.data.destination==d.destination and step.data.other==d.other
+        and measured.stage==1 and measured.remaining==1
+        and near(step.data.measure.materials,last.materials) and near(last.materials,m.materials)) then return end
+    for _,k in ipairs({"version","house","person","name","project","stage","remaining","town","society","family"}) do
+        if measured[k]~=a[k] then return end
+    end
+    for _,k in ipairs({"from","to","from_region","to_region","year","amount","goods"}) do
+        if step.data.measure.route[k]~=last.route[k] then return end
+    end
+    for _,x in ipairs(entries) do
+        if type(x)=="table" and x~=step and (x.id==step.id or x.ref==step.ref) then return end
+    end
+    return step,measured
+end
 function M.read(e,entries)
     local work=House.evidence(e)
     if work then
@@ -300,6 +344,14 @@ function M.read(e,entries)
                 format(work.name,m.route.from_region,m.route.to_region,number(m.materials,4))}
     end
     local out=read_project(e,entries)
+    if out and e.kind=="strategic_failed" then
+        local paid,a=expired_exchange(e,entries)
+        if paid then
+            out.paid_entry=paid
+            out.institutional_body=out.body
+            out.body=out.body.." За состоявшийся этап отвечал участник рода "..a.name.."."
+        end
+    end
     -- The ordinary completed chapter remains primary. Show the final actor
     -- only when its exact paid-stage receipt is also present in the archive.
     if out and e.kind=="strategic_finished" and type(e.data.measure.last)=="table"
@@ -341,7 +393,7 @@ function M.deed_outcome(paid,entries)
                 if retained or e~=paid then return end
                 retained=true
             end
-            if e.kind=="strategic_finished" and d and d.id==a.project then
+            if (e.kind=="strategic_finished" or a.family=="pact" and e.kind=="strategic_failed") and d and d.id==a.project then
                 if source then return end
                 source=e
             end
@@ -361,6 +413,10 @@ function M.deed_outcome(paid,entries)
             and near(m.material_before,n.material_before) and near(m.material_after,n.material_after) then
             return {entry=applied,label="К ПРИКЛАДНОЙ РАБОТЕ"}
         end
+        return
+    end
+    if source.kind=="strategic_failed" then
+        if result.paid_entry==paid then return {entry=source,label="К ИТОГУ ПОРУЧЕНИЯ"} end
         return
     end
     local next_step=result.paid_entry

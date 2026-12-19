@@ -521,3 +521,41 @@ do
     print("PERSONAL EXCHANGE OUTCOME",seed,a.e.id,b.e.id,p.entry.id,c)
     print("SAME-YEAR HOUSE HANDOFFS",seed,451,452,first.ref,second.ref,body)
 end
+
+-- An ordinary member dies in the year of a real shipment. The surviving
+-- paid receipt and the later expiry still belong to the same unfinished job.
+do
+    local world=assert(Slots.new_standard(15050,true,true))
+    while world.meta.year<452 do world=next_boundary(world,true) end
+    local offer=get(world,11,"partnership")
+    local holder=assert(find(T.house_duty_candidates(world,offer),"id","lineage.civilization_3.3"))
+    local started,receipt=assert(T.support_project(world,offer,save,intent(holder)))
+    local id=receipt.data.id
+    local lost=until_year(started,456)
+    assert(save(lost));lost=assert(Slots.load(1))
+    local actual=works(lost,id)
+    local failed=assert(project_entry(lost,id,"strategic_failed"))
+    local paid=actual[1].e
+    assert(#actual==1 and paid.id==404 and failed.id==410 and failed.data.measure.reason=="deadline"
+        and actual[1].a.person==holder.id and actual[1].a.remaining==1
+        and not project_entry(lost,id,"strategic_finished"))
+    assert(find(line(lost,holder.house_id).people,"id",holder.id).death_year==453)
+    local result=R.read(failed,lost.chronicle.entries)
+    assert(result.paid_entry==paid and result.body:find("0,04",1,true))
+    local Bridge=require "scripts.figure_deed_outcome"
+    local anchor={world=lost,slot=1,id=paid.id}
+    local host={world=lost,world_index=1,view="history",turn_clock=true,history_event=paid.id,history_paid_origin=anchor}
+    local before=stamp(lost)
+    assert(Bridge.read(lost,paid).label=="К ИТОГУ ПОРУЧЕНИЯ")
+    assert(Bridge.open(host)==failed and Bridge.close(host).paid==paid and host.history_paid_origin==anchor
+        and host.history_event==paid.id and stamp(lost)==before)
+    local damaged=dup(lost)
+    local copy=assert(find(damaged.chronicle.entries,"id",failed.id))
+    local source=assert(find(damaged.chronicle.entries,"id",paid.id))
+    copy.data.measure.last.house_work.person="different_holder"
+    assert(not R.read(copy,damaged.chronicle.entries).paid_entry and not Bridge.read(damaged,source))
+    copy.data.measure.last.house_work.person=holder.id
+    copy.data.measure.last.route.amount=.2
+    assert(not R.read(copy,damaged.chronicle.entries).paid_entry and not Bridge.read(damaged,source))
+    print("EXPIRED PERSONAL EXCHANGE",lost.meta.seed,paid.id,failed.id,holder.id,before)
+end

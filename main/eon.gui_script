@@ -5970,7 +5970,7 @@ local function set_world(self, world, index, save_blocked)
     self.species_habitat_owner, self.species_habitat_biome = nil, nil
     self.history_reading_site=nil
     self.history_visit,self.history_visit_kind,self.history_visit_recipient,self.history_visit_turn=nil,nil,nil,nil
-    self.history_visit_delivery=nil
+    self.history_visit_delivery,self.history_visit_species=nil,nil
     self.technology_provenance,self.technology_provenance_return=nil,nil
     self.pixel_focus_region,self.pixel_focus_kind=nil,nil
     if world.planet.shaorn_origin then
@@ -6728,11 +6728,18 @@ local function apply_action(self, action)
                 print(("EON CHRONICLE DELIVERY MAP id=%d year=%d from=%d to=%d"):format(e.id,delivery.year,
                     delivery.sites[1].id,delivery.sites[2].id))
             end
-            self.selected_region,self.region_species_pinned=site.region_id,false
-            self.map_layers.map="biome"
+            local species_index=record and record.species_index
+            self.selected_region,self.region_species_pinned=site.region_id,species_index~=nil
+            self.history_visit_species=species_index~=nil
+            if species_index then self.selected_species=species_index end
+            self.map_layers.map=species_index and "species" or "biome"
             Navigation.show(self,"map")
             self.history_visit_kind=c and K2History.focus_kind(c) or HISTORY_REGION_FOCUS
             require("pixel.scene").focus(self,site.region_id,self.history_visit_kind)
+            if species_index and self.android_probe then
+                print(("EON CHRONICLE SPECIES MAP id=%d site=%d species=%s"):format(
+                    e.id,site.region_id,self.world.planet.biosphere.species[species_index].id))
+            end
             sync_audio(self)
             self.scene_dirty=true
         end
