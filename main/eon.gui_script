@@ -1900,15 +1900,14 @@ local function draw_region_panel(self, g)
         local ring=add_pie(self,portrait_x,card_y,41,41,edge)
         gui.set_inner_radius(ring,19.5)
         add_species_portrait(self,species,portrait_x,card_y,43)
-        local label=under_ice and "Вид на поверхности" or community and "Вид в дикой среде" or ((automatic or summary.species_population>.5) and "Местный вид" or "Выбранный вид")
+        local population,here=HabitatReadout.species_population(summary.species_population)
+        local movement=self.layer=="migration" and HabitatReadout.species_migration(summary.migration_in,summary.migration_out)
+        local label=under_ice and "Вид на поверхности" or community and "Вид в дикой среде" or ((automatic or here) and "Местный вид" or "Выбранный вид")
         text_at(detail_x,card_y+17,label,.37,COLORS.accent)
         text_at(detail_x,card_y+2,compact_species_name(Story.names.display(self.world.meta.seed,species),scene_width-60,.49),.49,COLORS.text)
-        if summary.species_population > .5 then
-            local stats=integer(summary.species_population).."  ·  +"..number(summary.migration_in).." / −"..number(summary.migration_out)
-            text_at(detail_x,card_y-16,stats,.41,COLORS.migration)
-        else
-            text_at(detail_x,card_y-16,"В регионе не отмечен",.40,COLORS.muted)
-        end
+        local stats=movement or population
+        text_at(detail_x,card_y-16,compact_species_name(stats,right-detail_x-8,.41),.41,
+            movement and COLORS.migration or here and COLORS.text or COLORS.muted)
     else
         -- A missing portrait is not evidence that the sector is lifeless.
         local note = present and "Популяции ниже порога показа"
@@ -2933,7 +2932,7 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
         return community -- no generic buildings or a second animation pass over the readout
     end
     CivicIllustration.draw(self,region,settlement,society,x,y,width,height,
-        {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS,civic=true})
+        {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS,civic=true,compact=compact_species_name})
 end
 
 local function civilization_presentation(self)

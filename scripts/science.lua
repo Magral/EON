@@ -12,7 +12,7 @@ local FIELDS={
     {id="energy",name="Энергетика",threshold=1.8,discovery="Эффективные энергосети"},
     {id="engineering",name="Инженерия",threshold=2.0,discovery="Точное производство"},
     {id="biology",name="Биология",threshold=1.6,discovery="Устойчивая агротехника"},
-    {id="information",name="Информатика",threshold=2.3,discovery="Системы обмена знаниями"}
+    {id="information",name="Информатика",threshold=Ready.INFORMATION_THRESHOLD,discovery="Системы обмена знаниями"}
 }
 local function noise(seed,i,k)
     local x=(math.abs(math.floor(n(seed,1)))%2147483646+i*7919+k*104729)%2147483646+1
@@ -98,7 +98,7 @@ local function focus(v,s,r,institute,grid,mature_research)
     for _,f in ipairs(FIELDS) do
         local score=scores[f.id]+s.bias[f.id]*.50
         if s.discoveries[f.id] then score=score-.35 end
-        if f.id=="information" and t.era<2 and s.progress[f.id]>=f.threshold then score=score-2 end
+        if f.id=="information" and Ready.information_paused(v) then score=score-2 end
         if (not mature_research or Ready.institution(f.id,{institute=institute},grid)) and score>value then best,value=f.id,score end
     end
     return best
@@ -263,7 +263,7 @@ function M.step(world,year)
             local need=.015*q.institute
             local funding=spend(town,need)/need
             if not q.focus or (mature_research and not Ready.institution(q.focus,q,grid[v.id]))
-                or s.discoveries[q.focus] or (q.focus=="information" and t.era<2 and s.progress.information>=2.3) then
+                or s.discoveries[q.focus] or (q.focus=="information" and Ready.information_paused(v)) then
                 q.focus=focus(v,s,r,q.institute,grid[v.id],mature_research)
             end
             local gain=(.012+.035*t.literacy+.025*unit(v.culture.curiosity))*
@@ -375,7 +375,7 @@ function M.step(world,year)
                 end
                 if gain>highest then highest=gain; s.focus=f.id end
                 s.progress[f.id]=clamp(s.progress[f.id]+gain,0,12)
-                if not s.discoveries[f.id] and s.progress[f.id]>=f.threshold and (f.id~="information" or t.era>=2)
+                if not s.discoveries[f.id] and s.progress[f.id]>=f.threshold and (f.id~="information" or t.era>=Ready.INFORMATION_RESUME_ERA)
                     and (not mature_research or f.id~="energy" or (grid[v.id] and s.energy_demand>0 and s.energy_supply>0 and s.universities>0 and gain>0)) then
                     s.discoveries[f.id]=year
                     log(world,year,"scientific_discovery",v,0,f.discovery)

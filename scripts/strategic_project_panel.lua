@@ -6,6 +6,7 @@ local School=require "scripts.school_project_view"
 local Catalog=require "scripts.situation_rule_catalog"
 local ProjectResult=require "scripts.chronicle_project_result"
 local ResearchSource=require "scripts.research_provenance"
+local Ready=require "scripts.research_readiness"
 local DutyPanel=require "scripts.house_duty_panel"
 local FoundingCourse=require "scripts.founding_course_offer"
 local House=require "scripts.house_duties"
@@ -418,6 +419,9 @@ local function presentation(w,q)
         if institute then site=institute.." · регион "..q.region end
         if q.available==false and q.unavailable=="research_knowledge_full" then
             unavailable="В поселении уже достигнут предел знаний. Эта работа их не прибавит."
+        elseif q.available==false and q.unavailable=="research_information_paused" then
+            local era=EON.Technology.eras()[Ready.INFORMATION_RESUME_ERA+1]
+            unavailable="Работа по информатике приостановлена до эпохи «"..era.name.."»."
         else
             aim="Если работы по этой теме продолжатся, поселение получит дополнительные знания."
             if institute and field then

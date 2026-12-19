@@ -3,7 +3,7 @@ local E=require "scripts.eon"
 local Art=require "scripts.chronicle_art"
 local Civic=require "scripts.civic_illustration"
 
-local function verify(seed,year,id,biome)
+local function ordinary(seed,year)
     local w=E.WorldGen.generate(seed)
     while w.meta.year<year do
         if w.creator.pending then
@@ -14,6 +14,11 @@ local function verify(seed,year,id,biome)
         E.Biosphere.season_step(w,rng)
         w.rng_states.biosphere=rng:get_state()
     end
+    return w
+end
+
+local function verify(seed,year,id,biome)
+    local w=ordinary(seed,year)
     local stamp=assert(E.Save.boundary_stamp(w))
     local region=w.planet.map.regions[id]
     local town,society=E.Civilization.region(w,id)
@@ -58,3 +63,48 @@ local function verify(seed,year,id,biome)
 end
 verify(87867631,230,95,"rainforest")
 verify(1466206,138,75,"ocean")
+
+-- Exact live tall fern branch from the user's forest settlement frame.
+local w=ordinary(87867631,224)
+local land=w.planet.map.regions[59]
+local town,society=E.Civilization.region(w,59)
+local stamp=assert(E.Save.boundary_stamp(w))
+local p=assert(Civic.profile(w,land,town,society))
+assert(p.species.id=="spore_fern_s12" and p.species.id==society.species_id)
+for _,width in ipairs({916,1148}) do
+    local x,h,bottom=width*.5,340,102
+    local span=math.min(width*.64,h*1.36)
+    local cx=x+p.side*width*.017
+    local left,right=math.huge,-math.huge
+    for _,q in ipairs(p.lots) do
+        local xx=cx+span*(q.x-48)/96
+        local half=span*q.w*(q.row==1 and .024 or .030)*.5
+        left,right=math.min(left,xx-half),math.max(right,xx+half)
+    end
+    local plan,file=Civic.resident_poses(p,w.meta.seed,town.population,left,right,x,width,bottom,h,span)
+    assert(#plan==2 and file=="plant")
+    assert(plan[1].height>plan[2].height and plan[1].y<plan[2].y)
+    for _,q in ipairs(plan) do
+        assert(q.x+q.width*.5<left or q.x-q.width*.5>right)
+        assert(q.x-q.width*.5>=x-width*.36 and q.x+q.width*.5<=x+width*.36)
+        assert(q.y>bottom and q.y+q.height<bottom+h)
+    end
+    assert(#Civic.resident_poses(p,w.meta.seed,1,left,right,x,width,bottom,h,span)==1)
+    local actual=p.species
+    p.species={id="unrecorded"}
+    assert(#Civic.resident_poses(p,w.meta.seed,town.population,left,right,x,width,bottom,h,span)==0)
+    p.species=actual
+    p.water=true
+    assert(#Civic.resident_poses(p,w.meta.seed,town.population,left,right,x,width,bottom,h,span)==0)
+    p.water=false
+end
+assert(E.Save.boundary_stamp(w)==stamp)
+print("PASS civic: two real-species poses on the open margins, no unrecorded or water proxy, unchanged save",59,town.population)
+
+-- Distinct terrestrial anatomy remains tied to the actual taxon.
+local grazer=ordinary(104729,118)
+local grazing_land=grazer.planet.map.regions[23]
+local grazing_town,grazing_society=E.Civilization.region(grazer,23)
+local grazing=assert(Civic.profile(grazer,grazing_land,grazing_town,grazing_society))
+local animals,asset=Civic.resident_poses(grazing,grazer.meta.seed,grazing_town.population,324,637,480,916,102,340,462)
+assert(#animals==2 and asset=="grazer_a" and grazing_society.species_id=="grazer")

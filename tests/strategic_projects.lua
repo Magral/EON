@@ -83,6 +83,47 @@ local function wording(w,q,width,list)
     error("live quote missing from the list")
 end
 
+do
+    local Ready=require "scripts.research_readiness"
+    for _,pair in ipairs({{1865790641,74},{3874973,97}}) do
+        -- The local focus is saved from the year that met the already
+        -- existing information limit. Its next real work changes subject.
+        local seed,region=unpack(pair)
+        local w=annual_setup(assert(Slots.new_standard(seed,true,true)),165)
+        local _,earlier=E.Civilization.region(w,region)
+        local live=assert(locate(T.strategic_offers(w,region),"research"))
+        assert(not Ready.information_paused(earlier) and live.available and live.field=="information" and live.cost==10)
+        w=annual_setup(w,166)
+        local town,v=E.Civilization.region(w,region)
+        assert(v.technology.era==0 and town.science.focus=="information" and Ready.information_paused(v))
+        assert(town.science.knowledge<Ready.TOWN_KNOWLEDGE_CAP and town.materials>=.08 and w.creator.influence>=10)
+        local q=assert(locate(T.strategic_offers(w,region),"research"))
+        assert(q.field=="information" and not q.available and q.unavailable=="research_information_paused")
+        local before=assert(E.Save.boundary_stamp(w))
+        local amount=w.creator.influence
+        local stale,reason=T.support_project(w,live,function() error("stale offer must not be charged or saved") end)
+        assert(not stale and reason=="stale_strategic_quote" and E.Save.boundary_stamp(w)==before)
+        local rejected,why=T.support_project(w,q,function() error("paused information must not be charged or saved") end)
+        assert(not rejected and why=="strategic_unavailable" and E.Save.boundary_stamp(w)==before
+            and w.meta.year==166 and w.creator.influence==amount
+            and #T.strategic_active(w)==0 and #T.strategic_journal(w)==0)
+        for _,width in ipairs({960,1200}) do
+            local text,buttons=wording(w,q,width)
+            assert(text:find("Работа по информатике приостановлена",1,true)
+                and text:find("Планетарная энергетика",1,true)
+                and not text:find("может открыть передачу знаний",1,true) and not buttons.projects_confirm)
+        end
+        local newer=until_year(w,167,true)
+        local later,later_society=E.Civilization.region(newer,region)
+        assert(later.science.focus~="information" and later_society.technology.era==0)
+        if seed==3874973 then
+            local next_quote=assert(locate(T.strategic_offers(newer,region),"research"))
+            assert(next_quote.available and next_quote.field=="engineering" and not next_quote.unavailable)
+        end
+        print("INFORMATION WAIT",seed,region,v.science.progress.information,amount,later.science.focus,newer.meta.year)
+    end
+end
+
 -- Stable generated case, not a fixture in EON: school on r95.
 local w=annual_setup(assert(Slots.new_standard(87867631,true,true)),147)
 local q=assert(locate(T.strategic_offers(w,95),"research"))

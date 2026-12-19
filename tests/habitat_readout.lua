@@ -1,6 +1,16 @@
 local E=require "scripts.eon"
 local O=require "scripts.observatory"
 local R=require "scripts.habitat_readout"
+local trace,present=R.species_population(.15)
+assert(trace=="В регионе: <1" and present)
+local absent,found=R.species_population(0)
+assert(absent=="В регионе не отмечен" and not found)
+assert(R.species_population(53.38)=="В регионе: 53")
+assert(R.species_population(nil)=="Нет данных о численности")
+assert(R.species_migration(0,0)==nil and R.species_migration(-1,1)==nil)
+assert(R.species_migration(.01,0)=="Прибыло: <0,1")
+assert(R.species_migration(0,.27)=="Ушло: 0,3")
+assert(R.species_migration(1,.27)=="Прибыло 1 · ушло 0,3")
 assert(R.heat_vs_year(.81265,.84261)=="ниже среднего за год")
 assert(R.heat_vs_year(.81265,.84261,true)=="ниже годового")
 assert(R.heat_vs_year(.23,.18)=="выше среднего за год")

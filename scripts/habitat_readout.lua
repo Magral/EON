@@ -13,6 +13,26 @@ local function finite(value)
     return type(value)=="number" and value==value and math.abs(value)<math.huge
 end
 
+-- A pinned species can have a trace population below the discovery cutoff.
+-- Do not turn a nonzero model estimate into "not present" or bare "+0.0".
+function M.species_population(value)
+    if not finite(value) or value<0 then return "Нет данных о численности",false end
+    if value==0 then return "В регионе не отмечен",false end
+    return "В регионе: "..(value<1 and "<1" or string.format("%.0f",value)),true
+end
+
+function M.species_migration(incoming,outgoing)
+    if not finite(incoming) or not finite(outgoing) or incoming<0 or outgoing<0 then return end
+    if incoming==0 and outgoing==0 then return end
+    local function amount(value)
+        if value>0 and value<.1 then return "<0,1" end
+        return (string.format("%.1f",value):gsub("%.",","):gsub(",0$",""))
+    end
+    if outgoing==0 then return "Прибыло: "..amount(incoming) end
+    if incoming==0 then return "Ушло: "..amount(outgoing) end
+    return "Прибыло "..amount(incoming).." · ушло "..amount(outgoing)
+end
+
 -- Compare the completed season with this region's annual model baseline.
 -- A tiny equality band avoids presenting insignificant rounding as a trend.
 function M.heat_vs_year(temperature,annual,compact)

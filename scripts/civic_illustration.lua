@@ -6,6 +6,7 @@ local Fauna=require "hybrid.story_fauna"
 local Names=require "scripts.species_names"
 local M={}
 local continuous={temperate_forest=true,boreal_forest=true,rainforest=true,grassland=true,savanna=true}
+local resident_depths={{.169,.158,.96},{.122,.205,.86}}
 
 local function current(rows,row)
     if type(row)~="table" or not row.id then return false end
@@ -44,6 +45,31 @@ function M.profile(world,region,town,society)
     return p
 end
 
+-- Picture composition only. Put recognisable examples of the current
+-- species on open ground outside the rendered buildings, not on their
+-- roofs or at invented workplaces. The near and far plans are not people
+-- records and do not stand for a population count.
+function M.resident_poses(p,seed,population,left,right,x,w,bottom,h,span)
+    if not (p.connected_ground and not p.water and p.species and not p.species.extinct
+        and left and right and population>0) then return {} end
+    local file,ratio,_,swims=Fauna.shape(p.species,seed)
+    if not file or swims then return {} end
+    local plans={}
+    for i,depth in ipairs(resident_depths) do
+        if i==2 and population<3 then break end
+        local side=i==1 and p.side or -p.side
+        local width=math.min(span*.20,h*depth[1]*ratio)
+        local xx=(side<0 and left or right)+side*(width*.5+h*.024)
+        -- Each plan stays on the painting and away from the decorative
+        -- wooded rims on narrow panes.
+        if xx-width*.5>=x-w*.36 and xx+width*.5<=x+w*.36 then
+            plans[#plans+1]={x=xx,y=bottom+h*depth[2],width=width,height=width/ratio,
+                facing=-side,shade=depth[3]}
+        end
+    end
+    return plans,file
+end
+
 function M.draw(self,region,town,society,x,y,w,h,ui)
     local p=M.profile(self.world,region,town,society)
     if not p then
@@ -73,7 +99,7 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         gui.set(bed,"building",vmath.vector4(p.key%41/41,0,-1,wet))
         gui.set(bed,"pigment",vmath.vector4(.55,.41,.24,poll))
     end
-    local nearest
+    local nearest,left,right
     for row=1,2 do
         for _,q in ipairs(p.lots) do
             if q.row==row then
@@ -87,6 +113,10 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                 end
                 local height=math.min(.425*h,span*(q.roof+q.h)*(row==1 and .0072 or .0092))
                 local k=((p.key+q.id*47)%113)/113
+                if supported then
+                    left=math.min(left or math.huge,xx-width*.5)
+                    right=math.max(right or -math.huge,xx+width*.5)
+                end
                 if row==2 and (not nearest or math.abs(dx-.12*p.side)<math.abs(nearest.dx-.12*p.side)) then
                     nearest={dx=dx,x=xx,y=ground,w=width}
                 end
@@ -113,20 +143,43 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             end
         end
     end
-    local file,ratio,_,swims=Fauna.shape(p.species,seed)
-    if nearest and file and not p.species.extinct and not p.water and not swims then
-        local foot=nearest.y-h*.055
-        local xx=nearest.x-p.side*nearest.w*.30
-        local size=math.min(h*.120,span*.136/ratio)
-        ui.shadow(self,xx-size*.08,foot+size*.064,size*ratio*.99,h*.041,.85)
-        local node=Fauna.draw(p.species,seed,xx,foot,size,{anchored=true,facing=p.side,shade=.80})
-        if node then self.nodes[#self.nodes+1]=node end
+    local drawn,sprite=0,nil
+    if supported then
+        local poses
+        poses,sprite=M.resident_poses(p,seed,town.population,left,right,x,w,bottom,h,span)
+        for i=#poses,1,-1 do
+            local q=poses[i]
+            ui.shadow(self,q.x,q.y+q.height*.035,q.width*.94,q.height*.22,.77)
+            local node=Fauna.draw(p.species,seed,q.x,q.y,q.height,
+                {anchored=true,facing=q.facing,shade=q.shade})
+            if node then self.nodes[#self.nodes+1]=node;drawn=drawn+1 end
+        end
+        if drawn>0 then
+            local label_w=212
+            local label_x,label_y=x+w*.5-label_w*.5-8,y+h*.5-22
+            local name=ui.compact and ui.compact(Names.display(seed,p.species),label_w-18,.49)
+            ui.box(self,label_x,label_y,label_w,name and 34 or 24,vmath.vector4(.025,.055,.085,.90))
+            ui.text(self,label_x,label_y+(name and 8 or 0),"ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ",.39,ui.colors.muted)
+            if name then ui.text(self,label_x,label_y-7,name,.49,ui.colors.text) end
+        end
+    end
+    if drawn==0 and nearest and p.species and not p.species.extinct and not p.water then
+        local file,ratio,_,swims=Fauna.shape(p.species,seed)
+        if file and not swims then
+            local foot=nearest.y-h*.055
+            local xx=nearest.x-p.side*nearest.w*.30
+            local size=math.min(h*.120,span*.136/ratio)
+            ui.shadow(self,xx-size*.08,foot+size*.064,size*ratio*.99,h*.041,.85)
+            local node=Fauna.draw(p.species,seed,xx,foot,size,{anchored=true,facing=p.side,shade=.80})
+            if node then self.nodes[#self.nodes+1]=node end
+        end
     end
     if self.android_probe then
         local key=table.concat({self.view,seed,self.world.meta.year,region.id,town.id,society.id},":")
         if self.civic_paint_probe~=key then
             self.civic_paint_probe=key
-            print(("EON CIVIC PAINT %s biome=%s lots=%d species=%s"):format(key,p.biome,#p.lots,tostring(society.species_id)))
+            print(("EON CIVIC PAINT %s biome=%s lots=%d species=%s residents=%d sprite=%s"):format(
+                key,p.biome,#p.lots,tostring(society.species_id),drawn,tostring(sprite)))
         end
     end
 end

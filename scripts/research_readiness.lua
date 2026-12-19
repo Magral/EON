@@ -1,7 +1,17 @@
 -- The local study pool is shared across topics at the same institution.
 -- This is not the society's discovery progress in any one field.
-local M={TOWN_KNOWLEDGE_CAP=12,TOWN_STUDY_IMPORT_LIMIT=.30,DIRECTED_STUDY_GAP=.08}
+local M={TOWN_KNOWLEDGE_CAP=12,TOWN_STUDY_IMPORT_LIMIT=.30,DIRECTED_STUDY_GAP=.08,
+    INFORMATION_THRESHOLD=2.3,INFORMATION_RESUME_ERA=2}
 local function positive(v) return (tonumber(v) or 0)>0 end
+
+-- The old focus remains on the settlement until the next Science update.
+-- Quotes must not charge for that paused topic in the meantime.
+function M.information_paused(society)
+    local t,s=society and society.technology,society and society.science
+    local progress=s and s.progress
+    return type(t)=="table" and type(t.era)=="number" and t.era<M.INFORMATION_RESUME_ERA
+        and type(progress)=="table" and type(progress.information)=="number" and progress.information>=M.INFORMATION_THRESHOLD
+end
 
 -- Read the last completed energy balance before Science clears its counters.
 -- Civic progress and the generic energy_access index are not a measured grid.

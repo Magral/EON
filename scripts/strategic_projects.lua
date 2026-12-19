@@ -252,8 +252,12 @@ function M.offers(w,region)
         if through and now+1>through then
             q.available,q.unavailable=false,"first_year_after_deadline"
         end
-        if family=="research" and number(t.science.knowledge)>=Ready.TOWN_KNOWLEDGE_CAP then
-            q.available,q.unavailable=false,"research_knowledge_full"
+        if family=="research" then
+            if field=="information" and Ready.information_paused(v) then
+                q.available,q.unavailable=false,"research_information_paused"
+            elseif number(t.science.knowledge)>=Ready.TOWN_KNOWLEDGE_CAP then
+                q.available,q.unavailable=false,"research_knowledge_full"
+            end
         end
         if family=="outreach_program" and r.work==2 and other and t.civilization_id==other.civilization_id
             and adjacent(w,t.region_id,other.region_id) and adjacent(w,other.region_id,t.region_id)
