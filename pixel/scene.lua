@@ -117,21 +117,41 @@ local function show_marker(p)
   gui.set_color(u,ink);gui.set_color(v,ink);gui.set_enabled(u,true);gui.set_enabled(v,true)
  end end
 end
-local function build_task(job,quick)
+local function build_task(job,quick,legacy)
  return coroutine.create(function()
-  return Tiles.generate(job.seed,job.snapshot,quick,not quick and job.facts or nil)
+  return Tiles.generate(job.seed,job.snapshot,quick,not quick and job.facts or nil,legacy)
  end)
 end
 local function install(self,job,data,facts,preview)
- resource.set_buffer(hash("/pixel/dummy.bufferc"),data)
+ local began=self.android_probe and socket.gettime()
+ local ok,err=pcall(resource.set_buffer,hash("/pixel/dummy.bufferc"),data)
+ if not ok then return false,err end
+ local upload_ms=began and (socket.gettime()-began)*1000
  job.data,job.facts=data,facts
  if not job.cam then job.cam=Camera.new(job) end
  if self.android_probe then
-  print(("EON PIXEL MAP %s seed=%d y%d tiles=%d ms=%.1f"):format(preview and "PREVIEW" or "DETAIL",
-   job.seed,job.world.meta.year,facts.tile_count,(socket.gettime()-job.started)*1000))
+  print(("EON PIXEL MAP %s seed=%d y%d tiles=%d ms=%.1f vertices=%d upload_ms=%.2f"):format(preview and "PREVIEW" or "DETAIL",
+   job.seed,job.world.meta.year,facts.tile_count,(socket.gettime()-job.started)*1000,facts.vertices,upload_ms))
+  if facts.coast_profile then
+   local c=facts.coast_profile
+   print(("EON PIXEL COAST cells=%d samples=%d sample_ms=%.2f clip_ms=%.2f emit_ms=%.2f"):format(
+      c.cells,c.samples,c.sample_ms,c.clip_ms,c.emit_ms))
+  end
  end
  request(self,job.cam,not preview)
  self.scene_dirty=true
+ return true
+end
+local function failed(s,why)
+ if not s.preview and not s.legacy then
+  s.legacy=true
+  s.task=build_task(s,false,true)
+  print("EON PIXEL COAST RETAIN BASE "..tostring(why))
+ elseif s.cam then
+  s.done=true;print("EON PIXEL MAP DETAIL RETAIN PREVIEW "..tostring(why))
+ else
+  s.failed=true;print("EON PIXEL MAP FALLBACK "..tostring(why))
+ end
 end
 function M.tick(self,dt)
  local s=self.pixel_job
@@ -139,23 +159,16 @@ function M.tick(self,dt)
   local deadline=socket.gettime()+.0045
   repeat
    local ok,data,facts=coroutine.resume(s.task)
-   if not ok then
-    if s.cam then
-     s.done=true;print("EON PIXEL MAP DETAIL RETAIN PREVIEW "..tostring(data))
-    else
-     s.failed=true;print("EON PIXEL MAP FALLBACK "..tostring(data))
-    end
-    break
-   end
+   if not ok then failed(s,data);break end
    if coroutine.status(s.task)=="dead" then
+    local installed,why=install(self,s,data,facts,s.preview)
+    if not installed then failed(s,why);break end
     if s.preview then
-     install(self,s,data,facts,true)
      s.preview=false
      s.task=build_task(s,false)
      break
     end
     s.done=true
-    install(self,s,data,facts,false)
    end
   until s.done or socket.gettime()>=deadline
  end

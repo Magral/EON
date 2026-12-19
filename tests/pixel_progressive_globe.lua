@@ -6,14 +6,18 @@ package.loaded["pixel.approach"]={new=function(job)
     return {job=job, yaw=job.facts.yaw,pitch=job.facts.pitch,zoom=1,blend=0,mode="orbit"}
 end}
 local fail_detail=false
-package.loaded["pixel.tiles"]={generate=function(seed,snapshot,quick,previous)
-    jobs[#jobs+1]={seed=seed,home=snapshot.home,quick=quick,previous=previous}
-    if not quick and fail_detail then error("detail unavailable") end
-    return {quick=quick}, {tile_count=quick and 9600 or 86400,yaw=.4,pitch=.2}
+local fail_upload=false
+package.loaded["pixel.tiles"]={generate=function(seed,snapshot,quick,previous,legacy)
+    jobs[#jobs+1]={seed=seed,home=snapshot.home,quick=quick,previous=previous,legacy=legacy}
+    if not quick and (fail_detail=="all" or (fail_detail=="coast" and not legacy)) then error("detail unavailable") end
+    return {quick=quick,legacy=legacy}, {tile_count=quick and 9600 or 86400,yaw=.4,pitch=.2}
 end}
 sys={get_config_int=function()return 1 end}
 hash=function(x)return x end
-resource={set_buffer=function(_,data)uploads[#uploads+1]=data end}
+resource={set_buffer=function(_,data)
+    if fail_upload and not data.quick and not data.legacy then error("coastal upload unavailable") end
+    uploads[#uploads+1]=data
+end}
 msg={post=function(_,_,p)bakes[#bakes+1]=p end}
 local P=require "pixel.scene"
 local world={meta={seed=123,year=170}}
@@ -35,6 +39,22 @@ assert(s.pixel_job.done and #uploads==3 and not uploads[3].quick and jobs[3].hom
 s.world={meta={seed=999,year=1}}
 assert(not P.draw(s,{},{}));P.tick(s,0)
 assert(#uploads==4 and uploads[4].quick and s.pixel_job.cam~=c)
-fail_detail=true;P.tick(s,0)
-assert(s.pixel_job.done and not s.pixel_job.failed and s.pixel_job.cam and #uploads==4)
-print("PASS: cold preview, preserved camera on detail upgrade, same-world update and detail failure")
+fail_detail="all";P.tick(s,0)
+assert(s.pixel_job.cam and s.pixel_job.legacy and not s.pixel_job.done and #uploads==4)
+P.tick(s,0)
+assert(s.pixel_job.cam and s.pixel_job.done and not s.pixel_job.failed and #uploads==4)
+for i,failure in ipairs({"compute","upload"}) do
+    s.world={meta={seed=1000+i,year=170}}
+    fail_detail=false;fail_upload=false
+    assert(not P.draw(s,{},{}));P.tick(s,0)
+    local cam=s.pixel_job.cam
+    local before=#uploads
+    assert(cam and s.pixel_job.facts.tile_count==9600)
+    fail_detail=failure=="compute" and "coast"
+    fail_upload=failure=="upload"
+    P.tick(s,0)
+    assert(s.pixel_job.legacy and s.pixel_job.cam==cam and #uploads==before)
+    P.tick(s,0)
+    assert(s.pixel_job.done and s.pixel_job.cam==cam and #uploads==before+1 and uploads[#uploads].legacy)
+end
+print("PASS: preview/camera invariant and single legacy detail retry after generation or upload failure")

@@ -1,5 +1,6 @@
 local E=require "scripts.eon"
 local Surface=require "pixel.surface_climate"
+local CoastCut=require "pixel.coast_cut"
 local M={RES=120}
 local clamp=function(x,a,b)return math.max(a,math.min(b,x))end
 local floor,sqrt,sin,cos,abs=math.floor,math.sqrt,math.sin,math.cos,math.abs
@@ -204,7 +205,7 @@ local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost)
  local val=.87+.23*n4+.07*(n2-.5)
  return r*val,g*val,b*val,.23+snow*.54
 end
-function M.generate(seed,world,quick,previous)
+function M.generate(seed,world,quick,previous,legacy)
  local w,measure=field(seed,world)
  local n=quick and 40 or M.RES
  local yaw,pitch,face_land
@@ -212,6 +213,7 @@ function M.generate(seed,world,quick,previous)
  else yaw,pitch,face_land=look(seed,w,measure) end
  local function tick(row) if world and row%6==0 then coroutine.yield() end end
  local faces={}
+ local heights=world and not quick and not legacy and {} or nil
  local points=0
  local function rad(x,y,z)
   local h,wet,temp,n1,n2,n3,n4,ridge,_,_,annual=measure(x,y,z)
@@ -224,15 +226,19 @@ function M.generate(seed,world,quick,previous)
    r,g,b=M.palette(kind,h,n2,n3,n4,x,y)
    a=kind=="ice" and .73 or .25
   end
-  return 100+rise,r,g,b,a,h>0
+  return 100+rise,r,g,b,a,h>0,h
  end
  for f=1,6 do
   local grid={};faces[f]=grid
+  local signed
+  if heights then signed={};heights[f]=signed end
   for j=-1,n do
    for i=-1,n do
     local x,y,z=cube(f,(i+.5)*2/n-1,(j+.5)*2/n-1)
-    local r,red,green,blue,a,land=rad(x,y,z)
-    grid[(j+1)*(n+2)+i+2]={r,red,green,blue,a,x,y,z,land}
+    local r,red,green,blue,a,land,h=rad(x,y,z)
+    local k=(j+1)*(n+2)+i+2
+    grid[k]={r,red,green,blue,a,x,y,z,land}
+    if signed then signed[k]=h end
     if j>=0 and j<n and i>=0 and i<n then
      if land then points=points+1 end
     end
@@ -240,19 +246,55 @@ function M.generate(seed,world,quick,previous)
    tick(j)
   end
  end
+ local shore,coast_profile,clock,seams
+ if heights then
+  if sys and sys.get_config_int("eon.android_probe",0)==1 then clock=require("socket").gettime end
+  shore,coast_profile=CoastCut.prepare(faces,heights,n,rad,cube,function(j)
+   if j%2==0 then coroutine.yield() end
+  end,clock)
+  heights=nil
+  seams={}
+  for f=1,6 do
+   local edge={}
+   seams[f]=edge
+   local function check(i,j)
+    local of,oi,oj=CoastCut.across_face(cube,n,f,i,j)
+    local k=(j+1)*(n+2)+i+2
+    local ok=(oj+1)*(n+2)+oi+2
+    if shore[of][ok] then edge[k]=100 end
+   end
+   for i=0,n-1 do check(-1,i);check(n,i);check(i,-1);check(i,n) end
+   coroutine.yield()
+  end
+ end
+ local function rings(g,c,e,k)
+  local left,right,lower,upper=k-1,k+1,k-n-2,k+n+2
+  local l,r,lo,hi=g[left][1],g[right][1],g[lower][1],g[upper][1]
+  if c then
+   l=(c[left] and 100) or e[left] or l
+   r=(c[right] and 100) or e[right] or r
+   lo=(c[lower] and 100) or e[lower] or lo
+   hi=(c[upper] and 100) or e[upper] or hi
+  end
+  return l,r,lo,hi
+ end
  local sidecount=0
  for f=1,6 do
   local g=faces[f]
+  local c,e=shore and shore[f],seams and seams[f]
   for j=0,n-1 do for i=0,n-1 do
    local k=(j+1)*(n+2)+i+2
-   local a=g[k][1]
-   if a>g[k-1][1] then sidecount=sidecount+1 end
-   if a>g[k+1][1] then sidecount=sidecount+1 end
-   if a>g[k-n-2][1] then sidecount=sidecount+1 end
-   if a>g[k+n+2][1] then sidecount=sidecount+1 end
+   local a=c and c[k] and 100 or g[k][1]
+   local l,r,lo,hi
+   if c then l,r,lo,hi=rings(g,c,e,k)
+   else l,r,lo,hi=g[k-1][1],g[k+1][1],g[k-n-2][1],g[k+n+2][1] end
+   if a>l then sidecount=sidecount+1 end
+   if a>r then sidecount=sidecount+1 end
+   if a>lo then sidecount=sidecount+1 end
+   if a>hi then sidecount=sidecount+1 end
   end; tick(j) end
  end
- local count=(6*n*n+sidecount)*6
+ local count=(6*n*n+sidecount)*6+(coast_profile and coast_profile.extra or 0)
  local data=buffer.create(count,{{name=hash("position"),type=buffer.VALUE_TYPE_FLOAT32,count=3},
   {name=hash("color"),type=buffer.VALUE_TYPE_FLOAT32,count=4}})
  local pos,col=buffer.get_stream(data,"position"),buffer.get_stream(data,"color")
@@ -271,6 +313,7 @@ function M.generate(seed,world,quick,previous)
  end
  for f=1,6 do
   local g=faces[f]
+  local c,e=shore and shore[f],seams and seams[f]
   local grid={}
   for j=0,n do
    for i=0,n do grid[j*(n+1)+i+1]={cube(f,i*2/n-1,j*2/n-1)} end
@@ -280,23 +323,47 @@ function M.generate(seed,world,quick,previous)
    local a=g[k]
    local b=j*(n+1)+i+1
    local nw,ne,sw,se=grid[b],grid[b+1],grid[b+n+1],grid[b+n+2]
-   local r=a[1]
+   local cell=c and c[k]
+   local r=cell and 100 or a[1]
    -- Tilt the normal by true neighbouring height without changing planarity.
-   local l,ri,lo,hi=g[k-1][1],g[k+1][1],g[k-n-2][1],g[k+n+2][1]
+   local l,ri,lo,hi
+   if c then l,ri,lo,hi=rings(g,c,e,k)
+   else l,ri,lo,hi=g[k-1][1],g[k+1][1],g[k-n-2][1],g[k+n+2][1] end
    local ux,uy,uz=ne[1]-nw[1],ne[2]-nw[2],ne[3]-nw[3]
    local vx,vy,vz=sw[1]-nw[1],sw[2]-nw[2],sw[3]-nw[3]
    local du,dv=(ri-l)*n*.20,(hi-lo)*n*.20
    local nx,ny,nz=a[6]-ux*du-vx*dv,a[7]-uy*du-vy*dv,a[8]-uz*du-vz*dv
    local lit=clamp(1+(a[6]-nx)*.87-(a[7]-ny)*.66+(a[8]-nz)*.51,.85,1.14)
+   if cell then
+    local start=clock and clock()
+    local parts=CoastCut.fan(cell[1],cell[2],cell[3],cell[4],cell[5])
+    if clock then
+     local end_clip=clock()
+     coast_profile.clip_ms=coast_profile.clip_ms+(end_clip-start)*1000
+     start=end_clip
+    end
+    for _,part in ipairs(parts) do
+     local p=part.poly
+     local m=part.land and cell.land or cell.water
+     for i=2,#p-1 do
+      vertex(p[1].p,100,nx,ny,nz,m,1)
+      vertex(p[i].p,100,nx,ny,nz,m,1)
+      vertex(p[i+1].p,100,nx,ny,nz,m,1)
+     end
+    end
+    if clock then coast_profile.emit_ms=coast_profile.emit_ms+(clock()-start)*1000 end
+   else
    vertex(nw,r,nx,ny,nz,a,lit);vertex(ne,r,nx,ny,nz,a,lit);vertex(se,r,nx,ny,nz,a,lit)
    vertex(nw,r,nx,ny,nz,a,lit);vertex(se,r,nx,ny,nz,a,lit);vertex(sw,r,nx,ny,nz,a,lit)
+   end
    if r>l then band(sw,nw,l,r,a) end
    if r>ri then band(ne,se,ri,r,a) end
    if r>lo then band(nw,ne,lo,r,a) end
    if r>hi then band(se,sw,hi,r,a) end
   end; tick(j) end
+  if shore then shore[f]=nil;seams[f]=nil end
  end
  assert(index==count)
- return data,{vertices=count,tile_count=6*n*n,land=points,kind=M.kind(seed),yaw=yaw,pitch=pitch,face_land=face_land}
+ return data,{vertices=count,tile_count=6*n*n,land=points,kind=M.kind(seed),yaw=yaw,pitch=pitch,face_land=face_land,coast_profile=coast_profile}
 end
 return M
