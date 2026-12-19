@@ -86,20 +86,18 @@ local function field(seed,world)
   return fract(lon/tau+.5),.5-math.asin(clamp(y,-1,1))/math.pi
  end
  local salt=seed%65521
+ local function mean(r)return r.climate_mean_temperature or r.temperature end
+ local function mean4(a,b,c,d,sx,sy)return mix(mix(a,b,sx),mix(c,d,sx),sy) end
  local function sample(x,y,z)
   local u,v=lonlat(x,y,z)
   local mx,my=u*m.width-.5,v*m.height-.5
   local ix,iy=floor(mx),floor(my)
   local sx,sy=mx-ix,my-iy
   local a,b,c,d=row(ix,iy),row(ix+1,iy),row(ix,iy+1),row(ix+1,iy+1)
-  local function value(k)
-   return mix(mix(a[k],b[k],sx),mix(c[k],d[k],sx),sy)
-  end
-  local base=value("elevation")-(a.ocean_threshold or .43)
-  local wet=value("moisture")
-  local temp=value("temperature")
-  local function mean(r)return r.climate_mean_temperature or r.temperature end
-  local annual=mix(mix(mean(a),mean(b),sx),mix(mean(c),mean(d),sx),sy)
+  local base=mean4(a.elevation,b.elevation,c.elevation,d.elevation,sx,sy)-(a.ocean_threshold or .43)
+  local wet=mean4(a.moisture,b.moisture,c.moisture,d.moisture,sx,sy)
+  local temp=mean4(a.temperature,b.temperature,c.temperature,d.temperature,sx,sy)
+  local annual=mean4(mean(a),mean(b),mean(c),mean(d),sx,sy)
   local n1=noise(x*17+2.4,y*17-4,z*17+2,salt)
   local n2=noise(x*33,y*33,z*33,salt+113)
   local n3=noise(x*69,y*69,z*69,salt+199)
@@ -215,13 +213,13 @@ function M.generate(seed,world,quick,previous,legacy)
  local faces={}
  local heights=world and not quick and not legacy and {} or nil
  local points=0
+ local kind=world and "temperate" or M.kind(seed)
  local function rad(x,y,z)
   local h,wet,temp,n1,n2,n3,n4,ridge,_,_,annual=measure(x,y,z)
   local frost=Surface.cover(h,wet,temp,annual,n2,ridge)
   local rock=clamp(h-.045,0,.48)*(1.12+ridge*5.48)
   local rise=h>0 and (floor((h*3.1+rock*3.65)*2.5+.5)*.40+.12) or 0
   local r,g,b,a=color(h,wet,temp,n1,n2,mix(.5,n3,.50),mix(.5,n4,.30),mix(.49,ridge,.65),x,y,z,seed,frost)
-  local kind=world and "temperate" or M.kind(seed)
   if kind~="temperate" then
    r,g,b=M.palette(kind,h,n2,n3,n4,x,y)
    a=kind=="ice" and .73 or .25
@@ -299,17 +297,15 @@ function M.generate(seed,world,quick,previous,legacy)
   {name=hash("color"),type=buffer.VALUE_TYPE_FLOAT32,count=4}})
  local pos,col=buffer.get_stream(data,"position"),buffer.get_stream(data,"color")
  local index=0
- local function vertex(p,r,nx,ny,nz,a,bright)
+ local function vertex(p,r,a,bright)
   local s,t=index*3,index*4
   pos[s+1],pos[s+2],pos[s+3]=p[1]*r,p[2]*r,p[3]*r
   col[t+1],col[t+2],col[t+3],col[t+4]=a[2]*bright,a[3]*bright,a[4]*bright,a[5]
   index=index+1
  end
  local function band(a,b,low,top,color)
-  local vx,vy,vz=b[1]-a[1],b[2]-a[2],b[3]-a[3]
-  local nx,ny,nz=vy*a[3]-vz*a[2],vz*a[1]-vx*a[3],vx*a[2]-vy*a[1]
-  vertex(a,low,nx,ny,nz,color,.74);vertex(b,low,nx,ny,nz,color,.74);vertex(b,top,nx,ny,nz,color,.91)
-  vertex(a,low,nx,ny,nz,color,.74);vertex(b,top,nx,ny,nz,color,.91);vertex(a,top,nx,ny,nz,color,.91)
+  vertex(a,low,color,.74);vertex(b,low,color,.74);vertex(b,top,color,.91)
+  vertex(a,low,color,.74);vertex(b,top,color,.91);vertex(a,top,color,.91)
  end
  -- Only two rows of cube corners are used by the emitter. Reuse
  -- their positions across rows and faces; the buffer copies each vertex.
@@ -355,15 +351,15 @@ function M.generate(seed,world,quick,previous,legacy)
      local p=part.poly
      local m=part.land and cell.land or cell.water
      for i=2,#p-1 do
-      vertex(p[1].p,100,nx,ny,nz,m,1)
-      vertex(p[i].p,100,nx,ny,nz,m,1)
-      vertex(p[i+1].p,100,nx,ny,nz,m,1)
+      vertex(p[1].p,100,m,1)
+      vertex(p[i].p,100,m,1)
+      vertex(p[i+1].p,100,m,1)
      end
     end
     if clock then coast_profile.emit_ms=coast_profile.emit_ms+(clock()-start)*1000 end
    else
-   vertex(nw,r,nx,ny,nz,a,lit);vertex(ne,r,nx,ny,nz,a,lit);vertex(se,r,nx,ny,nz,a,lit)
-   vertex(nw,r,nx,ny,nz,a,lit);vertex(se,r,nx,ny,nz,a,lit);vertex(sw,r,nx,ny,nz,a,lit)
+   vertex(nw,r,a,lit);vertex(ne,r,a,lit);vertex(se,r,a,lit)
+   vertex(nw,r,a,lit);vertex(se,r,a,lit);vertex(sw,r,a,lit)
    end
    if r>l then band(sw,nw,l,r,a) end
    if r>ri then band(ne,se,ri,r,a) end

@@ -160,10 +160,9 @@ local function state(s)
     local y,z,e=w.meta.year,w.planet.climate.season_index,w.creator.influence
     if cache and cache.world==w and cache.region==r and cache.year==y
         and cache.season==z and cache.echo==e then return cache.items,cache.active,cache.last,cache.right,cache.preparation,cache.school end
-    local a,entry
-    for _,p in ipairs(Turn.strategic_active and Turn.strategic_active(w) or {}) do
-        if p.region==r then a=p;break end
-    end
+    local a=Turn.running_projects(w,r)
+    if #a==0 then a=nil end
+    local entry
     local rows=Turn.strategic_journal and Turn.strategic_journal(w) or {}
     for i=#rows,1,-1 do
         local e=rows[i]
@@ -544,6 +543,36 @@ function M.draw(s,g,u)
     end
     if DutyPanel.draw(s,p,g,u,Turn,scene,text,number,
         p.duty_mode=="appoint" and p.quote and quote_view(s.world,p.quote,p.flow) or nil) then return end
+    if p.active_page then
+        local pages=active and math.ceil(#active/3) or 1
+        local page=math.min(p.active_page,pages)
+        local first,last_at=(page-1)*3+1,math.min(page*3,active and #active or 0)
+        local x,top,bottom,w=scene(s,g,u,126+math.max(1,last_at-first+1)*62)
+        u.text(s,x,top-23,"ТЕКУЩИЕ РАБОТЫ   /   РЕГИОН "..p.region,.59,c.selected)
+        u.text(s,x,top-49,echo,.44,c.muted)
+        if last_at<first then
+            u.text(s,x,top-81,"В РЕГИОНЕ БОЛЬШЕ НЕТ ДЕЙСТВУЮЩИХ РАБОТ",.46,c.muted)
+        end
+        for i=first,last_at do
+            local job=active[i]
+            local y=top-97-(i-first)*62
+            u.box(s,x,y,w-38,53,c.panel_alt)
+            u.box(s,x,y+26,w-40,1.4,c.border)
+            local title=quote_view(s.world,job,"project").title or "Проект"
+            if job.other then title=title.." · регион "..job.destination end
+            text(s,u,x,y+9,w-88,title,.58,c.text)
+            u.text(s,x,y-13,("ЭТАПЫ %d/%d   ·   СРОК: %d-Й ГОД"):format(job.completed or 0,job.work,job.deadline),.44,c.muted)
+        end
+        if pages>1 then
+            u.button(s,x-176,bottom+26,140,34,"К СПИСКУ","projects_list",false)
+            u.button(s,x,bottom+26,176,34,"ЕЩЁ РАБОТЫ  ·  "..page.."/"..pages,"projects_active_next",false)
+            close(x+176,bottom+26,140)
+        else
+            u.button(s,x-91,bottom+26,168,34,"К СПИСКУ","projects_list",false)
+            close(x+91,bottom+26,168)
+        end
+        return
+    end
     if p.result then
         local x,top,bottom,w=scene(s,g,u,213)
         local e=p.result
@@ -643,7 +672,7 @@ function M.draw(s,g,u)
     local outcome=last and (School.outcome(last,items) or Passage.outcome(last,specialty(s.world,{
         actor=last.civilization_id,field=last.data and last.data.field
     })))
-    local h=128+math.max(1,visible)*63+(active and 27 or 0)+(last and 25 or 0)
+    local h=128+math.max(1,visible)*63+(active and (#active>1 and 33 or 27) or 0)+(last and 25 or 0)
         +(right and 27 or 0)+(preparation and 25 or 0)+(outcome and 24 or 0)
     local duties=not p.house_choices and DutyPanel.rows(s,p,Turn) or {}
     if school then h=h+129 end
@@ -701,10 +730,13 @@ function M.draw(s,g,u)
         y=y-63
     end
     if visible>0 then y=y+22 end
-    if active then
-        local progress=finite(active.completed) and finite(active.work)
-            and "   ·   РАБОТЫ "..number(active.completed).."/"..number(active.work) or ""
-        text(s,u,x,y,w-48,"В РАБОТЕ: "..(quote_view(s.world,active,"project").title or "ПРОЕКТ")..progress,.48,c.accent)
+    if active and #active>1 then
+        u.button(s,x,y,math.min(w-50,292),30,"В РАБОТЕ  ·  "..#active,"projects_active_open",false)
+        y=y-33
+    elseif active then
+        local job=active[1]
+        local progress="   ·   РАБОТЫ "..number(job.completed or 0).."/"..number(job.work)
+        text(s,u,x,y,w-48,"В РАБОТЕ: "..(quote_view(s.world,job,"project").title or "ПРОЕКТ")..progress,.48,c.accent)
         y=y-27
     end
     if duties[1] then
@@ -969,7 +1001,17 @@ function M.action(s,action,persist,focus,return_house,return_paid)
             end
         elseif action=="projects_list" then
             DutyPanel.clear(p)
+            p.active_page=nil
             p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=nil,nil,nil,nil,nil,nil
+        elseif p.active_page then
+            if action=="projects_active_next" then
+                local _,active=visible_state(s,p)
+                local pages=active and math.ceil(#active/3) or 1
+                p.active_page=p.active_page%pages+1
+            end
+        elseif action=="projects_active_open" and not (p.quote or p.result or p.duty_mode) then
+            local _,active=visible_state(s,p)
+            if active and #active>1 then p.active_page=1 end
         elseif action:match("^projects_duty_") then
             DutyPanel.action(s,p,action,Turn,function(q)
                 local previous=s.world

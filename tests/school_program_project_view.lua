@@ -608,6 +608,7 @@ for _,k in ipairs({{1331161550,142,150,157,109,108,"engineering"},
     assert(E.Save.boundary_stamp(w)==before)
     local quote=assert(UI.lesson_target(s,e))
     assert(quote.region==learner and quote.destination==teacher and quote.field==field and quote.mentorship==e.data.id)
+    assert(not Chronicle.project_result(e,w.chronicle.entries).completed_joint,"a real offer is not an archival result")
     local function enter(host,r)
         assert(r==learner);host.view,host.selected_region="map",r
     end
@@ -634,6 +635,25 @@ for _,k in ipairs({{1331161550,142,150,157,109,108,"engineering"},
     local archived=chronicle_result(done,raw)
     assert(not UI.lesson_target(lesson_screen(done,archived),archived),"an expended mentorship is not an available project")
     assert(Sites.read_lesson(done,archived),"historical sites outlast the live offer")
+    local final=chronicle_result(done,actual)
+    local stamp=assert(E.Save.boundary_stamp(done))
+    local entries=done.chronicle.entries
+    local outcome=assert(Chronicle.project_result(archived,entries).completed_joint)
+    local subject=({engineering="инженерии",biology="биологии"})[field]
+    assert(outcome.entry==final and outcome.field==field and outcome.knowledge==settlement_cost.knowledge
+        and outcome.caption=="Поселения вместе завершили работу по "..subject)
+    assert(Chronicle.project_result(final,entries).lesson==archived,"existing earlier-lesson link stays intact")
+    assert(not Chronicle.project_result(copy(archived),entries).completed_joint)
+    assert(not Chronicle.project_result(archived,{archived,copy(archived),final}).completed_joint)
+    assert(not Chronicle.project_result(archived,{archived,final,copy(final)}).completed_joint)
+    local spoiled=copy(final)
+    spoiled.data.measure.last.learner=spoiled.data.measure.last.teacher
+    assert(not Chronicle.project_result(archived,{archived,spoiled}).completed_joint)
+    spoiled=copy(final)
+    spoiled.data.measure.last.partner_after=spoiled.data.measure.last.partner_before
+    assert(not Chronicle.project_result(archived,{archived,spoiled}).completed_joint)
+    assert(E.Save.boundary_stamp(done)==stamp)
+    print("ARCHIVED LESSON WORK",seed,archived.id,final.id,settlement_cost.knowledge,outcome.caption)
     print("LIVE LESSON LINK",seed,e.id,joint_year,learner,teacher,field,actual.year,settlement_cost.knowledge)
 end
 

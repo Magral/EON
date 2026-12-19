@@ -323,6 +323,9 @@ end
 
 -- Live work remains findable when its authorizing offer is spent. Pending
 -- decisions keep their existing priority over all project navigation.
+function M.running_projects(w,region)
+    return strategic_blocked(w) and {} or Projects.running(w,region)
+end
 function M.running_project_regions(w)
     local found={}
     if strategic_blocked(w) then return found end

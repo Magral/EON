@@ -3866,6 +3866,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local previous_contract=project and project.contract
     cause,effect=ChronicleView.passage_links(event,project,cause,effect)
     cause,effect=ChronicleView.workshop_links(project,cause,effect)
+    local completed_joint=project and project.completed_joint
+    if completed_joint and completed_joint.entry.year<=self.world.meta.year then
+        effect=effect or completed_joint.entry
+    end
     local turn_region=not milestone_kind and (TurnUI.current_chapter(self,event) or grouped) and self.world.planet.map.regions[event.region_id]
     local observations=require "scripts.chronicle_situation_view"
     local civic=EON.Chronicle.civic_founding(event)
@@ -4035,10 +4039,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         end
     end
 
-    local function draw_link(y,label,target)
+    local function draw_link(y,label,target,caption)
         add_button(self,tx,y,tw,31,label.." · ГОД "..target.year,"history_event_"..target.id,false)
-        local outcome=ChronicleView.project_result(target)
-        history_wrap(self,tx,y-20,tw,outcome and outcome.title or target.title,.48,COLORS.muted)
+        local outcome=not caption and ChronicleView.project_result(target)
+        history_wrap(self,tx,y-20,tw,caption or outcome and outcome.title or target.title,.48,COLORS.muted)
     end
     if cause then
         if not (grouped and grouped.lookup[cause.id]) then
@@ -4056,7 +4060,15 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     end
     if effect and not (grouped and grouped.lookup[effect.id]) then
         local effect_y=exchange and heading-313
-        if project and project.execution==effect then
+        if completed_joint and completed_joint.entry==effect and effect.year<=self.world.meta.year then
+            local y=(cause or event.related_id) and heading-281 or heading-219
+            draw_link(y,"СОВМЕСТНОЕ ИССЛЕДОВАНИЕ",effect,completed_joint.caption)
+            if self.android_probe and self.last_completed_joint~=event then
+                self.last_completed_joint=event
+                print(("EON CHRONICLE LESSON WORK lesson=%d work=%d field=%s"):format(
+                    event.id,effect.id,completed_joint.field))
+            end
+        elseif project and project.execution==effect then
             draw_link(effect_y or ((cause or event.related_id) and heading-281 or heading-219),
                 effect.kind=="passage_traded" and "ПОСТАВКА" or "ЗАНЯТИЯ",effect)
         elseif project and project.signed_contract==effect then

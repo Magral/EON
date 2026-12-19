@@ -55,6 +55,41 @@ local function earlier_lesson(e,d,m,entries)
     if match and (not e.related_id or e.related_id==match.id) then return match end
 end
 
+-- A completed lesson can be read after its usable mentorship is gone.
+-- Surface only the one actual paid work that already points back to it.
+-- Do not infer completion from an offer, a reservation or expended status.
+local function later_joint(lesson,source,entries)
+    if type(entries)~="table" or source.completed~=1 then return end
+    local retained,work,work_data
+    for _,row in ipairs(entries) do
+        if type(row)=="table" then
+            local d=type(row.data)=="table" and row.data
+            if row.id==lesson.id or row.ref==lesson.ref
+                or row.kind==lesson.kind and d and d.id==source.id then
+                if row~=lesson or retained then return end
+                retained=true
+            end
+            local m=d and type(d.measure)=="table" and d.measure.last
+            if row.kind=="strategic_finished" and d and d.family=="joint_research"
+                and type(m)=="table" and m.lesson==source.id then
+                if work or d.completed~=1 or not near(d.measure.materials,m.materials)
+                    or not near(d.measure.knowledge,m.knowledge) then return end
+                local proof=M.read(row,entries)
+                if not proof or proof.lesson~=lesson then return end
+                work,work_data=row,d
+            end
+        end
+    end
+    if not (retained and work) then return end
+    for _,row in ipairs(entries) do
+        local d=type(row)=="table" and type(row.data)=="table" and row.data
+        if type(row)=="table" and row~=work and (row.id==work.id or row.ref==work.ref
+            or row.kind==work.kind and d and d.id==work_data.id) then return end
+    end
+    return {entry=work,field=work_data.field,knowledge=work_data.measure.last.knowledge,
+        caption=("Поселения вместе завершили работу по %s"):format(fields[work_data.field])}
+end
+
 -- The supporting project may spend materials and improve a relationship
 -- on a real shipment yet fail to complete. Its last posting is not a
 -- shipment ordered under a signed contract, even on the success branch.
@@ -207,6 +242,7 @@ local function read_project(e,entries)
         and debit(m.recipient_before,m.recipient_after,m.recipient_materials)
         and near(total.knowledge,m.knowledge) then
         return {title="Урок у соседей",recipient=d.destination,
+            completed_joint=later_joint(e,d,entries),
             body="На этот урок учителя приехали к соседям. Школа выделила материалы для занятия, но не она одна: часть взяли из запасов самого поселения."}
     elseif d.family=="joint_research" and pair(e,d) and fields[d.field]
         and m.learner==d.town and m.teacher==d.other and m.field==d.field and id(m.lesson)

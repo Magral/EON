@@ -212,4 +212,62 @@ local function run(region,family,cost)
 end
 run(44,"research",10)
 run(60,"partnership",8)
-print("PASS: real A/B quote support, one debit, no time on reads, rollback, restore, pending and camera")
+-- Two unrelated approved orders can run in the same settlement. They
+-- must both remain findable after save/load and without advancing the turn.
+local mature=assert(E.Save.load("same-world"))
+while mature.meta.year<491 do mature=next_stop(mature) end
+assert(mature.meta.year==491 and T.status(mature).event_id==368)
+local function order(world,family)
+    for _,q in ipairs(T.strategic_offers(world,59)) do
+        if q.family==family and q.available then
+            return assert(T.support_project(world,q,function()return true end))
+        end
+    end
+    error("missing natural quote: "..family)
+end
+local alone=order(mature,"partnership")
+local parallel=order(alone,"workshop_program")
+assert(E.Save.save(parallel,"parallel-works"))
+parallel=assert(E.Save.load("parallel-works"))
+assert(#T.running_projects(parallel,59)==2 and T.running_project_regions(parallel)[59])
+local saved=stamp(parallel)
+for _,width in ipairs({960,1200}) do
+    local h=host(parallel,59)
+    assert(draw(h,width,540).projects_open)
+    press(h,"projects_open")
+    assert(draw(h,width,540).projects_active_open)
+    press(h,"projects_active_open")
+    local buttons,art=draw(h,width,540)
+    local combined=table.concat(art.texts," ")
+    assert(combined:find("Поддержка обмена · регион 60",1,true)
+        and combined:find("Практическая мастерская",1,true)
+        and combined:find("СРОК: 495-Й ГОД",1,true)
+        and combined:find("СРОК: 494-Й ГОД",1,true))
+    assert(buttons.projects_list and not buttons.projects_confirm and not buttons.projects_pick_1)
+    press(h,"projects_confirm");press(h,"projects_pick_1")
+    assert(h.projects_sheet.active_page==1 and not h.projects_sheet.quote)
+    press(h,"projects_list")
+    assert(draw(h,width,540).projects_active_open)
+    press(h,"projects_close")
+    assert(h.selected_region==59 and stamp(h.world)==saved)
+end
+local function single(world,family)
+    local rows=T.running_projects(world,59)
+    assert(#rows==1 and rows[1].family==family and T.running_project_regions(world)[59])
+    local h=host(world,59)
+    assert(draw(h,960,540).projects_open)
+    press(h,"projects_open")
+    local buttons,art=draw(h,960,540)
+    assert(not buttons.projects_active_open and table.concat(art.texts," "):find("В РАБОТЕ:",1,true))
+end
+single(alone,"partnership")
+local expired=copy(parallel)
+expired.chronicle.strategic_projects.active[2].deadline=expired.meta.year
+assert(#T.strategic_active(expired)==2)
+single(expired,"partnership")
+local lost=copy(parallel)
+local missing=lost.chronicle.strategic_projects.active[1].other
+for _,t in ipairs(lost.civilization.settlements) do if t.id==missing then t.population=0 end end
+assert(#T.strategic_active(lost)==2)
+single(lost,"workshop_program")
+print("PASS: real A/B quote support, one debit, no time on reads, rollback, restore, pending and concurrent works")
