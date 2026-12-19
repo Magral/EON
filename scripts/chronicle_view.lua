@@ -5,7 +5,26 @@ local SocietyOrigin=require "scripts.society_origin"
 local ProjectResult=require "scripts.chronicle_project_result"
 local PassageResult=require "scripts.chronicle_passage_result"
 function M.project_result(event,entries)
-    return ProjectResult.read(event,entries) or PassageResult.read(event,entries)
+    local result=ProjectResult.read(event,entries) or PassageResult.read(event,entries)
+    if result then
+        if result.exchange_credential then
+            result.signed_contract=PassageResult.project_pair(event,entries)
+            if result.signed_contract then result.body=result.body.." По этому проекту подписали договор." end
+        elseif event.kind=="passage_signed" then
+            result.support_project=PassageResult.project_pair(event,entries)
+        end
+    end
+    return result
+end
+function M.passage_links(event,project,cause,effect,is_list)
+    if project then
+        if not cause then
+            if is_list or not event.related_id then cause=project.contract end
+            if not cause and not event.related_id then cause=project.support_project end
+        end
+        if not effect then effect=project.execution or project.signed_contract end
+    end
+    return cause,effect
 end
 -- The native opening is stored earlier in the same year's ledger.
 -- Label the witnessed workshop chain in player order, not row order.

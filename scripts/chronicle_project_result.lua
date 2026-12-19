@@ -80,7 +80,8 @@ local function partnership(e,d,m)
     local delivery=("В %d-м году из региона %d в регион %d доставили %s."):format(r.year,r.from_region,r.to_region,goods)
     local cost=("Поддержка обмена стоила %s ед. местных материалов."):format(number(m.materials,4))
     if done then
-        return {title="Две поставки поддержали обмен",body="Обе работы завершились. "..delivery.." "..cost.." Сам договор ещё нужно оформить отдельно."}
+        return {title="Две поставки поддержали обмен",exchange_credential=true,
+            body="Обе работы завершились. "..delivery.." "..cost.." Договор оформляется отдельно."}
     end
     local why=m.reason=="deadline" and "До конца срока второй работы не было."
         or "Вторую работу не смогли провести с прежними участниками."

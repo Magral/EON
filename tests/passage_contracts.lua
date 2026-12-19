@@ -236,6 +236,9 @@ for _,case in ipairs({{m,"passage_traded","Договор принёс мате�
     local event=assert(find(entries,"kind",kind))
     local signature=assert(find(entries,"kind","passage_signed"))
     local prose=assert(Chronicle.project_result(event,entries))
+    local dangling=copy(event);dangling.related_id=9876543
+    assert(not Chronicle.passage_links(dangling,prose))
+    assert(Chronicle.passage_links(dangling,prose,nil,nil,true)==signature)
     assert(prose.title==title and prose.contract==signature and prose.body:find(effect,1,true)
         and prose.body:find(cost,1,true) and not prose.body:find("открыли технологию",1,true))
     local signed=assert(Chronicle.project_result(signature))
@@ -245,6 +248,27 @@ for _,case in ipairs({{m,"passage_traded","Договор принёс мате�
     local start=assert(find(saved_entries,"id",signature.id))
     local finish=assert(find(saved_entries,"id",event.id))
     local forward=assert(Chronicle.project_result(start,saved_entries))
+    local source=assert(forward.support_project)
+    assert(source.kind=="strategic_finished" and source.data.family=="partnership"
+        and source.data.id==start.data.project and source.id<start.id and source.year==start.year)
+    local completed=assert(Chronicle.project_result(source,saved_entries))
+    local _,contract=Chronicle.passage_links(source,completed)
+    local prior,worked=Chronicle.passage_links(start,forward)
+    assert(completed.signed_contract==start and contract==start and prior==source and worked==finish)
+    assert(not Chronicle.project_result(source,{source,finish}).signed_contract)
+    assert(Chronicle.project_result(start,{start,source}).support_project==source
+        and not Chronicle.project_result(start,{start,source}).execution)
+    local wrong_source=copy(source);wrong_source.data.other="wrong-id"
+    assert(not Chronicle.project_result(start,{start,wrong_source}).support_project)
+    assert(not Chronicle.project_result(start,{start,source,copy(source)}).support_project)
+    assert(not Chronicle.project_result(source,{source,start,copy(start)}).signed_contract)
+    local refused=copy(start);refused.kind="passage_refused";refused.data.phase=refused.kind
+    refused.ref=refused.data.id.."/"..refused.kind.."/"..refused.year
+    assert(not Chronicle.project_result(source,{source,refused}).signed_contract)
+    local late=copy(start);late.year=source.year+7;late.data.measure.until_year=late.year+3
+    late.ref=late.data.id.."/"..late.kind.."/"..late.year
+    assert(not Chronicle.project_result(late,{late,source}).support_project)
+    print("PASSAGE PROJECT CHAIN",world.meta.seed,source.id,start.id,finish.id,kind)
     assert(forward.execution==finish and forward.body:find("На момент подписания",1,true)
         and forward.body:find(kind=="passage_traded" and "пришла поставка" or "прошли занятия",1,true))
     local later=copy(finish)
@@ -309,6 +333,23 @@ for _,event in ipairs(w.chronicle.entries) do
 end
 assert(success and success.data.completed==2)
 local success_prose=assert(Chronicle.project_result(success))
-assert(success_prose.body:find("0,08 ед.",1,true) and success_prose.body:find("оформить отдельно",1,true)
+assert(success_prose.body:find("0,08 ед.",1,true) and success_prose.body:find("Договор оформляется отдельно.",1,true)
     and #T.passage_offers(w,60)==2)
 print("PARTNERSHIP TWO WORLDS",e.id,proof.body,success.id,success_prose.body)
+
+-- An ordinary supplier who cannot fill an order is not rewritten into a
+-- shipment. The signing was still real and remains linked to its project.
+local dry=generate(619,3874973)
+assert(#T.passage_offers(dry,92)==0)
+local d_quote=assert(find(T.strategic_offers(dry,92),"family","partnership"))
+dry=seek(assert(T.support_project(dry,d_quote,persist)),623)
+local d_right=assert(find(T.passage_offers(dry,92),"kind","materials"))
+assert(d_right.work_possible==false and d_right.work_reason=="supplier_stock" and not d_right.consent)
+dry=round_trip(assert(T.sign_passage(dry,d_right,persist)),"low-stock-signed")
+E.Chronicle.collect(dry)
+local d_signed=assert(find(dry.chronicle.entries,"kind","passage_signed"))
+local d_story=assert(Chronicle.project_result(d_signed,dry.chronicle.entries))
+local d_use=assert(find(T.passage_actions(dry,92),"command","use"))
+assert(d_story.support_project and d_story.support_project.data.id==d_signed.data.project and not d_story.execution
+    and d_use.available==false and d_use.work_reason=="supplier_stock")
+print("PASSAGE SIGNED WITHOUT SHIPMENT",dry.meta.seed,d_story.support_project.id,d_signed.id,d_signed.year,d_use.work_reason)

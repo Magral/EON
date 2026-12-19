@@ -1,6 +1,7 @@
 -- Historical result of a real paid order or visit. No current town, stock,
 -- relation or active route is consulted: those can all change later.
 local M={}
+local ProjectResult=require "scripts.chronicle_project_result"
 local fields={energy="энергетике",biology="биологии",engineering="инженерии",information="информационным системам"}
 local function id(v) return type(v)=="string" and v~="" end
 local function int(v,lo)
@@ -92,6 +93,45 @@ local function execution(entries,e,d,until_year)
         end
     end
     if count==1 and signatures==1 then return result end
+end
+
+-- The permit stores the exact finished project it spent, not just the
+-- neighbouring town. Keep signing distinct from ordering and fulfilment.
+function M.project_pair(event,entries)
+    if type(event)~="table" or type(entries)~="table" or type(event.data)~="table" then return end
+    local project_id=event.kind=="passage_signed" and event.data.project
+        or event.kind=="strategic_finished" and event.data.family=="partnership" and event.data.id
+    if not id(project_id) then return end
+    local source,signed
+    for _,x in ipairs(entries) do
+        if type(x)=="table" and type(x.data)=="table" then
+            if x.kind=="strategic_finished" and x.data.id==project_id then
+                if source then return end
+                source=x
+            elseif x.kind=="passage_signed" and x.data.project==project_id then
+                if signed then return end
+                signed=x
+            end
+        end
+    end
+    if not (source and signed and (event==source or event==signed)) then return end
+    local d,m=data(signed)
+    local p=source.data
+    local project=ProjectResult.read(source)
+    if not (d and project and project.exchange_credential and source.id<signed.id
+        and signed.year>=source.year and signed.year-source.year<=6
+        and int(m.until_year,1) and m.until_year>signed.year
+        and (d.mode=="materials" and d.field==nil or d.mode=="schools" and fields[d.field])
+        and signed.region_id==source.region_id and d.destination==p.destination
+        and d.town==p.town and d.other==p.other and d.actor==p.actor and d.partner==p.partner) then return end
+    for _,x in ipairs(entries) do
+        if type(x)=="table" then
+            if x~=source and (x.id==source.id or x.ref==source.ref)
+                or x~=signed and (x.id==signed.id or x.ref==signed.ref) then return end
+        end
+    end
+    if event==source then return signed end
+    return source
 end
 
 function M.read(e,entries)
