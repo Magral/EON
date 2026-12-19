@@ -1,6 +1,7 @@
 local Tiles=require "pixel.tiles"
 local Observations=require "pixel.observations"
 local Migration=require "pixel.migration"
+local SpeciesRange=require "pixel.species_range"
 local Camera=require "pixel.approach"
 local Towns=require "pixel.towns"
 local Flight=require "pixel.flight"
@@ -58,7 +59,7 @@ local function request(self,cam,trace)
   aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace})
 end
 local function terrain_layer(self)
- return self.layer=="biome" or self.layer=="migration"
+ return self.layer=="biome" or self.layer=="migration" or self.layer=="species"
 end
 function M.terrain_ground(self)
  local paint=self.pixel_paint
@@ -248,6 +249,7 @@ function M.draw(self,g,a)
  if cam.mode~="orbit" then
   local legend=cam.mode=="ground" and "ПОВЕРХНОСТЬ  ·  СЕКТОР "..self.selected_region or "ВЫБРАННЫЙ УЧАСТОК"
   if self.layer=="migration" then legend="ПОТОКИ ВИДНЫ С ОРБИТЫ" end
+  if self.layer=="species" then legend="АРЕАЛ ВИДЕН С ОРБИТЫ" end
   a.modes(self,g,legend)
   show_marker(paint);return true
  end
@@ -262,10 +264,16 @@ function M.draw(self,g,a)
   local sx,sy=point(selected.id)
   if sx then a.pie(self,sx,sy,15,15,V(.92,.9,.72,.44)) end
  end
+ if self.layer=="species" then
+  local legend=(a.archival_delivery or self.history_visit) and "МЕСТА ИЗ ЗАПИСИ"
+    or SpeciesRange.draw(self,paint,a,a.species)
+  a.modes(self,g,legend)
+  return true
+ end
  if self.layer=="migration" then
   -- Never present today's animal flows as arrows for an archival delivery.
   local legend=(a.archival_delivery or self.history_visit) and "МЕСТА ИЗ ЗАПИСИ"
-     or Migration.draw(self,paint,a,a.migration_species)
+     or Migration.draw(self,paint,a,a.species and a.species.id)
   a.modes(self,g,legend)
   return true
  end
