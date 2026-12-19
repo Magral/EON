@@ -40,6 +40,31 @@ local function prefix(seed,year)
     assert(not w.creator.pending and not T.community_quote(w)); r=assert(T.start(w)); assert(r.phase=="seeking")
     return w
 end
+-- The two real settlement candidates show the same raw site values in both layouts.
+local function check_food_base_labels(w,q,width,height,ordinary)
+    local Panel=require "scripts.legacy_turn_panel"
+    local present,foot,actions={},{},{}
+    local function noop() end
+    local v=vmath
+    if not vmath then vmath={vector4=noop} end
+    local host={world=w,world_index=1,buttons={},legacy_modal={world=w,slot=1,mode="community",quote=q}}
+    Panel.draw(host,{width=width,height=height},q,{box=noop,colors={},wrap=ordinary and noop,
+        text=function(_,_,y,label)
+            present[#present+1]=label
+            if label:find("которые создают себе пищу",1,true) or label=="Это не запасы пищи и не прогноз." then
+                foot[#foot+1]=y
+            end
+        end,button=function(_,_,y,_,h,_,action)
+            if action=="legacy_delegate" then actions[#actions+1]=y+h*.5 end
+        end})
+    vmath=v
+    local all=table.concat(present,"|")
+    for _,a in ipairs(q.actions) do
+        assert(all:find("Основа питания: "..("%.2f"):format(a.site.producers):gsub("%.",","),1,true))
+    end
+    assert(not all:find("производител",1,true) and not all:find("продуцент",1,true))
+    assert(#foot==2 and #actions==1 and foot[1]-foot[2]>=15 and foot[2]-actions[1]>=25)
+end
 local first_before,first_choice
 for slot,k in ipairs({{1331161550,142,109,110,108,.759019780172,408753647}, {69651375,159,50,66,51,.765234048717,1021554330}}) do
     local seed,year,origin,best,other,food,rng=unpack(k)
@@ -53,6 +78,9 @@ for slot,k in ipairs({{1331161550,142,109,110,108,.759019780172,408753647}, {696
     assert(q.actions[1].site.habitat<q.actions[2].site.habitat and q.actions[1].site.producers>q.actions[2].site.producers)
     assert(q.fact.food_security==1 and q.fact.people==26 and q.fact.material_cost==1 and q.fact.material_arrival==.5)
     local old_pending=stamp(held)
+    check_food_base_labels(held,q,700,500,true)
+    check_food_base_labels(held,q,640,480,false)
+    assert(stamp(held)==old_pending)
     assert(E.Save.save(held,"expansion_pending_"..slot)) -- reusable exact native fixture
     print(("EON CIVIC EXPANSION QUOTE seed=%d y%d sites=%d/%d producer biomass %.6f/%.6f"):format(seed,year,best,other,
         q.actions[1].site.producers,q.actions[2].site.producers))

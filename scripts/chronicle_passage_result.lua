@@ -28,15 +28,19 @@ local function data(e)
         and e.ref==d.id.."/"..d.phase.."/"..e.year and type(d.measure)=="table") then return end
     return d,d.measure
 end
+local function same_contract(x,a,e,d)
+    return a.id==d.id and a.mode==d.mode and a.field==d.field and a.town==d.town
+        and a.other==d.other and a.actor==d.actor and a.partner==d.partner and a.destination==d.destination
+        and x.region_id==e.region_id
+end
+
 local function signature(entries,e,d)
     if type(entries)~="table" then return end
     local source
     for _,x in ipairs(entries) do
         if type(x)=="table" and x.kind=="passage_signed" then
             local a,m=data(x)
-            if a and a.id==d.id and a.mode==d.mode and a.field==d.field and a.town==d.town
-                and a.other==d.other and a.actor==d.actor and a.partner==d.partner and a.destination==d.destination
-                and x.region_id==e.region_id and x.id<e.id and x.year<e.year
+            if a and same_contract(x,a,e,d) and x.id<e.id and x.year<e.year
                 and int(m.until_year,1) and m.until_year>=e.year then
                 if source then return end -- an ambiguous source is not a link
                 source=x
@@ -45,10 +49,7 @@ local function signature(entries,e,d)
     end
     return source
 end
-function M.read(e,entries)
-    if type(e)~="table" or (e.kind~="passage_traded" and e.kind~="passage_trained" and e.kind~="passage_signed") then return end
-    local d,m=data(e)
-    if not d then return end
+local function fulfilled(e,d,m)
     if e.kind=="passage_traded" and d.mode=="materials" and positive(m.amount) and positive(m.price) then
         local p=m.posting
         if not (type(p)=="table" and p.from==d.other and p.to==d.town
@@ -56,20 +57,63 @@ function M.read(e,entries)
             and nonnegative(p.from_before) and nonnegative(p.from_after) and nonnegative(p.to_before)
             and nonnegative(p.to_after) and equal(p.from_before,p.from_after+m.amount)
             and equal(p.to_after,p.to_before+m.amount)) then return end
-        return {title="Договор принёс материалы",contract=signature(entries,e,d),
+        return {title="Договор принёс материалы",
             body=("Поставка по договору пришла из региона %d в регион %d. Запас получателя вырос на %s ед. материалов. За заказ его общество заплатило %s из казны."):
                 format(d.destination,e.region_id,label(m.amount),label(m.price))}
     elseif e.kind=="passage_trained" and d.mode=="schools" and fields[d.field] and d.field==m.field
         and positive(m.work) and positive(m.guest_paid) and positive(m.host_paid) then
-        return {title="Договор дал доступ к обучению",contract=signature(entries,e,d),
+        return {title="Договор дал доступ к обучению",
             body=("Поселение региона %d приняло исследователей из региона %d. Работа дала им %s очка исследований по %s. На неё ушло %s ед. материалов у гостей и %s у хозяев."):
                 format(d.destination,e.region_id,label(m.work),fields[d.field],label(m.guest_paid),label(m.host_paid))}
+    end
+end
+
+-- Read the first retained, verified use of these exact terms. A signed
+-- right, a scheduled order and an executed receipt are distinct records.
+local function execution(entries,e,d,until_year)
+    if type(entries)~="table" then return end
+    local expected=d.mode=="materials" and "passage_traded" or "passage_trained"
+    local result
+    for _,x in ipairs(entries) do
+        if type(x)=="table" and x.kind==expected then
+            local a,m=data(x)
+            if a and same_contract(x,a,e,d) and x.id>e.id and x.year>e.year and x.year<=until_year
+                and fulfilled(x,a,m) and (not result or x.year<result.year or x.year==result.year and x.id<result.id) then
+                result=x
+            end
+        end
+    end
+    if not result or signature(entries,result,data(result))~=e then return end
+    local count,signatures=0,0
+    for _,x in ipairs(entries) do
+        if type(x)=="table" then
+            if x.id==result.id or x.ref==result.ref then count=count+1 end
+            if x.id==e.id then signatures=signatures+1 end
+        end
+    end
+    if count==1 and signatures==1 then return result end
+end
+
+function M.read(e,entries)
+    if type(e)~="table" or (e.kind~="passage_traded" and e.kind~="passage_trained" and e.kind~="passage_signed") then return end
+    local d,m=data(e)
+    if not d then return end
+    if e.kind=="passage_traded" or e.kind=="passage_trained" then
+        local proof=fulfilled(e,d,m)
+        if proof then proof.contract=signature(entries,e,d) end
+        return proof
     elseif e.kind=="passage_signed" and int(m.until_year,1) and m.until_year>e.year then
         local kind=d.mode=="materials" and "заказать материалы" or d.mode=="schools" and fields[d.field]
             and "провести занятия по "..fields[d.field]
-        if kind then return {title=d.mode=="materials" and "Договор на поставки" or "Договор об обучении",
-            body=("Поселение региона %d получило право %s в регионе %d до %d года. На момент подписания работу ещё не назначили."):
-                format(e.region_id,kind,d.destination,m.until_year)} end
+        if kind then
+            local paid=execution(entries,e,d,m.until_year)
+            local sentence="На момент подписания работу ещё не назначили."
+            if paid then sentence=sentence..(paid.kind=="passage_traded" and " Позже по этому договору пришла поставка."
+                or " Позже по этому договору прошли занятия.") end
+            return {title=d.mode=="materials" and "Договор на поставки" or "Договор об обучении",execution=paid,
+                body=("Поселение региона %d получило право %s в регионе %d до %d года. %s"):
+                    format(e.region_id,kind,d.destination,m.until_year,sentence)}
+        end
     end
 end
 return M

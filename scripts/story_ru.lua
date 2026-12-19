@@ -68,7 +68,7 @@ local words={
     people="переселенцы",neighbors="соседи",migrants="переселенцев",part="часть припасов",
     stores="запасы",stock="запас еды",meal="еды на всех",enough="еды на всех",
     support="помощи соседей",food="еду",journey="на дорогу",materials="часть материалов",
-    passage="о проходе",nearby="на соседний участок",producers="биомасса продуцентов",
+    passage="о проходе",nearby="на соседний участок",producers="основа питания",
     expand="разрослось",shrink="поредело",vanish="распалось",split="разделилось",
     found="основали",open="открылась",close="закрылась",agree="договорились",
     lack="не хватило",have="хватило",send="отправили",give="отдали взамен",
@@ -120,8 +120,11 @@ local function clause(f,v)
     end
     local verb=word(v.verb,f)
 
-    if v.verb=="@increase" and v.subject=="@producers" then verb="выросла" end
-    if v.verb=="@decrease" and v.subject=="@producers" then verb="сократилась" end
+    if v.subject=="@producers" and (v.verb=="@increase" or v.verb=="@decrease") then
+        local where=location~="" and location or land(f)[1]
+        local change=v.verb=="@increase" and "больше" or "меньше"
+        return where.." стало "..change.." жизни, которая создаёт себе пищу"
+    end
     if v.verb=="@decrease" and v.subject=="@group" then return "на прежнем месте их стало меньше" end
     return ((s.." "..verb.." "..word(v.object,f).." "..location):gsub("%s+"," "):gsub("%s+$",""))
 end
@@ -431,7 +434,6 @@ local function render(plan)
     end
     if plan.head.subject=="@producers" then
         title=cap(here[1])
-        lead=here[1].." общая масса организмов, на которых держится пищевая цепь, "..(plan.head.verb=="@increase" and "выросла" or "уменьшилась")
     end
     if plan.detail and plan.detail.source=="population" and plan.detail.to and plan.detail.from and plan.detail.to>0 and plan.detail.to<plan.detail.from then
         tail="к концу года в поселении стало меньше жителей"

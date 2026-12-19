@@ -33,6 +33,11 @@ end
 local function measure(n)
     return (("%.2f"):format(n):gsub("%.",","))
 end
+local function food_base(value)
+    return "Основа питания: "..measure(value)
+end
+local food_base_note="Основа питания — местные организмы, которые создают себе пищу."
+local food_base_limit="Это не запасы пищи и не прогноз."
 local function expansion_lines(q)
     local f=q.fact
     if not (q.can_delegate==true and q.can_decline==false and positive_int(q.region) and positive_int(q.year)
@@ -54,8 +59,7 @@ local function expansion_lines(q)
         seen[a.region]=true
         rows[i]={("РЕГИОН %d  ·  %s%s"):format(a.region,biomes[site.biome].name,
             i==1 and "  ·  вариант общины" or ""),
-            ("Пригодность: %s  ·  Биомасса производителей: %s"):format(
-                measure(site.habitat),measure(site.producers))}
+            "Пригодность: "..measure(site.habitat).."  ·  "..food_base(site.producers)}
     end
     return rows,("Для обоих мест: %d жителей, %s ед. пищи"):format(f.people,exact(f.provisions)),
         ("Материалы: %s из запасов, %s в новый посёлок"):format(exact(f.material_cost),exact(f.material_arrival))
@@ -81,7 +85,8 @@ local function draw_expansion(s,x,w,top,bottom,q,ui)
         if s.legacy_error then
             text(s,x,bottom+116,s.legacy_error,.55,C.selected)
         else
-            text(s,x,bottom+116,"Оценка местности, не прогноз развития.",.54,C.muted)
+            text(s,x,bottom+126,food_base_note,.48,C.muted)
+            text(s,x,bottom+109,food_base_limit,.48,C.muted)
         end
         text(s,x,bottom+92,"Без вмешательства община выберет свой вариант.",.53,C.text)
         button(s,x,bottom+59,math.min(315,w-54),34,"НЕ ВМЕШИВАТЬСЯ","legacy_delegate",false)
@@ -150,7 +155,7 @@ local function ordinary_sheet(s,g,q,ui)
         for i,a in ipairs(q.actions) do
             cards[i]={where="СЕКТОР "..a.region,title=biomes[a.site.biome].name,
                 planned="Пригодность: "..measure(a.site.habitat),
-                pay="Биомасса производителей: "..measure(a.site.producers),default=i==1}
+                pay=food_base(a.site.producers),default=i==1}
         end
         headline,fact,second="Где основать посёлок?",budget,materials
     else
@@ -223,8 +228,12 @@ local function ordinary_sheet(s,g,q,ui)
     end
 
     if expanding then
-        text(s,x,bottom+119,s.legacy_error or "Пригодность места и биомасса производителей, не прогноз.",.48,
-            s.legacy_error and C.selected or C.muted)
+        if s.legacy_error then
+            text(s,x,bottom+119,s.legacy_error,.48,C.selected)
+        else
+            text(s,x,bottom+124,food_base_note,.48,C.muted)
+            text(s,x,bottom+107,food_base_limit,.48,C.muted)
+        end
         text(s,x,bottom+91,"Без вмешательства община выберет свой вариант.",.50,C.text)
         button(s,x,bottom+54,math.min(315,w-54),34,"НЕ ВМЕШИВАТЬСЯ","legacy_delegate",false)
         if s.android_probe and s.last_expansion_quote~=q then

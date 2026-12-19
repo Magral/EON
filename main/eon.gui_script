@@ -3790,6 +3790,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     if previous_research and not cause and not event.related_id then cause=previous_research end
     local previous_contract=project and project.contract
     if previous_contract and not cause and not event.related_id then cause=previous_contract end
+    if not effect and project then effect=project.execution end
     local turn_region=not milestone_kind and (TurnUI.current_chapter(self,event) or grouped) and self.world.planet.map.regions[event.region_id]
     local observations=require "scripts.chronicle_situation_view"
     local civic=EON.Chronicle.civic_founding(event)
@@ -3951,7 +3952,12 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         add_text(self,tx,heading-219,"Ранняя запись больше не хранится.",.49,COLORS.muted)
     end
     if effect and not (grouped and grouped.lookup[effect.id]) then
-        draw_link(disaster and heading-322 or heading-281,disaster and "СВЯЗАННАЯ ЗАПИСЬ" or "ПОСЛЕДСТВИЕ",effect)
+        if project and project.execution==effect then
+            draw_link((cause or event.related_id) and heading-281 or heading-219,
+                effect.kind=="passage_traded" and "ПОСТАВКА" or "ЗАНЯТИЯ",effect)
+        else
+            draw_link(disaster and heading-322 or heading-281,disaster and "СВЯЗАННАЯ ЗАПИСЬ" or "ПОСЛЕДСТВИЕ",effect)
+        end
     end
     if grouped then
         if self.history_group_anchor~=event.id then
@@ -4534,6 +4540,7 @@ local function draw_history(self, g)
         self.buttons[#self.buttons+1]={node=hit,action="history_event_"..event.id}
         local _,cause,effect=ChronicleView.links(self.world,event.id,links)
         if not cause and project then cause=project.lesson or project.contract end
+        if not effect and project then effect=project.execution end
         local y=top-card_height+28
         local footer=card_width-24
         if cause and effect then
@@ -4544,7 +4551,8 @@ local function draw_history(self, g)
             local label=ChronicleView.is_disaster(cause) and "СВЯЗЬ" or "ПРИЧИНА"
             add_button(self,x,y,footer,32,label.." · ГОД "..cause.year,"history_event_"..cause.id,false)
         elseif effect then
-            local label=disaster and "СВЯЗЬ" or "СЛЕДСТВИЕ"
+            local label=project and project.execution==effect and (effect.kind=="passage_traded" and "ПОСТАВКА" or "ЗАНЯТИЯ")
+                or disaster and "СВЯЗЬ" or "СЛЕДСТВИЕ"
             add_button(self,x,y,footer,32,label.." · ГОД "..effect.year,"history_event_"..effect.id,false)
         else
             add_button(self,x,y,footer,32,"ОТКРЫТЬ","history_event_"..event.id,false)

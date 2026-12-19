@@ -50,3 +50,17 @@ for years=1,130 do
 end
 print("PASS story time jumps")
 
+
+-- Chronicle keeps the direction of the model value, not biomass in kilos,
+-- a counted population, or the settlement's stock of provisions.
+local Russian=require "scripts.story_ru"
+for verb,when in pairs{["@increase"]="больше",["@decrease"]="меньше"} do
+    local fact={biome="ocean"}
+    local change={subject="@producers",verb=verb,place="in"}
+    local expected="В океане стало "..when.." жизни, которая создаёт себе пищу."
+    local title,lead=Russian.render{fact=fact,head=change,mode="observation"}
+    assert(title=="В океане" and lead==expected)
+    local _,_,detail=Russian.render{fact=fact,head={subject="течение",verb="изменилось"},detail=change,mode="observation"}
+    assert(detail==expected)
+end
+print("PASS story food base direction")

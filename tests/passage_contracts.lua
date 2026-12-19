@@ -240,6 +240,32 @@ for _,case in ipairs({{m,"passage_traded","Договор принёс мате�
         and prose.body:find(cost,1,true) and not prose.body:find("открыли технологию",1,true))
     local signed=assert(Chronicle.project_result(signature))
     assert(signed.body:find("работу ещё не назначили",1,true))
+    local remembered=round_trip(world,kind.."-chronicle")
+    local saved_entries=remembered.chronicle.entries
+    local start=assert(find(saved_entries,"id",signature.id))
+    local finish=assert(find(saved_entries,"id",event.id))
+    local forward=assert(Chronicle.project_result(start,saved_entries))
+    assert(forward.execution==finish and forward.body:find("На момент подписания",1,true)
+        and forward.body:find(kind=="passage_traded" and "пришла поставка" or "прошли занятия",1,true))
+    local later=copy(finish)
+    later.id,later.year=later.id+800,later.year+1
+    later.ref=later.data.id.."/"..later.kind.."/"..later.year
+    assert(later.year<=start.data.measure.until_year)
+    assert(Chronicle.project_result(start,{later,finish,start}).execution==finish)
+    assert(Chronicle.project_result(start,{finish,start,later}).execution==finish)
+    assert(Chronicle.project_result(finish,saved_entries).contract==start)
+    assert(not Chronicle.project_result(start,{start}).execution)
+    local planned=assert(find(T.passage_journal(remembered),"kind","passage_planned"))
+    assert(not Chronicle.project_result(start,{start,planned}).execution)
+    local bogus=copy(finish);bogus.data.partner="unrelated"
+    assert(not Chronicle.project_result(start,{start,bogus}).execution)
+    bogus=copy(finish);bogus.year=start.data.measure.until_year+1
+    bogus.ref=bogus.data.id.."/"..bogus.kind.."/"..bogus.year
+    assert(not Chronicle.project_result(start,{start,bogus}).execution)
+    assert(not Chronicle.project_result(start,{start,finish,copy(finish)}).execution)
+    assert(not Chronicle.project_result(start,{start,finish,copy(start)}).execution)
+    assert(stamp(remembered)==before)
+    print("PASSAGE FOLLOW-THROUGH",start.id,finish.id,forward.body)
     local without=assert(Chronicle.project_result(event,{}))
     assert(without.body==prose.body and not without.contract)
     local wrong,duplicate=copy(signature),copy(signature)
@@ -250,6 +276,7 @@ for _,case in ipairs({{m,"passage_traded","Договор принёс мате�
     if kind=="passage_traded" then damaged.data.measure.posting.from_region=event.region_id
     else damaged.data.measure.field="biology" end
     assert(not Chronicle.project_result(damaged,entries))
+    assert(not Chronicle.project_result(signature,{signature,damaged}).execution)
     assert(stamp(world)==before)
     print("PASSAGE CHRONICLE",world.meta.seed,event.id,event.year,event.region_id,kind,"signed",signature.id,signature.year,prose.body)
 end
