@@ -25,6 +25,7 @@ local function test(name, callback)
 end
 
 test("dry inland relief has seamless joins and preserves wet terraces", require("tests.pixel_relief").run)
+test("local material card distinguishes geology, annual extraction and available stock", require("tests.settlement_materials_view").run)
 test("aquatic settlement reefs grow deterministically within open water", require("tests.pixel_reef").run)
 test("compact settlement foundations stay on supported dry terrain", require("tests.pixel_slope_plots").run)
 
