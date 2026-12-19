@@ -34,6 +34,13 @@ wait_log() {
         sleep 1
     done
 }
+wait_log_after() {
+    local marker=$1 next=$2 deadline=$((SECONDS + ${3:-25}))
+    until awk -v marker="$marker" -v next_line="$next" +        'index($0, marker) {armed=1; next} armed && index($0, next_line) {found=1; exit} END {exit !found}' "$out/runtime.log"; do
+        if (( SECONDS >= deadline )); then echo "Missing marker after $marker: $next"; return 1; fi
+        sleep 1
+    done
+}
 # The first API 35 theme update may recreate the game activity.
 sleep 8
 adb shell am start -W -n "$activity"
@@ -44,7 +51,7 @@ sleep 2
 adb exec-out screencap -p > "$out/orbit.png"
 
 # Same photographed controls as the 20:9 test; scale to screenshot resolution.
-read -r px py rx ry zx zy cx cy people_x people_y back_x back_y from_x to_x drag_y < <(python3 - "$out/orbit.png" <<'PY'
+read -r px py rx ry zx zy cx cy people_x people_y back_x back_y mx my bx by fx fy from_x to_x drag_y < <(python3 - "$out/orbit.png" <<'PY'
 import struct
 import sys
 with open(sys.argv[1], 'rb') as image:
@@ -53,7 +60,8 @@ assert header[:8] == b'\x89PNG\r\n\x1a\n'
 w, h = struct.unpack('>II', header[16:24])
 assert w * 9 == h * 20, (w, h)
 print(*(round(x*w/2400) if i%2 == 0 else round(x*h/1080)
-        for i, x in enumerate([2200,54,923,536,1543,978,1870,768,2008,270,184,140])),
+        for i, x in enumerate([2200,54,923,536,1543,978,1870,768,2008,270,184,140,
+                               1056,978,638,978,2012,878])),
       round(1190*w/2400), round(520*w/2400), round(590*h/1080))
 PY
 )
@@ -96,6 +104,17 @@ for attempt in 1 2 3; do
 done
 wait_log "EON ANDROID REGION index=59" 10
 adb exec-out screencap -p > "$out/selected.png"
+# Exercise the exact same installed globe with real recorded movements, not
+# the view that the desktop test or the old Android story fixture selects.
+adb shell input tap "$mx" "$my"
+wait_log "EON ANDROID LAYER migration" 25
+wait_log "EON PIXEL MIGRATION seed=87867631" 25
+adb exec-out screencap -p > "$out/migration.png"
+adb shell input tap "$fx" "$fy"
+wait_log_after "EON ANDROID MIGRATION FOCUS true region=59" "EON PIXEL MIGRATION seed=87867631"
+adb exec-out screencap -p > "$out/migration-focused.png"
+adb shell input tap "$bx" "$by"
+wait_log_after "EON ANDROID LAYER biome" "EON ANDROID PLANET CONTROLS rebuilt layer=biome"
 adb shell input tap "$zx" "$zy"
 wait_log "EON PIXEL APPROACH seed=87867631"
 wait_log "EON PIXEL OVERLAP"
@@ -160,6 +179,16 @@ mature = re.search(r'EON ANDROID MATURE year=222 societies=(\d+) settlements=(\d
 assert mature and int(mature[1]) >= 2 and int(mature[2]) >= 2, "Fixture must have several active communities"
 town = re.search(r'EON PIXEL TOWN seed=87867631 year=(\d+) sector=59 id=settlement_7 pop=([\d.]+) modules=(\d+) rooted=true', log)
 assert town and int(town[1]) >= 222 and float(town[2]) > 0 and int(town[3]) > 0, "Surface lacks actual populated settlement"
+layer = log.split("EON ANDROID LAYER migration", 1)[1]
+whole, after = layer.split("EON ANDROID MIGRATION FOCUS true region=59", 1)
+focus = after.split("EON ANDROID LAYER biome", 1)[0]
+routes = r"EON PIXEL MIGRATION seed=87867631 year=(\d+) from=(\d+) to=(\d+) amount=[\d.]+"
+all_routes = re.findall(routes, whole)
+local_routes = re.findall(routes, focus)
+assert all_routes and local_routes, "Migration did not draw both scales on the actual globe"
+assert all("59" in (source, target) for year, source, target in local_routes), "Region focus leaked another movement"
+assert {year for year, *_ in all_routes + local_routes} == {re.search(r"year=(\d+)", down[0])[1]}, "Viewing layers advanced the paused world"
+assert not re.search(r"EON PIXEL (LIVE ROUTE|UNUSED RIGHT)", whole + focus), "Migration view displayed trade or access"
 assert not re.search(r'(EON PIXEL MAP FALLBACK|ERROR:(SCRIPT|GUI|RESOURCE|RENDER|CRASH))', log)
-print("Default EON map: opened and closed sector 59 settlement from the resident portrait, crossed a chunk by touch, returned over the panned coordinates, mature save reloaded.")
+print("Default EON map: real migration and its region filter, settlement opening, cross-chunk touch and return, mature save reloaded.")
 PY
