@@ -636,3 +636,48 @@ for _,k in ipairs({{1331161550,142,150,157,109,108,"engineering"},
     assert(Sites.read_lesson(done,archived),"historical sites outlast the live offer")
     print("LIVE LESSON LINK",seed,e.id,joint_year,learner,teacher,field,actual.year,settlement_cost.knowledge)
 end
+
+-- A completed course can lose a real next action without becoming a failed
+-- course. The menu must distinguish the paid preparation from the lesson.
+local School=require "scripts.school_project_view"
+local function course_access(seed,year,teacher,learner,finished_year,available)
+    local w=assert(W.new_standard(seed,true,true))
+    local origin,q
+    for _=1,240 do
+        local st
+        w,st=founding_boundary(w)
+        w=release_choice(w,st)
+        if w.meta.year>=year then
+            q=teaching_offer(w,teacher,"outreach_program",learner)
+            assert(w.meta.year==year and q)
+            origin=w
+            break
+        end
+    end
+    assert(origin and q)
+    local s=open(origin,teacher)
+    choose(s,"outreach_program")
+    local _,preview=draw(s)
+    assert(preview:find("пока подходит получатель и есть чему учить",1,true))
+    local started,result=committed(s,"outreach_program",q.cost)
+    assert(result:find("Условия отдельной работы проверят после курса",1,true))
+    local settled,raw=finished(started,"outreach_program")
+    assert(settled.meta.year==finished_year and raw.data.destination==learner and raw.data.completed==2)
+    local status=E.Save.boundary_stamp(settled)
+    local a,b=E.Civilization.region(settled,teacher),E.Civilization.region(settled,learner)
+    local gap=a.science.knowledge-b.science.knowledge
+    local project=teaching_offer(settled,teacher,"outreach_lesson",learner)
+    assert((project~=nil)==available and (gap>=.08)==available)
+    local _,menu=draw(open(settled,teacher))
+    if available then
+        local choice=copy(project);choice.available=false
+        assert(menu:find("новое действие открыто",1,true))
+        assert(School.outcome(raw,{{flow="project",quote=choice}})=="Курс завершён. Урок пока недоступен.")
+    else
+        assert(menu:find("Курс завершён. Урок пока недоступен.",1,true) and not menu:find("новое действие открыто",1,true))
+    end
+    assert(E.Save.boundary_stamp(settled)==status)
+    print("COURSE AVAILABILITY COPY",seed,finished_year,teacher,learner,gap,available)
+end
+course_access(1047290,127,93,109,129,false)
+course_access(1466206,117,75,76,119,true)

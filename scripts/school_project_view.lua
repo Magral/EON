@@ -46,8 +46,8 @@ function M.describe(q,origin,institution,target,field)
     local p={title=info[1],tag=info[2],site=site,local_cost=origin and n(q.materials) and q.materials>0}
     if first[q.family] then
         p.aim=q.family=="workshop_program"
-            and "Если школа завершит программу, станет доступно оснащение производства."
-            or "Если школа завершит программу, можно будет назначить урок у соседей."
+            and "Курс готовит к оснащению производства. Когда он завершится, условия работ проверят снова."
+            or "Курс готовит школу к уроку. Урок можно назначить, пока подходит получатель и есть чему учить."
         if p.local_cost then
             p.funding="Из местного запаса: "..number(q.materials,4).." ед. материалов за каждую выполненную работу."
             p.local_cost=false
@@ -108,7 +108,7 @@ function M.result_note(q,e)
     if q.family=="joint_research" then
         return "Совместная работа назначена. Материалы не списаны, открытия ещё нет."
     end
-    return first[q.family] and "Подготовка ещё не началась. Новое действие откроется после завершения программы."
+    return first[q.family] and "Подготовка ещё не началась. Условия отдельной работы проверят после курса."
         or "Работа назначена, но ещё не выполнена. Пока материалы не списаны."
 end
 local ended={
@@ -159,12 +159,14 @@ function M.outcome(e,current_offers)
             local kind=d.family=="workshop_program" and "workshop_retool" or "outreach_lesson"
             for _,offer in ipairs(current_offers or {}) do
                 local q=offer.quote
-                if offer.flow=="project" and q.family==kind and q.town==d.town
+                if offer.flow=="project" and q.available==true and q.family==kind and q.town==d.town
                     and q.region==e.region_id and q.actor==d.actor and q.other==d.other
                     and q.destination==d.destination and q.partner==d.partner then
                     return labels[kind][1]..": новое действие открыто."
                 end
             end
+            return d.family=="outreach_program" and "Курс завершён. Урок пока недоступен."
+                or "Курс завершён. Оснащение пока недоступно."
         end
         m=m.last or m
     end
