@@ -1,5 +1,6 @@
 local Tiles=require "pixel.tiles"
 local Observations=require "pixel.observations"
+local Migration=require "pixel.migration"
 local Camera=require "pixel.approach"
 local Towns=require "pixel.towns"
 local Flight=require "pixel.flight"
@@ -56,9 +57,15 @@ local function request(self,cam,trace)
   yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
   aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace})
 end
-function M.ground(self)
+local function terrain_layer(self)
+ return self.layer=="biome" or self.layer=="migration"
+end
+function M.terrain_ground(self)
  local paint=self.pixel_paint
- return self.view=="map" and self.layer=="biome" and paint~=nil and paint.cam.mode=="ground"
+ return self.view=="map" and terrain_layer(self) and paint~=nil and paint.cam.mode=="ground"
+end
+function M.ground(self)
+ return self.layer=="biome" and M.terrain_ground(self)
 end
 function M.focus(self,id,kind)
  if M.enabled() then self.pixel_focus_region,self.pixel_focus_kind=id,kind end
@@ -75,7 +82,7 @@ function M.toggle(self)
 end
 function M.input(self,action_id,action)
  local p=self.pixel_paint
- if not p or not self.pixel_map_node or self.scene_dirty or self.view~="map" or self.layer~="biome" or self.creator_modal then return end
+ if not p or not self.pixel_map_node or self.scene_dirty or self.view~="map" or not terrain_layer(self) or self.creator_modal then return end
  local c=p.cam
  if c.mode~="ground" or (action_id~=hash("touch") and action_id~=nil) then return end
  if not action.screen_x or not action.screen_y then return end
@@ -173,7 +180,7 @@ function M.tick(self,dt)
   until s.done or socket.gettime()>=deadline
  end
  local paint=self.pixel_paint
- if not paint or self.scene_dirty or self.view~="map" or self.layer~="biome" or paint.cam.job.world~=self.world then return end
+ if not paint or self.scene_dirty or self.view~="map" or not terrain_layer(self) or paint.cam.job.world~=self.world then return end
  local moved,changed=Camera.step(paint.cam,dt,self.paused)
  if paint.cam.mode=="down" or paint.cam.mode=="ground" then Towns.step(paint.cam,self.world) end
  if moved then
@@ -190,7 +197,7 @@ function M.tick(self,dt)
 end
 function M.draw(self,g,a)
  self.pixel_map_node=nil;self.pixel_paint=nil
- if not M.enabled() or self.view~="map" or self.layer~="biome" then return false end
+ if not M.enabled() or self.view~="map" or not terrain_layer(self) then return false end
  local w=self.world
  if not self.pixel_job or self.pixel_job.world~=w then
   local snapshot=Surface.snapshot(w,false)
@@ -239,7 +246,9 @@ function M.draw(self,g,a)
  end
  self.pixel_paint=paint
  if cam.mode~="orbit" then
-  a.modes(self,g,cam.mode=="ground" and "ПОВЕРХНОСТЬ  ·  СЕКТОР "..self.selected_region or "ВЫБРАННЫЙ УЧАСТОК")
+  local legend=cam.mode=="ground" and "ПОВЕРХНОСТЬ  ·  СЕКТОР "..self.selected_region or "ВЫБРАННЫЙ УЧАСТОК"
+  if self.layer=="migration" then legend="ПОТОКИ ВИДНЫ С ОРБИТЫ" end
+  a.modes(self,g,legend)
   show_marker(paint);return true
  end
  local function point(id)
@@ -252,6 +261,13 @@ function M.draw(self,g,a)
  if selected then
   local sx,sy=point(selected.id)
   if sx then a.pie(self,sx,sy,15,15,V(.92,.9,.72,.44)) end
+ end
+ if self.layer=="migration" then
+  -- Never present today's animal flows as arrows for an archival delivery.
+  local legend=(a.archival_delivery or self.history_visit) and "МЕСТА ИЗ ЗАПИСИ"
+     or Migration.draw(self,paint,a,a.migration_species)
+  a.modes(self,g,legend)
+  return true
  end
  local towns,routes=Observations.live(w)
  -- A receipt visit still shows today's real settlements. Today's trade

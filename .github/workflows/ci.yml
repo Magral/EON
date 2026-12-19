@@ -62,6 +62,7 @@ jobs:
           lua5.1 tests/run.lua
           lua5.1 tests/habitat_readout.lua
           lua5.1 tests/pixel_land_residents.lua
+          lua5.1 tests/pixel_migration.lua
       - name: Check upgrades from both published release sources
         run: |
           git fetch --no-tags --depth=1 origin \

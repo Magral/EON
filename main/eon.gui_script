@@ -975,15 +975,15 @@ local function create_planet_controls(self,g)
         label(rail_x,y-10,item,.31,ink)
         if active then title=item.title end
     end
-    if self.layer=="biome" then
+    local ground=require("pixel.scene").terrain_ground(self)
+    if self.layer=="biome" or self.layer=="migration" and ground then
         local x=g.map_end-55
         on_layer(add_button(self,x,g.layer_y,102,32,nil,"planet_framing",not g.close_frame),"planet_controls")
-        local ground=require("pixel.scene").ground(self)
         on_layer(add_text(self,x,g.layer_y,ground and "НА ОРБИТУ" or g.close_frame and "ВЕСЬ ГЛОБУС" or "ПРИБЛИЗИТЬ",
             .46,g.close_frame and COLORS.migration or COLORS.selected),"planet_controls_text")
     end
     local cached={nodes={},buttons={},layer=self.layer,width=g.width,height=g.height,title=title,
-        close_frame=g.close_frame,pixel_ground=require("pixel.scene").ground(self)}
+        close_frame=g.close_frame,pixel_ground=ground}
     for i=button_start+1,#self.buttons do
         cached.buttons[#cached.buttons+1]=self.buttons[i]
     end
@@ -1000,7 +1000,7 @@ local function draw_planet_modes(self,g,legend)
     local modal=self.projects_sheet or self.legacy_modal or self.creator_modal and self.world.creator.pending
     if not modal then
         local cached=self.planet_controls
-        if not cached or cached.width~=g.width or cached.height~=g.height or cached.layer~=self.layer or cached.close_frame~=g.close_frame or cached.pixel_ground~=require("pixel.scene").ground(self) then
+        if not cached or cached.width~=g.width or cached.height~=g.height or cached.layer~=self.layer or cached.close_frame~=g.close_frame or cached.pixel_ground~=require("pixel.scene").terrain_ground(self) then
             clear_planet_controls(self)
             cached=create_planet_controls(self,g)
         else
@@ -1027,7 +1027,7 @@ local function draw_map(self, g)
     local map = self.world.planet.map
     self.map_geometry = g
     if require("pixel.scene").draw(self,g,{pie=add_pie,box=add_box,modes=draw_planet_modes,
-        archival_delivery=self.history_visit_delivery~=nil}) then clear_particles(self); return end
+        archival_delivery=self.history_visit_delivery~=nil,migration_species=species and species.id}) then clear_particles(self); return end
     local biome_colors = self.biome_colors
     -- Only these two layers sample the selected species. A change of portrait
     -- should not re-rasterize continents, weather, or any of the other layers.
@@ -6812,7 +6812,8 @@ local function apply_action(self, action)
         change_audio_settings(self, action)
     elseif action == "view_map" then
         Navigation.show(self, "map")
-    elseif action == "planet_framing" and self.view == "map" and self.layer == "biome" then
+    elseif action == "planet_framing" and self.view == "map" and (self.layer == "biome"
+        or self.layer=="migration" and require("pixel.scene").terrain_ground(self)) then
         if not require("pixel.scene").toggle(self) then self.planet_overview=not self.planet_overview end
         if self.android_probe then
             print("EON ANDROID PLANET OVERVIEW "..tostring(self.planet_overview))
