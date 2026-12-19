@@ -1,16 +1,24 @@
 -- Autonomous civilization simulation, population counts are people;
 -- one biosphere population unit corresponds to 100 individuals at founding.
 local M = {}
+local CivicTech=require "scripts.civic_technology_rules"
+local SocietyOrigin=require "scripts.society_origin"
+local Projects=require "scripts.strategic_projects"
+local K2Supply = require "scripts.kalduzh_settlement_supply"
+local K2Reserve = require "scripts.kalduzh_civic_reserve"
+M.k2_reserve_offer=K2Reserve.offer
+M.choose_k2_reserve=K2Reserve.choose
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function positive(x) return math.max(0,tonumber(x) or 0) end
 local function unit(x) return clamp(tonumber(x) or 0,0,1) end
-local function event(world, kind, year, civ, region, detail)
+local function event(world, kind, year, civ, region, detail, expansion)
     local e = {domain="civilization",kind=kind,year=year,civilization_id=civ.id,
-        region_id=region or 0,detail=detail or ""}
+        region_id=region or 0,detail=detail or "",expansion=expansion}
     local log = world.civilization.events
     log[#log+1] = e
     if #log > 128 then table.remove(log,1) end
     -- Preserve existing Genesis history; do not truncate records of other domains.
+    return e
 end
 local function noise(seed,id)
     return ((math.abs(math.floor(seed or 1)) % 100003 * 48271 + id*7919) % 100003)/100003
@@ -18,13 +26,7 @@ end
 local function species_by_id(world,id)
     for _, s in ipairs(world.planet.biosphere.species) do if s.id==id then return s end end
 end
-local SUBSISTENCE = {
-    general = {name="Смешанное хозяйство", technology="Земледелие и разведение"},
-    aquatic = {name="Водное хозяйство", innovation="managed_filtration", technology="Управляемые фильтрационные угодья",
-        biomes={ocean=true, wetland=true}},
-    pastoral = {name="Маршрутное хозяйство", innovation="seasonal_ranges", technology="Сезонные маршруты выпаса",
-        biomes={grassland=true, savanna=true}}
-}
+local SUBSISTENCE=CivicTech.subsistence
 
 local function founding_subsistence(species, biome)
     if SUBSISTENCE.aquatic.biomes[biome] and (species.habitats.ocean or 0) >= .60 then
@@ -293,8 +295,10 @@ function M.found(world,species_id,region_id,year,predecessor)
         stability=.7,extinct=false}
     c.societies[#c.societies+1]=v
     s.sapient=true
-    new_settlement(c,v,region_id,founders,founders/100*.5,0)
-    event(world,"founding",year,v,region_id,s.id)
+    local town=new_settlement(c,v,region_id,founders,founders/100*.5,0)
+    local origin=event(world,"founding",year,v,region_id,s.id)
+    origin.society_origin=SocietyOrigin.capture(origin,town,v,r.biome)
+    if not predecessor then require("scripts.figures").at_founding(world,v,town,origin) end
     if predecessor then
         local heritage=predecessor.heritage
         v.predecessor_id=predecessor.id
@@ -341,27 +345,78 @@ local function emerge(world,year)
     end
     if best then M.found(world,best.id,site,year) end
 end
+-- Annual harvest evidence lives only until the next sample. The live
+-- town/physics/save fields are untouched; a confirmed chronicle entry
+-- may copy this value into its archival snapshot.
+local harvest_notes=setmetatable({}, {__mode="k"})
+function M.harvest_note(s)
+    local h=harvest_notes[s]
+    if h and h.settlement==s.id and h.region==s.region_id and h.society==s.civilization_id then
+        local copy={}
+        for k,v in pairs(h) do copy[k]=v end
+        return copy
+    end
+end
 local function harvest(world,r,amount)
+    local best_source,best_name,best_taken
     local total=local_food(world,r)
     local taken=math.min(total*.12,positive(amount))
     if total>0 then
         for _,s in ipairs(world.planet.biosphere.species) do
             if s.role=="producer" and not s.extinct then
                 local n=positive(s.populations[r])
-                s.populations[r]=math.max(0,n-taken*n/total)
+                local removed=taken*n/total
+                s.populations[r]=math.max(0,n-removed)
+                if removed>0 and (not best_taken or removed>best_taken) then
+                    best_source,best_name,best_taken=s.id,s.name,removed
+                end
             end
         end
     end
-    return taken
+    return taken,best_source,best_name,best_taken,total*.12
 end
-local TECHS={
-    {id="tools",name="Ранние орудия",knowledge=1.5,materials=.3},
-    {id="agriculture",name="Земледелие и разведение",knowledge=5,materials=1.2},
-    {id="metallurgy",name="Металлургия",knowledge=12,materials=3},
-    {id="urbanism",name="Городское хозяйство",knowledge=24,materials=5}
-}
-M.TECHS=TECHS
-local function develop(world,v,year)
+M.TECHS=CivicTech.list
+-- One evaluator for native ranking and the optional exact civic quote.
+local function expansion_site(world,i,used,source,profile)
+    local r=world.planet.map.regions[i]
+    local habitat=source and ((source.habitats or {})[r.biome] or .05) or .5
+    if not (not used[i] and habitat>=.25 and r.disturbance<.65) then return end
+    local producers=local_food(world,i)
+    local score=producers*habitat*(1-r.pollution)
+    if not (score>=3) then return end
+    return score*(profile.biomes and profile.biomes[r.biome] and 1.2 or 1),
+        {biome=r.biome,habitat=habitat,producers=producers,pollution=r.pollution,disturbance=r.disturbance}
+end
+
+local function expansion_fork(world,v,year,parent,best,best_score,best_site,used,source,profile)
+    -- Optional civic growth is not another response to an empty food store.
+    if parent.food_security~=1 then return end
+    local sites={}
+    for _,i in ipairs(world.planet.map.regions[parent.region_id].neighbors) do
+        local score,site=expansion_site(world,i,used,source,profile)
+        if score then sites[#sites+1]={region=i,score=score,site=site} end
+    end
+    local function dominated(target)
+        for _,r in ipairs(sites) do
+            if r.region~=target.region and r.score>=target.score and r.site.habitat>=target.site.habitat
+                and (r.score>target.score or r.site.habitat>target.site.habitat) then return true end
+        end
+        return false
+    end
+    local preferred={region=best,score=best_score,site=best_site}
+    if dominated(preferred) then return end
+    local alt
+    for _,r in ipairs(sites) do
+        if r.region~=best and r.site.biome~=best_site.biome and r.site.habitat>best_site.habitat
+            and r.site.producers<best_site.producers and r.score<best_score and not dominated(r)
+            and (not alt or r.score>alt.score) then alt=r end
+    end
+    if not alt then return end
+    return {year=year,fact={id=parent.id,region=parent.region_id,society_id=v.id,population=parent.population,
+        food_security=parent.food_security,food=parent.food,materials=parent.materials},sites={preferred,alt},
+        people=math.floor(parent.population*.24),provisions=parent.food*.24,material_cost=1,material_arrival=.5}
+end
+local function develop(world,v,year,choose_expansion,record_intake)
     local c=world.civilization
     local total,secure,materials,population=0,0,0,0
     local map=world.planet.map
@@ -376,8 +431,10 @@ local function develop(world,v,year)
             local target=demand*(1.2+.18*v.tech_level)
             local discoveries=v.science and v.science.discoveries or {}
             local efficiency=(1+.35*v.tech_level)*(discoveries.biology and 1.15 or 1)
-            local reserve=2
+            local baseline=efficiency
+            local reserve,method=2,nil
             if specialized and profile.biomes[r.biome] then
+                method=profile.innovation
                 if v.subsistence=="aquatic" then
                     -- Managed filtration improves yield while drawing from the existing biomass.
                     efficiency=efficiency*(1+.22*unit(source and source.traits.efficiency))
@@ -387,10 +444,21 @@ local function develop(world,v,year)
                     reserve=3
                 end
             end
-            s.harvest=harvest(world,s.region_id,target/efficiency)
+            local collected,food_id,food_name,food_taken,limit=harvest(world,s.region_id,target/efficiency)
+            s.harvest=collected
             local production=s.harvest*efficiency
+            -- Name a method only when it increased realized production,
+            -- not when the unmodified output already met the target.
+            local method_gain=method and production-math.min(limit,target/baseline)*baseline
+            if method_gain and method_gain<1e-8 then method,method_gain=nil,nil end
+            if food_id then
+                harvest_notes[s]={year=year,settlement=s.id,society=v.id,species=v.species_id,
+                    region=s.region_id,biome=r.biome,source=food_id,name=food_name,
+                    amount=math.min(food_taken,collected),total=collected,food=production,demand=demand,method=method,method_gain=method_gain}
+            else harvest_notes[s]=nil end
             local available=s.food+production
             local consumed=math.min(demand,available)
+            if record_intake then record_intake(s,demand,consumed) end
             s.food_security=clamp(consumed/math.max(.001,demand),0,1)
             s.food=math.min(math.max(0,available-consumed),demand*reserve+1)
             s.mined=math.min(r.minerals,demand*(.14+.08*v.tech_level))
@@ -425,8 +493,15 @@ local function develop(world,v,year)
     v.culture.cooperation=unit(v.culture.cooperation+.008*(.7-security))
     v.culture.curiosity=unit(v.culture.curiosity+.006*(security-.4))
     v.culture.conservation=unit(v.culture.conservation+.004*(1-security)-.001*security)
-    v.knowledge=v.knowledge+(.045+.12*v.culture.curiosity)*security*math.min(3,.5+population/100)
-    local tech=TECHS[v.tech_level+1]
+    local regular=CivicTech.annual_knowledge(v.culture.curiosity,security,population)
+    v.knowledge=v.knowledge+regular
+    local tech=CivicTech.next(v)
+    local application=Projects.applied_training(world,v,year,tech,regular,materials)
+    if application then
+        v.knowledge=v.knowledge+application.knowledge
+        materials=materials-application.materials
+    end
+    local opened,native_name,native_ref
     if tech and v.knowledge>=tech.knowledge and materials>=tech.materials then
         local left=tech.materials
         for _,s in ipairs(c.settlements) do
@@ -435,45 +510,185 @@ local function develop(world,v,year)
             end
         end
         v.tech_level=v.tech_level+1
-        local specialized_technology=v.tech_level==2 and profile.innovation
-        v.technologies[#v.technologies+1]=specialized_technology or tech.id
-        event(world,"technology",year,v,0,specialized_technology and profile.technology or tech.name)
+        opened,native_name=CivicTech.native_outcome(v,tech)
+        v.technologies[#v.technologies+1]=opened
+        local native=event(world,"technology",year,v,0,native_name)
+        if application then
+            native_ref=application.p.id.."/native/"..year
+            native.ref=native_ref
+        end
     end
+    if application then Projects.confirm_applied_training(world,application,opened,native_name,native_ref) end
     if v.tech_level<1 then return end
     local used=occupied(c)
-    local parent,best,best_score=nil,nil,0
+    local parent,best,best_score,best_site=nil,nil,0,nil
     for _,s in ipairs(c.settlements) do
         if s.civilization_id==v.id and s.population>=110 and s.food_security>=.85 and s.materials>=1 then
             for _,i in ipairs(map.regions[s.region_id].neighbors) do
-                local r=map.regions[i]
-                local habitat=source and ((source.habitats or {})[r.biome] or .05) or .5
-                if not used[i] and habitat>=.25 and r.disturbance<.65 then
-                    local score=local_food(world,i)*habitat*(1-r.pollution)
-                    if score>=3 then
-                        if profile.biomes and profile.biomes[r.biome] then score=score*1.2 end
-                        if score>best_score then parent,best,best_score=s,i,score end
-                    end
-                end
+                local score,site=expansion_site(world,i,used,source,profile)
+                if score and score>best_score then parent,best,best_score,best_site=s,i,score,site end
             end
         end
     end
     if parent and room(c) then
+        local civic
+        if choose_expansion then
+            local fork=expansion_fork(world,v,year,parent,best,best_score,best_site,used,source,profile)
+            if fork then
+                local pick,accepted=choose_expansion(fork)
+                if pick then
+                    civic=accepted
+                    local matched
+                    for _,option in ipairs(fork.sites) do
+                        if option.region==pick then best,best_site=option.region,option.site;matched=true;break end
+                    end
+                    assert(matched,"stale expansion site")
+                end
+            end
+        end
         local moved=math.floor(parent.population*.24)
         local food=parent.food*.24
+        local before={population=parent.population,food=parent.food,materials=parent.materials,
+            food_security=parent.food_security}
         parent.population=parent.population-moved
         parent.food=parent.food-food
         parent.materials=parent.materials-1
-        new_settlement(c,v,best,moved,food,.5)
-        event(world,"settlement",year,v,best,"expansion")
+        local child=new_settlement(c,v,best,moved,food,.5)
+        -- Snapshot at the posting: trade and migration can change either town
+        -- later in the same year. Only the founded site is archived.
+        local posted=event(world,"settlement",year,v,best,"expansion",{parent_id=parent.id,parent_region_id=parent.region_id,
+            founded_id=child.id,site=best_site,source_before=before,
+            source_after={population=parent.population,food=parent.food,materials=parent.materials},
+            founded={population=child.population,food=child.food,materials=child.materials}})
+        if civic then civic.destination_id=child.id;posted.civic=civic end
     end
 end
-function M.step(world,year)
+-- Called only after the situation resolver rechecks the site and resources.
+M.local_food=local_food
+function M.resettle(world,year,v,parent,region,host,count,cost)
+    if parent.k2_local or (host and host.k2_local) then return end
+    local c=world.civilization
+    if not host and not room(c) then return end
+    parent.population=parent.population-count
+    parent.materials=parent.materials-cost
+    local posted
+    if host then
+        host.population=host.population+count
+    else
+        local supplies=parent.food*count/(parent.population+count)
+        parent.food=parent.food-supplies
+        host=new_settlement(c,v,region,count,supplies,0)
+        posted=event(world,"settlement",year,v,region,"resettlement")
+    end
+    aggregate(c)
+    return host,posted
+end
+
+-- One bounded subglacial community. Population conversion uses the same
+-- game census convention as ordinary founders; the food budget stays in
+-- K2's existing per-season uptake units, not generic surface agriculture.
+local K2_PERSONS,K2_WILD_REMAINDER,K2_RATION=20,.05,.26/100/4
+local K2_HABITAT="k2:subglacial-community-v1"
+local K2_TIDAL="k2:tidal-community-v1"
+local function k2_payment(m,key,source_id,floor,amount,year,season,site)
+    local before=m and positive(m[key]) or 0
+    local taken=math.min(amount,math.max(0,before-(floor or 0)))
+    if m then m[key]=before-taken end
+    return {year=year,season=season,region_id=site,source_id=source_id,
+        stock_before=before,amount=taken,stock_after=before-taken,requested=amount}
+end
+local function found_k2(world,year)
+    local c=world.civilization
+    local raw=world.planet.kalduzh_origin
+    if type(raw)~="table" or raw.community_id then return end
+    local o,m,key,id,floor,method,learn_year,learn_season,donor,donor_key,protected=K2Supply.community_founder(world,year)
+    if not o or not can_found(c) or occupied(c)[o.site] then return end
+    local tidal=o.kind=="tidal"
+    local habitat=tidal and K2_TIDAL or K2_HABITAT
+    local headcount=K2_PERSONS
+    local biomass=headcount/100
+    local before=positive(donor[donor_key])
+    local remainder=before-protected-biomass
+    local demand=headcount*K2_RATION
+    if remainder<K2_WILD_REMAINDER or positive(m[key])-floor<demand or not room(c) then return end
+    donor[donor_key]=before-biomass -- existing wild mass, not a population grant
+    local paid=k2_payment(m,key,id,floor,demand,year,4,o.site)
+    c.sequence=c.sequence+1
+    local v={id="civilization_"..c.sequence,species_id=tidal and "kalduzh_precursor" or "kalduzh_deep_precursor",
+        name=tidal and "Приливная община кальдужей" or "Подлёдная община кальдужей",
+        origin_year=year,population=headcount,knowledge=0,tech_level=0,subsistence=tidal and "kalduzh_tidal" or "kalduzh_subglacial",
+        technologies={},culture={cooperation=.55,curiosity=.45,conservation=.55},stability=.7,extinct=false,
+        k2_community={version=1,habitat=habitat,site=o.site,technique=method,
+            technique_year=learn_year,technique_season=learn_season}}
+    c.societies[#c.societies+1]=v
+    local town=new_settlement(c,v,o.site,headcount,0,0)
+    town.k2_local={version=1,habitat=habitat,founding={year=year,season=4,region_id=o.site,
+        count=headcount,wild_before=before,wild_after=donor[donor_key],biomass=biomass},
+        founding_food=paid,last_upkeep=paid,total_local_food=paid.amount,loss_carry=0,
+        choice_reserve=not tidal and o.supply_work.civic_reserve_enabled==true
+            and K2Reserve.new(o.supply_work.civic_keeper_enabled==true) or nil}
+    town.food_security=paid.amount/demand
+    town.harvest=paid.amount
+    o.community_id=v.id
+    local founded=event(world,"founding",year,v,o.site,tidal
+        and "Приливная община основана после самостоятельной повторной постройки берегового упора."
+        or "Община основана подо льдом после передачи и самостоятельного повторения местного приёма хранения.")
+    require("scripts.figures").at_founding(world,v,town,founded)
+end
+
+function M.k2_season(world,season)
+    local o=world.planet.kalduzh_origin
+    local climate=world.planet.climate
+    if type(o)~="table" or not o.community_id or not climate
+        or climate.current_season_index~=season or climate.season_index~=season then return end
+    local year=world.meta.year+1
+    local c=world.civilization
+    for _,town in ipairs(c.settlements) do
+        local k=town.k2_local
+        if town.civilization_id==o.community_id and town.region_id==o.site and town.population>0
+            and k and k.version==1 and (k.habitat==K2_HABITAT or k.habitat==K2_TIDAL) then
+            local prior=k.last_upkeep
+            if type(prior)~="table" or prior.year>year or (prior.year==year and prior.season>=season) then return end
+            local need=town.population*K2_RATION
+            local m,key,id,floor=K2Supply.community_source(world,o.site,k.habitat)
+            local now=k2_payment(m,key,id or (k.habitat==K2_TIDAL and "cyanobacteria" or "kalduzh_dark_mats"),
+                floor,need,year,season,o.site)
+            k.total_local_food=k.total_local_food+now.amount
+            k.last_upkeep=now
+            local reserved=k.choice_reserve and K2Reserve.after_local(world,town,now,prior,m,key,floor) or 0
+            town.food_security=clamp((now.amount+reserved)/need,0,1)
+            town.harvest=now.amount
+            -- Whole census losses only; no fabricated births in this slice.
+            k.loss_carry=k.loss_carry+town.population*(1-town.food_security)*.02
+            local loss=math.min(town.population,math.floor(k.loss_carry))
+            k.loss_carry=k.loss_carry-loss
+            town.deaths,town.births=loss,0
+            town.population=town.population-loss
+            for _,v in ipairs(c.societies) do
+                if v.id==town.civilization_id and v.k2_community then
+                    if town.population==0 and not v.extinct then
+                        event(world,"abandoned",year,v,town.region_id,k.habitat==K2_TIDAL
+                            and "Исчерпан местный береговой корм." or "Исчерпан местный подлёдный корм.")
+                        event(world,"collapse",year,v,town.region_id,"Община не пережила нехватку корма.")
+                        v.extinct=true
+                    end
+                    break
+                end
+            end
+            aggregate(c)
+            return
+        end
+    end
+end
+
+function M.step(world,year,choose_expansion,record_intake)
     local c=world.civilization
     if year<=c.last_year then return false end
     c.last_year=year
     for _,r in ipairs(world.planet.map.regions) do r.pollution=unit(r.pollution*.97) end
-    for _,v in ipairs(c.societies) do if not v.extinct then develop(world,v,year) end end
+    for _,v in ipairs(c.societies) do if not v.extinct and not v.k2_community then develop(world,v,year,choose_expansion,record_intake) end end
     emerge(world,year)
+    found_k2(world,year)
     aggregate(c)
     local pollution=0
     for _,r in ipairs(world.planet.map.regions) do pollution=pollution+r.pollution end

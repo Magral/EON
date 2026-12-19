@@ -8,6 +8,41 @@ on:
   workflow_dispatch:
 
 jobs:
+  situations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.1 luajit
+      - run: lua5.1 tests/situation_edges.lua
+      - run: luajit tests/situation_shadow.lua
+      - run: luajit tests/situation_worlds.lua
+      - run: luajit tests/narrator.lua
+      - run: luajit tests/story_language.lua
+      - run: luajit tests/story_craft.lua
+      - run: luajit tests/story_craft_world.lua
+      - run: luajit tests/story_stability.lua
+      - name: Verify family activities and settlement context
+        run: |
+          luajit tests/house_duty_evidence.lua
+          luajit tests/figure_activities_view.lua
+          luajit tests/figure_settlement_story.lua
+          luajit tests/house_duties.lua
+          luajit tests/house_duty_panel.lua
+          luajit tests/house_portfolio_choices.lua
+          luajit tests/figure_personal_duties.lua
+      - run: luajit tests/narrator_evidence.lua > /tmp/prose.md && diff -u docs/evidence/narrator/PROSE.md /tmp/prose.md
+      - name: Check turn transactions and actual outcome evidence
+        run: |
+          set -e
+          for test in civilization_turn_situations directed_trade_postings \
+            civilization_turn_pacing civilization_turn_book creator_outcomes creator_civic_goal \
+            settlement_expansion_receipts civilization_turn_expansion first_society_preview society_origin \
+            civilization_turn_observations world_slots_fresh_observations disaster_impact settlement_needs strategic_projects strategic_project_panel passage_contracts passage_project_view early_school_programs school_chapter_projects school_course_continuation school_program_project_view strategic_technology_application strategic_joint_research research_provenance; do
+            echo "Testing $test"
+            EON_NEW_SLOT_TEST_DIR="$(mktemp -d)" luajit "tests/$test.lua"
+          done
+
   lua-tests:
     name: Lua 5.1 tests and syntax
     runs-on: ubuntu-latest
@@ -23,7 +58,14 @@ jobs:
           find scripts tests -name '*.lua' -print0 | xargs -0 -r -n1 luac5.1 -p
           luac5.1 -p main/main.script main/eon.gui_script
       - name: Run automated tests
-        run: lua5.1 tests/run.lua
+        run: |
+          lua5.1 tests/run.lua
+          lua5.1 tests/habitat_readout.lua
+          lua5.1 tests/pixel_land_residents.lua
+          lua5.1 tests/pixel_migration.lua
+          lua5.1 tests/pixel_species_range.lua
+          lua5.1 tests/chronicle_recorded_site.lua
+          lua5.1 tests/pixel_theme.lua
       - name: Check upgrades from both published release sources
         run: |
           git fetch --no-tags --depth=1 origin \

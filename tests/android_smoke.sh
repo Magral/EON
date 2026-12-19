@@ -181,7 +181,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y story_open_y story_return_y story_text_x story_text_y story_map_x story_map_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -229,6 +229,11 @@ modal_width = min(logical_width * .88, 1080)
 free_choice = logical_width / 2 + (modal_width - 36) / 3
 side_left = margin + map_area + 28
 side_width = max(180, logical_width - map_area - 2*margin - 28)
+tree_area = logical_width * .62
+tree_width = min(tree_area, min(540 * .68, tree_area * .59) * 1.76)
+tree_left = margin + (tree_area - tree_width) / 2
+tree_sidebar_left = margin + tree_area + 28
+tree_sidebar_width = max(180, logical_width - tree_area - 2*margin - 28)
 founder_x = side_left + side_width * .10 + 17
 civ_scene_bottom = 540 - 100 - 540 * .263
 founder_y = civ_scene_bottom - 79 + 1
@@ -236,21 +241,23 @@ founder_y = civ_scene_bottom - 79 + 1
 settings_tap_y = 27
 print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(margin * 2 + archive_card / 2), x(margin * 2 + archive_card * 1.5 + logical_width*.018), y(413),
-      tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(side_left + side_width / 2), gui_y(75), tab(4), tab(5), tab(6),
+      tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(tree_sidebar_left + tree_sidebar_width / 2), gui_y(75), tab(4), tab(5), tab(6),
       x(species_layer), gui_y(layer_y), x(species_layer + 104), x(logical_width / 2), gui_y(540 * .40),
       x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
       x(side_left + side_width / 2), gui_y(civ_scene_bottom - 37),
-      x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(map_left + map_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
+      x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(tree_left + tree_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
       x(side_left + side_width / 2), gui_y(540 - 70 - 164), gui_y(58), x(logical_width/2-131),
       x(map_left + map_width / 2 + 2.5 * planet_diameter / 16 * (1-(1/8)**2)**.5),
       gui_y(planet_y - planet_diameter / 16), gui_y(73),
-      x(map_left + map_width - 12 - 75), x(map_left + 12 + (map_width - 24) * .375), gui_y(325), x(side_left + side_width / 2), gui_y(540 - 117),
+      x(tree_left + tree_width - 12 - 75), x(tree_left + 12 + (tree_width - 24) * .375), gui_y(325), x(side_left + side_width / 2), gui_y(540 - 117),
       x(margin + map_area - 55), gui_y(layer_y),
       x(map_left + map_width / 2 - 7.5 * full_diameter / 16 * (1-(7/8)**2)**.5),
       gui_y(overview_y_center + 7 * full_diameter / 16),
       x(map_left + map_width / 2 + 2.5 * civ_diameter / 16 * (1-(1/8)**2)**.5),
-      gui_y(civ_planet_y - civ_diameter / 16))
+      gui_y(civ_planet_y - civ_diameter / 16), y(80), gui_y(94),
+      x(logical_width/2 + min(logical_width - 2*margin, 1160)/2 - 66), gui_y(39),
+      x(logical_width/2 - min(logical_width - 2*margin, 1160)/2 + 76), gui_y(39))
 PY
 )
     # Exercise the actual settings controls in both layouts and persistence across app restart.
@@ -364,6 +371,43 @@ PY
     tap_and_wait "$history_card_x" "$history_card_y" "EON ANDROID HISTORY EVENT "
     adb exec-out screencap -p > "$reports/$phase-history-event.png"
     tap_and_wait "$history_back_x" "$history_back_y" "EON ANDROID HISTORY LIST"
+    # Same debug build, active book on both sides of the process restart.
+    tap_and_wait "$history_back_x" "$story_open_y" "EON STORY ACTION story_open"
+    wait_log "EON STORY PAGE"
+    wait_log "EON STORY BOOK mode=curated"
+    # Async artwork is not ready merely because the chapter has been selected.
+    local page year region ready_pattern
+    read -r page year region < <(sed -nE 's/.*EON STORY PAGE ([0-9]+) year=([0-9]+) region=([0-9]+) world_year=.*/\1 \2 \3/p' "$reports/$phase.log" | tail -n 1)
+    ready_pattern="EON STORY SCENE READY chapter=$page year=$year region=$region texture=eon_story_site"
+    wait_log "$ready_pattern"
+    capture_landscape "$reports/$phase-story.png"
+    tap_and_wait "$story_map_x" "$story_map_y" "EON STORY ACTION story_map"
+    wait_log "EON ANDROID TEXTURE RELEASE eon_story_site"
+    capture_landscape "$reports/$phase-story-map.png"
+    tap_and_wait "$history_back_x" "$story_return_y" "EON STORY ACTION story_open" 2
+    wait_log "EON STORY PAGE" 2
+    wait_log "EON STORY BOOK mode=curated" 2
+    wait_log "$ready_pattern" 2
+    tap_and_wait "$story_text_x" "$story_text_y" "EON STORY ACTION story_reading"
+    wait_log "EON STORY PAGE" 3
+    capture_landscape "$reports/$phase-story-reading.png"
+    tap_and_wait "$story_text_x" "$story_text_y" "EON STORY ACTION story_reading" 2
+    wait_log "EON STORY PAGE" 4
+    wait_log "$ready_pattern" 3
+    python3 - "$reports/$phase.log" "$ready_pattern" <<'PY2'
+import re
+import sys
+log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+pages = re.findall(r"EON STORY PAGE (.+? year=\d+ region=(?:\d+|nil) world_year=\d+ season=\d+)", log)
+assert len(pages) >= 4 and len(set(pages[-4:])) == 1, pages
+events = re.findall(r"EON STORY ACTION (story_open|story_map|story_reading)\b|("
+                    + re.escape(sys.argv[2]) + r")\b|(EON ANDROID TEXTURE RELEASE eon_story_site)\b", log)
+ordered = [action or ("illustrated" if scene else "released") for action, scene, release in events]
+assert ordered[-9:] == ["story_open", "illustrated", "story_map", "released",
+                        "story_open", "illustrated", "story_reading", "story_reading", "illustrated"], ordered
+assert "EON STORY COPY OVERFLOW" not in log, log.split("EON STORY COPY OVERFLOW", 1)[-1].splitlines()[0:1]
+PY2
+    capture_landscape "$reports/$phase-story-return.png"
     tap_and_wait "$outcome_x" "$y" "EON ANDROID VIEW outcome" 1
     wait_log "EON ANDROID OUTCOME PORTRAIT seed="
     adb exec-out screencap -p > "$reports/$phase-outcome.png"
@@ -377,8 +421,28 @@ PY
     if [[ "$loaded" == "true" ]]; then
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
     fi
-    tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
-    wait_log "EON ANDROID CREATOR SCENE region=1 biome="
+    # Resuming a saved world can open a real pending decision before the
+    # fixture tap. The illustration must match whichever decision opened.
+    local expected=0 event_id event_region event_kind
+    if [[ "$loaded" == "true" ]]; then
+        # The resumed game may already have opened the real event. Never tap
+        # through or replace it just to force the synthetic region.
+        capture
+        expected=$(grep -Fc "EON ANDROID CREATOR EXPECTED id=" "$reports/$phase.log" || true)
+    fi
+    if (( expected == 0 )); then
+        tap_and_wait "$creator_x" "$y" "EON ANDROID CREATOR MODAL paused=true"
+    fi
+    wait_log "EON ANDROID CREATOR EXPECTED id="
+    read -r event_id event_region event_kind < <(sed -nE 's/.*CREATOR EXPECTED id=([0-9]+) region=([0-9]+|none) kind=([a-z_]+).*/\1 \2 \3/p' "$reports/$phase.log" | tail -n 1)
+    [[ "$event_id" =~ ^[0-9]+$ && "$event_kind" =~ ^[a-z_]+$ ]]
+    if [[ "$event_region" == "none" ]]; then
+        wait_log "EON ANDROID CREATOR FALLBACK id=$event_id kind=$event_kind art=record"
+    else
+        [[ "$event_region" =~ ^[0-9]+$ ]]
+        wait_log "EON ANDROID CREATOR SCENE region=$event_region biome="
+        grep -Eq "CREATOR SCENE region=$event_region biome=[^ ]+ kind=$event_kind year=[0-9]+ id=$event_id([[:space:]]|$)" "$reports/$phase.log"
+    fi
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-creator.png"
     if [[ "$loaded" == "true" ]]; then

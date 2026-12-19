@@ -1,0 +1,188 @@
+#version 140
+// One illustrated dwelling; independent of the screen resolution. A terraced
+// rock footing on land and a shallow, ribbed hull in the water.
+in highp vec2 var_texcoord0;
+out vec4 out_fragColor;
+uniform fs_uniforms {
+    highp vec4 building; // variation, height of eaves, wet, depth
+    highp vec4 pigment;  // baked roof pigment, wear/haze
+};
+float fleck(vec2 p) {
+    vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
+}
+float wash(vec2 p) {
+    vec2 i=floor(p),t=fract(p);
+    t=t*t*(3.-2.*t);
+    return mix(mix(fleck(i),fleck(i+vec2(1.,0.)),t.x),
+        mix(fleck(i+vec2(0.,1.)),fleck(i+vec2(1.,1.)),t.x),t.y);
+}
+void main() {
+    float x=var_texcoord0.x*2.-1.,y=var_texcoord0.y;
+    float aa=max(.002,fwidth(y)*.80), ax=max(.002,fwidth(x)*.75);
+    float k=building.x, water=building.z;
+    float waterline=water>.5 ? y*1.40-.40 : y;
+    float depth=max(.0,.06-waterline);
+    float wave=water>.5 ? wash(vec2(2.4*x+11.*k,depth*73.)) : .0;
+    if(water>.5) {
+        y=waterline+depth*(2.95+.75*(wave-.5));
+        x+=depth*(wave-.5)*.81;
+    }
+    float a=abs(x);
+    float grain=wash(vec2(x*12.+k*10.,y*16.));
+    float tooth=wash(vec2(x*34.+y*4.,y*63.+k*77.));
+    float ink=.010*(grain-.5)+.004*(tooth-.5);
+    if(water<0.) {
+        // Atmospheric landing shadow and the wedge of light where the
+        // houses meet the ground; not a new road or a simulation record.
+        float d=length(vec2(x,2.*y-1.))+.18*(grain-.5)+.058*(tooth-.5);
+        float mask=1.-smoothstep(.42,.93,d);
+        vec3 earth=mix(vec3(.134,.107,.079),pigment.rgb,.22+.38*grain+.23*tooth);
+        earth=mix(earth,vec3(.039,.145,.158),building.w);
+        float opacity=mask*mix(.80,.42,building.w);
+        out_fragColor=vec4(earth*opacity,opacity);
+        return;
+    }
+    if(water>.5) {
+        // Open ring, ridged outer lip, asymmetric partial canopy and pylons.
+        // Echo the established pixel reef-platform art without claiming reefs.
+        float angle=k<.5 ? -1. : 1.;
+        float gx=x*angle;
+        vec3 deep=vec3(.039,.114,.145), sun=vec3(1.,.817,.535);
+        float yy=(y-.281)*4.98;
+        float hull=length(vec2(x,yy+.31));
+        float rim=length(vec2(x*1.02,yy));
+        float pool=length(vec2(x*1.47+.018,(yy-.06)*1.63));
+        float ring=1.-smoothstep(.961,.961+aa*3.1,rim);
+        float hole=1.-smoothstep(.909,.953+aa*3.1,pool);
+        float bulwark=(1.-smoothstep(.953,.991+aa*3.,hull))*smoothstep(.075,.171,y);
+        float t=clamp((gx+.62)/1.56,0.,1.);
+        float curve=sin(t*3.141593);
+        float lean=.053*(.60-k);
+        float eave=.409+.12*curve+lean*gx;
+        float span=.44+.21*k;
+        float rx=abs(gx-(.14+.26*k));
+        rx+=.099*(y-.42)*(gx+.22);
+        float ridge=eave+.022+(.159+.157*k)*pow(max(0.,curve),.79);
+        float cap=min(span+.14-rx,min(ridge-y,y-eave+.008));
+        float roof=smoothstep(-aa,aa,cap);
+        float rib=fract((gx+.11*k)*9.+(y-eave)*1.56);
+        float braze=smoothstep(.72,.93,rib);
+        float limber=mix(.76,1.14,grain)+.12*tooth;
+        vec3 patina=mix(pigment.rgb,deep,.27+.21*smoothstep(.26,.65,gx));
+        vec3 glaze=patina*limber+sun*.15*braze+sun*.22*(1.-smoothstep(.008,.025,ridge-y));
+        float rail=abs(y-eave-.012);
+        glaze=mix(glaze,deep,.65*(1.-smoothstep(.022,.035,rail)));
+        float inner=min(span-rx,min(eave-y,y-(.254+.064*curve)));
+        float housing=smoothstep(-aa,aa,inner);
+        float reeding=fract((gx-.05)*7.3);
+        vec3 back=mix(deep,vec3(.42,.49,.42),.34+.42*smoothstep(.12,.26,reeding));
+        float bay=(1.-smoothstep(.017,.041+aa,abs(y-.359)))*smoothstep(.24,.69,reeding);
+        back+=sun*.18*bay;
+        float post=abs(a-.66)+.022*ink;
+        float supports=(1.-smoothstep(.038,.054+ax,post))*smoothstep(.051,.077,y)*(1.-smoothstep(.158,.219,y));
+        vec3 footing=mix(deep,vec3(.306,.323,.264),.42+.38*grain);
+        vec3 apron=mix(vec3(.22,.279,.263),vec3(.56,.47,.29),.34+.42*grain+.18*tooth);
+        apron+=sun*(.14+.24*braze)*(1.-smoothstep(.03,.24,abs(yy)));
+        vec3 basin=mix(vec3(.06,.262,.312),vec3(.21,.49,.476),grain*.82+.10*tooth);
+        vec3 plate=mix(apron,basin,hole);
+        float centerline=abs(rim-.95);
+        plate+=sun*.21*(1.-smoothstep(.04,.087+aa,centerline))*smoothstep(-.4,.15,yy);
+        vec4 paint=vec4(0.);
+        paint=mix(paint,vec4(footing,1.),supports);
+        paint=mix(paint,vec4(footing*(.96+.12*tooth),1.),bulwark);
+        paint=mix(paint,vec4(back,1.),housing);
+        // Keep the near half of the rim in front of the ribs and recesses.
+        paint=mix(paint,vec4(plate,1.),ring*(1.-smoothstep(.10,.19,yy)));
+        paint=mix(paint,vec4(glaze,1.),roof);
+        float horizon=1.-smoothstep(.0,.30,depth);
+        float ripple=smoothstep(.39,.75,wave);
+        float mirror=smoothstep(.0,.020+aa,depth);
+        vec3 reflection=mix(paint.rgb,vec3(.035,.22,.28),.53)+ripple*vec3(.05,.13,.16);
+        vec3 c=mix(paint.rgb,reflection,mirror);
+        float alpha=paint.a*mix(1.,(.29+.40*ripple)*horizon,mirror);
+        out_fragColor=vec4(clamp(c,0.,1.)*alpha,alpha);
+        return;
+    }
+    // Corner and common eave describe a solid turned volume: not every
+    // building presents the same facade to the observer.
+    float turn=k<.50 ? -1. : 1.;
+    float gx=x*turn;
+    float structure=fract(k*7.83);
+    float corner=.12+.48*structure;
+    float face=1.-smoothstep(corner-ax,corner+ax,gx);
+    float skewY=.083*(abs(gx-corner)-.34);
+    float edge=(.48+(building.y-.50)*.69)+skewY+ink;
+    float height=(y-edge)/(1.-edge);
+    float peak=(.05-.33*structure)*turn;
+    float v=(x-peak)/(1.-sign(x-peak)*peak);
+    float bell=1.-abs(v);
+    float shape=max(0.,bell*(.70+.30*bell));
+    if(k<.29) shape=sqrt(max(0.,bell))*.82;
+    if(k>.60 && k<.79) shape=min(1.,shape*1.45)*.86;
+    shape=mix(shape,.38*bell+.62*smoothstep(-.05,.82,bell),step(.74,k)*(1.-water));
+    float roof=edge+(1.-edge)*(.025+.925*shape)+ink;
+    bool grounded=building.w>=2.;
+    float depthGrade=grounded ? building.w-2. : building.w;
+    float foundation=.035+.071*x*x+ink*.92;
+    float seam=.123+.080*x*x+skewY;
+    if(grounded){
+        // Keep the architecture and eaves; just embed the irregular base
+        // against the same ground used by the scene's contact shadow.
+        foundation=.018+.070*x*x+ink*2.7;
+        seam=.086+.063*x*x+skewY+ink;
+    }
+    float plaster=.805+.035*sin(clamp(y,0.,.61)*5.)+ink;
+    float coat=min(plaster-a,min(edge-y,y-foundation));
+    float cape=min(.962-a,min(roof-y,y-edge+.013));
+    float base=min(.976-a,min(seam-y,y-foundation));
+    float d=max(max(base,coat),cape);
+    float alpha=smoothstep(-aa,aa,d);
+    vec3 deep=vec3(.043,.106,.133),sun=vec3(1.,.809,.481);
+    float brush=.76+.23*grain+.13*tooth;
+    float side=1.-face;
+    vec3 rock=vec3(.32,.23,.17);
+    vec3 c=vec3(.77,.54,.32);
+    float facade=mix((gx-corner)/(.91-corner)-.37,(gx+.63)/(.69+corner)*1.17-.59,face);
+    float panel=fract(facade*3.5+y*.08);
+    c=mix(c,deep,.19+.48*side+.18*smoothstep(-.11,-.04,y-edge));
+    c*=.93+.09*panel+.04*grain;
+    c+=sun*.17*(1.-smoothstep(.01,.035,panel))*(1.-side);
+    float portal=abs(facade+.18-.28*structure);
+    float gate=max(portal-.152,y-(edge*.61+.03-.13*(portal*portal*30.)));
+    gate=max(gate,gx-corner+.061);
+    c=mix(c,sun*.66,1.-smoothstep(.018,.018+aa,gate));
+    c=mix(c,deep*.67,1.-smoothstep(0.,aa,gate));
+    float band=(y-.147)/max(.18,edge-.16);
+    float fen=abs(facade-.38);
+    if(face<.5) fen=abs(facade-.04);
+    float win=max(fen-.103,abs(band-.52)-.163);
+    if(k<.34) win=length(vec2(fen,(band-.52)*.58))-.105;
+    if(k>.64) win=fen+abs(band-.52)*.43-.123;
+    c=mix(c,deep,1.-smoothstep(.045,.045+aa,win));
+    c=mix(c,mix(vec3(1.,.65,.21),vec3(1.,.91,.54),grain),
+        (1.-smoothstep(-aa,aa,win))*smoothstep(.012,.014+ax,fen));
+    vec3 ledge=mix(rock,deep,.30+.32*side+.12*grain);
+    ledge+=sun*(.23+.07*grain)*smoothstep(seam-.018,seam-.010,y);
+    ledge*=.74+.28*fract((x+y*.3)*4.+k);
+    if(grounded){
+        float damp=smoothstep(.32,.68,grain+.25*tooth)*(1.-smoothstep(.029,.17,y));
+        ledge=mix(ledge,vec3(.24,.24,.14)*(.64+.36*tooth),.22+.35*damp);
+        alpha*=smoothstep(foundation-aa,foundation+.013+aa,y);
+    }
+    c=mix(c,ledge,1.-smoothstep(seam-aa,seam+aa,y));
+    // Irregular ribs converge on the ridge, rather than a repeating tile.
+    float rib=fract((x-peak)*3.1/max(.29,1.33-.96*height)+k*.53);
+    vec3 glaze=pigment.rgb*(.82+.37*height-.27*x+.13*grain+.07*rib);
+    glaze*=.85+.17*smoothstep(.15,.80,fract((y+.065*x)*9.));
+    glaze=mix(glaze,deep,.40*smoothstep(.10,.15,v+.06*grain));
+    glaze*=.80+.20*smoothstep(.018,.10,rib);
+    glaze+=sun*.23*smoothstep(.90,.98,rib);
+    glaze+=sun*.39*(1.-smoothstep(.009,.030,roof-y))*(1.-.7*side);
+    glaze=mix(deep,glaze,smoothstep(.0,.044,y-edge));
+    glaze+=sun*.51*(1.-smoothstep(.003,.019,abs(y-edge-.038)));
+    c=mix(c,glaze,smoothstep(-aa,aa,cape));
+    c=mix(c*brush,vec3(.17,.28,.30),depthGrade*.33+pigment.a*.20);
+    out_fragColor=vec4(clamp(c,0.,1.)*alpha,alpha);
+}

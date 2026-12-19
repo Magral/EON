@@ -1,0 +1,187 @@
+-- Historical costume is a visual reconstruction, not another stored trait.
+-- Society capabilities never establish ownership or a person's occupation.
+local Civic=require "scripts.civic_technology_rules"
+local Technology=require "scripts.technology"
+local Archive=require "scripts.figure_evidence_archive"
+local M={}
+local stages={
+    tools={level=1,kit=1,material="local_stock"},
+    agriculture={level=2,kit=2,material="worked_stock"},
+    managed_filtration={level=2,kit=2,material="worked_stock"},
+    seasonal_ranges={level=2,kit=2,material="worked_stock"},
+    metallurgy={level=3,kit=3,material="metal_available"},
+    urbanism={level=4,kit=3,material="metal_available"},
+}
+local function natural(n) return type(n)=="number" and n%1==0 and n>=1 and n<math.huge end
+local function shape(b)
+    if type(b)~="table" or b.v~=1 then return end
+    if b.kind=="filter_swimmer" or b.f=="filter_a" or b.f=="filter_b" then return 1 end
+    if b.f=="grazer_a" or b.f=="grazer_b" then return 2 end
+    -- Flat burrower only. Multipart plans have different bearing surfaces.
+    if b.s=="burrower" and b.f=="burrow" and b.kind==nil and b.parts==nil then return 3 end
+    -- Flat fronds have a single known load-bearing base. Rosette/canopy
+    -- plans need dedicated anchors instead of inheriting this overlay.
+    if b.f=="plant" and b.kind==nil and b.parts==nil then return 4 end
+end
+
+-- A dated chapter is resolved by its original ID, not by the active
+-- world year. Ordinary life views clip to death or the last known trace.
+function M.date(w,line,p,event_id)
+    if not (w and w.meta and natural(w.meta.year) and line and p and natural(p.first_seen)) then return end
+    if event_id~=nil then
+        local match
+        for e in Archive.reader(w,line.society_id,true,true) do
+            if e.id==event_id then
+                if match then return end
+                match=e
+            end
+        end
+        if not (match and match.society_id==line.society_id and natural(match.year)
+            and match.year>=p.first_seen and match.year<=w.meta.year
+            and (not p.death_year or match.year<=p.death_year)
+            and (not line.untraced or match.year<line.untraced)) then return end
+        return {year=match.year,id=match.id}
+    end
+    if natural(p.death_year) then return {year=p.death_year} end
+    if p.status=="untraced" or line.untraced then return {year=p.first_seen} end
+    if p.status=="resident" then return {year=w.meta.year,live=true} end
+end
+local function as_of(e,when,first)
+    if not (natural(e.id) and natural(e.year) and e.year>=first) then return false end
+    return e.year<when.year or e.year==when.year and (when.live or natural(when.id) and e.id<=when.id)
+end
+
+-- Find the exact founding society. Names are presentation only.
+local function context(w,line,p)
+    if not (w and w.meta and natural(w.meta.year) and line and p and natural(p.first_seen)
+        and w.chronicle and type(w.chronicle.entries)=="table"
+        and w.civilization and type(w.civilization.societies)=="table"
+        and line.founding and line.founding.version==1 and natural(line.origin_year)
+        and line.founding.year==line.origin_year and line.founding.society_id==line.society_id
+        and line.founding.settlement_id==line.settlement_id and line.species_id==p.species_id
+        and p.lineage_id==line.id and p.portrait and p.portrait.v==1) then return end
+    local form=shape(line.portrait_base)
+    if not form or line.portrait_base.s~=line.species_id then return end
+    local society
+    for _,s in ipairs(w.civilization.societies) do
+        if s.id==line.society_id then
+            if society then return end
+            society=s
+        end
+    end
+    if not (society and society.species_id==line.species_id and society.origin_year==line.origin_year) then return end
+    local facts={}
+    for i,tech in ipairs(Civic.list) do
+        local id,name=Civic.native_outcome(society,tech)
+        if society.technologies and society.technologies[i]==id then facts[name]=stages[id] end
+    end
+    return form,society,facts
+end
+
+local function earlier(a,b) return a.year<b.year or a.year==b.year and a.id<b.id end
+
+-- Only a small fixed number of milestones can affect the art. Read the
+-- saved Chronicle once, retaining the earliest real timestamp at each level.
+local function evidence(w,society,facts,until_date,check_ids)
+    local eras=Technology.eras()
+    local t=society.technology
+    local mechanical_name=eras[2].name
+    local mechanical_years={}
+    for _,h in ipairs(t and t.history or {}) do
+        if h.era==1 and h.name==mechanical_name and natural(h.year) then mechanical_years[h.year]=true end
+    end
+    local transition=eras[1].name.." → "..mechanical_name
+    local milestones,mechanical,ids={},nil,check_ids and {} or nil
+    for e in Archive.reader(w,society.id,true,false) do
+        if ids and natural(e.id) then ids[e.id]=ids[e.id] and 2 or 1 end
+        if e.source=="civilization" and e.society_id==society.id and e.region_id==0
+            and as_of(e,until_date,society.origin_year) then
+            local proof=e.kind=="technology" and facts[e.detail]
+            if proof then
+                local prev=milestones[proof.level]
+                if not prev or earlier(e,prev.event) then milestones[proof.level]={event=e,proof=proof} end
+            elseif e.kind=="era_transition" and e.detail==transition and mechanical_years[e.year]
+                and (not mechanical or earlier(e,mechanical)) then
+                mechanical=e
+            end
+        end
+    end
+    return milestones,mechanical,mechanical_name,ids
+end
+
+local function outfit(form,when,first,milestones,mechanical,mechanical_name)
+    for i=#Civic.list,1,-1 do
+        local row=milestones[i]
+        if row and as_of(row.event,when,first) then
+            local fact,best=row.event,row.proof
+            local use_machines=best.kit==3 and mechanical and as_of(mechanical,when,first)
+            return {form=form,kit=use_machines and 4 or best.kit,material=best.material,
+                source=use_machines and mechanical.id or fact.id,material_source=fact.id,
+                year=when.year,style=use_machines and mechanical_name or fact.detail}
+        end
+    end
+end
+
+function M.resolve(w,line,p,when)
+    local form,society,facts=context(w,line,p)
+    if not (form and when and natural(when.year) and (not when.live or when.year==w.meta.year)
+        and when.year>=p.first_seen and when.year<=w.meta.year
+        and (not p.death_year or when.year<=p.death_year)
+        and (not line.untraced or when.year<line.untraced)) then return end
+    local milestones,mechanical,name=evidence(w,society,facts,when)
+    return outfit(form,when,society.origin_year,milestones,mechanical,name)
+end
+
+local function registered(w,line,p)
+    local k=p.portrait.k
+    if type(line.id)~="string" or type(p.id)~="string" or not (k==0 or natural(k))
+        or type(line.people)~="table" or p.first_seen<line.origin_year then return false end
+    local ordinal=tonumber(p.id:sub(#line.id+2))
+    if not natural(ordinal) or p.id~=line.id.."."..ordinal or line.people[ordinal]~=p then return false end
+    local match
+    local registry=w.civilization.figures
+    for _,row in ipairs(registry and registry.lines or {}) do
+        if row.id==line.id or row.society_id==line.society_id then
+            if match or row~=line then return false end
+            match=row
+        end
+    end
+    return match==line
+end
+
+-- Dated, attested looks of the same portrait. No synthetic first day or
+-- retrospective filling of missing source events. An old milestone before
+-- first observation can determine the existing kit but cannot be a picture.
+function M.history(w,line,p)
+    local form,society,facts=context(w,line,p)
+    if not form or not registered(w,line,p) then return {} end
+    local state,death,lost=p.status,p.death_year,line.untraced
+    if (state~="resident" and state~="dead" and state~="untraced")
+        or (state=="dead" and not natural(death)) or (state=="untraced" and not natural(lost))
+        or (death and (not natural(death) or death<p.first_seen or state~="dead"))
+        or (lost and not natural(lost)) then return {} end
+    -- A life uses yearly stamps, not the Chronicle ID stream. Do not
+    -- infer ordering relative to a person's first or terminal year.
+    local last=math.min(w.meta.year,death and death-1 or math.huge,lost and lost-1 or math.huge)
+    if last<p.first_seen then return {} end
+    local milestones,mechanical,name,ids=evidence(w,society,facts,{year=last,live=true},true)
+    local anchors={}
+    for _,row in pairs(milestones) do anchors[#anchors+1]=row.event end
+    if mechanical then anchors[#anchors+1]=mechanical end
+    table.sort(anchors,earlier) -- at most one per civic level plus one real era
+    local rows,prev={},nil
+    for _,e in ipairs(anchors) do
+        local when={year=e.year,id=e.id}
+        local look=outfit(form,when,society.origin_year,milestones,mechanical,name)
+        if look and look.kit~=prev then
+            if e.year>p.first_seen and ids[e.id]==1 and ids[look.source]==1 and ids[look.material_source]==1 then
+                rows[#rows+1]={year=e.year,event_id=e.id,when=when,outfit=look,is_current=false}
+            end
+            prev=look.kit
+        end
+    end
+    if #rows<2 then return {} end
+    if #rows>3 then return {rows[1],rows[#rows-1],rows[#rows]} end
+    return rows
+end
+return M

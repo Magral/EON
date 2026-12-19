@@ -1,0 +1,443 @@
+local Tiles=require "pixel.tiles"
+local Observations=require "pixel.observations"
+local Migration=require "pixel.migration"
+local SpeciesRange=require "pixel.species_range"
+local Theme=require "pixel.theme"
+local Camera=require "pixel.approach"
+local Towns=require "pixel.towns"
+local Flight=require "pixel.flight"
+local Surface=require "pixel.surface_climate"
+local socket=require "socket"
+local M={}
+local serial=0
+
+local function fitted_radius(full, orbit, zoom)
+ -- Only the resting globe needs breathing room. Restore the original
+ -- presentation size before the world/ground overlap to keep the close-up.
+ return Flight.mix(orbit,full,Flight.ease(((zoom or 1)-1)/.64))
+end
+local function frame_aspect(cam,paint,radius)
+ -- Match the available left panel: leave the controls and sidebar intact.
+ local max_aspect=math.max(1,math.min(1.46,paint.available_width/(radius*2.24)))
+ return Flight.mix(1,max_aspect,Flight.ease(cam.blend))
+end
+function M.enabled()
+ return sys.get_config_int("eon.pixel_globe",0)==1
+end
+function M.point(self,region)
+ local paint=self.pixel_paint
+ if not paint or not self.pixel_map_node then return end
+ local dx,dy,z=Observations.project(self.world.planet.map,region,paint.yaw,paint.pitch)
+ return paint.x+dx*paint.radius,paint.y+dy*paint.radius,z>.055 and paint.cam.mode=="orbit"
+end
+function M.pick(self,position)
+ local paint=self.pixel_paint
+ if not paint or not self.pixel_map_node or paint.cam.mode~="orbit" then return end
+ local px,py=(position.x-paint.x)/paint.radius,(position.y-paint.y)/paint.radius
+ if px*px+py*py>1.01 then return end
+ if paint.theme then return Theme.pick(px,py,paint.yaw,paint.pitch) end
+ local selected,best=nil,math.huge
+ local map=self.world.planet.map
+ for _,r in ipairs(map.regions) do
+  local x,y,z=Observations.project(map,r,paint.yaw,paint.pitch)
+  if z>0 then
+   local d=(px-x)^2+(py-y)^2
+   if d<best then selected,best=r.id,d end
+  end
+ end
+ return selected
+end
+local function request(self,cam,trace)
+ local old=cam.raster
+ -- During preload the zoom and aim stop moving. Reuse the already baked
+ -- orbit: drawing the same 3D sphere needlessly competes with the chunk job.
+ if not trace and cam.blend<.001 and old and old.blend<.001 and old.yaw==cam.yaw
+      and old.pitch==cam.pitch and old.zoom==cam.zoom and old.theme==cam.theme then return end
+ cam.raster={yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,blend=cam.blend,theme=cam.theme}
+ local w=self.world
+ serial=serial+1
+ msg.post("@render:","eon_pixel_map_bake",{serial=serial,seed=w.meta.seed,year=w.meta.year,
+  yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
+  aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace,theme=cam.theme})
+end
+local function thematic(self)
+ return Theme.supported(self.layer,self.world.planet and self.world.planet.map)
+end
+local function terrain_layer(self)
+ return self.layer=="biome" or self.layer=="migration" or self.layer=="species" or thematic(self)
+end
+function M.terrain_ground(self)
+ local paint=self.pixel_paint
+ return self.view=="map" and terrain_layer(self) and paint~=nil and paint.cam.mode=="ground"
+end
+function M.ground(self)
+ return self.layer=="biome" and M.terrain_ground(self)
+end
+function M.focus(self,id,kind)
+ if M.enabled() then self.pixel_focus_region,self.pixel_focus_kind=id,kind end
+end
+function M.toggle(self)
+ if not self.pixel_map_node or not self.pixel_paint then return false end
+ local cam=self.pixel_paint.cam
+ local region=self.world.planet.map.regions[self.selected_region or 0]
+ if region then
+  local snapshot=cam.mode=="orbit" and Surface.snapshot(self.world,true) or nil
+  if Camera.toggle(cam,self.world,region,snapshot) then self.scene_dirty=true end
+ end
+ return true
+end
+function M.input(self,action_id,action)
+ local p=self.pixel_paint
+ if not p or not self.pixel_map_node or self.scene_dirty or self.view~="map" or not terrain_layer(self) or self.creator_modal then return end
+ local c=p.cam
+ if c.mode~="ground" or (action_id~=hash("touch") and action_id~=nil) then return end
+ if not action.screen_x or not action.screen_y then return end
+ local m=gui.screen_to_local(self.pixel_map_node,vmath.vector3(action.screen_x,action.screen_y,0))
+ if action.pressed and m.y>p.bottom and m.y<p.top and math.abs(m.x-p.x)<p.radius*1.12*(c.aspect or 1) and math.abs(m.y-p.y)<p.radius*1.12 then
+  c.drag={x=m.x,y=m.y};return true
+ end
+ if c.drag then
+  if action.released then c.drag=nil;return true end
+  local dx,dy=m.x-c.drag.x,m.y-c.drag.y
+  local frac=38/(p.radius*1.12*c.lzoom)
+  c.wantx=math.max(-900,math.min(900,c.wantx-dx*frac))
+  c.wantz=math.max(-900,math.min(900,c.wantz+dy*frac*1.5))
+  c.drag.x,c.drag.y=m.x,m.y
+  return true
+ end
+end
+local function show_marker(p)
+ local cam=p.cam
+ local alpha=cam.mark_opacity or 0
+ if alpha<=.02 or not cam.dir then
+  for _,n in ipairs(p.marker) do gui.set_enabled(n,false) end
+  return
+ end
+ local aspect=cam.aspect or 1
+ local x,y,r=Flight.outline(cam.dir,cam.yaw,cam.pitch,cam.zoom,aspect)
+ if not x then for _,n in ipairs(p.marker) do gui.set_enabled(n,false) end;return end
+ local wh=p.radius*2.24
+ local half=math.max(9,math.min(48,r*wh))
+ local span=math.max(4,half*.43)
+ local cx,cy=p.x+(x-.5)*wh*aspect,p.y+(y-.5)*wh
+ local ink=vmath.vector4(.99,.78,.34,alpha)
+ for i,sy in ipairs({-1,1}) do for j,sx in ipairs({-1,1}) do
+  local k=(i-1)*4+(j-1)*2
+  local x0,y0=cx+sx*half,cy+sy*half
+  local u,v=p.marker[k+1],p.marker[k+2]
+  gui.set_position(u,vmath.vector3(x0-sx*span*.5,y0,0));gui.set_size(u,vmath.vector3(span,1.9,0))
+  gui.set_position(v,vmath.vector3(x0,y0-sy*span*.5,0));gui.set_size(v,vmath.vector3(1.9,span,0))
+  gui.set_color(u,ink);gui.set_color(v,ink);gui.set_enabled(u,true);gui.set_enabled(v,true)
+ end end
+end
+local function build_task(job,quick,legacy)
+ return coroutine.create(function()
+  return Tiles.generate(job.seed,job.snapshot,quick,not quick and job.facts or nil,legacy)
+ end)
+end
+local function install(self,job,data,facts,preview)
+ local began=self.android_probe and socket.gettime()
+ local ok,err=pcall(resource.set_buffer,hash("/pixel/dummy.bufferc"),data)
+ if not ok then return false,err end
+ local upload_ms=began and (socket.gettime()-began)*1000
+ job.data,job.facts=data,facts
+ if not job.cam then job.cam=Camera.new(job) end
+ if self.android_probe then
+  print(("EON PIXEL MAP %s seed=%d y%d tiles=%d ms=%.1f vertices=%d upload_ms=%.2f"):format(preview and "PREVIEW" or "DETAIL",
+   job.seed,job.world.meta.year,facts.tile_count,(socket.gettime()-job.started)*1000,facts.vertices,upload_ms))
+  if facts.coast_profile then
+   local c=facts.coast_profile
+   print(("EON PIXEL COAST cells=%d samples=%d sample_ms=%.2f clip_ms=%.2f emit_ms=%.2f"):format(
+      c.cells,c.samples,c.sample_ms,c.clip_ms,c.emit_ms))
+  end
+ end
+ request(self,job.cam,not preview)
+ self.scene_dirty=true
+ return true
+end
+local function failed(s,why)
+ if not s.preview and not s.legacy then
+  s.legacy=true
+  s.task=build_task(s,false,true)
+  print("EON PIXEL COAST RETAIN BASE "..tostring(why))
+ elseif s.cam then
+  s.done=true;print("EON PIXEL MAP DETAIL RETAIN PREVIEW "..tostring(why))
+ else
+  s.failed=true;print("EON PIXEL MAP FALLBACK "..tostring(why))
+ end
+end
+function M.tick(self,dt)
+ local s=self.pixel_job
+ if s and s.world==self.world and not s.failed and not s.done then
+  local deadline=socket.gettime()+.0045
+  repeat
+   local ok,data,facts=coroutine.resume(s.task)
+   if not ok then failed(s,data);break end
+   if coroutine.status(s.task)=="dead" then
+    local installed,why=install(self,s,data,facts,s.preview)
+    if not installed then failed(s,why);break end
+    if s.preview then
+     s.preview=false
+     s.task=build_task(s,false)
+     break
+    end
+    s.done=true
+   end
+  until s.done or socket.gettime()>=deadline
+ end
+ local paint=self.pixel_paint
+ if not paint or self.scene_dirty or self.view~="map" or not terrain_layer(self) or paint.cam.job.world~=self.world then return end
+ local moved,changed=Camera.step(paint.cam,dt,self.paused)
+ if paint.cam.mode=="down" or paint.cam.mode=="ground" then Towns.step(paint.cam,self.world) end
+ if moved then
+  local radius=fitted_radius(paint.full_radius,paint.orbit_radius,paint.cam.zoom)
+  local aspect=frame_aspect(paint.cam,paint,radius)
+  if paint.radius~=radius or paint.cam.aspect~=aspect then
+   paint.radius=radius
+   paint.cam.aspect=aspect
+   gui.set_size(self.pixel_map_node,vmath.vector3(radius*2.24*aspect,radius*2.24,0))
+  end
+  request(self,paint.cam,false);show_marker(paint)
+ end
+ if changed then self.scene_dirty=true end
+end
+function M.draw(self,g,a)
+ self.pixel_map_node=nil;self.pixel_paint=nil
+ if not M.enabled() or self.view~="map" or not terrain_layer(self) then return false end
+ local w=self.world
+ if not self.pixel_job or self.pixel_job.world~=w then
+  local snapshot=Surface.snapshot(w,false)
+  local old=self.pixel_job
+  local job={world=w,snapshot=snapshot,seed=w.meta.seed,started=socket.gettime(),
+   preview=not old or old.seed~=w.meta.seed}
+  job.task=build_task(job,job.preview)
+  self.pixel_job=job
+ end
+ local job=self.pixel_job
+ if job.failed or not job.cam then return false end
+ local cam=job.cam
+ local overlay=thematic(self)
+ local previous_theme=cam.theme
+ cam.theme=overlay and a.theme() or nil
+ local region=w.planet.map.regions[self.pixel_focus_region or 0]
+ if region then
+  local kind=self.pixel_focus_kind or "CHAPTER"
+  self.pixel_focus_region,self.pixel_focus_kind=nil,nil
+  Camera.focus(cam,w,region)
+  request(self,cam,true)
+  if self.android_probe then
+   print(("EON PIXEL %s FOCUS sector=%d lat=%.3f lon=%.3f"):format(kind,region.id,cam.pitch*180/math.pi,cam.yaw*180/math.pi))
+  end
+ end
+ local x,y=g.map_left+g.grid_width*.5,g.map_bottom+g.grid_height*.5
+ local full_radius=g.planet_diameter*.5
+ -- Keep the orbit clear of the header and the row of bottom controls.
+ -- map_near_top reserves the header; the buttons extend 16 above layer_y.
+ local lower=math.max(g.map_near_bottom,g.layer_y+16)
+ local orbit_radius=math.min(full_radius,math.max(1,math.min(g.map_near_top-y,y-lower)-8))
+ local radius=fitted_radius(full_radius,orbit_radius,cam.zoom)
+ -- Let the terrain meet the tools and the region card instead of floating
+ -- between two empty rails. The width cap still matches the render target.
+ local available=2*math.min(x-g.margin-17,g.map_end+12-x)
+ local previous_aspect=cam.aspect or 1
+ cam.aspect=frame_aspect(cam,{available_width=available},radius)
+ if previous_aspect~=cam.aspect or previous_theme~=cam.theme then request(self,cam,previous_theme~=cam.theme) end
+ local node=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(radius*2.24*cam.aspect,radius*2.24,0))
+ gui.set_material(node,"pixel_present")
+ gui.set_color(node,vmath.vector4(1,1,1,1))
+ self.nodes[#self.nodes+1]=node
+ self.map_position_node=node;self.pixel_map_node=node
+ local map=w.planet.map
+ local paint={cam=cam,x=x,y=y,radius=radius,available_width=available,full_radius=full_radius,orbit_radius=orbit_radius,yaw=cam.yaw,pitch=cam.pitch,marker={},bottom=g.map_near_bottom,top=g.map_near_top}
+ for i=1,8 do
+  local edge=gui.new_box_node(vmath.vector3(),vmath.vector3(1,1,0))
+  gui.set_enabled(edge,false);self.nodes[#self.nodes+1]=edge;paint.marker[i]=edge
+ end
+ paint.theme=overlay
+ self.pixel_paint=paint
+ if cam.mode~="orbit" then
+  local legend=cam.mode=="ground" and "ПОВЕРХНОСТЬ  ·  СЕКТОР "..self.selected_region or "ВЫБРАННЫЙ УЧАСТОК"
+  if self.layer=="migration" then legend="ПОТОКИ ВИДНЫ С ОРБИТЫ" end
+  if self.layer=="species" then legend="АРЕАЛ ВИДЕН С ОРБИТЫ" end
+  if overlay then legend="ВЫБРАННЫЙ СЛОЙ ВИДЕН С ОРБИТЫ" end
+  a.modes(self,g,legend)
+  show_marker(paint);return true
+ end
+ local function point(id)
+  local dx,dy,z=Observations.project(map,map.regions[id],cam.yaw,cam.pitch)
+  if z>.055 then return x+dx*radius,y+dy*radius end
+ end
+ local V=vmath.vector4
+ local gold=V(.99,.74,.34,1)
+ local selected=w.planet.map.regions[self.selected_region or 0]
+ if selected then
+  local sx,sy=point(selected.id)
+  if sx then a.pie(self,sx,sy,15,15,V(.92,.9,.72,.44)) end
+ end
+ if self.layer=="species" then
+  local legend
+  if a.archival_delivery or self.history_visit and not self.history_visit_species then
+   legend="МЕСТА ИЗ ЗАПИСИ"
+  else
+   legend=SpeciesRange.draw(self,paint,a,a.species)
+   if self.history_visit_species then legend="СЕЙЧАС: "..legend end
+  end
+  a.modes(self,g,legend)
+  return true
+ end
+ if self.layer=="migration" then
+  -- Never present today's animal flows as arrows for an archival delivery.
+  local legend=(a.archival_delivery or self.history_visit) and "МЕСТА ИЗ ЗАПИСИ"
+     or Migration.draw(self,paint,a,a.species and a.species.id)
+  a.modes(self,g,legend)
+  return true
+ end
+ if overlay then
+  -- Same historical locator and selected region. Do not mix town pins
+  -- with trade routes, or use one pin per historical town in a shared sector.
+  local drawn={}
+  for _,town in ipairs(w.civilization.settlements or {}) do
+   local id=town.region_id
+   if town.population>0 and map.regions[id] and not drawn[id] then
+    drawn[id]=true
+    local sx,sy=point(id)
+    if sx then
+     a.pie(self,sx,sy,9,9,V(.027,.053,.085,.90))
+     a.pie(self,sx,sy,6,6,gold)
+    end
+   end
+  end
+  a.modes(self,g)
+  return true
+ end
+ local towns,routes=Observations.live(w)
+ -- A receipt visit still shows today's real settlements. Today's trade
+ -- arrows would be easy to mistake for the older shipment on its sidebar.
+ if a.archival_delivery then routes={} end
+ local cyan=V(.37,.95,1,1)
+ local visible=false
+ for _,r in ipairs(routes) do
+  local ax,ay=point(r.from)
+  local bx,by=point(r.to)
+  if ax and bx and (ax-bx)^2+(ay-by)^2>24^2 then
+   local dx,dy=bx-ax,by-ay
+   local ln=math.sqrt(dx*dx+dy*dy)
+   -- Two lanes with a canonical axis even when the directions are reversed.
+   local food=r.resource=="food"
+   local offset=(food and -4 or 4)*(r.from<r.to and 1 or -1)/ln
+   ax,bx=ax-dy*offset,bx-dy*offset
+   ay,by=ay+dx*offset,by+dx*offset
+   local ink=food and gold or cyan
+   local line=a.box(self,(ax+bx)*.5,(ay+by)*.5,ln,2,ink)
+   local angle=vmath.vector3(0,0,math.atan2(dy,dx)*180/math.pi)
+   gui.set_rotation(line,angle)
+   -- Completed debits, not moving cargo. Remain readable between turns.
+   local arrow=gui.new_text_node(vmath.vector3((ax+bx)*.5,(ay+by)*.5,0),"▶")
+   gui.set_font(arrow,"planet")
+   gui.set_scale(arrow,vmath.vector3(.46,.46,1))
+   gui.set_rotation(arrow,angle)
+   gui.set_color(arrow,ink)
+   self.nodes[#self.nodes+1]=arrow
+   visible=true
+   if self.android_probe then
+    print(("EON PIXEL LIVE ROUTE seed=%d year=%d from=%d to=%d %s=%.6f"):format(w.meta.seed,r.year,r.from,r.to,r.resource,r.amount))
+   end
+  end
+ end
+ -- The line is a relation between two projected settlement pins, not a
+ -- navigable path. Keep a single local mark in a separate, undirected lane.
+ local permit
+ local rights=not a.archival_delivery and Observations.unused_passages(w,selected and selected.id,towns) or {}
+ for _,p in ipairs(rights) do
+  local ax,ay=point(p.from)
+  local bx,by=point(p.to)
+  if ax and bx then
+   local dx,dy=bx-ax,by-ay
+   local len=math.sqrt(dx*dx+dy*dy)
+   if len>29 then
+    local offset=(p.from<p.to and 11 or -11)/len
+    ax,ay=ax-dy*offset,ay+dx*offset
+    local ink=V(.83,.72,1,.95)
+    local angle=vmath.vector3(0,0,math.atan2(dy,dx)*180/math.pi)
+    local span=math.min(8,(len-18)/6)
+    for i=-1,1 do
+     local t=.5+i*span*1.65/len
+     local mx,my=ax+dx*t,ay+dy*t
+     local back=a.box(self,mx,my,span+1.5,4,V(.055,.058,.094,.92))
+     local dash=a.box(self,mx,my,span,1.8,ink)
+     gui.set_rotation(back,angle);gui.set_rotation(dash,angle)
+    end
+    permit=p.mode
+    if self.android_probe then
+     print(("EON PIXEL UNUSED RIGHT seed=%d year=%d ends=%d/%d mode=%s"):format(w.meta.seed,w.meta.year,p.from,p.to,p.mode))
+    end
+    break
+   end
+  end
+ end
+ local focus
+ local idle=V(.51,.89,.82,1)
+ for _,t in ipairs(towns) do
+  local sx,sy=point(t.region_id)
+  if sx then
+   local chosen=selected and selected.id==t.region_id
+   local size=math.min(15,8+math.sqrt(t.population)*.46)
+   -- Two GUI nodes per town as before; the cartographic sign is not a building count.
+   local d=size+4
+   a.pie(self,sx,sy,d,d,V(.035,.089,.115,.96))
+   local pin=a.box(self,sx,sy,d,d,chosen and gold or idle)
+   gui.set_texture(pin,"eon_art")
+   gui.play_flipbook(pin,"settlement_pin")
+   if chosen and (not focus or t.population>focus.t.population) then
+    focus={x=sx,y=sy,t=t}
+   end
+  end
+ end
+ if focus then
+  -- One short badge, only for the selected populated sector. Labels
+  -- elsewhere would conceal the live routes and the geography below.
+  local rows=Observations.deliveries(routes,focus.t.id)
+  local count=math.min(4,#rows)
+  local width,height=count>0 and 149 or 106,24+count*16
+  local left=g.margin+70
+  local right=g.map_end-10
+  local distance=count>0 and width*.5+63 or 70
+  local bx=focus.x+distance
+  if bx+width*.5>right or (count>0 and focus.x<x-1 and focus.x-distance-width*.5>left) then bx=focus.x-distance end
+  bx=math.max(left+width*.5,math.min(right-width*.5,bx))
+  local by=math.max(g.layer_y+32+height*.5,math.min(g.map_near_top-height*.5-6,focus.y+(count>0 and 33 or 20)))
+  local dx,dy=bx-focus.x,by-focus.y
+  local length=math.sqrt(dx*dx+dy*dy)
+  if length>6 then
+   local line=a.box(self,(bx+focus.x)*.5,(by+focus.y)*.5,length,1.3,V(.97,.77,.41,.8))
+   gui.set_rotation(line,vmath.vector3(0,0,math.atan2(dy,dx)*180/math.pi))
+  end
+  a.box(self,bx,by,width,height,V(.54,.42,.25,.93))
+  a.box(self,bx,by,width-2,height-2,V(.032,.077,.105,.95))
+  local function line(i,label,ink)
+   local badge=gui.new_text_node(vmath.vector3(bx,by+count*8-i*16,0),label)
+   local scale=count>0 and .63 or .528
+   gui.set_font(badge,"planet")
+   gui.set_scale(badge,vmath.vector3(scale,scale,1))
+   gui.set_color(badge,ink)
+   self.nodes[#self.nodes+1]=badge
+  end
+  local title=count>0 and ("РЕГИОН %d"):format(focus.t.region_id) or "ПОСЕЛЕНИЕ"
+  line(0,("%s · %d ЖИТ."):format(title,math.floor(focus.t.population+.5)),V(.99,.88,.64,1))
+  for i=1,count do
+   if i==count and #rows>count then line(i,"Ещё поставок: "..(#rows-i+1),idle)
+   else line(i,rows[i].label,rows[i].resource=="food" and gold or cyan) end
+  end
+ end
+ local legend
+ if permit then
+  legend=permit=="materials" and "ПУНКТИР: ПРАВО НА ПОСТАВКУ" or "ПУНКТИР: ДОСТУП К ШКОЛЕ"
+  if visible then legend=legend.."   ·   СТРЕЛКА: ФАКТ ПОСТАВКИ" end
+ else
+  legend=visible and "ПОСТАВКИ ЗА ГОД  ·  ВЫБЕРИТЕ ПОСЕЛЕНИЕ"
+   or not job.done and "КАРТА УТОЧНЯЕТСЯ  ·  МОЖНО ВЫБРАТЬ ПОСЕЛЕНИЕ" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА"
+ end
+ a.modes(self,g,legend)
+ return true
+end
+return M

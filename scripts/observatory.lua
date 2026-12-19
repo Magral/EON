@@ -1,3 +1,4 @@
+local SpeciesNames=require "scripts.species_names"
 local M = {}
 local Civilization = require "scripts.civilization"
 local Politics = require "scripts.politics"
@@ -160,6 +161,19 @@ function M.diplomacy_pairs(world)
     return out
 end
 
+-- Use only recorded history and current life in an empty society view.
+-- Neither an extinct polity nor a legacy headcount can prove the fate of a species.
+function M.civilization_empty(world)
+    local c=world.civilization or {}
+    if #(c.societies or {})>0 then return "historical" end
+    if (c.legacy_population or 0)>0 then return "legacy" end
+    if world.planetary and world.planetary.had_civilization==true then return "historical" end
+    for _,species in ipairs(world.planet.biosphere.species or {}) do
+        if not species.extinct and (species.total_population or 0)>0 then return "biosphere" end
+    end
+    return "unobserved"
+end
+
 function M.civilization_summary(world, region_index)
     local c = world.civilization
     local region = world.planet.map.regions[region_index]
@@ -191,7 +205,7 @@ function M.region_summary(world, region_index, species_id)
         capacity = region.capacity or 0,
         total_population = sum_population(biosphere, region_index),
         species_id = species and species.id or nil,
-        species_name = species and species.name or nil,
+        species_name = species and SpeciesNames.display(world.meta.seed,species) or nil,
         species_population = species and (species.populations[region_index] or 0) or 0,
         migration_in = species and species.migration_in and (species.migration_in[region_index] or 0) or 0,
         migration_out = species and species.migration_out and (species.migration_out[region_index] or 0) or 0,
@@ -224,6 +238,32 @@ function M.species_home(world, species)
         end
     end
     return best_region
+end
+
+-- One representative per occupied biome, ranked by local population.
+-- Keep the home region available even for a sparse remnant below the UI threshold.
+function M.species_habitats(world, species)
+    local home = M.species_home(world, species)
+    if not home then return {} end
+    local regions = world.planet.map.regions
+    local by_biome = { [home.biome] = home }
+    local populations = species.populations
+    for index, population in ipairs(populations) do
+        local region = regions[index]
+        if population > .5 and region and region.biome then
+            local prior = by_biome[region.biome]
+            if not prior or population > populations[prior.id] then
+                by_biome[region.biome] = region
+            end
+        end
+    end
+    local result = {}
+    for _, region in pairs(by_biome) do result[#result+1] = region end
+    table.sort(result, function(a,b)
+        local pa,pb = populations[a.id],populations[b.id]
+        return pa > pb or (pa == pb and a.id < b.id)
+    end)
+    return result
 end
 
 function M.population_series(world, species_id, limit)
@@ -271,7 +311,7 @@ function M.evolution_tree(world, species_id, limit)
                 lineage_id = species.lineage_id or species.id,
                 generation = species.generation or 0,
                 year = species.origin_year or 0,
-                label = species.name or species.id
+                label = SpeciesNames.display(world.meta.seed,species)
             }
         end
     end
@@ -294,7 +334,7 @@ function M.evolution_tree(world, species_id, limit)
                 trait = event.trait or "unknown",
                 from = event.from or 0,
                 to = event.to or 0,
-                label = (species.name or species.id) .. " · " .. tostring(event.trait or "признак")
+                label = SpeciesNames.display(world.meta.seed,species) .. " · " .. tostring(event.trait or "признак")
             }
         end
     end
@@ -314,7 +354,7 @@ function M.evolution_tree(world, species_id, limit)
                 year = event.year or 0,
                 transferred_population = event.transferred_population or 0,
                 reason = event.reason or "разделение линии",
-                label = child and child.name or tostring(event.child_species_id)
+                label = SpeciesNames.display(world.meta.seed,child or event.child_species_id)
             }
         end
     end

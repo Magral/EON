@@ -1,0 +1,308 @@
+local Slots=require "scripts.world_slots"
+local E=require "scripts.eon"
+local function test()
+    local scratch=assert(os.getenv("EON_NATIVE_SLOT_PROBE"))
+    local old_path=sys.get_save_file
+    sys.get_save_file=function(app,slot)
+        assert(app=="eon")
+        return scratch.."/"..slot
+    end
+    local old=E.WorldGen.generate(99257)
+    assert(Slots.save(1,old))
+    assert(sys.save(sys.get_save_file("eon","active_world"),{index=1}))
+    local key=sys.load(sys.get_save_file("eon","eon_world")).meta.integrity_checksum
+    old.meta.year=99 -- represents progress not written by the ordinary save action
+    local function prepare(seed,kind) return Slots.preview_kalduzh_world(seed,kind) end
+    local first,card=prepare(1152019,"tidal")
+    assert(first and card.seed==1152019 and card.preview.kalduzh_origin.kind=="tidal")
+    card.preview.kalduzh_origin.site=99
+    assert(not io.open(sys.get_save_file("eon","eon_world_2"),"rb"))
+    local world,reason=Slots.create_from_preview(2,first)
+    assert(world,reason)
+    assert(world.meta.seed==card.seed and world.planet.map.regions[12].elevation==card.preview.regions[12].elevation)
+    local shore=Slots.load(2).planet.kalduzh_origin
+    assert(shore.version==1 and shore.kind=="tidal" and shore.site==12 and shore.shelter==11)
+    assert(shore.witness.outbound[1].node==12 and shore.witness.inbound[#shore.witness.inbound].node==12)
+    local ordinary=E.WorldGen.generate(1152019)
+    local species=world.planet.biosphere.species
+    local precursor=species[9]
+    assert(precursor and precursor.id=="kalduzh_precursor" and precursor.total_population==.8)
+    assert(precursor.populations[12]==.8 and precursor.populations[11]==0)
+    assert(#ordinary.planet.biosphere.species==8 and world.civilization.living_societies==0)
+    local function equal(a,b)
+        assert(type(a)==type(b))
+        if type(a)~="table" then assert(a==b); return end
+        for k,v in pairs(a) do equal(v,b[k]) end
+        for k in pairs(b) do assert(a[k]~=nil) end
+    end
+    for i=1,8 do equal(species[i],ordinary.planet.biosphere.species[i]) end
+    local buffered=assert(Slots.load(2))
+    local function phase_tide(w)
+        local state=E.RNG.for_biosphere(w)
+        E.Biosphere.season_step(w,state)
+        w.rng_states.biosphere=state:get_state()
+    end
+    local civic=assert(Slots.load(2))
+    for _=1,24 do phase_tide(civic) end
+    local tide_hold=assert(civic.civilization.settlements[1])
+    local tide_case=assert(tide_hold.k2_local)
+    assert(tide_hold.region_id==12 and tide_case.habitat=="k2:tidal-community-v1"
+        and tide_case.founding.year==6 and tide_case.founding.count==20 and tide_hold.food==0)
+    assert(math.abs(tide_case.founding.wild_before-tide_case.founding.wild_after-.2)<1e-12
+        and tide_case.founding_food.source_id=="cyanobacteria")
+    assert(E.Save.save(civic,"tidal_community"))
+    local civic_back=assert(E.Save.load("tidal_community"))
+    phase_tide(civic); phase_tide(civic_back)
+    equal(civic,civic_back)
+    assert(tide_case.last_upkeep.year==7 and tide_case.last_upkeep.season==1
+        and math.abs(tide_case.last_upkeep.amount-.013)<1e-12 and tide_hold.food==0)
+    print("EON K2 TIDAL COMMUNITY PASS site=12 founders=20 year=6 local_cyanobacteria=true exact_roundtrip=true")
+    -- Preserve exact old ecology-only branch and Creator effect checks.
+    buffered.planet.kalduzh_origin.supply_work.tidal_community_enabled=nil
+    world.planet.kalduzh_origin.supply_work.tidal_community_enabled=nil
+    for _=1,32 do phase_tide(buffered) end
+    assert(E.Save.save(buffered,"tidal_stress_initial"))
+    local unbuffered=assert(E.Save.load("tidal_stress_initial"))
+    assert(E.Creator.choose_kalduzh_tidal_stress(unbuffered,"observe"))
+    assert(E.Creator.choose_kalduzh_tidal_stress(buffered,"buffer_stress"))
+    phase_tide(buffered); phase_tide(unbuffered)
+    assert(E.Save.save(buffered,"tidal_stress_mid"))
+    local resumed_tide=assert(E.Save.load("tidal_stress_mid"))
+    assert(resumed_tide.creator.kalduzh_tidal_stress.remaining==3)
+    assert(not E.Creator.choose_kalduzh_tidal_stress(resumed_tide,"buffer_stress"))
+    for _=1,3 do phase_tide(buffered); phase_tide(resumed_tide); phase_tide(unbuffered) end
+    equal(buffered,resumed_tide)
+    equal(buffered.planet.climate,unbuffered.planet.climate)
+    local treatment=buffered.creator.kalduzh_tidal_stress
+    assert(treatment.remaining==0 and treatment.avoided_mortality>0 and treatment.result_recorded)
+    local tally=0
+    for _,event in ipairs(resumed_tide.chronicle.entries) do
+        if event.kind=="tidal_observation" then
+            assert(event.region_id==12 and event.related_id and event.year==9)
+            tally=tally+1
+        end
+    end
+    assert(tally==1)
+    print("EON K2 TIDAL CHRONICLE PASS completed_once=true linked=true")
+    local positive=buffered.planet.biosphere.species[9].populations[12]
+    local control=unbuffered.planet.biosphere.species[9].populations[12]
+    assert(positive>control)
+    print(("EON K2 TIDAL BUFFER PASS site=12 year=%d pop=%.6f/%.6f"):format(buffered.meta.year,positive,control))
+    local rng=E.RNG.for_biosphere(world)
+    for _=1,25 do E.Biosphere.step(world,rng) end
+    assert(not precursor.extinct and precursor.populations[12]>.8 and precursor.populations[11]==0)
+    for _,v in ipairs(world.civilization.societies) do assert(v.species_id~=precursor.id) end
+    assert(Slots.save(2,world))
+    local reread=assert(Slots.load(2))
+    equal(reread,world)
+    print(("EON K2 PRECURSOR PASS year=%d site=12 %.3f"):format(world.meta.year,precursor.populations[12]))
+    assert(not Slots.create_from_preview(2,first))
+    local backup=sys.get_save_file("eon","eon_world_3_backup")
+    assert(sys.save(backup,{}))
+    local second=assert(prepare(15050,"subglacial"))
+    local _,err=Slots.create_from_preview(3,second)
+    assert(err=="new_world_slot_not_empty",err)
+    assert(not io.open(sys.get_save_file("eon","eon_world_3"),"rb"))
+    assert(os.remove(backup))
+    local third=assert(prepare(15050,"subglacial"))
+    local ice,err2=Slots.create_from_preview(3,third)
+    assert(ice and ice.meta.seed==15050,err2)
+    assert(ice.planet.kalduzh_origin.kind=="subglacial" and #ice.planet.biosphere.species==8)
+    assert(ice.planet.kalduzh_origin.site==2 and ice.planet.kalduzh_origin.shelter==3)
+    local boost=assert(Slots.load(3))
+    local function phase(w)
+        local rng=E.RNG.for_biosphere(w)
+        E.Biosphere.season_step(w,rng)
+        w.rng_states.biosphere=rng:get_state()
+    end
+    for _=1,32 do phase(boost) end
+    assert(E.Save.save(boost,"capture_initial"))
+    local observe=assert(E.Save.load("capture_initial"))
+    assert(E.Creator.choose_kalduzh_capture(observe,"observe"))
+    assert(E.Creator.choose_kalduzh_capture(boost,"boost_capture"))
+    phase(boost); phase(observe)
+    assert(E.Save.save(boost,"capture_mid"))
+    local resumed=assert(E.Save.load("capture_mid"))
+    assert(resumed.creator.kalduzh_capture.remaining==3)
+    assert(not E.Creator.choose_kalduzh_capture(resumed,"boost_capture"))
+    for _=1,3 do phase(boost); phase(resumed); phase(observe) end
+    equal(boost,resumed)
+    local observed=0
+    for _,entry in ipairs(resumed.chronicle.entries) do
+        if entry.kind=="capture_observation" then
+            assert(entry.region_id==2 and entry.related_id and entry.year==9)
+            observed=observed+1
+        end
+    end
+    assert(observed==1 and resumed.creator.kalduzh_capture.result_recorded)
+    print("EON K2 CAPTURE CHRONICLE PASS completed_once=true linked=true")
+    assert(boost.creator.kalduzh_capture.remaining==0 and boost.creator.kalduzh_capture.extra_consumed>0)
+    local ba,bb=boost.planet.kalduzh_origin,observe.planet.kalduzh_origin
+    assert(ba.deep_precursor.population>bb.deep_precursor.population and ba.dark_mats.stock<bb.dark_mats.stock)
+    print(("EON K2 CREATOR CAPTURE PASS site=2 year=%d pop=%.5f/%.5f mats=%.5f/%.5f"):format(
+        boost.meta.year,ba.deep_precursor.population,bb.deep_precursor.population,ba.dark_mats.stock,bb.dark_mats.stock))
+    local mats=assert(ice.planet.kalduzh_origin.dark_mats)
+    local deep=assert(ice.planet.kalduzh_origin.deep_precursor)
+    assert(deep.region_id==2 and deep.population==.12 and deep.last_consumed==0)
+    equal(deep,assert(Slots.load(3)).planet.kalduzh_origin.deep_precursor)
+    assert(mats.region_id==2 and mats.stock>0 and mats.current_flux>=.30)
+    equal(mats,assert(Slots.load(3)).planet.kalduzh_origin.dark_mats)
+    local initial=mats.stock
+    local ice_rng=E.RNG.for_biosphere(ice)
+    E.Biosphere.step(ice,ice_rng)
+    assert(mats.stock>initial and mats.stock<mats.capacity)
+    assert(deep.population>.12 and deep.last_consumed>0)
+    local fed_population=deep.population
+    mats.current_flux=0
+    local charged=mats.stock
+    E.Biosphere.step(ice,ice_rng)
+    assert(mats.stock<charged and mats.stock>0)
+    assert(Slots.save(3,ice))
+    equal(ice,assert(Slots.load(3)))
+    print(("EON K2 DARK MATS PASS site=%d start=%.5f fed=%.5f cutoff=%.5f"):format(
+        mats.region_id,initial,charged,mats.stock))
+    for _=1,24 do E.Biosphere.step(ice,ice_rng) end
+    assert(deep.population<.12)
+    assert(Slots.save(3,ice))
+    equal(ice,assert(Slots.load(3)))
+    print(("EON K2 DEEP PRECURSOR PASS site=%d start=0.12000 fed=%.5f cutoff=%.5f"):format(
+        deep.region_id,fed_population,deep.population))
+    -- A separate truly empty namespace preserves the normal active slot.
+    local fixture_path=sys.get_save_file
+    sys.get_save_file=function(app,slot) return fixture_path(app,"microshield_"..slot) end
+    local low=assert(Slots.create_from_preview(2,assert(prepare(15495,"subglacial"))))
+    local lo=low.planet.kalduzh_origin
+    local function phase_micro(w)
+        local state=E.RNG.for_biosphere(w)
+        E.Biosphere.season_step(w,state)
+        w.rng_states.biosphere=state:get_state()
+    end
+    for _=1,12 do phase_micro(low) end
+    local f=assert(lo.deep_precursor.microshield)
+    assert(lo.site==118 and f.region_id==118 and f.stage=="founded" and f.cumulative_birth==0)
+    assert(f.population>0 and f.population<.0005 and lo.deep_precursor.population>f.population)
+    assert(Slots.save(2,low))
+    local continued=assert(Slots.load(2))
+    phase_micro(low); phase_micro(continued)
+    equal(low,continued)
+    assert(f.stage=="inherited" and f.cumulative_birth>0 and f.first_inherited_year==4)
+    assert(Slots.save(2,low))
+    equal(low,assert(Slots.load(2)))
+    assert(not low.chronicle.cursors.adaptation)
+    for _=1,3 do phase_micro(low) end
+    local brief=0
+    for _,entry in ipairs(low.chronicle.entries) do
+        if entry.kind=="microshield_inherited" then
+            assert(entry.region_id==118 and entry.year==4 and entry.species_id=="")
+            brief=brief+1
+        end
+    end
+    assert(brief==1 and E.Chronicle.collect(low)==0)
+    print("EON K2 MICROSHIELD CHRONICLE PASS completed_year=4 once=true")
+    local rich=assert(Slots.create_from_preview(3,assert(prepare(15050,"subglacial"))))
+    for _=1,32 do phase_micro(rich) end
+    assert(not rich.planet.kalduzh_origin.deep_precursor.microshield)
+    local Mats=require "scripts.kalduzh_dark_mats"
+    local pool=assert(Mats.destination_supply(low))
+    assert(pool.region_id==119 and pool.stock>.25 and pool.stock<pool.capacity)
+    assert(lo.dark_mats_target.region_id~=lo.deep_precursor.region_id
+        and lo.dark_mats_target.population==nil and lo.dark_mats_target.salts~=lo.dark_mats.source.salts)
+    local amount=pool.stock
+    phase_micro(low)
+    assert(Mats.destination_supply(low).stock>amount)
+    assert(Slots.save(2,low))
+    local loaded=assert(Slots.load(2))
+    equal(low,loaded)
+    -- Same original slot with target state removed models a previous save.
+    -- It must never acquire a second stock and must otherwise advance identically.
+    loaded.planet.kalduzh_origin.dark_mats_target=nil
+    phase_micro(loaded); phase_micro(low)
+    assert(not Mats.destination_supply(loaded))
+    low.planet.kalduzh_origin.dark_mats_target=nil
+    equal(low,loaded)
+    assert(Mats.destination_supply(rich).region_id==3)
+    sys.get_save_file=function(app,slot) return fixture_path(app,"seasonal_"..slot) end
+    local seasonal=assert(Slots.create_from_preview(2,assert(prepare(15159,"subglacial"))))
+    assert(seasonal.planet.kalduzh_origin.shelter==26 and not Mats.destination_supply(seasonal))
+    for _=1,12 do phase_micro(seasonal) end
+    assert(not Mats.destination_supply(seasonal) and seasonal.planet.kalduzh_origin.deep_precursor.region_id==10)
+    print(("EON K2 DESTINATION STOCK PASS region=119 simulated_stock=%.8f; no colony, seasonal control empty, old save unchanged"):format(amount))
+    sys.get_save_file=function(app,slot) return fixture_path(app,"passage_"..slot) end
+    local travelling=assert(Slots.create_from_preview(2,assert(prepare(15050,"subglacial"))))
+    local from=travelling.planet.kalduzh_origin
+    local trip=from.deep_dispersal
+    assert(trip and trip.phase=="waiting" and not trip.departure)
+    for _=1,50 do phase_micro(travelling) end
+    assert(trip.phase=="waiting")
+    assert(Slots.save(2,travelling))
+    local no_trip=assert(Slots.load(2))
+    no_trip.planet.kalduzh_origin.deep_dispersal=nil -- old stock-only record
+    local too_warm=assert(Slots.load(2))
+    too_warm.planet.map.regions[3].climate_mean_temperature=.95
+    phase_micro(too_warm)
+    assert(too_warm.planet.kalduzh_origin.deep_dispersal.phase=="waiting")
+    assert(too_warm.planet.kalduzh_origin.deep_precursor.population>=.18)
+    phase_micro(no_trip); phase_micro(travelling)
+    assert(trip.phase=="travelling" and trip.departure.year==13 and trip.departure.season==3)
+    assert(trip.departure.duration==1 and trip.elapsed==0 and trip.departure.mass==trip.population)
+    assert(math.abs(from.deep_precursor.population+trip.departure.mass
+        -no_trip.planet.kalduzh_origin.deep_precursor.population)<1e-12)
+    assert(Slots.save(2,travelling))
+    local mid=assert(Slots.load(2))
+    local interrupted=assert(Slots.load(2))
+    interrupted.planet.map.regions[3].climate_mean_temperature=.95
+    phase_micro(interrupted)
+    local failed=interrupted.planet.kalduzh_origin.deep_dispersal
+    assert(failed.phase=="lost" and failed.failure.reason=="passage_closed" and failed.population==0)
+    assert(not failed.arrival and failed.lost_population==trip.departure.mass)
+    phase_micro(interrupted)
+    assert(failed.phase=="lost" and failed.population==0 and not failed.arrival)
+    phase_micro(travelling); phase_micro(mid); phase_micro(no_trip)
+    equal(travelling,mid)
+    assert(trip.phase=="arrived" and trip.arrival.year==13 and trip.arrival.season==4
+        and trip.arrival.mass==trip.departure.mass and not trip.sustained)
+    assert(from.dark_mats_target.stock==no_trip.planet.kalduzh_origin.dark_mats_target.stock)
+    assert(Slots.save(2,travelling))
+    local unfed=assert(Slots.load(2))
+    unfed.planet.kalduzh_origin.dark_mats_target.stock=0
+    phase_micro(unfed)
+    local hunger=unfed.planet.kalduzh_origin.deep_dispersal
+    assert(hunger.phase=="arrived" and hunger.last_consumed==0 and not hunger.sustained
+        and hunger.population<trip.arrival.mass)
+    phase_micro(travelling); phase_micro(no_trip)
+    assert(not no_trip.planet.kalduzh_origin.deep_dispersal)
+    assert(trip.phase=="settled" and trip.sustained.year==14 and trip.sustained.season==1
+        and trip.sustained.intake>0 and trip.population>trip.arrival.mass)
+    assert(math.abs(no_trip.planet.kalduzh_origin.dark_mats_target.stock-from.dark_mats_target.stock
+        -trip.sustained.intake)<1e-12)
+    assert(Slots.save(2,travelling))
+    equal(travelling,assert(Slots.load(2)))
+    print(("EON K2 LIVE PASSAGE PASS %d -> %d; from ordinary mass=%.10f y13s3; arrived y13s4; local intake=%.10f y14s1; mass=%.10f; warm launch, warm transit, no food, legacy controls passed"):
+        format(trip.from,trip.to,trip.departure.mass,trip.sustained.intake,trip.sustained.mass))
+    sys.get_save_file=fixture_path
+    print(("EON K2 MICROSHIELD PASS site=%d founder=%.9f inherited=%.9f rich_control=true"):format(
+        f.region_id,f.founder_birth,f.cumulative_birth))
+    local cards=Slots.list(1,old,false)
+    assert(not cards[1].preview.kalduzh_origin)
+    assert(cards[2].preview.kalduzh_origin.kind=="tidal")
+    assert(cards[3].preview.kalduzh_origin.kind=="subglacial")
+    local a,b=Slots.preview_kalduzh_world(15050,"tidal")
+    assert(a and b.preview.kalduzh_origin.site==19 and b.preview.kalduzh_origin.shelter==18)
+    local invalid,why=Slots.preview_kalduzh_world(15050,"no_such_kind")
+    assert(not invalid and why=="new_world_origin_invalid")
+    local legacy=E.WorldGen.generate(1152019)
+    legacy.planet.kalduzh_origin=shore
+    assert(E.Save.save(legacy,"legacy_marker"))
+    local legacy_loaded=assert(E.Save.load("legacy_marker"))
+    assert(#legacy_loaded.planet.biosphere.species==8 and legacy_loaded.planet.kalduzh_origin.kind=="tidal")
+    assert(Slots.active()==1 and old.meta.year==99 and Slots.load(1).meta.year==0)
+    assert(sys.load(sys.get_save_file("eon","eon_world")).meta.integrity_checksum==key)
+    sys.get_save_file=old_path
+    print("EON K2 NATIVE SLOT PASS seeds=1152019,15050 active_unchanged=true physical_empty_backup_refused=true origin_preserved=true")
+    msg.post("@system:","exit",{code=0})
+end
+
+function init(self)
+    local ok,err=xpcall(test,debug.traceback)
+    if not ok then print("EON K2 NATIVE SLOT FAIL "..tostring(err)); msg.post("@system:","exit",{code=1}) end
+end

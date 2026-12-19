@@ -1,0 +1,5 @@
+images { image: "/hybrid/bank/alpine_ridge.png" }
+images { image: "/hybrid/bank/alpine_shelf.png" }
+images { image: "/hybrid/bank/alpine_saddle.png" }
+extrude_borders: 2
+inner_padding: 2

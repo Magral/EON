@@ -1,4 +1,6 @@
 -- Planetary institutions, diplomacy, trade and conflicts. Deterministic Lua 5.1.
+local Projects=require "scripts.strategic_projects"
+local Passages=require "scripts.passage_contracts"
 local M = {}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function positive(x) return math.max(0,tonumber(x) or 0) end
@@ -13,8 +15,9 @@ local function adjacent(map,a,b)
     for _,n in ipairs(region.neighbors or {}) do if n==b then return true end end
     return false
 end
-local function log(p,year,kind,a,b,detail)
-    p.events[#p.events+1]={year=year,kind=kind,a_id=a and a.id or "",b_id=b and b.id or "",detail=detail or ""}
+local function log(p,year,kind,a,b,detail,agreement)
+    p.events[#p.events+1]={year=year,kind=kind,a_id=a and a.id or "",b_id=b and b.id or "",detail=detail or "",
+        agreement=agreement}
     if #p.events>128 then table.remove(p.events,1) end
 end
 local function pair_relation(p,a,b)
@@ -49,44 +52,59 @@ local function set_government(world,v,year)
     v.tax_rate=government=="Городская республика" and .055 or (government=="Наследственная монархия" and .09 or .04)
     v.treasury=positive(v.treasury)+positive(v.population)*v.tax_rate*.002
 end
-local function trade(world,p,year)
+-- The route's legacy from/to follows food stock, not the materials debit.
+-- Capture each actual transfer at the ledger, before the next pair can trade.
+local function transfer(from,to,key,amount)
+    local debit,credit=from[key],to[key]
+    from[key]=debit-amount
+    to[key]=credit+amount
+    return {from=from.id,to=to.id,from_region=from.region_id,to_region=to.region_id,
+        from_before=debit,from_after=from[key],to_before=credit,to_after=to[key]}
+end
+function M.record_trade(p,year,a,b,food_from,food_to,food,materials,rel,postings)
+    local route={year=year,from=food_from.id,to=food_to.id,food=food,materials=materials,
+        a_civilization_id=a.civilization_id,b_civilization_id=b.civilization_id,postings=postings}
+    p.trade_routes[#p.trade_routes+1]=route
+    if #p.trade_routes>128 then table.remove(p.trade_routes,1) end
+    if rel then
+        rel.trade_volume=(rel.trade_volume or 0)+food+materials
+        rel.last_trade_year=year
+        rel.attitude=clamp((rel.attitude or 0)+.012, -1,1)
+    end
+    return route
+end
+local function trade(world,p,year,managed,selected_food_route)
     local c,map=world.civilization,world.planet.map
     local settlements=c.settlements
     for i=1,#settlements do
         local a=settlements[i]
-        if a.population>0 then
+        if a.population>0 and not a.k2_local then
             for j=i+1,#settlements do
                 local b=settlements[j]
-                if b.population>0 and a.region_id~=b.region_id and adjacent(map,a.region_id,b.region_id) then
+                if b.population>0 and not b.k2_local and a.region_id~=b.region_id and adjacent(map,a.region_id,b.region_id) then
                     local same=a.civilization_id==b.civilization_id
                     local va,vb=society(c,a.civilization_id),society(c,b.civilization_id)
                     local rel=not same and va and vb and pair_relation(p,va,vb) or nil
                     local allowed=same or (rel and rel.treaty~="war" and (rel.attitude or 0)>-.55)
-                    if allowed then
+                    if allowed and (not managed or managed(world,a,b,year)) then
                         local food_from,food_to,food= nil,nil,0
+                        local postings
                         if a.food>b.food then food_from,food_to=a,b else food_from,food_to=b,a end
-                        if food_from.food>1.25 and food_to.food<.65 then
+                        local already_delivered=selected_food_route and food_from.id==selected_food_route.from
+                            and food_to.id==selected_food_route.to
+                        if not managed and not already_delivered and food_from.food>1.25 and food_to.food<.65 then
                             food=math.min(.35,food_from.food-1.25,1-food_to.food)
-                            food_from.food=food_from.food-food
-                            food_to.food=food_to.food+food
+                            postings={food=transfer(food_from,food_to,"food",food)}
                         end
                         local material_from,material_to,materials=nil,nil,0
                         if a.materials>b.materials then material_from,material_to=a,b else material_from,material_to=b,a end
                         if material_from.materials>1.8 and material_to.materials<.4 then
                             materials=math.min(.20,material_from.materials-1.8,.6-material_to.materials)
-                            material_from.materials=material_from.materials-materials
-                            material_to.materials=material_to.materials+materials
+                            postings=postings or {}
+                            postings.materials=transfer(material_from,material_to,"materials",materials)
                         end
                         if food+materials>0 then
-                            local route={year=year,from=food_from.id,to=food_to.id,food=food,materials=materials,
-                                a_civilization_id=a.civilization_id,b_civilization_id=b.civilization_id}
-                            p.trade_routes[#p.trade_routes+1]=route
-                            if #p.trade_routes>128 then table.remove(p.trade_routes,1) end
-                            if rel then
-                                rel.trade_volume=(rel.trade_volume or 0)+food+materials
-                                rel.last_trade_year=year
-                                rel.attitude=clamp((rel.attitude or 0)+.012, -1,1)
-                            end
+                            M.record_trade(p,year,a,b,food_from,food_to,food,materials,rel,postings)
                         end
                     end
                 end
@@ -157,7 +175,7 @@ function M.initialize(world)
     end
     return p
 end
-function M.step(world,year)
+function M.step(world,year,situations)
     local c=world.civilization
     local p=M.initialize(world)
     if year<=p.last_year then return false end
@@ -165,7 +183,16 @@ function M.step(world,year)
     for _,v in ipairs(c.societies) do if active(v) then set_government(world,v,year) end end
     local relations=ordered_relations(p)
     for _,rel in ipairs(relations) do rel.trade_volume=0 end
-    trade(world,p,year)
+    local managed,selected_food_route
+    if situations then managed,selected_food_route=situations.before_trade(world,year) end
+    trade(world,p,year,managed,selected_food_route)
+    if situations then situations.after_trade(world,p,year) end
+    Passages.procure(world,year,function(from,to,amount,rel,permit)
+        local posting=transfer(from,to,"materials",amount)
+        local route=M.record_trade(p,year,from,to,from,to,0,amount,rel,{materials=posting})
+        route.passage_id=permit
+        return posting
+    end)
     for _,rel in ipairs(relations) do
         local a,b=society(c,rel.a_id),society(c,rel.b_id)
         if a and b and active(a) and active(b) then
@@ -174,12 +201,19 @@ function M.step(world,year)
             rel.attitude=clamp((rel.attitude or 0)+.002*(similarity-.5)-.001*(rel.tension or 0),-1,1)
             rel.tension=clamp((rel.tension or 0)+contacts*.002+.001*(1-math.min(a.stability or .5,b.stability or .5))-
                 math.max(0,rel.attitude)*.001,0,1)
+            -- Coordination only counts a native directed delivery that really ran this year.
+            Projects.partnership(world,rel,year)
             if rel.treaty~="war" and rel.treaty~="alliance" then
                 if rel.attitude>=.65 and (rel.trade_volume or 0)>=.2 then
-                    rel.trust_years=(rel.trust_years or 0)+1
+                    local prior_trust=rel.trust_years or 0
+                    rel.trust_years=prior_trust+1
                     if rel.trust_years>=5 then
+                        local before={treaty=rel.treaty,trust_years=prior_trust,attitude=rel.attitude,
+                            tension=rel.tension,trade_volume=rel.trade_volume}
                         rel.treaty="alliance"
-                        log(p,year,"alliance",a,b,"устойчивое сотрудничество")
+                        local after={treaty=rel.treaty,trust_years=rel.trust_years,attitude=rel.attitude,
+                            tension=rel.tension,trade_volume=rel.trade_volume}
+                        log(p,year,"alliance",a,b,"устойчивое сотрудничество",{before=before,after=after})
                     else rel.treaty="trade" end
                 elseif rel.attitude<-.35 then rel.treaty="neutral" end
             end

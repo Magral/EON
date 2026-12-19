@@ -24,6 +24,28 @@ local function test(name, callback)
     end
 end
 
+test("dry inland relief has seamless joins and preserves wet terraces", require("tests.pixel_relief").run)
+test("local material card distinguishes geology, annual extraction and available stock", require("tests.settlement_materials_view").run)
+test("aquatic settlement reefs grow deterministically within open water", require("tests.pixel_reef").run)
+test("compact settlement foundations stay on supported dry terrain", require("tests.pixel_slope_plots").run)
+
+test("вид: местообитания включают только области с реальной популяцией", function()
+    local world=EON.WorldGen.generate(7600193)
+    local species
+    for _, item in ipairs(world.planet.biosphere.species) do
+        if item.id=="apex" then species=item; break end
+    end
+    local habitats=Observatory.species_habitats(world,species)
+    local seen={}
+    check(#habitats>1 and habitats[1]==Observatory.species_home(world,species))
+    for _,region in ipairs(habitats) do
+        check(not seen[region.biome] and species.populations[region.id]>.5)
+        seen[region.biome]=region.id
+    end
+    check(seen.tundra==9 and seen.alpine==27)
+    check(#Observatory.species_habitats(world,{extinct=true,populations=species.populations})==0)
+end)
+
 local function near(a, b, epsilon)
     return math.abs(a - b) <= (epsilon or 0.0000001)
 end
@@ -1675,9 +1697,24 @@ test("resource starvation can destroy a civilization without resurrecting it",fu
     EON.Civilization.step(w,1)
     check(a.food_security==0 and a.population==0 and v.extinct,"collapse missing")
     check(c.population==0 and c.living_societies==0,"extinct population counted")
+    check(Observatory.civilization_empty(w)=="historical","collapse cannot erase evidence of established society")
     check(c.events[#c.events].kind=="collapse","collapse not recorded")
     local revived=EON.Civilization.found(w,s.id,1,2)
     check(revived==nil,"extinct civilization resurrected")
+end)
+
+test("empty civilization views distinguish biosphere, legacy data and past societies",function()
+    local w={civilization={},planet={biosphere={species={{total_population=.15}}}}}
+    check(Observatory.civilization_empty(w)=="biosphere","fractional life must be visible")
+    w.civilization.legacy_population=5
+    check(Observatory.civilization_empty(w)=="legacy","legacy population is not proof of settlement presence")
+    w.civilization.societies={{population=0,extinct=true}}
+    check(Observatory.civilization_empty(w)=="historical","past society disappears")
+    w.civilization={};w.planet.biosphere.species[1].extinct=true
+    w.planetary={had_civilization=true}
+    check(Observatory.civilization_empty(w)=="historical","retained past evidence must survive empty rosters")
+    w.planetary.had_civilization=false
+    check(Observatory.civilization_empty(w)=="unobserved","extinct species is not observed life")
 end)
 
 test("civilization state migrates idempotently and continues deterministically",function()
@@ -1754,6 +1791,63 @@ local function two_civilizations(seed)
     EON.Politics.initialize(w)
     return w,v1,v2,first,second
 end
+local Situations = require "scripts.situations"
+local function food_case()
+    local w,a,b,ra,rb=two_civilizations(9302)
+    local from,to=unpack(w.civilization.settlements)
+    from.food,to.food=1.5,.20
+    local rel=EON.Politics.relation(w,a.id,b.id)
+    rel.attitude=.4
+    return w,from,to,rel,ra,rb
+end
+
+test("food shortage: open path and neutral relations allow 0.25 surplus",function()
+    local w,from,to,rel=food_case()
+    for i=1,2 do
+        local r=Situations.food_shortage(w,to.id)
+        check(#r.actions==1 and #r.rejected==0)
+        local a=r.actions[1]
+        check(a.kind=="send_food" and a.from==from.id and a.to==to.id)
+        check(a.reason=="reachable_surplus" and a.amount==.25 and a.connected)
+        check(a.stock==1.5 and a.target_stock==.20 and a.attitude==.4 and a.treaty=="neutral")
+        check(from.food==1.5 and to.food==.20 and rel.attitude==.4)
+        check(#w.civilization.politics.trade_routes==0)
+    end
+    to.food=.65
+    check(#Situations.food_shortage(w,to.id).actions==0)
+end)
+
+test("food shortage: no direct path blocks delivery despite surplus",function()
+    local w,from,to,rel,ra,rb=food_case()
+    for _,id in ipairs({ra,rb}) do
+        local neighbors=w.planet.map.regions[id].neighbors
+        for i=#neighbors,1,-1 do
+            if neighbors[i]==ra or neighbors[i]==rb then table.remove(neighbors,i) end
+        end
+    end
+    local r=Situations.food_shortage(w,to.id)
+    check(#r.actions==0 and #r.rejected==1)
+    check(r.rejected[1].reason=="no_direct_path" and not r.rejected[1].connected)
+end)
+
+test("food shortage: reserve of 1.25 leaves no surplus",function()
+    local w,from,to=food_case()
+    from.food=1.25
+    local r=Situations.food_shortage(w,to.id)
+    check(#r.actions==0 and #r.rejected==1)
+    check(r.rejected[1].reason=="no_surplus" and r.rejected[1].connected)
+end)
+
+test("food shortage: war and hostile attitude each block delivery",function()
+    local w,from,to,rel=food_case()
+    rel.treaty="war"
+    local r=Situations.food_shortage(w,to.id)
+    check(#r.actions==0 and r.rejected[1].reason=="war")
+    rel.treaty,rel.attitude="neutral",-.55
+    r=Situations.food_shortage(w,to.id)
+    check(#r.actions==0 and r.rejected[1].reason=="hostile")
+end)
+
 
 test("political institutions evolve from tribal council to a city-state and republic",function()
     local w,source= civilization_fixture(9301)
@@ -1895,6 +1989,26 @@ test("creator consequences survive save and finish exactly once",function()
     check(#loaded.creator.effects==0 and #w.creator.effects==0,"effect never ended")
     check(near(w.planet.map.regions[1].disturbance,loaded.planet.map.regions[1].disturbance),"restoration diverged")
     check(loaded.creator.log[#loaded.creator.log].kind=="effect_complete","completion missing")
+end)
+
+test("creator scenery uses the real region or a scope-appropriate fallback",function()
+    local Context=require "scripts.creator_scene_context"
+    local w=EON.WorldGen.generate(1466206)
+    w.civilization.settlements={
+        {civilization_id="s",region_id=9,population=20},
+        {civilization_id="s",region_id=7,population=20},
+        {civilization_id="s",region_id=8,population=19},
+        {civilization_id="other",region_id=2,population=200},
+        {civilization_id="s",region_id=4,population=0},
+    }
+    local insight={kind="insight",society_id="s"}
+    check(Context.region(w,insight)==nil)
+    check(insight.region_id==nil)
+    check(Context.region(w,{kind="war",society_id="s"})==nil)
+    check(Context.region(w,{kind="insight",society_id="absent"})==nil)
+    check(Context.region(w,{kind="recovery",region_id=8}).id==8)
+    check(Context.region(w,{kind="insight",region_id=9,society_id="s"}).id==9)
+    check(Context.region(w,{kind="war",region_id=999})==nil)
 end)
 
 test("unattended creator events expire without stopping world or spending influence",function()
@@ -3021,6 +3135,129 @@ end)
 
 test("manual release check reads metadata only", function()
     dofile("tests/release_check.lua")
+end)
+
+test("prologue accelerates ordinary seasons without bypassing a warning or repeating after founding", function()
+    local pace=require "scripts.prologue_pace"
+    local normal=.65
+    local world={civilization={societies={}}}
+    check(pace.interval(world,normal,true,false)==normal/6)
+    check(pace.interval(world,normal,true,true)==normal)
+    check(pace.interval(world,normal,false,false)==normal)
+    world.civilization.societies[1]={extinct=true,population=0}
+    check(pace.interval(world,normal,true,false)==normal)
+    world.civilization={societies={},legacy_population=5}
+    check(pace.interval(world,normal,true,false)==normal)
+end)
+
+test("first society handoff resolves the original Chronicle record in a real world", function()
+    local pace=require "scripts.prologue_pace"
+    local world=EON.WorldGen.generate(3874973)
+    local rng=EON.RNG.for_biosphere(world)
+    local last_offer
+    while world.meta.year<90 and not pace.started_societies(world) do
+        EON.Biosphere.season_step(world,rng)
+        local offer=world.creator.pending
+        if offer then
+            last_offer=offer.year
+            check(EON.Creator.choose(world,offer.id,"observe"))
+        end
+    end
+    local entry,species=pace.founding_entry(world)
+    check(entry and entry.year==88 and entry.region_id==97 and species=="filter_feeder")
+    check(last_offer==86 and entry.society_id==world.civilization.societies[1].id)
+    entry.kind="expansion"
+    check(pace.founding_entry(world)==nil,"expansion cannot substitute for founding")
+end)
+
+test("genealogy uses verified links and opens any member through branches", function()
+    dofile("tests/figure_family_tree.lua")
+end)
+
+test("active capacity is not a lifetime family limit", function()
+    dofile("tests/figure_archive.lua")
+end)
+
+test("named founder and verified living descendant through ordinary turns and restart", function()
+    dofile("tests/founding_families.lua")
+end)
+
+test("named figures are saved, without a change in aggregate history", function()
+    dofile("tests/figures.lua")
+end)
+
+test("the Chronicle keeps a witnessed trading path", function()
+    dofile("tests/story_route_evidence.lua")
+end)
+
+test("the Chronicle connects a real school and university without inventing legacy links", function()
+    dofile("tests/story_institutions.lua")
+end)
+
+test("the Chronicle preserves one rejected resettlement option", function()
+    dofile("tests/story_refuge_evidence.lua")
+end)
+
+test("the Chronicle records actual local food production", function()
+    dofile("tests/story_daily_life.lua")
+end)
+
+test("a descendant continues an actual reserve without creating food", function()
+    dofile("tests/figures_work.lua")
+end)
+
+test("story editor leaves routine events out of the playable sequence, not out of the record", function()
+    dofile("tests/story_editor.lua")
+end)
+
+test("historical plains use layered dry ground and independent house foundations", function()
+    dofile("tests/story_steppe.lua")
+end)
+
+test("historical ocean settlements show only their recorded aquatic residents", function()
+    dofile("tests/story_ocean_residents.lua")
+end)
+
+test("epoch readout separates studied technology from the next target", function()
+    dofile("tests/era_panel_readout.lua")
+end)
+
+test("species dossier artwork preserves frame, proportions, and source size", function()
+    dofile("tests/species_dossier.lua")
+end)
+
+test("individual portrait recipes survive an ordinary birth, death and reload in two worlds", function()
+    dofile("tests/figure_portrait.lua")
+end)
+
+test("dated portrait equipment follows witnessed advances without leaking future culture", function()
+    dofile("tests/figure_epoch_style.lua")
+    dofile("tests/figure_epoch_burrow.lua")
+    dofile("tests/figure_epoch_plant.lua")
+    dofile("tests/figure_epoch_history.lua")
+    dofile("tests/figure_epoch_gallery.lua")
+end)
+
+test("figure shortcuts keep the selected bloodline and first recorded life separate", function()
+    dofile("tests/figure_navigation.lua")
+end)
+
+test("species nomenclature agrees across retained chapters, cards and populations", function()
+    dofile("tests/species_names.lua")
+end)
+
+test("revival prose distinguishes two same-named societies without inferring kinship", function()
+    local V=require "scripts.chronicle_view"
+    local e={source="civilization",kind="revival",year=84,region_id=7,society_id="new",predecessor_id="old"}
+    local a={id="old",name="A",species_id="sp",extinct=true,successor_id="new",heritage={year=60}}
+    local b={id="new",name="A",species_id="sp",origin_year=84,predecessor_id="old",extinct=true}
+    local w={meta={year=170},civilization={societies={b,a}}}
+    assert(V.detail(e,w)=="В 60-м году прежняя община распалась. В 84-м в регионе 7 появилось новое поселение того же вида.")
+    local incomplete=V.detail(e,nil)
+    a.successor_id="other"; assert(V.detail(e,w)==incomplete); a.successor_id=b.id
+    a.heritage.year=86; assert(V.detail(e,w)==incomplete); a.heritage.year=60
+    b.species_id="other"; assert(V.detail(e,w)==incomplete); b.species_id=a.species_id
+    w.meta.year=82; assert(V.detail(e,w)==incomplete)
 end)
 
 if failed > 0 then
