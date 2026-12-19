@@ -36,7 +36,11 @@ wait_log() {
 }
 wait_log_after() {
     local marker=$1 next=$2 deadline=$((SECONDS + ${3:-25}))
-    until awk -v marker="$marker" -v next_line="$next" +        'index($0, marker) {armed=1; next} armed && index($0, next_line) {found=1; exit} END {exit !found}' "$out/runtime.log"; do
+    until awk -v marker="$marker" -v next_line="$next" '
+        index($0, marker) { armed=1; next }
+        armed && index($0, next_line) { found=1; exit }
+        END { exit !found }
+    ' "$out/runtime.log"; do
         if (( SECONDS >= deadline )); then echo "Missing marker after $marker: $next"; return 1; fi
         sleep 1
     done
