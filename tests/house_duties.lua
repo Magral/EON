@@ -186,6 +186,12 @@ end
 local workshop_host=chapter_host(done,finale)
 local workshop_result=R.read(finale,done.chronicle.entries)
 assert(workshop_result.paid_entry.id==paid[1].e.id and not ProjectPanel.paid_target(workshop_host,workshop_result.paid_entry))
+do
+    local Personal=require "scripts.figure_personal_duties"
+    local who,row=Personal.chapter(workshop_host,workshop_result)
+    local proof=assert(Personal.document(done,who,row))
+    assert(proof.fact=="Расход на этап: 0,2 ед. материалов" and proof.industry>0)
+end
 
 assert(done.rng_states.biosphere==physical.rng_states.biosphere and town(done,q.town).materials==town(physical,q.town).materials)
 assert(#works(physical,d.id)==0)
@@ -603,6 +609,28 @@ do
     assert(chain and older.person.id==first.a.person and document.chapter_id==first.e.id)
     assert(Biography.transfer(host,actor,row).id==root.."6")
     assert(Biography.read(host,actor):find("Первый этап вёл Шелам.",1,true))
+    local document=assert(Personal.document(done,actor,row))
+    assert(document.fact:find("Поставка: 0,35 ед. пищи",1,true)
+        and document.fact:find("0,04 ед. материалов",1,true))
+    local settlement=require "scripts.figure_settlement_context".snapshot(host,actor.line)
+    local outcome=assert(find(settlement.records,"action_id",id))
+    local story=assert(require("scripts.figure_settlement_story").read(done,outcome,11))
+    assert(story.source:find("Последний груз (453): 0,35 ед. пищи",1,true)
+        and story.source:find("На оба этапа: 0,08",1,true))
+    local older=dup(done)
+    local without_quantity=assert(find(older.chronicle.entries,"id",outcome.chapter_id))
+    without_quantity.data.measure.last.route.amount=nil
+    local legacy=assert(require("scripts.figure_settlement_story").read(older,outcome,11))
+    assert(legacy.source:find("Последний груз: 453 год.",1,true)
+        and legacy.source:find("0,08 ед. местных материалов",1,true)
+        and legacy.places[1].region.id==12 and legacy.places[2].region.id==11,
+        "an otherwise validated settlement row must not lose the old facts when no amount remains")
+    local unknown=dup(done)
+    local incomplete=assert(find(unknown.chronicle.entries,"id",last.e.id))
+    incomplete.data.measure.route.goods=nil
+    local u,a,r=view(unknown,incomplete)
+    local historic=assert(Personal.document(unknown,a,r))
+    assert(historic.fact=="Расход на этап: 0,04 ед. материалов","unrecorded cargo acquires no fabricated unit")
     local anchor={world=done,slot=1}
     assert(Personal.pair_action(host,actor,row,anchor,"paid_pair_previous",Biography.prior_stage))
     assert(Personal.pair_action(host,actor,row,anchor,"paid_pair_return",Biography.prior_stage)

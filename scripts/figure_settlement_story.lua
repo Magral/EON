@@ -6,6 +6,7 @@ local M={}
 local biomes={ocean="Океан",tundra="Тундра",alpine="Горы",grassland="Луга",savanna="Саванна",
     desert="Пустыня",boreal_forest="Хвойный лес",temperate_forest="Умеренный лес",rainforest="Влажный лес",wetland="Болота"}
 local goods={food="пищу",materials="материалы"}
+local cargo_units={food="пищи",materials="материалов"}
 local function natural(n) return type(n)=="number" and n>=1 and n<math.huge and n%1==0 end
 local function number(n) return type(n)=="number" and n>0 and n<math.huge end
 local function qty(n)
@@ -60,7 +61,12 @@ function M.read(w,row,here)
         s.title="Поддержали обмен"
         s.did="Поселения завершили обе работы по поддержке обмена."
         s.effect="С последним подтверждённым грузом передали "..goods[r.goods]..". Эта запись не подтверждает отдельный договор."
-        s.source=("Последний груз: %d год. Израсходовано %s ед. местных материалов."):format(r.year,qty(m.materials))
+        if number(r.amount) then
+            s.source=("Последний груз (%d): %s ед. %s. На оба этапа: %s ед. местных материалов."):format(
+                r.year,qty(r.amount),cargo_units[r.goods],qty(m.materials))
+        else
+            s.source=("Последний груз: %d год. Израсходовано %s ед. местных материалов."):format(r.year,qty(m.materials))
+        end
         place(r.from_region,"ПОСЛЕДНИЙ ГРУЗ · ОТКУДА");place(r.to_region,"КУДА")
         s.direction=true
     elseif row.family=="community_aid" and e then

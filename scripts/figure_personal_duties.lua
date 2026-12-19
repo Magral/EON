@@ -37,6 +37,12 @@ function M.action(self,v,action)
 end
 -- Read exact paid-stage facts, not the assignment or the town's final result.
 -- For exchange the holder is responsible for support, not for shipping the cargo.
+local function amount(v)
+    if v<.00005 then return "меньше 0,0001" end
+    return (("%.4f"):format(v):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
+end
+local received_units={food="пищи",materials="материалов"}
+
 function M.document(w,v,row)
     if row.scope~="person" or row.status~="completed" or row.holder_id~=v.person.id or not labels[row.action] then return end
     local e
@@ -54,7 +60,9 @@ function M.document(w,v,row)
     local m=e.data.measure
     local document={materials=m.materials,stage=work.stage,paid_fact=e,
         other=e.data.other,partner=e.data.partner,destination=e.data.destination}
+    local spent="Расход на этап: "..amount(m.materials).." ед. материалов"
     if work.family=="craft" then
+        document.fact=spent
         document.industry=m.industry_added
         document.title="Переоснащение мастерской"
         document.did="Отвечал за переоснащение. На работу ушла часть местных запасов."
@@ -63,6 +71,8 @@ function M.document(w,v,row)
         local route=m.route
         document.route_amount,document.route_goods=route.amount,route.goods
         document.route_from,document.route_to=route.from_region,route.to_region
+        local units=received_units[route.goods]
+        document.fact=units and ("Поставка: "..amount(route.amount).." ед. "..units.."  ·  "..spent) or spent
         local cargo=route.goods=="food" and "пищу" or route.goods=="materials" and "материалы" or "груз"
         document.title=work.stage==1 and "Первый этап поддержки обмена" or "Второй этап поддержки обмена"
         document.did="Отвечал за поддержку обмена. Из региона "..route.from_region.." в регион "..route.to_region.." доставили "..cargo.."."
@@ -102,10 +112,6 @@ function M.chapter(self,project)
     end
 end
 
-local function amount(v)
-    if v<.00005 then return "меньше 0,0001" end
-    return (("%.4f"):format(v):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
-end
 -- Scoped to the currently opened house. Cache the exact archive projection
 -- across person selection; never scan all houses or rebuild on each redraw.
 function M.house_summary(self,v)
@@ -241,6 +247,9 @@ function M.draw(self,v,g,state,rows,ui)
         ui.wrap(self,dx,top-77-extra,dw-49,document.did,.57,C.text)
         ui.text(self,dx,top-118-extra,"ЧТО ИЗМЕНИЛОСЬ",.48,C.accent)
         ui.wrap(self,dx,top-134-extra,dw-49,document.effect,.57,C.text)
+        if document.fact then
+            ui.text(self,dx,top-172-extra,document.fact,.45,C.accent)
+        end
         if document.place and (ui.habitat or Art.habitat_profile(self.world,document.place.region)) then
             local ih=math.min(93,math.max(49,h-198))-extra
             local art={box=ui.box,text=ui.text,colors=C,panorama=true,civic=true}
