@@ -405,6 +405,20 @@ local function specialty(w,q)
         if field.id==q.field then return field.name end
     end
 end
+-- Name the last funded project, not the current offer or a new discovery.
+local function research_receipt(w,e,region)
+    local d=e and e.data
+    if not (type(d)=="table" and d.family=="research" and d.stage==e.kind
+        and e.region_id==region and type(d.actor)=="string" and e.civilization_id==d.actor
+        and type(d.id)=="string" and d.id~="") then return end
+    local m=d.measure
+    local complete=e.kind=="strategic_finished"
+    if not (type(m)=="table" and (complete and m.reason=="completed" or e.kind=="strategic_failed"
+        and (m.reason=="deadline" or m.reason=="lost_target"))) then return end
+    local name=specialty(w,d)
+    return complete and "ИССЛЕДОВАНИЕ ЗАВЕРШЕНО" or "ИССЛЕДОВАНИЕ НЕ ЗАВЕРШЕНО",
+        name and ("Тема: "..name..".")
+end
 local function presentation(w,q)
     local origin=settlement(w,q.town,q.region,q.actor)
     local target=settlement(w,q.other,q.destination,q.partner)
@@ -674,7 +688,8 @@ function M.draw(s,g,u)
     local pages=math.max(1,math.ceil(#items/2))
     local page=math.min(p.page,pages)
     local visible=math.max(0,math.min(2,#items-2*(page-1)))
-    local outcome=last and (School.outcome(last,items) or Passage.outcome(last,specialty(s.world,{
+    local research_stage,research_theme=research_receipt(s.world,last,p.region)
+    local outcome=research_theme or last and (School.outcome(last,items) or Passage.outcome(last,specialty(s.world,{
         actor=last.civilization_id,field=last.data and last.data.field
     })))
     local h=128+math.max(1,visible)*63+(active and (#active>1 and 33 or 27) or 0)+(last and 25 or 0)
@@ -759,7 +774,8 @@ function M.draw(s,g,u)
         y=y-27
     end
     if last then
-        text(s,u,x,y,w-48,"ПОСЛЕДНЯЯ ЗАПИСЬ: "..(stages[last.kind] or Passage.label(last.kind)).."   ·   ГОД "..last.year,.44,c.muted)
+        local label=research_stage or ("ПОСЛЕДНЯЯ ЗАПИСЬ: "..(stages[last.kind] or Passage.label(last.kind)))
+        text(s,u,x,y,w-48,label.."   ·   ГОД "..last.year,.44,c.muted)
         if outcome then text(s,u,x,y-24,w-48,outcome,.49,c.text) end
     end
     if pages>1 then

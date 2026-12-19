@@ -208,6 +208,42 @@ local function run(region,family,cost)
     while loaded.meta.year<227 do loaded,stop=next_stop(loaded);count=count+1;assert(count<20)end
     local rows=T.strategic_journal(loaded);local last=rows[#rows]
     assert(last and last.data.family==family and last.region_id==region and last.kind~="strategic_supported")
+    if family=="research" then
+        assert(last.kind=="strategic_finished" and last.data.field=="biology")
+        assert(E.Save.save(loaded,"research-completed"))
+        local restored=assert(E.Save.load("research-completed"))
+        local old_stamp=stamp(restored)
+        local outcome=host(restored,region)
+        assert(draw(outcome,960,540).projects_open)
+        press(outcome,"projects_open")
+        for _,width in ipairs({960,1200}) do
+            local buttons,art=draw(outcome,width,540)
+            local read=table.concat(art.texts," ")
+            assert(read:find("ИССЛЕДОВАНИЕ ЗАВЕРШЕНО",1,true)
+                and read:find("Тема: Биология.",1,true) and not buttons.projects_confirm)
+        end
+        press(outcome,"projects_close")
+        assert(stamp(restored)==old_stamp and outcome.selected_region==region)
+        -- The family alone cannot turn an incomplete legacy/mismatched
+        -- receipt into a named research outcome.
+        for _,remove in ipairs({
+            function(e) e.data.stage=nil end,
+            function(e) e.data.actor="other_society" end,
+            function(e) e.data.measure.reason=nil end,
+        }) do
+            local uncertain=copy(restored)
+            local journal=uncertain.chronicle.strategic_projects.journal
+            remove(journal[#journal])
+            local h=host(uncertain,region)
+            assert(draw(h,960,540).projects_open)
+            press(h,"projects_open")
+            local _,art=draw(h,960,540)
+            local read=table.concat(art.texts," ")
+            assert(read:find("ПОСЛЕДНЯЯ ЗАПИСЬ",1,true)
+                and not read:find("ИССЛЕДОВАНИЕ ЗАВЕРШЕНО",1,true)
+                and not read:find("Тема: Биология.",1,true))
+        end
+    end
     print("UI DOMAIN",w.meta.seed,region,r.data.family,cost,r.year,last.kind,last.year,last.data.completed)
 end
 run(44,"research",10)
