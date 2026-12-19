@@ -69,6 +69,57 @@ local View=require "scripts.passage_project_view"
 local guest=assert(E.Civilization.region(w,60))
 local host=assert(E.Civilization.region(w,59))
 assert(materials.work_possible and materials.current_amount>0 and school.work_possible)
+do
+    local Panel=require "scripts.strategic_project_panel"
+    local UI=require "scripts.civilization_turn_ui"
+    local Chronicle=require "scripts.chronicle_view"
+    local function host(world)
+        local s={world=world,world_index=1,selected_region=1,turn_clock=true,view="map",layer="biome",buttons={}}
+        UI.restore(s)
+        return s,Chronicle.links(world,s.history_event)
+    end
+    local function enter(s,r) s.view,s.selected_region,s.layer="map",r,"biome" end
+    local function no_save() error("opening or closing the contract list is read-only") end
+    local s,e=host(w)
+    assert(e.id==372 and e.kind=="strategic_finished" and e.data.family=="partnership" and e.region_id==60)
+    assert(not Panel.contract_target(s,copy(e))) -- identity, not a copied matching record
+    local scope=assert(Panel.contract_target(s,e))
+    assert(scope.region==60 and scope.destination==59 and scope.stamp==materials.stamp)
+    s.world_index=2
+    assert(not Panel.open_contract(s,e,enter))
+    s.world_index=1
+    assert(Panel.open_contract(s,e,enter) and s.view=="map" and s.selected_region==60 and not s.projects_sheet.quote)
+    local gpio,math3=gui,vmath
+    gui={set_size=function()end,set_line_break=function()end}
+    vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
+    local labels,buttons={},{}
+    local function draw()
+        Panel.draw(s,{width=960,height=540,margin=17,side_left=654,side_width=280},{
+            colors={},box=function()return {}end,
+            text=function(_,_,_,line) labels[line]=true;return {}end,
+            button=function(_,_,_,_,_,_,action) buttons[action]=true end,
+        })
+    end
+    draw()
+    assert(labels["ДОГОВОРЫ   /   РЕГИОН 60"] and labels["Обучение: Энергетика"]
+        and buttons.projects_close and not buttons.projects_confirm)
+    local choices=s.projects_sheet.visible
+    assert(#choices==2 and choices[1].quote.kind=="materials" and choices[2].quote.kind=="schools"
+        and choices[1].quote.project==scope.project and choices[2].quote.project==scope.project)
+    assert(Panel.action(s,"projects_pick_2",no_save) and s.projects_sheet.quote.kind=="schools")
+    assert(Panel.action(s,"projects_list",no_save) and not s.projects_sheet.quote)
+    assert(Panel.action(s,"projects_close",no_save) and not s.projects_sheet and s.history_event==e.id
+        and s.view=="history" and UI.can_continue_chapter(s) and stamp(s.world)==base)
+    gui,vmath=gpio,math3
+    local blocked=copy(w)
+    local _,soc=E.Civilization.region(blocked,60)
+    soc.treasury=0; soc.science.energy_supply=0
+    local b,be=host(blocked)
+    assert(#T.passage_offers(blocked,60)==2 and not Panel.contract_target(b,be))
+    s.history_event=e.id-1
+    assert(not Panel.contract_target(s,e) and not Panel.open_contract(s,e,enter))
+    print("CURRENT CONTRACT CHOICES",w.meta.seed,w.meta.year,e.id,scope.region,scope.destination,#choices,"read-only return")
+end
 local mv=View.describe(materials,"passage_sign",guest,host)
 local sv=View.describe(school,"passage_sign",guest,host,"Энергетика")
 assert(mv.aim:find("Сейчас можно заказать",1,true)
@@ -297,6 +348,29 @@ for _,case in ipairs({{m,"passage_traded","Договор принёс мате�
     assert(completed.signed_contract==start and contract==start and prior==source and worked==finish)
     for _,chapter in ipairs({source,start,finish}) do
         exact_sites(remembered,chapter,Chronicle.project_result(chapter,saved_entries),60,59)
+    end
+    local DeliveryMap=require "scripts.chronicle_delivery_map"
+    assert(not DeliveryMap.read(remembered,start),"a signed right is not a paid delivery, even if later used")
+    assert(not DeliveryMap.read(remembered,source),"do not mix a paired treaty chapter with the separate delivery")
+    if kind=="passage_traded" then
+        local c=assert(DeliveryMap.read(remembered,finish))
+        assert(c.entry==finish.id and c.year==493 and c.goods=="materials"
+            and c.amount==finish.data.measure.amount and c.sites[1].id==59 and c.sites[2].id==60)
+        local bad=copy(finish)
+        assert(not DeliveryMap.read(remembered,bad),"detached receipt")
+        saved_entries[#saved_entries+1]=bad
+        assert(not DeliveryMap.read(remembered,finish),"ambiguous archive receipt")
+        saved_entries[#saved_entries]=nil
+        local r=remembered.planet.map.regions[59]
+        local x=r.x;r.x=-1
+        assert(not DeliveryMap.read(remembered,finish),"missing exact Globe coordinate")
+        r.x=x
+        local posted=finish.data.measure.posting
+        local original=posted.to_after;posted.to_after=posted.to_before
+        assert(not DeliveryMap.read(remembered,finish),"no receipt without the two matching debits")
+        posted.to_after=original
+    else
+        assert(not DeliveryMap.read(remembered,finish),"an actual school visit is not a shipment")
     end
     assert(not Sites.read(remembered,start,Chronicle.project_result(start,{start,finish})))
     local pruned={planet=remembered.planet,chronicle={entries={start,finish}}}

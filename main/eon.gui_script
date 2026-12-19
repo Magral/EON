@@ -1010,7 +1010,11 @@ local function draw_planet_modes(self,g,legend)
         end
         if cached.title then legend="СЛОЙ: "..cached.title.."   ·   ПОСЕЛЕНИЯ: ЗОЛОТО" end
     end
-    if self.history_visit and self.history_visit_kind=="DISPERSAL" then
+    if self.history_visit_delivery then
+        local paint=self.pixel_paint
+        legend=paint and paint.cam.mode=="orbit" and "МЕСТА ИЗ ЗАПИСИ  ·  ТЕКУЩИЕ ПОСТАВКИ СКРЫТЫ"
+            or "ТЕКУЩАЯ МЕСТНОСТЬ  ·  РЕГИОН "..self.selected_region
+    elseif self.history_visit and self.history_visit_kind=="DISPERSAL" then
         legend="ПОДЛЁДНАЯ НИША  ·  МЕТКА ХРОНИКИ"
     elseif self.history_visit and self.history_visit_kind=="TIDAL SURVEY" then
         legend="ДВА БЕРЕГА  ·  МЕТКИ ЗАМЕРА, НЕ МАРШРУТ"
@@ -1022,7 +1026,8 @@ local function draw_map(self, g)
     local species = selected_species(self)
     local map = self.world.planet.map
     self.map_geometry = g
-    if require("pixel.scene").draw(self,g,{pie=add_pie,box=add_box,modes=draw_planet_modes}) then clear_particles(self); return end
+    if require("pixel.scene").draw(self,g,{pie=add_pie,box=add_box,modes=draw_planet_modes,
+        archival_delivery=self.history_visit_delivery~=nil}) then clear_particles(self); return end
     local biome_colors = self.biome_colors
     -- Only these two layers sample the selected species. A change of portrait
     -- should not re-rasterize continents, weather, or any of the other layers.
@@ -3649,12 +3654,18 @@ end
 -- Keep historical evidence distinct from the present-day, isolated stock.
 local K2History = require "scripts.k2_history_view"
 local HISTORY_REGION_FOCUS="CHRONICLE REGION"
+local DeliveryMap=require "scripts.chronicle_delivery_map"
 local function history_site(self,event)
     return K2History.visit(self.world,event) or K2History.tidal_visit(self.world,event)
         or ChronicleView.microshield_site(self.world,event)
 end
 
 local function draw_history_visit(self,g)
+    local delivery=DeliveryMap.active(self)
+    if delivery then
+        return DeliveryMap.draw(self,g,delivery,
+            {box=add_box,text=add_text,pie=add_pie,button=add_button,colors=COLORS},require("pixel.scene").point)
+    end
     if not self.history_visit or self.history_visit_kind==HISTORY_REGION_FOCUS then return false end
     local e=ChronicleView.links(self.world,self.history_visit)
     local c=history_site(self,e)
@@ -4056,6 +4067,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         if next_here then actions[#actions+1]={label,action}
         else add_button(self,x,y,width,height,label,action,primary) end
     end
+    local destination_on_map=require("pixel.scene").enabled() and DeliveryMap.read(self.world,event,project)
     if family then
         local on_map=not first and require("pixel.scene").enabled() and ChronicleView.recorded_site(self.world,event.id)
         local width=math.min(w/3-9,214)
@@ -4068,7 +4080,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         local width=math.min(w/3-9,214)
         footer(cx-width*(on_map and 1.05 or .53),59,width,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
         footer(cx+(on_map and 0 or width*.53),59,width,34,"ЛИЧНОЕ ДЕЛО","history_paid_open",true)
-        if on_map then footer(cx+width*1.05,59,width,34,"НА КАРТЕ","history_site",false) end
+        if on_map then
+            footer(cx+width*1.05,59,width,34,destination_on_map and "МЕСТА ПОСТАВКИ" or "НА КАРТЕ",
+                destination_on_map and "history_delivery" or "history_site",false)
+        end
     elseif first then footer(cx,59,228,34,"К ПЛАНЕТЕ","founding_return",true)
     elseif site and require("pixel.scene").enabled() then
         footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
@@ -4084,6 +4099,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
             footer(cx+120,59,228,34,"К РЕГИОНУ "..project.recipient,"history_recipient",true)
         end
+    elseif destination_on_map then
+        footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
+        footer(cx+120,59,228,34,"МЕСТА ПОСТАВКИ","history_delivery",true)
     elseif require("pixel.scene").enabled() and ChronicleView.recorded_site(self.world,event.id) then
         footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
         footer(cx+120,59,228,34,"НА КАРТЕ","history_site",true)
@@ -4093,11 +4111,14 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     else footer(cx,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false) end
     if next_here then
         if require("pixel.scene").enabled() then
-            local school,followup=require("scripts.strategic_project_panel").chapter_target(self,event)
+            local projects=require "scripts.strategic_project_panel"
+            local school,followup=projects.chapter_target(self,event)
             if school then
                 local label=followup=="outreach_lesson" and "К УРОКУ"
                     or followup=="workshop_retool" and "К ОСНАЩЕНИЮ" or "ПРОЕКТЫ ШКОЛЫ"
                 actions[#actions+1]={label,"history_school_projects"}
+            elseif projects.contract_target(self,event) then
+                actions[#actions+1]={"К ДОГОВОРАМ","history_contract_choices"}
             end
         end
         actions[#actions+1]={"СЛЕДУЮЩЕЕ СОБЫТИЕ","turn_go"}
@@ -5721,7 +5742,7 @@ local function render(self)
                 .62,COLORS.text)
         end
         add_button(self,center,94,194,33,"ВЕРНУТЬСЯ К ГЛАВЕ","story_open",true)
-    elseif self.view=="map" and self.history_visit_kind==HISTORY_REGION_FOCUS then
+    elseif self.view=="map" and self.history_visit_kind==HISTORY_REGION_FOCUS and not DeliveryMap.active(self) then
         local recipient=self.history_visit_recipient
         local record=ChronicleView.recorded_site(self.world,self.history_visit,recipient and "recipient" or nil)
         if record then
@@ -5900,6 +5921,7 @@ local function set_world(self, world, index, save_blocked)
     self.species_habitat_owner, self.species_habitat_biome = nil, nil
     self.history_reading_site=nil
     self.history_visit,self.history_visit_kind,self.history_visit_recipient,self.history_visit_turn=nil,nil,nil,nil
+    self.history_visit_delivery=nil
     self.pixel_focus_region,self.pixel_focus_kind=nil,nil
     if world.planet.shaorn_origin then
         local origin=EON.ShaornWater.status(world)
@@ -6584,12 +6606,12 @@ local function apply_action(self, action)
         and (action:sub(1,5)=="view_" or action:sub(1,6)=="layer_" or action=="history_list" or action=="founding_open" or action=="story_open") then
         self.history_reading_site=nil
     end
-    if action=="history_school_projects" or action=="history_lesson_joint" then
+    if action=="history_school_projects" or action=="history_lesson_joint" or action=="history_contract_choices" then
         local e=ChronicleView.links(self.world,self.history_event)
         local school=action=="history_school_projects"
         if e and require("pixel.scene").enabled() and (not school or TurnUI.can_continue_chapter(self)) then
             local Panel=require "scripts.strategic_project_panel"
-            local open=school and Panel.open_school or Panel.open_lesson
+            local open=school and Panel.open_school or action=="history_contract_choices" and Panel.open_contract or Panel.open_lesson
             open(self,e,function(host,r)
                 Navigation.show(host,"map")
                 host.map_layers.map,host.layer="biome","biome"
@@ -6601,17 +6623,42 @@ local function apply_action(self, action)
         end
         self.scene_dirty=true
         return
-    elseif (action=="history_site" or action=="history_recipient") and self.view=="history" and not self.creator_modal then
+    elseif (action=="history_delivery_from" or action=="history_delivery_to") and not self.creator_modal then
+        local active=DeliveryMap.active(self)
+        local e=active and ChronicleView.links(self.world,active.entry)
+        local delivery=e and DeliveryMap.read(self.world,e)
+        local i=action=="history_delivery_from" and 1 or 2
+        if delivery and require("pixel.scene").enabled() then
+            self.history_visit_delivery.receipt=delivery
+            self.selected_region,self.region_species_pinned=delivery.sites[i].id,false
+            require("pixel.scene").focus(self,self.selected_region,HISTORY_REGION_FOCUS)
+            if self.android_probe then
+                print(("EON CHRONICLE DELIVERY SITE id=%d role=%s region=%d"):format(e.id,
+                    i==1 and "sender" or "recipient",self.selected_region))
+            end
+            sync_audio(self)
+            self.scene_dirty=true
+        end
+        return
+    elseif (action=="history_site" or action=="history_recipient" or action=="history_delivery")
+        and self.view=="history" and not self.creator_modal then
         local e=ChronicleView.links(self.world,self.history_event)
-        local recipient=action=="history_recipient"
-        local c=not recipient and history_site(self,e)
-        local record=not c and e and ChronicleView.recorded_site(self.world,e.id,recipient and "recipient" or nil)
+        local recipient,shipment=action=="history_recipient",action=="history_delivery"
+        local c=not recipient and not shipment and history_site(self,e)
+        local delivery=shipment and e and DeliveryMap.read(self.world,e)
+        local record=delivery and {region_id=delivery.sites[2].id}
+            or not shipment and not c and e and ChronicleView.recorded_site(self.world,e.id,recipient and "recipient" or nil)
         local site=c or record
         if site and require("pixel.scene").enabled() then
             self.school_chapter_origin,self.school_project_link=nil,nil
             self.history_visit_turn=TurnUI.chapter_visit(self,e)
             self.history_visit,self.history_reading_site=e.id,e.id
             self.history_visit_recipient=recipient or nil
+            self.history_visit_delivery=delivery and {world=self.world,slot=self.world_index,receipt=delivery} or nil
+            if delivery and self.android_probe then
+                print(("EON CHRONICLE DELIVERY MAP id=%d year=%d from=%d to=%d"):format(e.id,delivery.year,
+                    delivery.sites[1].id,delivery.sites[2].id))
+            end
             self.selected_region,self.region_species_pinned=site.region_id,false
             self.map_layers.map="biome"
             Navigation.show(self,"map")

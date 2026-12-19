@@ -83,10 +83,10 @@ local function paid_step(e,actor)
     end
 end
 
-local function recorded(w,event)
+local function recorded(w,event,source)
     if not (type(w)=="table" and type(w.meta)=="table" and type(w.meta.year)=="number"
         and type(w.chronicle)=="table" and type(w.chronicle.entries)=="table" and type(event)=="table"
-        and event.source=="strategy" and site(event.id) and site(event.year) and event.year<=w.meta.year) then return end
+        and event.source==source and site(event.id) and site(event.year) and event.year<=w.meta.year) then return end
     local retained
     for _,row in ipairs(w.chronicle.entries) do
         if type(row)=="table" and (row.id==event.id or row.ref==event.ref) then
@@ -127,7 +127,7 @@ local function latest_community_shipment(w,e,project)
 end
 function M.read_paid_exchange(w,event,project)
     local d=type(event)=="table" and event.data
-    if not (type(d)=="table" and d.family=="partnership" and recorded(w,event)) then return end
+    if not (type(d)=="table" and d.family=="partnership" and recorded(w,event,"strategy")) then return end
     local route,latest
     if event.kind=="strategic_work" then
         if not Duty.evidence(event) then return end
@@ -148,6 +148,21 @@ function M.read_paid_exchange(w,event,project)
     if out then
         out[1].role,out[2].role="ОТПРАВИЛИ","ПОЛУЧИЛИ"
         out.last_shipment=latest
+        out.shipment_year,out.goods,out.amount=route.year,route.goods,route.amount
+        return out
+    end
+end
+
+-- A signature, a planned order and a school visit are not shipments.
+function M.read_shipment(w,event,project)
+    if event.kind~="passage_traded" then return M.read_paid_exchange(w,event,project) end
+    if not recorded(w,event,"passage") then return end
+    local proof=Chronicle.project_result(event,w.chronicle.entries)
+    if not proof then return end
+    local m=event.data.measure
+    local out=places(w,m.posting.from_region,m.posting.to_region)
+    if out then
+        out.shipment_year,out.goods,out.amount=event.year,"materials",m.amount
         return out
     end
 end

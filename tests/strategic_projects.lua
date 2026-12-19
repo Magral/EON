@@ -257,6 +257,22 @@ local actual=community.data.measure.last.route
 local sites=assert(Sites.read_paid_exchange(connected,community,community_prose))
 assert(sites.last_shipment and sites[1].region.id==actual.from_region and sites[2].region.id==actual.to_region
     and sites[1].role=="ОТПРАВИЛИ" and sites[2].role=="ПОЛУЧИЛИ")
+local DeliveryMap=require "scripts.chronicle_delivery_map"
+local c=assert(DeliveryMap.read(connected,community))
+assert(c.entry==community.id and c.year==actual.year and c.goods==actual.goods and c.amount==actual.amount
+    and c.sites[1].id==59 and c.sites[2].id==60)
+local visit={world=connected,world_index=1,view="map",layer="biome",history_visit=community.id,
+    history_reading_site=community.id,history_visit_kind="CHRONICLE REGION",
+    history_visit_delivery={world=connected,slot=1,receipt=c}}
+assert(DeliveryMap.active(visit)==c)
+local TurnUI=require "scripts.civilization_turn_ui"
+local _,link=TurnUI.label(visit)
+assert(not TurnUI.ready(visit) and link=="history_return")
+visit.world_index=2
+assert(not DeliveryMap.active(visit))
+visit.world_index=1
+require("scripts.k2_history_view").clear_focus(visit)
+assert(not DeliveryMap.active(visit) and not visit.history_visit_delivery)
 assert(not Sites.read_paid_exchange(connected,row(connected,"strategic_supported","partnership"),community_prose))
 assert(not Sites.read_paid_exchange(stalled,community,community_prose))
 for _,e in ipairs(connected.chronicle.entries) do

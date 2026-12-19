@@ -10,6 +10,7 @@ local DutyPanel=require "scripts.house_duty_panel"
 local FoundingCourse=require "scripts.founding_course_offer"
 local House=require "scripts.house_duties"
 local TurnUI=require "scripts.civilization_turn_ui"
+local Navigation=require "scripts.ui_navigation"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН",
@@ -200,9 +201,24 @@ local function state(s)
     s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry,right=right,preparation=preparation,school=school}
     return items,a,entry,right,preparation,school
 end
--- House choices are a read-only projection of the normal, stamped project list.
+local function matching_contract(origin,q)
+    return q.project==origin.project and q.town==origin.town and q.actor==origin.actor
+        and q.other==origin.other and q.partner==origin.partner and q.region==origin.region
+        and q.destination==origin.destination
+end
+-- The modal is still the ordinary Projects list and actions, scoped to the
+-- exact worked edge. No quote is chosen by opening it.
 local function visible_state(s,p)
     local items,active,last,right,prep,school=state(s)
+    if p and p.contract_origin then
+        local filtered={}
+        for _,item in ipairs(items) do
+            if (item.flow=="passage_sign" or item.flow=="passage_act")
+                and matching_contract(p.contract_origin,item.quote) then filtered[#filtered+1]=item end
+        end
+        return filtered
+    end
+    -- House choices are a read-only projection of the normal, stamped list.
     if not (p and p.house_choices) then return items,active,last,right,prep,school end
     local filtered={}
     for _,item in ipairs(items) do
@@ -291,6 +307,58 @@ function M.chapter_target(s,event,recheck)
     s.school_project_link={world=w,slot=s.world_index,event=event,
         year=y,season=z,echo=e,sequence=seq,region=region,followup=family,key=followup and followup.key}
     return region,family,followup
+end
+local function contract_chapter(w,id,ref)
+    local result
+    for _,entry in ipairs(w.chronicle.entries) do
+        if entry.id==id or entry.ref==ref then
+            if result or entry.id~=id or entry.ref~=ref then return end
+            result=entry
+        end
+    end
+    return result
+end
+function M.contract_target(s,event,refresh)
+    local d=type(event)=="table" and event.data
+    if not (type(d)=="table" and event.source=="strategy" and event.kind=="strategic_finished"
+        and d.family=="partnership" and type(d.id)=="string" and type(event.ref)=="string"
+        and s.view=="history" and s.history_event==event.id and not s.projects_sheet
+        and not s.turn_review and not s.story_run and not s.story_open
+        and available_context(s,false,s.history_reading_site==event.id)
+        and TurnUI.can_continue_chapter(s)) then return end
+    local w=s.world
+    if event.year~=w.meta.year then return end
+    local y,z,e,seq=w.meta.year,w.planet.climate.season_index,w.creator.influence,w.chronicle.sequence
+    local cache=s.contract_project_link
+    if not refresh and cache and cache.world==w and cache.slot==s.world_index and cache.event==event
+        and cache.year==y and cache.season==z and cache.echo==e and cache.sequence==seq then return cache.target end
+    cache={world=w,slot=s.world_index,event=event,year=y,season=z,echo=e,sequence=seq}
+    s.contract_project_link=cache
+    local proof=contract_chapter(w,event.id,event.ref)==event and ProjectResult.read(event)
+    if not proof or proof.exchange_credential~=true then return end
+    local origin={slot=s.world_index,seed=w.meta.seed,year=y,season=z,id=event.id,ref=event.ref,
+        project=d.id,town=d.town,actor=d.actor,other=d.other,partner=d.partner,
+        region=event.region_id,destination=d.destination,filter=s.history_filter,offset=s.history_offset}
+    for _,q in ipairs(Turn.passage_offers(w,origin.region)) do
+        if type(q.key)=="string" and type(q.stamp)=="string" and (q.kind=="materials" or q.kind=="schools")
+            and matching_contract(origin,q) and not q.consent and q.work_possible==true then
+            origin.stamp=q.stamp
+            cache.target=origin
+            return origin
+        end
+    end
+end
+local function return_contract(s,origin)
+    local w=s.world
+    if origin.slot~=s.world_index or origin.seed~=w.meta.seed or origin.year~=w.meta.year
+        or origin.season~=w.planet.climate.season_index then return end
+    local status=Turn.status(w)
+    local event=status and status.phase=="chapter" and status.event_id==origin.id
+        and contract_chapter(w,origin.id,origin.ref)
+    if not event then return end
+    Navigation.show(s,"history")
+    s.history_event,s.history_filter,s.history_offset=event.id,origin.filter,origin.offset
+    s.contract_project_link=nil
 end
 -- The earlier lesson can point to work today, not claim that it
 -- happened then. Both the exact retained receipt and live quote must agree.
@@ -467,7 +535,8 @@ function M.draw(s,g,u)
     local c=u.colors
     local echo="ЭХО: "..number(s.world.creator.influence).."   ·   ВРЕМЯ СТОИТ"
     local function close(x,y,w)
-        u.button(s,x,y,w,34,p.paid_return and "К ЛИЧНОМУ ДЕЛУ" or p.house_return and "К РОДУ" or "ЗАКРЫТЬ","projects_close",false)
+        u.button(s,x,y,w,34,p.paid_return and "К ЛИЧНОМУ ДЕЛУ" or p.house_return and "К РОДУ"
+            or p.contract_origin and "К ЗАПИСИ" or "ЗАКРЫТЬ","projects_close",false)
     end
     if DutyPanel.draw(s,p,g,u,Turn,scene,text,number,
         p.duty_mode=="appoint" and p.quote and quote_view(s.world,p.quote,p.flow) or nil) then return end
@@ -576,7 +645,7 @@ function M.draw(s,g,u)
     if school then h=h+129 end
     if duties[1] then h=h+34 end
     local x,top,bottom,w=scene(s,g,u,h)
-    u.text(s,x,top-23,(p.house_choices and "ПОРУЧЕНИЯ РОДУ" or "ПРОЕКТЫ").."   /   РЕГИОН "..p.region,.62,c.selected)
+    u.text(s,x,top-23,(p.house_choices and "ПОРУЧЕНИЯ РОДУ" or p.contract_origin and "ДОГОВОРЫ" or "ПРОЕКТЫ").."   /   РЕГИОН "..p.region,.62,c.selected)
     u.text(s,x,top-49,echo,.44,c.muted)
     local y=top-93
     if school then
@@ -609,6 +678,10 @@ function M.draw(s,g,u)
         s.buttons[#s.buttons+1]={node=hit,action="projects_pick_"..i}
         u.box(s,x,y+26,w-40,1.4,available and c.accent or c.border)
         local title=q.command=="close" and q.title or offer.list_title or offer.title
+        if p.contract_origin and flow=="passage_sign" and q.kind=="schools" then
+            local field=specialty(s.world,q)
+            if field then title="Обучение: "..field end
+        end
         if p.house_choices and q.family=="partnership" then title=title.." · регион "..q.destination end
         text(s,u,x,y+9,w-88,title,.58,c.text)
         local caption=item.funded and ("РЕГИОН "..q.destination.."   ·   "..number(q.cost).." ЭХО")
@@ -778,6 +851,21 @@ function M.open_paid(s,e,enter)
     s.scene_dirty=true
     return true
 end
+function M.open_contract(s,event,enter)
+    local cache=s.contract_project_link
+    local drawn=cache and cache.world==s.world and cache.slot==s.world_index and cache.event==event and cache.target
+    if not drawn or type(enter)~="function" then return false end
+    local target=M.contract_target(s,event,true)
+    if not target or target.stamp~=drawn.stamp then return false end
+    s.history_reading_site=nil
+    enter(s,target.region)
+    if not eligible(s) then return false end
+    open(s)
+    s.projects_sheet.contract_origin=target
+    probe(s,"CONTRACT CHOICES",target.project)
+    s.scene_dirty=true
+    return true
+end
 function M.open_school(s,event,enter)
     local drawn=s.school_project_link
     if not (drawn and drawn.region and drawn.world==s.world and drawn.slot==s.world_index
@@ -870,7 +958,11 @@ function M.action(s,action,persist,focus,return_house,return_paid)
             probe(s,"CLOSE")
             s.projects_sheet=nil
             if p.paid_return and type(return_paid)=="function" then return_paid(s,p.paid_return)
-            elseif p.house_return and type(return_house)=="function" then return_house(s,p.house_return) end
+            elseif p.house_return and type(return_house)=="function" then return_house(s,p.house_return)
+            elseif p.contract_origin then
+                return_contract(s,p.contract_origin)
+                probe(s,"CONTRACT RETURN",p.contract_origin.id)
+            end
         elseif action=="projects_list" then
             DutyPanel.clear(p)
             p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=nil,nil,nil,nil,nil,nil

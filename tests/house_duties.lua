@@ -375,6 +375,11 @@ do
     assert(sites[1].region==finished.planet.map.regions[route.from_region]
         and sites[2].region==finished.planet.map.regions[route.to_region]
         and sites[1].role=="ОТПРАВИЛИ" and sites[2].role=="ПОЛУЧИЛИ")
+    local DeliveryMap=require "scripts.chronicle_delivery_map"
+    local delivery=assert(DeliveryMap.read(finished,paid.e))
+    assert(delivery.entry==404 and delivery.year==452 and delivery.goods=="food" and delivery.amount==route.amount
+        and delivery.sites[1].id==12 and delivery.sites[2].id==11 and paid.e.region_id==11)
+    assert(not DeliveryMap.read(twice,paid.e) and not DeliveryMap.read(finished,dup(paid.e)))
     assert(R.read(paid.e).paid_entry==paid.e,"do not replace the linked personal receipt")
     assert(not Sites.read_paid_exchange(twice,paid.e),"a supported exchange is not a shipment")
     assert(not Sites.read_paid_exchange(finished,dup(paid.e)),"detached look-alike is not a retained receipt")

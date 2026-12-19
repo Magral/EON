@@ -254,6 +254,9 @@ function M.draw(self,g,a)
   if sx then a.pie(self,sx,sy,15,15,V(.92,.9,.72,.44)) end
  end
  local towns,routes=Observations.live(w)
+ -- A receipt visit still shows today's real settlements. Today's trade
+ -- arrows would be easy to mistake for the older shipment on its sidebar.
+ if a.archival_delivery then routes={} end
  local cyan=V(.37,.95,1,1)
  local visible=false
  for _,r in ipairs(routes) do
@@ -287,7 +290,8 @@ function M.draw(self,g,a)
  -- The line is a relation between two projected settlement pins, not a
  -- navigable path. Keep a single local mark in a separate, undirected lane.
  local permit
- for _,p in ipairs(Observations.unused_passages(w,selected and selected.id,towns)) do
+ local rights=not a.archival_delivery and Observations.unused_passages(w,selected and selected.id,towns) or {}
+ for _,p in ipairs(rights) do
   local ax,ay=point(p.from)
   local bx,by=point(p.to)
   if ax and bx then

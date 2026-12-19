@@ -385,6 +385,8 @@ local function exact_grid(map,id)
         and (r.y-1)*map.width+r.x==id then return r end
 end
 
+M.map_region=exact_grid
+
 -- The spotlight is only the current persisted turn, not a promotion or
 -- reordering of journal rows. A historical group is not the current group.
 function M.turn_focus(world,status,group,index)
