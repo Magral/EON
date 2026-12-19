@@ -132,8 +132,7 @@ local function read_project(e,entries)
         and debit(m.recipient_before,m.recipient_after,m.recipient_materials)
         and near(total.knowledge,m.knowledge) then
         return {title="Урок у соседей",recipient=d.destination,
-            body=("Школа региона %d провела урок для поселения в регионе %d. Поселение получило %s очка знаний."):
-                format(r,d.destination,number(m.knowledge,5))}
+            body="На этот урок учителя приехали к соседям. Школа выделила материалы для занятия, но не она одна: часть взяли из запасов самого поселения."}
     elseif d.family=="joint_research" and pair(e,d) and fields[d.field]
         and m.learner==d.town and m.teacher==d.other and m.field==d.field and id(m.lesson)
         and positive(m.teacher_work) and positive(m.learner_work) and positive(m.knowledge)
@@ -143,12 +142,12 @@ local function read_project(e,entries)
         local lesson=earlier_lesson(e,d,m,entries)
         if lesson then
             return {title="Совместное исследование",lesson=lesson,
-                body=("Сначала школа региона %d провела урок для поселения в регионе %d. Позже оба поселения завершили совместную работу по %s."):
-                    format(d.destination,r,fields[d.field])}
+                body=("В %d-м сюда приезжали с уроком. Тогда знания шли от соседей. Теперь оба поселения вложили труд и материалы, и работу по %s они закончили вместе."):
+                    format(lesson.year,fields[d.field])}
         end
         return {title="Совместное исследование",
-            body=("Поселения регионов %d и %d объединили работу по %s. Общество получило ещё %s очка исследований."):
-                format(r,d.destination,fields[d.field],number(m.knowledge,5))}
+            body=("Поселения в регионах %d и %d закончили общую работу по %s. Каждое выполнило свою часть и выделило на неё материалы."):
+                format(r,d.destination,fields[d.field])}
     elseif d.family=="workshop_retool" and positive(m.industry_added)
         and near(m.industry_after,type(m.industry_before)=="number" and m.industry_before+m.industry_added)
         and debit(m.material_before,m.material_after,m.materials) then

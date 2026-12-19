@@ -244,7 +244,9 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
             assert(paid.materials==.06 and paid.recipient_materials==.02
                 and math.abs(paid.material_before-paid.material_after-.06)<1e-10
                 and math.abs(paid.recipient_before-paid.recipient_after-.02)<1e-10)
-            assert(prose.body:find("поселения в регионе "..neighbor,1,true) and prose.recipient==neighbor)
+            assert(prose.recipient==neighbor and prose.body:find("Школа выделила материалы",1,true)
+                and prose.body:find("из запасов самого поселения",1,true)
+                and not prose.body:find("очка знаний",1,true))
             local historical=assert(Chronicle.recorded_site(done,event.id,"recipient"))
             assert(historical.event_id==event.id and historical.region_id==neighbor and historical.year==event.year)
             assert(Chronicle.recorded_site(done,event.id).region_id==region)
@@ -364,12 +366,15 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
                 and earlier.data.destination==neighbor and earlier.year<chapter.year)
             assert((seed==1466206 and earlier.id==146 and chapter.id==218)
                 or (seed==87867631 and earlier.id==107 and chapter.id==148))
-            assert(connected.body:find("Сначала",1,true) and connected.body:find("оба поселения завершили совместную работу",1,true) and not connected.body:find("обе школы",1,true)
+            assert(connected.body:find(("В %d-м"):format(earlier.year),1,true)
+                and connected.body:find("оба поселения вложили труд и материалы",1,true)
+                and not connected.body:find("обе школы",1,true)
                 and connected.body:find(subject,1,true) and not connected.body:find("основан",1,true)
                 and not connected.body:find("очка исследований",1,true))
             local missing={}
             for _,e in ipairs(entries) do if e.id~=earlier.id then missing[#missing+1]=e end end
             assert(Chronicle.project_result(chapter,missing).body==prose.body
+                and not prose.body:find("с уроком",1,true) and not prose.body:find("очка исследований",1,true)
                 and not Chronicle.project_result(chapter,missing).lesson)
             local mismatches={
                 function(e) e.data.other="wrong_town" end,
