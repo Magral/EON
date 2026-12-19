@@ -4543,6 +4543,9 @@ local function draw_history(self, g)
         end
     end
     if self.figure_line then return draw_figures_reader(self,g) end
+    -- A new Chronicle entry opens its own figure, even in the same house.
+    -- Do not let the former tree's descendant and back stack replace it.
+    self.figure_tree=nil
     self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
     self.figure_house_receipt,self.figure_house_summary_cache=nil,nil
     self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil
@@ -5918,7 +5921,7 @@ local function change_audio_settings(self, action)
 end
 
 local function set_world(self, world, index, save_blocked)
-    self.figure_deed_return=nil
+    self.figure_deed_return,self.figure_tree=nil,nil
     self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
     self.figure_house_receipt,self.figure_house_summary_cache=nil,nil
     self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil
@@ -6658,6 +6661,7 @@ local function apply_action(self, action)
         self.scene_dirty=true
         return
     elseif self.figure_line and action:sub(1,5)=="view_" then
+        self.figure_tree=nil
         self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
         self.figure_house_receipt,self.figure_house_summary_cache=nil,nil
         self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil

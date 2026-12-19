@@ -71,10 +71,13 @@ local function inspire(w,e,d)
     v.knowledge=num(v.knowledge)+d[1].amount
     v.culture.reverence=clamp(num(v.culture.reverence)+d[2].amount,0,1)
 end
+local function relief_stock(population,food,rate)
+    return math.min(population/100*2+1,num(food)+population/100*rate)
+end
 local function relief(w,e,d)
     local t=town(w,e.settlement_id)
     local v=society(w,e.society_id)
-    t.food=math.min(t.population/100*2+1,num(t.food)+t.population/100*d[1].amount)
+    t.food=relief_stock(t.population,t.food,d[1].amount)
     v.culture.reverence=clamp(num(v.culture.reverence)+d[2].amount,0,1)
 end
 local function mediate(w,e,d)
@@ -545,6 +548,35 @@ local function insight_step(action_key,b,z,cost)
     end
     return true
 end
+local famine_fields={relief={reverence=true},conserve=insight_fields.conserve}
+local function famine_outcome(t,v,action_key)
+    local fields=famine_fields[action_key]
+    if not fields or type(t)~="table" or type(v)~="table" or not present(v.id)
+        or not present(t.id) or t.society_id~=v.id or not int(t.region_id) or t.region_id==0
+        or not finite(t.population) or t.population<=0 or not finite(t.food) or t.food<0 then return end
+    local record={id=v.id}
+    for metric in pairs(fields) do
+        if not probability(v[metric]) then return end
+        record[metric]=v[metric]
+    end
+    return {id=t.id,region_id=t.region_id,society_id=t.society_id,population=t.population,food=t.food},record
+end
+local function famine_step(action_key,b,z,cost)
+    local chosen=choice("famine",action_key)
+    local t,w=b.settlement,z.settlement
+    if not chosen or chosen.cost~=cost or t.id~=w.id or t.region_id~=w.region_id
+        or t.society_id~=w.society_id or t.population~=w.population then return false end
+    local food=t.food
+    for _,effect in ipairs(chosen.effects) do
+        local metric=effect.metric
+        if metric=="food" then
+            food=relief_stock(t.population,t.food,effect.amount)
+        elseif math.abs(z.society[metric]-clamp(b.society[metric]+effect.amount,0,1))>1e-10 then
+            return false
+        end
+    end
+    return math.abs(w.food-food)<=1e-10
+end
 function M.creator_outcome_snapshot(world,event,action_key)
     local echo=world.creator.influence
     if not finite(echo) then return end
@@ -561,6 +593,18 @@ function M.creator_outcome_snapshot(world,event,action_key)
     elseif event.kind=="recovery" and action_key=="restore" then
         local land=terrain_outcome(region(world,event.region_id))
         if land and land.id==event.region_id then return {echo=echo,region=land} end
+    elseif event.kind=="famine" and famine_fields[action_key] then
+        local t,v=town(world,event.settlement_id),society(world,event.society_id)
+        if not (t and v and t.region_id==event.region_id and type(v.culture)=="table") then return end
+        local native={id=v.id}
+        for metric in pairs(famine_fields[action_key]) do
+            local value=v.culture[metric]
+            if value==nil then value=0 end -- same default as the applied effect
+            native[metric]=value
+        end
+        local site,measured=famine_outcome({id=t.id,region_id=t.region_id,society_id=t.civilization_id,
+            population=t.population,food=t.food},native,action_key)
+        if site then return {echo=echo,settlement=site,society=measured} end
     elseif event.kind=="insight" and insight_fields[action_key] then
         local v=society(world,event.society_id)
         if not (v and type(v.culture)=="table") then return end
@@ -591,6 +635,9 @@ local function committed_facts(kind,action_key,t)
     elseif kind=="recovery" and action_key=="restore" then
         local r=terrain_outcome(t.region)
         if r then return {echo=t.echo,region=r} end
+    elseif kind=="famine" then
+        local site,v=famine_outcome(t.settlement,t.society,action_key)
+        if site then return {echo=t.echo,settlement=site,society=v} end
     elseif kind=="insight" then
         local v=insight_outcome(t.society,action_key)
         if v then return {echo=t.echo,society=v} end
@@ -606,6 +653,9 @@ function M.creator_outcome(event_id,year,kind,action_key,cost,before,after)
     if kind=="war" then
         if b.relation.key~=z.relation.key or b.societies[1].id~=z.societies[1].id or b.societies[2].id~=z.societies[2].id then return end
         actors={actor("society",b.societies[1].id),actor("society",b.societies[2].id)}
+    elseif kind=="famine" then
+        if not famine_step(action_key,b,z,cost) then return end
+        actors={actor("settlement",b.settlement.id,b.settlement.region_id),actor("society",b.society.id)}
     elseif kind=="insight" then
         if not insight_step(action_key,b.society,z.society,cost) then return end
         actors={actor("society",b.society.id)}
@@ -624,7 +674,16 @@ function M.read_creator_outcome(log)
         or r.event_id~=log.event_id or r.year~=log.year then return end
     local x=M.creator_outcome(log.event_id,log.year,r.kind,r.action,log.cost,r.before,r.after)
     if not x or x.family~=r.family or x.rule_id~=r.rule_id then return end
-    if r.kind=="insight" then
+    if r.kind=="famine" then
+        local site=type(r.actors)=="table" and r.actors[1]
+        local subject=type(r.actors)=="table" and r.actors[2]
+        local paid=type(r.costs)=="table" and r.costs[1]
+        if type(site)~="table" or site.kind~="settlement" or site.id~=x.actors[1].id
+            or site.region_id~=log.region_id or site.region_id~=x.actors[1].region_id
+            or type(subject)~="table" or subject.kind~="society" or subject.id~=log.society_id
+            or subject.id~=x.actors[2].id or subject.region_id~=nil or r.actors[3]~=nil
+            or type(paid)~="table" or paid.resource~="echo" or paid.amount~=log.cost or r.costs[2]~=nil then return end
+    elseif r.kind=="insight" then
         local subject=type(r.actors)=="table" and r.actors[1]
         local paid=type(r.costs)=="table" and r.costs[1]
         if type(subject)~="table" or subject.kind~="society" or subject.id~=log.society_id

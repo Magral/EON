@@ -427,6 +427,10 @@ function M.timeline_edit(world,event,observed,biomes)
         if observed.origin=="creator" and observed.rule=="society_knowledge" and observed.title
             and event.source=="creator" and event.kind=="chosen" then
             return {title=observed.title,family=observed.family,recap=observed.place}
+        elseif observed.origin=="creator" and observed.rule=="settlement_shortage" and observed.title
+            and event.source=="creator" and event.kind=="chosen" and observed.region==event.region_id
+            and exact_grid(world.planet.map,observed.region) then
+            return {title=observed.title,region=observed.region,family=observed.family}
         end
         local title
         if observed.rule=="education_institution" then

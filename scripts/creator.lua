@@ -93,7 +93,9 @@ function M.choose(world,event_id,choice_id)
     local after=before and Rules.creator_outcome_snapshot(world,e,choice_id)
     local outcome=Rules.creator_outcome(e.id,year,e.kind,choice_id,chosen.cost,before,after)
     if effect.remaining>0 then c.effects[#c.effects+1]=effect end
-    log(c,year,"chosen",e.id,chosen.label,chosen.cost,nil,outcome,outcome and e.kind=="insight" and e.society_id or nil)
+    local famine=outcome and e.kind=="famine"
+    log(c,year,"chosen",e.id,chosen.label,chosen.cost,famine and e.region_id or nil,
+        outcome,outcome and (famine or e.kind=="insight") and e.society_id or nil)
     c.pending=nil
     return true
 end

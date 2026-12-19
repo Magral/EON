@@ -54,6 +54,7 @@ local function retarget(s,steering)
    resource.set_buffer(slotname(c.slot),empty)
    s.slots[c.slot]=nil
    s.grid[k]=nil
+   s.revision=(s.revision or 0)+1
   end
  end
 end

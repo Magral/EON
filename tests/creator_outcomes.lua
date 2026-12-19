@@ -107,7 +107,7 @@ end
 local Slots=require "scripts.world_slots"
 local View=require "scripts.chronicle_situation_view"
 local SpeciesNames=require "scripts.species_names"
-local function ordinary_insight(seed,year,event_id)
+local function ordinary_choice(seed,year,event_id,kind)
     local w=assert(Slots.new_standard(seed,true,true))
     local function persist() return true end
     for _=1,28 do
@@ -115,14 +115,16 @@ local function ordinary_insight(seed,year,event_id)
         while r.phase=="seeking" do w,r=T.advance_detached(w,persist);assert(w,r) end
         local q=w.creator.pending
         if q then
-            if q.kind=="insight" and q.id==event_id and w.meta.year==year then return w,q end
+            if q.kind==kind and q.id==event_id and w.meta.year==year then return w,q end
             assert(E.Creator.choose(w,q.id,"observe"));E.Chronicle.collect(w)
         elseif r.phase=="choice" and r.choice_kind=="community" then
-            w=assert(T.resolve_community(w,r.choice_id,"delegate",persist))
+            local quote=assert(T.community_quote(w))
+            local command=kind=="famine" and quote.can_decline and "decline" or "delegate"
+            w=assert(T.resolve_community(w,r.choice_id,command,persist))
         end
         if w.meta.year>year then break end
     end
-    error("missing insight in a fresh, normal turn: "..seed.."/"..year)
+    error("missing "..kind.." in a fresh, normal turn: "..seed.."/"..year)
 end
 local function chronicle_record(w,q)
     E.Chronicle.collect(w)
@@ -143,7 +145,7 @@ local function layout(v,width,height)
 end
 for _,p in ipairs({{1466206,86,6,"inspire",12},{87867631,118,8,"conserve",9}}) do
     local seed,year,id,action,cost=unpack(p)
-    local w,q=ordinary_insight(seed,year,id)
+    local w,q=ordinary_choice(seed,year,id,"insight")
     local v=assert(find_society(w,q.society_id))
     local display=assert(SpeciesNames.society(w,v))
     assert(display~=v.name,"native receipt must use the same procedural name as the Creator prompt")
@@ -232,4 +234,71 @@ for _,p in ipairs({{1466206,86,6,"inspire",12},{87867631,118,8,"conserve",9}}) d
 end
 
 print("EON CREATOR OUTCOMES PASS: three genuine diplomacy choices, two restoration worlds, two new insight worlds, native costs and measured initial effects, no invented peace or legacy facts")
+
+-- Two early societies in actual normal play, not a loaded quest script.
+-- Relief increases inventory; conservation changes culture, not inventory or ration coverage.
+for _,p in ipairs({{1047290,134,9,93,.33918097288873},{16619,166,11,46,.061624886109149}}) do
+    local seed,year,event_id,region,quantity=unpack(p)
+    local w,q=ordinary_choice(seed,year,event_id,"famine")
+    local town,society
+    for _,v in ipairs(w.civilization.settlements) do if v.id==q.settlement_id then town=v end end
+    society=assert(find_society(w,q.society_id))
+    assert(town and town.region_id==region and not E.Creator.outcome(w,event_id,year))
+    local ignored,none=choose(w,q,"observe")
+    assert(not none and ignored.creator.influence==w.creator.influence)
+    if seed==1047290 then
+        -- Controlled legacy stock above the existing cap. The choice is
+        -- legal but reduces it; this is not claimed to be a natural event.
+        local high=copy(w)
+        local reserve
+        for _,v in ipairs(high.civilization.settlements) do if v.id==town.id then reserve=v;break end end
+        local cap=reserve.population/100*2+1
+        reserve.food=cap+1
+        local spent,loss=choose(high,q,"relief")
+        assert(loss and near(loss.before.settlement.food,cap+1) and near(loss.after.settlement.food,cap)
+            and loss.costs[1].amount==10)
+        local typed=assert(View.read(chronicle_record(spent,q),spent))
+        assert(typed.body:find("Запас уменьшился на 1 ед. пищи",1,true))
+    end
+    for _,action in ipairs({"relief","conserve"}) do
+        local out,r=choose(w,q,action)
+        assert(r and r.before.settlement.id==town.id and r.after.settlement.id==town.id
+            and r.after.settlement.region_id==region and r.after.settlement.society_id==society.id)
+        assert(r.actors[1].region_id==region and r.actors[2].id==society.id)
+        local changed
+        for _,v in ipairs(out.civilization.settlements) do if v.id==town.id then changed=v end end
+        assert(changed and changed.food_security==town.food_security)
+        local first=action=="relief"
+        assert(r.before.settlement.food==town.food and r.after.settlement.food==changed.food)
+        assert(r.costs[1].amount==(first and 10 or 9))
+        if first then
+            assert(near(changed.food-town.food,quantity)
+                and near(r.after.society.reverence-r.before.society.reverence,.025))
+        else
+            assert(changed.food==town.food and near(r.after.society.conservation-r.before.society.conservation,.018)
+                and near(r.after.society.cooperation-r.before.society.cooperation,.009))
+        end
+        local entry=chronicle_record(out,q)
+        assert(entry.region_id==region)
+        assert(E.Save.save(out,"creator-famine"))
+        local loaded=assert(E.Save.load("creator-famine"))
+        assert(equal(r,E.Creator.outcome(loaded,event_id,year)))
+        local card=assert(View.read(entry,loaded))
+        local edited=assert(require("scripts.chronicle_view").timeline_edit(loaded,entry,card,E.Biomes))
+        assert(edited.region==region and edited.title==(first and "Дар пищи" or "Открыть путь к сохранению"))
+        assert(card.region==region and card.note:find(tostring(first and 10 or 9).." Эха",1,true))
+        if first then assert(card.metric=="ЗАПАС ПИЩИ" and card.body:find("Рацион этим решением не пересчитан",1,true))
+        else assert(card.metric=="БЕРЕЖЛИВОСТЬ · ШКАЛА" and card.body:find("Запас пищи не изменился",1,true)) end
+        local fabricated=copy(entry);fabricated.region_id=region-1
+        assert(not View.read(fabricated,loaded))
+        local stored=loaded.creator.log[#loaded.creator.log]
+        local bad=copy(stored);bad.outcome.after.settlement.food=bad.outcome.after.settlement.food+.1
+        assert(not Rules.read_creator_outcome(bad))
+        bad=copy(stored);bad.outcome.actors[1].id="settlement_99"
+        assert(not Rules.read_creator_outcome(bad))
+        stored.outcome=nil
+        assert(not View.read(entry,loaded) and not E.Creator.outcome(loaded,event_id,year))
+    end
+    print("CREATOR FAMINE RECEIPTS",seed,year,region,quantity,"first measured effect, no false change of rations, old or forged absent")
+end
 return true

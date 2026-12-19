@@ -56,6 +56,29 @@ local function creator_read(world,entry)
             o.body="Зафиксирован первый эффект укрытий."
         end
         if o.body and context then o.body=o.body.." "..context end
+    elseif r.kind=="famine" then
+        local site=z.settlement
+        if entry.region_id~=site.region_id then return end
+        o.family,o.region,o.place="ПОСЕЛЕНИЕ",site.region_id,"Регион "..site.region_id
+        o.short_caption="ПЕРВЫЙ ЭФФЕКТ"
+        if r.action=="relief" then
+            from,to=b.settlement.food,site.food
+            o.metric,o.title="ЗАПАС ПИЩИ","Дар пищи"
+            o.before,o.after=amount(from).." ед.",amount(to).." ед."
+            local delta=to-from
+            local change=amount(math.abs(delta))
+            local measured=delta>0 and (change=="0" and "Прибавилось менее 0,001 ед. пищи."
+                or "Прибавилось "..change.." ед. пищи.")
+                or delta<0 and (change=="0" and "Запас уменьшился менее чем на 0,001 ед. пищи."
+                or "Запас уменьшился на "..change.." ед. пищи.")
+                or "Запас пищи не изменился."
+            o.body=measured.." Рацион этим решением не пересчитан."
+        else
+            from,to=b.society.conservation,z.society.conservation
+            o.metric,o.title="БЕРЕЖЛИВОСТЬ · ШКАЛА","Открыть путь к сохранению"
+            o.body=culture_read("Сотрудничество",b.society.cooperation,z.society.cooperation)
+                .." Запас пищи не изменился."
+        end
     elseif r.kind=="insight" then
         o.short_caption="ПЕРВЫЙ ЭФФЕКТ"
         local id=society_number(r.actors[1].id)

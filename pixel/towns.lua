@@ -17,12 +17,6 @@ local function rooted_lineage(species,region)
 end
 local M={}
 local floor,sin,cos,sqrt=math.floor,math.sin,math.cos,math.sqrt
-local function bed(s,x,z)
- local dt,size=Patch.STEP,Patch.SIZE
- local i,j=floor((x-dt)/size+.5),floor((z-dt)/size+.5)
- local c=s.grid[i..":"..j]
- if c then return c.facts.bed(x,z) end
-end
 local function paint(c,k)
  return {c[1]*k,c[2]*k,c[3]*k}
 end
@@ -33,9 +27,26 @@ function M.step(cam,world)
  local s=cam.stream
  if not s or not s.ready then return end
  local figures=cam.mode=="ground"
- if s.town_year==world.meta.year and s.town_revision==s.revision
-    and (s.town_figures==figures or not s.town_ground_supported) then return end
- s.town_year,s.town_revision=world.meta.year,s.revision
+ if s.town_world==world and s.town_year==world.meta.year
+    and (s.town_figures==figures or not s.town_ground_supported) then
+  if s.town_revision==s.revision then return end
+  -- A streamed chart has an immutable bed for each coordinate. Rebuild only
+  -- when a bed queried by the previous placement becomes available or goes away.
+  local unchanged=s.town_beds~=nil
+  for k,loaded in pairs(s.town_beds or {}) do
+   if loaded~=(s.grid[k]~=nil) then unchanged=false;break end
+  end
+  if unchanged then s.town_revision=s.revision;return end
+ end
+ local beds={}
+ local function bed(x,z)
+  local dt,size=Patch.STEP,Patch.SIZE
+  local i,j=floor((x-dt)/size+.5),floor((z-dt)/size+.5)
+  local k=i..":"..j
+  local tile=s.grid[k]
+  beds[k]=tile~=nil
+  if tile then return tile.facts.bed(x,z) end
+ end
  s.town_figures=figures
  s.town_ground_supported=false
  local vertices={}
@@ -129,7 +140,7 @@ function M.step(cam,world)
  end
  local function footprint(shape,mark,size)
   local x,z=mark.x,mark.z
-  local _,_,_,ground=bed(s,x,z)
+  local _,_,_,ground=bed(x,z)
   if not ground then return end
   local w,d=(shape=="grazer" and .85 or 1.06)*size,(shape=="grazer" and .48 or .46)*size
   local center={x,mark.y+.022,z}
@@ -138,7 +149,7 @@ function M.step(cam,world)
    local a=i*math.pi/3
    local u,v=cos(a)*w,sin(a)*d
    local px,pz=x+u*mark.facing[1]-v*mark.facing[2],z+u*mark.facing[2]+v*mark.facing[1]
-   local y=bed(s,px,pz)
+   local y=bed(px,pz)
    if not y or y<.4 then return end
    ring[i+1]={px,y+.026,pz}
   end
@@ -204,7 +215,7 @@ function M.step(cam,world)
   end
  end
  local function platform(p)
-  local _,_,_,ground=bed(s,p.x,p.z)
+  local _,_,_,ground=bed(p.x,p.z)
   ground=ground or {.52,.40,.25}
   local stone={ground[1]*.70+.14,ground[2]*.74+.10,ground[3]*.71+.078}
   local y=p.hi+.09
@@ -215,7 +226,7 @@ function M.step(cam,world)
     local function point(f)
      local x=p.x+(pt[1]+(nxt[1]-pt[1])*f)*p.w
      local z=p.z+(pt[2]+(nxt[2]-pt[2])*f)*p.d
-     local h=bed(s,x,z) or p.lo
+     local h=bed(x,z) or p.lo
      return {x,math.min(y-.03,h-.09),z},{x,y,z}
     end
     local a,b=point(i/4)
@@ -267,7 +278,7 @@ function M.step(cam,world)
   local dx=door+.085
   local z1=front+.39
   local z2=front+.10
-  local lo=math.max(y-.52,math.min(y-.045,bed(s,x,z1) or p.lo))
+  local lo=math.max(y-.52,math.min(y-.045,bed(x,z1) or p.lo))
   slab(x,(z1+z2)*.5,lo-.07,dx,(z1-z2)*.5,y-lo+.06,stone,paint(stone,.80))
  end
  local function footway(from,to)
@@ -282,18 +293,18 @@ function M.step(cam,world)
    local s,e=j/steps,(j+1)/steps
    local x,z=ax+dx*s,az+dz*s
    local xx,zz=ax+dx*e,az+dz*e
-   local y,_,level=bed(cam.stream,(x+xx)*.5,(z+zz)*.5)
-   local yl,_,left=bed(cam.stream,(x+xx)*.5+ox,(z+zz)*.5+oz)
-   local yr,_,right=bed(cam.stream,(x+xx)*.5-ox,(z+zz)*.5-oz)
+   local y,_,level=bed((x+xx)*.5,(z+zz)*.5)
+   local yl,_,left=bed((x+xx)*.5+ox,(z+zz)*.5+oz)
+   local yr,_,right=bed((x+xx)*.5-ox,(z+zz)*.5-oz)
    if y and yl and yr and y>0 and (left or yl)==(level or y) and (right or yr)==(level or y) then
     local h1,h2,h3,h4=y,y,y,y
     local offset=.028
     if (level and y~=level) or (left and yl~=left) or (right and yr~=right) then
      offset=.038
-     h1=bed(cam.stream,x+ox,z+oz) or y
-     h2=bed(cam.stream,xx+ox,zz+oz) or y
-     h3=bed(cam.stream,xx-ox,zz-oz) or y
-     h4=bed(cam.stream,x-ox,z-oz) or y
+     h1=bed(x+ox,z+oz) or y
+     h2=bed(xx+ox,zz+oz) or y
+     h3=bed(xx-ox,zz-oz) or y
+     h4=bed(x-ox,z-oz) or y
     end
     if math.max(h1,h2,h3,h4)-math.min(h1,h2,h3,h4)<=.96 then quad({x+ox,h1+offset,z+oz},{xx+ox,h2+offset,zz+oz},{xx-ox,h3+offset,zz-oz},{x-ox,h4+offset,z-oz},
      paint({.60,.50,.29},.88+.037*(j%4))) end
@@ -313,9 +324,9 @@ function M.step(cam,world)
   local resident= societies[t.civilization_id]
   -- A local food/work receipt is not a forecast of the occupied architecture.
   local surface=not Observe.k2_habitat(t,resident)
-  if surface and x and bed(s,x,z) and region.biome=="ocean" then
+  if surface and x and bed(x,z) and region.biome=="ocean" then
    local function water(px,pz)
-    local y,_,_,_,ice=bed(s,px,pz)
+    local y,_,_,_,ice=bed(px,pz)
     return y==0 and (ice or 0)<.35
    end
    local count=math.max(1,floor(math.sqrt(t.population)*.93+.01))
@@ -324,7 +335,7 @@ function M.step(cam,world)
     print(("EON PIXEL REEF seed=%d year=%d sector=%d id=%s pop=%.3f modules=%d links=%d"):format(
       world.meta.seed,world.meta.year,t.region_id,t.id,t.population,modules,links))
    end
-  elseif surface and x and bed(s,x,z) then
+  elseif surface and x and bed(x,z) then
    local rooted=rooted_lineage(resident and species[resident.species_id],region)
    local count=math.min(24,math.max(1,floor(math.sqrt(t.population)*.93+.01)))
    local placed={}
@@ -362,7 +373,7 @@ function M.step(cam,world)
      local lo,hi,trees=math.huge,-math.huge,0
      local surface_lo,surface_hi=math.huge,-math.huge
      for _,dx in ipairs({-w,0,w}) do for _,dz in ipairs({-d,0,d}) do
-      local y,tree,level=bed(s,sx+dx,sz+dz)
+      local y,tree,level=bed(sx+dx,sz+dz)
       if y and y>0 then
        level=level or y
        lo,hi=math.min(lo,level),math.max(hi,level)
@@ -382,7 +393,7 @@ function M.step(cam,world)
     if best then build(i,best,false) end
    end
    if #placed==0 then
-    local compact=require("pixel.slope_plots").find(function(px,pz) return bed(s,px,pz) end,
+    local compact=require("pixel.slope_plots").find(function(px,pz) return bed(px,pz) end,
        x,z,t.region_id,count,Patch.STEP)
     for _,p in ipairs(compact) do build(p.index,p,true) end
    end
@@ -434,8 +445,8 @@ function M.step(cam,world)
        if okay and shape=="burrower" then
         -- Low bodies are easy to hide behind a tree. Keep the actual terrain.
         for _,k in ipairs({1.08,2.52,4.07}) do
-         local y,tree=bed(s,px-k*.056,pz+k)
-         local _,adjacent=bed(s,px-k*.056+.57,pz+k*.88)
+         local y,tree=bed(px-k*.056,pz+k)
+         local _,adjacent=bed(px-k*.056+.57,pz+k*.88)
          if not y or tree or adjacent then okay=false;break end
         end
         for _,q in ipairs(placed) do
@@ -452,7 +463,7 @@ function M.step(cam,world)
          local y0,y1=math.huge,-math.huge
          local land=true
          for _,ex in ipairs({-foot,0,foot}) do for _,ez in ipairs({-.49,0,.49}) do
-          local y,tree,_,_,ice=bed(s,px+c*ex-d*ez,pz+d*ex+c*ez)
+          local y,tree,_,_,ice=bed(px+c*ex-d*ez,pz+d*ex+c*ez)
           if not y or y<.4 or tree or (ice or 0)>=.35 then land=false
           else y0,y1=math.min(y0,y),math.max(y1,y) end
          end end
@@ -501,5 +512,7 @@ function M.step(cam,world)
   col[k+1],col[k+2],col[k+3],col[k+4]=v[2][1],v[2][2],v[2][3],1
  end
  resource.set_buffer(hash("/pixel/towns.bufferc"),data)
+ s.town_world,s.town_year,s.town_revision=world,world.meta.year,s.revision
+ s.town_beds=beds
 end
 return M
