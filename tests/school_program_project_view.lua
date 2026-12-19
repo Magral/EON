@@ -495,3 +495,84 @@ for _,k in ipairs({{1331161550,142,150,109,110,108},{69651375,159,166,50,66,51}}
         print("FOUNDING COURSE UI",seed,course_year,region,parent,opened.key,"read only")
     end
 end
+
+-- Take the same paid course on both branches. An old genuine lesson can
+-- expose an actionable current collaboration, but not create either school.
+local function teaching_offer(w,region,family,destination)
+    for _,q in ipairs(T.strategic_offers(w,region)) do
+        if q.family==family and q.destination==destination and q.available then return q end
+    end
+end
+local function finished(w,family)
+    for _=1,20 do
+        local row=record(w,family,"strategic_finished")
+        if row then return w,row end
+        w=release_choice(founding_boundary(w))
+    end
+    error("No completed "..family)
+end
+local function exact_stop(w,year)
+    for _=1,20 do
+        if w.meta.year>=year then assert(w.meta.year==year);return w end
+        w=release_choice(founding_boundary(w))
+    end
+    error("No ordinary stop in "..year)
+end
+local function lesson_screen(w,chapter)
+    local s=host(w,chapter.region_id)
+    s.view,s.history_event="history",chapter.id
+    return s
+end
+for _,k in ipairs({{1331161550,142,150,157,109,108,"engineering"},
+    {69651375,159,166,174,50,51,"biology"}}) do
+    local seed,founding_year,course_year,joint_year,teacher,learner,field=unpack(k)
+    local w=assert(W.new_standard(seed,true,true))
+    local q,r
+    for _=1,240 do
+        w,r=founding_boundary(w)
+        q=T.community_quote(w)
+        if q and q.rule_id=="settlement_expansion" and q.year==founding_year then break end
+        w=release_choice(w,r);assert(w.meta.year<=founding_year)
+    end
+    assert(q and q.region==teacher)
+    w=assert(T.resolve_community(w,q.id,"site:"..learner,save))
+    w=exact_stop(w,course_year)
+    w=assert(T.support_project(w,assert(teaching_offer(w,teacher,"outreach_program",learner)),save))
+    w=finished(w,"outreach_program")
+    local course_only=w
+    w=assert(T.support_project(w,assert(teaching_offer(w,teacher,"outreach_lesson",learner)),save))
+    local raw
+    w,raw=finished(w,"outreach_lesson")
+    local earlier=chronicle_result(w,raw)
+    assert(not UI.lesson_target(lesson_screen(w,earlier),earlier),"an existing lesson needs two schools")
+    w=exact_stop(w,joint_year)
+    course_only=exact_stop(course_only,joint_year)
+    assert(w.meta.year==course_only.meta.year and w.planet.climate.season_index==course_only.planet.climate.season_index)
+    local a,b=E.Civilization.region(course_only,teacher),E.Civilization.region(course_only,learner)
+    assert(a.science.institute==1 and b.science.institute==1 and a.science.focus==field and b.science.focus==field)
+    assert(not teaching_offer(course_only,learner,"joint_research",teacher))
+    assert(not UI.lesson_target(lesson_screen(course_only,earlier),earlier),"foreign archive IDs are not enough")
+    local e=chronicle_result(w,raw)
+    local s=lesson_screen(w,e)
+    local before=assert(E.Save.boundary_stamp(w))
+    local quote=assert(UI.lesson_target(s,e))
+    assert(quote.region==learner and quote.destination==teacher and quote.field==field and quote.mentorship==e.data.id)
+    local function enter(host,r)
+        assert(r==learner);host.view,host.selected_region="map",r
+    end
+    s.world_index=2
+    assert(not UI.open_lesson(s,e,function() error("stale slot opened") end))
+    s.world_index=1
+    assert(UI.open_lesson(s,e,enter))
+    local actions,labels=draw(s)
+    assert(actions.projects_confirm and labels:find("Ученик — регион "..learner,1,true))
+    assert(s.world==w and E.Save.boundary_stamp(w)==before)
+    local done=assert(T.support_project(w,quote,save))
+    local actual
+    done,actual=finished(done,"joint_research")
+    local settlement_cost=actual.data.measure.last
+    assert(settlement_cost.lesson==e.data.id and settlement_cost.knowledge>0)
+    local archived=chronicle_result(done,raw)
+    assert(not UI.lesson_target(lesson_screen(done,archived),archived),"an expended mentorship is not an available project")
+    print("LIVE LESSON LINK",seed,e.id,joint_year,learner,teacher,field,actual.year,settlement_cost.knowledge)
+end

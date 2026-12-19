@@ -3510,6 +3510,50 @@ local function draw_technology_panel(self,g)
 
 end
 
+-- Science fields use compact symbols, not cropped illustrations. The ink
+-- stays the same whether a field is undiscovered, studied or completed.
+local function science_field_icon(self,x,y,id)
+    local ink=vmath.vector4(.55,.83,.80,1)
+    local face=vmath.vector4(.029,.078,.107,1)
+    add_box(self,x,y,40,34,vmath.vector4(.22,.37,.42,.86))
+    add_box(self,x,y,38,32,face)
+    local function oval(dx,dy,w,h)
+        return add_pie(self,x+dx,y+dy,w,h,ink)
+    end
+    local function line(ax,ay,bx,by,width,tint)
+        local dx,dy=bx-ax,by-ay
+        local node=add_box(self,x+(ax+bx)*.5,y+(ay+by)*.5,math.sqrt(dx*dx+dy*dy)+.7,
+            width,tint or ink)
+        gui.set_rotation(node,vmath.quat_rotation_z(math.atan2(dy,dx)))
+    end
+    if id=="energy" then
+        line(4,10,-4,0,2.7)
+        line(-4,0,4,0,2.7)
+        line(4,0,-4,-10,2.7)
+    elseif id=="engineering" then
+        for i=0,7 do
+            local angle=i*math.pi/4
+            local tooth=add_box(self,x+math.cos(angle)*9,y+math.sin(angle)*9,5,4,ink)
+            gui.set_rotation(tooth,vmath.quat_rotation_z(angle))
+        end
+        gui.set_inner_radius(oval(0,0,18,18),4.3)
+    elseif id=="biology" then
+        line(-9,-9,-3,-3,2)
+        gui.set_rotation(oval(1,1,22,10),vmath.quat_rotation_z(math.pi*.25))
+        line(-4,-4,7,6,1.35,face)
+    elseif id=="information" then
+        line(-1,0,-8,7,2)
+        line(-1,0,8,7,2)
+        line(-1,0,8,-8,2)
+        oval(-1,0,6.4,6.4)
+        oval(-8,7,5.4,5.4)
+        oval(8,7,5.4,5.4)
+        oval(8,-8,5.4,5.4)
+    else
+        gui.set_inner_radius(oval(0,0,12,12),4)
+    end
+end
+
 local function draw_science_panel(self,g)
     local x,y=g.width*.5,g.height-78
     local w=g.width-2*g.margin
@@ -3572,13 +3616,12 @@ local function draw_science_panel(self,g)
         integer(info.universities),.45,COLORS.text)
     add_text(self,left_x,bottom+15,"ОБМЕН ЗНАНИЯМИ "..number(info.exchange),.40,COLORS.muted)
 
-    local field_art={energy="industry", engineering="science", biology="agriculture", information="insight"}
     for i,f in ipairs(info.fields) do
         local yy=top-60-(i-1)*54
         local focused=info.focus==f.id
         local icon_x=right_x-right_w*.42
         add_box(self,right_x,yy,right_w-20,48,focused and COLORS.accent_dark or COLORS.panel_alt)
-        add_atlas_image(self,icon_x,yy,40,34,field_art[f.id] or "science",.16)
+        science_field_icon(self,icon_x,yy,f.id)
         local label_x=icon_x+28
         local label=f.name..(focused and " · ПРИОРИТЕТ" or "")
         local value=f.year and (f.discovery.." · год "..f.year) or ("Готовность · "..integer(f.progress*100).."%")
@@ -4045,8 +4088,15 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         footer(cx+120,59,228,34,site.survey and "НА КАРТЕ" or "ПОКАЗАТЬ НА ПЛАНЕТЕ","history_site",true)
     elseif project and project.recipient and require("pixel.scene").enabled()
         and ChronicleView.recorded_site(self.world,event.id,"recipient") then
-        footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
-        footer(cx+120,59,228,34,"К РЕГИОНУ "..project.recipient,"history_recipient",true)
+        local choice=require("scripts.strategic_project_panel").lesson_target(self,event)
+        if choice then
+            footer(cx-232,59,220,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
+            footer(cx,59,220,34,"К РЕГИОНУ "..project.recipient,"history_recipient",false)
+            footer(cx+232,59,220,34,"К СОВМЕСТНОЙ РАБОТЕ","history_lesson_joint",true)
+        else
+            footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
+            footer(cx+120,59,228,34,"К РЕГИОНУ "..project.recipient,"history_recipient",true)
+        end
     elseif require("pixel.scene").enabled() and ChronicleView.recorded_site(self.world,event.id) then
         footer(cx-120,59,228,34,"КО ВСЕЙ ХРОНИКЕ","history_list",false)
         footer(cx+120,59,228,34,"НА КАРТЕ","history_site",true)
@@ -5869,7 +5919,7 @@ local function set_world(self, world, index, save_blocked)
         end
     end
     self.history_offset, self.history_filter, self.history_event = nil, nil, nil
-    self.school_chapter_origin,self.school_project_link=nil,nil
+    self.school_chapter_origin,self.school_project_link,self.lesson_project_link=nil,nil,nil
     self.history_group_anchor,self.history_group_first=nil,nil
     self.founding_notice,self.founding_read,self.founding_species=nil,nil,nil
     self.figure_actor_event,self.figure_origin,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil,nil
@@ -6544,10 +6594,13 @@ local function apply_action(self, action)
         and (action:sub(1,5)=="view_" or action:sub(1,6)=="layer_" or action=="history_list" or action=="founding_open" or action=="story_open") then
         self.history_reading_site=nil
     end
-    if action=="history_school_projects" then
+    if action=="history_school_projects" or action=="history_lesson_joint" then
         local e=ChronicleView.links(self.world,self.history_event)
-        if e and require("pixel.scene").enabled() and TurnUI.can_continue_chapter(self) then
-            require("scripts.strategic_project_panel").open_school(self,e,function(host,r)
+        local school=action=="history_school_projects"
+        if e and require("pixel.scene").enabled() and (not school or TurnUI.can_continue_chapter(self)) then
+            local Panel=require "scripts.strategic_project_panel"
+            local open=school and Panel.open_school or Panel.open_lesson
+            open(self,e,function(host,r)
                 Navigation.show(host,"map")
                 host.map_layers.map,host.layer="biome","biome"
                 host.selected_region,host.region_species_pinned=r,false

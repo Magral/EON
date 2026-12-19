@@ -292,6 +292,42 @@ function M.chapter_target(s,event,recheck)
         year=y,season=z,echo=e,sequence=seq,region=region,followup=family,key=followup and followup.key}
     return region,family,followup
 end
+-- The earlier lesson can point to work today, not claim that it
+-- happened then. Both the exact retained receipt and live quote must agree.
+function M.lesson_target(s,event,refresh)
+    local d=type(event)=="table" and event.data
+    if not (type(d)=="table" and event.kind=="strategic_finished" and d.family=="outreach_lesson"
+        and s.view=="history" and s.history_event==event.id and not s.projects_sheet
+        and not s.turn_review and not s.story_run and not s.story_open and available_context(s)) then return end
+    local w=s.world
+    local y,z,e,seq=w.meta.year,w.planet.climate.season_index,w.creator.influence,w.chronicle.sequence
+    local c=s.lesson_project_link
+    if not refresh and c and c.world==w and c.slot==s.world_index and c.event==event
+        and c.year==y and c.season==z and c.echo==e and c.sequence==seq then return c.quote end
+    s.lesson_project_link={world=w,slot=s.world_index,event=event,year=y,season=z,echo=e,sequence=seq}
+    local proof=ProjectResult.read(event)
+    if not (proof and proof.recipient==d.destination and event.year<=y and d.partner==d.actor) then return end
+    local seen
+    for _,row in ipairs(w.chronicle.entries) do
+        if row.id==event.id or row.ref==event.ref
+            or row.kind==event.kind and type(row.data)=="table" and row.data.id==d.id then
+            if row~=event or seen then return end
+            seen=true
+        end
+    end
+    if not seen then return end
+    local quote
+    for _,q in ipairs(Turn.strategic_offers(w,d.destination) or {}) do
+        if valid(q,d.destination) and actionable_joint(q) and q.cost==0 and q.mentorship==d.id
+            and q.region==d.destination and q.destination==event.region_id and q.actor==d.actor
+            and q.partner==d.partner and q.town==d.other and q.other==d.town then
+            if quote then return end
+            quote=q
+        end
+    end
+    s.lesson_project_link.quote=quote
+    return quote
+end
 local function specialty(w,q)
     if type(q.field)~="string" then return end
     local science=EON.Science.summary(w,q.actor)
@@ -755,6 +791,20 @@ function M.open_school(s,event,enter)
     if s.android_probe then
         print(("EON SCHOOL PROJECT NAV chapter=%d year=%d region=%d"):format(event.id,event.year,r))
     end
+    s.scene_dirty=true
+    return true
+end
+function M.open_lesson(s,event,enter)
+    local drawn=s.lesson_project_link
+    if not (drawn and drawn.quote and drawn.world==s.world and drawn.slot==s.world_index
+        and drawn.event==event and type(enter)=="function") then return false end
+    local q=M.lesson_target(s,event,true)
+    if not q or q.key~=drawn.quote.key or q.stamp~=drawn.quote.stamp then return false end
+    enter(s,q.region)
+    if not eligible(s) then return false end
+    open(s)
+    s.projects_sheet.quote,s.projects_sheet.flow=q,"project"
+    probe(s,"LESSON JOINT",q.key)
     s.scene_dirty=true
     return true
 end
