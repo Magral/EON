@@ -182,18 +182,19 @@ local function add_species_portrait(self,species,x,y,diameter,cutout,habitat_reg
     return node,pictured
 end
 
+-- Player-facing descriptions; internal trophic roles stay unchanged.
 local ROLE_LABELS = {
-    producer = "производитель",
-    herbivore = "травоядный",
-    omnivore = "всеядный",
-    predator = "хищник",
-    detritivore = "детритофаг",
-    scavenger = "падальщик",
-    consumer = "потребитель"
+    producer = "Создаёт себе пищу",
+    herbivore = "Травоядный",
+    omnivore = "Всеядный",
+    predator = "Хищник",
+    detritivore = "Питается остатками",
+    scavenger = "Питается падалью",
+    consumer = "Ест другие организмы"
 }
 
 local function species_label_role(role)
-    return ROLE_LABELS[role] or "экологическая роль не указана"
+    return ROLE_LABELS[role] or "Питание не определено"
 end
 
 local function species_by_id(world, id)
@@ -847,8 +848,8 @@ end
 local function advance_orbital_detail(self)
     local job,target=self.orbital_job,self.orbital_target
     if not job then return end
-    if not target or target.key~=job.key or not self.paused or self.view~="map" or
-        self.layer~="biome" or self.world~=job.world then
+    if not target or target.key~=job.key or not self.paused or
+        (self.view~="map" and self.view~="civilization") or self.layer~="biome" or self.world~=job.world then
         self.orbital_job=nil
         return
     end
@@ -1034,9 +1035,7 @@ local function draw_map(self, g)
     local map = self.world.planet.map
     self.map_geometry = g
     if require("pixel.scene").draw(self,g,{pie=add_pie,box=add_box,modes=draw_planet_modes}) then clear_particles(self); return end
-    local identity = ProceduralIdentity.planet(self.world)
-    local biome_colors = vector_palette(identity.biome_colors)
-    self.biome_colors = biome_colors
+    local biome_colors = self.biome_colors
     -- Only these two layers sample the selected species. A change of portrait
     -- should not re-rasterize continents, weather, or any of the other layers.
     local species_layer = self.layer == "species"
@@ -1159,7 +1158,7 @@ local function draw_map(self, g)
         gui.set_color(surface, vmath.vector4(1, 1, 1, 1))
         self.nodes[#self.nodes + 1] = surface
         self.map_position_node = surface
-        if self.paused and not self.creator_modal and self.view=="map" and
+        if self.paused and not self.creator_modal and (self.view=="map" or self.view=="civilization") and
             self.layer=="biome" and self.planet_texture_key==texture_key then
             local key=texture_key..":orbital-coherent-light-544-v1:"..tostring(self.world.meta.year)
             local ocean=biome_colors.ocean
@@ -2170,7 +2169,7 @@ end
 
 local function draw_life_legend(self,g)
     local roles={
-        {"ПРОИЗВОДИТЕЛИ","producer"},
+        {"СОЗДАЮТ ПИЩУ","producer"},
         {"ТРАВОЯДНЫЕ","herbivore"},
         {"ХИЩНИКИ","predator"},
         {"ПРОЧИЕ","other"},
@@ -2825,7 +2824,8 @@ local function draw_species_panel(self, g)
         end
         detail(compact_species_name(Story.names.display(self.world.meta.seed,species), g.side_width * .46, .54),
             g.height - 129, 0.54, COLORS.text)
-        detail(string.upper(species_label_role(species.role)), g.height - 153, 0.39, COLORS.accent)
+        detail(compact_species_name(species_label_role(species.role), g.side_width*.47, .39),
+            g.height - 153, 0.39, COLORS.accent)
         detail("ПОПУЛЯЦИЯ  " .. integer(species.total_population), g.height - 178, 0.43, COLORS.text)
         detail("ПОКОЛЕНИЕ  " .. tostring(species.generation or 0), g.height - 199, 0.40, COLORS.muted)
         detail("МУТАЦИИ  " .. tostring(species.mutation_count or 0), g.height - 219, 0.40, COLORS.muted)
@@ -3310,11 +3310,6 @@ local function draw_technology_panel(self,g)
         add_text(self,x,y-112,info[4],.48,COLORS.text)
 
         local species = {}
-        local roles = {
-            producer = "ПРОИЗВОДИТЕЛЬ", herbivore = "ТРАВОЯДНЫЙ", predator = "ХИЩНИК",
-            omnivore = "ВСЕЯДНЫЙ", detritivore = "ДЕТРИТОФАГ", scavenger = "ПАДАЛЬЩИК",
-            consumer = "ПОТРЕБИТЕЛЬ"
-        }
         for _, item in ipairs(self.world.planet.biosphere.species or {}) do
             if not item.extinct and (item.total_population or 0)>0 then species[#species + 1] = item end
         end
@@ -3357,7 +3352,7 @@ local function draw_technology_panel(self,g)
             add_atlas_image(self,sx,y-310,44,44,species_art_role(item.role),.25)
             local node=add_text(self,sx,y-340,Story.names.display(self.world.meta.seed,item),.43,COLORS.text)
             gui.set_size(node,vmath.vector3(w*.28/.43,18,0))
-            add_text(self,sx,y-360,(roles[item.role] or string.upper(item.role or "ВИД"))..
+            add_text(self,sx,y-360,species_label_role(item.role)..
                 " · "..local_population(item.total_population),.38,COLORS.muted)
         end
         return
@@ -5490,8 +5485,8 @@ local function release_hidden_illustrations(self)
         self.forest_detail_job,self.forest_detail_failed=nil,nil
     end
     local modal=self.creator_modal and self.world.creator.pending
-    local good_map=self.view=="map" and self.paused and not modal and
-        (self.map_layers.map or "biome")=="biome"
+    local good_map=(self.view=="map" or self.view=="civilization") and self.paused and not modal and
+        (self.map_layers[self.view] or "biome")=="biome"
     if not good_map then
         release_texture(self,ORBITAL_DETAIL_NAME)
         self.orbital_ready,self.orbital_job,self.orbital_failed=nil,nil,nil
@@ -5534,6 +5529,12 @@ local function render(self)
         draw_creator_decision_modal(self,g)
         return
     end
+    -- These views can be reached directly after loading a chapter, without
+    -- first drawing the old globe. Get colors from the current world, not a prior tab.
+    if self.view=="map" or self.view=="civilization" or self.view=="tree"
+        or self.view=="region" or self.view=="settlement" then
+        self.biome_colors=vector_palette(ProceduralIdentity.planet(self.world).biome_colors)
+    end
     if self.view~="map" then draw_header(self,g) end
     if self.view == "map" or self.view == "civilization" then
         self.layer = self.map_layers[self.view] or "biome"
@@ -5554,6 +5555,8 @@ local function render(self)
         local show_map=self.civ_map_open or not region
         if show_map then draw_map(self,g)
         else
+            release_texture(self,ORBITAL_DETAIL_NAME)
+            self.orbital_ready,self.orbital_job,self.orbital_failed=nil,nil,nil
             clear_particles(self)
             draw_civilization_hero(self,g,region,settlement,society)
         end
