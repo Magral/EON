@@ -4,7 +4,7 @@ local no=function() end
 local function rows() return {} end
 local function forbid() error("opening or paging attempted an action/save") end
 local offers,active={},{}
-local Turn={status=no,support_project=forbid,
+local Turn={status=no,support_project=forbid,running_projects=rows,
  strategic_offers=function() return offers end,house_duties=function() return active end,
  house_duty_candidates=function(_,q) return q.family~="research" and {{house_id="h"}} or {} end}
 for k,v in pairs({civilization_turn=Turn,eon={},situation_rule_catalog={},chronicle_project_result={},house_duties={},
