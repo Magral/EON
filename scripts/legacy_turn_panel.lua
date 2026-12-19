@@ -38,6 +38,30 @@ local function food_base(value)
 end
 local food_base_note="Основа питания — местные организмы, которые создают себе пищу."
 local food_base_limit="Это не запасы пищи и не прогноз."
+-- Read remaining minerals from the two live candidate regions, never from a
+-- hypothetical future mine. Do not enrich old Chronicle entries or the Book.
+local function founding_deposits(s,q)
+    local modal=s.legacy_modal
+    if not (modal and modal.mode=="community" and modal.world==s.world and modal.slot==s.world_index
+        and modal.quote==q and q.rule_id=="settlement_expansion" and s.world and s.world.planet) then return end
+    local held=require("scripts.civilization_turn").community_quote(s.world)
+    if not (held and held.id==q.id and held.region==q.region and held.year==q.year and held.actor==q.actor
+        and held.society_id==q.society_id and held.rule_id==q.rule_id and #held.actions==2) then return end
+    local regions=s.world.planet.map and s.world.planet.map.regions
+    if type(regions)~="table" then return end
+    local out={}
+    for i,a in ipairs(q.actions) do
+        local r=regions[a.region]
+        if not (type(held.actions[i])=="table" and held.actions[i].key==a.key and held.actions[i].region==a.region
+            and type(r)=="table" and r.id==a.region
+            and finite(r.minerals) and r.minerals>=0) then return end
+        local value=r.minerals>0 and r.minerals<.005 and "<0,01" or measure(r.minerals)
+        out[i]="Залежи минералов: "..value.." усл. ед."
+    end
+    return out
+end
+local deposit_note="Залежи нужно добыть. Темп зависит от числа жителей и их техники."
+local food_and_deposits_note="Основа питания — организмы, которые создают себе пищу, а не запас еды."
 local function expansion_lines(q)
     local f=q.fact
     if not (q.can_delegate==true and q.can_decline==false and positive_int(q.region) and positive_int(q.year)
@@ -68,6 +92,7 @@ end
 local function draw_expansion(s,x,w,top,bottom,q,ui)
     local text,button,C=ui.text,ui.button,ui.colors
     local rows,budget,materials=expansion_lines(q)
+    local deposits=rows and founding_deposits(s,q)
     if not rows then
         text(s,x,top-66,"Не удалось подтвердить места",.83,C.text)
         text(s,x,top-104,"Решение не принято. Время стоит.",.56,C.muted)
@@ -79,14 +104,15 @@ local function draw_expansion(s,x,w,top,bottom,q,ui)
         for i,row in ipairs(rows) do
             local y=top-166-(i-1)*65
             button(s,x,y,w-54,52,"","legacy_pick_"..i,false)
-            text(s,x,y+9,row[1],.62,C.text)
-            text(s,x,y-12,row[2],.49,C.muted)
+            text(s,x,y+(deposits and 16 or 9),row[1],.62,C.text)
+            text(s,x,y-(deposits and 1 or 12),row[2],.49,C.muted)
+            if deposits then text(s,x,y-17,deposits[i],.49,C.muted) end
         end
         if s.legacy_error then
             text(s,x,bottom+116,s.legacy_error,.55,C.selected)
         else
-            text(s,x,bottom+126,food_base_note,.48,C.muted)
-            text(s,x,bottom+109,food_base_limit,.48,C.muted)
+            text(s,x,bottom+126,deposits and food_and_deposits_note or food_base_note,.48,C.muted)
+            text(s,x,bottom+109,deposits and deposit_note or food_base_limit,.48,C.muted)
         end
         text(s,x,bottom+92,"Без вмешательства община выберет свой вариант.",.53,C.text)
         button(s,x,bottom+59,math.min(315,w-54),34,"НЕ ВМЕШИВАТЬСЯ","legacy_delegate",false)
@@ -147,15 +173,16 @@ local function ordinary_sheet(s,g,q,ui)
     local f=q.fact
     local expanding=q.rule_id=="settlement_expansion"
     local start=expanding and 1 or s.legacy_first or 1
-    local cards,headline,fact,second={}
+    local cards,headline,fact,second,deposits={}
     local biomes=require("scripts.eon").Biomes
     if expanding then
         local rows,budget,materials=expansion_lines(q)
         if not rows then return false end
+        deposits=founding_deposits(s,q)
         for i,a in ipairs(q.actions) do
             cards[i]={where="СЕКТОР "..a.region,title=biomes[a.site.biome].name,
                 planned="Пригодность: "..measure(a.site.habitat),
-                pay=food_base(a.site.producers),default=i==1}
+                pay=food_base(a.site.producers),deposit=deposits and deposits[i],default=i==1}
         end
         headline,fact,second="Где основать посёлок?",budget,materials
     else
@@ -222,17 +249,18 @@ local function ordinary_sheet(s,g,q,ui)
         local caption=c.where..(c.via and "  ·  "..c.via or c.default and "  ·  ВАРИАНТ ОБЩИНЫ" or "")
         text(s,cx,cy+45,caption,.44,C.accent)
         ui.wrap(s,cx,cy+29,cw-18,c.title,.67,C.text)
-        text(s,cx,cy-10,c.planned,.55,C.text)
-        box(s,cx,cy-28,cw-20,1,C.accent_dark)
-        text(s,cx,cy-43,c.pay,.50,expanding and C.muted or C.selected)
+        text(s,cx,cy-(c.deposit and 2 or 10),c.planned,.55,C.text)
+        box(s,cx,cy-(c.deposit and 15 or 28),cw-20,1,C.accent_dark)
+        text(s,cx,cy-(c.deposit and 30 or 43),c.pay,.50,expanding and C.muted or C.selected)
+        if c.deposit then text(s,cx,cy-52,c.deposit,.50,C.muted) end
     end
 
     if expanding then
         if s.legacy_error then
             text(s,x,bottom+119,s.legacy_error,.48,C.selected)
         else
-            text(s,x,bottom+124,food_base_note,.48,C.muted)
-            text(s,x,bottom+107,food_base_limit,.48,C.muted)
+            text(s,x,bottom+124,deposits and food_and_deposits_note or food_base_note,.48,C.muted)
+            text(s,x,bottom+107,deposits and deposit_note or food_base_limit,.48,C.muted)
         end
         text(s,x,bottom+91,"Без вмешательства община выберет свой вариант.",.50,C.text)
         button(s,x,bottom+54,math.min(315,w-54),34,"НЕ ВМЕШИВАТЬСЯ","legacy_delegate",false)

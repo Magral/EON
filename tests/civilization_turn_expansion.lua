@@ -41,9 +41,10 @@ local function prefix(seed,year)
     return w
 end
 -- The two real settlement candidates show the same raw site values in both layouts.
-local function check_food_base_labels(w,q,width,height,ordinary)
+local function check_food_base_labels(w,q,width,height,ordinary,without_deposits)
     local Panel=require "scripts.legacy_turn_panel"
     local present,foot,actions={},{},{}
+    local food_y,deposit_y={},{}
     local function noop() end
     local v=vmath
     if not vmath then vmath={vector4=noop} end
@@ -51,7 +52,9 @@ local function check_food_base_labels(w,q,width,height,ordinary)
     Panel.draw(host,{width=width,height=height},q,{box=noop,colors={},wrap=ordinary and noop,
         text=function(_,_,y,label)
             present[#present+1]=label
-            if label:find("которые создают себе пищу",1,true) or label=="Это не запасы пищи и не прогноз." then
+            if label:find("Основа питания:",1,true) then food_y[#food_y+1]=y end
+            if label:find("Залежи минералов:",1,true) then deposit_y[#deposit_y+1]=y end
+            if label:find("которые создают себе пищу",1,true) or label=="Это не запасы пищи и не прогноз." or label:find("Залежи нужно добыть.",1,true) then
                 foot[#foot+1]=y
             end
         end,button=function(_,_,y,_,h,_,action)
@@ -61,6 +64,19 @@ local function check_food_base_labels(w,q,width,height,ordinary)
     local all=table.concat(present,"|")
     for _,a in ipairs(q.actions) do
         assert(all:find("Основа питания: "..("%.2f"):format(a.site.producers):gsub("%.",","),1,true))
+    end
+    for _,a in ipairs(q.actions) do
+        if without_deposits then
+            assert(not all:find("Залежи минералов:",1,true))
+        else
+            local val=w.planet.map.regions[a.region].minerals
+            assert(all:find("Залежи минералов: "..("%.2f"):format(val):gsub("%.",",").." усл. ед.",1,true))
+            assert(all:find("Залежи нужно добыть.",1,true))
+        end
+    end
+    if not without_deposits then
+        assert(#food_y==2 and #deposit_y==2)
+        for i=1,2 do assert(food_y[i]-deposit_y[i]>=16) end
     end
     assert(not all:find("производител",1,true) and not all:find("продуцент",1,true))
     assert(#foot==2 and #actions==1 and foot[1]-foot[2]>=15 and foot[2]-actions[1]>=25)
@@ -80,6 +96,16 @@ for slot,k in ipairs({{1331161550,142,109,110,108,.759019780172,408753647}, {696
     local old_pending=stamp(held)
     check_food_base_labels(held,q,700,500,true)
     check_food_base_labels(held,q,640,480,false)
+    if slot==1 then
+        local missing=copy(held);missing.planet.map.regions[other].minerals=nil
+        local old=stamp(missing);check_food_base_labels(missing,q,700,500,true,true);assert(old==stamp(missing))
+        missing.planet.map.regions[other].minerals="12"
+        check_food_base_labels(missing,q,640,480,false,true)
+        local invalid=copy(held);invalid.chronicle.normal_situation_pending.actions[1]=false
+        check_food_base_labels(invalid,q,700,500,true,true)
+        local stale=copy(q);stale.id=q.id.."_older"
+        check_food_base_labels(held,stale,700,500,true,true)
+    end
     assert(stamp(held)==old_pending)
     assert(E.Save.save(held,"expansion_pending_"..slot)) -- reusable exact native fixture
     print(("EON CIVIC EXPANSION QUOTE seed=%d y%d sites=%d/%d producer biomass %.6f/%.6f"):format(seed,year,best,other,
