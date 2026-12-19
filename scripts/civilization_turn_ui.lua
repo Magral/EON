@@ -151,7 +151,7 @@ local function show_stop(s,r)
         if event then
             Navigation.show(s,"history")
             s.history_event=event.id
-            s.school_chapter_origin=(event.kind=="school"
+            s.school_chapter_origin=(event.source=="civilization" and (event.kind=="school" or event.kind=="university")
                 or event.source=="strategy" and event.kind=="strategic_finished") and event or nil
             s.history_filter="all"
             if s.android_probe then

@@ -267,9 +267,10 @@ end
 -- Cache the availability check, not a way to confirm a stale quote.
 function M.chapter_target(s,event,recheck)
     if type(event)~="table" then return end
-    local founded=event.kind=="school" and event.source=="civilization"
+    local level=event.source=="civilization"
+        and (event.kind=="school" and 1 or event.kind=="university" and 2)
     local course=event.kind=="strategic_finished" and event.source=="strategy"
-    if not (founded or course) or s.view~="history" or s.history_event~=event.id
+    if not (level or course) or s.view~="history" or s.history_event~=event.id
         or s.school_chapter_origin~=event or s.projects_sheet or s.history_visit_kind
         or s.turn_review or s.story_run or s.story_open or not available_context(s) then return end
     local w=s.world
@@ -287,11 +288,11 @@ function M.chapter_target(s,event,recheck)
         if followup then region=followup.region end
     else
         local proof=Catalog.observation(event)
-        if proof and proof.rule_id=="education_institution" and proof.before.institution_level==0
-            and proof.after.institution_level==1 then
+        if proof and proof.rule_id=="education_institution" and proof.before.institution_level==level-1
+            and proof.after.institution_level==level then
             local actor,town=proof.actors[2].id,proof.actors[1].id
             local local_town=settlement(w,town,event.region_id,actor)
-            if local_town and local_town.science and local_town.science.institute==1 then
+            if local_town and local_town.science and local_town.science.institute==level then
                 for _,q in ipairs(Turn.strategic_offers(w,event.region_id) or {}) do
                     if valid(q,event.region_id) and paid_school[q.family] and q.available==true
                         and q.town==town and q.actor==actor and q.cost>0 and q.cost<=e then

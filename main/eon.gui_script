@@ -4160,7 +4160,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             local school,followup=projects.chapter_target(self,event)
             if school then
                 local label=followup=="outreach_lesson" and "К УРОКУ"
-                    or followup=="workshop_retool" and "К ОСНАЩЕНИЮ" or "ПРОЕКТЫ ШКОЛЫ"
+                    or followup=="workshop_retool" and "К ОСНАЩЕНИЮ"
+                    or event.kind=="university" and "ПРОЕКТЫ УНИВЕРСИТЕТА" or "ПРОЕКТЫ ШКОЛЫ"
                 actions[#actions+1]={label,"history_school_projects"}
             elseif projects.contract_target(self,event) then
                 actions[#actions+1]={"К ДОГОВОРАМ","history_contract_choices"}

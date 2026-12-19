@@ -12,6 +12,7 @@ local function pick(list,family)
     for _,q in ipairs(list) do if q.family==family then return q end end
 end
 local Panel=require "scripts.strategic_project_panel"
+local UI=require "scripts.civilization_turn_ui"
 local Chapters=require "scripts.chronicle_view"
 local function say(...) local s={} for i=1,select("#",...) do s[i]=tostring(select(i,...)) end; print(table.concat(s," "));io.flush() end
 local function fresh(seed,stop)
@@ -101,3 +102,58 @@ local function proof()
     say("PASS","archive,wrong authentic nearby ID,pending,no Echo,legacy,stale-slot,unsaved,stale affordability")
 end
 proof()
+
+-- A verified university upgrade is the same ordinary knowledge boundary
+-- as opening a school. Use the actual restore/continue path, not a UI stub.
+local function university()
+    local w=assert(W.new_standard(87867631,true,true))
+    local r
+    for _=1,70 do
+        r=assert(T.start(w))
+        while r.phase=="seeking" do w,r=T.advance_detached(w,save);assert(w,r) end
+        if r.phase=="chapter" and r.event_id==252 then break end
+        if r.phase=="choice" and r.choice_kind=="creator" then
+            assert(E.Creator.choose(w,r.choice_id,"observe"));E.Chronicle.collect(w)
+        elseif r.phase=="choice" and r.choice_kind=="community" then
+            local q=assert(T.community_quote(w))
+            w=assert(T.resolve_community(w,q.id,q.can_decline and "decline" or "delegate",save))
+        end
+    end
+    assert(r.phase=="chapter" and r.event_id==252 and w.meta.year==322)
+    local e=assert(Chapters.links(w,r.event_id))
+    assert(e.kind=="university" and e.region_id==44)
+    local a=assert(pick(T.strategic_offers(w,44),"research"))
+    assert(a.available and a.field=="engineering" and a.cost==10)
+    local function restore(world)
+        local s={world=world,world_index=1,selected_region=1,turn_clock=true,view="map",layer="biome"}
+        UI.restore(s)
+        return s
+    end
+    local digest=assert(E.Save.boundary_stamp(w))
+    local s=restore(w)
+    assert(s.school_chapter_origin==e and UI.can_continue_chapter(s) and Panel.chapter_target(s,e)==44)
+    assert(Panel.open_school(s,e,enter))
+    assert(s.view=="map" and s.selected_region==44 and s.projects_sheet.region==44
+        and not s.projects_sheet.quote and E.Save.boundary_stamp(w)==digest)
+    assert(Panel.action(s,"projects_close",refused) and E.Save.boundary_stamp(w)==digest)
+    local archived=restore(w)
+    archived.school_chapter_origin=nil
+    assert(not Panel.chapter_target(archived,e) and not Panel.open_school(archived,e,refused))
+    local moved=copy(w)
+    local wrong
+    for _,town in ipairs(moved.civilization.settlements) do
+        if town.id==a.town then wrong=town;break end
+    end
+    assert(wrong and wrong.region_id==44)
+    wrong.region_id=43
+    local stale=restore(moved)
+    assert(not Panel.chapter_target(stale,Chapters.links(moved,e.id)))
+    local dry=copy(w)
+    local dry_ui=restore(dry)
+    local dry_e=assert(Chapters.links(dry,e.id))
+    assert(Panel.chapter_target(dry_ui,dry_e)==44)
+    dry.creator.influence=0
+    assert(not Panel.open_school(dry_ui,dry_e,refused) and not Panel.chapter_target(dry_ui,dry_e))
+    say("UNIVERSITY",w.meta.seed,e.id,e.year,e.region_id,a.field,a.cost,"archive/stale local site/stale budget refused")
+end
+university()
