@@ -73,6 +73,73 @@ local function roundtrip(w)
     assert(E.Save.boundary_stamp(z)==stamp)
     return z
 end
+-- Exercise the ordinary map Projects button and its normal confirmation
+-- from the exact world that offered the paid transfer; reading cannot save.
+local function verify_project_entry(w,region,quote,origin)
+    local Panel=require "scripts.strategic_project_panel"
+    local old_gui,old_vmath=gui,vmath
+    gui={set_size=function()end,set_line_break=function()end}
+    vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
+    local function draw(host,width)
+        local g={width=width,height=540,margin=18,side_width=width==960 and 268 or 326}
+        g.side_left=width-g.side_width-18
+        local buttons,words,active={},{},{}
+        host.buttons={}
+        Panel.draw(host,g,{
+            box=function()return {}end,colors={},
+            text=function(_,_,_,v)words[#words+1]=v;return {}end,
+            button=function(_,_,_,_,_,label,id,primary)buttons[id],active[id]=label,primary==true end,
+        })
+        return buttons,table.concat(words," | "),active
+    end
+    local function host(world)
+        return {world=world,world_index=1,selected_region=region,view="map",layer="biome",turn_clock=true,
+            pixel_paint={cam={mode="orbit"}}}
+    end
+    local function press(s,action)
+        assert(Panel.action(s,action,function()error("reading must not save")end))
+    end
+    local stamp=E.Save.boundary_stamp(w)
+    for _,width in ipairs({1200,960}) do
+        local h=host(w)
+        local nav,_,active=draw(h,width)
+        assert(active.projects_open and (nav.projects_open=="ПЕРЕДАЧА ЗНАНИЙ" or nav.projects_open=="ЗНАНИЯ  •"))
+        press(h,"projects_open")
+        draw(h,width)
+        local picked
+        for i,row in ipairs(h.projects_sheet.visible) do
+            if row.funded and row.quote.key==quote.key then picked=i end
+        end
+        assert(picked and picked<=2)
+        press(h,"projects_pick_"..picked)
+        assert(h.projects_sheet.quote.key==quote.key and h.projects_sheet.quote.stamp==quote.stamp)
+        local detail,words=draw(h,width)
+        assert(detail.projects_confirm and detail.projects_confirm:find("6 ЭХО",1,true)
+            and words:find(("Исследование %d-го года открыло передачу"):format(origin.year),1,true)
+            and words:find(("поселение региона %d"):format(quote.destination),1,true))
+        press(h,"projects_list")
+        assert(not h.projects_sheet.quote and draw(h,width).projects_close)
+        press(h,"projects_close")
+        assert(h.world==w and E.Save.boundary_stamp(w)==stamp)
+    end
+    local legacy=copy(w)
+    E.Civilization.region(legacy,region).science.funded_origins=nil
+    assert(has(legacy,region,"dissemination",quote.destination))
+    local old,_,old_active=draw(host(legacy),1200)
+    assert(old.projects_open=="ПРОЕКТЫ" and old_active.projects_open==false)
+    local poor=copy(w)
+    poor.creator.influence=0
+    local empty,_,empty_active=draw(host(poor),1200)
+    assert(empty.projects_open=="ПРОЕКТЫ" and empty_active.projects_open==false)
+    local expired=host(copy(w));draw(expired,1200)
+    expired.world.creator.influence=0
+    press(expired,"projects_open")
+    draw(expired,1200)
+    assert(expired.projects_sheet and not expired.projects_sheet.quote)
+    for _,row in ipairs(expired.projects_sheet.visible) do assert(not row.funded) end
+    gui,vmath=old_gui,old_vmath
+    print("FUNDED NEXT ACTION",w.meta.seed,w.meta.year,quote.region,quote.destination,quote.field,origin.year,quote.key,stamp)
+end
 local function project_projection(t)
     if type(t)~="table" then return t end
     local out={}
@@ -116,6 +183,7 @@ local function one(seed,first,train,src,dst,offer,done,field,source_id,child_id,
     granted=roundtrip(granted)
     local source=assert(P.for_transfer(E.Civilization.region(granted,src),field,offer))
     assert(source.ref==completed.ref and source.family=="research" and source.town==r.town)
+    verify_project_entry(granted,src,r,source)
     local prior=assert(E.Save.boundary_stamp(granted))
     local forbidden,error_reason=T.support_project(granted,r,function()return false end)
     assert(not forbidden and error_reason=="strategic_save_failed" and E.Save.boundary_stamp(granted)==prior)

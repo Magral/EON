@@ -5,6 +5,7 @@ local Passage=require "scripts.passage_project_view"
 local School=require "scripts.school_project_view"
 local Catalog=require "scripts.situation_rule_catalog"
 local ProjectResult=require "scripts.chronicle_project_result"
+local ResearchSource=require "scripts.research_provenance"
 local DutyPanel=require "scripts.house_duty_panel"
 local House=require "scripts.house_duties"
 local TurnUI=require "scripts.civilization_turn_ui"
@@ -84,6 +85,21 @@ local function valid(q,region)
     return type(q)=="table" and q.region==region and type(q.key)=="string" and q.stamp~=nil
         and type(q.title)=="string" and q.title~="" and finite(q.cost)
 end
+local function settlement(w,id,region,actor)
+    local r=w.planet.map.regions[region]
+    if not (r and r.id==region and type(id)=="string" and type(actor)=="string") then return end
+    for _,v in ipairs(w.civilization.settlements) do
+        if v.id==id and v.region_id==region and v.civilization_id==actor
+            and finite(v.population) and v.population>0 then return v end
+    end
+end
+-- A funded project explains this action only when the current local
+-- offer and its two participants are real. Old funded booleans are not proof.
+local function funded_transfer(w,q)
+    if q.family~="dissemination" or q.available~=true or q.cost>w.creator.influence
+        or type(q.field)~="string" or not settlement(w,q.other,q.destination,q.partner) then return end
+    return ResearchSource.for_transfer(settlement(w,q.town,q.region,q.actor),q.field,w.meta.year)
+end
 -- Surface a real post-lesson decision, not a school or an expected discovery.
 local function actionable_joint(q)
     return q.family=="joint_research" and q.available==true
@@ -93,14 +109,28 @@ local function quotes(w,region)
     local items=Passage.entries(w,region)
     local local_offers={}
     for _,q in ipairs(Turn.strategic_offers(w,region) or {}) do
-        if valid(q,region) then local_offers[#local_offers+1]={flow="project",quote=q} end
+        if valid(q,region) then local_offers[#local_offers+1]={flow="project",quote=q,funded=funded_transfer(w,q)} end
     end
     table.sort(local_offers,function(a,b)
-        local rank1=actionable_joint(a.quote) and 0 or School.order(a.quote.family)
-        local rank2=actionable_joint(b.quote) and 0 or School.order(b.quote.family)
+        local rank1=actionable_joint(a.quote) and 0 or a.funded and 1.5 or School.order(a.quote.family)
+        local rank2=actionable_joint(b.quote) and 0 or b.funded and 1.5 or School.order(b.quote.family)
         if rank1~=rank2 then return rank1<rank2 end
         return a.quote.key<b.quote.key
     end)
+    -- Show a funded transfer on the first page without hiding other
+    -- projects. If there are no such offers, preserve the old ordering.
+    local funded,joint={},false
+    for _,row in ipairs(local_offers) do
+        if row.funded then funded[#funded+1]=row end
+        if actionable_joint(row.quote) then joint=true end
+    end
+    if #funded>0 and not joint then
+        for _,row in ipairs(items) do funded[#funded+1]=row end
+        for _,row in ipairs(local_offers) do
+            if not row.funded then funded[#funded+1]=row end
+        end
+        return funded
+    end
     for _,row in ipairs(local_offers) do items[#items+1]=row end
     return items
 end
@@ -188,14 +218,6 @@ local function text(s,u,x,y,w,line,scale,ink)
 end
 -- Resolve readouts from the quoted actors and sites, never the selected
 -- species, a global science count, or an adjacent town picked as decoration.
-local function settlement(w,id,region,actor)
-    local r=w.planet.map.regions[region]
-    if not (r and r.id==region and type(id)=="string" and type(actor)=="string") then return end
-    for _,v in ipairs(w.civilization.settlements) do
-        if v.id==id and v.region_id==region and v.civilization_id==actor
-            and finite(v.population) and v.population>0 then return v end
-    end
-end
 -- Link to an authored partner, not to the nearest visible town.
 local function partner_site(s,q)
     local cam=s.pixel_paint and s.pixel_paint.cam
@@ -293,14 +315,16 @@ local function presentation(w,q)
             evidence="Завершённое исследование может открыть передачу знаний по этой теме соседям."
         end
     elseif q.family=="dissemination" then
-        tag,title="ОБМЕН ЗНАНИЯМИ",field or "Передача знаний"
+        tag,title="ПЕРЕДАЧА ЗНАНИЙ",field and ("Передать знания: "..field) or "Передать знания"
+        local funded=funded_transfer(w,q)
         local sc=origin and origin.science
         local source=sc and (sc.institute==1 and "Школа" or sc.institute==2 and "Университет")
         if source and target and origin~=target then
             site=("%s региона %d → поселение региона %d"):format(source,q.region,q.destination)
-            list_title=("%s → регион %d"):format(title,q.destination)
+            list_title=funded and title or ("%s → регион %d"):format(title,q.destination)
             aim="Общий запас знаний получателя может вырасти, если есть место для новых знаний."
-            evidence=origin.civilization_id==target.civilization_id
+            evidence=funded and ("Исследование %d-го года открыло передачу знаний по этой теме."):format(funded.year)
+                or origin.civilization_id==target.civilization_id
                 and "Нужны общая граница, разница знаний и запасы материалов у отправителя. Торговый путь не нужен."
                 or "Нужны общая граница, разница знаний и подходящие отношения. Торговый путь не нужен."
         else
@@ -369,14 +393,17 @@ function M.draw(s,g,u)
         local width=g.side_width-12
         local left=g.side_left+6
         if local_entry then
-            s.projects_entry={world=s.world,slot=s.world_index,region=s.selected_region}
             local w=target and math.floor(width*.42) or width
-            local joint=false
+            local joint,transfer=false,false
             for _,item in ipairs(items) do
-                if item.flow=="project" and actionable_joint(item.quote) then joint=true;break end
+                if item.flow=="project" and actionable_joint(item.quote) then joint=true end
+                if item.funded then transfer=true end
+                if joint and transfer then break end
             end
-            local caption=joint and w>=175 and "СОВМЕСТНАЯ РАБОТА" or joint and "ПРОЕКТЫ  •" or "ПРОЕКТЫ"
-            u.button(s,left+w*.5,36,w,32,caption,"projects_open",joint)
+            s.projects_entry={world=s.world,slot=s.world_index,region=s.selected_region}
+            local caption=joint and w>=175 and "СОВМЕСТНАЯ РАБОТА" or joint and "ПРОЕКТЫ  •"
+                or transfer and w>=145 and "ПЕРЕДАЧА ЗНАНИЙ" or transfer and "ЗНАНИЯ  •" or "ПРОЕКТЫ"
+            u.button(s,left+w*.5,36,w,32,caption,"projects_open",joint or transfer)
             left,width=left+w+5,width-w-5
         end
         if target then
@@ -538,7 +565,8 @@ function M.draw(s,g,u)
         local title=q.command=="close" and q.title or offer.list_title or offer.title
         if p.house_choices and q.family=="partnership" then title=title.." · регион "..q.destination end
         text(s,u,x,y+9,w-88,title,.58,c.text)
-        local caption=flow=="project" and actionable_joint(q) and ("С НАСТАВНИКОМ ИЗ РЕГИОНА "..q.destination)
+        local caption=item.funded and ("РЕГИОН "..q.destination.."   ·   "..number(q.cost).." ЭХО")
+            or flow=="project" and actionable_joint(q) and ("С НАСТАВНИКОМ ИЗ РЕГИОНА "..q.destination)
             or flow=="project" and (School.is_followup(q.family)
             and "РАБОТЫ ИЗ МЕСТНЫХ ЗАПАСОВ" or number(q.cost).." ЭХО")
             or flow=="passage_sign" and (q.consent and "ЗАПРОС ДОГОВОРА" or "ДОГОВОР БЕЗ ОПЛАТЫ")
