@@ -169,6 +169,18 @@ local function state(s)
     s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry,right=right,preparation=preparation,school=school}
     return items,a,entry,right,preparation,school
 end
+-- House choices are a read-only projection of the normal, stamped project list.
+local function visible_state(s,p)
+    local items,active,last,right,prep,school=state(s)
+    if not (p and p.house_choices) then return items,active,last,right,prep,school end
+    local filtered={}
+    for _,item in ipairs(items) do
+        if item.flow=="project" and item.quote.available and p.house_choices[item.quote.key]==item.quote.stamp then
+            filtered[#filtered+1]=item
+        end
+    end
+    return filtered
+end
 local function text(s,u,x,y,w,line,scale,ink)
     local n=u.text(s,x,y,line,scale,ink)
     gui.set_size(n,vmath.vector3(w/scale,57,0))
@@ -349,7 +361,7 @@ function M.draw(s,g,u)
     end
     local p=current(s)
     if not p then s.projects_sheet=nil else p.partner_link=nil end
-    local items,active,last,right,preparation,school=state(s)
+    local items,active,last,right,preparation,school=visible_state(s,p)
     if not p then
         local local_entry=#items>0 or active or last or right or preparation or school
         local sites=plan_sites(s,u.clock)
@@ -487,11 +499,11 @@ function M.draw(s,g,u)
     })))
     local h=128+math.max(1,visible)*63+(active and 27 or 0)+(last and 25 or 0)
         +(right and 27 or 0)+(preparation and 25 or 0)+(outcome and 24 or 0)
-    local duties=DutyPanel.rows(s,p,Turn)
+    local duties=not p.house_choices and DutyPanel.rows(s,p,Turn) or {}
     if school then h=h+129 end
     if duties[1] then h=h+34 end
     local x,top,bottom,w=scene(s,g,u,h)
-    u.text(s,x,top-23,"ПРОЕКТЫ   /   РЕГИОН "..p.region,.62,c.selected)
+    u.text(s,x,top-23,(p.house_choices and "ПОРУЧЕНИЯ РОДУ" or "ПРОЕКТЫ").."   /   РЕГИОН "..p.region,.62,c.selected)
     u.text(s,x,top-49,echo,.44,c.muted)
     local y=top-93
     if school then
@@ -512,7 +524,7 @@ function M.draw(s,g,u)
         text(s,u,x,y-4,w-48,"Школу открывает само поселение, когда выполнит условия.",.48,c.accent)
         y=y-44
     elseif #items==0 then
-        u.text(s,x,y,"В ЭТОМ РЕГИОНЕ НЕТ НОВЫХ ПРЕДЛОЖЕНИЙ",.49,c.muted)
+        u.text(s,x,y,p.house_choices and "УСЛОВИЯ ИЗМЕНИЛИСЬ" or "В ЭТОМ РЕГИОНЕ НЕТ НОВЫХ ПРЕДЛОЖЕНИЙ",.49,c.muted)
         y=y-37
     end
     for i=1,visible do
@@ -523,13 +535,16 @@ function M.draw(s,g,u)
         local hit=u.box(s,x,y,w-38,53,c.panel_alt)
         s.buttons[#s.buttons+1]={node=hit,action="projects_pick_"..i}
         u.box(s,x,y+26,w-40,1.4,available and c.accent or c.border)
-        text(s,u,x,y+9,w-88,q.command=="close" and q.title or offer.list_title or offer.title,.58,c.text)
+        local title=q.command=="close" and q.title or offer.list_title or offer.title
+        if p.house_choices and q.family=="partnership" then title=title.." · регион "..q.destination end
+        text(s,u,x,y+9,w-88,title,.58,c.text)
         local caption=flow=="project" and actionable_joint(q) and ("С НАСТАВНИКОМ ИЗ РЕГИОНА "..q.destination)
             or flow=="project" and (School.is_followup(q.family)
             and "РАБОТЫ ИЗ МЕСТНЫХ ЗАПАСОВ" or number(q.cost).." ЭХО")
             or flow=="passage_sign" and (q.consent and "ЗАПРОС ДОГОВОРА" or "ДОГОВОР БЕЗ ОПЛАТЫ")
             or q.command=="use" and (q.plan and "РАБОТА УЖЕ НАЗНАЧЕНА" or "НАЗНАЧЕНИЕ БЕЗ ОПЛАТЫ")
             or "ДЕЙСТВУЮЩИЙ ДОГОВОР"
+        if p.house_choices then caption=number(q.cost).." ЭХО · "..number(q.materials).." МАТ. ЗА ЭТАП" end
         u.text(s,x,y-13,caption..(available and "   ·   ПОДРОБНЕЕ ›" or "   ·   НЕДОСТУПНО"),.44,c.muted)
         p.visible[i]=item
         y=y-63
@@ -603,20 +618,24 @@ function M.house_target(s,line,refresh)
             end
         end
         if not target then
-            local ready,course
+            local ready,course={},nil
             for _,q in ipairs(Turn.strategic_offers(w,r) or {}) do
                 if valid(q,r) and q.available==true and q.town==line.settlement_id and q.actor==line.society_id then
                     if q.family=="workshop_program" then course=q
-                    elseif not ready and (q.family=="workshop_retool" or q.family=="partnership") then
+                    elseif q.family=="workshop_retool" or q.family=="partnership" then
                         for _,person in ipairs(Turn.house_duty_candidates(w,q) or {}) do
-                            if person.house_id==line.id then ready=q;break end
+                            if person.house_id==line.id then ready[#ready+1]=q;break end
                         end
                     end
                 end
             end
-            local chosen=ready or course
-            if chosen then
-                target={region=r,quote=chosen,label=ready and "НАЗНАЧИТЬ ПОРУЧЕНИЕ" or "ПОДГОТОВИТЬ МАСТЕРСКУЮ"}
+            local chosen=ready[1] or course
+            if #ready>1 then
+                local choices={}
+                for _,q in ipairs(ready) do choices[q.key]=q.stamp end
+                target={region=r,choices=choices,label="ВЫБРАТЬ ПОРУЧЕНИЕ · "..#ready}
+            elseif chosen then
+                target={region=r,quote=chosen,label=ready[1] and "НАЗНАЧИТЬ ПОРУЧЕНИЕ" or "ПОДГОТОВИТЬ МАСТЕРСКУЮ"}
             end
         end
     end
@@ -634,6 +653,11 @@ function M.open_house(s,v,enter)
     if not target or target.region~=drawn.region or target.duty~=drawn.duty
         or (target.quote and target.quote.key)~=(drawn.quote and drawn.quote.key)
         or (target.quote and target.quote.stamp)~=(drawn.quote and drawn.quote.stamp) then return false end
+    if drawn.choices or target.choices then
+        if not (drawn.choices and target.choices) then return false end
+        for k,stamp in pairs(drawn.choices) do if target.choices[k]~=stamp then return false end end
+        for k in pairs(target.choices) do if not drawn.choices[k] then return false end end
+    end
     local origin={slot=s.world_index,seed=s.world.meta.seed,line=v.line.id,person=v.person.id,
         line_index=v.line_index,person_index=v.person_index}
     enter(s,target.region)
@@ -642,8 +666,9 @@ function M.open_house(s,v,enter)
     local p=s.projects_sheet
     p.house_return=origin
     if target.duty then p.duty_mode,p.duty_id="detail",target.duty
+    elseif target.choices then p.house_choices=target.choices
     else p.quote,p.flow=target.quote,"project" end
-    probe(s,"HOUSE",target.duty or target.quote.key)
+    probe(s,"HOUSE",target.duty or (target.quote and target.quote.key) or "choices")
     s.scene_dirty=true
     return true
 end
@@ -700,7 +725,7 @@ local function accepted(s,p,previous,w)
     local job=s.pixel_job
     if job and job.world==previous then job.world=w end
     s.world,p.world=w,w
-    s.projects_preview,p.duty_cache=nil,nil
+    s.projects_preview,p.duty_cache,p.house_choices=nil,nil,nil
     s.rng=EON.RNG.for_biosphere(w)
     if s.archive_previews then s.archive_previews[p.slot]=nil end
 end
@@ -776,7 +801,7 @@ function M.action(s,action,persist,focus,return_house,return_paid)
                 end
             end
         elseif action=="projects_next" and not (p.quote or p.result) then
-            local items=state(s)
+            local items=visible_state(s,p)
             local n=math.max(1,math.ceil(#items/2))
             p.page=p.page%n+1
         elseif action=="projects_confirm" and p.quote and not p.result then
