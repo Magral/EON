@@ -1890,7 +1890,7 @@ local function draw_region_panel(self, g)
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
     local number_y=top-298
-    text_at(left+8,number_y,event or (under_ice and "Дикая жизнь на поверхности" or inhabited and "Численность в природе" or "Жизнь региона"),.44,highlight or COLORS.muted)
+    text_at(left+8,number_y,event or (under_ice and "Дикая жизнь на поверхности" or inhabited and "Численность · все виды" or "Жизнь региона"),.44,highlight or COLORS.muted)
     local value = local_population(summary.total_population)
     if summary.disturbance>0 then value=HabitatReadout.level("disturbance",summary.disturbance)
     elseif summary.recovery_active then value=integer((summary.recovery_progress or 0)*100).."%" end
