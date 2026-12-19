@@ -3535,39 +3535,49 @@ local function draw_science_panel(self,g)
         return
     end
 
-    local left_x,right_x=x-w*.267,x+w*.229
-    local left_w,right_w=w*.445,w*.51
-    local area_y=y-189
-    add_box(self,left_x,area_y,left_w,239,COLORS.panel_alt)
-    add_box(self,right_x,area_y,right_w,239,COLORS.panel_alt)
-    add_text(self,right_x,y-86,"ИССЛЕДОВАНИЯ И ОТКРЫТИЯ",.52,COLORS.accent)
+    local gap=12
+    local left_w,right_w=w*.521,w*.479-gap
+    local left_x=g.margin+left_w*.5
+    local right_x=g.margin+left_w+gap+right_w*.5
+    local top,bottom=y-58,68
+    local area_y,area_h=(top+bottom)*.5,top-bottom
+    life_frame(self,left_x,area_y,left_w,area_h,COLORS.accent)
+    life_frame(self,right_x,area_y,right_w,area_h,COLORS.border)
+    add_text(self,right_x,top-16,"ИССЛЕДОВАНИЯ И ОТКРЫТИЯ",.52,COLORS.accent)
     local region,leading=ChronicleArt.science_site(self.world,v)
-    add_text(self,left_x,y-86,region and "ТЕКУЩЕЕ ПОСЕЛЕНИЕ  ·  ИЛЛЮСТРАЦИЯ"
-        or "ПОСЕЛЕНИЕ ОБЩЕСТВА",.52,COLORS.accent)
-    local scene_y=y-166
+    add_text(self,left_x,top-16,"ПОСЕЛЕНИЕ СЕЙЧАС",.52,COLORS.accent)
+    local scene_top,scene_bottom=top-31,bottom+78
+    local scene_y,scene_h=(scene_top+scene_bottom)*.5,scene_top-scene_bottom
     if region then
-        draw_settlement_scene(self,region,leading,v,left_x,scene_y,left_w-22,126)
+        local special=draw_settlement_scene(self,region,leading,v,left_x,scene_y,left_w-6,scene_h)
+        if not special then
+            add_box(self,left_x,scene_top-12,112,18,vmath.vector4(.025,.051,.080,.89))
+            add_text(self,left_x,scene_top-12,"ИЛЛЮСТРАЦИЯ",.34,COLORS.text)
+        end
         local biome=EON.Biomes[region.biome]
-        add_text(self,left_x,y-243,"РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом")..
+        add_text(self,left_x,scene_bottom-14,"РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом")..
             " · "..integer(leading.population).." ЖИТ.",.44,COLORS.text)
         if self.android_probe and self.science_region_probe~=region.id then
             self.science_region_probe=region.id
             print("EON ANDROID SCIENCE SCENE region="..region.id.." biome="..region.biome)
         end
     else
-        ChronicleArt.topic(self,"science_unlocated",left_x,scene_y+11,left_w-22,104,{box=add_box},false)
-        add_text(self,left_x,scene_y-37,"УСЛОВНЫЙ ЗНАК  ·  МЕСТО НЕ ПОДТВЕРЖДЕНО",.36,COLORS.muted)
-        add_text(self,left_x,y-243,"НЕТ АКТИВНОГО ПОСЕЛЕНИЯ",.44,COLORS.muted)
+        add_box(self,left_x,scene_y,left_w-6,scene_h,COLORS.panel_alt)
+        add_text(self,left_x,scene_y,"НЕТ АКТИВНОГО ПОСЕЛЕНИЯ",.48,COLORS.muted)
     end
-    add_text(self,left_x,y-270,"ЦЕНТРОВ "..integer(info.schools).."   ·   СЕТЕЙ ОБУЧЕНИЯ "..integer(info.universities),.45,COLORS.text)
-    add_text(self,left_x,y-291,"ОБМЕН ЗНАНИЯМИ "..number(info.exchange),.43,COLORS.muted)
+    add_box(self,left_x,bottom+51,left_w-18,1,COLORS.border)
+    -- Science counts universities as both active institutions and universities.
+    local schools=math.max(0,(tonumber(info.schools) or 0)-(tonumber(info.universities) or 0))
+    add_text(self,left_x,bottom+35,"ШКОЛЫ "..integer(schools).."  ·  УНИВЕРСИТЕТЫ "..
+        integer(info.universities),.45,COLORS.text)
+    add_text(self,left_x,bottom+15,"ОБМЕН ЗНАНИЯМИ "..number(info.exchange),.40,COLORS.muted)
 
     local field_art={energy="industry", engineering="science", biology="agriculture", information="insight"}
     for i,f in ipairs(info.fields) do
-        local yy=y-124-(i-1)*50
+        local yy=top-60-(i-1)*54
         local focused=info.focus==f.id
         local icon_x=right_x-right_w*.42
-        add_box(self,right_x,yy,right_w-20,44,focused and COLORS.accent_dark or COLORS.panel)
+        add_box(self,right_x,yy,right_w-20,48,focused and COLORS.accent_dark or COLORS.panel_alt)
         add_atlas_image(self,icon_x,yy,40,34,field_art[f.id] or "science",.16)
         local label_x=icon_x+28
         local label=f.name..(focused and " · ПРИОРИТЕТ" or "")
@@ -3577,12 +3587,18 @@ local function draw_science_panel(self,g)
         local detail=add_text(self,label_x,yy-10,value,.42,f.year and COLORS.selected or COLORS.muted)
         gui.set_pivot(detail,gui.PIVOT_W)
     end
-    add_text(self,left_x,y-330,(info.crisis and "КРИЗИС" or "ЭНЕРГИЯ").." · ПОКРЫТИЕ "..
-        integer(info.energy_coverage*100).."%  ·  ЧИСТАЯ "..integer(info.clean_share*100).."%",.46,
-        info.crisis and COLORS.disaster or COLORS.accent)
-    add_text(self,right_x,y-330,"ГОРОДА "..integer(info.urbanization*100).."%"..
-        "  ·  ЭКОДВИЖЕНИЕ "..integer(info.movement*100).."%",.46,COLORS.text)
-    add_text(self,right_x,y-354,info.green_policy and "ЭКОПОЛИТИКА АКТИВНА" or "ЭКОПОЛИТИКА НЕ АКТИВНА",.42,COLORS.muted)
+    add_box(self,right_x,bottom+82,right_w-20,1,COLORS.border)
+    if (tonumber(info.energy_demand) or 0)>0 then
+        add_text(self,right_x,bottom+70,(info.crisis and "КРИЗИС" or "ЭНЕРГИЯ").." · ПОКРЫТИЕ "..
+            integer(info.energy_coverage*100).."%  ·  ЧИСТАЯ "..integer(info.clean_share*100).."%",.43,
+            info.crisis and COLORS.disaster or COLORS.accent)
+    else
+        -- The simulation defaults to full coverage when there is no demand.
+        add_text(self,right_x,bottom+70,"ЭНЕРГОСЕТЬ НЕ ОТМЕЧЕНА",.43,COLORS.muted)
+    end
+    add_text(self,right_x,bottom+45,"ГОРОДА "..integer(info.urbanization*100).."%"..
+        "  ·  ЭКОДВИЖЕНИЕ "..integer(info.movement*100).."%",.43,COLORS.text)
+    add_text(self,right_x,bottom+20,info.green_policy and "ЭКОПОЛИТИКА АКТИВНА" or "ЭКОПОЛИТИКА НЕ АКТИВНА",.40,COLORS.muted)
 end
 
 local HISTORY_PAGE_SIZE = 4

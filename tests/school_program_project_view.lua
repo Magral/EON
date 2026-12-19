@@ -412,3 +412,86 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
     assert(E.Save.boundary_stamp(w)==base)
 end
 print("PASS: real early project plans, unlock, locally funded follow-up, and separate native economy/knowledge receipts")
+
+-- The ordinary map context of a civic founding can show a course offered
+-- by the actual founding settlement, but not another available school.
+local function founding_boundary(w)
+    local r=T.status(w)
+    if not r or r.phase~="seeking" then r=assert(T.start(w)) end
+    for _=1,256 do
+        if r.phase~="seeking" then return w,r end
+        w,r=T.advance_detached(w,save);assert(w,r)
+    end
+    error("no ordinary turn stop")
+end
+local function release_choice(w,r)
+    if r.phase=="choice" and r.choice_kind=="creator" then
+        assert(E.Creator.choose(w,r.choice_id,"observe"));E.Chronicle.collect(w)
+    elseif r.phase=="choice" then
+        w=assert(T.resolve_community(w,r.choice_id,"delegate",save))
+    end
+    return w
+end
+for _,k in ipairs({{1331161550,142,150,109,110,108},{69651375,159,166,50,66,51}}) do
+    local seed,founding_year,course_year,parent,a,b=unpack(k)
+    local w=assert(W.new_standard(seed,true,true))
+    local q,r
+    for _=1,240 do
+        w,r=founding_boundary(w)
+        q=T.community_quote(w)
+        if q and q.rule_id=="settlement_expansion" and q.year==founding_year then break end
+        w=release_choice(w,r)
+        assert(w.meta.year<=founding_year)
+    end
+    assert(q and q.region==parent and q.actions[1].region==a and q.actions[2].region==b)
+    for i,region in ipairs({a,b}) do
+        local other=i==1 and b or a
+        local nextw,receipt=T.resolve_community(copy(w),q.id,q.actions[i].key,save)
+        assert(nextw and receipt and receipt.receipt.event.other_region==region)
+        nextw=release_choice(founding_boundary(nextw))
+        nextw=release_choice(founding_boundary(nextw))
+        assert(nextw.meta.year==course_year and nextw.planet.climate.season_index==1)
+        local before=assert(E.Save.boundary_stamp(nextw))
+        local stale=host(nextw,region)
+        local nav,caption=draw(stale)
+        assert(nav.projects_founding_course and (caption:find("КУРС ИЗ РЕГИОНА "..parent,1,true) or caption:find("КУРС ИЗ "..parent,1,true)))
+        assert(not draw(host(nextw,other)).projects_founding_course)
+        assert(not draw(host(nextw,parent)).projects_founding_course)
+        local available=T.available_plan_regions
+        T.available_plan_regions=function(world)
+            -- UI-only negative control: a different locator destination must
+            -- retain the normal slot. This does not model an additional town.
+            return {[127]=true}
+        end
+        local rival_site=host(nextw,region)
+        local busy=draw(rival_site)
+        T.available_plan_regions=available
+        assert(busy.projects_find and not busy.projects_founding_course
+            and rival_site.projects_locator.target==127)
+
+        local unknown=copy(nextw)
+        local marked=0
+        for _,e in ipairs(unknown.chronicle.entries) do
+            if e.region_id==region and e.civic then e.civic=nil;marked=marked+1 end
+        end
+        assert(marked==1 and not draw(host(unknown,region)).projects_founding_course)
+        local function no_write() error("looking at the project must not save") end
+        local visited=0
+        local function focus(s,r)
+            assert(r==parent and s.selected_region==r);visited=visited+1
+        end
+        stale.selected_region=other
+        assert(UI.action(stale,"projects_founding_course",no_write,focus)
+            and not stale.projects_sheet and visited==0)
+        local fresh=host(nextw,region)
+        assert(draw(fresh).projects_founding_course)
+        assert(UI.action(fresh,"projects_founding_course",no_write,focus) and visited==1)
+        local opened=fresh.projects_sheet and fresh.projects_sheet.quote
+        assert(opened and opened.family=="outreach_program" and opened.destination==region
+            and opened.region==parent and opened.actor==opened.partner and opened.cost==6)
+        local inner,text=draw(fresh)
+        assert(inner.projects_confirm and text:find("Кого можно будет обучить: поселение региона "..region,1,true))
+        assert(E.Save.boundary_stamp(nextw)==before and fresh.world==nextw)
+        print("FOUNDING COURSE UI",seed,course_year,region,parent,opened.key,"read only")
+    end
+end

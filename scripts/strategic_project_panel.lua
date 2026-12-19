@@ -7,6 +7,7 @@ local Catalog=require "scripts.situation_rule_catalog"
 local ProjectResult=require "scripts.chronicle_project_result"
 local ResearchSource=require "scripts.research_provenance"
 local DutyPanel=require "scripts.house_duty_panel"
+local FoundingCourse=require "scripts.founding_course_offer"
 local House=require "scripts.house_duties"
 local TurnUI=require "scripts.civilization_turn_ui"
 local M={}
@@ -375,12 +376,12 @@ local function scene(s,g,u,height)
     return x,y+h*.5,y-h*.5,w
 end
 function M.draw(s,g,u)
-    s.projects_entry,s.projects_locator=nil,nil
+    s.projects_entry,s.projects_locator,s.founding_course_entry=nil,nil,nil
     if not eligible(s) then
         s.projects_sheet,s.projects_preview=nil,nil
         -- A different page or map layer merely hides the locator. Leaving
         -- an ordinary snapshot guarded (pending or unsaved) invalidates it.
-        if s.view=="map" and s.layer=="biome" then s.project_marks=nil end
+        if s.view=="map" and s.layer=="biome" then s.project_marks,s.founding_course_cache=nil,nil end
         return
     end
     local p=current(s)
@@ -390,10 +391,14 @@ function M.draw(s,g,u)
         local local_entry=#items>0 or active or last or right or preparation or school
         local sites=plan_sites(s,u.clock)
         local target=next_site(s,sites)
+        local course=s.pixel_paint and s.pixel_paint.cam.mode=="orbit" and FoundingCourse.at(s)
+        -- This can replace a generic jump to the same teacher, never a
+        -- locator for another active project. The ordinary list is unchanged.
+        if course and target and target~=course.region then course=nil end
         local width=g.side_width-12
         local left=g.side_left+6
         if local_entry then
-            local w=target and math.floor(width*.42) or width
+            local w=(course or target) and math.floor(width*.42) or width
             local joint,transfer=false,false
             for _,item in ipairs(items) do
                 if item.flow=="project" and actionable_joint(item.quote) then joint=true end
@@ -406,7 +411,11 @@ function M.draw(s,g,u)
             u.button(s,left+w*.5,36,w,32,caption,"projects_open",joint or transfer)
             left,width=left+w+5,width-w-5
         end
-        if target then
+        if course then
+            s.founding_course_entry={world=s.world,slot=s.world_index,region=s.selected_region,key=course.key,stamp=course.stamp}
+            local label=width>=193 and "КУРС ИЗ РЕГИОНА "..course.region or "КУРС ИЗ "..course.region
+            u.button(s,left+width*.5,36,width,32,label,"projects_founding_course",true)
+        elseif target then
             s.projects_locator={sites=sites,origin=s.selected_region,target=target}
             local label
             if sites.running[target] then
@@ -781,6 +790,19 @@ function M.action(s,action,persist,focus,return_house,return_paid)
                     print(("EON PROJECT LOCATOR FOCUS region=%d y%d s%d work=%s"):
                         format(a.target,sites.year,sites.season,tostring(sites.running[a.target]==true)))
                 end
+            end
+        end
+    elseif action=="projects_founding_course" and not p then
+        local a=s.founding_course_entry
+        if a and a.world==s.world and a.slot==s.world_index and a.region==s.selected_region
+            and eligible(s) and s.pixel_paint and s.pixel_paint.cam.mode=="orbit" and type(focus)=="function" then
+            local q=FoundingCourse.at(s,true)
+            if q and q.key==a.key and q.stamp==a.stamp then
+                s.selected_region,s.region_species_pinned=q.region,false
+                focus(s,q.region)
+                open(s)
+                s.projects_sheet.quote,s.projects_sheet.flow=q,"project"
+                probe(s,"FOUNDING COURSE",q.key)
             end
         end
     elseif action=="projects_open" and not p then
