@@ -170,16 +170,19 @@ end
 local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost)
  local p=palette
  if h<=0 then
-  local coast=clamp((h+.11)/.11,0,1)
+  -- Keep the orbit-scale shelf close to land. Broad patches of turquoise
+  -- in open water make tiny islands and the actual shoreline harder to read.
+  local coast=clamp((h+.07)/.07,0,1)
   local rip=sin(y*110+x*27+z*23+(n2-.5)*5)*.028
   local r,g,b=tri_blend(p.deep,p.blue,.18+n1*.34)
   r,g,b=mix(r,p.shelf[1],coast^2),mix(g,p.shelf[2],coast^2),mix(b,p.shelf[3],coast^2)
-  local m=.86+.28*n3+rip
+  local m=.94+.12*n3+rip*(.25+.75*coast)
   r,g,b=r*m,g*m,b*m
   if h>-.012 and n3>.41 then r,g,b=mix(r,p.foam[1],.31),mix(g,p.foam[2],.31),mix(b,p.foam[3],.31) end
   local ice=frost
   if ice>.08 then
-   return mix(r,p.ice[1]*m,ice),mix(g,p.ice[2]*m,ice),mix(b,p.ice[3]*m,ice),ice
+   local ice_light=.86+.28*n3+rip
+   return mix(r,p.ice[1]*ice_light,ice),mix(g,p.ice[2]*ice_light,ice),mix(b,p.ice[3]*ice_light,ice),ice
   end
   return r,g,b,0
  end
