@@ -128,6 +128,7 @@ current=assert(Slots.load(1)); assert(#works(current,receipt.data.id)==0)
 local d=assert(T.house_duties(current,75)[1]);assert(d.id==receipt.data.id and d.person==adult.id and d.completed==0)
 assert(d.terms and d.terms.family=="workshop_retool" and d.terms.region==75
     and d.terms.cost==0 and d.terms.materials==.2 and d.terms.paid==0)
+assert(not d.inherited,"assigning a family worker is not an inherited role")
 
 route(current,nil,d.id)
 local deliver=assert(find(d.handoffs,"target",child.id))
@@ -142,6 +143,19 @@ assert(handed and hrec.kind=="strategic_duty_handoff" and hrec.data.measure.from
 assert(select(2,T.act_on_house_duty(handed,deliver,yes))=="stale_house_duty_quote")
 assert(stamp(current)==adopted)
 local reloaded=assert(Slots.load(1));d=assert(T.house_duties(reloaded,75)[1]);assert(d.person==child.id and d.deadline==122)
+do
+    local from=assert(d.inherited)
+    assert(from.from.id==adult.id and from.from.name==adult.name and from.to.id==child.id
+        and from.year==reloaded.meta.year and d.completed==0 and d.terms.paid==0)
+    local broken=dup(reloaded)
+    local broken_journal=broken.chronicle.strategic_projects.journal
+    local last_write=assert(find(broken_journal,"ref",hrec.ref))
+    last_write.data.town="other_settlement"
+    local safe=assert(T.house_duties(broken,75)[1])
+    assert(safe.person==child.id and not safe.inherited and safe.withdraw,
+        "contradictory provenance must not block or relabel the actual current duty")
+    print("HOUSE ACTIVE INHERITANCE WORKSHOP",reloaded.meta.seed,from.year,from.from.name,from.to.name,d.completed)
+end
 assert(#V.read(reloaded,line(reloaded,adult.house_id)).personal==0,"appointment/handoff became a fake personal result")
 local closed,close=T.act_on_house_duty(reloaded,d.withdraw,yes)
 assert(closed and close.kind=="strategic_duty_withdrawn" and close.data.measure.paid==0 and #T.house_duties(closed)==0)
@@ -358,6 +372,19 @@ do
     twice=reload(twice)
     local active=live(twice)
     assert(active.person==c and active.completed==0 and active.terms.paid==0 and active.deadline==live(once).deadline)
+    do
+        local inherited=assert(active.inherited)
+        assert(inherited.from.id==b and inherited.to.id==c and inherited.year==451 and live(once).inherited.from.id==a)
+        local duplicate=dup(twice)
+        local dup_log=duplicate.chronicle.strategic_projects.journal
+        dup_log[#dup_log+1]=dup(dup_log[#dup_log])
+        assert(not live(duplicate).inherited,"an ambiguous same-year transfer is not shown")
+        local unknown=dup(twice)
+        local unknown_log=unknown.chronicle.strategic_projects.journal
+        table.remove(unknown_log,#unknown_log)
+        assert(not live(unknown).inherited,"do not fall back to an older transfer to a different individual")
+        print("HOUSE ACTIVE INHERITANCE EXCHANGE",seed,inherited.year,inherited.from.name,inherited.to.name,active.completed)
+    end
     assert(twice.meta.year==451 and twice.creator.influence==echo and town(twice,q.town).materials==stock)
     local mark="project_1/strategic_duty_handoff/451"
     assert(first.ref==mark and first.data.measure.from==a and first.data.measure.to==b)

@@ -164,11 +164,19 @@ function M.draw(s,p,g,u,T,scene,wrap,num,offer)
         local row=active(s,p,T)
         if not row then text(top-57,"Поручение больше не действует.",.58,c.muted);back();return true end
         text(top-24,row.title,.62,c.selected)
+        local inherited=mode=="detail" and row.inherited
         local actor=row.status=="missing_actor" and "Последний ответственный: " or ""
-        text(top-54,actor..row.person_name.."  ·  род «"..row.house_name.."»",.53,c.text)
+        local current=inherited and inherited.from.name==row.person_name
+            and dates(inherited.to.birth_year,inherited.to.first_seen) or ""
+        text(top-54,actor..row.person_name..current.."  ·  род «"..row.house_name.."»",.53,c.text)
         local deadline=number(row.deadline) and "Срок: до "..row.deadline.." г." or nil
         local steps=number(row.completed) and number(row.work) and "Работы: "..row.completed.." / "..row.work or nil
         if deadline or steps then text(top-79,deadline and steps and deadline.."  ·  "..steps or deadline or steps,.46,c.accent) end
+        if inherited then
+            local from=inherited.from
+            local date=from.name==row.person_name and dates(from.birth_year,from.first_seen) or ""
+            text(top-99,"Передал поручение: "..from.name..date.."  ·  "..inherited.year.."-й год",.47,c.accent)
+        end
         if mode=="handoff" then
             local quotes={}
             for _,q in ipairs(row.handoffs or {}) do if action_quote(q,"handoff",row) then quotes[#quotes+1]=q end end

@@ -641,7 +641,7 @@ function M.house_duties(w,region)
     local out={}
     for _,p in ipairs(s and s.active or {}) do
         if p.house_duty and (not region or region==p.region) then
-            local item=House.management(w,p)
+            local item=House.management(w,p,s.journal)
             if item then
                 -- Readout only: committed costs and the exact still-inhabited participants.
                 local origin=target(w,p.town,p.region,p.actor)

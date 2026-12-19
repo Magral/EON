@@ -95,7 +95,56 @@ function M.worker(w,project)
     end
     if actor then return actor,line,index end
 end
-function M.management(w,p)
+-- Read the last saved handoff only while the live holder and their
+-- documented ancestor are still identifiable. Appointment is not a handoff,
+-- and neither event is evidence that any work has been paid.
+local function handoff_readout(w,p,line,index,known,parent_of,journal)
+    local r=p.house_duty
+    if not (type(journal)=="table" and key(p.id) and pos(r.revision) and r.revision>1 and pos(r.appointed)
+        and pos(line.founding.year) and r.appointed>=line.founding.year and r.appointed<=w.meta.year) then return end
+    local prefix=p.id.."/strategic_duty_handoff/"
+    local row
+    for i=#journal,1,-1 do
+        local e=journal[i]
+        if type(e)=="table" and e.kind=="strategic_duty_handoff" and
+            ((type(e.data)=="table" and e.data.id==p.id) or
+                (type(e.ref)=="string" and e.ref:sub(1,#prefix)==prefix)) then
+            row=e;break
+        end
+    end
+    local d=row and row.data
+    local m=type(d)=="table" and d.measure
+    if not (type(m)=="table" and row.year==r.appointed and row.region_id==p.region and row.civilization_id==p.actor
+        and d.stage==row.kind and d.id==p.id and d.family==p.family and d.town==p.town and d.actor==p.actor
+        and d.destination==p.destination and d.partner==p.partner and d.other==p.other and d.field==p.field
+        and type(d.completed)=="number" and d.completed%1==0 and d.completed>=0 and d.completed<=p.completed
+        and m.house==line.id and m.to==r.person and key(m.from) and m.from~=m.to and key(row.ref)
+        and (m.same_year_revision==nil or m.same_year_revision==r.revision)
+        and row.ref==M.handoff_ref(p.id,row.year,m.same_year_revision)) then return end
+    local count=0
+    for _,e in ipairs(journal) do
+        if type(e)=="table" and e.ref==row.ref then
+            count=count+1
+            if count>1 then return end
+        end
+    end
+    local person=known(index)
+    if not (person and person.id==r.person and person.name==r.person_name
+        and pos(person.adult_year) and person.first_seen<=person.adult_year and person.adult_year<=row.year) then return end
+    local i=parent_of(index)
+    while i do
+        local from=known(i)
+        if from and from.id==m.from then
+            if key(from.name) and pos(from.adult_year) and from.first_seen<=from.adult_year and from.adult_year<=row.year
+                and (not from.death_year or from.death_year>row.year) then
+                return {from=folk(from),to=folk(person),year=row.year}
+            end
+            return
+        end
+        i=parent_of(i)
+    end
+end
+function M.management(w,p,journal)
     local r=p.house_duty
     if not (r and enabled(w) and families[p.family] and pos(p.deadline)
         and p.deadline>=w.meta.year and p.completed<p.work) then return end
@@ -112,6 +161,7 @@ function M.management(w,p)
     view.withdraw=action("withdraw")
     if line then
         local known,parent_of=Kin.links(line,w.meta.year)
+        view.inherited=handoff_readout(w,p,line,index,known,parent_of,journal)
         for i,k in active_members(line,w.meta.year) do
             if i~=index and known(i)==k then
                 local j=parent_of(i)
