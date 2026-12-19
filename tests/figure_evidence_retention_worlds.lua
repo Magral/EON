@@ -112,7 +112,10 @@ local function roll_journal(w)
 end
 local function biography(w)
     local person=assert(Reader.select(w,1,8))
-    return Biography.read({world=w,world_index=1},person)
+    local host={world=w,world_index=1}
+    local row=assert(Personal.rows(host,person)[1])
+    local from=Biography.transfer(host,person,row)
+    return Biography.read(host,person),from and from.id
 end
 local function keep_handoff(w)
     assert(biography(w):find("Ориэ передал",1,true))
@@ -120,6 +123,7 @@ local function keep_handoff(w)
     local sid=late.civilization.figures.lines[1].society_id
     assert(full(late,146) and idcount(late,sid,146)==1)
     assert(biography(late):find("Ориэ передал",1,true))
+    assert(select(2,biography(late))=="lineage.civilization_1.4")
     local packed=assert(late.chronicle.figure_evidence.societies[sid].paid[1])
     assert(packed.i==146 and packed.x.from=="lineage.civilization_1.4" and packed.x.year==120)
     -- Remains the same after the full paid chapter is naturally evicted too.
@@ -128,15 +132,17 @@ local function keep_handoff(w)
     assert(not full(late,146) and not full(late,147) and idcount(late,sid,146)==1)
     local seal=E.Save.boundary_stamp(late)
     assert(biography(late):find("Ориэ передал",1,true) and E.Save.boundary_stamp(late)==seal)
+    assert(select(2,biography(late))=="lineage.civilization_1.4")
     for _,x in ipairs({{from="lineage.civilization_2.4",year=120},{from="lineage.civilization_1.4",year=122}}) do
         local damaged=copy(late)
         damaged.chronicle.figure_evidence.societies[sid].paid[1].x=x
-        local text=biography(damaged)
-        assert(text:find("Нарош",1,true) and not text:find("передал",1,true))
+        local text,transfer=biography(damaged)
+        assert(not transfer and text:find("Нарош",1,true) and not text:find("передал",1,true))
     end
     local old=copy(late)
     old.chronicle.figure_evidence.societies[sid].paid[1].x=nil
-    assert(not biography(old):find("передал",1,true),"older compact row must not recover an absent handoff")
+    assert(not biography(old):find("передал",1,true) and not select(2,biography(old)),
+        "older compact row must not recover an absent handoff")
     print("RETAIN HANDOFF",late.meta.year,late.chronicle.sequence,"both retention boundaries, bad owners/dates, no read mutation")
 end
 local function craft()

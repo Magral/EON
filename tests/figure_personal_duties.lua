@@ -8,6 +8,7 @@ local function dup(x)
     if type(x)~="table" then return x end
     local o={};for k,v in pairs(x) do o[k]=dup(v) end;return o
 end
+local Biography=require "scripts.figure_biography"
 if not sys or not sys.get_save_file then
     local f={};sys={get_save_file=function(_,n)return n end,save=function(k,w)f[k]=dup(w);return true end,
         load=function(k)return dup(f[k] or {})end}
@@ -100,6 +101,12 @@ local state,rows=Personal.active(self,v)
 assert(rows and #rows==1 and rows[1].holder_id==v.person.id and rows[1].holder_name==v.person.name
     and rows[1].chapter_id==146 and rows[1].year==121)
 local doc=assert(Personal.document(w,v,rows[1]))
+assert(Biography.transfer(self,v,rows[1])==parent.person)
+assert(not Biography.transfer(self,parent,rows[1]) and not Biography.transfer(self,alias,rows[1]))
+local wrong_scope=dup(rows[1]);wrong_scope.scope="settlement"
+assert(not Biography.transfer(self,v,wrong_scope))
+local wrong_place=dup(rows[1]);wrong_place.region_id=76
+assert(not Biography.transfer(self,v,wrong_place))
 assert(doc.place and doc.place.region.id==75 and doc.did:find("переоснащение",1,true)
     and doc.effect:find("Производство общества усилилось",1,true)
     and not doc.effect:match("%d"),"personal facts and place must come from the paid work")
@@ -125,7 +132,7 @@ assert(not assert(Personal.document(w,v,rows[1])).place,"missing terrain cannot 
 w.planet.map.regions[75]=site
 for _,g in ipairs({{width=960,height=540,margin=30},{width=1200,height=540,margin=30}}) do
     local visible={}
-    local ui={colors={},box=function()end,
+    local ui={colors={},box=function()end,transfer=Biography.transfer,
         text=function(_,x,y,s)assert(x>=0 and x<=g.width and y>=0 and y<=g.height);visible[s]=true end,
         wrap=function(_,x,y,b,s)assert(x>=0 and y>90 and b<g.width);visible[s]=true end,
         button=function(_,x,y,b,h,s,action)assert(x>0 and y>0 and b<g.width and h>0);visible[s]=action end,
@@ -137,11 +144,11 @@ for _,g in ipairs({{width=960,height=540,margin=30},{width=1200,height=540,margi
         end}
     Personal.draw(self,v,g,state,rows,ui)
     assert(visible["ЛИЧНЫЕ ДЕЛА"] and visible["К ПЕРСОНАЖУ"]=="figure_personal_back" and visible[doc.title]
-        and visible["ЧТО СДЕЛАЛ"] and visible["ЧТО ИЗМЕНИЛОСЬ"] and visible.location)
+        and visible["ЧТО СДЕЛАЛ"] and visible["ЧТО ИЗМЕНИЛОСЬ"] and visible.location
+        and visible["КТО ПЕРЕДАЛ ДЕЛО: Ориэ"])
 end
 self.world_index=2;assert(not Personal.active(self,v));self.world_index=1
 assert(Personal.action(self,v,"figure_personal_back") and self.figure_person==8 and not self.figure_personal_duties)
-local Biography=require "scripts.figure_biography"
 local authored, place=Biography.read(self,v)
 assert(place==75 and authored:find("Ориэ передал поручение",1,true)
     and authored:find("Нарош принял его",1,true) and authored:find("производство общества усилилось",1,true)
@@ -156,7 +163,11 @@ for _,e in ipairs(detached.chronicle.strategic_projects.journal) do
     if e.kind=="strategic_duty_handoff" then e.data.town="foreign_town" end
 end
 local lost={world=detached,world_index=1}
-local own=Biography.read(lost,select_for(detached,8))
+local lost_actor=select_for(detached,8)
+local own=Biography.read(lost,lost_actor)
+assert(not Biography.transfer(lost,lost_actor,assert(Personal.rows(lost,lost_actor)[1])))
+local unborn_stage=select_for(pending.world,8)
+assert(not Biography.transfer(pending,unborn_stage,rows[1]),"a live transfer without paid work must not appear")
 assert(own:find("отвечал Нарош",1,true) and not own:find("Ориэ",1,true))
 assert(Biography.read(lost,select_for(detached,4))==unknown)
 assert(stamp(w)==before)

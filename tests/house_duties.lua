@@ -381,15 +381,22 @@ do
             if l.id==appointed.house_id then
                 for j,p in ipairs(l.people) do
                     if p.id==c then
-                        return assert(require("scripts.figure_biography").read({world=w,world_index=1},Reader.select(w,i,j)))
+                        local host={world=w,world_index=1}
+                        local actor=Reader.select(w,i,j)
+                        local Personal=require "scripts.figure_personal_duties"
+                        local row=assert(Personal.rows(host,actor)[1])
+                        local biography=require "scripts.figure_biography"
+                        local from=biography.transfer(host,actor,row)
+                        local body=assert(biography.read(host,actor))
+                        return body,from and from.id
                     end
                 end
             end
         end
         error("actual person missing")
     end
-    local body=prose(finished)
-    assert(body:find("Нарор передал работу по обмену, а Таиир продолжил её.",1,true))
+    local body,transferred=prose(finished)
+    assert(transferred==b and body:find("Нарор передал работу по обмену, а Таиир продолжил её.",1,true))
     assert(not body:find("Шелам передал",1,true))
     -- A pre-fix save may have two conflicting records with the original
     -- format. Preserve both; never select a plausible author by name.
@@ -398,7 +405,8 @@ do
     j.ref,j.data.measure.same_year_revision=first.ref,nil
     assert(Slots.save(2,legacy));legacy=assert(Slots.load(2))
     local unknown,ambiguous=proof(legacy)
-    assert(not unknown and ambiguous and not prose(legacy):find("передал",1,true))
+    assert(not unknown and ambiguous and not prose(legacy):find("передал",1,true)
+        and not select(2,prose(legacy)))
     assert(works(legacy,id)[1].a.person==c,"legacy receipt must not be erased")
     print("SAME-YEAR HOUSE HANDOFFS",seed,451,452,first.ref,second.ref,body)
 end

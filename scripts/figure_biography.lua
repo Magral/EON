@@ -39,7 +39,7 @@ local function story(e,from,prior)
 end
 
 local function compile(w,line,snapshot)
-    local entries,projects,results,pairs_by_end={}, {}, {}, {}
+    local entries,projects,results,pairs_by_end,transfers={}, {}, {}, {}, {}
     local people,parent_of=Handoff.people(w,line)
     for _,row in ipairs(snapshot.personal) do
         local actor=people[row.holder_id]
@@ -53,7 +53,7 @@ local function compile(w,line,snapshot)
             end
         end
     end
-    if #entries==0 or not line.founding then return {stories=results,pairs=pairs_by_end} end
+    if #entries==0 or not line.founding then return {stories=results,pairs=pairs_by_end,transfers=transfers} end
     local journal=Projects.journal(w)
     local positions=Handoff.positions(journal)
     local function remember(p,e,body)
@@ -67,6 +67,7 @@ local function compile(w,line,snapshot)
         local s=projects[e.row.action_id]
         if s[e.document.stage]==e then
             local from=Archive.handoff(w,line,e.document.paid_fact,journal,positions,people,parent_of)
+            if from then transfers[e.row.chapter_id]={from=from,paid=e} end
             local p=e.document.stage==2 and s[1] or nil
             if p and not (p.row.chapter_id<e.row.chapter_id and p.row.year<=e.row.year
                 and p.row.action==e.row.action and p.row.region_id==e.row.region_id
@@ -83,7 +84,7 @@ local function compile(w,line,snapshot)
             if p and (not from or from.id==p.person.id) then remember(p.person,e,body) end
         end
     end
-    return {stories=results,pairs=pairs_by_end}
+    return {stories=results,pairs=pairs_by_end,transfers=transfers}
 end
 
 local function records(self,line)
@@ -91,6 +92,16 @@ local function records(self,line)
     local r=cache[snap]
     if not r then r=compile(self.world,line,snap);cache[snap]=r end
     return r
+end
+-- Same proof as the biography, but tied to this exact paid receipt.
+-- An actor's latest story is not evidence for a different card.
+function M.transfer(self,v,row)
+    if row.scope~="person" or row.status~="completed" or row.holder_id~=v.person.id then return end
+    local entry=records(self,v.line).transfers[row.chapter_id]
+    if not entry or entry.paid.person~=v.person then return end
+    local paid=entry.paid.row
+    if row.receipt_ref==paid.receipt_ref and row.action_id==paid.action_id and row.action==paid.action
+        and row.region_id==paid.region_id and row.year==paid.year then return entry.from end
 end
 function M.prior_stage(self,v,row)
     if row.action~="partnership" or row.holder_id~=v.person.id then return end

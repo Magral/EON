@@ -234,12 +234,15 @@ function M.draw(self,v,g,state,rows,ui)
     if document then
         ui.text(self,dx,top-25,document.title,.68,C.selected)
         ui.box(self,dx,top-44,dw-34,1,C.border)
-        ui.text(self,dx,top-62,"ЧТО СДЕЛАЛ",.48,C.accent)
-        ui.wrap(self,dx,top-77,dw-49,document.did,.57,C.text)
-        ui.text(self,dx,top-118,"ЧТО ИЗМЕНИЛОСЬ",.48,C.accent)
-        ui.wrap(self,dx,top-134,dw-49,document.effect,.57,C.text)
+        local from=ui.transfer and ui.transfer(self,v,row)
+        local extra=from and 22 or 0
+        if from then ui.text(self,dx,top-59,"КТО ПЕРЕДАЛ ДЕЛО: "..from.name,.53,C.accent) end
+        ui.text(self,dx,top-62-extra,"ЧТО СДЕЛАЛ",.48,C.accent)
+        ui.wrap(self,dx,top-77-extra,dw-49,document.did,.57,C.text)
+        ui.text(self,dx,top-118-extra,"ЧТО ИЗМЕНИЛОСЬ",.48,C.accent)
+        ui.wrap(self,dx,top-134-extra,dw-49,document.effect,.57,C.text)
         if document.place and (ui.habitat or Art.habitat_profile(self.world,document.place.region)) then
-            local ih=math.min(93,math.max(49,h-198))
+            local ih=math.min(93,math.max(49,h-198))-extra
             local art={box=ui.box,text=ui.text,colors=C,panorama=true,civic=true}
             local habitat=ui.habitat or Art.habitat
             habitat(self,document.place.region,dx,floor+29+ih*.5,dw-32,ih,art,false)
@@ -254,7 +257,6 @@ function M.draw(self,v,g,state,rows,ui)
         ui.button(self,cx,59,math.min(275,width*.58),34,"КО ВТОРОМУ ЭТАПУ · "..origin_year,"paid_pair_return",true)
         return
     elseif prev then
-        ui.text(self,cx-width*.23,88,"ПОРУЧЕНИЕ ПЕРЕДАЛ: "..prev.person.name,.51,C.accent)
         ui.button(self,cx+width*.29,91,math.min(260,width*.40),30,"К ПЕРВОМУ ЭТАПУ · "..p.year,"paid_pair_previous",false)
     end
     if #rows>1 then ui.text(self,cx,88,state.index.." / "..#rows,.47,C.muted) end

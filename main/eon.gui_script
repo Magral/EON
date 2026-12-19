@@ -4282,7 +4282,8 @@ local function draw_figures_reader(self,g)
     local house_receipt=personal.house_active(self,v)
     if house_receipt then
         personal.draw(self,house_receipt.actor,g,{index=1,house=true,anchor=self.figure_house_receipt},{house_receipt.row},
-            {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage})
+            {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage,
+                transfer=require("scripts.figure_biography").transfer})
         return
     end
     self.figure_house_receipt=nil
@@ -4296,7 +4297,8 @@ local function draw_figures_reader(self,g)
     self.figure_epoch_gallery=nil
     local personal_state,personal_rows=personal.active(self,v)
     if personal_state then
-        personal.draw(self,v,g,personal_state,personal_rows,{box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage})
+        personal.draw(self,v,g,personal_state,personal_rows,{box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage,
+                transfer=require("scripts.figure_biography").transfer})
         return
     end
     self.figure_personal_duties=nil
@@ -4456,7 +4458,8 @@ local function draw_history(self, g)
                     and require("scripts.strategic_project_panel").paid_target(self,project.paid_entry)
                 personal.draw(self,v,g,{index=1,public=true,anchor=anchor,current_duty=active~=nil and active~=false,
                     public_finished=e.kind=="strategic_finished"},{row},
-                    {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage})
+                    {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage,
+                transfer=require("scripts.figure_biography").transfer})
                 return
             end
         end
