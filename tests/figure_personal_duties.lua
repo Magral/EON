@@ -116,6 +116,7 @@ local duplicates={paid,dup(paid),finish}
 assert(not Project.read(finish,duplicates).paid_entry)
 local communal=find(ordinary.chronicle.entries,"kind","strategic_finished")
 assert(not Personal.chapter({world=ordinary,world_index=1},Project.read(communal,ordinary.chronicle.entries)))
+assert(not require("scripts.figure_biography").prior_stage(self,v,rows[1]),"handing over an unpaid workshop is not a prior paid stage")
 local tampered=dup(rows[1]);tampered.receipt_ref="fake"
 assert(not Personal.document(w,v,tampered) and not Personal.document(w,parent,rows[1]))
 local site=w.planet.map.regions[75]

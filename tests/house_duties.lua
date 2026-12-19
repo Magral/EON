@@ -273,6 +273,20 @@ assert(completed.actor.person.id==tw[2].a.person and completed.row.chapter_id==t
     and completed.label:find("Поставка:",1,true))
 assert(retained_roles[2],"the other participant's paid stage remains in the archive")
 local Biography=require "scripts.figure_biography"
+local earlier,first_receipt=Biography.prior_stage(house_host,completed.actor,completed.row)
+assert(earlier and earlier.person.id==parent.id and first_receipt.chapter_id==tw[1].e.id)
+assert(not Biography.prior_stage(house_host,earlier,first_receipt))
+local wrong=Reader.select(continuing,completed.actor.line_index==1 and 2 or 1,1)
+assert(wrong.line.id~=completed.actor.line.id and not Biography.prior_stage(house_host,wrong,completed.row))
+local alias={line=completed.actor.line,line_index=completed.actor.line_index,
+    person={name=completed.actor.person.name,id=earlier.person.id}}
+assert(not Biography.prior_stage(house_host,alias,completed.row),"names are not identity")
+local anchor={world=continuing,slot=1}
+local pair_action=require("scripts.figure_personal_duties").pair_action
+assert(pair_action(house_host,completed.actor,completed.row,anchor,"paid_pair_previous",Biography.prior_stage))
+assert(not pair_action(house_host,earlier,first_receipt,anchor,"paid_pair_return",Biography.prior_stage))
+assert(pair_action(house_host,completed.actor,completed.row,anchor,"paid_pair_return",Biography.prior_stage))
+assert(anchor.pair_ref==nil)
 local words,where=Biography.read(house_host,completed.actor)
 local document=assert(require("scripts.figure_personal_duties").document(continuing,completed.actor,completed.row))
 local incoming={food="Из другого поселения пришла пища",materials="Из другого поселения пришли материалы"}
@@ -287,7 +301,10 @@ local pruned=dup(continuing)
 local journal=pruned.chronicle.strategic_projects.journal
 for i=#journal,1,-1 do if journal[i].kind=="strategic_duty_handoff" then table.remove(journal,i) end end
 local other=Reader.select(pruned,completed.actor.line_index,completed.actor.person_index)
-local words_only=Biography.read({world=pruned,world_index=1},other)
+local ph={world=pruned,world_index=1}
+local prev_after_pruning=Biography.prior_stage(ph,other,completed.row)
+assert(not prev_after_pruning,"without handoff evidence the two real payments alone must not be joined")
+local words_only=Biography.read(ph,other)
 assert(words_only:find(tw[1].a.name,1,true) and words_only:find(tw[2].a.name,1,true)
     and not words_only:find("передач",1,true),"two paid stages are not proof of a handoff")
 

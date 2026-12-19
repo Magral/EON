@@ -181,8 +181,30 @@ local function portrait(self,v,x,y,d,epoch)
     return node
 end
 
+-- Store navigation on the already selected receipt, not on the world. The
+-- owning screen discards that cursor on exit, slot switch or a new selection.
+function M.pair_action(self,v,row,anchor,action,prior_stage)
+    if not (anchor and anchor.world==self.world and anchor.slot==self.world_index) then return false end
+    local prev=prior_stage(self,v,row)
+    if not prev then return false end
+    if action=="paid_pair_previous" and not anchor.pair_ref then
+        anchor.pair_ref=row.receipt_ref;return true
+    elseif action=="paid_pair_return" and anchor.pair_ref==row.receipt_ref then
+        anchor.pair_ref=nil;return true
+    end
+    return false
+end
+
 function M.draw(self,v,g,state,rows,ui)
     local C,row=ui.colors,rows[state.index]
+    local anchor=state.anchor or state
+    local prev,p
+    if ui.prior_stage and anchor and row.action=="partnership" then
+        prev,p=ui.prior_stage(self,v,row)
+    end
+    local linked=prev and anchor.pair_ref==row.receipt_ref
+    local origin_year,origin_name=row.year,v.person.name
+    if linked then v,row=prev,p end
     local cx,y=g.width*.5,g.height-78
     local width=math.min(1080,g.width-2*g.margin)
     local document=M.document(self.world,v,row)
@@ -227,10 +249,18 @@ function M.draw(self,v,g,state,rows,ui)
         ui.text(self,dx,top-25,"Запись о личной работе",.68,C.selected)
         ui.wrap(self,dx,top-64,dw-49,"Подробности результата больше не подтверждаются.",.57,C.muted)
     end
+    if linked then
+        ui.text(self,cx,88,"ПОРУЧЕНИЕ ПЕРЕДАНО: "..v.person.name.." → "..origin_name,.49,C.accent)
+        ui.button(self,cx,59,math.min(275,width*.58),34,"КО ВТОРОМУ ЭТАПУ · "..origin_year,"paid_pair_return",true)
+        return
+    elseif prev then
+        ui.text(self,cx-width*.23,88,"ПОРУЧЕНИЕ ПЕРЕДАЛ: "..prev.person.name,.51,C.accent)
+        ui.button(self,cx+width*.29,91,math.min(260,width*.40),30,"К ПЕРВОМУ ЭТАПУ · "..p.year,"paid_pair_previous",false)
+    end
     if #rows>1 then ui.text(self,cx,88,state.index.." / "..#rows,.47,C.muted) end
     local bw=math.min(214,width*.31)
     if rows[state.index-1] then ui.button(self,cx-width*.34,59,bw,34,"◀ ПОЗЖЕ","figure_personal_newer",false) end
-    if state.public and document then
+    if state.public and document and not prev then
         local caption=state.public_finished and "ИТОГ ПОДТВЕРЖДЁН · ПОРУЧЕНИЕ ЗАВЕРШЕНО"
             or state.current_duty and "ЭТАП ЗАВЕРШЁН · ПОРУЧЕНИЕ ЕЩЁ ДЕЙСТВУЕТ" or "ОПЛАЧЕННЫЙ ЭТАП ПОДТВЕРЖДЁН"
         ui.text(self,cx,91,caption,.47,C.accent)

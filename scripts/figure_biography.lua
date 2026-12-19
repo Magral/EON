@@ -39,7 +39,7 @@ local function story(e,from,prior)
 end
 
 local function compile(w,line,snapshot)
-    local entries,projects,results={}, {}, {}
+    local entries,projects,results,pairs_by_end={}, {}, {}, {}
     local people,parent_of=Handoff.people(w,line)
     for _,row in ipairs(snapshot.personal) do
         local actor=people[row.holder_id]
@@ -53,7 +53,7 @@ local function compile(w,line,snapshot)
             end
         end
     end
-    if #entries==0 or not line.founding then return results end
+    if #entries==0 or not line.founding then return {stories=results,pairs=pairs_by_end} end
     local journal=Projects.journal(w)
     local positions=Handoff.positions(journal)
     local function remember(p,e,body)
@@ -72,26 +72,38 @@ local function compile(w,line,snapshot)
                 and p.row.action==e.row.action and p.row.region_id==e.row.region_id
                 and p.document.other==e.document.other and p.document.destination==e.document.destination
                 and p.document.partner==e.document.partner) then p=nil end
+            -- Two receipts alone do not prove a transfer. Both persisted
+            -- person IDs and the separately authenticated handoff must agree.
+            if p and from and from.id==p.person.id and p.person.id~=e.person.id then
+                pairs_by_end[e.row.chapter_id]={previous=p,successor=e,index=people[p.person.id].index}
+            end
             local body=story(e,from,p)
             remember(e.person,e,body)
             if from then remember(from,e,body) end
             if p and (not from or from.id==p.person.id) then remember(p.person,e,body) end
         end
     end
-    return results
+    return {stories=results,pairs=pairs_by_end}
 end
 
+local function records(self,line)
+    local snap=Context.snapshot(self,line)
+    local r=cache[snap]
+    if not r then r=compile(self.world,line,snap);cache[snap]=r end
+    return r
+end
+function M.prior_stage(self,v,row)
+    if row.action~="partnership" or row.holder_id~=v.person.id then return end
+    local pair=records(self,v.line).pairs[row.chapter_id]
+    if not (pair and pair.successor.row.receipt_ref==row.receipt_ref and pair.successor.person==v.person) then return end
+    local old=require("scripts.figures_reader").select(self.world,v.line_index,pair.index)
+    if old and old.line==v.line and old.person==pair.previous.person then return old,pair.previous.row end
+end
 function M.read(self,v)
     local p,line=v.person,v.line
     -- Preserve the already authenticated stories of the isolated reserves.
     if line.reserve and (p.reserve_opened or p.reserve_taken) or require("scripts.figures_reader").keeper_story(v) then return end
-    local snap=Context.snapshot(self,line)
-    local records=cache[snap]
-    if not records then
-        records=compile(self.world,line,snap)
-        cache[snap]=records
-    end
-    local r=records[p.id]
+    local r=records(self,line).stories[p.id]
     if r then return r.body,r.region end
     if p.status=="untraced" then
         return "Запись об этой жизни обрывается. Что было дальше, Хроника не знает."

@@ -4207,8 +4207,8 @@ local function draw_figures_reader(self,g)
     local personal=require "scripts.figure_personal_duties"
     local house_receipt=personal.house_active(self,v)
     if house_receipt then
-        personal.draw(self,house_receipt.actor,g,{index=1,house=true},{house_receipt.row},
-            {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS})
+        personal.draw(self,house_receipt.actor,g,{index=1,house=true,anchor=self.figure_house_receipt},{house_receipt.row},
+            {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage})
         return
     end
     self.figure_house_receipt=nil
@@ -4222,7 +4222,7 @@ local function draw_figures_reader(self,g)
     self.figure_epoch_gallery=nil
     local personal_state,personal_rows=personal.active(self,v)
     if personal_state then
-        personal.draw(self,v,g,personal_state,personal_rows,{box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS})
+        personal.draw(self,v,g,personal_state,personal_rows,{box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage})
         return
     end
     self.figure_personal_duties=nil
@@ -4380,9 +4380,9 @@ local function draw_history(self, g)
             if v then
                 local active=require("pixel.scene").enabled()
                     and require("scripts.strategic_project_panel").paid_target(self,project.paid_entry)
-                personal.draw(self,v,g,{index=1,public=true,current_duty=active~=nil and active~=false,
+                personal.draw(self,v,g,{index=1,public=true,anchor=anchor,current_duty=active~=nil and active~=false,
                     public_finished=e.kind=="strategic_finished"},{row},
-                    {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS})
+                    {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage})
                 return
             end
         end
@@ -6095,6 +6095,31 @@ local function install_creator_modal_probe(self)
 end
 
 local function apply_action(self, action)
+    if action=="paid_pair_previous" or action=="paid_pair_return" then
+        local personal=require "scripts.figure_personal_duties"
+        local anchor=self.history_paid_origin or self.figure_house_receipt or self.figure_personal_duties
+        if not (anchor and anchor.world==self.world and anchor.slot==self.world_index) then return end
+        local v,row
+        if anchor==self.history_paid_origin and self.view=="history" and self.history_event==anchor.id then
+            local e=ChronicleView.links(self.world,anchor.id)
+            if e then v,row=personal.chapter(self,ChronicleView.project_result(e,self.world.chronicle.entries)) end
+        elseif self.figure_line then
+            local selected=FiguresReader.select(self.world,self.figure_line,self.figure_person)
+            if selected and anchor==self.figure_house_receipt then
+                local t=personal.house_active(self,selected);if t then v,row=t.actor,t.row end
+            elseif selected and anchor==self.figure_personal_duties then
+                local state,rows=personal.active(self,selected);if state then v,row=selected,rows[state.index] end
+            end
+        end
+        if v and row and personal.pair_action(self,v,row,anchor,action,require("scripts.figure_biography").prior_stage) then
+            self.scene_dirty=true
+            if self.android_probe then
+                local prev,p=require("scripts.figure_biography").prior_stage(self,v,row)
+                print(("EON PAID PAIR %s early=%s/#%d late=%s/#%d"):format(action,prev.person.id,p.chapter_id,v.person.id,row.chapter_id))
+            end
+        end
+        return
+    end
     if self.history_paid_origin then
         if action=="history_paid_duty" and require("pixel.scene").enabled() then
             local e=ChronicleView.links(self.world,self.history_event)
