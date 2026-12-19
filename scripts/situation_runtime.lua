@@ -11,6 +11,12 @@ local Chronicle=require "scripts.chronicle"
 M.options=Choices.generate
 M.changes=require "scripts.situation_changes"
 
+local function posting(from,to,from_before,to_before,resource)
+    return {from=from.id,to=to.id,from_region=from.region_id,to_region=to.region_id,
+        from_before=from_before[resource],from_after=from[resource],
+        to_before=to_before[resource],to_after=to[resource]}
+end
+
 -- A choice is a selector, never authority over quantities or live references.
 function M.resolve(world,selection)
     local run=sessions[world]
@@ -56,8 +62,18 @@ function M.resolve(world,selection)
             t.materials=t.materials-choice.payment
             s.materials=s.materials+choice.payment
         end
+        local postings
+        -- The normal-turn choice delivers instead of the autonomous food
+        -- shipment on this edge. Carry its exact stock changes into the
+        -- same ledger; a detour loses food in transit and is not one edge.
+        if run.explicit_only and not choice.via and choice.benefit>0 and choice.cost==choice.benefit then
+            postings={food=posting(s,t,event.source_before,event.before,"food")}
+            if choice.payment and choice.payment>0 then
+                postings.materials=posting(t,s,event.before,event.source_before,"materials")
+            end
+        end
         Politics.record_trade(world.civilization.politics,run.year,s,t,s,t,
-            choice.benefit,choice.payment or 0,rel)
+            choice.benefit,choice.payment or 0,rel,postings)
         if choice.via then
             local transit=ix.at[choice.via]
             event.route=Routes.capture(world,choice,s,transit,t,run.year)

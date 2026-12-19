@@ -171,5 +171,37 @@ assert(not Biography.transfer(pending,unborn_stage,rows[1]),"a live transfer wit
 assert(own:find("отвечал Нарош",1,true) and not own:find("Ориэ",1,true))
 assert(Biography.read(lost,select_for(detached,4))==unknown)
 assert(stamp(w)==before)
+local Bridge=require "scripts.figure_deed_outcome"
+assert(not Bridge.read(w,paid),"paid retooling alone does not prove a later application")
+local earlier=until_year(w,130)
+assert(not Bridge.read(earlier,find(earlier.chronicle.entries,"id",paid.id)),
+    "even years later a named paid work does not imply opening")
+local later=until_year(earlier,141)
+local verified=assert(find(later.chronicle.entries,"id",paid.id))
+local practice=assert(Bridge.read(later,verified))
+assert(practice.entry.id==187 and practice.entry.year==141 and practice.label=="К ПРИКЛАДНОЙ РАБОТЕ")
+local applied=assert(Project.read(practice.entry,later.chronicle.entries))
+assert(applied.technology_opening.detail=="Металлургия" and not applied.paid_entry,
+    "later institutional work does not become the person's second deed")
+local actor=select_for(later,8)
+local host={world=later,world_index=1,figure_line=1,figure_person=8,view="history",turn_clock=true}
+assert(Personal.action(host,actor,"figure_personal_open"))
+local source_state=host.figure_personal_duties
+local later_before=stamp(later)
+assert(Bridge.open(host)==practice.entry and not host.figure_line and host.history_reading_site==practice.entry.id)
+assert(not require("scripts.civilization_turn_ui").can_continue_chapter(host))
+host.world_index=2
+assert(not Bridge.close(host),"not another slot")
+host.world_index=1
+local back=assert(Bridge.close(host))
+assert(back.actor==actor.person.id and host.figure_line==1 and host.figure_person==8
+    and host.figure_personal_duties==source_state and not host.history_event
+    and select(2,Personal.active(host,actor))[source_state.index].chapter_id==paid.id)
+assert(stamp(later)==later_before)
+local bad=dup(later)
+local broken=assert(find(bad.chronicle.entries,"id",paid.id))
+broken.data.measure.industry_added=broken.data.measure.industry_added+.01
+assert(not Bridge.read(bad,broken),"mismatched payment must not be joined to a true opening")
+print("PERSONAL WORKSHOP OUTCOME",later.meta.seed,paid.id,practice.entry.id,actor.person.id,applied.technology_opening.detail)
 print("EON PERSONAL DUTIES",w.meta.seed,w.meta.year,v.person.id,rows[1].chapter_id,"owner only, separate from settlement, return/no save write")
 if sys.get_application_path then assert(Slots.save(1,w)) end

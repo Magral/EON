@@ -3,6 +3,8 @@ local T=require "scripts.civilization_turn"
 local C=require "scripts.civilization_turn_situations"
 local Slots=require "scripts.world_slots"
 local UI=require "scripts.civilization_turn_ui"
+local Catalog=require "scripts.situation_rule_catalog"
+local Map=require "pixel.observations"
 local function copy(t)
     if type(t)~="table" then return t end
     local out={}
@@ -184,6 +186,10 @@ local function outcomes(w,slot,expected)
         for _,r in ipairs(applied.civilization.politics.trade_routes) do
             if r.year==expected.year and r.from==receipt.other and r.to==receipt.actor and r.food>0 then
                 assert(near(r.food,receipt.delivered));count=count+1
+                local actual=Catalog.trade_postings(r)
+                assert(#actual==1 and actual[1].resource=="food"
+                    and actual[1].actors[1].id==receipt.other and actual[1].actors[2].id==receipt.actor
+                    and near(actual[1].amount,receipt.delivered))
             end
         end
         assert(count==1)
@@ -262,4 +268,72 @@ local selected_count,selected_food=supply(with_aid,route.from,route.target)
 assert(selected_count==1 and near(selected_food,.35))
 print(("EON NORMAL SITUATION TRANSACTION PASS: y%d r%d %s %d; y%d r%d %s %.9f; explicit decline = vanilla, quote presentation and inline footer guards, rollback, persistence, no Book"):
     format(a.year,a.region,moved.action,moved.moved,b.year,b.region,delivered.action,delivered.delivered))
+
+-- In a normal generated world an explicit exchange is the sole new
+-- contact on this border. A later support quote needs that exact posting.
+local direct=assert(Slots.new_standard(69651375,true,true))
+local stopped
+for _=1,170 do
+    local r=assert(T.start(direct))
+    while r.phase=="seeking" do direct,r=T.advance_detached(direct,ok);assert(direct,r) end
+    if r.phase=="choice" and r.choice_kind=="creator" then
+        assert(E.Creator.choose(direct,r.choice_id,"observe"));E.Chronicle.collect(direct)
+    elseif r.phase=="choice" and r.choice_kind=="community" then
+        local v=assert(T.community_quote(direct))
+        if v.year==514 and v.region==51 then stopped=v;break end
+        direct=assert(T.resolve_community(direct,v.id,v.can_decline and "decline" or "delegate",ok))
+    end
+    assert(direct.meta.year<=514)
+end
+assert(stopped)
+local swap=assert(by_kind(stopped,"exchange"))
+assert(swap.region==52 and swap.from=="settlement_19" and stopped.actor=="settlement_4")
+local function side(w)
+    for _,q in ipairs(T.strategic_offers(w,51)) do
+        if q.family=="partnership" and q.destination==52 then return q end
+    end
+end
+local declined=assert(T.resolve_community(copy(direct),stopped.id,"decline",ok))
+assert(not side(declined))
+local selected,report=T.resolve_community(direct,stopped.id,swap.key,save(3))
+assert(selected and report.receipt.event.delivered==swap.benefit)
+selected=assert(Slots.load(3))
+local matched,source
+for _,route in ipairs(selected.civilization.politics.trade_routes) do
+    if route.year==514 and route.from==swap.from and route.to==stopped.actor and route.food>0 then
+        assert(not matched);matched,source=Catalog.trade_postings(route),route
+    end
+end
+assert(matched and #matched==2 and near(matched[1].amount,.27054859573397)
+    and matched[1].resource=="food" and matched[1].actors[1].region_id==52 and matched[1].actors[2].region_id==51
+    and near(matched[2].amount,.10) and matched[2].resource=="materials"
+    and matched[2].actors[1].region_id==51 and matched[2].actors[2].region_id==52)
+assert(near(matched[1].before.source,1.52054859573397) and near(matched[1].after.source,1.25)
+    and near(matched[1].before.recipient,0) and near(matched[1].after.recipient,swap.benefit)
+    and near(matched[2].before.source-matched[2].after.source,swap.payment)
+    and near(matched[2].after.recipient-matched[2].before.recipient,swap.payment))
+local _,tracks=Map.live(selected)
+local food,materials=0,0
+for _,t in ipairs(tracks) do
+    if t.source==swap.from and t.recipient==stopped.actor and t.resource=="food" then food=food+1 end
+    if t.source==stopped.actor and t.recipient==swap.from and t.resource=="materials" then materials=materials+1 end
+end
+assert(food==1 and materials==1)
+local support=assert(side(selected))
+assert(support.available and support.route.year==514 and near(support.route.amount,swap.benefit))
+assert(#T.passage_offers(selected,51)==0)
+local old=copy(source);old.postings=nil
+assert(#Catalog.trade_postings(old)==0) -- never infer an old payment from summary totals
+local via=assert(by_kind(stopped,"detour"))
+local alternative=assert(T.resolve_community(direct,stopped.id,via.key,ok))
+local confirmed_detour
+for _,route in ipairs(alternative.civilization.politics.trade_routes) do
+    if route.year==514 and route.from==via.from and route.to==stopped.actor and near(route.food,via.benefit) then
+        assert(not route.postings)
+        confirmed_detour=true
+    end
+end
+assert(confirmed_detour and not side(alternative))
+print("EON DIRECT CHOICE POSTINGS",69651375,514,52,51,matched[1].amount,matched[2].amount,
+    "actual opposing deliveries, exact follow-up quote, no rerun, no detour or legacy promotion")
 return true

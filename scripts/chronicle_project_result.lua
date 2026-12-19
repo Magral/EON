@@ -327,4 +327,64 @@ function M.read(e,entries)
     end
     return out
 end
+
+-- Start at a named payment, but keep the subsequent event public: it
+-- belongs to the project and may have been carried out by other people.
+function M.deed_outcome(paid,entries)
+    local a=House.evidence(paid)
+    if not a or type(entries)~="table" or a.family=="pact" and a.stage~=1 then return end
+    local source,retained
+    for _,e in ipairs(entries) do
+        if type(e)=="table" then
+            local d=type(e.data)=="table" and e.data
+            if e.id==paid.id or e.ref==paid.ref or (e.kind==paid.kind and d and d.id==a.project and d.completed==a.stage) then
+                if retained or e~=paid then return end
+                retained=true
+            end
+            if e.kind=="strategic_finished" and d and d.id==a.project then
+                if source then return end
+                source=e
+            end
+        end
+    end
+    if not (source and retained and site(source.id) and paid.id<source.id and source.region_id==paid.region_id
+        and source.society_id==a.society and source.data.family==paid.data.family and source.data.town==a.town) then return end
+    for _,e in ipairs(entries) do
+        if type(e)=="table" and e~=source and (e.id==source.id or e.ref==source.ref) then return end
+    end
+    local result=M.read(source,entries)
+    if not result then return end
+    if a.family=="craft" then
+        local applied=result.applied_training
+        local m,n=paid.data.measure,source.data.measure.last
+        if result.paid_entry==paid and applied and near(m.materials,n.materials) and near(m.industry_added,n.industry_added)
+            and near(m.material_before,n.material_before) and near(m.material_after,n.material_after) then
+            return {entry=applied,label="К ПРИКЛАДНОЙ РАБОТЕ"}
+        end
+        return
+    end
+    local next_step=result.paid_entry
+    local b=House.evidence(next_step)
+    if not (result.exchange_credential and b and b.stage==2 and next_step.year>paid.year and next_step.id>paid.id
+        and b.project==a.project and b.society==a.society and b.town==a.town
+        and paid.data.other==source.data.other and paid.data.destination==source.data.destination
+        and paid.data.partner==source.data.partner) then return end
+    local m,n=next_step.data.measure,source.data.measure.last
+    local first=paid.data.measure.route
+    if not ((first.goods=="food" or first.goods=="materials") and first.year<next_step.year
+        and near(source.data.measure.materials,paid.data.measure.materials+m.materials)
+        and near(m.materials,n.materials)) then return end
+    for _,k in ipairs({"from","to","from_region","to_region","year","amount","goods"}) do
+        if m.route[k]~=n.route[k] then return end
+    end
+    local second
+    for _,e in ipairs(entries) do
+        if type(e)=="table" and (e.id==next_step.id or e.ref==next_step.ref
+            or e.kind==next_step.kind and type(e.data)=="table" and e.data.id==a.project and e.data.completed==2) then
+            if second or e~=next_step then return end
+            second=true
+        end
+    end
+    if second then return {entry=source,label="К ИТОГУ ОБМЕНА"} end
+end
 return M

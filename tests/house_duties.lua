@@ -321,6 +321,9 @@ local managed=assert(T.support_project(signed,renewed,yes,intent(holder)))
 local another=assert(T.house_duties(managed,59)[1]);assert(another.id~=tid)
 local withdrawn=assert(T.act_on_house_duty(managed,another.withdraw,yes))
 assert(#T.passage_rights(withdrawn)==1 and T.passage_rights(withdrawn)[1].id==T.passage_rights(signed)[1].id)
+local public_end=assert(require("scripts.figure_deed_outcome").read(continuing,tw[1].e))
+assert(public_end.entry==tr and R.read(tr,continuing.chronicle.entries).paid_entry==tw[2].e,
+    "the first holder links to the public result without becoming the second holder")
 print("HOUSE EXCHANGE",market.meta.seed,first.e.year,tw[2].e.year,tw[1].e.id,tw[2].e.id,tr.id,
     "native exchange / controlled descendant; ordinary permission still separate")
 
@@ -462,5 +465,32 @@ do
     assert(not unknown and ambiguous and not prose(legacy):find("передал",1,true)
         and not select(2,prose(legacy)))
     assert(works(legacy,id)[1].a.person==c,"legacy receipt must not be erased")
+    local Bridge=require "scripts.figure_deed_outcome"
+    assert(not Bridge.read(finished,paid.e),"the first real delivery is not completion")
+    local returned=assert(T.act_on_house_duty(finished,live(finished).withdraw,yes))
+    returned=until_year(returned,455)
+    local abandoned=assert(find(returned.chronicle.entries,"id",paid.e.id))
+    assert(not Bridge.read(returned,abandoned),"withdrawn work cannot show a successful outcome")
+    local later=until_year(finished,453)
+    local a,b=unpack(works(later,id))
+    assert(a.e.id==paid.e.id and b.e.id==405 and a.a.person==c and b.a.person==c)
+    local p=assert(Bridge.read(later,a.e))
+    assert(p.entry.id==406 and p.entry.year==453 and p.label=="К ИТОГУ ОБМЕНА")
+    assert(not Bridge.read(later,b.e),"do not repeat the public outcome on the already-final stage")
+    assert(not Bridge.read(later,dup(a.e)))
+    local wrong=dup(later)
+    local old=assert(find(wrong.chronicle.entries,"id",a.e.id))
+    assert(not Bridge.read(wrong,dup(old)))
+    local final=assert(find(wrong.chronicle.entries,"id",p.entry.id))
+    final.data.measure.last.route.amount=final.data.measure.last.route.amount+.01
+    assert(not Bridge.read(wrong,old),"the final record cannot use a different load than the second receipt")
+    local host={world=later,world_index=1,view="history",history_event=a.e.id,turn_clock=true,
+        history_paid_origin={world=later,slot=1,id=a.e.id}}
+    local anchor=host.history_paid_origin
+    local before_link=stamp(later)
+    assert(Bridge.open(host)==p.entry and not host.history_paid_origin)
+    assert(Bridge.close(host).paid==a.e and host.history_paid_origin==anchor and host.history_event==a.e.id)
+    assert(stamp(later)==before_link)
+    print("PERSONAL EXCHANGE OUTCOME",seed,a.e.id,b.e.id,p.entry.id,c)
     print("SAME-YEAR HOUSE HANDOFFS",seed,451,452,first.ref,second.ref,body)
 end

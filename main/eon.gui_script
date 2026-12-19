@@ -3834,7 +3834,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local section=role=="current" and "ТЕКУЩИЙ ХОД  ·  ХРОНИКА"
         or role=="related" and "СВЯЗАННАЯ ЗАПИСЬ ТЕКУЩЕГО ХОДА" or "ХРОНИКА · "..era
     add_text(self,cx,heading,first and "ПЕРВОЕ ОБЩЕСТВО" or section,.70,ink)
-    if require("scripts.technology_provenance").back_at(self,event) then
+    if require("scripts.figure_deed_outcome").back_at(self,event) then
+        add_button(self,left+89,heading,162,29,"НАЗАД К ЗАПИСИ","deed_outcome_return",false)
+    elseif require("scripts.technology_provenance").back_at(self,event) then
         add_button(self,left+79,heading,142,29,"К ЭПОХАМ","technology_provenance_back",false)
     end
     add_box(self,cx,heading-192,w,315,COLORS.panel)
@@ -4333,7 +4335,7 @@ local function draw_figures_reader(self,g)
     if house_receipt then
         personal.draw(self,house_receipt.actor,g,{index=1,house=true,anchor=self.figure_house_receipt},{house_receipt.row},
             {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage,
-                transfer=require("scripts.figure_biography").transfer})
+                transfer=require("scripts.figure_biography").transfer,outcome=require("scripts.figure_deed_outcome").read})
         return
     end
     self.figure_house_receipt=nil
@@ -4348,7 +4350,7 @@ local function draw_figures_reader(self,g)
     local personal_state,personal_rows=personal.active(self,v)
     if personal_state then
         personal.draw(self,v,g,personal_state,personal_rows,{box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage,
-                transfer=require("scripts.figure_biography").transfer})
+                transfer=require("scripts.figure_biography").transfer,outcome=require("scripts.figure_deed_outcome").read})
         return
     end
     self.figure_personal_duties=nil
@@ -4509,7 +4511,7 @@ local function draw_history(self, g)
                 personal.draw(self,v,g,{index=1,public=true,anchor=anchor,current_duty=active~=nil and active~=false,
                     public_finished=e.kind=="strategic_finished"},{row},
                     {box=add_box,text=add_text,wrap=history_wrap,button=add_button,colors=COLORS,prior_stage=require("scripts.figure_biography").prior_stage,
-                transfer=require("scripts.figure_biography").transfer})
+                transfer=require("scripts.figure_biography").transfer,outcome=require("scripts.figure_deed_outcome").read})
                 return
             end
         end
@@ -5915,6 +5917,7 @@ local function change_audio_settings(self, action)
 end
 
 local function set_world(self, world, index, save_blocked)
+    self.figure_deed_return=nil
     self.figure_context,self.figure_context_cache,self.figure_personal_duties=nil,nil,nil
     self.figure_house_receipt,self.figure_house_summary_cache=nil,nil
     self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil
@@ -6225,6 +6228,20 @@ local function install_creator_modal_probe(self)
 end
 
 local function apply_action(self, action)
+    if action=="deed_outcome_open" or action=="deed_outcome_return" then
+        local bridge=require "scripts.figure_deed_outcome"
+        local result=action=="deed_outcome_open" and bridge.open(self) or action=="deed_outcome_return" and bridge.close(self)
+        if result then
+            self.scene_dirty=true
+            if self.android_probe then
+                print(("EON DEED OUTCOME %s chapter=%d"):format(action,result.chapter and result.paid.id or result.id))
+            end
+        end
+        return
+    end
+    if self.figure_deed_return and (action:sub(1,5)=="view_" or action=="history_list" or action=="story_open") then
+        self.figure_deed_return=nil
+    end
     if action=="paid_pair_previous" or action=="paid_pair_return" then
         local personal=require "scripts.figure_personal_duties"
         local anchor=self.history_paid_origin or self.figure_house_receipt or self.figure_personal_duties

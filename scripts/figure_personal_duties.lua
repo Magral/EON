@@ -259,6 +259,11 @@ function M.draw(self,v,g,state,rows,ui)
     elseif prev then
         ui.button(self,cx+width*.29,91,math.min(260,width*.40),30,"К ПЕРВОМУ ЭТАПУ · "..p.year,"paid_pair_previous",false)
     end
+    local outcome=document and ui.outcome and ui.outcome(self.world,document.paid_fact)
+    if outcome and outcome.entry.id~=self.history_event then
+        ui.button(self,cx-width*.34,91,math.min(270,width*.31),30,
+            outcome.label.." · "..outcome.entry.year,"deed_outcome_open",false)
+    end
     if #rows>1 then ui.text(self,cx,88,state.index.." / "..#rows,.47,C.muted) end
     local bw=math.min(214,width*.31)
     if rows[state.index-1] then ui.button(self,cx-width*.34,59,bw,34,"◀ ПОЗЖЕ","figure_personal_newer",false) end
