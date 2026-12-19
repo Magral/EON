@@ -3003,6 +3003,12 @@ local function draw_civilization_hero(self,g,region,settlement,society)
     end
 end
 
+local CIVILIZATION_EMPTY={
+    historical={"Нет действующих\nобществ","Раньше здесь были общества","Сейчас нет действующих обществ.","Ранее на этой планете возникали общества.","УЖЕ ВОЗНИКАЛ","НЕТ ДЕЙСТВУЮЩИХ"},
+    legacy={"Нет данных о\nпоселениях","В сохранении есть общая численность","О поселениях записей нет.","В сохранении есть только общая численность.","НЕТ ЗАПИСЕЙ","НЕТ ЗАПИСЕЙ"},
+    biosphere={"Жизнь есть\nОбществ пока нет","Пока известны только виды","Жизнь есть, обществ пока нет.","Наблюдения за видами не означают, что возникло общество.","НЕТ ЗАПИСЕЙ","НЕТ ЗАПИСЕЙ"},
+    unobserved={"Обществ не\nобнаружено","Нет записей о живых видах","Обществ не обнаружено.","Нет записей о живых видах.","НЕТ ЗАПИСЕЙ","НЕТ ЗАПИСЕЙ"},
+}
 local function draw_civilization_panel(self,g,c,living,settlement,scene_region,show_map,scene_society)
     self.shore_survey_anchor=nil
     local community=require("pixel.observations").k2_habitat(settlement,scene_society)
@@ -3041,11 +3047,12 @@ local function draw_civilization_panel(self,g,c,living,settlement,scene_region,s
             add_button(self,x,scene_bottom-37,scene_w,27,community and "ДАННЫЕ ПОСЕЛЕНИЯ" or "КРУПНЫЙ ПЛАН",go,false)
         end
     else
-        local state=#living==0 and "Разумная жизнь\nещё не возникла" or "В этом мире пока\nнет поселений"
+        local info=CIVILIZATION_EMPTY[Observatory.civilization_empty(self.world)]
+        local state=#living==0 and info[1] or "Нет доступных\nпоселений"
         local empty=add_text(self,x,scene_bottom+scene_h*.57,state,.57,COLORS.text)
         gui.set_size(empty,vmath.vector3((scene_w-22)/.57,44,0))
         gui.set_line_break(empty,true)
-        local hint=add_text(self,x,scene_bottom+scene_h*.27,"Здесь появятся поселения",.42,COLORS.muted)
+        local hint=add_text(self,x,scene_bottom+scene_h*.27,#living==0 and info[2] or "На карте нет доступных точек",.42,COLORS.muted)
         gui.set_size(hint,vmath.vector3((scene_w-20)/.42,40,0))
         gui.set_line_break(hint,true)
     end
@@ -3297,8 +3304,10 @@ local function draw_technology_panel(self,g)
     for _,v in ipairs(c.societies or {}) do if not v.extinct and v.population>0 then active[#active+1]=v end end
     table.sort(active,function(a,b) return a.id<b.id end)
     if #active==0 then
-        add_text(self,x,y-80,"Разумная цивилизация ещё не возникла.",.58,COLORS.muted)
-        add_text(self,x,y-112,"Экономика, образование и энергетика будут развиваться автономно.",.48,COLORS.text)
+        local status=Observatory.civilization_empty(self.world)
+        local info=CIVILIZATION_EMPTY[status]
+        add_text(self,x,y-80,info[3],.58,COLORS.muted)
+        add_text(self,x,y-112,info[4],.48,COLORS.text)
 
         local species = {}
         local roles = {
@@ -3307,7 +3316,7 @@ local function draw_technology_panel(self,g)
             consumer = "ПОТРЕБИТЕЛЬ"
         }
         for _, item in ipairs(self.world.planet.biosphere.species or {}) do
-            if not item.extinct then species[#species + 1] = item end
+            if not item.extinct and (item.total_population or 0)>0 then species[#species + 1] = item end
         end
         table.sort(species, function(a,b)
             if (a.total_population or 0) == (b.total_population or 0) then
@@ -3316,11 +3325,12 @@ local function draw_technology_panel(self,g)
             return (a.total_population or 0) > (b.total_population or 0)
         end)
 
-        add_text(self,x,y-154,"ПУТЬ ОТ БИОСФЕРЫ К ТЕХНОСФЕРЕ  ·  УСЛОВНЫЕ ЗНАКИ",.50,COLORS.accent)
+        add_text(self,x,y-154,status=="historical" and "БИОСФЕРА И ИСТОРИЯ ОБЩЕСТВ"
+            or "ПУТЬ ОТ БИОСФЕРЫ К ТЕХНОСФЕРЕ  ·  УСЛОВНЫЕ ЗНАКИ",.50,COLORS.accent)
         local stages = {
-            {"БИОСФЕРА", tostring(#species) .. " ЖИВЫХ ВИДОВ", true, "biosphere"},
-            {"РАЗУМ", "ЕЩЁ НЕ ВОЗНИК", false, "reason"},
-            {"ОБЩЕСТВО", "СРЕДА И КУЛЬТУРА", false, "society"},
+            {"БИОСФЕРА", tostring(#species) .. " ЖИВЫХ ВИДОВ", #species>0, "biosphere"},
+            {"РАЗУМ", info[5], status=="historical", "reason"},
+            {"ОБЩЕСТВО", info[6], false, "society"},
             {"ТЕХНОСФЕРА", "ЭНЕРГИЯ И ОТКРЫТИЯ", false, "technosphere"}
         }
         local card_width, card_gap = w*.215, w*.025
@@ -3339,7 +3349,8 @@ local function draw_technology_panel(self,g)
             add_text(self,sx,y-246,stage[2],.39,stage[3] and COLORS.text or COLORS.muted)
         end
 
-        add_text(self,x,y-278,"ЖИВАЯ БИОСФЕРА · ВЕДУЩИЕ ВИДЫ",.51,COLORS.muted)
+        add_text(self,x,y-278,#species>0 and "ЖИВАЯ БИОСФЕРА · ВЕДУЩИЕ ВИДЫ"
+            or "ЖИВЫЕ ВИДЫ НЕ ОБНАРУЖЕНЫ",.51,COLORS.muted)
         for index=1,math.min(3,#species) do
             local item=species[index]
             local sx=x+(index-2)*w*.30
@@ -3347,7 +3358,7 @@ local function draw_technology_panel(self,g)
             local node=add_text(self,sx,y-340,Story.names.display(self.world.meta.seed,item),.43,COLORS.text)
             gui.set_size(node,vmath.vector3(w*.28/.43,18,0))
             add_text(self,sx,y-360,(roles[item.role] or string.upper(item.role or "ВИД"))..
-                " · "..integer(item.total_population),.38,COLORS.muted)
+                " · "..local_population(item.total_population),.38,COLORS.muted)
         end
         return
     end

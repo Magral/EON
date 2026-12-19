@@ -161,6 +161,19 @@ function M.diplomacy_pairs(world)
     return out
 end
 
+-- Use only recorded history and current life in an empty society view.
+-- Neither an extinct polity nor a legacy headcount can prove the fate of a species.
+function M.civilization_empty(world)
+    local c=world.civilization or {}
+    if #(c.societies or {})>0 then return "historical" end
+    if (c.legacy_population or 0)>0 then return "legacy" end
+    if world.planetary and world.planetary.had_civilization==true then return "historical" end
+    for _,species in ipairs(world.planet.biosphere.species or {}) do
+        if not species.extinct and (species.total_population or 0)>0 then return "biosphere" end
+    end
+    return "unobserved"
+end
+
 function M.civilization_summary(world, region_index)
     local c = world.civilization
     local region = world.planet.map.regions[region_index]

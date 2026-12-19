@@ -1696,9 +1696,24 @@ test("resource starvation can destroy a civilization without resurrecting it",fu
     EON.Civilization.step(w,1)
     check(a.food_security==0 and a.population==0 and v.extinct,"collapse missing")
     check(c.population==0 and c.living_societies==0,"extinct population counted")
+    check(Observatory.civilization_empty(w)=="historical","collapse cannot erase evidence of established society")
     check(c.events[#c.events].kind=="collapse","collapse not recorded")
     local revived=EON.Civilization.found(w,s.id,1,2)
     check(revived==nil,"extinct civilization resurrected")
+end)
+
+test("empty civilization views distinguish biosphere, legacy data and past societies",function()
+    local w={civilization={},planet={biosphere={species={{total_population=.15}}}}}
+    check(Observatory.civilization_empty(w)=="biosphere","fractional life must be visible")
+    w.civilization.legacy_population=5
+    check(Observatory.civilization_empty(w)=="legacy","legacy population is not proof of settlement presence")
+    w.civilization.societies={{population=0,extinct=true}}
+    check(Observatory.civilization_empty(w)=="historical","past society disappears")
+    w.civilization={};w.planet.biosphere.species[1].extinct=true
+    w.planetary={had_civilization=true}
+    check(Observatory.civilization_empty(w)=="historical","retained past evidence must survive empty rosters")
+    w.planetary.had_civilization=false
+    check(Observatory.civilization_empty(w)=="unobserved","extinct species is not observed life")
 end)
 
 test("civilization state migrates idempotently and continues deterministically",function()
