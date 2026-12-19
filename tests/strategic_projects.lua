@@ -241,3 +241,50 @@ for _,e in ipairs(T.strategic_journal(connected)) do
     end
 end
 assert(count==2)
+
+-- A community's ordinary outcome can illustrate its latest exact journal
+-- shipment without a new Chronicle event, a personal role, or a permit.
+local Sites=require "scripts.chronicle_passage_sites"
+local community
+for _,e in ipairs(connected.chronicle.entries) do
+    if e.ref==finished.ref then community=e;break end
+end
+assert(community and community.kind=="strategic_finished")
+local community_prose=assert(ChronicleView.project_result(community,connected.chronicle.entries))
+assert(not community_prose.paid_entry and not community_prose.signed_contract)
+local before=assert(E.Save.boundary_stamp(connected))
+local actual=community.data.measure.last.route
+local sites=assert(Sites.read_paid_exchange(connected,community,community_prose))
+assert(sites.last_shipment and sites[1].region.id==actual.from_region and sites[2].region.id==actual.to_region
+    and sites[1].role=="ОТПРАВИЛИ" and sites[2].role=="ПОЛУЧИЛИ")
+assert(not Sites.read_paid_exchange(connected,row(connected,"strategic_supported","partnership"),community_prose))
+assert(not Sites.read_paid_exchange(stalled,community,community_prose))
+for _,e in ipairs(connected.chronicle.entries) do
+    assert(not (e.kind=="strategic_work" and e.data.id==community.data.id),"no extra community stage chapter")
+end
+local damaged_ledger=copy(connected)
+local chapter
+for _,e in ipairs(damaged_ledger.chronicle.entries) do
+    if e.id==community.id then chapter=e;break end
+end
+assert(Sites.read_paid_exchange(damaged_ledger,chapter,community_prose))
+assert(not Sites.read_paid_exchange(damaged_ledger,chapter,{signed_contract=true}),"a linked treaty keeps its own art")
+local journal=damaged_ledger.chronicle.strategic_projects.journal
+local retained
+for _,e in ipairs(journal) do
+    if e.kind=="strategic_work" and e.year==actual.year and e.data.id==community.data.id then retained=e;break end
+end
+assert(retained)
+local amount=retained.data.measure.route.amount
+retained.data.measure.route.amount=amount+.1
+assert(not Sites.read_paid_exchange(damaged_ledger,chapter,community_prose),"do not mix conflicting shipment values")
+retained.data.measure.route.amount=amount
+journal[#journal+1]=copy(retained)
+assert(not Sites.read_paid_exchange(damaged_ledger,chapter,community_prose),"duplicate raw work is ambiguous")
+journal[#journal]=nil
+for i=#journal,1,-1 do
+    if journal[i].kind=="strategic_work" and journal[i].year==actual.year then table.remove(journal,i) end
+end
+assert(not Sites.read_paid_exchange(damaged_ledger,chapter,community_prose),"conclusion alone is not the journal witness")
+assert(E.Save.boundary_stamp(connected)==before)
+print("COMMUNITY PAID EXCHANGE SITE",community.id,community.year,actual.year,actual.from_region,actual.to_region,actual.goods,actual.amount)

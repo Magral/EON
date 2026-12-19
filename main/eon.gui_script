@@ -182,21 +182,6 @@ local function add_species_portrait(self,species,x,y,diameter,cutout,habitat_reg
     return node,pictured
 end
 
--- Player-facing descriptions; internal trophic roles stay unchanged.
-local ROLE_LABELS = {
-    producer = "Создаёт себе пищу",
-    herbivore = "Травоядный",
-    omnivore = "Всеядный",
-    predator = "Хищник",
-    detritivore = "Питается остатками",
-    scavenger = "Питается падалью",
-    consumer = "Ест другие организмы"
-}
-
-local function species_label_role(role)
-    return ROLE_LABELS[role] or "Питание не определено"
-end
-
 local function species_by_id(world, id)
     if not id then return nil end
     for _, species in ipairs(world.planet.biosphere.species or {}) do
@@ -2827,7 +2812,7 @@ local function draw_species_panel(self, g)
         end
         detail(compact_species_name(Story.names.display(self.world.meta.seed,species), g.side_width * .46, .54),
             g.height - 129, 0.54, COLORS.text)
-        detail(compact_species_name(species_label_role(species.role), g.side_width*.47, .39),
+        detail(compact_species_name(Story.names.diet_label(species.role), g.side_width*.47, .39),
             g.height - 153, 0.39, COLORS.accent)
         detail("ПОПУЛЯЦИЯ  " .. integer(species.total_population), g.height - 178, 0.43, COLORS.text)
         detail("ПОКОЛЕНИЕ  " .. tostring(species.generation or 0), g.height - 199, 0.40, COLORS.muted)
@@ -3364,7 +3349,7 @@ local function draw_technology_panel(self,g)
             add_atlas_image(self,sx,y-310,44,44,species_art_role(item.role),.25)
             local node=add_text(self,sx,y-340,Story.names.display(self.world.meta.seed,item),.43,COLORS.text)
             gui.set_size(node,vmath.vector3(w*.28/.43,18,0))
-            add_text(self,sx,y-360,species_label_role(item.role)..
+            add_text(self,sx,y-360,Story.names.diet_label(item.role)..
                 " · "..local_population(item.total_population),.38,COLORS.muted)
         end
         return
@@ -3855,6 +3840,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local passage_sites=require "scripts.chronicle_passage_sites"
     local lesson_places=passage_sites.read_lesson(self.world,event)
     local project_places=lesson_places or passage_sites.read(self.world,event,project)
+        or passage_sites.read_paid_exchange(self.world,event,project)
     local previous_lesson=project and project.lesson
     local previous_research=project and project.research_source
     if previous_lesson and not cause then cause=previous_lesson end

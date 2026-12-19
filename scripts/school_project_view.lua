@@ -98,6 +98,10 @@ function M.describe(q,origin,institution,target,field)
     elseif q.family=="joint_research" then
         p.note="Назначение не тратит Эхо или материалы. Открытие не гарантировано."
     end
+    if follow[q.family] and q.available==false and q.unavailable=="first_year_after_deadline" then
+        p.unavailable=q.family=="joint_research" and "Срок наставничества истечёт до начала работ."
+            or "Срок курса истечёт до начала работ."
+    end
     return p
 end
 function M.result_note(q,e)

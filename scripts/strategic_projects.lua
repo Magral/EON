@@ -226,7 +226,8 @@ function M.offers(w,region)
     end
     if not t then return {} end
     local out={}
-    local function add(family,other,field,evidence,mentorship)
+    local now=w.meta.year
+    local function add(family,other,field,evidence,mentorship,through)
         if full(s,family,v.id) then return end
         local r=rules[family]
         local q={version=1,model=M.MODEL,family=family,title=r.title,actor=v.id,town=t.id,region=region,
@@ -236,6 +237,12 @@ function M.offers(w,region)
             available=number(w.creator.influence)>=r.cost and number(t.materials)>=r.materials
                 and (not r.recipient_materials or other and number(other.materials)>=r.recipient_materials)
                 and (not r.partner_materials or other and number(other.materials)>=r.partner_materials)}
+        -- A newly supported job cannot work in its year of appointment
+        -- (see ready). Keep an expiring right visible, but do not sell a
+        -- job whose first possible working year is outside that right.
+        if through and now+1>through then
+            q.available,q.unavailable=false,"first_year_after_deadline"
+        end
         if other then
             q.other,q.destination,q.partner=other.id,other.region_id,other.civilization_id
         end
@@ -246,12 +253,12 @@ function M.offers(w,region)
         out[#out+1]=q
     end
     local q=t.science
-    local now=w.meta.year
     local school=q and number(q.institute)>0
     local open=school and school_slot(s,t,now)
     if open and number(v.technology and v.technology.industry)<1 then add("workshop_program") end
-    if school and certificate(s,t,"workshop_retool",now) and number(v.technology and v.technology.industry)<1 then
-        add("workshop_retool")
+    local trained=school and certificate(s,t,"workshop_retool",now)
+    if trained and number(v.technology and v.technology.industry)<1 then
+        add("workshop_retool",nil,nil,nil,nil,trained.expires)
     end
     local schooled=school and certificate(s,t,"outreach_lesson",now)
     if open and fields[q.focus] and v.science and not v.science.discoveries[q.focus]
@@ -272,12 +279,12 @@ function M.offers(w,region)
             if other.civilization_id==t.civilization_id and open and school_slot(s,other,now) then
                 local link=mentor_link(s,other,t,now)
                 local field=link and joint_field(v,other,t,Ready.measured_grid(v))
-                if field then add("joint_research",other,field,nil,link) end
+                if field then add("joint_research",other,field,nil,link,link.deadline) end
             end
             if other.civilization_id==t.civilization_id and school and knowledge_pair(w,t,other) then
                 if open then add("outreach_program",other) end
                 if schooled and schooled.other==other.id and schooled.destination==other.region_id
-                    and schooled.partner==other.civilization_id then add("outreach_lesson",other) end
+                    and schooled.partner==other.civilization_id then add("outreach_lesson",other,nil,nil,nil,schooled.expires) end
             end
             if q and number(q.institute)>0 and q.funded_fields and knowledge_pair(w,t,other) then
                 for field,trained in pairs(q.funded_fields) do

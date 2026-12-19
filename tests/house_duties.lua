@@ -368,6 +368,44 @@ do
     assert(save(finished));finished=reload(finished)
     local paid=assert(works(finished,id)[1]);assert(paid.e.id==404 and paid.e.year==452)
     assert(paid.a.stage==1 and paid.a.person==c and paid.e.data.measure.materials==.04)
+    local Sites=require "scripts.chronicle_passage_sites"
+    local route=paid.e.data.measure.route
+    local before_art=stamp(finished)
+    local sites=assert(Sites.read_paid_exchange(finished,paid.e))
+    assert(sites[1].region==finished.planet.map.regions[route.from_region]
+        and sites[2].region==finished.planet.map.regions[route.to_region]
+        and sites[1].role=="ОТПРАВИЛИ" and sites[2].role=="ПОЛУЧИЛИ")
+    assert(R.read(paid.e).paid_entry==paid.e,"do not replace the linked personal receipt")
+    assert(not Sites.read_paid_exchange(twice,paid.e),"a supported exchange is not a shipment")
+    assert(not Sites.read_paid_exchange(finished,dup(paid.e)),"detached look-alike is not a retained receipt")
+    local changed=dup(finished)
+    local receipt=assert(find(changed.chronicle.entries,"id",paid.e.id))
+    local shipment=receipt.data.measure.route
+    local origin=shipment.from_region
+    shipment.from_region=shipment.to_region
+    assert(not Sites.read_paid_exchange(changed,receipt),"mismatched route direction or place")
+    shipment.from_region=origin
+    shipment.goods="unknown"
+    assert(not Sites.read_paid_exchange(changed,receipt),"unidentified delivery")
+    shipment.goods=route.goods
+    shipment.amount=0
+    assert(not Sites.read_paid_exchange(changed,receipt),"zero cargo is not a shipment")
+    shipment.amount=route.amount
+    local rows=changed.chronicle.entries
+    rows[#rows+1]=dup(receipt)
+    assert(not Sites.read_paid_exchange(changed,receipt),"ambiguous archive receipt")
+    rows[#rows]=nil
+    local grid=changed.planet.map.regions
+    local destination=grid[shipment.to_region]
+    grid[shipment.to_region]=nil
+    assert(not Sites.read_paid_exchange(changed,receipt),"no fabricated place")
+    grid[shipment.to_region]=destination
+    local towns=changed.civilization.settlements
+    for i=#towns,1,-1 do
+        if towns[i].id==shipment.to then table.remove(towns,i) end
+    end
+    assert(Sites.read_paid_exchange(changed,receipt),"a current habitat need not have the old settlement")
+    assert(stamp(finished)==before_art,"viewing the sites does not change any turn state")
     local function proof(w)
         local l=line(w,appointed.house_id)
         local people,parents=Handoff.people(w,l)

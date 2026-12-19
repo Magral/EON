@@ -6,6 +6,14 @@ local Names=require "scripts.species_names"
 local View=require "scripts.chronicle_view"
 local Residents=require "scripts.story_resident_layout"
 
+-- An archived or newly catalogued organism may not have a known family.
+-- Its ecological role should use the same plain language in both views.
+assert(Names.role({id="unmapped_organism",role="producer"})=="Создаёт себе пищу")
+assert(Names.role({id="unmapped_organism",role="detritivore"})==Names.diet_label("detritivore"))
+assert(Names.role({id="cyanobacteria_s3",role="producer"})=="Сине-зелёные маты")
+assert(Names.role({id="unmapped_organism",role="unknown"})=="Вид")
+assert(Names.diet_label(nil)=="Питание не определено")
+
 local function run(seed,goal)
     local world=E.WorldGen.generate(seed)
     local session={world=world,rng=E.RNG.for_biosphere(world),season_duration=.65,story_raw=true,story_named=true}

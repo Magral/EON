@@ -547,7 +547,7 @@ function M.draw(s,g,u)
         end
         local note=can and (offer.note or "Расход Эха разовый. Успех не гарантирован.")
             or (q.plan and offer.note or (flow=="passage_act" and (Passage.work_limit(q) or "Пока нет нужных запасов или условий.")
-                or "Сейчас действие недоступно."))
+                or offer.unavailable or "Сейчас действие недоступно."))
         text(s,u,x,bottom+60,w-48,p.error or note,.49,
             can and not (p.error or offer.warning) and c.muted or c.disaster)
         local back_w,close_w=math.min(112,(w-54)*.23),math.min(110,(w-54)*.23)

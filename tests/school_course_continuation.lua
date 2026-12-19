@@ -119,6 +119,58 @@ for _,world in ipairs(worlds) do
         assert(writes==1 and receipt.data.family==after and receipt.kind=="strategic_supported"
             and s.world.creator.influence==w.creator.influence and #Turn.strategic_active(s.world)==1)
         assert(clock(s.world)==clock(w) and E.Save.boundary_stamp(w)==checksum)
+        -- The same right really pays when scheduled before its last year.
+        local progressed=step(copy(s.world))
+        local job
+        for _,raw in ipairs(Turn.strategic_journal(progressed)) do
+            if raw.kind=="strategic_finished" and raw.data.id==receipt.data.id then job=raw end
+        end
+        assert(job and job.year==finished+1 and job.data.measure.materials==next_quote.materials)
+        if after=="outreach_lesson" then assert(job.data.measure.last.recipient_materials==.02) end
+        if seed==1466206 then
+            -- Explicit inclusive control: only the stored right's date changes.
+            local last=copy(w)
+            last.chronicle.strategic_projects.certificates[q.town].expires=finished+1
+            local allowed=assert(offer(last,region,after))
+            local queued,approval=assert(Turn.support_project(last,allowed,save))
+            local paid=step(queued)
+            local found
+            for _,raw in ipairs(Turn.strategic_journal(paid)) do
+                if raw.kind=="strategic_finished" and raw.data.id==approval.data.id then found=raw end
+            end
+            assert(found and found.year==finished+1 and found.data.measure.materials==allowed.materials)
+        end
+        if seed==87867631 then
+            -- No fabricated year or certificate: delaying reaches a normal
+            -- winter stop at the very last year of the unused right.
+            local late,stop=step(copy(w));late=choose(late,stop)
+            assert(late.meta.year==160 and late.planet.climate.season_index==1)
+            local expired=assert(late.chronicle.strategic_projects.certificates[q.town])
+            assert(expired.expires==late.meta.year and expired.project==e.data.id and not expired.used)
+            local closed
+            for _,x in ipairs(Turn.strategic_offers(late,region)) do if x.family==after then closed=x end end
+            assert(closed and not closed.available and closed.unavailable=="first_year_after_deadline")
+            local old=assert(E.Save.boundary_stamp(late))
+            local impossible,why=Turn.support_project(late,closed,forbidden)
+            assert(not impossible and why=="strategic_unavailable" and #Turn.strategic_active(late)==0
+                and E.Save.boundary_stamp(late)==old)
+            assert(#Turn.house_duty_candidates(late,closed)==0)
+            local school=require "scripts.school_project_view"
+            local label=assert(school.describe(closed,(E.Civilization.region(late,region))))
+            local issue="Срок курса истечёт до начала работ."
+            assert(label.unavailable==issue)
+            local system={world=late,buttons={},world_index=1,selected_region=region,turn_clock=true,view="map",layer="biome",
+                projects_sheet={world=late,slot=1,region=region,page=1,quote=closed,flow="project"}}
+            local captions,buttons={},{}
+            vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
+            gui={set_size=function()end,set_line_break=function()end}
+            Panel.draw(system,{width=960,height=540,margin=17,side_left=654,side_width=280},{
+                colors={},box=function()return {}end,
+                text=function(_,_,_,text)captions[text]=true;return {}end,
+                button=function(_,_,_,_,_,_,action)buttons[action]=true end})
+            assert(captions[issue] and not buttons.projects_confirm and not buttons.projects_duty_choose)
+            print("COURSE DEADLINE",seed,late.meta.year,after,closed.unavailable)
+        end
         print(("COURSE NEXT %d #%d y%d r%d %s -> %s (%s); read-only bridge, separate confirmation")
             :format(seed,chapter,finished,region,program,after,next_quote.key))
 

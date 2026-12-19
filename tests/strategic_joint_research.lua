@@ -87,6 +87,20 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
     assert(ordinary.tag==(a.science.institute==1 and b.science.institute==1 and "РАБОТА ДВУХ ШКОЛ"
         or a.science.institute>=2 and b.science.institute>=2 and "РАБОТА ДВУХ УНИВЕРСИТЕТОВ"
         or "РАБОТА ДВУХ ПОСЕЛЕНИЙ"))
+    -- Explicit deadline control on the same naturally taught pair: the
+    -- first possible work year must still be inside the existing right.
+    local due=copy(w)
+    local right=assert(due.chronicle.strategic_projects.mentorships[a.id.."/"..b.id])
+    right.deadline=due.meta.year+1
+    assert(select_project(due,learner,"joint_research"))
+    right.deadline=due.meta.year
+    local closed
+    for _,q in ipairs(T.strategic_offers(due,learner)) do if q.family=="joint_research" then closed=q end end
+    assert(closed and not closed.available and closed.unavailable=="first_year_after_deadline")
+    local detail=assert(ProjectView.describe(closed,b,"Научная школа",a,field))
+    assert(detail.unavailable=="Срок наставничества истечёт до начала работ.")
+    local no_order,why=T.support_project(due,closed,function()error("expired right must not save")end)
+    assert(not no_order and why=="strategic_unavailable")
     -- Synthetic boundary on copies of the live offer, not an ordinary occurrence.
     if seed==1466206 then
         local boundary=copy(w)

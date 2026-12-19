@@ -51,12 +51,25 @@ function M.root(id)
     return type(id)=="string" and (id:match("^(.-)_s%d+") or id:match("^[^/]+")) or nil
 end
 
+local diet_labels={
+    producer="Создаёт себе пищу",
+    herbivore="Травоядный",
+    omnivore="Всеядный",
+    predator="Хищник",
+    detritivore="Питается остатками",
+    scavenger="Питается падалью",
+    consumer="Ест другие организмы"
+}
+
+function M.diet_label(role)
+    return diet_labels[role] or "Питание не определено"
+end
+
 function M.role(value)
-    local group=M.root(type(value)=="table" and value.id or value)
+    local is_record=type(value)=="table"
+    local group=M.root(is_record and value.id or value)
     local family=families[group]
-    return family and family.role or type(value)=="table" and value.role and ({
-        producer="Продуцент",herbivore="Травоядный",predator="Хищник",
-        omnivore="Всеядный",detritivore="Детритофаг"})[value.role] or "Вид"
+    return family and family.role or is_record and diet_labels[value.role] or "Вид"
 end
 
 function M.form(seed,value)
