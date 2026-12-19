@@ -4660,6 +4660,13 @@ local function draw_history(self, g)
         elseif event.source=="speciation" or event.source=="biome" then
             local _,portrait=history_landscape(self,event,to,x,iy,card_width-12,image_height,from)
             subject=portrait
+            if not subject and event.source=="speciation" then
+                -- A known taxon can have an intact record but no defensible
+                -- historical portrait. Caption its name, not a surrogate image.
+                local site_record=ChronicleView.recorded_site(self.world,event.id)
+                local i=site_record and site_record.species_index
+                subject=i and self.world.planet.biosphere.species[i] or nil
+            end
         else
             ChronicleArt.record(self,event,event.source,x,iy,card_width-12,image_height,
                 {box=add_box,text=add_text,colors=COLORS},
