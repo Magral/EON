@@ -2795,12 +2795,12 @@ local function draw_species_panel(self, g)
         local local_population=region and (species.populations or {})[region.id]
         local columns=local_population and 3 or 2
         local precursor=species.lineage_id=="kalduzh_precursor"
-        readout(center-w*(columns==3 and 1/3 or 1/4),precursor and "МАССА КОЛОНИЙ" or "ВСЕГО ОСОБЕЙ",
+        readout(center-w*(columns==3 and 1/3 or 1/4),precursor and "МАССА КОЛОНИЙ" or "ВСЕГО · УСЛ. ЕД.",
             precursor and number(species.total_population) or integer(species.total_population),role_color,columns)
         if local_population then
             local amount=precursor and number(local_population) or
                 (local_population>0 and local_population<1 and "<1" or integer(local_population))
-            readout(center,"В ЭТОЙ ОБЛАСТИ",amount,COLORS.selected,columns)
+            readout(center,precursor and "В ЭТОЙ ОБЛАСТИ" or "ЗДЕСЬ · УСЛ. ЕД.",amount,COLORS.selected,columns)
         end
         readout(center+w*(columns==3 and 1/3 or 1/4),"ЗАНЯТО ОБЛАСТЕЙ",tostring(occupied),COLORS.migration,columns)
     elseif species then
