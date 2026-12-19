@@ -218,6 +218,16 @@ void main(){
     float grass=noise(u*193.)*noise(u*76.);
     float canopy=cover*(tuft*.083+grass*.026);
     float hill=.222+.071*ridge(u*4.1+8.)+.084*edge;
+    bool grounds=plate_view.w<0.;
+    float nearSite=0.;
+    if(grounds){
+        // Connect just the cluster of lots to the foreground (same
+        // height-relative width as their layout). Leave the outer valleys
+        // on the previous ridge curve instead of drawing a broad shelf.
+        nearSite=1.-smoothstep(.56,.89,abs(x));
+        float crest=.443+.041*ridge(u*6.4+3.)+.014*noise(u*11.);
+        hill=mix(hill,max(hill,crest),nearSite);
+    }
     float nearbank=.10+.115*edge*edge+.055*ridge(u*5.7);
     vec3 slate=vec3(.065,.19,.25);
     vec3 lit=mix(air,warm,.30+.4*haze);
@@ -247,7 +257,19 @@ void main(){
         float strokes=brush(vec2(u*41.+tooth*1.2,y*176.+cloud*4.));
         vec3 meadow=land*(.46+.33*strokes+.45*loose)+warm*haze*.13;
         meadow=mix(meadow,slate,.51*smoothstep(.008,.113,hill-y));
-        c=mix(c,meadow,smoothstep(-aa,aa,field-y));
+        float soften=aa;
+        if(nearSite>0.){
+            // Carry disturbance across the same grass/soil pigment. The
+            // irregular light contours are relief, not roads or new features.
+            float folds=brush(vec2(u*6.4+y*4.4,y*13.));
+            float tint=.21+.18*paint+.24*folds;
+            vec3 soil=mix(land*.56,vec3(.39,.30,.15),.62);
+            meadow=mix(meadow,soil,nearSite*tint*(.6+.4*smoothstep(.16,.42,y)));
+            float grade=brush(vec2(u*14.+cloud*1.4,y*48.+folds*3.));
+            meadow+=nearSite*land*(.15*(grade-.48)+.09*(folds-.42));
+            soften=mix(aa,.011+.009*folds,nearSite);
+        }
+        c=mix(c,meadow,smoothstep(-soften,soften,field-y));
         vec3 nearshade=mix(vec3(.018,.056,.095),land,.14*strokes+.09*tooth+y);
         c=mix(c,nearshade,smoothstep(-aa,aa,nearbank+.044*grass-y));
     }

@@ -22,6 +22,7 @@ local function verify(seed,year,id,biome)
     local a=assert(Civic.profile(w,region,town,society))
     local b=assert(Civic.profile(w,site,leading,society))
     assert(a.region_id==id and a.biome==biome and a.water==(biome=="ocean"))
+    assert(a.connected_ground==(biome=="rainforest" or biome=="temperate_forest" or biome=="grassland"))
     assert(a.species.id==society.species_id and a.key==b.key)
     if biome=="ocean" then
         local c=assert(require("scripts.ocean_illustration").profile(w.planet.map,id))

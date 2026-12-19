@@ -139,7 +139,7 @@ local function plate(self,event,biome,x,y,w,h,ui)
     local key=((self.world.meta.seed%65521)*53+(event.region_id or 0)*7907)%65521
     local side=(key%2==0 and 1 or -1)
     local p=palette[biome]
-    local mode=biome=="study" and 1 or biome=="ocean" and 2 or biome=="wetland" and 3 or 0
+    local mode=biome=="study" and 1 or biome=="ocean" and 2 or biome=="wetland" and 3 or (ui.civic_ground and -1 or 0)
     local n=ui.box(self,x,y,w,h,vmath.vector4(1,1,1,1))
     gui.set_material(n,"chronicle_plate")
     gui.set(n,"plate_view",vmath.vector4((key%179)/23,.5+side*(.10+key%11/100),w/h,mode))

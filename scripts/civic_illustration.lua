@@ -5,6 +5,7 @@ local Homes=require "scripts.settlement_close_art"
 local Fauna=require "hybrid.story_fauna"
 local Names=require "scripts.species_names"
 local M={}
+local continuous={temperate_forest=true,boreal_forest=true,rainforest=true,grassland=true,savanna=true}
 
 local function current(rows,row)
     if type(row)~="table" or not row.id then return false end
@@ -34,6 +35,7 @@ function M.profile(world,region,town,society)
     p.lots=Homes.story_sites(world.meta.seed,region,era,town.population)
     p.species=planet.biosphere and Names.find(world,society.species_id)
     p.water=p.biome=="ocean" or p.biome=="wetland"
+    p.connected_ground=continuous[p.biome]==true
     -- A marine visual vocabulary is not evidence that a natural reef,
     -- a bridge, or rock below the platforms actually exists.
     p.marine=p.biome=="ocean" and (p.ice or 0)<.53
@@ -50,8 +52,13 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         return
     end
     local seed=self.world.meta.seed
+    local supported=self.view=="settlement" and p.connected_ground
     if p.biome~="alpine" or not require("scripts.alpine_panorama").draw(self,region,x,y,w,h,ui) then
-        Art.habitat(self,region,x,y,w,h,ui,false)
+        local land_ui=ui
+        if supported then
+            land_ui={box=ui.box,text=ui.text,colors=ui.colors,civic=true,civic_ground=true}
+        end
+        Art.habitat(self,region,x,y,w,h,land_ui,false)
     end
     local bottom=y-h*.5
     local span=math.min(w*.64,h*1.36)
@@ -60,10 +67,12 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     local wet=p.marine and 1 or 0
     local poll=math.min(1,math.max(0,region.pollution or 0))
     local cold=frozen or p.biome=="alpine" or p.biome=="tundra"
-    local bed=ui.box(self,cx,bottom+h*.29,span*1.46,h*.456,vmath.vector4(1,1,1,1))
-    gui.set_material(bed,"civic_home")
-    gui.set(bed,"building",vmath.vector4(p.key%41/41,0,-1,wet))
-    gui.set(bed,"pigment",vmath.vector4(.55,.41,.24,poll))
+    if not supported then
+        local bed=ui.box(self,cx,bottom+h*.29,span*1.46,h*.456,vmath.vector4(1,1,1,1))
+        gui.set_material(bed,"civic_home")
+        gui.set(bed,"building",vmath.vector4(p.key%41/41,0,-1,wet))
+        gui.set(bed,"pigment",vmath.vector4(.55,.41,.24,poll))
+    end
     local nearest
     for row=1,2 do
         for _,q in ipairs(p.lots) do
@@ -82,12 +91,16 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                     nearest={dx=dx,x=xx,y=ground,w=width}
                 end
                 local back=row==1 and 1 or 0
-                ui.shadow(self,xx+width*.054,ground+height*.056,width*(wet>0 and 1.05 or 1.38),height*.25,wet>0 and .44 or .64)
+                if supported then
+                    ui.shadow(self,xx+width*.10,ground+height*.026,width*1.46,height*.24,back==1 and .45 or .58)
+                else
+                    ui.shadow(self,xx+width*.054,ground+height*.056,width*(wet>0 and 1.05 or 1.38),height*.25,wet>0 and .44 or .64)
+                end
                 -- Draw the reflection inside the same quad, below its footing.
                 local reflection=.40*wet*height
                 local n=ui.box(self,xx,ground+(height-reflection)*.5,width,height+reflection,vmath.vector4(1,1,1,1))
                 gui.set_material(n,"civic_home")
-                gui.set(n,"building",vmath.vector4(k,q.h/(q.h+q.roof),wet,back))
+                gui.set(n,"building",vmath.vector4(k,q.h/(q.h+q.roof),wet,back+(supported and 2 or 0)))
                 local pigment
                 if cold then pigment=vmath.vector4(.49,.69,.78,poll)
                 elseif p.marine then

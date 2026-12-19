@@ -123,8 +123,16 @@ void main() {
     if(k>.60 && k<.79) shape=min(1.,shape*1.45)*.86;
     shape=mix(shape,.38*bell+.62*smoothstep(-.05,.82,bell),step(.74,k)*(1.-water));
     float roof=edge+(1.-edge)*(.025+.925*shape)+ink;
+    bool grounded=building.w>=2.;
+    float depthGrade=grounded ? building.w-2. : building.w;
     float foundation=.035+.071*x*x+ink*.92;
     float seam=.123+.080*x*x+skewY;
+    if(grounded){
+        // Keep the architecture and eaves; just embed the irregular base
+        // against the same ground used by the scene's contact shadow.
+        foundation=.018+.070*x*x+ink*2.7;
+        seam=.086+.063*x*x+skewY+ink;
+    }
     float plaster=.805+.035*sin(clamp(y,0.,.61)*5.)+ink;
     float coat=min(plaster-a,min(edge-y,y-foundation));
     float cape=min(.962-a,min(roof-y,y-edge+.013));
@@ -158,6 +166,11 @@ void main() {
     vec3 ledge=mix(rock,deep,.30+.32*side+.12*grain);
     ledge+=sun*(.23+.07*grain)*smoothstep(seam-.018,seam-.010,y);
     ledge*=.74+.28*fract((x+y*.3)*4.+k);
+    if(grounded){
+        float damp=smoothstep(.32,.68,grain+.25*tooth)*(1.-smoothstep(.029,.17,y));
+        ledge=mix(ledge,vec3(.24,.24,.14)*(.64+.36*tooth),.22+.35*damp);
+        alpha*=smoothstep(foundation-aa,foundation+.013+aa,y);
+    }
     c=mix(c,ledge,1.-smoothstep(seam-aa,seam+aa,y));
     // Irregular ribs converge on the ridge, rather than a repeating tile.
     float rib=fract((x-peak)*3.1/max(.29,1.33-.96*height)+k*.53);
@@ -170,6 +183,6 @@ void main() {
     glaze=mix(deep,glaze,smoothstep(.0,.044,y-edge));
     glaze+=sun*.51*(1.-smoothstep(.003,.019,abs(y-edge-.038)));
     c=mix(c,glaze,smoothstep(-aa,aa,cape));
-    c=mix(c*brush,vec3(.17,.28,.30),building.w*.33+pigment.a*.20);
+    c=mix(c*brush,vec3(.17,.28,.30),depthGrade*.33+pigment.a*.20);
     out_fragColor=vec4(clamp(c,0.,1.)*alpha,alpha);
 }
