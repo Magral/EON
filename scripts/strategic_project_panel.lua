@@ -408,7 +408,7 @@ local function presentation(w,q)
     local origin=settlement(w,q.town,q.region,q.actor)
     local target=settlement(w,q.other,q.destination,q.partner)
     local field=origin and specialty(w,q)
-    local title,tag,site,aim,evidence,list_title=q.title,"ПРОЕКТ",nil,nil,nil,nil
+    local title,tag,site,aim,evidence,list_title,unavailable=q.title,"ПРОЕКТ",nil,nil,nil,nil,nil
     if origin then site="Поселение региона "..q.region end
     if q.family=="research" then
         tag,title="ИССЛЕДОВАНИЕ",field or "Поддержка исследований"
@@ -416,9 +416,13 @@ local function presentation(w,q)
         local institute=science and science.focus==q.field and
             (science.institute==1 and "Научная школа" or science.institute==2 and "Университет")
         if institute then site=institute.." · регион "..q.region end
-        aim="Если работы по этой теме продолжатся, поселение получит дополнительные знания."
-        if institute and field then
-            evidence="Завершённое исследование может открыть передачу знаний по этой теме соседям."
+        if q.available==false and q.unavailable=="research_knowledge_full" then
+            unavailable="В поселении уже достигнут предел знаний. Эта работа их не прибавит."
+        else
+            aim="Если работы по этой теме продолжатся, поселение получит дополнительные знания."
+            if institute and field then
+                evidence="Завершённое исследование может открыть передачу знаний по этой теме соседям."
+            end
         end
     elseif q.family=="dissemination" then
         tag,title="ПЕРЕДАЧА ЗНАНИЙ",field and ("Передать знания: "..field) or "Передать знания"
@@ -451,7 +455,7 @@ local function presentation(w,q)
         end
     end
     return {title=title,list_title=list_title,tag=tag,site=site,aim=aim,evidence=evidence,
-        local_cost=origin and finite(q.materials) and q.materials>0}
+        unavailable=unavailable,local_cost=not unavailable and origin and finite(q.materials) and q.materials>0}
 end
 local function quote_view(w,q,flow)
     if flow=="project" then

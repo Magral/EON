@@ -243,6 +243,9 @@ function M.offers(w,region)
         if through and now+1>through then
             q.available,q.unavailable=false,"first_year_after_deadline"
         end
+        if family=="research" and number(t.science.knowledge)>=Ready.TOWN_KNOWLEDGE_CAP then
+            q.available,q.unavailable=false,"research_knowledge_full"
+        end
         if other then
             q.other,q.destination,q.partner=other.id,other.region_id,other.civilization_id
         end
@@ -485,11 +488,12 @@ local function fund_field(science,project)
 end
 function M.research(w,town,q,gain,year,grid)
     local s=state(w)
-    if not s or gain<=0 or q.knowledge>=12 or not Ready.institution(q.focus,q,grid) then return 0 end
+    if not s or gain<=0 or q.knowledge>=Ready.TOWN_KNOWLEDGE_CAP or not Ready.institution(q.focus,q,grid) then return 0 end
     for _,p in ipairs(s.active) do
         if p.family=="research" and p.town==town.id and p.region==town.region_id and p.actor==town.civilization_id
             and p.field==q.focus and ready(p,year) and number(town.materials)>=p.materials then
-            local added=math.min(12-q.knowledge-math.min(gain,12-q.knowledge),gain*.6)
+            local room=Ready.TOWN_KNOWLEDGE_CAP-q.knowledge
+            local added=math.min(room-math.min(gain,room),gain*.6)
             if added<=0 then return 0 end
             town.materials=town.materials-p.materials
             progress(w,s,p,year,{materials=p.materials,knowledge=added})

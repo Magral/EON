@@ -60,11 +60,11 @@ local function wording(w,q,width,list)
     local height=540
     local h={world=w,world_index=1,selected_region=q.region,turn_clock=true,view="map",layer="biome",buttons={}}
     h.projects_sheet={world=w,slot=1,region=q.region,page=1,quote=not list and q or nil,flow="project"}
-    local lines={}
+    local lines,buttons={},{}
     vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
     gui={set_size=function()end,set_line_break=function()end}
     local u={
-        colors={},box=function()return {}end,button=function()end,
+        colors={},box=function()return {}end,button=function(_,_,_,_,_,_,action) buttons[action]=true end,
         text=function(_,x,y,t)
             assert(x>=0 and x<=width and y>=0 and y<=height)
             lines[#lines+1]=t
@@ -75,7 +75,7 @@ local function wording(w,q,width,list)
         h.projects_sheet.page=page
         lines={}
         View.draw(h,{width=width,height=height,margin=18},u)
-        if not list then return table.concat(lines," ") end
+        if not list then return table.concat(lines," "),buttons end
         for _,offer in ipairs(h.projects_sheet.visible) do
             if offer.quote.key==q.key then return table.concat(lines," ") end
         end
@@ -92,6 +92,27 @@ for _,width in ipairs({1200,960}) do
     assert(text:find("Информатика",1,true) and text:find("Научная школа · регион 95",1,true)
         and text:find("может открыть передачу знаний по этой теме соседям",1,true))
     assert(not text:find("регион 111",1,true),"research does not already promise a recipient")
+end
+do
+    -- Change only the measured local knowledge pool on an otherwise live offer.
+    -- Near-cap work remains a normal decision; exact cap cannot gain anything.
+    local capped=copy(w)
+    local town=E.Civilization.region(capped,95)
+    local cap=require("scripts.research_readiness").TOWN_KNOWLEDGE_CAP
+    town.science.knowledge=cap-.001
+    assert(locate(T.strategic_offers(capped,95),"research").available)
+    town.science.knowledge=cap
+    local quote=assert(locate(T.strategic_offers(capped,95),"research"))
+    assert(not quote.available and quote.unavailable=="research_knowledge_full" and quote.cost==q.cost)
+    local snapshot=assert(E.Save.boundary_stamp(capped))
+    local denied,why=T.support_project(capped,quote,function() error("ineligible research must not save") end)
+    assert(not denied and why=="strategic_unavailable" and E.Save.boundary_stamp(capped)==snapshot
+        and #T.strategic_active(capped)==0 and #T.strategic_journal(capped)==0)
+    for _,width in ipairs({1200,960}) do
+        local text,buttons=wording(capped,quote,width)
+        assert(text:find("В поселении уже достигнут предел знаний. Эта работа их не прибавит.",1,true)
+            and not text:find("может открыть передачу знаний",1,true) and not buttons.projects_confirm)
+    end
 end
 assert(not locate(T.strategic_offers(w,95),"dissemination"))
 local before=copy(w)

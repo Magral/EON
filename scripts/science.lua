@@ -3,6 +3,7 @@ local Projects=require "scripts.strategic_projects"
 local Passages=require "scripts.passage_contracts"
 local Ready=require "scripts.research_readiness"
 local M={}
+local TOWN_KNOWLEDGE_CAP=Ready.TOWN_KNOWLEDGE_CAP
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function n(x,d) return tonumber(x) or d or 0 end
 local function unit(x,d) return clamp(n(x,d),0,1) end
@@ -61,7 +62,7 @@ local function town_state(s)
     s.science=s.science or {}
     local q=s.science
     q.institute=clamp(math.floor(n(q.institute)),0,2)
-    q.knowledge=clamp(n(q.knowledge),0,12)
+    q.knowledge=clamp(n(q.knowledge),0,TOWN_KNOWLEDGE_CAP)
     q.clean_capacity=clamp(n(q.clean_capacity,.02),0,20)
     q.urban=unit(q.urban)
     q.imported=positive(q.imported)
@@ -137,14 +138,14 @@ local function exchange(world,towns,by_id)
     if links then
         for _,link in ipairs(links) do
             local from,to,gap=link[1],link[2],link[3]
-            local room=math.min(.30,12-snapshot[to])-delta[to]
+            local room=math.min(.30,TOWN_KNOWLEDGE_CAP-snapshot[to])-delta[to]
             delta[to]=delta[to]+Projects.dissemination(world,towns[from],towns[to],gap,room,world.meta.year)
         end
     end
     for i,s in ipairs(towns) do
         local q=s.science
         local before=q.knowledge
-        q.knowledge=math.min(12,before+math.min(.30,delta[i]))
+        q.knowledge=math.min(TOWN_KNOWLEDGE_CAP,before+math.min(.30,delta[i]))
         q.imported=q.knowledge-before
         local v=by_id[s.civilization_id]
         v.science.exchange=v.science.exchange+q.imported
@@ -271,10 +272,10 @@ function M.step(world,year)
             local before=q.knowledge
             local ordinary_gain=gain
             if school_work then
-                school_work[town.id]={field=q.focus,gain=math.min(ordinary_gain,math.max(0,12-before))}
+                school_work[town.id]={field=q.focus,gain=math.min(ordinary_gain,math.max(0,TOWN_KNOWLEDGE_CAP-before))}
             end
             gain=gain+Projects.research(world,town,q,gain,year,grid[v.id])
-            q.knowledge=math.min(12,q.knowledge+gain)
+            q.knowledge=math.min(TOWN_KNOWLEDGE_CAP,q.knowledge+gain)
             if institution and q.knowledge>before then
                 -- Measure the institution's own work before inter-town copying.
                 institution.work=q.knowledge-before

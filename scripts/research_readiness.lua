@@ -1,4 +1,6 @@
-local M={}
+-- The local study pool is shared across topics at the same institution.
+-- This is not the society's discovery progress in any one field.
+local M={TOWN_KNOWLEDGE_CAP=12}
 local function positive(v) return (tonumber(v) or 0)>0 end
 
 -- Read the last completed energy balance before Science clears its counters.
