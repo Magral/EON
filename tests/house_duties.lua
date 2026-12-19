@@ -381,6 +381,17 @@ do
         and delivery.sites[1].id==12 and delivery.sites[2].id==11 and paid.e.region_id==11)
     assert(not DeliveryMap.read(twice,paid.e) and not DeliveryMap.read(finished,dup(paid.e)))
     assert(R.read(paid.e).paid_entry==paid.e,"do not replace the linked personal receipt")
+    local Scene=require "scripts.chronicle_exchange_scene"
+    local proof=assert(R.read(paid.e))
+    local ordinary={world=finished,world_index=1}
+    local prose,style=Scene.read(ordinary,paid.e,proof)
+    assert(style=="handoff" and prose:find("Нарор передал незавершённое дело",1,true)
+        and prose:find("за обмен уже отвечал Таиир",1,true)
+        and prose:find("пришла пища",1,true) and prose:find("напряжение между обществами ослабло",1,true))
+    assert(R.read(paid.e).body==proof.body and proof.paid_entry==paid.e)
+    assert(not Scene.read({world=twice,world_index=1},paid.e,proof)
+        and not Scene.read(ordinary,dup(paid.e),proof),"no narrated work before actual retained work")
+
     assert(not Sites.read_paid_exchange(twice,paid.e),"a supported exchange is not a shipment")
     assert(not Sites.read_paid_exchange(finished,dup(paid.e)),"detached look-alike is not a retained receipt")
     local changed=dup(finished)

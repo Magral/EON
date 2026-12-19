@@ -127,25 +127,24 @@ local function exchange(world,towns,by_id)
                 local from,to=i,j
                 if snapshot[j]>snapshot[i] then from,to=j,i end
                 local gap=snapshot[from]-snapshot[to]
-                local rate=same and .12 or .06
-                if va.science.discoveries.information or vb.science.discoveries.information then rate=rate*1.5 end
                 -- Knowledge is copied, not consumed. Use a snapshot and cap total imports.
-                delta[to]=delta[to]+math.min(.18,gap*rate)
-                if links and gap>=.08 then links[#links+1]={from,to,gap} end
+                delta[to]=delta[to]+Ready.ordinary_town_study(gap,same,
+                    va.science.discoveries.information or vb.science.discoveries.information)
+                if links and gap>=Ready.DIRECTED_STUDY_GAP then links[#links+1]={from,to,gap} end
             end
         end
     end
     if links then
         for _,link in ipairs(links) do
             local from,to,gap=link[1],link[2],link[3]
-            local room=math.min(.30,TOWN_KNOWLEDGE_CAP-snapshot[to])-delta[to]
+            local room=math.min(Ready.TOWN_STUDY_IMPORT_LIMIT,TOWN_KNOWLEDGE_CAP-snapshot[to])-delta[to]
             delta[to]=delta[to]+Projects.dissemination(world,towns[from],towns[to],gap,room,world.meta.year)
         end
     end
     for i,s in ipairs(towns) do
         local q=s.science
         local before=q.knowledge
-        q.knowledge=math.min(TOWN_KNOWLEDGE_CAP,before+math.min(.30,delta[i]))
+        q.knowledge=math.min(TOWN_KNOWLEDGE_CAP,before+math.min(Ready.TOWN_STUDY_IMPORT_LIMIT,delta[i]))
         q.imported=q.knowledge-before
         local v=by_id[s.civilization_id]
         v.science.exchange=v.science.exchange+q.imported

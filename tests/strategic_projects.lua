@@ -294,6 +294,12 @@ assert(not DeliveryMap.active(visit))
 visit.world_index=1
 require("scripts.k2_history_view").clear_focus(visit)
 assert(not DeliveryMap.active(visit) and not visit.history_visit_delivery)
+local Scene=require "scripts.chronicle_exchange_scene"
+local prose,voice=Scene.read({world=connected,world_index=1},community,community_prose)
+assert(voice=="community_repeat" and prose:find("Через два года после первой поставки",1,true)
+    and prose:find("от тех же соседей пришли новые материалы",1,true)
+    and prose:find("снова выделило часть своих запасов",1,true) and prose:find("напряжение между обществами ослабло",1,true))
+assert(community_prose.body==ChronicleView.project_result(community,connected.chronicle.entries).body)
 assert(not Sites.read_paid_exchange(connected,row(connected,"strategic_supported","partnership"),community_prose))
 assert(not Sites.read_paid_exchange(stalled,community,community_prose))
 for _,e in ipairs(connected.chronicle.entries) do
@@ -306,6 +312,21 @@ for _,e in ipairs(damaged_ledger.chronicle.entries) do
 end
 assert(Sites.read_paid_exchange(damaged_ledger,chapter,community_prose))
 assert(not Sites.read_paid_exchange(damaged_ledger,chapter,{signed_contract=true}),"a linked treaty keeps its own art")
+local original=copy(connected)
+local first,stored
+for _,e in ipairs(original.chronicle.entries) do
+    if e.id==community.id then stored=e end
+end
+for i,j in ipairs(original.chronicle.strategic_projects.journal) do
+    if j.kind=="strategic_work" and j.data.id==community.data.id and j.data.completed==1 then first=i;break end
+end
+assert(first and stored)
+table.remove(original.chronicle.strategic_projects.journal,first)
+local old_text=assert(ChronicleView.project_result(stored,original.chronicle.entries))
+assert(Sites.read_paid_exchange(original,stored,old_text),"last cargo was preserved")
+assert(not Scene.read({world=original,world_index=1},stored,old_text),
+    "do not narrate a previous delivery that was not retained")
+
 local journal=damaged_ledger.chronicle.strategic_projects.journal
 local retained
 for _,e in ipairs(journal) do

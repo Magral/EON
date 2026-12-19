@@ -82,6 +82,59 @@ for _,world in ipairs(worlds) do
     local seed,year,finished,chapter,region,destination=unpack(world)
     local base=first_courses(seed,year)
     local base_stamp=assert(E.Save.boundary_stamp(base))
+    if seed==87867631 then
+        -- Controlled boundaries on the same live pair. Only a saturated
+        -- teacher and guaranteed ordinary same-society exchange can stop
+        -- the offer. A non-saturated teacher or a marginal gap may change.
+        local Ready=require "scripts.research_readiness"
+        local School=require "scripts.school_project_view"
+        local trial=copy(base)
+        local a,v=E.Civilization.region(trial,region)
+        local b=E.Civilization.region(trial,destination)
+        a.science.focus,b.science.focus="biology","information"
+        a.science.knowledge,b.science.knowledge=Ready.TOWN_KNOWLEDGE_CAP,11.9
+        local function outreach()
+            for _,q in ipairs(Turn.strategic_offers(trial,region)) do
+                if q.family=="outreach_program" and q.destination==destination then return q end
+            end
+        end
+        assert(outreach().available) -- ordinary fallback does not guarantee failure
+        local cap=Ready.TOWN_KNOWLEDGE_CAP
+        local share=Ready.ordinary_town_study(1,true,false)
+        b.science.knowledge=cap-Ready.DIRECTED_STUDY_GAP/(1-share)
+        local at_floor=cap-math.min(cap,b.science.knowledge+math.min(Ready.TOWN_STUDY_IMPORT_LIMIT,
+            Ready.ordinary_town_study(cap-b.science.knowledge,true,false)))
+        assert(math.abs(at_floor-Ready.DIRECTED_STUDY_GAP)<1e-12 and outreach().available)
+        a.science.knowledge,b.science.knowledge=11.9995,11.919
+        assert(outreach().available)
+        a.science.knowledge=Ready.TOWN_KNOWLEDGE_CAP
+        local r=trial.planet.map.regions[destination]
+        local edges=r.neighbors;r.neighbors={}
+        assert(outreach().available) -- a one-way legacy edge does not prove annual transfer
+        r.neighbors=edges
+        for _,information in ipairs({false,true}) do
+            v.science.discoveries.information=information and year-1 or nil
+            local q=assert(outreach())
+            assert(not q.available and q.unavailable=="outreach_gap_absorbed" and q.cost==6 and q.work==2)
+            local before=assert(E.Save.boundary_stamp(trial))
+            local denied,why=Turn.support_project(trial,q,forbidden)
+            assert(not denied and why=="strategic_unavailable" and E.Save.boundary_stamp(trial)==before
+                and #Turn.strategic_active(trial)==0 and #Turn.strategic_journal(trial)==0)
+            local reason="Обычный обмен сократит разницу в знаниях настолько, что второй этап курса не состоится."
+            assert(assert(School.describe(q,a,nil,b)).unavailable==reason)
+            local system={world=trial,buttons={},world_index=1,selected_region=region,turn_clock=true,view="map",layer="biome",
+                projects_sheet={world=trial,slot=1,region=region,page=1,quote=q,flow="project"}}
+            local captions,buttons={},{}
+            vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
+            gui={set_size=function()end,set_line_break=function()end}
+            Panel.draw(system,{width=960,height=540,margin=17,side_left=654,side_width=280},{
+                colors={},box=function()return {}end,
+                text=function(_,_,_,line)captions[line]=true;return {}end,
+                button=function(_,_,_,_,_,_,action)buttons[action]=true end})
+            assert(captions[reason] and not buttons.projects_confirm)
+        end
+        print("OUTREACH BOUNDARY",seed,year,region,destination,"only provably absorbed gap blocks a new course")
+    end
     for _,pair in ipairs(courses) do
         local program,after=unpack(pair)
         local q=assert(offer(base,region,program))

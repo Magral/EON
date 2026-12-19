@@ -351,6 +351,10 @@ for _,case in ipairs({{m,"passage_traded","Договор принёс мате�
     end
     local DeliveryMap=require "scripts.chronicle_delivery_map"
     assert(not DeliveryMap.read(remembered,start),"a signed right is not a paid delivery, even if later used")
+    local Scene=require "scripts.chronicle_exchange_scene"
+    assert(not Scene.read({world=remembered,world_index=1},start,forward),"signing is not a scene of work")
+    assert(not Scene.read({world=remembered,world_index=1},finish,Chronicle.project_result(finish,saved_entries)),
+        "contract delivery and school visit are different narrative families")
     assert(not DeliveryMap.read(remembered,source),"do not mix a paired treaty chapter with the separate delivery")
     if kind=="passage_traded" then
         local c=assert(DeliveryMap.read(remembered,finish))

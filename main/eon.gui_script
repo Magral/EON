@@ -3976,7 +3976,30 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         local origin=ChronicleView.founding_body(event,self.world)
         if origin then description=description.." "..origin end
     end
-    history_wrap(self,tx,reserve_scene and heading-122 or heading-133,tw,description,.59,COLORS.text)
+    local visible_cause=cause and not (grouped and grouped.lookup[cause.id]) or not cause and event.related_id
+    local visible_effect=effect and not (grouped and grouped.lookup[effect.id])
+    local exchange,exchange_kind
+    -- Do not squeeze two causal links beneath a second paragraph.
+    if not (visible_cause and visible_effect) then
+        exchange,exchange_kind=require("scripts.chronicle_exchange_scene").read(self,event,project)
+    end
+    if exchange then
+        local function prose(y,body,scale,tint)
+            local node=history_wrap(self,tx-tw*.5+14,y,tw-28,body,scale,tint)
+            gui.set_pivot(node,gui.PIVOT_NW)
+        end
+        prose(heading-123,exchange,.61,COLORS.text)
+        add_box(self,tx,heading-202,tw-28,1,COLORS.accent_dark)
+        local stamp=add_text(self,tx-tw*.5+14,heading-214,"ПО ЗАПИСИ",.45,COLORS.accent)
+        gui.set_pivot(stamp,gui.PIVOT_W)
+        prose(heading-226,description,.52,COLORS.muted)
+        if self.android_probe and self.last_exchange_scene~=event then
+            self.last_exchange_scene=event
+            print(("EON CHRONICLE EXCHANGE SCENE id=%d kind=%s"):format(event.id,exchange_kind))
+        end
+    else
+        history_wrap(self,tx,reserve_scene and heading-122 or heading-133,tw,description,.59,COLORS.text)
+    end
     if disaster and disaster.confirmed then
         local loss="ДИКИЕ ПОПУЛЯЦИИ  ·  СОКРАЩЕНИЕ: "..disaster.wild_loss.." УСЛ. ЕД."
         history_wrap(self,tx,heading-177,tw,loss,.52,COLORS.selected)
@@ -4019,22 +4042,23 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 or previous_research and cause.id==previous_research.id and "ПРЕЖНЕЕ ИССЛЕДОВАНИЕ"
                 or project and project.prepared_by==cause and "ПЕРЕОСНАЩЕНИЕ"
                 or hazard and "СВЯЗАННАЯ ЗАПИСЬ" or "ПРЕДЫСТОРИЯ"
-            draw_link(reserve_scene and heading-285 or heading-219,label,cause)
+            draw_link(exchange and heading-313 or reserve_scene and heading-285 or heading-219,label,cause)
         end
     elseif event.related_id then
-        add_text(self,tx,heading-219,"Ранняя запись больше не хранится.",.49,COLORS.muted)
+        add_text(self,tx,exchange and heading-313 or heading-219,"Ранняя запись больше не хранится.",.49,COLORS.muted)
     end
     if effect and not (grouped and grouped.lookup[effect.id]) then
+        local effect_y=exchange and heading-313
         if project and project.execution==effect then
-            draw_link((cause or event.related_id) and heading-281 or heading-219,
+            draw_link(effect_y or ((cause or event.related_id) and heading-281 or heading-219),
                 effect.kind=="passage_traded" and "ПОСТАВКА" or "ЗАНЯТИЯ",effect)
         elseif project and project.signed_contract==effect then
-            draw_link((cause or event.related_id) and heading-281 or heading-219,"ДОГОВОР",effect)
+            draw_link(effect_y or ((cause or event.related_id) and heading-281 or heading-219),"ДОГОВОР",effect)
         elseif project and (project.applied_training==effect or project.technology_opening==effect) then
-            draw_link((cause or event.related_id) and heading-281 or heading-219,
+            draw_link(effect_y or ((cause or event.related_id) and heading-281 or heading-219),
                 project.applied_training==effect and "ПРИКЛАДНАЯ РАБОТА" or "ТЕХНОЛОГИЯ",effect)
         else
-            draw_link(disaster and heading-322 or heading-281,disaster and "СВЯЗАННАЯ ЗАПИСЬ" or "ПОСЛЕДСТВИЕ",effect)
+            draw_link(effect_y or (disaster and heading-322 or heading-281),disaster and "СВЯЗАННАЯ ЗАПИСЬ" or "ПОСЛЕДСТВИЕ",effect)
         end
     end
     if grouped then

@@ -123,19 +123,62 @@ local function latest_community_shipment(w,e,project)
         and match.data.measure.materials==last.materials and r.from==route.from and r.to==route.to
         and r.from_region==route.from_region and r.to_region==route.to_region
         and r.goods==route.goods and r.amount==route.amount) then return end
-    return route
+    return route,match
 end
-function M.read_paid_exchange(w,event,project)
+
+-- Same retained payment for the map, illustration and prose. The evidence
+-- is independent of whether the current geography can be painted.
+function M.paid_exchange_record(w,event,project)
     local d=type(event)=="table" and event.data
     if not (type(d)=="table" and d.family=="partnership" and recorded(w,event,"strategy")) then return end
-    local route,latest
+    local route,work
     if event.kind=="strategic_work" then
         if not Duty.evidence(event) then return end
-        route=paid_step(event,event.society_id)
+        route,work=paid_step(event,event.society_id),event
     else
-        route=latest_community_shipment(w,event,project)
-        latest=route~=nil
+        route,work=latest_community_shipment(w,event,project)
     end
+    if route then return route,work end
+end
+
+function M.previous_exchange(w,work)
+    local d=work.data
+    local expected=d.completed==2 and "strategic_work" or d.completed==1 and "strategic_supported"
+    if not expected then return end
+    local projects=w.chronicle.strategic_projects
+    local log=type(projects)=="table" and projects.journal
+    if type(log)~="table" then return end
+    local earlier
+    for _,row in ipairs(log) do
+        if type(row)=="table" and row.kind==expected and type(row.data)=="table"
+            and row.data.id==d.id and (expected=="strategic_supported" or row.data.completed==1) then
+            local prior=row.data
+            if earlier or not (row.region_id==work.region_id and row.civilization_id==d.actor and site(row.year)
+                and row.year<work.year and prior.stage==expected and prior.family=="partnership" and prior.field==nil
+                and prior.town==d.town and prior.other==d.other and prior.actor==d.actor and prior.partner==d.partner
+                and prior.destination==d.destination and row.ref==d.id.."/"..expected.."/"..row.year) then return end
+            earlier=row
+        end
+    end
+    if not earlier then return end
+    local copies=0
+    for _,row in ipairs(log) do
+        if type(row)=="table" and row.ref==earlier.ref then copies=copies+1 end
+    end
+    if copies~=1 then return end
+    local measure=earlier.data.measure
+    if expected=="strategic_supported" then
+        if earlier.data.completed==0 and type(measure)=="table" and positive(measure.echo) then
+            return earlier
+        end
+    else
+        local route=paid_step(earlier,earlier.civilization_id)
+        if route then return earlier,route end
+    end
+end
+
+function M.read_paid_exchange(w,event,project)
+    local route,work=M.paid_exchange_record(w,event,project)
     if not route then return end
     -- Positions are recorded in actual delivery order, which can run
     -- opposite to the initiating project.
@@ -147,7 +190,7 @@ function M.read_paid_exchange(w,event,project)
     local out=places(w,route.from_region,route.to_region)
     if out then
         out[1].role,out[2].role="ОТПРАВИЛИ","ПОЛУЧИЛИ"
-        out.last_shipment=latest
+        out.last_shipment=work~=event
         out.shipment_year,out.goods,out.amount=route.year,route.goods,route.amount
         return out
     end

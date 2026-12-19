@@ -147,7 +147,7 @@ local function posted(w,a,b,first,last)
 end
 local function knowledge_pair(w,from,to)
     if not from.science or not to.science or not adjacent(w,from.region_id,to.region_id)
-        or number(from.science.knowledge)-number(to.science.knowledge)<.08 then return false end
+        or number(from.science.knowledge)-number(to.science.knowledge)<Ready.DIRECTED_STUDY_GAP then return false end
     if from.civilization_id==to.civilization_id then return true end
     local rel=relation(w,from.civilization_id,to.civilization_id)
     return rel and rel.treaty~="war" and number(rel.attitude)>-.35
@@ -245,6 +245,11 @@ function M.offers(w,region)
         end
         if family=="research" and number(t.science.knowledge)>=Ready.TOWN_KNOWLEDGE_CAP then
             q.available,q.unavailable=false,"research_knowledge_full"
+        end
+        if family=="outreach_program" and r.work==2 and other and t.civilization_id==other.civilization_id
+            and adjacent(w,t.region_id,other.region_id) and adjacent(w,other.region_id,t.region_id)
+            and Ready.outreach_gap_absorbed(number(t.science.knowledge),number(other.science.knowledge)) then
+            q.available,q.unavailable=false,"outreach_gap_absorbed"
         end
         if other then
             q.other,q.destination,q.partner=other.id,other.region_id,other.civilization_id
@@ -509,7 +514,7 @@ end
 -- the caller has already checked the same pair on the pre-exchange snapshot.
 function M.dissemination(w,from,to,gap,room,year)
     local s=state(w)
-    if not s or room<=0 or gap<.08 then return 0 end
+    if not s or room<=0 or gap<Ready.DIRECTED_STUDY_GAP then return 0 end
     for _,p in ipairs(s.active) do
         if (p.family=="dissemination" or p.family=="outreach_lesson") and p.town==from.id and p.other==to.id
             and p.region==from.region_id and p.destination==to.region_id and p.actor==from.civilization_id
