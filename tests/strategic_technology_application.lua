@@ -136,6 +136,41 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
     local before,after=View.workshop_links(to,native_view)
     assert(before==refu and after==native_view)
     assert(select(2,View.workshop_links(from,nil))==applied)
+    local Provenance=require "scripts.technology_provenance"
+    local Readout=require "scripts.era_panel_readout"
+    local select_actor
+    for i,person in ipairs(Provenance.societies(improved)) do
+        if person.id==actor then select_actor=i end
+    end
+    local society=assert(Provenance.societies(improved)[select_actor])
+    local tech,label=Readout.mastered(society)
+    assert(tech==m.native_technology and label==native_view.detail)
+    local host={world=improved,world_index=1,view="technology",technology_selected=select_actor}
+    assert(not Provenance.open(host),"cannot follow an undrawn effect")
+    local evidence=assert(Provenance.target(host,society))
+    assert(evidence.chapter==applied and evidence.opened==native_view and evidence.prepared==refu)
+    host.technology_selected=0
+    assert(not Provenance.open(host) and host.view=="technology","selection changed")
+    host.technology_selected=select_actor
+    host.world_index=2
+    assert(not Provenance.open(host),"world slot changed")
+    host.world_index=1
+    assert(Provenance.open(host).chapter==applied)
+    assert(host.view=="history" and host.history_event==applied.id and host.history_reading_site==applied.id)
+    assert(Provenance.back_at(host,applied) and not Provenance.back_at(host,copy(applied)))
+    host.history_event=native_view.id
+    assert(Provenance.back_at(host,native_view) and Provenance.close(host)==actor)
+    assert(host.view=="technology" and host.technology_selected==select_actor and not host.history_reading_site)
+    assert(E.Save.boundary_stamp(improved)==stamp)
+    local control_actor
+    for _,v in ipairs(Provenance.societies(ordinary)) do if v.id==actor then control_actor=v end end
+    assert(Readout.mastered(assert(control_actor))==tech and not Provenance.read(ordinary,control_actor))
+    local damaged=copy(improved)
+    local damaged_actor=assert(Provenance.societies(damaged)[select_actor])
+    local entries=damaged.chronicle.entries
+    for i=#entries,1,-1 do if entries[i].id==refu.id then table.remove(entries,i) end end
+    assert(not Provenance.read(damaged,damaged_actor),"no unproven cause when the workshop receipt aged out")
+
     assert(not View.project_result(refu,{refu,applied}).applied_training)
     assert(not View.project_result(refu,{refu,copy(refu),applied,native_view}).applied_training)
     assert(not View.project_result(refu,{refu,applied,copy(applied),native_view}).applied_training)

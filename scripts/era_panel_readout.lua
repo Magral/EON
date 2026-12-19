@@ -11,6 +11,12 @@ local function known_labels()
     return out
 end
 local labels=known_labels()
+function M.mastered(v)
+    local opened=v.technologies or {}
+    for i=#opened,1,-1 do
+        if labels[opened[i]] then return opened[i],labels[opened[i]] end
+    end
+end
 function M.read(v,t,eras,materials)
     local stage=t.era+1
     local record=t.history or {}
@@ -18,12 +24,7 @@ function M.read(v,t,eras,materials)
     for i=#record,1,-1 do
         if record[i].era==t.era and type(record[i].year)=="number" then year=record[i].year; break end
     end
-    local opened=v.technologies or {}
-    local mastered
-    for i=#opened,1,-1 do
-        mastered=labels[opened[i]]
-        if mastered then break end
-    end
+    local _,mastered=M.mastered(v)
     local next_stage=eras[stage+1]
     local out={stage=stage,current=eras[stage],year=year,mastered=mastered,next_stage=next_stage}
     if not next_stage then return out end

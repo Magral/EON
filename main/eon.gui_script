@@ -3302,10 +3302,10 @@ local function draw_technology_panel(self,g)
     local art={box=add_box}
     add_box(self,x,g.height*.48,w,g.height-112,COLORS.panel)
     add_text(self,x,y,"ТЕХНОЛОГИЧЕСКИЕ ЭПОХИ",.76,COLORS.accent)
-    local active={}
-    for _,v in ipairs(c.societies or {}) do if not v.extinct and v.population>0 then active[#active+1]=v end end
-    table.sort(active,function(a,b) return a.id<b.id end)
+    local provenance=require "scripts.technology_provenance"
+    local active=provenance.societies(self.world)
     if #active==0 then
+        self.technology_provenance=nil
         local status=Observatory.civilization_empty(self.world)
         local info=CIVILIZATION_EMPTY[status]
         add_text(self,x,y-80,info[3],.58,COLORS.muted)
@@ -3447,7 +3447,11 @@ local function draw_technology_panel(self,g)
     add_text(self,mastered_x,272,"ОСВОЕНО",.43,COLORS.accent)
     named(mastered_x,246,mastered_w-16,read.mastered or "Нет записи",.50,
         read.mastered and COLORS.text or COLORS.muted)
-    add_text(self,mastered_x,207,read.mastered and "ТЕХНОЛОГИЯ ОБЩЕСТВА" or "ОТКРЫТИЕ НЕ ПОДТВЕРЖДЕНО",.32,COLORS.muted)
+    if provenance.target(self,v) then
+        add_button(self,mastered_x,209,mastered_w-16,23,"КАК ОТКРЫЛИ","technology_provenance_open",false)
+    else
+        add_text(self,mastered_x,207,read.mastered and "ТЕХНОЛОГИЯ ОБЩЕСТВА" or "ОТКРЫТИЕ НЕ ПОДТВЕРЖДЕНО",.32,COLORS.muted)
+    end
     local target=read.target
     add_text(self,target_x,272,target and (target.kind=="tech" and "БЛИЖАЙШАЯ ТЕХНОЛОГИЯ" or "СЛЕДУЮЩИЙ РУБЕЖ")
         or "ПРЕДЕЛ ЭПОХ",.43,COLORS.migration)
@@ -3830,6 +3834,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local section=role=="current" and "ТЕКУЩИЙ ХОД  ·  ХРОНИКА"
         or role=="related" and "СВЯЗАННАЯ ЗАПИСЬ ТЕКУЩЕГО ХОДА" or "ХРОНИКА · "..era
     add_text(self,cx,heading,first and "ПЕРВОЕ ОБЩЕСТВО" or section,.70,ink)
+    if require("scripts.technology_provenance").back_at(self,event) then
+        add_button(self,left+79,heading,142,29,"К ЭПОХАМ","technology_provenance_back",false)
+    end
     add_box(self,cx,heading-192,w,315,COLORS.panel)
     add_box(self,cx,heading-35,w,2,ink)
     if role and self.android_probe and (self.last_chronicle_focus_seen~=event or self.last_chronicle_role~=role) then
@@ -5946,6 +5953,7 @@ local function set_world(self, world, index, save_blocked)
     self.history_reading_site=nil
     self.history_visit,self.history_visit_kind,self.history_visit_recipient,self.history_visit_turn=nil,nil,nil,nil
     self.history_visit_delivery=nil
+    self.technology_provenance,self.technology_provenance_return=nil,nil
     self.pixel_focus_region,self.pixel_focus_kind=nil,nil
     if world.planet.shaorn_origin then
         local origin=EON.ShaornWater.status(world)
@@ -6625,6 +6633,10 @@ local function apply_action(self, action)
         self.figure_epoch_gallery,self.figure_epoch_gallery_cache=nil,nil
         self.figure_actor_event,self.figure_origin,self.figure_line,self.figure_person,self.figure_episode=nil,nil,nil,nil,nil
     end
+    if self.technology_provenance_return
+        and (action:sub(1,5)=="view_" or action=="history_list" or action=="story_open") then
+        self.technology_provenance_return=nil
+    end
     if self.history_reading_site and action~="history_site" and action~="history_return"
         and not (self.history_visit and action=="view_history")
         and (action:sub(1,5)=="view_" or action:sub(1,6)=="layer_" or action=="history_list" or action=="founding_open" or action=="story_open") then
@@ -6813,6 +6825,15 @@ local function apply_action(self, action)
         Navigation.open_settlement(self,tonumber(string.sub(action,19)))
     elseif action == "settlement_back" then
         Navigation.close_settlement(self)
+    elseif action == "technology_provenance_open" then
+        local p=require("scripts.technology_provenance").open(self)
+        if p and self.android_probe then
+            print(("EON TECHNOLOGY PROVENANCE society=%s tech=%s work=%d opening=%d"):
+                format(p.society,p.tech,p.chapter.id,p.opened.id))
+        end
+    elseif action == "technology_provenance_back" then
+        local society=require("scripts.technology_provenance").close(self)
+        if society and self.android_probe then print("EON TECHNOLOGY PROVENANCE RETURN society="..society) end
     elseif action == "view_technology" then
         Navigation.show(self, "technology")
     elseif action == "view_science" then

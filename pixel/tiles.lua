@@ -311,18 +311,27 @@ function M.generate(seed,world,quick,previous,legacy)
   vertex(a,low,nx,ny,nz,color,.74);vertex(b,low,nx,ny,nz,color,.74);vertex(b,top,nx,ny,nz,color,.91)
   vertex(a,low,nx,ny,nz,color,.74);vertex(b,top,nx,ny,nz,color,.91);vertex(a,top,nx,ny,nz,color,.91)
  end
+ -- Only two rows of cube corners are used by the emitter. Reuse
+ -- their positions across rows and faces; the buffer copies each vertex.
+ local upper,lower={},{}
+ for i=1,n+1 do upper[i]={};lower[i]={} end
+ local function corners(row,f,j)
+  local v=j*2/n-1
+  for i=0,n do
+   local p=row[i+1]
+   p[1],p[2],p[3]=cube(f,i*2/n-1,v)
+  end
+ end
  for f=1,6 do
   local g=faces[f]
   local c,e=shore and shore[f],seams and seams[f]
-  local grid={}
-  for j=0,n do
-   for i=0,n do grid[j*(n+1)+i+1]={cube(f,i*2/n-1,j*2/n-1)} end
-  end
-  for j=0,n-1 do for i=0,n-1 do
+  corners(upper,f,0)
+  for j=0,n-1 do
+   corners(lower,f,j+1)
+   for i=0,n-1 do
    local k=(j+1)*(n+2)+i+2
    local a=g[k]
-   local b=j*(n+1)+i+1
-   local nw,ne,sw,se=grid[b],grid[b+1],grid[b+n+1],grid[b+n+2]
+   local nw,ne,sw,se=upper[i+1],upper[i+2],lower[i+1],lower[i+2]
    local cell=c and c[k]
    local r=cell and 100 or a[1]
    -- Tilt the normal by true neighbouring height without changing planarity.
@@ -360,7 +369,10 @@ function M.generate(seed,world,quick,previous,legacy)
    if r>ri then band(ne,se,ri,r,a) end
    if r>lo then band(nw,ne,lo,r,a) end
    if r>hi then band(se,sw,hi,r,a) end
-  end; tick(j) end
+   end
+   upper,lower=lower,upper
+   tick(j)
+  end
   if shore then shore[f]=nil;seams[f]=nil end
  end
  assert(index==count)
