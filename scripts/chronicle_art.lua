@@ -206,13 +206,19 @@ end
 
 -- Accept the live site only when the caller's row and the authoritative
 -- grid agree. This derives artwork, never new geography or a new biome.
-function M.habitat_profile(world,region)
+function M.habitat_region(world,region)
     local map=world.planet.map
     local id=region and region.id
     if type(id)~="number" or id<1 or id%1~=0 or type(map.regions)~="table" then return end
     local actual=map.regions[id]
     if not actual or actual.id~=id or actual.biome~=region.biome
         or not palette[actual.biome] or actual.biome=="study" then return end
+    return actual
+end
+function M.habitat_profile(world,region)
+    local actual=M.habitat_region(world,region)
+    if not actual then return end
+    local id,map=actual.id,world.planet.map
     local out={region_id=id,biome=actual.biome}
     if out.biome=="ocean" then
         local coast=require("scripts.ocean_illustration").profile(map,id)

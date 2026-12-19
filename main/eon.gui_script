@@ -3793,6 +3793,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local milestone=milestone_kind and read_society_milestone(self.world,event)
     local disaster=ChronicleView.disaster(self.world,event)
     local project=ChronicleView.project_result(event,self.world.chronicle.entries)
+    local passage_sites=require "scripts.chronicle_passage_sites"
+    local passage_places=passage_sites.read(self.world,event,project)
     local previous_lesson=project and project.lesson
     local previous_research=project and project.research_source
     if previous_lesson and not cause then cause=previous_lesson end
@@ -3861,6 +3863,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             {box=add_box,text=add_text,colors=COLORS})
     elseif event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
         draw_shaorn_history_plate(self,ix,heading-192,image_width,287,event)
+    elseif passage_places then
+        passage_sites.draw(self,passage_places,ix,heading-192,image_width,287,
+            {box=add_box,text=add_text,colors=COLORS})
     elseif turn_region then
         if not history_landscape(self,event,turn_region.biome,ix,heading-192,image_width,287) then
             add_box(self,ix,heading-192,image_width,287,COLORS.panel_alt)

@@ -1,5 +1,6 @@
 -- Narrow rights between two actual neighbouring settlements, not a global treaty.
 local Projects=require "scripts.strategic_projects"
+local Ready=require "scripts.research_readiness"
 local M={MODEL="eon:passage-contract-v1"}
 local TERMS={
     materials={title="Приоритет материалов",action="Заказать материалы",term=3,price=.12},
@@ -76,6 +77,12 @@ end
 local function visit(a,b,av,bv,field)
     local q=TERMS.schools
     if not field_known(b,av,bv,field) then return false,"school_field" end
+    if field=="energy" then
+        -- Guests practise on their grid; only the teaching site needs a university.
+        local grid=Ready.measured_grid(av)
+        if not grid then return false,"guest_energy_grid" end
+        if not Ready.institution(field,b.science,grid) then return false,"host_energy_university" end
+    end
     if n(a.materials)<q.price then return false,"guest_stock" end
     if n(b.materials)<q.host_price then return false,"host_stock" end
     return true

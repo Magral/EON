@@ -97,6 +97,39 @@ local short_offers=T.passage_offers(short,60)
 assert(find(short_offers,"kind","materials").work_reason=="supplier_stock" and
     find(short_offers,"kind","schools").work_reason=="host_stock")
 assert(stamp(w)==base)
+-- The right can be signed today for later use. A school teaching an ordinary
+-- subject is not a university, and a visiting society need not have either.
+do
+    assert(guest.science.institute==0 and host.science.institute==2)
+    for _,reason in ipairs({"guest_energy_grid","host_energy_university"}) do
+        local world=copy(w)
+        local h,hv=E.Civilization.region(world,59)
+        local g,gv=E.Civilization.region(world,60)
+        local supply=gv.science.energy_supply
+        if reason=="guest_energy_grid" then gv.science.energy_supply=0 else h.science.institute=1 end
+        -- Control topic: an ordinary school may still host a field it knows.
+        hv.science.discoveries.biology=491
+        gv.science.discoveries.biology=nil
+        local quotes=T.passage_offers(world,60)
+        local quote=assert(find(quotes,"field","energy"))
+        assert(find(quotes,"field","biology").work_possible and find(quotes,"kind","materials").work_possible)
+        assert(not quote.work_possible and quote.work_reason==reason and View.available("passage_sign",quote))
+        local why=View.work_limit(quote)
+        assert(why and View.describe(quote,"passage_sign",g,h).aim==why)
+        local signed=assert(T.sign_passage(world,quote,persist))
+        local use=assert(find(T.passage_actions(signed,60),"command","use"))
+        local before=stamp(signed)
+        assert(not View.available("passage_act",use) and use.work_reason==reason)
+        local no,err=T.act_on_passage(signed,use,function() error("unexpected save") end)
+        assert(not no and err=="passage_unavailable" and stamp(signed)==before)
+        assert(#T.passage_journal(signed)==1 and not T.passage_rights(signed)[1].planned)
+        local sh=E.Civilization.region(signed,59)
+        local sg,sv=E.Civilization.region(signed,60)
+        assert(sh.materials==h.materials and sg.materials==g.materials)
+        if reason=="guest_energy_grid" then sv.science.energy_supply=supply else sh.science.institute=2 end
+        assert(find(T.passage_actions(signed,60),"command","use").available)
+    end
+end
 local function passage_only_sites(world)
     -- Separate the actually permitted contract and the actual available use
     -- from ordinary paid projects, even if those exist at the same site.
@@ -227,6 +260,13 @@ print("save/reload kept orders; cancel -> stale; war -> no cargo; no consent -> 
 -- The ordinary Chronicle reads completed contracts, not current balances,
 -- and opens only the actual matching signature if it is still retained.
 local Chronicle=require "scripts.chronicle_view"
+local Sites=require "scripts.chronicle_passage_sites"
+local function exact_sites(world,event,info,first,second)
+    local pair=assert(Sites.read(world,event,info))
+    assert(pair[1].region==world.planet.map.regions[first] and pair[2].region==world.planet.map.regions[second])
+    return pair
+end
+
 for _,case in ipairs({{m,"passage_traded","Договор принёс материалы","0,3 ед. материалов","0,12 из казны"},
     {s,"passage_trained","Договор дал доступ к обучению","0,1426 очка исследований по энергетике","0,08 ед. материалов у гостей и 0,04 у хозяев"}}) do
     local world,kind,title,effect,cost=unpack(case)
@@ -255,6 +295,19 @@ for _,case in ipairs({{m,"passage_traded","Договор принёс мате�
     local _,contract=Chronicle.passage_links(source,completed)
     local prior,worked=Chronicle.passage_links(start,forward)
     assert(completed.signed_contract==start and contract==start and prior==source and worked==finish)
+    for _,chapter in ipairs({source,start,finish}) do
+        exact_sites(remembered,chapter,Chronicle.project_result(chapter,saved_entries),60,59)
+    end
+    assert(not Sites.read(remembered,start,Chronicle.project_result(start,{start,finish})))
+    local pruned={planet=remembered.planet,chronicle={entries={start,finish}}}
+    assert(not Sites.read(pruned,finish,Chronicle.project_result(finish,pruned.chronicle.entries)))
+    assert(not Sites.read(remembered,source,Chronicle.project_result(source,{source,finish})))
+    local grid=remembered.planet.map.regions
+    local actual=grid[59]
+    grid[59]={id=999,biome=actual.biome}
+    assert(not Sites.read(remembered,start,forward),"archive records do not permit guesses for a missing/mismatched map site")
+    grid[59]=actual
+
     assert(not Chronicle.project_result(source,{source,finish}).signed_contract)
     assert(Chronicle.project_result(start,{start,source}).support_project==source
         and not Chronicle.project_result(start,{start,source}).execution)
@@ -352,4 +405,19 @@ local d_story=assert(Chronicle.project_result(d_signed,dry.chronicle.entries))
 local d_use=assert(find(T.passage_actions(dry,92),"command","use"))
 assert(d_story.support_project and d_story.support_project.data.id==d_signed.data.project and not d_story.execution
     and d_use.available==false and d_use.work_reason=="supplier_stock")
+local pair=exact_sites(dry,d_signed,d_story,92,93)
+for _,width in ipairs({398,456}) do
+    local order,labels,spans={}, {}, {}
+    Sites.draw({world=dry},pair,width*.5+4,200,width,287,{
+        colors={},box=function() end,
+        text=function(_,x,y,caption) assert(x>=0 and x<=width+8 and y>=56 and y<=344);labels[#labels+1]=caption end,
+        habitat=function(_,region,x,y,w,h,layout,caption)
+            assert(x-w*.5>0 and x+w*.5<width+8 and h>=88 and caption==false and layout.panorama)
+            order[#order+1]=region.id;spans[#spans+1]={y-h*.5,y+h*.5}
+        end,
+    })
+    assert(order[1]==92 and order[2]==93 and spans[1][1]>spans[2][2])
+    assert(labels[1]=="ВИДЫ МЕСТ" and labels[2]:find("РЕГИОН 92",1,true)
+        and labels[3]:find("РЕГИОН 93",1,true) and labels[4]=="ПО ТЕКУЩИМ БИОМАМ · НЕ СНИМОК СОБЫТИЯ")
+end
 print("PASSAGE SIGNED WITHOUT SHIPMENT",dry.meta.seed,d_story.support_project.id,d_signed.id,d_signed.year,d_use.work_reason)
