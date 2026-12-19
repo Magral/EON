@@ -181,8 +181,14 @@ function M.house_action(self,v,action)
     return false
 end
 
-local function portrait(self,v,x,y,d,epoch)
-    local node=require("hybrid.figure_portrait").draw(v.line,v.person,x,y,d,epoch)
+local function portrait(self,v,x,y,d,epoch,frame)
+    local renderer=require "hybrid.figure_portrait"
+    local recipe=renderer.describe(v.line,v.person)
+    -- Use the clear width for a broad painted silhouette. The standard
+    -- renderer caps physical pixels at the original 2D plate's dimensions;
+    -- leave narrower and multi-part likenesses at their existing scale.
+    local fit=recipe and not recipe.plan and recipe.ratio>=1.55 and frame or nil
+    local node=renderer.draw(v.line,v.person,x,y,d,epoch,fit)
     if node then self.nodes[#self.nodes+1]=node end
     return node
 end
@@ -231,7 +237,8 @@ function M.draw(self,v,g,state,rows,ui)
     ui.box(self,px,top-40,pw-34,1,C.border)
     local when=document and Epoch.date(self.world,v.line,v.person,row.chapter_id)
     local epoch=Epoch.resolve(self.world,v.line,v.person,when)
-    local has_portrait=(ui.portrait or portrait)(self,v,px,cy,math.min(264,h-67,pw-25),epoch)
+    local has_portrait=(ui.portrait or portrait)(self,v,px,cy,math.min(264,h-67,pw-25),epoch,
+        {w=pw-32,h=h-90})
     ui.text(self,px,floor+21,has_portrait and (epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ"
         or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or "ЛИЧНЫЙ ПОРТРЕТ НЕ СОХРАНИЛСЯ",.43,C.muted)
 
