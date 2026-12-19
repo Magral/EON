@@ -145,7 +145,28 @@ function M.founding_body(event,world)
     return SocietyOrigin.body(event,world and function(id) return SpeciesNames.display(world.meta.seed,id) end)
 end
 
+-- A refounding is not a family reunion. Names may match; link history by IDs.
+local function revival_detail(e,w)
+    local fallback="В Хронике отмечено новое общество. Подробности его связи с прежним не сохранились."
+    local function pos(n) return type(n)=="number" and n>=1 and n%1==0 end
+    if not w or type(e.society_id)~="string" or e.society_id=="" or type(e.predecessor_id)~="string"
+        or e.predecessor_id=="" or e.society_id==e.predecessor_id or not pos(e.year) or not pos(e.region_id)
+        or not w.meta or not pos(w.meta.year) or e.year>w.meta.year then return fallback end
+    local prev,next_society
+    for _,s in ipairs((w.civilization or {}).societies or {}) do
+        if s.id==e.predecessor_id then prev=s elseif s.id==e.society_id then next_society=s end
+    end
+    local lost=prev and type(prev.heritage)=="table" and prev.heritage.year
+    if not (prev and next_society and prev.extinct==true and prev.successor_id==next_society.id
+        and next_society.predecessor_id==prev.id and type(prev.species_id)=="string" and prev.species_id~=""
+        and prev.species_id==next_society.species_id and next_society.origin_year==e.year
+        and pos(lost) and lost<e.year) then return fallback end
+    -- A region belongs to the event, not to the successor's current capital.
+    return ("В %d-м году прежняя община распалась. В %d-м в регионе %d появилось новое поселение того же вида."):format(lost,e.year,e.region_id)
+end
+
 function M.detail(event,world)
+    if event.source=="civilization" and event.kind=="revival" then return revival_detail(event,world) end
     local founding=M.founding_body(event,world)
     if founding then return founding end
     if M.is_disaster(event) then return "Сохранилась запись о бедствии." end

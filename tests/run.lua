@@ -3245,6 +3245,20 @@ test("species nomenclature agrees across retained chapters, cards and population
     dofile("tests/species_names.lua")
 end)
 
+test("revival prose distinguishes two same-named societies without inferring kinship", function()
+    local V=require "scripts.chronicle_view"
+    local e={source="civilization",kind="revival",year=84,region_id=7,society_id="new",predecessor_id="old"}
+    local a={id="old",name="A",species_id="sp",extinct=true,successor_id="new",heritage={year=60}}
+    local b={id="new",name="A",species_id="sp",origin_year=84,predecessor_id="old",extinct=true}
+    local w={meta={year=170},civilization={societies={b,a}}}
+    assert(V.detail(e,w)=="В 60-м году прежняя община распалась. В 84-м в регионе 7 появилось новое поселение того же вида.")
+    local incomplete=V.detail(e,nil)
+    a.successor_id="other"; assert(V.detail(e,w)==incomplete); a.successor_id=b.id
+    a.heritage.year=86; assert(V.detail(e,w)==incomplete); a.heritage.year=60
+    b.species_id="other"; assert(V.detail(e,w)==incomplete); b.species_id=a.species_id
+    w.meta.year=82; assert(V.detail(e,w)==incomplete)
+end)
+
 if failed > 0 then
     io.stderr:write(string.format("RESULT: %d passed, %d failed\n", passed, failed))
     os.exit(1)
