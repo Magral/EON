@@ -1008,7 +1008,10 @@ local function draw_planet_modes(self,g,legend)
                 self.buttons[#self.buttons+1]=button
             end
         end
-        if cached.title then legend="СЛОЙ: "..cached.title.."   ·   ПОСЕЛЕНИЯ: ЗОЛОТО" end
+        local paint=self.pixel_paint
+        if cached.title and (not paint or paint.cam.mode=="orbit") then
+            legend="СЛОЙ: "..cached.title.."   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
+        end
     end
     if self.history_visit_delivery then
         local paint=self.pixel_paint
@@ -1027,7 +1030,11 @@ local function draw_map(self, g)
     local map = self.world.planet.map
     self.map_geometry = g
     if require("pixel.scene").draw(self,g,{pie=add_pie,box=add_box,modes=draw_planet_modes,
-        archival_delivery=self.history_visit_delivery~=nil,species=species,portrait=add_species_portrait}) then clear_particles(self); return end
+        archival_delivery=self.history_visit_delivery~=nil,species=species,portrait=add_species_portrait,
+        theme=function()
+            return require("pixel.theme").pack(Observatory.layer_values(self.world,self.layer),
+                function(v) return layer_color(self.layer,v) end)
+        end}) then clear_particles(self); return end
     local biome_colors = self.biome_colors
     -- Only these two layers sample the selected species. A change of portrait
     -- should not re-rasterize continents, weather, or any of the other layers.

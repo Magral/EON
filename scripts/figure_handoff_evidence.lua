@@ -17,6 +17,13 @@ function M.people(w,line)
     end
     return by_id,parent_of
 end
+local function descendant(child,parent,parent_of)
+    local i=parent_of(child)
+    while i do
+        if i==parent then return true end
+        i=parent_of(i)
+    end
+end
 local function exact_line(line,e,a)
     local f=line.founding
     return f and f.version==1 and line.id==a.house and line.settlement_id==a.town
@@ -32,11 +39,7 @@ function M.source(line,e,x,people,parent_of)
     local old,new=people[x.from],people[a.person]
     if not (old and new and new.person.name==a.name and adult(old.person,x.year) and adult(new.person,x.year)
         and adult(new.person,e.year)) then return end
-    local i=parent_of(new.index)
-    while i do
-        if i==old.index then return old.person end
-        i=parent_of(i)
-    end
+    if descendant(new.index,old.index,parent_of) then return old.person end
 end
 local function same_project(j,e,line)
     local d,f=j.data,e.data
@@ -96,5 +99,37 @@ function M.confirm(line,e,journal,positions,people,parent_of)
             return nil,true
         end
     end
+end
+
+-- Link two paid stages only through the intervening, still retained transfers.
+-- A surviving final signature alone cannot reconstruct an evicted earlier hop.
+function M.between(line,first,last,journal,positions,people,parent_of)
+    local a,b=House.evidence(first),House.evidence(last)
+    if not (a and b and a.family=="pact" and b.family=="pact" and a.stage==1 and b.stage==2
+        and a.project==b.project and first.id<last.id and first.year<last.year
+        and exact_line(line,first,a) and exact_line(line,last,b)) then return end
+    local left,right=positions[first.ref],positions[last.ref]
+    if not (left and right and left<right and right-left>=3) then return end
+    local start,finish=journal[left],journal[right]
+    if not (start.kind=="strategic_work" and same_project(start,last,line) and same_stage(start,first,a)
+        and finish.kind=="strategic_work" and same_project(finish,last,line) and same_stage(finish,last,b)) then return end
+    local actor,year,revision,count=a.person,first.year,nil,0
+    for i=left+1,right-1 do
+        local j=journal[i]
+        local d=type(j)=="table" and j.data
+        if type(d)=="table" and d.id==a.project then
+            local m=d.measure
+            if not (j.kind=="strategic_duty_handoff" and d.completed==1 and positions[j.ref]==i
+                and same_project(j,last,line) and j.year>=year and j.year<last.year
+                and type(m)=="table" and m.house==line.id and m.from==actor
+                and (count==0 or j.year~=year or m.same_year_revision and
+                    (not revision or m.same_year_revision==revision+1))) then return end
+            local from,to=people[actor],people[m.to]
+            if not (from and to and adult(from.person,j.year) and adult(to.person,j.year)
+                and descendant(to.index,from.index,parent_of)) then return end
+            actor,year,revision,count=m.to,j.year,m.same_year_revision,count+1
+        end
+    end
+    return count>1 and actor==b.person
 end
 return M

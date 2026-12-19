@@ -55,7 +55,7 @@ sleep 2
 adb exec-out screencap -p > "$out/orbit.png"
 
 # Same photographed controls as the 20:9 test; scale to screenshot resolution.
-read -r px py rx ry zx zy cx cy people_x people_y back_x back_y mx my bx by fx fy from_x to_x drag_y < <(python3 - "$out/orbit.png" <<'PY'
+read -r px py rx ry zx zy cx cy people_x people_y back_x back_y mx my bx by fx fy heat_x heat_y from_x to_x drag_y < <(python3 - "$out/orbit.png" <<'PY'
 import struct
 import sys
 with open(sys.argv[1], 'rb') as image:
@@ -65,7 +65,7 @@ w, h = struct.unpack('>II', header[16:24])
 assert w * 9 == h * 20, (w, h)
 print(*(round(x*w/2400) if i%2 == 0 else round(x*h/1080)
         for i, x in enumerate([2200,54,923,536,1543,978,1870,768,2008,270,184,140,
-                               1056,978,638,978,2012,878])),
+                               1056,978,638,978,2012,878,102,308])),
       round(1190*w/2400), round(520*w/2400), round(590*h/1080))
 PY
 )
@@ -119,6 +119,22 @@ wait_log_after "EON ANDROID MIGRATION FOCUS true region=59" "EON PIXEL MIGRATION
 adb exec-out screencap -p > "$out/migration-focused.png"
 adb shell input tap "$bx" "$by"
 wait_log_after "EON ANDROID LAYER biome" "EON ANDROID PLANET CONTROLS rebuilt layer=biome"
+# The same orbit, on a visible themed control with no old CPU raster.
+adb shell input tap "$heat_x" "$heat_y"
+wait_log "EON ANDROID LAYER temperature" 25
+wait_log_after "EON ANDROID LAYER temperature" "EON PIXEL MAP BAKED seed=87867631" 25
+adb exec-out screencap -p > "$out/temperature.png"
+adb shell input tap "$bx" "$by"
+wait_log_after "EON ANDROID LAYER temperature" "EON ANDROID LAYER biome" 25
+theme_until=$((SECONDS + 25))
+until awk '/EON ANDROID LAYER temperature/{theme=1}
+    theme && /EON ANDROID LAYER biome/{returned=1}
+    returned && /EON PIXEL MAP BAKED seed=87867631/{baked=1}
+    END{exit !baked}' "$out/runtime.log"; do
+    if (( SECONDS >= theme_until )); then echo "Themed globe did not return to native Biomes"; exit 1; fi
+    sleep 1
+done
+adb exec-out screencap -p > "$out/temperature-return.png"
 adb shell input tap "$zx" "$zy"
 wait_log "EON PIXEL APPROACH seed=87867631"
 wait_log "EON PIXEL OVERLAP"
@@ -193,6 +209,11 @@ assert all_routes and local_routes, "Migration did not draw both scales on the a
 assert all("59" in (source, target) for year, source, target in local_routes), "Region focus leaked another movement"
 assert {year for year, *_ in all_routes + local_routes} == {re.search(r"year=(\d+)", down[0])[1]}, "Viewing layers advanced the paused world"
 assert not re.search(r"EON PIXEL (LIVE ROUTE|UNUSED RIGHT)", whole + focus), "Migration view displayed trade or access"
+theme = log.split("EON ANDROID LAYER temperature", 1)[1].split("EON ANDROID LAYER biome", 1)[0]
+assert "EON ANDROID MAP CACHE" not in theme, "Themed map used the old raster"
+view_year = re.search(r"year=(\d+)", down[0])[1]
+assert set(re.findall(r"EON PIXEL MAP BAKED seed=87867631 year=(\d+)", theme)) == {view_year}, \
+    "Native theme was not baked on the same paused world"
 assert not re.search(r'(EON PIXEL MAP FALLBACK|ERROR:(SCRIPT|GUI|RESOURCE|RENDER|CRASH))', log)
 print("Default EON map: real migration and its region filter, settlement opening, cross-chunk touch and return, mature save reloaded.")
 PY

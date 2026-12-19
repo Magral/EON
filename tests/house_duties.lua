@@ -559,3 +559,76 @@ do
     assert(not R.read(copy,damaged.chronicle.entries).paid_entry and not Bridge.read(damaged,source))
     print("EXPIRED PERSONAL EXCHANGE",lost.meta.seed,paid.id,failed.id,holder.id,before)
 end
+
+-- An ordinary y449 community exchange stops at y451. On the next exchange
+-- the first worker paid before two actual handoffs, then the third paid.
+do
+    local W=assert(Slots.new_standard(15050,true,true))
+    while W.meta.year<449 do W=next_boundary(W,true) end
+    local open=get(W,11,"partnership");assert(open.destination==12)
+    W=until_year(assert(T.support_project(W,open,yes)),451)
+    assert(W.meta.year==451 and T.status(W).event_id==403)
+    local offer=get(W,11,"partnership")
+    local root="lineage.civilization_3."
+    local sh=assert(find(T.house_duty_candidates(W,offer),"id",root.."3"))
+    local started,receipt=assert(T.support_project(W,offer,save,intent(sh)))
+    local id=receipt.data.id
+    local partial=next_boundary(started,true)
+    local before_first=works(partial,id)
+    assert(partial.meta.year==452 and #before_first==1 and before_first[1].e.id==406)
+    local function pass(w,who)
+        local d=assert(find(T.house_duties(w,11),"id",id))
+        assert(d.completed==1 and d.terms.paid==.04)
+        local command=assert(find(d.handoffs,"target",root..who))
+        return T.act_on_house_duty(w,command,save)
+    end
+    local middle,h1=assert(pass(partial,"6"))
+    local next,h2=assert(pass(assert(Slots.load(1)),"11"))
+    assert(h1.year==h2.year and h1.ref~=h2.ref)
+    local done=until_year(next,453)
+    assert(save(done));done=assert(Slots.load(1))
+    local first,last=unpack(works(done,id))
+    assert(first.e.id==406 and first.a.person==root.."3" and last.e.id==407 and last.a.person==root.."11"
+        and first.e.data.measure.materials==.04 and last.e.data.measure.materials==.04)
+    local Biography=require "scripts.figure_biography"
+    local Personal=require "scripts.figure_personal_duties"
+    local function view(w,e)
+        local host={world=w,world_index=1}
+        local actor,row=Personal.chapter(host,R.read(e,w.chronicle.entries))
+        local older,document,chain=Biography.prior_stage(host,actor,row)
+        return host,actor,row,older,document,chain
+    end
+    local boundary=stamp(done)
+    local host,actor,row,older,document,chain=view(done,last.e)
+    assert(chain and older.person.id==first.a.person and document.chapter_id==first.e.id)
+    assert(Biography.transfer(host,actor,row).id==root.."6")
+    assert(Biography.read(host,actor):find("Первый этап вёл Шелам.",1,true))
+    local anchor={world=done,slot=1}
+    assert(Personal.pair_action(host,actor,row,anchor,"paid_pair_previous",Biography.prior_stage))
+    assert(Personal.pair_action(host,actor,row,anchor,"paid_pair_return",Biography.prior_stage)
+        and not anchor.pair_ref and stamp(done)==boundary)
+    for _,mode in ipairs({"missing","wrong_holder","duplicate","wrong_year","reordered","wrong_house","wrong_cost"}) do
+        local broken=dup(done)
+        local journal=broken.chronicle.strategic_projects.journal
+        for i,j in ipairs(journal) do
+            if j.ref==h1.ref then
+                if mode=="missing" then table.remove(journal,i)
+                elseif mode=="wrong_holder" then j.data.measure.from=root.."7"
+                elseif mode=="duplicate" then table.insert(journal,i,dup(j))
+                elseif mode=="wrong_year" then j.year=j.year-1;j.ref=id.."/strategic_duty_handoff/"..j.year
+                elseif mode=="reordered" then
+                    assert(journal[i+1].ref==h2.ref)
+                    journal[i],journal[i+1]=journal[i+1],journal[i]
+                elseif mode=="wrong_house" then j.data.measure.house="different_house"
+                else
+                    local work=assert(find(journal,"ref",first.e.ref))
+                    work.data.measure.materials=.05
+                end
+                break
+            end
+        end
+        local target=assert(find(broken.chronicle.entries,"id",last.e.id))
+        assert(not select(4,view(broken,target)),"do not infer the missing first leg: "..mode)
+    end
+    print("INTERVENING HANDOFFS",done.meta.seed,first.e.id,last.e.id,h1.ref,h2.ref,boundary)
+end

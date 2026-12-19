@@ -198,9 +198,9 @@ end
 function M.draw(self,v,g,state,rows,ui)
     local C,row=ui.colors,rows[state.index]
     local anchor=state.anchor or state
-    local prev,p
+    local prev,p,chain
     if ui.prior_stage and anchor and row.action=="partnership" then
-        prev,p=ui.prior_stage(self,v,row)
+        prev,p,chain=ui.prior_stage(self,v,row)
     end
     local linked=prev and anchor.pair_ref==row.receipt_ref
     local origin_year,origin_name=row.year,v.person.name
@@ -253,7 +253,9 @@ function M.draw(self,v,g,state,rows,ui)
         ui.wrap(self,dx,top-64,dw-49,"Подробности результата больше не подтверждаются.",.57,C.muted)
     end
     if linked then
-        ui.text(self,cx,88,"ПОРУЧЕНИЕ ПЕРЕДАНО: "..v.person.name.." → "..origin_name,.49,C.accent)
+        local link=chain and ("УЧАСТНИКИ ЭТАПОВ: "..v.person.name.." И "..origin_name)
+            or ("ПОРУЧЕНИЕ ПЕРЕДАНО: "..v.person.name.." → "..origin_name)
+        ui.text(self,cx,88,link,.49,C.accent)
         ui.button(self,cx,59,math.min(275,width*.58),34,"КО ВТОРОМУ ЭТАПУ · "..origin_year,"paid_pair_return",true)
         return
     elseif prev then

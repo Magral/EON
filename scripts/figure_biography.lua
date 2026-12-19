@@ -9,7 +9,7 @@ local Projects=require "scripts.strategic_projects"
 local M={}
 local cache=setmetatable({}, {__mode="k"}) -- A closed world's archived view may be collected.
 local families={workshop_retool=true,partnership=true}
-local function story(e,from,prior)
+local function story(e,from,prior,chain)
     local p,write=e.person.name,e.document
     if write.industry then
         local opener=from and ("У мастерской сменился ответственный: "..from.name
@@ -19,7 +19,10 @@ local function story(e,from,prior)
     end
 
     local opener
-    if prior and prior.person.id~=e.person.id and (not from or from.id==prior.person.id) then
+    if chain then
+        opener="Первый этап вёл "..prior.person.name..". "..from.name
+            .." затем передал поручение, и за второй этап отвечал "..p.."."
+    elseif prior and prior.person.id~=e.person.id and (not from or from.id==prior.person.id) then
         opener="Первый этап вёл "..prior.person.name.."."
         opener=opener..(from and (" После передачи за второй отвечал "..p..".")
             or (" За второй отвечал "..p.."."))
@@ -75,13 +78,15 @@ local function compile(w,line,snapshot)
                 and p.document.partner==e.document.partner) then p=nil end
             -- Two receipts alone do not prove a transfer. Both persisted
             -- person IDs and the separately authenticated handoff must agree.
-            if p and from and from.id==p.person.id and p.person.id~=e.person.id then
-                pairs_by_end[e.row.chapter_id]={previous=p,successor=e,index=people[p.person.id].index}
+            local chain=p and from and from.id~=p.person.id
+                and Handoff.between(line,p.document.paid_fact,e.document.paid_fact,journal,positions,people,parent_of)
+            if p and from and (chain or from.id==p.person.id) and p.person.id~=e.person.id then
+                pairs_by_end[e.row.chapter_id]={previous=p,successor=e,index=people[p.person.id].index,chain=chain}
             end
-            local body=story(e,from,p)
+            local body=story(e,from,p,chain)
             remember(e.person,e,body)
             if from then remember(from,e,body) end
-            if p and (not from or from.id==p.person.id) then remember(p.person,e,body) end
+            if p and (chain or not from or from.id==p.person.id) then remember(p.person,e,body) end
         end
     end
     return {stories=results,pairs=pairs_by_end,transfers=transfers}
@@ -108,7 +113,7 @@ function M.prior_stage(self,v,row)
     local pair=records(self,v.line).pairs[row.chapter_id]
     if not (pair and pair.successor.row.receipt_ref==row.receipt_ref and pair.successor.person==v.person) then return end
     local old=require("scripts.figures_reader").select(self.world,v.line_index,pair.index)
-    if old and old.line==v.line and old.person==pair.previous.person then return old,pair.previous.row end
+    if old and old.line==v.line and old.person==pair.previous.person then return old,pair.previous.row,pair.chain end
 end
 function M.read(self,v)
     local p,line=v.person,v.line

@@ -2,6 +2,7 @@ local Tiles=require "pixel.tiles"
 local Observations=require "pixel.observations"
 local Migration=require "pixel.migration"
 local SpeciesRange=require "pixel.species_range"
+local Theme=require "pixel.theme"
 local Camera=require "pixel.approach"
 local Towns=require "pixel.towns"
 local Flight=require "pixel.flight"
@@ -34,6 +35,7 @@ function M.pick(self,position)
  if not paint or not self.pixel_map_node or paint.cam.mode~="orbit" then return end
  local px,py=(position.x-paint.x)/paint.radius,(position.y-paint.y)/paint.radius
  if px*px+py*py>1.01 then return end
+ if paint.theme then return Theme.pick(px,py,paint.yaw,paint.pitch) end
  local selected,best=nil,math.huge
  local map=self.world.planet.map
  for _,r in ipairs(map.regions) do
@@ -50,16 +52,19 @@ local function request(self,cam,trace)
  -- During preload the zoom and aim stop moving. Reuse the already baked
  -- orbit: drawing the same 3D sphere needlessly competes with the chunk job.
  if not trace and cam.blend<.001 and old and old.blend<.001 and old.yaw==cam.yaw
-      and old.pitch==cam.pitch and old.zoom==cam.zoom then return end
- cam.raster={yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,blend=cam.blend}
+      and old.pitch==cam.pitch and old.zoom==cam.zoom and old.theme==cam.theme then return end
+ cam.raster={yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,blend=cam.blend,theme=cam.theme}
  local w=self.world
  serial=serial+1
  msg.post("@render:","eon_pixel_map_bake",{serial=serial,seed=w.meta.seed,year=w.meta.year,
   yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
-  aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace})
+  aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace,theme=cam.theme})
+end
+local function thematic(self)
+ return Theme.supported(self.layer,self.world.planet and self.world.planet.map)
 end
 local function terrain_layer(self)
- return self.layer=="biome" or self.layer=="migration" or self.layer=="species"
+ return self.layer=="biome" or self.layer=="migration" or self.layer=="species" or thematic(self)
 end
 function M.terrain_ground(self)
  local paint=self.pixel_paint
@@ -211,6 +216,9 @@ function M.draw(self,g,a)
  local job=self.pixel_job
  if job.failed or not job.cam then return false end
  local cam=job.cam
+ local overlay=thematic(self)
+ local previous_theme=cam.theme
+ cam.theme=overlay and a.theme() or nil
  local region=w.planet.map.regions[self.pixel_focus_region or 0]
  if region then
   local kind=self.pixel_focus_kind or "CHAPTER"
@@ -233,7 +241,7 @@ function M.draw(self,g,a)
  local available=2*math.min(x-g.margin-17,g.map_end+12-x)
  local previous_aspect=cam.aspect or 1
  cam.aspect=frame_aspect(cam,{available_width=available},radius)
- if previous_aspect~=cam.aspect then request(self,cam,false) end
+ if previous_aspect~=cam.aspect or previous_theme~=cam.theme then request(self,cam,previous_theme~=cam.theme) end
  local node=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(radius*2.24*cam.aspect,radius*2.24,0))
  gui.set_material(node,"pixel_present")
  gui.set_color(node,vmath.vector4(1,1,1,1))
@@ -245,11 +253,13 @@ function M.draw(self,g,a)
   local edge=gui.new_box_node(vmath.vector3(),vmath.vector3(1,1,0))
   gui.set_enabled(edge,false);self.nodes[#self.nodes+1]=edge;paint.marker[i]=edge
  end
+ paint.theme=overlay
  self.pixel_paint=paint
  if cam.mode~="orbit" then
   local legend=cam.mode=="ground" and "ПОВЕРХНОСТЬ  ·  СЕКТОР "..self.selected_region or "ВЫБРАННЫЙ УЧАСТОК"
   if self.layer=="migration" then legend="ПОТОКИ ВИДНЫ С ОРБИТЫ" end
   if self.layer=="species" then legend="АРЕАЛ ВИДЕН С ОРБИТЫ" end
+  if overlay then legend="ВЫБРАННЫЙ СЛОЙ ВИДЕН С ОРБИТЫ" end
   a.modes(self,g,legend)
   show_marker(paint);return true
  end
@@ -280,6 +290,24 @@ function M.draw(self,g,a)
   local legend=(a.archival_delivery or self.history_visit) and "МЕСТА ИЗ ЗАПИСИ"
      or Migration.draw(self,paint,a,a.species and a.species.id)
   a.modes(self,g,legend)
+  return true
+ end
+ if overlay then
+  -- Same historical locator and selected region. Do not mix town pins
+  -- with trade routes, or use one pin per historical town in a shared sector.
+  local drawn={}
+  for _,town in ipairs(w.civilization.settlements or {}) do
+   local id=town.region_id
+   if town.population>0 and map.regions[id] and not drawn[id] then
+    drawn[id]=true
+    local sx,sy=point(id)
+    if sx then
+     a.pie(self,sx,sy,9,9,V(.027,.053,.085,.90))
+     a.pie(self,sx,sy,6,6,gold)
+    end
+   end
+  end
+  a.modes(self,g)
   return true
  end
  local towns,routes=Observations.live(w)
