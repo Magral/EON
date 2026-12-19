@@ -845,7 +845,7 @@ local function show_orbital_detail(self,node,key,regions,colors,ocean,insolation
     if self.android_probe then print("EON ANDROID ORBITAL QUEUED key="..key) end
 end
 
-local function advance_orbital_detail(self)
+local function advance_orbital_detail(self,dt)
     local job,target=self.orbital_job,self.orbital_target
     if not job then return end
     if not target or target.key~=job.key or not self.paused or
@@ -855,7 +855,10 @@ local function advance_orbital_detail(self)
     end
     if self.cloud_job then return end
     local started=socket.gettime()
-    job.deadline=started+.0025
+    -- The paused societies map can use a little more of an on-time frame.
+    -- If cadence slips, fall back to the existing budget on the next frame.
+    local budget=self.view=="civilization" and dt>0 and dt<=.018 and .004 or .0025
+    job.deadline=started+budget
     local ok,pixels,channels,stands=coroutine.resume(job.worker)
     job.slices,job.wall=job.slices+1,math.max(job.wall,socket.gettime()-started)
     if ok and coroutine.status(job.worker)~="dead" then return end
@@ -7370,7 +7373,7 @@ function update(self, dt)
     if self.live_habitat or self.live_habitat_job then require("scripts.live_habitat").tick(self,socket.gettime) end
     -- Avoid running the two heavy map illustrations in the same frame.
     Story.tick_art(self,socket.gettime)
-    if self.orbital_job then advance_orbital_detail(self)
+    if self.orbital_job then advance_orbital_detail(self,dt)
     else advance_forest_detail(self) end
 end
 
