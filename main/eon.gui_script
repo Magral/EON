@@ -1797,7 +1797,19 @@ local function draw_region_panel(self, g)
         add_pie(self,pos,hero_y,disc+12,disc+12,vmath.vector4(edge.x,edge.y,edge.z,.41))
         add_pie(self,pos,hero_y,disc+4,disc+4,edge)
         add_pie(self,pos,hero_y,disc,disc,shell)
-        add_species_portrait(self,resident,pos,hero_y,disc-4)
+        if resident.id=="burrower" then
+            local site=self.world.planet.map.regions[self.selected_region]
+            local ratio=not resident.extinct and CivicIllustration.nornik_settlement_ratio(
+                self.world,site,local_city,local_society)
+            if ratio then
+                local h=disc*.92
+                CivicIllustration.paint_nornik(self,pos,hero_y,h*ratio,h,add_box,false,false)
+            else
+                self.nodes[#self.nodes+1]=StoryFauna.unrecorded(pos,hero_y,disc-4,{notice=true})
+            end
+        else
+            add_species_portrait(self,resident,pos,hero_y,disc-4)
+        end
         local tx=left+disc+23
         local name_width=right-tx-8
         text_at(tx,picture_y+53,"ЖИТЕЛИ ПОСЕЛЕНИЯ",.35,COLORS.migration)

@@ -11,9 +11,11 @@ local resident_depths={{.169,.158,.96},{.122,.205,.86}}
 
 -- Only the currently active founding site from this society's own record.
 -- Six registered families at most; no scan of people, species or the Chronicle.
-local function local_nornik_body(world,region,town,society)
+function M.nornik_settlement_ratio(world,region,town,society)
     local c=world.civilization
-    if c.founding_families_version~=1 or society.species_id~="burrower" or society.predecessor_id then return end
+    if c.founding_families_version~=1 or not region or town.region_id~=region.id
+        or town.civilization_id~=society.id or town.population<=0 or society.extinct
+        or society.species_id~="burrower" or society.predecessor_id then return end
     local match
     for _,line in ipairs(c.figures and c.figures.lines or {}) do
         if line.society_id==society.id then
@@ -61,7 +63,7 @@ function M.profile(world,region,town,society)
     p.water=p.biome=="ocean" or p.biome=="wetland"
     p.connected_ground=continuous[p.biome]==true
     if p.connected_ground and p.species and p.species.id=="burrower" and not p.species.extinct then
-        p.nornik_body_ratio=local_nornik_body(world,region,town,society)
+        p.nornik_body_ratio=M.nornik_settlement_ratio(world,region,town,society)
     end
     -- A marine visual vocabulary is not evidence that a natural reef,
     -- a bridge, or rock below the platforms actually exists.
@@ -103,6 +105,14 @@ function M.resident_poses(p,seed,population,left,right,x,w,bottom,h,span)
         end
     end
     return plans,file
+end
+
+function M.paint_nornik(self,x,y,w,h,box,mirror,light)
+    local tint=light and vmath.vector4(.87,.91,.92,1) or vmath.vector4(1,1,1,1)
+    local n=box(self,x,y,w,h,tint)
+    gui.set_texture(n,"story_fauna")
+    gui.play_flipbook(n,"burrow_upright")
+    if mirror then gui.set_scale(n,vmath.vector3(-1,1,1)) end
 end
 
 function M.draw(self,region,town,society,x,y,w,h,ui)
@@ -190,13 +200,8 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                 -- inward. Anchor the two feet, not the endpoint of the tail.
                 local mirror=-q.facing
                 ui.shadow(self,q.x-mirror*q.width*.19,q.y+q.height*.026,q.width*.54,q.height*.15,.83)
-                node=ui.box(self,q.x,q.y+q.height*.5,q.width,q.height,vmath.vector4(.87,.91,.92,1))
-                -- ui.box tracks this node; append only the independent fauna below.
-                gui.set_texture(node,"story_fauna")
-                gui.play_flipbook(node,sprite)
-                if mirror<0 then gui.set_scale(node,vmath.vector3(-1,1,1)) end
+                M.paint_nornik(self,q.x,q.y+q.height*.5,q.width,q.height,ui.box,mirror<0,true)
                 drawn=drawn+1
-                node=nil
             else
                 ui.shadow(self,q.x,q.y+q.height*.035,q.width*.94,q.height*.22,.77)
                 node=Fauna.draw(p.species,seed,q.x,q.y,q.height,
