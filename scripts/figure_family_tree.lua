@@ -88,9 +88,20 @@ function M.draw(self,g,v,view,ui)
     local cx=g.width*.5
     local top=g.height-78
     ui.text(self,cx,top,"ДЕРЕВО РОДА «"..v.line.name.."»",.77,C.selected)
-    ui.text(self,cx,top-29,#view.nodes==1 and "Других подтверждённых связей пока нет"
-        or "Линия связывает родителя и ребёнка. Под именем указан год первой записи.",.48,C.accent)
+    local w=self.world
     local current=v.line.people[view.selected]
+    local legend=#view.nodes==1 and "Других подтверждённых связей пока нет"
+        or "Линия связывает родителя и ребёнка. Под именем указан год первой записи."
+    local names=require "scripts.species_names"
+    local species=w and current.lineage_id==v.line.id and current.species_id==v.line.species_id
+        and names.find(w,v.line.species_id)
+    local species_label=species and names.display(w.meta.seed,species)
+    if species_label and species_label~="" then
+        ui.text(self,cx,top-29,"ВИД РОДА  ·  "..species_label,.51,C.accent)
+        ui.text(self,cx,104,legend,.48,C.muted)
+    else
+        ui.text(self,cx,top-29,legend,.48,C.accent)
+    end
     local parent=view.parent and v.line.people[view.parent]
     local relation=parent and ("ПОДТВЕРЖДЁННЫЙ РОДИТЕЛЬ: "..parent.name.."   →   "..current.name.."  ·  ВЫБРАН")
         or ("ВЫБРАН: "..current.name.."  ·  родитель не подтверждён")
@@ -104,7 +115,6 @@ function M.draw(self,g,v,view,ui)
     end
     -- The focus portrait uses this person's saved anatomy and era, not the
     -- current world's best technology or a generic image of its wildlife.
-    local w=self.world
     local rail=w and ui.portrait and span>=810 and math.min(200,span*.20,span-view.leaves*145) or 0
     if rail<158 then rail=0 end
     local stamp=view.focus_look

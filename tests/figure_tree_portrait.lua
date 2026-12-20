@@ -5,6 +5,7 @@ local W=require "scripts.world_slots"
 local Tree=require "scripts.figure_family_tree"
 local F=require "hybrid.figure_portrait"
 local Era=require "scripts.figure_epoch_style"
+local Names=require "scripts.species_names"
 local function run(seed,last,file)
  local w=assert(W.new_standard(seed,true,true))
  local rng=E.RNG.for_biosphere(w)
@@ -19,7 +20,10 @@ local function run(seed,last,file)
  local rendered=0
  local era=Era.resolve(w,l,l.people[1],Era.date(w,l,l.people[1]))
  assert(era and era.source and era.kit)
- local ui={colors={},button=function()end,text=function()end,box=function()return {} end}
+ local labels={}
+ local ui={colors={},button=function()end,text=function(_,_,y,label)labels[label]=y end,box=function()return {} end}
+ local named="ВИД РОДА  ·  "..Names.display(w.meta.seed,assert(Names.find(w,l.species_id)))
+ local legend="Линия связывает родителя и ребёнка. Под именем указан год первой записи."
  ui.portrait=function(line,p,x,y,d,look)
   local f=assert(F.describe(line,p))
   assert(line==l and f.file==file)
@@ -32,10 +36,20 @@ local function run(seed,last,file)
  local s={world=w,nodes={},buttons={}}
  Tree.draw(s,{width=960,height=540,margin=15},{line=l},v,ui)
  Tree.draw(s,{width=1200,height=540,margin=15},{line=l},v,ui)
- assert(rendered==2 and #s.buttons>0)
+ assert(rendered==2 and #s.buttons>0 and labels[named]==433 and labels[legend]==104)
+ -- Exact historical ID only: leave the relation legend in place if the
+ -- register no longer contains this species. Never substitute another taxon.
+ local registry=w.planet.biosphere.species
+ local without={}
+ for _,sp in ipairs(registry) do if sp.id~=l.species_id then without[#without+1]=sp end end
+ w.planet.biosphere.species=without
+ for k in pairs(labels) do labels[k]=nil end
+ Tree.draw(s,{width=960,height=540,margin=15},{line=l},v,ui)
+ w.planet.biosphere.species=registry
+ assert(labels[named]==nil and labels[legend]==433 and rendered==3)
  for _,width in ipairs({640,800}) do
     Tree.draw(s,{width=width,height=540,margin=15},{line=l},v,ui)
-    assert(rendered==2)
+    assert(rendered==3)
  end
  local p=l.people[1]
  assert(F.civic_frame(l,p,era) and not F.civic_frame(l,p,nil))
