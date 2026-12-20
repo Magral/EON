@@ -2408,7 +2408,7 @@ local function draw_tree(self, g)
     end
     include_lineage(selected)
     if focused then
-        -- At phone scale the closest three generations tell a clearer story
+        -- At phone scale the closest three change levels tell a clearer story
         -- than the whole family. A tap on an ancestor or descendant moves
         -- the window; the overview still offers the broad view.
         local candidates={}
@@ -2460,7 +2460,7 @@ local function draw_tree(self, g)
         groups[generation][#groups[generation] + 1] = item
     end
 
-    -- Keep relatives together in each generation rather than interleaving
+    -- Keep related branches together on each change level rather than interleaving
     -- unrelated families by the year their branches appeared.
     local family_slot = {}
     for _, item in ipairs(visible) do
@@ -2490,7 +2490,7 @@ local function draw_tree(self, g)
         local node_y=first_y+(row-1)*step
         local gap=math.min(inner_w/#group,sparse and 166 or 120)
         local show_label=(#generations==1 or step>=43) and gap>=52
-        local rail_text=add_text(self,left+9,node_y,"П. "..tostring(generation),.36,COLORS.muted)
+        local rail_text=add_text(self,left+9,node_y,"ШАГ "..tostring(generation),.36,COLORS.muted)
         gui.set_pivot(rail_text,gui.PIVOT_W)
         for index,item in ipairs(group) do
             local active=item.id==selected.id
@@ -2504,7 +2504,7 @@ local function draw_tree(self, g)
         end
     end
 
-    -- Older generations sit below their descendants. Only actual parent IDs
+    -- Rows with lower change depth sit below later rows. Only actual parent IDs
     -- carry a connection; unrelated founders have no shared origin node.
     for pass=1,2 do
         for _,item in ipairs(visible) do
@@ -2600,8 +2600,8 @@ local function draw_tree(self, g)
 
     draw_habitat_choices(self,g,selected,habitat_left,habitat_width,false)
     add_text(self, left + width * 0.5, 110,
-        focused and "БЛИЖНИЕ ПОКОЛЕНИЯ · ВЫБЕРИТЕ ВИД, ЧТОБЫ СМЕСТИТЬ ФОКУС"
-            or "ВЫБЕРИТЕ ВИД · ТУСКЛЫЕ ВЕТВИ ВЫМЕРЛИ",
+        focused and "ШАГИ ВЕТВИ: МУТАЦИИ И ОТДЕЛЕНИЯ · ВЫБЕРИТЕ ВИД"
+            or "ШАГИ: МУТАЦИИ И ОТДЕЛЕНИЯ · ТУСКЛЫЕ ВЕТВИ ВЫМЕРЛИ",
         .39, COLORS.muted)
     add_text(self, left + width * 0.5, 90,
         "ВИДОВ " .. tostring(#all) .. "   ·   В ДРЕВЕ " .. tostring(#visible) ..
@@ -2777,7 +2777,7 @@ local function draw_species_panel(self, g)
         local role=species.extinct and "ВЫМЕРШИЙ ВИД" or compact_species_name(Story.names.role(species),w-122,.43)
         local badge=add_text(self,left+13,band_y,role,.43,role_color)
         gui.set_pivot(badge,gui.PIVOT_W)
-        local generation="ПОКОЛЕНИЕ "..tostring(species.generation or 0)
+        local generation="ШАГ ВЕТВИ "..tostring(species.generation or 0)
         local stage=add_text(self,left+w-10,band_y,generation,.35,COLORS.muted)
         gui.set_pivot(stage,gui.PIVOT_E)
         local occupied=0
@@ -2828,8 +2828,8 @@ local function draw_species_panel(self, g)
         detail(compact_species_name(Story.names.diet_label(species.role), g.side_width*.47, .39),
             g.height - 153, 0.39, COLORS.accent)
         detail("ПОПУЛЯЦИЯ  " .. integer(species.total_population), g.height - 178, 0.43, COLORS.text)
-        detail("ПОКОЛЕНИЕ  " .. tostring(species.generation or 0), g.height - 199, 0.40, COLORS.muted)
-        detail("МУТАЦИИ  " .. tostring(species.mutation_count or 0), g.height - 219, 0.40, COLORS.muted)
+        detail("ШАГ ВЕТВИ  " .. tostring(species.generation or 0), g.height - 199, 0.40, COLORS.muted)
+        detail("МУТАЦИИ ВИДА  " .. tostring(species.mutation_count or 0), g.height - 219, 0.40, COLORS.muted)
         detail("ПРИСПОСОБЛЕННОСТЬ  " .. number(species.mean_fitness), g.height - 240, 0.37, COLORS.text)
         detail("КОНКУРЕНЦИЯ  " .. number(species.competition_index), g.height - 260, 0.37, COLORS.season)
 
