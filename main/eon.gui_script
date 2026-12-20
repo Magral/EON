@@ -4013,6 +4013,11 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local milestone=milestone_kind and read_society_milestone(self.world,event)
     local disaster=ChronicleView.disaster(self.world,event)
     local project=ChronicleView.project_result(event,self.world.chronicle.entries,self.world)
+    local rebuilding=event.kind=="rebuilding" and require("scripts.chronicle_rebuilding").read(self.world,event)
+    local society_phase=event.source=="lifecycle" and event.region_id==0
+        and type(event.society_id)=="string" and event.society_id~=""
+        and (event.kind=="decline" or event.kind=="rebuilding")
+    if rebuilding and not cause then cause=rebuilding.previous end
     local passage_sites=require "scripts.chronicle_passage_sites"
     local lesson_places=passage_sites.read_lesson(self.world,event)
     local project_places=lesson_places or passage_sites.read(self.world,event,project)
@@ -4098,12 +4103,14 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         end
         add_box(self,ix,heading-310,image_width,23,COLORS.panel)
         add_text(self,ix,heading-310,"ЛАНДШАФТ РЕГИОНА  ·  ИЛЛЮСТРАЦИЯ",.44,COLORS.muted)
-    elseif grouped then
+    elseif grouped or society_phase then
         -- A society-level record has no particular landscape or silhouette.
         add_box(self,ix,heading-192,image_width,287,COLORS.panel_alt)
         add_box(self,ix,heading-86,image_width-36,2,COLORS.accent_dark)
         add_text(self,ix,heading-148,"ИСТОРИЯ ОБЩЕСТВА",.62,COLORS.accent)
-        history_wrap(self,ix,heading-181,image_width-35,event.title,.72,COLORS.selected)
+        local headline=society_phase and require("scripts.chronicle_rebuilding").subject(self.world,event)
+            or event.title
+        history_wrap(self,ix,heading-181,image_width-35,headline,.72,COLORS.selected)
         add_text(self,ix,heading-229,"ГОД "..event.year,.50,COLORS.muted)
     else
         ChronicleArt.record(self,event,event.source,ix,heading-192,image_width,287,
@@ -4112,7 +4119,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     end
     local tx=left+image_width+22+(w-image_width-34)*.5
     local tw=w-image_width-46
-    local place=observed and observed.family or disaster and "БЕДСТВИЕ" or milestone_kind or (first or site or reserve_scene or turn_region)
+    local place=observed and observed.family or disaster and "БЕДСТВИЕ" or milestone_kind or society_phase and "ОБЩЕСТВО"
+        or (first or site or reserve_scene or turn_region)
         and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
     local voice_title,voice_body
     if observed and (civic or observed.rule=="education_institution" or observed.rule=="settlement_expansion") then
@@ -4136,10 +4144,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     history_wrap(self,tx,heading-83,tw,founder and Story.names.display(self.world.meta.seed,founder)
         or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or voice_title
         or disaster and disaster.title or milestone and milestone.title or edit and edit.family and edit.title
-        or project and project.title or event.title,.74,COLORS.selected)
+        or rebuilding and rebuilding.title or project and project.title or event.title,.74,COLORS.selected)
     local description=first and (ChronicleView.founding_body(event,self.world) or "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества.") or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or voice_body or observed and observed.body
         or disaster and disaster.body or milestone and milestone.body or milestone_kind and "Запись относится ко всему обществу. Подтверждённых подробностей нет."
-        or project and project.body or ChronicleView.detail(event,self.world)
+        or rebuilding and rebuilding.body or project and project.body or ChronicleView.detail(event,self.world)
     if family and family.founder then
         description="Среди первых жителей — "..family.founder..". С этого имени начинается история рода «"..family.family.."»."
         local origin=ChronicleView.founding_body(event,self.world)
@@ -4214,6 +4222,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 or project and project.support_project==cause and "ПОДДЕРЖКА ОБМЕНА"
                 or previous_research and cause.id==previous_research.id and "ПРЕЖНЕЕ ИССЛЕДОВАНИЕ"
                 or project and project.prepared_by==cause and "ПЕРЕОСНАЩЕНИЕ"
+                or rebuilding and rebuilding.previous==cause and "НАЧАЛО УПАДКА"
                 or hazard and "СВЯЗАННАЯ ЗАПИСЬ" or "ПРЕДЫСТОРИЯ"
             draw_link(exchange and heading-313 or reserve_scene and heading-285 or heading-219,label,cause)
         end
