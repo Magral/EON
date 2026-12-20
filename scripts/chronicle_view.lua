@@ -14,7 +14,9 @@ function M.project_result(event,entries,world)
             result.support_project=PassageResult.project_pair(event,entries)
         elseif world and result.contract then
             local legacy=require("scripts.chronicle_house_legacy").read(world,event,result)
-            if legacy and result.short_body then result.body=legacy..result.short_body end
+            if legacy and result.legacy_facts then
+                result.body,result.record_note=legacy,result.legacy_facts
+            end
         end
     end
     return result

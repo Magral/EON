@@ -86,14 +86,19 @@ local function scene(c)
         and successor.adult_year<=e.year and edge(ci)==ai)
     local before=stamp(f)
     local prose=assert(V.project_result(e,f.chronicle.entries,f))
-    assert(prose.contract and includes(prose.body,"давшего ход договору, отвечал "..ancestor.name)
-        and includes(prose.body,("Его не стало в %d-м"):format(died)) and not includes(prose.body,successor.name)
-        and includes(prose.body,"Поселение получило"))
+    local elapsed=begin==449 and "Через два года его не стало. Ещё через два года"
+        or "Через четыре года его не стало. Ещё через три года"
+    local measured=begin==449 and "0,07592" or "0,04042"
+    assert(prose.contract and includes(prose.body,"за который отвечал "..ancestor.name)
+        and includes(prose.body,elapsed) and not includes(prose.body,successor.name)
+        and includes(prose.body,"знания по инженерии") and not includes(prose.body,measured)
+        and not includes(prose.body,"0,08") and not includes(prose.body,"0,04"))
+    assert(includes(prose.record_note,measured) and includes(prose.record_note,"ГОСТИ 0,08, ХОЗЯЕВА 0,04"))
     -- Looking at earlier chapters cannot leak the later death or names.
     for _,earlier in ipairs({s,prose.contract}) do
         local p=assert(V.project_result(earlier,f.chronicle.entries,f))
         local clean=assert(V.project_result(earlier,f.chronicle.entries))
-        assert(p.body==clean.body and not includes(p.body,("Его не стало в %d-м"):format(died)))
+        assert(p.body==clean.body and not p.record_note and not includes(p.body,"его не стало"))
     end
     local bad={ "missing first stage","duplicate completion","wrong cost","wrong exact relative","unknown actor","later death","earlier death","settlement lost","missing register","different contract" }
     for _,mode in ipairs(bad) do
@@ -117,12 +122,12 @@ local function scene(c)
         elseif mode=="missing register" then altered_line.people=nil
         else lease.data.project="another_project" end
         local p=V.project_result(lease,entries,altered)
-        assert(not p or not includes(p.body,"давшего ход договору, отвечал"),mode)
+        assert(not p or (not p.record_note and not includes(p.body,"за который отвечал")),mode)
     end
     assert(stamp(f)==before and W.save(1,f))
     local loaded=assert(W.load(1));assert(stamp(loaded)==before)
     local extra=assert(V.project_result(id(loaded,used_id),loaded.chronicle.entries,loaded))
-    assert(extra.body==prose.body)
+    assert(extra.body==prose.body and extra.record_note==prose.record_note)
     print("HOUSE AFTEREFFECT",seed,r,d,ancestor.id,successor.id,s.id,s.year,prose.contract.id,prose.contract.year,
         e.id,e.year,e.data.field,m.work,before,prose.body)
     if bundled then msg.post("@system:","exit",{code=0}) end

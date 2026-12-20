@@ -4152,6 +4152,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         end
     else
         history_wrap(self,tx,reserve_scene and heading-122 or heading-133,tw,description,.59,COLORS.text)
+        if project and project.record_note then
+            local note_y=visible_effect and heading-305 or heading-269
+            history_wrap(self,tx,note_y,tw-24,project.record_note,.45,COLORS.muted)
+        end
     end
     if disaster and disaster.confirmed then
         local loss="ДИКИЕ ПОПУЛЯЦИИ  ·  СОКРАЩЕНИЕ: "..disaster.wild_loss.." УСЛ. ЕД."

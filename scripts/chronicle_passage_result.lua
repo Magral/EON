@@ -59,15 +59,17 @@ local function fulfilled(e,d,m)
             and nonnegative(p.to_after) and equal(p.from_before,p.from_after+m.amount)
             and equal(p.to_after,p.to_before+m.amount)) then return end
         return {title="Договор принёс материалы",
-            short_body=("Поселение получило %s ед. материалов из региона %d. Из казны заплатили %s."):
-                format(label(m.amount),d.destination,label(m.price)),
+            legacy_consequence="в поселение пришли материалы",
+            legacy_facts=("ПО ЗАПИСИ  ·  МАТЕРИАЛЫ %s ЕД.  ·  ИЗ КАЗНЫ %s"):
+                format(label(m.amount),label(m.price)),
             body=("Поставка по договору пришла из региона %d в регион %d. Запас получателя вырос на %s ед. материалов. За заказ его общество заплатило %s из казны."):
                 format(d.destination,e.region_id,label(m.amount),label(m.price))}
     elseif e.kind=="passage_trained" and d.mode=="schools" and fields[d.field] and d.field==m.field
         and positive(m.work) and positive(m.guest_paid) and positive(m.host_paid) then
         return {title="Договор дал доступ к обучению",
-            short_body=("Поселение получило %s очка исследований по %s. На занятия ушло %s ед. материалов у гостей и %s у хозяев."):
-                format(label(m.work),fields[d.field],label(m.guest_paid),label(m.host_paid)),
+            legacy_consequence="жители поселения получили от соседей знания по "..fields[d.field],
+            legacy_facts=("ИССЛЕДОВАНИЯ +%s  ·  МАТЕРИАЛЫ: ГОСТИ %s, ХОЗЯЕВА %s"):
+                format(label(m.work),label(m.guest_paid),label(m.host_paid)),
             body=("Поселение региона %d приняло исследователей из региона %d. Работа дала им %s очка исследований по %s. На неё ушло %s ед. материалов у гостей и %s у хозяев."):
                 format(d.destination,e.region_id,label(m.work),fields[d.field],label(m.guest_paid),label(m.host_paid))}
     end

@@ -6,6 +6,12 @@ local Projects=require "scripts.chronicle_project_result"
 local House=require "scripts.house_duties"
 local Kin=require "scripts.figure_kin_story"
 local M={}
+local elapsed={"год","два года","три года","четыре года","пять лет","шесть лет",
+    "семь лет","восемь лет","девять лет","десять лет"}
+local function later(from,year,again)
+    local time=elapsed[year-from]
+    return time and ((again and "Ещё через " or "Через ")..time) or ("В %d-м"):format(year)
+end
 local function exact_entry(entries,e)
     local found
     for _,x in ipairs(entries) do
@@ -79,7 +85,9 @@ function M.read(w,e,result)
         and exact_entry(history,first)) then return end
     local remembered=person_at(w,e,owner,first.year)
     if not remembered or origin.year>=remembered.death_year then return end
-    return ("За оба этапа обмена, давшего ход договору, отвечал %s. Его не стало в %d-м. "):
-        format(remembered.name,remembered.death_year)
+    if not result.legacy_consequence then return end
+    return ("В %d-м завершился обмен с соседями, за который отвечал %s. %s его не стало. %s %s благодаря договору, выросшему из того обмена."):
+        format(origin.year,remembered.name,later(origin.year,remembered.death_year),
+            later(remembered.death_year,e.year,true),result.legacy_consequence)
 end
 return M
