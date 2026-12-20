@@ -108,7 +108,8 @@ local grazing_land=grazer.planet.map.regions[23]
 local grazing_town,grazing_society=E.Civilization.region(grazer,23)
 local grazing=assert(Civic.profile(grazer,grazing_land,grazing_town,grazing_society))
 local animals,asset=Civic.resident_poses(grazing,grazer.meta.seed,grazing_town.population,324,637,480,916,102,340,462)
-assert(#animals==2 and asset=="grazer_a" and grazing_society.species_id=="grazer")
+assert(#animals==0 and not asset and grazing_society.species_id=="grazer")
+assert(require("hybrid.story_fauna").shape(grazing.species,grazer.meta.seed)=="grazer_a")
 
 -- The ordinary registered household can describe anatomy without casting a
 -- recorded person or treating the old ecological fieldguide as civil art.
@@ -147,3 +148,82 @@ assert(#resident()==0)
 family.portrait_base.body=stamp
 assert(E.Save.boundary_stamp(nornik)==proof)
 print("PASS civic: exact founded nornik body in town, wild original, no proxy without evidence",here.id,home.population)
+
+
+-- Engine-generated ordinary worlds are checked at the original founding.
+-- A figure beside a house is an anatomy reconstruction, never a named deed.
+local function observed(seed,year)
+    local world=assert(require("scripts.world_slots").new_standard(seed,true,true))
+    while world.meta.year<year do
+        local r=E.RNG.for_biosphere(world)
+        E.Biosphere.season_step(world,r);world.rng_states.biosphere=r:get_state()
+        if world.creator.pending then assert(E.Creator.choose(world,world.creator.pending.id,"observe"));E.Chronicle.collect(world) end
+    end
+    return world
+end
+local function upright(seed,year,sid,site)
+    local world=observed(seed,year)
+    local here=world.planet.map.regions[site]
+    local town,civil=E.Civilization.region(world,site)
+    local sp=require("scripts.species_names").find(world,"grazer")
+    local history
+    for _,l in ipairs(world.civilization.figures.lines) do if l.society_id==sid then history=l end end
+    assert(civil.id==sid and civil.subsistence=="pastoral" and Fauna.shape(sp,seed)=="grazer_a")
+    local original=assert(E.Save.boundary_stamp(world))
+    local function present()
+        local p=assert(Civic.profile(world,here,town,civil))
+        assert(p.connected_ground and not p.water)
+        return Civic.resident_poses(p,seed,town.population,324,637,480,916,102,340,462)
+    end
+    local ratio,origin=Civic.grazer_settlement_ratio(world,here,town,civil,sp)
+    assert(ratio==620/840 and origin==year)
+    local poses,file=present()
+    assert(#poses==1 and file=="grazer_upright" and poses[1].height>55 and poses[1].height<64
+        and (poses[1].x<324 or poses[1].x>637) and poses[1].y>102)
+    local function reject(owner,key,value)
+        local old=owner[key];owner[key]=value
+        assert(not Civic.grazer_settlement_ratio(world,here,town,civil,sp))
+        owner[key]=old
+    end
+    reject(town,"population",0)
+    reject(civil,"predecessor_id","old")
+    reject(civil,"subsistence","aquatic")
+    reject(sp,"sapient",false)
+    reject(here,"biome","wetland")
+    reject(history,"untraced",year)
+    reject(history.founding,"year",year+1)
+    reject(history.founding,"person_id","foreign")
+    reject(history.founding,"settlement_id","foreign")
+    reject(history.portrait_base,"body",nil)
+    reject(history.portrait_base,"f","grazer_b")
+    assert(not Civic.grazer_settlement_ratio(world,{id=site,biome=here.biome},town,civil,sp))
+    assert(not Civic.grazer_settlement_ratio(world,world.planet.map.regions[site+1],town,civil,sp))
+    assert(not Civic.grazer_settlement_ratio(world,here,town,civil,{id=sp.id}))
+    local lines=world.civilization.figures.lines
+    lines[#lines+1]=history
+    assert(not Civic.grazer_settlement_ratio(world,here,town,civil,sp))
+    lines[#lines]=nil
+    local body=history.portrait_base.body;history.portrait_base.body=nil
+    assert(#present()==0 and Fauna.shape(sp,seed)=="grazer_a")
+    history.portrait_base.body=body
+    assert(E.Save.boundary_stamp(world)==original)
+    print("GRAZER SETTLEMENT PASS",seed,year,site,sid,town.id,here.biome,town.population,original)
+end
+upright(1047290,87,"civilization_1",93)
+upright(3874973,159,"civilization_3",93)
+
+
+-- A real ordinary pasture society of the very same root taxon has the
+-- alternate ecological drawing. It keeps both prior dry-ground poses.
+local alternate=observed(128,116)
+local soil=alternate.planet.map.regions[34]
+local village,people=E.Civilization.region(alternate,34)
+local saved=assert(E.Save.boundary_stamp(alternate))
+local remains=assert(Civic.profile(alternate,soil,village,people))
+assert(remains.connected_ground and people.id=="civilization_1" and people.species_id=="grazer"
+    and people.subsistence=="pastoral" and Fauna.shape(remains.species,128)=="grazer_b")
+assert(not Civic.is_grazer_a(remains.species,128)
+    and not Civic.grazer_settlement_ratio(alternate,soil,village,people,remains.species))
+local prior,key=Civic.resident_poses(remains,128,village.population,324,637,480,916,102,340,462)
+assert(#prior==2 and key=="grazer_b" and E.Save.boundary_stamp(alternate)==saved)
+print("GRAZER B CONTROL PASS",128,116,34,village.id,people.id,village.population,key,saved)

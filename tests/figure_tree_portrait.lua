@@ -60,6 +60,31 @@ local function run(seed,last,file)
  local foreign={};for k,val in pairs(p) do foreign[k]=val end
  foreign.species_id="other"; assert(not F.civic_frame(l,foreign,era))
  local saved=l.portrait_base
+ if file=="grazer_upright" then
+  -- Same family in a save written before the upright reconstruction.
+  assert(saved.f=="grazer_a" and saved.body==file)
+  saved.body=nil
+  local old_stamp=E.Save.boundary_stamp(w)
+  local old=assert(Tree.view(l,1,w.meta.year))
+  assert(#old.nodes==#v.nodes and #old.edges==#v.edges and #old.edges>0)
+  for i,tie in ipairs(v.edges) do
+   assert(old.edges[i][1]==tie[1] and old.edges[i][2]==tie[2])
+  end
+  local old_focus=0
+  local old_ui={colors={},button=ui.button,text=ui.text,box=ui.box,
+    portrait=function(line,m,_,_,d,look)
+     assert(line==l and F.describe(line,m).file=="grazer_a")
+     if d>75 then
+      assert(m==p and look and look.source==era.source and look.year==era.year)
+      assert(F.civic_image(line,m,look)=="citizen_grazer_a")
+      old_focus=old_focus+1
+     end
+     return {}
+    end}
+  Tree.draw(s,{width=960,height=540,margin=15},{line=l},old,old_ui)
+  assert(old_focus==1 and E.Save.boundary_stamp(w)==old_stamp)
+  saved.body=file
+ end
  l.portrait_base=nil;local legacy=Tree.view(l,1,w.meta.year)
  local big=0;local legacy_ui={colors={},button=ui.button,text=ui.text,box=ui.box,
    portrait=function(_,_,_,_,d)if d>75 then big=big+1 end end}
@@ -71,4 +96,4 @@ local function run(seed,last,file)
 end
 run(3874973,128,"filter_a")
 run(87867631,128,"plant_mobile_frond")
-run(104729,118,"grazer_a")
+run(104729,118,"grazer_upright")

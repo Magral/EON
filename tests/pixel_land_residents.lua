@@ -209,3 +209,84 @@ assert(not Placement.find(function(_,_,crown)
 end,open,0,0,0,true),"no compact upright form behind a continuous canopy")
 assert(biped_reads<=1024,"same extra-bed budget for upright placement")
 print("EON NOR VOXEL PASS: unsigned, wrong site, old lineage, extinct, ice, dense canopy, true volume and capped visibility")
+
+-- Both native grazer_a founding states use one scenic reconstruction on
+-- their actual land. Inject only the streamed geometry's flat test surface.
+-- No injected identity, pose occupation, movement, or new settlement facts.
+local function local_grazer(seed,year,event)
+    local w=assert(WorldSlots.new_standard(seed,true,true))
+    while w.meta.year<year do
+        if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+        local r=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,r);w.rng_states.biosphere=r:get_state()
+    end
+    local site=w.planet.map.regions[93]
+    local t,s=E.Civilization.region(w,93)
+    assert(t and s and s.species_id=="grazer" and site.biome=="grassland")
+    local sp
+    for _,v in ipairs(w.planet.biosphere.species) do if v.id=="grazer" then sp=v;break end end
+    assert(sp and Fauna.shape(sp,seed)=="grazer_a" and Civic.grazer_settlement_ratio(w,site,t,s,sp))
+    local xx,yy,zz=Observe.xyz(w.planet.map,site)
+    Patch.coordinates=function(_,x,y,z)
+        if x==xx and y==yy and z==zz then return 0,0 end
+    end
+    local f0=E.Save.boundary_stamp(w)
+    local live={x=0,z=0,mode="down",stream={ready=true,revision=1,ctx={},grid=grid}}
+    Towns.step(live,w)
+    assert(live.stream.town_resident_vertices==0)
+    local foundations=last_buffer
+    live.mode="ground";Towns.step(live,w)
+    local combined=last_buffer
+    local n=live.stream.town_resident_vertices
+    assert(n>820 and n<=1000 and combined.n-foundations.n==n,"one small, real-volume scene mark")
+    for i,v in ipairs(foundations.position) do assert(combined.position[i]==v) end
+    for i,v in ipairs(foundations.color) do assert(combined.color[i]==v) end
+    local lo,hi={math.huge,math.huge,math.huge},{-math.huge,-math.huge,-math.huge}
+    for i=foundations.n*3+1,#combined.position do
+        local k=(i-1)%3+1
+        lo[k],hi[k]=math.min(lo[k],combined.position[i]),math.max(hi[k],combined.position[i])
+    end
+    assert(hi[2]-lo[2]>2.5 and hi[1]-lo[1]>1.45 and hi[3]-lo[3]>.85)
+    assert(lo[2]>=2 and hi[2]<4.90,"the footprint is grounded; crest no taller than the main roofs")
+    live.mode="up";Towns.step(live,w);same_geometry(foundations,last_buffer)
+    live.mode="ground";Towns.step(live,w);same_geometry(combined,last_buffer)
+    local line
+    for _,l in ipairs(w.civilization.figures.lines) do if l.society_id==s.id then line=l;break end end
+    assert(line and line.founding.year==year and line.founding.region_id==93)
+    local chapter
+    for _,e in ipairs(w.chronicle.entries) do
+        if e.id==event then chapter=e;break end
+    end
+    assert(chapter and chapter.source=="civilization" and chapter.kind=="founding"
+        and chapter.year==year and chapter.region_id==93 and chapter.society_id==s.id)
+    -- The genealogy's event ID is a separate journal, not the chapter ID.
+    local function invalid(table,key,bad)
+        local before=table[key]
+        table[key]=bad
+        live.stream.town_world=nil -- independent render cache, not a game turn
+        Towns.step(live,w)
+        assert(live.stream.town_resident_vertices==0,"unsigned grazer_a must not show the wild proxy")
+        same_geometry(foundations,last_buffer)
+        table[key]=before
+    end
+    invalid(line.portrait_base,"body",false)
+    invalid(line.founding,"region_id",92)
+    invalid(line.founding,"settlement_id","wrong_site")
+    invalid(s,"predecessor_id","older")
+    invalid(sp,"sapient",false)
+    assert(E.Save.boundary_stamp(w)==f0)
+    print("EON GRAZER NATIVE ANATOMY BUFFER",seed,year,93,t.id,event,n,f0)
+end
+local_grazer(1047290,87,77)
+local_grazer(3874973,159,207)
+assert(Placement.find(flat,open,0,0,0,"grazer"))
+assert(not Placement.find(function() return 0,nil,0,nil,0 end,open,0,0,0,"grazer"),"no standing grazer in water")
+assert(not Placement.find(function() return 2,nil,2,nil,.35 end,open,0,0,0,"grazer"),"no standing grazer on ice")
+local grazer_reads,grazer_rays=0,0
+assert(not Placement.find(function(_,_,crown)
+    grazer_reads=grazer_reads+1
+    grazer_rays=crown and grazer_rays+1 or 0
+    if crown and grazer_rays%47==0 then return 2,true,2,nil,0,20 end
+    return flat()
+end,open,0,0,0,"grazer"))
+assert(grazer_reads==1024,"tall form search has the same hard read budget")
+print("EON GRAZER VOXEL PASS: actual distinct founders, legacy grazer_b unchanged, no unsigned proxy, grounded silhouette, fixed bed budget")

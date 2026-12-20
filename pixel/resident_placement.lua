@@ -15,6 +15,14 @@ local upright={rings={7.35,9.25,5.60,10.45,12.0,13.4,15.25,17.4,18.9},
     probes={{-.38,-.31},{.43,-.29},{-.39,.34},{.43,.36}},
     rays={{0,2.04},{-.39,1.35},{.39,1.31},{.04,.49}},
     require=3,clear_x=1.58,clear_z=1.05,near=10.2}
+-- Taller neck and forward palm have separate sight rays. First reject
+-- hidden feet (the easiest ray to block); still require every ray.
+-- Dry contact probes cover the unequal toe spans, not floating gestures.
+local grazer={rings={7.35,9.25,5.60,10.45,12.0,13.4,15.25,17.4,18.9},
+    probes={{-.27,-.37},{.14,-.37},{-.27,-.114},{.14,-.114},
+        {.125,.129},{.54,.129},{.125,.40},{.54,.40}},
+    rays={{.18,.56},{.96,1.40},{.49,2.58},{-.10,1.79}},
+    require=4,clear_x=1.63,clear_z=1.04,near=10.2}
 local broad={rings=rings,probes=probes,rays=rays,require=4,clear_x=1.38,clear_z=.84,near=8.4}
 local function footing(bed,x,z,form)
  local y,tree,_,_,ice=bed(x,z)
@@ -62,14 +70,14 @@ local function clear(bed,x,y,z,plots,form)
    if clear_count==form.require then return true end
   else
    blocked=blocked+1
-   if blocked==2 then return false end
+   if blocked>#form.rays-form.require then return false end
   end
  end
  return false
 end
 function M.find(bed,plots,x,z,phase,biped)
  if #plots==0 then return end
- local form=biped and upright or broad
+ local form=biped=="grazer" and grazer or biped and upright or broad
  -- Bound the extra reads even if every candidate needs a long visibility test.
  local remaining=1024
  local function sample(a,b,crown)

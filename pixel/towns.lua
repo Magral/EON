@@ -5,13 +5,22 @@ local Reef=require "pixel.reef"
 local Fauna=require "hybrid.story_fauna"
 local Civic=require "scripts.civic_illustration"
 local Placement=require "pixel.resident_placement"
+local Grazer=require "pixel.resident_grazer"
 local open_bed={temperate_forest=true,boreal_forest=true,rainforest=true,grassland=true,savanna=true}
 -- Scenery only: a few anatomy cues for supported land residents, not agents.
 local function resident_shape(species,seed,rooted,world,region,town,society)
  if not species or species.extinct then return end
  local source=species.lineage_id or species.id
  local root=type(source)=="string" and source:match("^[^/]+")
- if root=="grazer" and species.role=="herbivore" then return "grazer" end
+ if root=="grazer" and species.role=="herbivore" then
+  -- Never use the earlier natural grazer_a silhouette as a person for
+  -- an unsigned or disconnected registry. The other textures are unchanged.
+  if Civic.is_grazer_a(species,seed) then
+   if Civic.grazer_settlement_ratio(world,region,town,society,species) then return "grazer_upright" end
+   return
+  end
+  return "grazer"
+ end
  if root=="burrower" then
   -- The field-guide quadruped is not a resident proxy. A signed local
   -- formation recipe is shared with the close panorama and the map card.
@@ -142,6 +151,8 @@ function M.step(cam,world)
    end
    tri(base,p(-.39,.17,.10),p(.02,.36,.15),paint(stalk,.81))
    tri(base,p(.02,.36,.15),p(.31,.14,.13),paint(stalk,1.15))
+  elseif kind=="grazer_upright" then
+   Grazer.draw(p,quad,tri,ink,paint)
   elseif kind=="burrow_upright" then
    -- Standing reconstruction of the local founding form: compact legs,
    -- broad digging claws, long muzzle and three overlapping dorsal plates.
@@ -192,8 +203,8 @@ function M.step(cam,world)
   local x,z=mark.x,mark.z
   local _,_,_,ground=bed(x,z)
   if not ground then return end
-  local w,d=(shape=="fern" and .53 or shape=="grazer" and .85 or .75)*size,
-    (shape=="fern" and .42 or shape=="grazer" and .48 or .43)*size
+  local w,d=(shape=="fern" and .53 or shape=="grazer" and .85 or shape=="grazer_upright" and .61 or .75)*size,
+    (shape=="fern" and .42 or shape=="grazer" and .48 or shape=="grazer_upright" and .46 or .43)*size
   local center={x,mark.y+.022,z}
   local ring={}
   for i=0,5 do
@@ -460,7 +471,7 @@ function M.step(cam,world)
    end
    local token=resident and not resident.extinct and species[resident.species_id]
    local shape,ratio,tint=resident_shape(token,world.meta.seed,rooted,world,region,t,resident)
-   local one=shape=="fern" or shape=="burrow_upright"
+   local one=shape=="fern" or shape=="burrow_upright" or shape=="grazer_upright"
    local shown={}
    if shape and x*x+z*z<FIGURE_RANGE^2 and #placed>0 then
     s.town_ground_supported=true
@@ -470,7 +481,8 @@ function M.step(cam,world)
     for i=1,want do
      local found
      if one then
-      found=Placement.find(bed,placed,x,z,(world.meta.seed+t.region_id)%16,shape=="burrow_upright")
+      local form=shape=="grazer_upright" and "grazer" or shape=="burrow_upright"
+      found=Placement.find(bed,placed,x,z,(world.meta.seed+t.region_id)%16,form)
      end
      -- Try distinct visible door approaches first, then open soil. Avoid
      -- placing a resident inside roofs, against trees or where the bed jumps.
@@ -499,7 +511,7 @@ function M.step(cam,world)
        end
        if okay then
         local foot=1.11
-        -- This is only the unchanged grazer path; the two upright forms
+        -- This is only the unchanged grazer path; the three single-mark forms
         -- use the bounded orthographic dry-footing and visibility search.
         do
          local c,d=FACING[1][1],FACING[1][2]
@@ -523,6 +535,7 @@ function M.step(cam,world)
      local shade=((world.meta.seed+t.region_id+i*13)%7-3)*.023
      local ink=shape=="fern" and {.92*tint[1],.66*tint[2],.32*tint[3]}
           or shape=="grazer" and {.79+shade,.44+shade,.18+shade}
+          or shape=="grazer_upright" and {.82+shade,.455+shade,.232+shade}
          or {.63+shade,.37+shade,.23+shade}
      local size=shape=="fern" and 1.12 or shape=="grazer" and (1.09-.085*((i-1)%3))
           or 1.02

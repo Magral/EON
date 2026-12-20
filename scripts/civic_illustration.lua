@@ -53,21 +53,19 @@ local function year(n)
     return type(n)=="number" and n>=1 and n<math.huge and n%1==0
 end
 
--- This is the present-day settlement, not the current range of the wild
--- filter feeder. Proof is the exact family's saved founding-population body.
--- Match the real occupied open-water site; do not infer a body for a new colony.
-function M.filter_settlement_ratio(world,region,town,society,species)
-    local c=world.civilization
-    local bio=world.planet.biosphere
-    if not (c.founding_families_version==1 and region and region.biome=="ocean"
-        and world.planet.map.regions[region.id]==region and current(c.settlements,town) and current(c.societies,society)
+-- A current inhabited native site is not the ecological range or a new
+-- colony. Both illustrations use the exact saved family's founding recipe.
+local function local_founding(world,region,town,society,species)
+    local planet=world and world.planet
+    local c=world and world.civilization
+    local bio=planet and planet.biosphere
+    if not (c and c.founding_families_version==1 and region and planet.map
+        and planet.map.regions[region.id]==region and current(c.settlements,town) and current(c.societies,society)
         and town.region_id==region.id and town.civilization_id==society.id and type(town.population)=="number"
         and town.population>0 and town.population<math.huge and type(society.population)=="number"
         and society.population>0 and society.population<math.huge and not society.extinct and not society.predecessor_id
-        and society.subsistence=="aquatic" and M.is_aquatic_filter(society.species_id)
         and bio and current(bio.species,species) and species.id==society.species_id
-        and species.role=="herbivore" and species.sapient and not species.extinct
-        and require("scripts.planet_map").sea_ice_strength(region)<.53) then return end
+        and species.role=="herbivore" and species.sapient and not species.extinct) then return end
     local id="lineage."..society.id
     local match
     for _,line in ipairs(c.figures and c.figures.lines or {}) do
@@ -82,13 +80,40 @@ function M.filter_settlement_ratio(world,region,town,society,species)
         and year(f.year) and f.year==society.origin_year and f.year<=world.meta.year and year(f.event_id)
         and year(f.cohort) and f.cohort>=20 and f.cohort<=60) then return end
     local body,ratio=Portrait.founding_population_body(match)
-    if body=="filter_b_swimming" and Fauna.shape(species,world.meta.seed)=="filter_b" then return ratio,f.year end
+    return body,ratio,f.year
+end
+
+function M.filter_settlement_ratio(world,region,town,society,species)
+    if not (region and region.biome=="ocean" and society and society.subsistence=="aquatic"
+        and M.is_aquatic_filter(society.species_id)) then return end
+    local body,ratio,year=local_founding(world,region,town,society,species)
+    if body=="filter_b_swimming" and require("scripts.planet_map").sea_ice_strength(region)<.53
+        and Fauna.shape(species,world.meta.seed)=="filter_b" then return ratio,year end
+end
+
+function M.is_grazer_a(species,seed)
+    return type(species)=="table" and species.id=="grazer" and Fauna.shape(species,seed)=="grazer_a"
+end
+
+function M.grazer_settlement_ratio(world,region,town,society,species)
+    if not (region and continuous[region.biome] and society and society.subsistence=="pastoral"
+        and society.species_id=="grazer") then return end
+    local body,ratio,year=local_founding(world,region,town,society,species)
+    if body=="grazer_upright" and M.is_grazer_a(species,world.meta.seed) then return ratio,year end
 end
 
 function M.paint_swimmer(self,x,y,w,ratio,box)
     local n=box(self,x,y,w,w/ratio,vmath.vector4(1,1,1,1))
     gui.set_texture(n,"figure_swimming")
     gui.play_flipbook(n,"filter_b_swimming")
+end
+
+function M.paint_grazer(self,x,y,w,h,box,mirror,light)
+    local tint=light and vmath.vector4(.87,.91,.92,1) or vmath.vector4(1,1,1,1)
+    local n=box(self,x,y,w,h,tint)
+    gui.set_texture(n,"figure_grazer_upright")
+    gui.play_flipbook(n,"grazer_upright")
+    if mirror then gui.set_scale(n,vmath.vector3(-1,1,1)) end
 end
 
 function M.profile(world,region,town,society)
@@ -110,6 +135,8 @@ function M.profile(world,region,town,society)
     p.connected_ground=continuous[p.biome]==true
     if p.connected_ground and p.species and p.species.id=="burrower" and not p.species.extinct then
         p.nornik_body_ratio=M.nornik_settlement_ratio(world,region,town,society)
+    elseif p.connected_ground and M.is_grazer_a(p.species,world.meta.seed) then
+        p.grazer_body_ratio=M.grazer_settlement_ratio(world,region,town,society,p.species)
     end
     -- A marine visual vocabulary is not evidence that a natural reef,
     -- a bridge, or rock below the platforms actually exists.
@@ -127,21 +154,28 @@ function M.resident_poses(p,seed,population,left,right,x,w,bottom,h,span)
     if not (p.connected_ground and not p.water and p.species and not p.species.extinct
         and left and right and population>0) then return {} end
     local is_nornik=p.species.id=="burrower"
+    local is_grazer=M.is_grazer_a(p.species,seed)
     local file,ratio,_,swims
     if is_nornik then
         -- The natural quadruped is not a substitute for a pictured settler.
         ratio=p.nornik_body_ratio
         if not ratio then return {} end
         file="burrow_upright"
+    elseif is_grazer then
+        -- An old or disconnected record must not turn a natural grazer
+        -- into a settler by resemblance. This is a population plate, not a person.
+        ratio=p.grazer_body_ratio
+        if not ratio then return {} end
+        file="grazer_upright"
     else
         file,ratio,_,swims=Fauna.shape(p.species,seed)
     end
     if not file or swims then return {} end
     local plans={}
     for i,depth in ipairs(resident_depths) do
-        if i==2 and (is_nornik or population<3) then break end
+        if i==2 and (is_nornik or is_grazer or population<3) then break end
         local side=i==1 and p.side or -p.side
-        local width=math.min(span*.20,h*depth[1]*ratio)
+        local width=math.min(span*.20,h*(is_grazer and .177 or depth[1])*ratio)
         local xx=(side<0 and left or right)+side*(width*.5+h*.024)
         -- Each plan stays on the painting and away from the decorative
         -- wooded rims on narrow panes.
@@ -248,6 +282,12 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                 ui.shadow(self,q.x-mirror*q.width*.19,q.y+q.height*.026,q.width*.54,q.height*.15,.83)
                 M.paint_nornik(self,q.x,q.y+q.height*.5,q.width,q.height,ui.box,mirror<0,true)
                 drawn=drawn+1
+            elseif sprite=="grazer_upright" then
+                -- Right-facing art; its two feet sit left of the original
+                -- picture centre. Shade the feet, not the reaching forelimb.
+                ui.shadow(self,q.x-q.facing*q.width*.17,q.y+q.height*.035,q.width*.61,q.height*.14,.83)
+                M.paint_grazer(self,q.x,q.y+q.height*.49,q.width,q.height,ui.box,q.facing<0,true)
+                drawn=drawn+1
             else
                 ui.shadow(self,q.x,q.y+q.height*.035,q.width*.94,q.height*.22,.77)
                 node=Fauna.draw(p.species,seed,q.x,q.y,q.height,
@@ -260,13 +300,13 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             local label_x,label_y=x+w*.5-label_w*.5-8,y+h*.5-22
             local name=ui.compact and ui.compact(Names.display(seed,p.species),label_w-18,.49)
             ui.box(self,label_x,label_y,label_w,name and 34 or 24,vmath.vector4(.025,.055,.085,.90))
-            ui.text(self,label_x,label_y+(name and 8 or 0),sprite=="burrow_upright"
+            ui.text(self,label_x,label_y+(name and 8 or 0),(sprite=="burrow_upright" or sprite=="grazer_upright")
                 and "ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ" or "ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ",.39,ui.colors.muted)
             if name then ui.text(self,label_x,label_y-7,name,.49,ui.colors.text) end
         end
     end
     if drawn==0 and nearest and p.species and not p.species.extinct and not p.water
-        and (self.view~="settlement" or p.species.id~="burrower") then
+        and (self.view~="settlement" or p.species.id~="burrower" and not M.is_grazer_a(p.species,seed)) then
         local file,ratio,_,swims=Fauna.shape(p.species,seed)
         if file and not swims then
             local foot=nearest.y-h*.055
