@@ -99,21 +99,22 @@ local function quote_presentation(w,q,expected)
     local g={width=1200,height=600}
     local prior_vmath=vmath
     if not vmath then vmath={vector4=function() return {} end} end
-    local function draw(world,slot,page)
+    local function draw(world,slot,page,quoted,width)
+        quoted=quoted or q
         local out,preview={},0
         local state={world=world,world_index=1,buttons={},legacy_first=page}
-        state.legacy_modal={world=world,slot=slot,mode="community",quote=q}
+        state.legacy_modal={world=world,slot=slot,mode="community",quote=quoted}
         local function line(_,_,_,value) out[#out+1]=value end
         local ui={colors={},box=function() return {} end,text=line,wrap=function(_,_,_,_,value)
             out[#out+1]=value
         end,button=function(s,_,_,_,_,_,action)
             s.buttons[#s.buttons+1]={action=action}
         end,place_preview=function(host,quoted)
-            assert(host==state and quoted==q)
+            assert(host==state and quoted==state.legacy_modal.quote)
             preview=preview+1
             return true
         end}
-        require("scripts.legacy_turn_panel").draw(state,g,q,ui)
+        require("scripts.legacy_turn_panel").draw(state,width and {width=width,height=480} or g,quoted,ui)
         local actions={}
         for _,button in ipairs(state.buttons) do actions[button.action]=true end
         return preview,table.concat(out,"\n"),actions
@@ -125,6 +126,17 @@ local function quote_presentation(w,q,expected)
         and buttons2.legacy_pick_4 and buttons2.legacy_pick_5 and not buttons2.legacy_pick_1)
     local cost=expected.kind=="aid" and "Сосед отдаст 0,1548 ед. пищи" or "Цена: 0,77 ед. материалов"
     assert((first..second):find(cost,1,true))
+    local hint=assert(expected.default_hint)
+    assert(first:find(hint,1,true) and second:find(hint,1,true))
+    assert(first:find("ВАРИАНТ ОБЩИНЫ",1,true) and not second:find("ВАРИАНТ ОБЩИНЫ",1,true))
+    local _,small=draw(w,1,4,q,640)
+    assert(small:find(hint,1,true))
+    local stale=copy(q);stale.id=q.id.."/stale"
+    local _,stale_view=draw(w,1,4,stale)
+    assert(not stale_view:find("Вариант общины:",1,true))
+    local changed=copy(q);changed.actions[1],changed.actions[2]=changed.actions[2],changed.actions[1]
+    local _,changed_view=draw(w,1,4,changed)
+    assert(not changed_view:find("Вариант общины:",1,true))
     local mismatch=copy(w);mismatch.planet.map.regions[q.region].id=q.region+1
     assert(draw(mismatch,1,1)==0 and draw(w,2,1)==0)
     vmath=prior_vmath
@@ -163,7 +175,14 @@ local function outcomes(w,slot,expected)
 
     local delegate,acted=T.resolve_community(copy(restored),q.id,"delegate",ok)
     assert(delegate and acted.phase=="community_result" and acted.receipt.command=="delegate")
-    assert(acted.receipt.status=="acted" and acted.receipt.event.action==q.actions[1].kind)
+    assert(acted.receipt.status=="acted" and acted.receipt.event.action==expected.default_kind
+        and acted.receipt.event.action==q.actions[1].kind and acted.receipt.event.other_region==q.actions[1].region)
+    assert(near(acted.receipt.event.cost,q.actions[1].cost))
+    if q.actions[1].count then
+        assert(acted.receipt.event.moved==q.actions[1].count and not acted.receipt.event.delivered)
+    else
+        assert(near(acted.receipt.event.delivered,q.actions[1].benefit) and not acted.receipt.event.moved)
+    end
     -- Delegation is a genuine explicit selection, even when it happens to
     -- produce the same aid the ordinary economy would have delivered.
     assert(acted.receipt.event and d.receipt.event==nil)
@@ -240,9 +259,10 @@ while full.meta.year<126 or full.planet.climate.season_index~=4 do
 end
 assert(equal(peeled(full),peeled(normal_history(1047290,126))))
 local a,moved=outcomes(full,2,{year=127,region=93,actor="settlement_1",kind="resettle",
-    to=77,cost=.77,moved=21})
+    to=77,cost=.77,moved=21,default_kind="receive",default_hint="Вариант общины: Перейти к соседям · СЕКТОР 109"})
 local b,delivered=outcomes(normal_history(16619,230),3,{year=231,region=35,actor="settlement_2",kind="aid",
-    to=19,cost=.1548413261668,food=.1548413261668})
+    to=19,cost=.1548413261668,food=.1548413261668,default_kind="aid",
+    default_hint="Вариант общины: Принять помощь · СЕКТОР 19"})
 assert(a.id~=b.id and moved.action~=delivered.action)
 
 -- A third genuine normal world proves exact route isolation, not a blanket

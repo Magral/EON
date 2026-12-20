@@ -167,13 +167,30 @@ local function shortage_card(a)
     end
 end
 
+-- Delegation resolves the first held action, not the first card on the
+-- currently visible page. Do not label a detached or stale quote as current.
+local function shortage_default(s,q)
+    if q.rule_id~=nil or q.can_delegate~=true or q.can_decline~=true then return end
+    local held=require("scripts.civilization_turn").community_quote(s.world)
+    local a,b=q.actions[1],held and held.actions[1]
+    if not (held and held.rule_id==nil and held.id==q.id and held.region==q.region
+        and held.actor==q.actor and held.year==q.year and type(a)=="table" and type(b)=="table"
+        and a.key==b.key and a.kind==b.kind and a.region==b.region and a.via==b.via
+        and a.count==b.count and a.benefit==b.benefit and a.cost==b.cost and a.payment==b.payment) then return end
+    return shortage_card(b)
+end
+
+local function default_line(card)
+    return "Вариант общины: "..card.title.." · "..card.where
+end
+
 local function ordinary_sheet(s,g,q,ui)
     local r=observed_home(s,q)
     if not r or g.width<700 or g.height<500 or type(ui.wrap)~="function" then return false end
     local f=q.fact
     local expanding=q.rule_id=="settlement_expansion"
     local start=expanding and 1 or s.legacy_first or 1
-    local cards,headline,fact,second,deposits={}
+    local cards,headline,fact,second,deposits,default={}
     local biomes=require("scripts.eon").Biomes
     if expanding then
         local rows,budget,materials=expansion_lines(q)
@@ -188,9 +205,11 @@ local function ordinary_sheet(s,g,q,ui)
     else
         if not (q.can_decline==true and q.can_delegate==true and finite(f.population) and f.population>=0
             and finite(f.food) and f.food>=0 and finite(f.materials) and f.materials>=0) then return false end
+        default=shortage_default(s,q)
         for i=start,math.min(start+2,#q.actions) do
             local card=shortage_card(q.actions[i])
             if not card then return false end
+            card.default=default~=nil and i==1
             cards[#cards+1]=card
         end
         headline=f.hunger==true and "Поселению не хватает пищи" or "Запасы пищи на исходе"
@@ -274,7 +293,8 @@ local function ordinary_sheet(s,g,q,ui)
             button(s,x+w*.5-97,bottom+114,147,25,("ЕЩЁ  ·  %d/%d"):format(math.ceil(start/3),math.ceil(#q.actions/3)),
                 "legacy_more",false)
         end
-        text(s,x,bottom+88,s.legacy_error or "Варианты и их цена до выбора. Затем обычный сезон.",.49,
+        text(s,x,bottom+88,s.legacy_error or (default and default_line(default))
+            or "Варианты и их цена до выбора. Затем обычный сезон.",.49,
             s.legacy_error and C.selected or C.muted)
         local give=w*.405
         button(s,x-w*.22,bottom+54,give,33,"ВЫБИРАЕТ ОБЩИНА","legacy_delegate",false)
@@ -325,7 +345,9 @@ function M.draw(s,g,q,ui)
             "legacy_more",false)
     end
     if s.legacy_error then text(s,x,bottom+92,s.legacy_error,.59,C.selected)
-    elseif normal then text(s,x-w*.08,bottom+88,"Обычный сезон продолжится после выбора.",.54,C.muted)
+    elseif normal then
+        local default=observed_home(s,q) and shortage_default(s,q)
+        text(s,x,bottom+88,(default and default_line(default)) or "Обычный сезон продолжится после выбора.",.49,C.muted)
     else text(s,x,bottom+89,"Время продолжится только после выбора. Решение изменит этот мир.",.55,C.muted) end
     if normal then
         local give=w*.405
