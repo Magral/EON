@@ -10,6 +10,7 @@ local TidalSurvey = require "scripts.kalduzh_tidal_survey"
 local DarkMats = require "scripts.kalduzh_dark_mats"
 local KalduzhSupply = require "scripts.kalduzh_settlement_supply"
 local KalduzhReserve = require "scripts.kalduzh_reserve"
+local Cohort = require "scripts.local_nornik_cohort"
 local Ecology = require "scripts.ecology"
 EON.Ecology = Ecology
 local Civilization = require "scripts.civilization"
@@ -909,7 +910,7 @@ end
 EON.Disasters = Disasters
 EON.TidalSurvey = TidalSurvey
 
-function Biosphere.migrate(map, biosphere, scale, accumulate, observer)
+function Biosphere.migrate(map, biosphere, scale, accumulate, observer, cohort)
     local moved_total = 0
     scale = clamp(tonumber(scale) or 1, 0, 1)
     if not accumulate then biosphere.last_migration_events = {} end
@@ -954,6 +955,7 @@ function Biosphere.migrate(map, biosphere, scale, accumulate, observer)
                         local free = math.max(0, capacity_for(species, target) - (species.populations[best_index] or 0))
                         local amount = math.min(population * 0.035 * mobility * scale, free * 0.10)
                         if amount > 0 then
+                            if cohort then Cohort.edge(cohort,species,region_index,best_index,amount) end
                             deltas[region_index] = deltas[region_index] - amount
                             deltas[best_index] = deltas[best_index] + amount
                             species.migration_out[region_index] = species.migration_out[region_index] + amount
@@ -1085,7 +1087,7 @@ local function apply_predation(map, biosphere, by_id, scale, shaorn_watch, world
     if shaorn_watch then ShaornWatch.finish(world,shaorn_watch,losses,by_id) end
 end
 
-local function update_consumers(map, biosphere, by_id, scale, tidal_protection)
+local function update_consumers(map, biosphere, by_id, scale, tidal_protection, cohort)
     scale = tonumber(scale) or 1
     local snapshot = {}
     for species_index = 1, #biosphere.species do
@@ -1130,6 +1132,9 @@ local function update_consumers(map, biosphere, by_id, scale, tidal_protection)
                     end
                     local deaths = population * (species.base_mortality + (1 - food_factor) * 0.12 + habitat_loss + pressure * 0.008) * scale
                     species.populations[region_index] = clamp(population + births - deaths, 0, capacity)
+                    if cohort and cohort.sp==species then
+                        Cohort.birth(cohort,species,region_index,population,births,deaths,capacity,species.populations[region_index],region)
+                    end
                 end
             end
         else
@@ -1234,7 +1239,7 @@ function Biosphere.competition_pressure(map, biosphere, species_id, region_index
     return competition_pressure_for(species, region_index, biosphere.species, nil, map.regions[region_index].capacity)
 end
 
-function Biosphere.speciate(world, species_id, region_indices, reason)
+local function speciate(world, species_id, region_indices, reason, cohort)
     if not world or not world.planet or not world.planet.map or not world.planet.biosphere then
         return nil, "world_has_no_biosphere"
     end
@@ -1334,9 +1339,11 @@ function Biosphere.speciate(world, species_id, region_indices, reason)
     end
 
     local transferred = 0
+    local source_anchor
     for index = 1, #selected do
         local region_index = selected[index]
         local population = parent.populations[region_index] or 0
+        if index==1 and Cohort.wants_origin(cohort,parent.id) then source_anchor=population end
         local amount = population * 0.32
         parent.populations[region_index] = math.max(0, population - amount)
         child.populations[region_index] = amount
@@ -1387,6 +1394,7 @@ function Biosphere.speciate(world, species_id, region_indices, reason)
     }
     for index = 1, #selected do event.region_ids[#event.region_ids + 1] = map.regions[selected[index]].id end
     push_bounded(biosphere.speciation_log, event, 128)
+    if source_anchor then Cohort.origin(cohort,parent,child,event,source_anchor) end
     Biosphere.recalculate(map, biosphere)
     world.planet.ecology = world.planet.ecology or {}
     world.planet.ecology.biomass = biosphere.biomass_index
@@ -1394,7 +1402,11 @@ function Biosphere.speciate(world, species_id, region_indices, reason)
     return child, event
 end
 
-local function try_speciation(world, rng, year)
+function Biosphere.speciate(world,species_id,region_indices,reason)
+    return speciate(world,species_id,region_indices,reason)
+end
+
+local function try_speciation(world, rng, year, cohort)
     local biosphere = world.planet.biosphere
     if #biosphere.species >= 32 then return end
     local initial_count = #biosphere.species
@@ -1410,7 +1422,7 @@ local function try_speciation(world, rng, year)
                 math.abs((species.traits.moisture_optimum or 0.5) - (founder.moisture_optimum or 0.5))
             local speciation_chance = divergence >= 0.30 and 1 or clamp(0.025 + divergence * 0.35, 0.025, 0.12)
             if divergence >= 0.075 and rng:chance(speciation_chance) then
-                Biosphere.speciate(world, species.id, nil, "адаптация к климатической нише")
+                speciate(world,species.id,nil,"адаптация к климатической нише",cohort)
                 if #biosphere.species >= 32 then return end
             end
         end
@@ -1475,14 +1487,20 @@ function Biosphere.season_step(world, rng)
     local shaorn_applied=world.planet.shaorn_origin and ShaornWater.season(world,season_index)
 
     local by_id = species_by_id(biosphere)
+    local cohort=run and run.mode=="active" and run.explicit_only==true and Cohort.begin(world,by_id)
     local recovery = ensure_recovery_state(biosphere)
     update_producers(map, biosphere, 0.25, recovery.active and recovery.intensity or 0, climate.insolation)
     local shaorn_watch=shaorn_applied and ShaornWatch.begin(world,season_index)
+    if cohort then Cohort.check(cohort,"stock") end
     apply_predation(map, biosphere, by_id, 0.25, shaorn_watch, world)
-    update_consumers(map, biosphere, by_id, 0.25, Tidal.season(world))
+    if cohort then Cohort.debit(cohort,"predation") end
+    update_consumers(map,biosphere,by_id,0.25,Tidal.season(world),cohort)
+    if cohort then Cohort.check(cohort,"birth_budget") end
     local migration_scale = 0.25 * (1 + (recovery.active and recovery.intensity or 0) * 0.35)
     Ecology.season(world, 0.25)
-    Biosphere.migrate(map, biosphere, migration_scale, season_index ~= 1, run and run.start and run)
+    if cohort then Cohort.debit(cohort,"ecology") end
+    Biosphere.migrate(map,biosphere,migration_scale,season_index~=1,run and run.start and run,cohort)
+    if cohort then Cohort.after_migrate(cohort) end
     if shaorn_applied then
         ShaornCrossing.age(world,season_index)
         ShaornCrossing.season(world,season_index,capacity_for)
@@ -1497,7 +1515,10 @@ function Biosphere.season_step(world, rng)
     end
 
     climate.season_index = (season_index % 4) + 1
-    if climate.season_index ~= 1 then return world, false end
+    if climate.season_index ~= 1 then
+        if cohort then Cohort.check(cohort,"stock");Cohort.finish(cohort) end
+        return world, false
+    end
 
     biosphere.year = year
     world.meta.year = year
@@ -1513,12 +1534,16 @@ function Biosphere.season_step(world, rng)
     end
 
     Ecology.coevolve(world, year)
-    try_speciation(world, rng, year)
+    if cohort then Cohort.check(cohort,"annual_cull") end
+    try_speciation(world,rng,year,cohort)
+    if cohort then Cohort.check(cohort,"annual_split") end
     local native_disaster=Disasters.roll(world, rng)
     Biosphere.recalculate(map, biosphere)
+    if cohort then Cohort.check(cohort,"annual_weather") end
     Ecology.refresh_diets(world, year)
     local need_samples,record_intake=SettlementNeeds.sample(world,year)
     Civilization.step(world, year, run and run.expansion_site,record_intake)
+    if cohort then Cohort.check(cohort,"annual_society") end
     if run and run.start then Situations.changes.development(world,run) end
     Politics.step(world, year, run and Situations)
     Technology.step(world, year)
@@ -1549,6 +1574,7 @@ function Biosphere.season_step(world, rng)
         disaster_count = #climate.disaster_log
     }
     record_statistics(map, biosphere)
+    if cohort then Cohort.check(cohort,"annual_late");Cohort.finish(cohort) end
     world.planet.ecology = world.planet.ecology or {}
     world.planet.ecology.biomass = biosphere.biomass_index
     world.planet.ecology.biodiversity = biosphere.living_species / math.max(1, #biosphere.species)
@@ -1964,6 +1990,18 @@ function Save.boundary_stamp(world, omitted_chronicle_key)
         if key~=omitted_chronicle_key then projected.chronicle[key]=value end
     end
     return save_digest(projected)
+end
+
+-- These four sorts of ordinary civic quotes do not consult the optional
+-- evidence ledger. The full save and optimistic replace stamps remain exact.
+function Save.civic_quote_stamp(w,omitted)
+    local key=Cohort.quote_key(w)
+    if not key then return Save.boundary_stamp(w,omitted) end
+    local q={}
+    for k,v in pairs(w) do q[k]=v end
+    q.chronicle={}
+    for k,v in pairs(w.chronicle) do if k~=key then q.chronicle[k]=v end end
+    return Save.boundary_stamp(q,omitted)
 end
 
 local function validate_saved_world(world)

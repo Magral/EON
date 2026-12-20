@@ -94,7 +94,7 @@ local function stamp(w)
     for k,v in pairs(w.chronicle) do
         if k~="world_turn" and k~=PENDING and k~=SettlementNeeds.STATE_KEY then projected.chronicle[k]=v end
     end
-    return E.Save.boundary_stamp(projected,PENDING)
+    return E.Save.civic_quote_stamp(projected,PENDING)
 end
 local function quote(w,out)
     local s=stamp(w)

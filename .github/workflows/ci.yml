@@ -39,6 +39,7 @@ jobs:
           luajit tests/house_portfolio_choices.lua
           luajit tests/figure_personal_duties.lua
       - run: luajit tests/narrator_evidence.lua > /tmp/prose.md && diff -u docs/evidence/narrator/PROSE.md /tmp/prose.md
+      - run: luajit tests/local_nornik_cohort.lua
       - name: Check turn transactions and actual outcome evidence
         run: |
           set -e

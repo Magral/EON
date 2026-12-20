@@ -293,7 +293,7 @@ function M.strategic_offers(w,region)
     if strategic_blocked(w) then return {} end
     local offers=Projects.offers(w,region)
     if #offers>0 then
-        local stamp=E.Save.boundary_stamp(w)
+        local stamp=E.Save.civic_quote_stamp(w)
         if not stamp then return {} end
         for _,q in ipairs(offers) do q.stamp=stamp end
     end
@@ -385,7 +385,7 @@ function M.house_duties(w,region)
     if duty_blocked(w) or strategic_blocked(w) then return {} end
     local duties=Projects.house_duties(w,region)
     if #duties==0 then return duties end
-    local stamp=E.Save.boundary_stamp(w)
+    local stamp=E.Save.civic_quote_stamp(w)
     if not stamp then return {} end
     for _,d in ipairs(duties) do
         d.withdraw.stamp=stamp
@@ -424,7 +424,7 @@ local function passage_choices(w,region,read)
     if strategic_blocked(w) then return {} end
     local list=read(w,region)
     if #list>0 then
-        local stamp=E.Save.boundary_stamp(w)
+        local stamp=E.Save.civic_quote_stamp(w)
         if not stamp then return {} end
         for _,q in ipairs(list) do q.stamp=stamp;q.model=Passages.MODEL;q.version=1 end
     end
