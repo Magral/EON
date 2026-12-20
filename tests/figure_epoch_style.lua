@@ -7,7 +7,7 @@ local function step(w)
     if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
 end
 -- The retained natural recipe and the rendered body are two separate assertions.
-for _,case in ipairs({{1466206,93,119,1,"filter_b","filter_b_swimming"},{104729,109,97,2,"grazer_a","grazer_a"}}) do
+for _,case in ipairs({{1466206,93,119,1,"filter_b","filter_b_swimming"},{104729,109,97,2,"grazer_a","grazer_upright"}}) do
     local seed,year,receipt,form,source,sprite=unpack(case)
     local w=assert(S.new_standard(seed,true,true))
     while w.meta.year<year-1 do step(w) end

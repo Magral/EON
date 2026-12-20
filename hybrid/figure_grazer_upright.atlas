@@ -1,0 +1,6 @@
+images { image: "/hybrid/story_fauna/grazer_upright.png" }
+images { image: "/hybrid/story_fauna/citizen_grazer_upright_tools.png" }
+images { image: "/hybrid/story_fauna/citizen_grazer_upright_ranges.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1

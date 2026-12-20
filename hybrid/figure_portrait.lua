@@ -46,9 +46,10 @@ end
 local bodies={
     plant_mobile_frond={source="plant",species="spore_fern",flat_branches=true,pixels={720,760}},
     burrow_upright={source="burrow",species="burrower",pixels={640,720}},
+    grazer_upright={source="grazer_a",species="grazer",pixels={620,840}},
     filter_b_swimming={source="filter_b",species="filter_feeder",flat_branches=true,pixels={1024,396}},
 }
-local ordinary_bodies={burrow="burrow_upright",filter_b="filter_b_swimming",plant="plant_mobile_frond"}
+local ordinary_bodies={burrow="burrow_upright",filter_b="filter_b_swimming",plant="plant_mobile_frond",grazer_a="grazer_upright"}
 local function body_origin(l,kind)
     local recipe=bodies[kind]
     local b,o=l and l.portrait_base,l and l.founding
@@ -150,6 +151,7 @@ local civic_plates={
     filter_b_swimming={form=1,sw=1024,sh=396},
     plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
     plant_mobile_frond={form=4,sw=720,sh=760},
+    grazer_upright={form=2,sw=620,sh=840},
     grazer_a={form=2,sw=636,sh=419,fx=.93,fy=.18,mw=1.76,mh=2.42},
 }
 local function late_filter_image(era)
@@ -167,7 +169,8 @@ function M.civic_frame(l,p,era)
     local f=M.describe(l,p)
     local spec=f and not f.plan and civic_plates[f.file]
     if not spec or era.form~=spec.form then return false end
-    if f.file=="grazer_a" and era.kit==2 then
+    if l.portrait_base.body=="grazer_upright" and f.file~="grazer_upright" then return false end
+    if (f.file=="grazer_a" or f.file=="grazer_upright") and era.kit==2 then
         local c=require "scripts.civic_technology_rules"
         return type(p.adult_year)=="number" and era.year>=p.adult_year
             and era.material=="worked_stock" and era.style==c.subsistence.pastoral.technology
@@ -189,6 +192,10 @@ function M.civic_frame(l,p,era)
         return (era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
             or (era.kit==2 and era.material=="worked_stock" and era.style==c.list[2].name)
     end
+    if f.file=="grazer_upright" then
+        local c=require "scripts.civic_technology_rules"
+        return era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name
+    end
     if era.kit==1 then return era.material=="local_stock" end
     -- Worked stock is shared by farming, grazing and filtration. Match the
     -- precise registered society milestone, not just its ordinal or material.
@@ -204,6 +211,9 @@ function M.civic_image(l,p,era)
         return era.kit==1 and "citizen_mobile_frond_tools" or "citizen_mobile_frond_cultivation"
     end
     if f=="plant" and era.kit==2 then return "citizen_plant_cultivation" end
+    if M.reconstructed_body(l,p)=="grazer_upright" then
+        return era.kit==1 and "citizen_grazer_upright_tools" or "citizen_grazer_upright_ranges"
+    end
     if f=="grazer_a" and era.kit==2 then return "citizen_grazer_ranges" end
     if M.reconstructed_body(l,p)=="filter_b_swimming" then
         return era.kit==2 and "citizen_filter_swimming_bed" or "citizen_filter_swimming_metal"
@@ -215,6 +225,7 @@ local pairs_for_gallery={
     citizen_plant="citizen_plant_cultivation",
     citizen_mobile_frond_tools="citizen_mobile_frond_cultivation",
     citizen_grazer_a="citizen_grazer_ranges",
+    citizen_grazer_upright_tools="citizen_grazer_upright_ranges",
     citizen_filter_b_bed="citizen_filter_b_frame",
     citizen_filter_swimming_bed="citizen_filter_swimming_metal",
     citizen_filter_a_metal="citizen_filter_a_city",
@@ -255,7 +266,8 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     if w>diameter*.99 then h=h*(diameter*.99/w);w=diameter*.99 end
     local root
     local texture=f.body=="filter_b_swimming" and "figure_swimming"
-        or f.body=="plant_mobile_frond" and "figure_mobile_frond" or "story_fauna"
+        or f.body=="plant_mobile_frond" and "figure_mobile_frond"
+        or f.body=="grazer_upright" and "figure_grazer_upright" or "story_fauna"
     if f.plan then
         f.plan.portrait_nodes={}
         root=Morph.mount(f.plan,x,y,w,h,{f.tint[1],f.tint[2],f.tint[3],1},{portrait=true})
@@ -300,7 +312,8 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         gui.set(n,"family_ink",vmath.vector4(f.family[1],f.family[2],f.family[3],f.variation))
         -- Both swimming tools are fitted to the same contact points. Vary
         -- pigment, but don't warp an open grip out from under its handle.
-        local warp=(f.plan or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond") and 0 or f.flip
+        local warp=(f.plan or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond"
+            or f.body=="grazer_upright") and 0 or f.flip
         gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,warp,f.flip))
     end
     if f.plan then

@@ -46,6 +46,10 @@ textures {
   texture: "/hybrid/figure_mobile_frond.atlas"
 }
 textures {
+  name: "figure_grazer_upright"
+  texture: "/hybrid/figure_grazer_upright.atlas"
+}
+textures {
   name: "ocean_sprites"
   texture: "/hybrid/species_seabed.atlas"
 }

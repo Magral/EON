@@ -4485,14 +4485,15 @@ local function draw_figures_reader(self,g)
     -- A tall, independently modelled body belongs beside the biography.
     -- Keep the old header, buttons and short landscape-shaped plates intact.
     local body=art.reconstructed_body(line,person)
-    local split=(body=="burrow_upright" or body=="plant_mobile_frond") and detail>=438
+    local grazer=body=="grazer_upright"
+    local split=(body=="burrow_upright" or body=="plant_mobile_frond" or grazer) and detail>=438
     local pic_x,pic_y=rx,heading-120
     local info_x,info_w=rx,detail-35
     if split then
         local frond=body=="plant_mobile_frond"
         pic_x,pic_y=rx-detail*(frond and .225 or .255),heading-(frond and 188 or 198)
         info_x,info_w=rx+detail*(frond and .273 or .228),detail*(frond and .448 or .51)-18
-        fit={w=detail*(frond and .52 or .425),h=frond and 243 or 255,citizen=frond and not (linked or origin)}
+        fit={w=detail*(frond and .52 or .425),h=frond and 243 or 255,citizen=(frond or grazer) and not (linked or origin)}
         add_box(self,rx+detail*(frond and .043 or -.024),pic_y,1,244,COLORS.border)
     elseif body=="filter_b_swimming" then
         -- The other independent body swims horizontally; show the fins and
@@ -4513,11 +4514,14 @@ local function draw_figures_reader(self,g)
         -- A gallery link is navigation, not provenance. Keep the date next to
         -- the current portrait even when two earlier looks can be compared.
         local x,w=rx,211
-        if epoch then
+        if grazer and split then
+            x,w=info_x,math.min(info_w-10,205)
+            if epoch then add_text(self,info_x,heading-72,"РЕКОНСТРУКЦИЯ · "..epoch.year.." Г.",.46,COLORS.accent) end
+        elseif epoch then
             x,w=rx-detail*.24,math.min(190,detail*.45)
             add_text(self,rx+detail*.23,heading-211,"РЕКОНСТРУКЦИЯ · "..epoch.year.." Г.",.46,COLORS.accent)
         end
-        add_button(self,x,heading-211,w,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
+        add_button(self,x,heading-(grazer and split and 111 or 211),w,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
     else
         add_text(self,info_x,heading-(split and 107 or 209),portrait and (recipe.body and "ОБЛИК ПОСЕЛЕНЦА · РЕКОНСТРУКЦИЯ"
             or epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."
