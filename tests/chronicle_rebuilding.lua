@@ -88,7 +88,44 @@ local function scene(c)
     assert(W.save(1,w))
     local loaded=assert(W.load(1))
     assert(stamp(loaded)==original and stamp(w)==original)
-    assert(Story.read(loaded,latest(loaded,id,recovered)).body==proof.body)
+    local opened=latest(loaded,id,recovered)
+    assert(Story.read(loaded,opened).body==proof.body)
+    local established=seed==15050 and {93,29,"settlement_1","ocean"} or {207,93,"settlement_6","temperate_forest"}
+    local place=assert(Story.present_site(loaded,opened))
+    assert(place.founding_id==established[1] and place.region.id==established[2]
+        and place.settlement_id==established[3] and place.region.biome==established[4] and place.year==recovered)
+    local decline=Story.read(loaded,opened).previous
+    assert(Story.present_site(loaded,decline).year==recovered and decline.year==began)
+    assert(stamp(loaded)==original)
+    for _,mode in ipairs({"dead","empty site","other town won","duplicate town","missing origin","founding species mismatch",
+        "wrong map key","invalid map record","future entry","inaccurate current date","duplicate origin","no proof"}) do
+        local bad=copy(loaded);local a=latest(bad,id,recovered)
+        local f,fi=find(bad.chronicle.entries,function(x)return x.id==place.founding_id end)
+        local v=find(bad.civilization.societies,function(x)return x.id==id end)
+        local t=find(bad.civilization.settlements,function(x)return x.id==place.settlement_id end)
+        if mode=="dead" then v.extinct=true
+        elseif mode=="empty site" then t.population=0 -- other live towns in that society are not substitutes
+        elseif mode=="other town won" then t.civilization_id="civilization_unrelated"
+        elseif mode=="duplicate town" then bad.civilization.settlements[#bad.civilization.settlements+1]=copy(t)
+        elseif mode=="missing origin" then table.remove(bad.chronicle.entries,fi)
+        elseif mode=="founding species mismatch" then f.society_origin.species_id="other_species"
+        elseif mode=="wrong map key" then
+            local rr=bad.planet.map.regions
+            local wrong=find(rr,function(r)return r.id~=place.region.id and r.biome==place.region.biome end)
+            assert(wrong); rr[place.region.id]=wrong
+        elseif mode=="invalid map record" then bad.planet.map.regions[place.region.id]=true
+        elseif mode=="future entry" then f.year,f.society_origin.year=recovered+1,recovered+1
+        elseif mode=="inaccurate current date" then bad.meta.year=recovered-1
+        elseif mode=="duplicate origin" then bad.chronicle.entries[#bad.chronicle.entries+1]=copy(f)
+        else bad.chronicle.lifecycle_events={} end
+        local before=stamp(bad)
+        assert(not Story.present_site(bad,a),mode)
+        assert(stamp(bad)==before)
+        if mode=="dead" or mode=="empty site" or mode=="other town won" or mode=="missing origin" then
+            assert(Story.read(bad,a).body==proof.body,mode)
+        end
+    end
+    print("CIVIC SITE READY",seed,opened.id,decline.id,place.founding_id,place.region.id,place.settlement_id,place.year)
     if not bundled then
         local later=copy(loaded)
         for _=1,140 do
@@ -96,7 +133,10 @@ local function scene(c)
             later=one(later)
         end
         assert(later.meta.year>=recovered+6)
-        assert(Story.read(later,latest(later,id,recovered)).body==proof.body)
+        local older=latest(later,id,recovered)
+        assert(Story.read(later,older).body==proof.body)
+        local now=Story.present_site(later,older)
+        assert(now and now.year==later.meta.year and older.year==recovered and now.year~=older.year)
         if seed==15050 then
             assert(find(later.chronicle.entries,function(x)
                 return x.society_id==id and x.kind=="flourishing" and x.year==204

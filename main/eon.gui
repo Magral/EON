@@ -85,6 +85,7 @@ materials {
 }
 
 materials { name: "figure_paint" material: "/hybrid/figure_paint.material" }
+materials { name: "civic_swimmer" material: "/hybrid/civic_swimmer.material" }
 
 materials { name: "figure_epoch_kit" material: "/hybrid/figure_epoch_kit.material" }
 materials { name: "figure_epoch_plant" material: "/hybrid/figure_epoch_plant.material" }

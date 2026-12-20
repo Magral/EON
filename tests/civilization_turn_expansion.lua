@@ -155,6 +155,48 @@ for slot,k in ipairs({{1331161550,142,109,110,108,.759019780172,408753647}, {696
     local remembered=copy(w);remembered.chronicle.normal_situations.expansion_pairs={[q.pair]=true}
     local no_repeat,stop=T.advance_detached(remembered,ok)
     assert(no_repeat and stop.phase=="chapter" and not T.community_quote(no_repeat) and physical(no_repeat)==physical(vanilla))
+    local Archive=require "scripts.chronicle_view"
+    local Followup=require "scripts.chronicle_foundation_followup"
+    local record=assert(Archive.recorded_site(alternate,e.id))
+    assert(not Followup.read(alternate,record)) -- no new observation in its founding year
+    local later=copy(alternate)
+    repeat
+        local stage=assert(T.status(later))
+        if stage.phase=="seeking" then later=assert(T.advance_detached(later,ok))
+        elseif stage.phase=="choice" then
+            if stage.choice_kind=="creator" then
+                assert(E.Creator.choose(later,stage.choice_id,"observe")); E.Chronicle.collect(later)
+                assert(T.start(later))
+            else
+                local offer=assert(T.community_quote(later))
+                local command=offer.rule_id=="settlement_expansion" and "delegate" or "decline"
+                later=assert(T.resolve_community(later,offer.id,command,ok))
+            end
+        else assert(T.start(later)) end
+    until later.meta.year>year
+    local live_stamp=stamp(later)
+    local view=assert(Followup.read(later,record))
+    assert(view.current==year+1 and view.founded==year and view.region==other and view.town==e.other)
+    assert(view.line:find("Добыто за "..(year+1).." год:",1,true) and view.line:find("усл. ед.",1,true))
+    assert(live_stamp==stamp(later))
+    local wrong_town=copy(later)
+    for _,t in ipairs(wrong_town.civilization.settlements) do
+        if t.id==e.other then t.id=e.other.."_replacement" end
+    end
+    assert(not Followup.read(wrong_town,record)) -- same region, different town
+    local wrong_actor=copy(later)
+    for _,t in ipairs(wrong_actor.civilization.settlements) do
+        if t.id==e.other then t.civilization_id="civilization_unrelated" end
+    end
+    assert(not Followup.read(wrong_actor,record)) -- same ID, no longer the same society
+    local ambiguous=copy(later)
+    for _,t in ipairs(ambiguous.civilization.settlements) do
+        if t.id==e.other then
+            local twin=copy(t);twin.id=e.other.."_neighbour"
+            ambiguous.civilization.settlements[#ambiguous.civilization.settlements+1]=twin;break
+        end
+    end
+    assert(not Followup.read(ambiguous,record)) -- no accidental attachment to a second live map marker
     if slot==1 then first_before,first_choice=copy(w),copy(held) end
     print(("EON CIVIC EXPANSION REAL seed=%d y%d r%d alternate=%d native=%d 26 people, %.9f food, no extra tick and observe parity"):format(seed,year,origin,other,best,e.provisions))
 end

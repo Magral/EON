@@ -269,3 +269,58 @@ local function hump(seed,year,id,name,chapter)
 end
 hump(128,116,34,"Сарир",108)
 hump(69651375,119,40,"Талан",92)
+
+-- The local painting asks more than the identification card: a known
+-- peaceful pose is not permission to place it over ice, on a pier, or in
+-- a chapter. Advance exactly the normal timeline and keep both residents
+-- and inventories unmodified by the renderer.
+local function coast(seed,when,where,proof,living,open)
+    local world=assert(require("scripts.world_slots").new_standard(seed,true,true))
+    while world.meta.year<when do
+        local r=E.RNG.for_biosphere(world);E.Biosphere.season_step(world,r);world.rng_states.biosphere=r:get_state()
+        if world.creator.pending then assert(E.Creator.choose(world,world.creator.pending.id,"observe"));E.Chronicle.collect(world) end
+    end
+    local site=world.planet.map.regions[where]
+    local town,soc=E.Civilization.region(world,where)
+    local stamp=E.Save.boundary_stamp(world)
+    local author
+    for _,e in ipairs(world.chronicle.entries) do
+        if e.id==proof then author=e;break end
+    end
+    assert(author and author.year==when and author.region_id==where and author.kind=="founding"
+        and author.society_id==soc.id and soc.species_id==living)
+    local profile=assert(Civic.profile(world,site,town,soc))
+    assert(profile.marine and #profile.lots>0)
+    local sp=profile.species
+    assert(require("hybrid.story_fauna").shape(sp,seed)=="filter_b" and Civic.filter_settlement_ratio(world,site,town,soc,sp))
+    assert((profile.swimmer_ratio==1024/396)==open)
+    local hulls={{left=-112,right=112,bottom=62,top=212}}
+    local pose=Civic.swimmer_pose(profile,0,0,918,340,hulls)
+    if open then
+        assert(pose and pose.width<190 and pose.height<78 and pose.y-pose.height*.5>=9)
+        assert(math.abs(pose.x)-pose.width*.5>hulls[1].right or pose.y+pose.height*.5<hulls[1].bottom-4)
+        assert(not Civic.swimmer_pose(profile,0,0,480,215,hulls),"narrow scene is not a suitable viewing window")
+        assert(not Civic.swimmer_pose(profile,0,0,918,340,{{left=-500,right=500,bottom=0,top=340}}))
+        local line
+        for _,q in ipairs(world.civilization.figures.lines) do if q.society_id==soc.id then line=q;break end end
+        local function reject(tbl,key,to)
+            local old=tbl[key];tbl[key]=to
+            local q=Civic.profile(world,site,town,soc)
+            assert(q and not q.swimmer_ratio and not Civic.swimmer_pose(q,0,0,918,340,hulls))
+            tbl[key]=old
+        end
+        reject(site,"climate_mean_temperature",.36)
+        reject(site,"climate_mean_temperature",2)
+        reject(soc,"predecessor_id","foreign")
+        reject(line.founding,"settlement_id","remote")
+        reject(line.portrait_base,"body","plant_mobile_frond")
+        reject(line,"untraced",when)
+    else
+        assert(not pose and profile.ice>0,"signed cold resident remains in the card, not the painting")
+    end
+    assert(E.Save.boundary_stamp(world)==stamp)
+    print("AQUATIC CURRENT SCENE",seed,where,when,author.id,profile.ice,open,stamp)
+end
+coast(1466206,81,75,93,"filter_feeder",true)
+coast(15050,119,29,93,"filter_feeder",true)
+coast(15050,241,113,199,"filter_feeder_s11",false)

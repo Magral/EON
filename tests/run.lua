@@ -568,6 +568,28 @@ test("archive creates a selected world from the entered seed", function()
     _G.sys = previous_sys
 end)
 
+test("archive chapter belongs to the selected saved world and is bounded by its year", function()
+    local previous_sys = _G.sys
+    local storage = {}
+    _G.sys = {
+        get_save_file = function(app,slot) return app..":"..slot end,
+        save = function(slot,value) storage[slot]=clone(value);return true end,
+        load = function(slot) return clone(storage[slot]) end
+    }
+    local home,other=EON.WorldGen.generate(321),EON.WorldGen.generate(777)
+    home.meta.year,other.meta.year=8,6
+    home.chronicle.entries={{id=1,year=7,title="Запись активной планеты"}}
+    other.chronicle.entries={{id=3,year=6,title="Поздняя запись сохранения"},
+        {id=4,year=7,title="Событие будущего"},{id=2,year=6,title="Ранняя запись того же года"}}
+    check(WorldSlots.save(2,other),"inactive archive save failed")
+    local entries=WorldSlots.list(1,home,false)
+    check(entries[1].preview.chapter.title=="Запись активной планеты","active entry lost its Chronicle")
+    local row=entries[2].preview.chapter
+    check(row.id==3 and row.year==6 and row.title=="Поздняя запись сохранения","archive borrowed the wrong or future chapter")
+    check(entries[3].preview==nil and storage["eon:active_world"]==nil,"browsing created or activated a world")
+    _G.sys=previous_sys
+end)
+
 test("archive preview cache never replaces reading a world from disk", function()
     local previous_sys = _G.sys
     local saved, reads = {}, {}

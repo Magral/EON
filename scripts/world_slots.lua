@@ -123,6 +123,21 @@ local function origin_summary(world)
     return {kind=origin.kind,site=origin.site,shelter=origin.shelter}
 end
 
+-- Only a title and date already present in this world's Chronicle.
+-- A preview never writes chapter data or borrows the active world's log.
+local function archive_chapter(world)
+    local newest
+    for _,record in ipairs((world.chronicle or {}).entries or {}) do
+        if type(record)=="table" and type(record.id)=="number" and record.id>0
+            and type(record.year)=="number" and record.year>=0 and record.year<=world.meta.year
+            and type(record.title)=="string" and record.title~="" and
+            (not newest or record.year>newest.year or record.year==newest.year and record.id>newest.id) then
+            newest=record
+        end
+    end
+    return newest and {year=newest.year,title=newest.title,id=newest.id} or nil
+end
+
 local function archive_entry(world, reason, active, preparing)
     local preview
     if world then
@@ -147,6 +162,7 @@ local function archive_entry(world, reason, active, preparing)
             living_species = world.planet.biosphere.living_species or 0,
             population = population,
             living_societies = world.civilization.living_societies or 0,
+            chapter = archive_chapter(world),
             outcome = outcome and outcome.kind or nil,
             outcome_year = outcome and outcome.year or nil,
             stopped = outcome ~= nil and not world.planetary.observing,

@@ -154,6 +154,7 @@ function M.paint_swimmer(self,x,y,w,ratio,box)
     local n=box(self,x,y,w,w/ratio,vmath.vector4(1,1,1,1))
     gui.set_texture(n,"figure_swimming")
     gui.play_flipbook(n,"filter_b_swimming")
+    return n
 end
 
 function M.paint_grazer(self,x,y,w,h,box,mirror,light)
@@ -193,6 +194,14 @@ function M.profile(world,region,town,society)
     -- A marine visual vocabulary is not evidence that a natural reef,
     -- a bridge, or rock below the platforms actually exists.
     p.marine=p.biome=="ocean" and (p.ice or 0)<.53
+    -- The resident card identifies a body even on ice fringes. The
+    -- panorama implies open foreground water, so do not paint a swimmer
+    -- on a partly frozen or unmeasured surface.
+    local temp=region.climate_mean_temperature or region.temperature
+    if p.marine and p.ice==0 and type(temp)=="number" and temp>=0 and temp<=1
+        and M.is_aquatic_filter(society.species_id) then
+        p.swimmer_ratio=M.filter_settlement_ratio(world,region,town,society,p.species)
+    end
     p.key=((world.meta.seed%65521)*53+region.id*7907)%65521
     p.side=p.key%2==0 and 1 or -1
     return p
@@ -249,6 +258,41 @@ function M.resident_poses(p,seed,population,left,right,x,w,bottom,h,span)
     return plans,file
 end
 
+-- Compose one representative in open water. Conservative bounds include
+-- the reflected hulls; no painting overlaps a roof, pier or border. These
+-- positions are illustration coordinates, not a location in the world.
+function M.swimmer_pose(p,x,bottom,w,h,hulls)
+    local ratio=p.swimmer_ratio
+    if not (p.marine and p.ice==0 and ratio and #hulls>0 and w>=482 and h>=205) then return end
+    local width=math.min(w*.203,h*.54)
+    local height=width/ratio
+    for _,band in ipairs({.134,.179,.095}) do
+        for _,offset in ipairs({.24,.32,-.24,-.32,.16,-.16}) do
+            local dx=p.side*offset
+            local xx,yy=x+w*dx,bottom+h*band
+            local l,r,b,t=xx-width*.5,xx+width*.5,yy-height*.5,yy+height*.5
+            if b>=bottom+9 then
+                local clear=true
+                for _,q in ipairs(hulls) do
+                    if l<q.right+5 and r>q.left-5 and b<q.top+4 and t>q.bottom-4 then clear=false;break end
+                end
+                if clear then return {x=xx,y=yy,width=width,height=height,ratio=ratio,mirror=dx>0} end
+            end
+        end
+    end
+end
+
+local function paint_near_swimmer(self,q,ui)
+    local n=M.paint_swimmer(self,q.x,q.y,q.width,q.ratio,ui.box)
+    local a=gui.get_screen_position(n)
+    gui.set_position(n,vmath.vector3(q.x+q.width,q.y+q.height,0))
+    local b=gui.get_screen_position(n)
+    gui.set_position(n,vmath.vector3(q.x,q.y,0))
+    gui.set_material(n,"civic_swimmer")
+    gui.set(n,"swimmer_frame",vmath.vector4(a.x,a.y,b.x-a.x,b.y-a.y))
+    if q.mirror then gui.set_scale(n,vmath.vector3(-1,1,1)) end
+end
+
 function M.paint_nornik(self,x,y,w,h,box,mirror,light)
     local tint=light and vmath.vector4(.87,.91,.92,1) or vmath.vector4(1,1,1,1)
     local n=box(self,x,y,w,h,tint)
@@ -266,6 +310,8 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     end
     local seed=self.world.meta.seed
     local supported=self.view=="settlement" and p.connected_ground
+    local water_close=self.view=="settlement" and p.swimmer_ratio~=nil
+    local hulls=water_close and {} or nil
     if p.biome~="alpine" or not require("scripts.alpine_panorama").draw(self,region,x,y,w,h,ui) then
         local land_ui=ui
         if supported then
@@ -315,6 +361,8 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                 end
                 -- Draw the reflection inside the same quad, below its footing.
                 local reflection=.40*wet*height
+                if hulls then hulls[#hulls+1]={left=xx-width*.5,right=xx+width*.5,
+                    bottom=ground-reflection,top=ground+height} end
                 local n=ui.box(self,xx,ground+(height-reflection)*.5,width,height+reflection,vmath.vector4(1,1,1,1))
                 gui.set_material(n,"civic_home")
                 gui.set(n,"building",vmath.vector4(k,q.h/(q.h+q.roof),wet,back+(supported and 2 or 0)))
@@ -366,15 +414,21 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             end
             if node then self.nodes[#self.nodes+1]=node;drawn=drawn+1 end
         end
-        if drawn>0 then
-            local label_w=212
-            local label_x,label_y=x+w*.5-label_w*.5-8,y+h*.5-22
-            local name=ui.compact and ui.compact(Names.display(seed,p.species),label_w-18,.49)
-            ui.box(self,label_x,label_y,label_w,name and 34 or 24,vmath.vector4(.025,.055,.085,.90))
-            ui.text(self,label_x,label_y+(name and 8 or 0),(sprite=="burrow_upright" or sprite=="grazer_upright" or sprite=="grazer_hump" or sprite=="plant_mobile_frond")
-                and "ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ" or "ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ",.39,ui.colors.muted)
-            if name then ui.text(self,label_x,label_y-7,name,.49,ui.colors.text) end
+    elseif water_close then
+        local pose=M.swimmer_pose(p,x,bottom,w,h,hulls)
+        if pose then
+            paint_near_swimmer(self,pose,ui)
+            drawn,sprite=1,"filter_b_swimming"
         end
+    end
+    if drawn>0 then
+        local label_w=212
+        local label_x,label_y=x+w*.5-label_w*.5-8,y+h*.5-22
+        local name=ui.compact and ui.compact(Names.display(seed,p.species),label_w-18,.49)
+        ui.box(self,label_x,label_y,label_w,name and 34 or 24,vmath.vector4(.025,.055,.085,.90))
+        ui.text(self,label_x,label_y+(name and 8 or 0),(sprite=="burrow_upright" or sprite=="grazer_upright" or sprite=="grazer_hump" or sprite=="plant_mobile_frond" or sprite=="filter_b_swimming")
+            and "ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ" or "ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ",.39,ui.colors.muted)
+        if name then ui.text(self,label_x,label_y-7,name,.49,ui.colors.text) end
     end
     if drawn==0 and nearest and p.species and not p.species.extinct and not p.water
         and (self.view~="settlement" or p.species.id~="burrower" and not M.is_grazer_a(p.species,seed)

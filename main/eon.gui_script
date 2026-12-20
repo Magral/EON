@@ -4017,6 +4017,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local society_phase=event.source=="lifecycle" and event.region_id==0
         and type(event.society_id)=="string" and event.society_id~=""
         and (event.kind=="decline" or event.kind=="rebuilding")
+    local present_site=society_phase and require("scripts.chronicle_rebuilding").present_site(self.world,event)
+    local reading_only=society_phase and not present_site
     if rebuilding and not cause then cause=rebuilding.previous end
     local passage_sites=require "scripts.chronicle_passage_sites"
     local lesson_places=passage_sites.read_lesson(self.world,event)
@@ -4103,22 +4105,38 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         end
         add_box(self,ix,heading-310,image_width,23,COLORS.panel)
         add_text(self,ix,heading-310,"ЛАНДШАФТ РЕГИОНА  ·  ИЛЛЮСТРАЦИЯ",.44,COLORS.muted)
-    elseif grouped or society_phase then
-        -- A society-level record has no particular landscape or silhouette.
+    elseif society_phase then
+        if present_site then
+            ChronicleArt.habitat(self,present_site.region,ix,heading-171,image_width,245,
+                {box=add_box,text=add_text,colors=COLORS,local_climate=true},false)
+            add_box(self,ix,heading-310,image_width,40,COLORS.panel)
+            add_text(self,ix,heading-302,
+                "МЕСТО ОСНОВАНИЯ СЕГОДНЯ · ГОД "..present_site.year,.49,COLORS.accent)
+            add_text(self,ix,heading-321,
+                "РЕКОНСТРУКЦИЯ МЕСТНОСТИ · РЕГИОН "..present_site.region.id,.41,COLORS.muted)
+        end
+        if self.android_probe then
+            local region=present_site and present_site.region.id or 0
+            local key=("%d:%d:%d"):format(event.id,self.world.meta.year,region)
+            if self.last_civic_rebuilding_site~=key then
+                self.last_civic_rebuilding_site=key
+                print(("EON CIVIC REBUILDING ART event=%d archive=%d now=%d region=%d"):format(
+                    event.id,event.year,self.world.meta.year,region))
+            end
+        end
+    elseif grouped then
         add_box(self,ix,heading-192,image_width,287,COLORS.panel_alt)
         add_box(self,ix,heading-86,image_width-36,2,COLORS.accent_dark)
         add_text(self,ix,heading-148,"ИСТОРИЯ ОБЩЕСТВА",.62,COLORS.accent)
-        local headline=society_phase and require("scripts.chronicle_rebuilding").subject(self.world,event)
-            or event.title
-        history_wrap(self,ix,heading-181,image_width-35,headline,.72,COLORS.selected)
+        history_wrap(self,ix,heading-181,image_width-35,event.title,.72,COLORS.selected)
         add_text(self,ix,heading-229,"ГОД "..event.year,.50,COLORS.muted)
     else
         ChronicleArt.record(self,event,event.source,ix,heading-192,image_width,287,
             {box=add_box,text=add_text,colors=COLORS},
             {site=ChronicleView.recorded_site(self.world,event.id)})
     end
-    local tx=left+image_width+22+(w-image_width-34)*.5
-    local tw=w-image_width-46
+    local tx=reading_only and cx or left+image_width+22+(w-image_width-34)*.5
+    local tw=reading_only and math.min(w-84,710) or w-image_width-46
     local place=observed and observed.family or disaster and "БЕДСТВИЕ" or milestone_kind or society_phase and "ОБЩЕСТВО"
         or (first or site or reserve_scene or turn_region)
         and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
@@ -4145,6 +4163,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or voice_title
         or disaster and disaster.title or milestone and milestone.title or edit and edit.family and edit.title
         or rebuilding and rebuilding.title or project and project.title or event.title,.74,COLORS.selected)
+    if rebuilding then
+        local subject=require("scripts.chronicle_rebuilding").subject(self.world,event)
+        if subject~=event.title then history_wrap(self,tx,heading-111,tw,subject,.55,COLORS.accent) end
+    end
     local description=first and (ChronicleView.founding_body(event,self.world) or "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества.") or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or voice_body or observed and observed.body
         or disaster and disaster.body or milestone and milestone.body or milestone_kind and "Запись относится ко всему обществу. Подтверждённых подробностей нет."
         or rebuilding and rebuilding.body or project and project.body or ChronicleView.detail(event,self.world)
@@ -4175,7 +4197,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             print(("EON CHRONICLE EXCHANGE SCENE id=%d kind=%s"):format(event.id,exchange_kind))
         end
     else
-        history_wrap(self,tx,reserve_scene and heading-122 or heading-133,tw,description,.59,COLORS.text)
+        history_wrap(self,tx,society_phase and heading-149 or reserve_scene and heading-122 or heading-133,
+            tw,description,reading_only and .69 or .59,COLORS.text)
         if project and project.record_note then
             local note_y=visible_effect and heading-305 or heading-269
             history_wrap(self,tx,note_y,tw-24,project.record_note,.45,COLORS.muted)
@@ -4224,7 +4247,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 or project and project.prepared_by==cause and "ПЕРЕОСНАЩЕНИЕ"
                 or rebuilding and rebuilding.previous==cause and "НАЧАЛО УПАДКА"
                 or hazard and "СВЯЗАННАЯ ЗАПИСЬ" or "ПРЕДЫСТОРИЯ"
-            draw_link(exchange and heading-313 or reserve_scene and heading-285 or heading-219,label,cause)
+            draw_link(society_phase and heading-248 or exchange and heading-313 or reserve_scene and heading-285 or heading-219,
+                label,cause)
         end
     elseif event.related_id then
         add_text(self,tx,exchange and heading-313 or heading-219,"Ранняя запись больше не хранится.",.49,COLORS.muted)
@@ -4959,6 +4983,7 @@ local function draw_history(self, g)
 end
 
 local ARCHIVE_PORTRAIT_SIZE, OUTCOME_PORTRAIT_SIZE = 96, 288
+local ARCHIVE_DOSSIER_SLOT, ARCHIVE_DOSSIER_SIZE = 4, 160
 local function rasterize_world_preview(regions, seed, biome_colors, size, row_checkpoint)
     local colors = {}
     for index, region in ipairs(regions) do
@@ -4980,8 +5005,10 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
     self.archive_textures = self.archive_textures or {}
     local outcome_world = slot == 0 and self.world or nil
     local previous = outcome_world and self.outcome_portrait_world == outcome_world
+    local dossier = slot == ARCHIVE_DOSSIER_SLOT and entry or nil
     local ready = self.archive_textures[slot] == key and (slot > 0 or previous)
-    local size = slot == 0 and OUTCOME_PORTRAIT_SIZE or ARCHIVE_PORTRAIT_SIZE
+        and (not dossier or self.archive_dossier_texture_entry==dossier)
+    local size = slot == 0 and OUTCOME_PORTRAIT_SIZE or (dossier and ARCHIVE_DOSSIER_SIZE or ARCHIVE_PORTRAIT_SIZE)
     -- Keep the previous frame visible during refreshes of this world only.
     add_pie(self, x, y, diameter + 12, diameter + 12, vmath.vector4(.06, .16, .23, .42))
     add_pie(self, x, y, diameter + 4, diameter + 4, vmath.vector4(.12, .29, .38, .82))
@@ -4996,7 +5023,7 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
         if not ready and #regions == 128 then
             self.archive_portrait_targets = self.archive_portrait_targets or {}
             self.archive_portrait_targets[slot] = {node=node, placeholder=placeholder, seed=entry.seed,
-                key=key, texture=name, size=size, regions=regions, biome_colors=biome_colors, world=outcome_world}
+                key=key, texture=name, size=size, regions=regions, biome_colors=biome_colors, world=outcome_world, dossier=dossier}
         end
     end
 end
@@ -5008,13 +5035,14 @@ local function advance_archive_portrait(self)
     -- Redraws can replace the GUI node and change the climate key faster
     -- than the slices can finish. Complete the old snapshot on the new node
     -- for the same live world; a different world still cancels it.
-    if not target or target.world ~= job.world or (job.slot ~= 0 and target.key ~= job.key) then
+    if not target or target.world ~= job.world or target.dossier ~= job.dossier
+        or (job.slot ~= 0 and target.key ~= job.key) then
         job = nil
-        for slot=0,3 do
+        for slot=0,ARCHIVE_DOSSIER_SLOT do
             target = targets and targets[slot]
             if target then
                 local seed, regions, biome_colors, size = target.seed, target.regions, target.biome_colors, target.size
-                job = {slot=slot, key=target.key, world=target.world, worker=coroutine.create(function()
+                job = {slot=slot, key=target.key, world=target.world, dossier=target.dossier, worker=coroutine.create(function()
                     return rasterize_world_preview(regions, seed, biome_colors, size, function(row, height)
                         if row < height and row % (slot == 0 and 4 or 16) == 0 then coroutine.yield() end
                     end)
@@ -5034,6 +5062,7 @@ local function advance_archive_portrait(self)
     elseif upload_texture(self, target.texture, target.size, target.size, pixels, job.key) then
         self.archive_textures[job.slot] = job.key
         if job.slot == 0 then self.outcome_portrait_world = target.world end
+        if job.dossier then self.archive_dossier_texture_entry = job.dossier end
         gui.set_texture(target.node, target.texture)
         gui.set_enabled(target.node, true)
         if target.placeholder then gui.set_enabled(target.placeholder, false) end
@@ -5439,13 +5468,6 @@ local function draw_creator(self,g)
     if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
 end
 
-local function archive_population(value)
-    value = math.floor(tonumber(value) or 0)
-    if value >= 1000000 then return string.format("%.1f млн", value / 1000000) end
-    if value >= 10000 then return string.format("%.0f тыс.", value / 1000) end
-    return integer(value)
-end
-
 local function archive_outcome(preview,current_year)
     if not preview then return "НЕТ ДАННЫХ", COLORS.muted end
     local current,first=OutcomeView.after_first(preview.outcome,preview.outcome_year,current_year,
@@ -5460,51 +5482,69 @@ local function archive_outcome(preview,current_year)
     return "ДОЦИВИЛЬНАЯ БИОСФЕРА", COLORS.muted
 end
 
-local function draw_archive_dossier(self,entry,x,bottom,width,height)
+local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
     local top=bottom+height
     local preview=entry.preview
     local inner=width-20
-    add_box(self,x,bottom+height*.5,width,height,COLORS.accent_dark)
-    add_box(self,x,bottom+height*.5,width-2,height-2,COLORS.panel)
-    add_box(self,x,top-1,width-2,2,COLORS.selected)
-    add_text(self,x,top-17,"ТЕКУЩИЙ МИР",.62,COLORS.selected)
+    life_frame(self,x,bottom+height*.5,width,height,COLORS.selected)
+    add_text(self,x,top-19,"СЛОТ "..index.." · "..(entry.active and "АКТИВНЫЙ" or "ПРОСМОТР"),.59,COLORS.selected)
+    if not preview then
+        local focused=top-126
+        add_box(self,x,focused,inner,158,COLORS.background)
+        draw_space(self,g,x,focused,inner,158,vmath.vector4(.76,.86,1,1))
+        add_pie(self,x,focused,78,78,vmath.vector4(.08,.14,.20,1))
+        add_text(self,x,focused,entry.failed and "!" or "+",1.3,entry.failed and COLORS.disaster or COLORS.accent)
+        add_text(self,x,top-223,entry.failed and "Сохранение недоступно" or "Свободный слот",.52,COLORS.text)
+        if not entry.failed then
+            add_text(self,x,top-247,"Мир ещё не создан",.44,COLORS.muted)
+            add_button(self,x,bottom+62,inner,38,"СОЗДАТЬ МИР","world_open_"..index,true)
+        end
+        return
+    end
+    add_text(self,x,top-42,"ГОД "..integer(entry.year).."  ·  СИД "..entry.seed,.43,COLORS.muted)
     local region=require("scripts.archive_dossier_art").selected_site(self.world,entry,self.selected_region)
     local biome=region and EON.Biomes[region.biome]
-    add_box(self,x,top-94,inner+2,106,COLORS.accent_dark)
-    add_box(self,x,top-94,inner,104,COLORS.background)
-    local painted=ChronicleArt.habitat(self,biome and region or nil,x,top-94,inner,104,
+    add_box(self,x,top-108,inner,103,COLORS.background)
+    local painted=entry.active and ChronicleArt.habitat(self,biome and region or nil,x,top-108,inner,103,
         {box=add_box,text=add_text,colors=COLORS},true)
+    local caption
     if painted then
-        add_text(self,x,top-159,compact_species_name(biome.name,inner-12,.53),.53,COLORS.accent)
-        add_text(self,x,top-175,"ВЫБРАННЫЙ РЕГИОН "..region.id,.42,COLORS.muted)
+        caption=biome.name.." · регион "..region.id
+    else
+        draw_space(self,g,x,top-108,inner,103,vmath.vector4(.76,.86,1,1))
+        draw_world_preview(self,entry,ARCHIVE_DOSSIER_SLOT,x,top-108,94)
+        caption="ПЛАНЕТА ИЗ СОХРАНЕНИЯ"
     end
+    add_text(self,x,top-172,compact_species_name(caption,inner-12,.45),.45,COLORS.accent)
     if self.android_probe then
-        local key=("%d/%d/%d/%d/%s"):format(self.world_index,self.world.meta.seed,self.world.meta.year,
-            painted and region.id or 0,painted and region.biome or "neutral")
+        local key=("%d/%d/%d/%d/%s"):format(index,entry.seed,entry.year,
+            painted and region.id or 0,painted and region.biome or "planet")
         if self.archive_dossier_probe~=key then
             self.archive_dossier_probe=key
             print("EON ARCHIVE CURRENT ART "..key)
         end
     end
-    if not preview then return end
-    local ocean=HabitatReadout.ocean_area_share(self.world.planet.map)
-    local readings={
-        {"ВИДОВ",integer(preview.living_species),COLORS.producer},
-        {"ПОПУЛЯЦИЯ",archive_population(preview.population),COLORS.text},
+    for i,r in ipairs({
+        {"ЖИВЫХ ВИДОВ",integer(preview.living_species),COLORS.producer},
         {"ОБЩЕСТВ",integer(preview.living_societies),COLORS.selected},
-        {"ОКЕАН ПО КАРТЕ",ocean and ("~"..integer(ocean*100).."%") or "—",COLORS.migration},
-    }
-    for i,r in ipairs(readings) do
-        local y=top-(i<=2 and 211 or 253)
+    }) do
         local cx=x+(i%2==1 and -1 or 1)*inner*.25
-        add_box(self,cx,y,inner*.5-3,38,COLORS.panel_alt)
-        add_text(self,cx,y+6,r[2],.59,r[3])
-        add_text(self,cx,y-11,r[1],.37,COLORS.muted)
+        add_box(self,cx,top-206,inner*.5-3,42,COLORS.panel_alt)
+        add_text(self,cx,top-198,r[2],.70,r[3])
+        add_text(self,cx,top-216,r[1],.37,COLORS.muted)
+    end
+    local chapter=preview.chapter
+    add_box(self,x,top-258,inner,47,COLORS.panel_alt)
+    if chapter then
+        add_text(self,x,top-248,"ХРОНИКА · ГОД "..integer(chapter.year),.42,COLORS.accent)
+        add_text(self,x,top-267,compact_species_name(chapter.title,inner-10,.47),.47,COLORS.text)
+    else
+        add_text(self,x,top-258,"ХРОНИКА ПОКА ПУСТА",.44,COLORS.muted)
     end
     local status,tone=archive_outcome(preview,entry.year)
-    add_text(self,x,top-289,compact_species_name(status,inner-8,.44),.44,tone)
-    add_button(self,x,bottom+62,inner,38,preview.stopped and "ОТКРЫТЬ ИТОГ" or "К НАБЛЮДЕНИЮ",
-        "world_open_"..self.world_index,true)
+    add_text(self,x,top-297,compact_species_name(status,inner-8,.41),.41,tone)
+    add_button(self,x,bottom+62,inner,38,preview.stopped and "ОТКРЫТЬ ИТОГ" or
+        (entry.active and "К НАБЛЮДЕНИЮ" or "ОТКРЫТЬ МИР"),"world_open_"..index,true)
 end
 
 local function archive_origin_label(mode)
@@ -5596,6 +5636,8 @@ local function draw_worlds(self, g)
     end
 
     add_button(self, g.width - g.margin - 65, g.height - 47, 120, 34, "НАЗАД", "world_close", false)
+    add_text(self,center,g.height-48,"ВЫБЕРИ КАРТОЧКУ ДЛЯ ПРОСМОТРА · ВРЕМЯ СТОИТ",.45,COLORS.muted)
+    local focus=self.archive_focus or self.world_index
     local gap = g.width * .018
     local dossier_width=width*.25
     local card_width=(width-dossier_width-gap*3)/3
@@ -5611,7 +5653,7 @@ local function draw_worlds(self, g)
     local star_tint = vmath.vector4(.76, .86, 1, 1)
     for index, entry in ipairs(self.world_slots) do
         local x = center - width * .5 + card_width * .5 + (index - 1) * (card_width + gap)
-        local accent = entry.active and COLORS.selected or COLORS.border
+        local accent = index==focus and COLORS.selected or COLORS.border
         add_box(self, x, bottom + card_height * .5, card_width, card_height, accent)
         add_box(self, x, bottom + card_height * .5, card_width - 3, card_height - 3, COLORS.panel)
         local live = entry.active and "  ·  АКТИВНА" or ""
@@ -5629,6 +5671,9 @@ local function draw_worlds(self, g)
                 entry.failed and COLORS.disaster or COLORS.accent)
         end
 
+        -- Choosing the preview is read-only and does not open or create a world.
+        local pick=add_box(self,x,card_top-126,card_width-4,252,vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1]={node=pick,action="world_focus_"..index}
         local detail_y = bottom + card_height*.40
         if entry.preview then
             local preview=entry.preview
@@ -5664,9 +5709,9 @@ local function draw_worlds(self, g)
                 "ЗАМЕНИТЬ", "world_replace_" .. index, false)
         end
     end
-    local current=self.world_slots[self.world_index]
-    if current then
-        draw_archive_dossier(self,current,center+width*.5-dossier_width*.5,bottom,dossier_width,card_height)
+    local selected=self.world_slots[focus]
+    if selected then
+        draw_archive_dossier(self,g,selected,focus,center+width*.5-dossier_width*.5,bottom,dossier_width,card_height)
     end
     if self.world_status then
         add_text(self, center, 38, self.world_status, .55,
@@ -6025,9 +6070,25 @@ local function render(self)
         local record=ChronicleView.recorded_site(self.world,self.history_visit,recipient and "recipient" or nil)
         if record then
             local center=g.width*.5
-            add_box(self,center,124,recipient and 346 or 310,24,COLORS.panel)
-            local label=recipient and "ПОЛУЧАТЕЛЬ · РЕГИОН %d  ·  ГОД %d" or "РЕГИОН ЗАПИСИ %d  ·  ГОД %d"
-            add_text(self,center,124,label:format(record.region_id,record.year),.54,COLORS.text)
+            local followup=not recipient and self.selected_region==record.region_id
+                and require("scripts.chronicle_foundation_followup").read(self.world,record)
+            if followup then
+                local readout_w=math.min(390,math.max(190,2*(g.side_left-center-25)))
+                local scale=math.min(1,readout_w/355)
+                add_box(self,center,146,readout_w,63,COLORS.panel)
+                add_text(self,center,166,("ОСНОВАН · РЕГИОН %d · %d Г."):format(record.region_id,record.year),.48*scale,COLORS.muted)
+                add_text(self,center,146,followup.title,.57*scale,COLORS.selected)
+                add_text(self,center,126,followup.line,.49*scale,COLORS.text)
+                if self.android_probe and self.last_foundation_followup~=record.event_id then
+                    self.last_foundation_followup=record.event_id
+                    print(("EON FOUNDATION MAP event=%d town=%s region=%d founded=%d current=%d"):format(
+                        record.event_id,followup.town,followup.region,followup.founded,followup.current))
+                end
+            else
+                add_box(self,center,124,recipient and 346 or 310,24,COLORS.panel)
+                local label=recipient and "ПОЛУЧАТЕЛЬ · РЕГИОН %d  ·  ГОД %d" or "РЕГИОН ЗАПИСИ %d  ·  ГОД %d"
+                add_text(self,center,124,label:format(record.region_id,record.year),.54,COLORS.text)
+            end
             add_button(self,center,94,226,33,"ВЕРНУТЬСЯ К ЗАПИСИ","history_return",true)
         end
     end
@@ -6285,6 +6346,7 @@ local function apply_world_action(self, action)
         require("scripts.chronicle_start_view").close(self)
         Navigation.enter_worlds(self)
         self.confirm_slot, self.world_status = nil, nil
+        self.archive_focus=self.world_index
         self.archive_previews = self.archive_previews or {}
         self.world_slots = WorldSlots.list(self.world_index, self.world, self.save_blocked, self.archive_previews)
     elseif action == "world_close" then
@@ -6399,6 +6461,11 @@ local function apply_world_action(self, action)
             elseif #(self.seed_entry or "")<10 then
                 self.seed_entry=(self.seed_entry or "")..tostring(entered_digit)
             end
+            return
+        end
+        local focused=tonumber(action:match("^world_focus_(%d+)$"))
+        if focused and self.world_slots[focused] and not self.confirm_slot and not self.seed_slot then
+            self.archive_focus=focused
             return
         end
         local requested_replace = tonumber(action:match("^world_replace_(%d+)$"))

@@ -65,6 +65,55 @@ function M.read(w,e)
     return {title="Началось восстановление",previous=prior,
         body=opening..("К %d-му году общество пять лет подряд сохраняло устойчивость, а снабжение держалось. Тогда началось восстановление."):format(e.year)}
 end
+-- An illustration of the site today is not proof of where the civic crisis
+-- happened. Use only a retained founding and a living town of that exact
+-- society at that site; never borrow a later successor or another settlement.
+function M.present_site(w,e)
+    local h=w and w.chronicle
+    local c=w and w.civilization
+    local map=w and w.planet and w.planet.map
+    local year=w and w.meta and w.meta.year
+    if not (type(h)=="table" and type(h.entries)=="table" and type(h.lifecycle_events)=="table"
+        and type(c)=="table" and type(c.societies)=="table" and type(c.settlements)=="table"
+        and type(map)=="table" and type(map.regions)=="table" and natural(year) and type(e)=="table"
+        and (e.kind=="rebuilding" or e.kind=="decline") and occurrence(h,e) and e.year<=year) then return end
+    local society
+    for _,v in ipairs(c.societies) do
+        if type(v)=="table" and v.id==e.society_id then
+            if society then return end
+            society=v
+        end
+    end
+    if not (society and society.extinct==false and type(society.population)=="number"
+        and society.population>0 and society.population<math.huge and natural(society.origin_year)
+        and society.origin_year<e.year) then return end
+    local origin,anchor
+    for _,entry in ipairs(h.entries) do
+        if type(entry)=="table" and entry.source=="civilization" and entry.kind=="founding"
+            and entry.society_id==society.id then
+            if origin then return end
+            origin=entry
+            anchor=require("scripts.society_origin").read(entry)
+            if not (anchor and natural(entry.id) and entry.id<e.id
+                and anchor.year==society.origin_year and anchor.species_id==society.species_id) then return end
+        end
+    end
+    if not anchor then return end
+    local town
+    for _,t in ipairs(c.settlements) do
+        if type(t)=="table" and t.region_id==anchor.region_id and type(t.population)=="number" and t.population>0 then
+            if town or t.civilization_id~=society.id or t.population>=math.huge then return end
+            town=t
+        end
+    end
+    if not (town and type(town.id)=="string" and town.id~="") then return end
+    local entry=map.regions[anchor.region_id]
+    if type(entry)~="table" or entry.id~=anchor.region_id then return end
+    local region=require("scripts.chronicle_art").habitat_region(w,entry)
+    if not region then return end
+    return {region=region,year=year,founding_id=origin.id,settlement_id=town.id}
+end
+
 function M.subject(w,e)
     local recorded=e.subject_name
     if type(recorded)~="string" or recorded=="" then return e.title end
