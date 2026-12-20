@@ -1,4 +1,6 @@
 images { image: "/hybrid/story_fauna/grazer_hump.png" }
+images { image: "/hybrid/story_fauna/citizen_grazer_hump_tools.png" }
+images { image: "/hybrid/story_fauna/citizen_grazer_hump_ranges.png" }
 margin: 2
 extrude_borders: 3
 inner_padding: 1

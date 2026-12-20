@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="704" height="880" viewBox="0 0 704 880">
+<title>Сотканный дорожный покров, запасные знаки и ручная веха сезонных маршрутов</title>
+<defs>
+ <linearGradient id="cloth" x1="26%" y1="0%" x2="83%" y2="100%"><stop stop-color="#adc697"/><stop offset=".27" stop-color="#769b82"/><stop offset=".53" stop-color="#3d7771"/><stop offset=".74" stop-color="#406b59"/><stop offset="1" stop-color="#253c42"/></linearGradient>
+ <linearGradient id="line" x1="3%" y1="20%" x2="78%" y2="100%"><stop stop-color="#e4d7a4"/><stop offset=".52" stop-color="#ba9e72"/><stop offset="1" stop-color="#745848"/></linearGradient>
+ <linearGradient id="grain" x1="0%" y1="34%" x2="100%" y2="56%"><stop stop-color="#594634"/><stop offset=".36" stop-color="#b59a6c"/><stop offset=".62" stop-color="#a47e50"/><stop offset="1" stop-color="#634532"/></linearGradient>
+ <linearGradient id="tab" x1="5%" y1="0%" x2="84%" y2="96%"><stop stop-color="#f8d38b"/><stop offset=".59" stop-color="#be884a"/><stop offset="1" stop-color="#885242"/></linearGradient>
+ <linearGradient id="pouch" x1="6%" y1="0%" x2="89%" y2="90%"><stop stop-color="#928465"/><stop offset=".53" stop-color="#65674f"/><stop offset="1" stop-color="#343e37"/></linearGradient>
+ <pattern id="weave" width="12" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><path d="M2 2h7M4.5 6.5h7m-7 4h3" stroke="#dbdcac" stroke-width="1.35" opacity=".24"/><path d="M0 4h6m2 4h3m-9 2h2" stroke="#2b524e" stroke-width="1.25" opacity=".4"/></pattern>
+ <path id="cloak" d="M156 205Q199 124 276 94Q314 79 344 82Q370 83 389 97Q357 110 341 131Q314 145 301 162Q276 193 246 200Q213 215 198 263Q192 285 187 306Q178 341 158 370Q152 395 153 407Q144 423 135 439Q125 435 113 425L112 412L102 407L112 385L109 370L121 353Q105 313 119 280Q128 243 156 205Z"/>
+ <clipPath id="sh"><use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#cloak"/></clipPath>
+ <!-- Both far-paw cushions remain the same original paw. A short gap in
+      the object follows the foredigit crossing in front of this handle. -->
+ <mask id="far"><path fill="white" d="M0 0H704V880H0Z"/><path d="M529 462Q544 452 557 459Q565 469 552 481Q541 496 525 495Q509 496 512 482Q518 469 529 462Z M522 504Q532 504 540 514Q556 506 568 517Q569 531 550 535Q531 549 519 530Q508 509 522 504Z" fill="black"/></mask>
+</defs>
+<g stroke-linecap="round" stroke-linejoin="round">
+ <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#cloak" x="4" y="5" fill="#273330" opacity=".77"/>
+ <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#cloak" fill="url(#cloth)" stroke="#2a4944" stroke-width="3.4"/>
+ <g clip-path="url(#sh)">
+   <path d="M99 361 Q137 344 155 300Q165 275 171 240Q182 200 229 161Q193 218 188 249Q183 291 165 330Q150 351 145 379L122 420Z" fill="#264943" opacity=".69"/>
+   <path d="M132 274 Q145 235 167 215Q195 184 207 162Q247 125 292 111Q323 96 365 98Q304 117 287 133Q222 153 202 189Q186 219 166 232Q148 256 146 293Z" fill="#b9c9a0" opacity=".41"/>
+   <path d="M120 293Q165 276 174 225Q198 174 230 155M111 323Q146 312 153 294Q168 274 179 243M159 357Q195 295 199 260Q200 240 215 227" stroke="#d2d9a8" stroke-width="2.2" fill="none" opacity=".23"/>
+   <path d="M106 389Q126 411 154 384Q171 373 179 353M114 418Q134 420 151 402Q169 385 184 362" stroke="#27443a" stroke-width="10" fill="none"/>
+   <path d="M104 388Q125 406 155 380Q174 366 178 351M110 418Q134 416 150 398Q171 382 184 360" stroke="#e4c389" stroke-width="3.2" fill="none"/>
+   <path d="M92 80h302v381H92Z" fill="url(#weave)"/>
+ </g>
+ <path d="M345 97Q310 109 271 143Q245 187 213 201Q206 208 214 215Q251 204 283 159Q319 129 359 105Z" fill="url(#line)" stroke="#626858" stroke-width="2.3"/>
+ <path d="M343 101Q296 122 278 148Q243 193 219 207" fill="none" stroke="#f4dc9e" stroke-width="2.6" stroke-dasharray="3 4"/>
+ <path d="M186 329Q162 367 155 403Q151 438 150 469L159 476L167 473Q171 417 178 384L197 347Z" fill="url(#line)" stroke="#62574a" stroke-width="2.6"/>
+ <path d="M188 345Q165 392 161 463" fill="none" stroke="#dacf9c" stroke-width="2.1" stroke-dasharray="2.4 4"/>
+ <path d="M120 480Q123 462 146 461L173 471Q190 483 184 511Q179 539 171 549Q152 560 128 547L117 533Q110 510 120 480Z" fill="url(#pouch)" stroke="#303b35" stroke-width="3.2"/>
+ <path d="M117 493Q125 471 147 467L177 480L181 492Q158 518 125 510Z" fill="url(#line)" stroke="#6e624d" stroke-width="2.2"/>
+ <path d="M126 507Q148 513 174 491M123 533Q136 549 162 546" fill="none" stroke="#d7c58e" stroke-width="2" stroke-dasharray="4 4"/>
+ <path d="M128 467q-1-12 9-16l31 12 6 12q-23-8-34-4Z" fill="#719987" stroke="#40574e" stroke-width="2.2"/>
+ <path d="M133 459q9-4 18 2l15 7" fill="none" stroke="#bbc7a0" stroke-width="2.3"/>
+ <g mask="url(#far)">
+   <path d="M563 287Q569 282 572 291Q574 301 568 310L558 343L551 385L550 441L550 494L542 591L538 668Q535 683 529 689Q524 689 525 678L527 617L534 515L534 449L536 390L544 335L549 310L545 294L550 284L555 290L557 312Z" fill="url(#grain)" stroke="#564331" stroke-width="3.5"/>
+   <path d="M564 301Q562 318 548 351Q540 419 544 491Q538 582 532 669M548 363l6-26m-12 35-2 30m-2 156 3-37" fill="none" stroke="#dfc198" stroke-width="2.4"/>
+   <path d="M538 441q5 4 14 0l-2 96q-15 4-18-1Z" fill="#685046" stroke="#453935" stroke-width="2.2"/>
+   <path d="M535 448q9 3 15-1m-15 9q8 3 14-1m-15 10q8 3 15-1m-15 11q9 2 14-2m-15 42q9 2 13-1m-13 9q9 2 13-1m-13 10q9 2 12-1" stroke="#e2be86" stroke-width="2.5" fill="none"/>
+   <!-- Rotatable wooden slat rests in the fork. The broad tails and
+        alternating color cuts can be recognized without text. -->
+   <path d="M553 300Q568 299 582 303L617 307L621 314Q584 316 559 309L552 308Z" fill="url(#grain)" stroke="#694c38" stroke-width="2.6"/>
+   <path d="M580 306Q601 308 622 315Q644 323 669 322L655 334L667 344Q639 351 616 337Q594 328 579 331Q568 322 580 306Z" fill="url(#tab)" stroke="#8f6645" stroke-width="2.3"/>
+   <path d="M581 311Q612 313 627 323Q639 330 662 325M581 327Q600 327 616 333Q637 345 658 342" fill="none" stroke="#f8dc99" stroke-width="2.1"/>
+   <path d="M614 316L626 320L638 331L628 335L617 326L604 324Z" fill="#48776f"/>
+   <path d="M570 315Q587 316 601 324Q609 331 630 332L614 339L625 350Q605 354 593 344Q579 338 565 340Q561 330 570 315Z" fill="#6d9d89" stroke="#496b5d" stroke-width="2.2"/>
+   <path d="M568 337Q580 335 590 342Q607 349 619 349M571 320Q583 322 590 327" fill="none" stroke="#bdcea0" stroke-width="2"/>
+   <path d="M552 304l15 6m-17 1 16 6m-18 1 15 5" fill="none" stroke="#e4c495" stroke-width="3"/>
+ </g>
+</g>
+</svg>

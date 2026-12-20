@@ -82,3 +82,73 @@ local function run(seed,lineidx,found,site,chapter,early,later,early_id,later_id
 end
 run(1047290,1,87,93,77,99,120,86,103,1129239951)
 run(3874973,3,159,93,207,171,192,218,249,526219694)
+
+-- Broad-backed grazer_b: an adult's same signed pose at two ordinary
+-- settlement capabilities, not shared costume or actual recorded work.
+local function hump(seed,found,site,early,later,early_id,later_id,key,death,late_metal)
+    local w=assert(W.new_standard(seed,true,true))
+    local function step(target)
+        while w.meta.year<target do
+            local r=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,r);w.rng_states.biosphere=r:get_state()
+            if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+        end
+    end
+    assert(Fauna.shape(Names.find(w,"grazer"),seed)=="grazer_b" and #w.civilization.societies==0)
+    step(found)
+    local f=assert(Reader.select(w,1,1))
+    assert(f.line.founding.year==found and f.line.founding.region_id==site
+        and P.describe(f.line,f.person).file=="grazer_hump")
+    assert(not S.resolve(w,f.line,f.person,S.date(w,f.line,f.person)))
+    step(early)
+    local v=assert(Reader.select(w,1,2))
+    local l,p=v.line,v.person
+    local face=assert(P.describe(l,p))
+    assert(l.portrait_base.f=="grazer_b" and face.body=="grazer_hump" and p.portrait.k==key
+        and p.first_seen<early and p.adult_year<=early and Tree.index(l,early).parents[2]==1)
+    local old=assert(S.resolve(w,l,p,S.date(w,l,p,early_id)))
+    assert(old.source==early_id and old.kit==1 and P.civic_image(l,p,old)=="citizen_grazer_hump_tools")
+    assert(#S.history(w,l,p)==0 and #G.rows({world=w,world_index=1},v)==0)
+    step(later)
+    local stamp=E.Save.boundary_stamp(w)
+    local rows=G.rows({world=w,world_index=1},v)
+    assert(#rows==2 and rows[1].event_id==early_id and rows[1].year==early and rows[2].event_id==later_id and rows[2].year==later)
+    local a,b=rows[1].outfit,rows[2].outfit
+    assert(a.style==C.list[1].name and b.style==C.subsistence.pastoral.technology and b.kit==2)
+    assert(P.civic_image(l,p,b)=="citizen_grazer_hump_ranges" and P.comparison_pair(l,p,a,b))
+    assert(p.status=="resident" and not p.death_year and Tree.index(l,later).parents[2]==1)
+    for _,style in ipairs({C.subsistence.aquatic.technology,C.list[2].name,C.list[3].name}) do
+        local wrong=copy(b);wrong.style=style;assert(not P.civic_image(l,p,wrong))
+    end
+    local wrong=copy(b);wrong.material_source=a.source;assert(not P.civic_image(l,p,wrong))
+    wrong=copy(b);wrong.material=a.material;assert(not P.civic_image(l,p,wrong))
+    wrong=copy(b);wrong.year=later+1
+    assert(not S.resolve(w,l,p,{year=wrong.year,live=true}))
+    local had=p.adult_year;p.adult_year=later+1
+    assert(not P.civic_image(l,p,b) and not S.resolve(w,l,p,{year=later,live=true}) and #S.history(w,l,p)==0)
+    p.adult_year=had
+    local kin=Tree.index(l,later).parents[2]
+    local proof
+    for _,e in ipairs(w.chronicle.entries) do if e.id==later_id then proof=e;break end end
+    assert(proof and proof.source=="civilization" and proof.kind=="technology"
+        and proof.society_id==l.society_id and proof.region_id==0)
+    local duplicate=copy(proof);w.chronicle.entries[#w.chronicle.entries+1]=duplicate
+    assert(#S.history(w,l,p)==0 and not S.resolve(w,l,p,{year=later,live=true}))
+    w.chronicle.entries[#w.chronicle.entries]=nil
+    local body=l.portrait_base.body;l.portrait_base.body="grazer_upright"
+    assert(not P.reconstructed_body(l,p) and P.civic_image(l,p,b)~="citizen_grazer_hump_ranges")
+    l.portrait_base.body=body
+    local past=assert(S.resolve(w,l,p,S.date(w,l,p,early_id)))
+    local after=assert(P.describe(l,p))
+    assert(past.source==old.source and past.year==old.year and past.style==old.style
+        and face.file==after.file and face.flip==after.flip and face.variation==after.variation
+        and Tree.index(l,later).parents[2]==kin and E.Save.boundary_stamp(w)==stamp)
+    step(late_metal)
+    local archive=assert(Reader.select(w,1,2))
+    assert(archive.person.portrait.k==key and archive.person.death_year==death and archive.person.status=="dead")
+    local past_rows=G.rows({world=w,world_index=1},archive)
+    assert(#past_rows==2 and past_rows[1].event_id==early_id and past_rows[2].event_id==later_id
+        and Fauna.shape(Names.find(w,"grazer"),seed)=="grazer_b")
+    print("GRAZER HUMP GALLERY PASS",seed,p.id,p.name,p.portrait.k,a.year,b.year,b.source,stamp)
+end
+hump(128,116,34,128,149,125,144,232092343,157,176)
+hump(14,117,35,129,150,84,97,2122927564,156,196)

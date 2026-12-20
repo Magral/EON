@@ -62,9 +62,6 @@ local function context(w,line,p)
         and line.founding.year==line.origin_year and line.founding.society_id==line.society_id
         and line.founding.settlement_id==line.settlement_id and line.species_id==p.species_id
         and p.lineage_id==line.id and p.portrait and p.portrait.v==1) then return end
-    -- Old stamped wardrobes and proven technologies remain in the world.
-    -- The new shoulders and native grips do not yet have fitted clothing.
-    if Portrait.reconstructed_body(line,p)=="grazer_hump" then return end
     local form=shape(line.portrait_base)
     if not form or line.portrait_base.s~=line.species_id then return end
     local society
@@ -75,12 +72,14 @@ local function context(w,line,p)
         end
     end
     if not (society and society.species_id==line.species_id and society.origin_year==line.origin_year) then return end
+    local hump=Portrait.reconstructed_body(line,p)=="grazer_hump"
+    if line.portrait_base.body=="grazer_hump" and (not hump or society.subsistence~="pastoral") then return end
     local facts={}
     for i,tech in ipairs(Civic.list) do
         local id,name=Civic.native_outcome(society,tech)
         if society.technologies and society.technologies[i]==id then facts[name]=stages[id] end
     end
-    return form,society,facts
+    return form,society,facts,hump
 end
 
 local function earlier(a,b) return a.year<b.year or a.year==b.year and a.id<b.id end
@@ -134,13 +133,15 @@ local function outfit(form,when,first,milestones,mechanical,mechanical_name,wate
 end
 
 function M.resolve(w,line,p,when)
-    local form,society,facts=context(w,line,p)
+    local form,society,facts,hump=context(w,line,p)
     if not (form and when and natural(when.year) and (not when.live or when.year==w.meta.year)
         and when.year>=p.first_seen and when.year<=w.meta.year
         and (not p.death_year or when.year<=p.death_year)
         and (not line.untraced or when.year<line.untraced)) then return end
-    local milestones,mechanical,name=evidence(w,society,facts,when)
-    return outfit(form,when,society.origin_year,milestones,mechanical,name,line.portrait_base.f=="filter_a")
+    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump)
+    local look=outfit(form,when,society.origin_year,milestones,mechanical,name,line.portrait_base.f=="filter_a")
+    if hump and (not look or ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
+    return look
 end
 
 local function registered(w,line,p)
@@ -217,7 +218,7 @@ end
 -- retrospective filling of missing source events. An old milestone before
 -- first observation can determine the existing kit but cannot be a picture.
 function M.history(w,line,p)
-    local form,society,facts=context(w,line,p)
+    local form,society,facts,hump=context(w,line,p)
     if not form or not registered(w,line,p) then return {} end
     local state,death,lost=p.status,p.death_year,line.untraced
     if (state~="resident" and state~="dead" and state~="untraced")
@@ -239,7 +240,13 @@ function M.history(w,line,p)
     for _,e in ipairs(anchors) do
         local when={year=e.year,id=e.id}
         local look=outfit(form,when,society.origin_year,milestones,mechanical,name,line.portrait_base.f=="filter_a")
-        local key=look and Portrait.comparison_key(line,p,look,false)
+        local key
+        if look then
+            -- Do not let an unsupported later stage displace the two
+            -- fitted historic pages for this body.
+            if hump then key=Portrait.civic_image(line,p,look)
+            else key=Portrait.comparison_key(line,p,look,false) end
+        end
         if key and key~=prev then
             if e.year>p.first_seen and ids[e.id]==1 and ids[look.source]==1 and ids[look.material_source]==1 then
                 rows[#rows+1]={year=e.year,event_id=e.id,when=when,outfit=look,is_current=false}

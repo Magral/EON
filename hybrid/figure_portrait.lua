@@ -153,6 +153,7 @@ local civic_plates={
     plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
     plant_mobile_frond={form=4,sw=720,sh=760},
     grazer_upright={form=2,sw=620,sh=840},
+    grazer_hump={form=2,sw=704,sh=880},
     grazer_a={form=2,sw=636,sh=419,fx=.93,fy=.18,mw=1.76,mh=2.42},
 }
 local function late_filter_image(era)
@@ -171,6 +172,14 @@ function M.civic_frame(l,p,era)
     local spec=f and not f.plan and civic_plates[f.file]
     if not spec or era.form~=spec.form then return false end
     if l.portrait_base.body=="grazer_upright" and f.file~="grazer_upright" then return false end
+    -- These two plates fit only the confirmed broad-bodied adult. Never
+    -- transplant them to the ecological quad or a different working limb.
+    if l.portrait_base.body=="grazer_hump" then
+        local c=require "scripts.civic_technology_rules"
+        return f.file=="grazer_hump" and type(p.adult_year)=="number" and era.year>=p.adult_year
+            and ((era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
+              or (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.pastoral.technology))
+    end
     if (f.file=="grazer_a" or f.file=="grazer_upright") and era.kit==2 then
         local c=require "scripts.civic_technology_rules"
         return type(p.adult_year)=="number" and era.year>=p.adult_year
@@ -215,6 +224,9 @@ function M.civic_image(l,p,era)
     if M.reconstructed_body(l,p)=="grazer_upright" then
         return era.kit==1 and "citizen_grazer_upright_tools" or "citizen_grazer_upright_ranges"
     end
+    if M.reconstructed_body(l,p)=="grazer_hump" then
+        return era.kit==1 and "citizen_grazer_hump_tools" or "citizen_grazer_hump_ranges"
+    end
     if f=="grazer_a" and era.kit==2 then return "citizen_grazer_ranges" end
     if M.reconstructed_body(l,p)=="filter_b_swimming" then
         return era.kit==2 and "citizen_filter_swimming_bed" or "citizen_filter_swimming_metal"
@@ -227,6 +239,7 @@ local pairs_for_gallery={
     citizen_mobile_frond_tools="citizen_mobile_frond_cultivation",
     citizen_grazer_a="citizen_grazer_ranges",
     citizen_grazer_upright_tools="citizen_grazer_upright_ranges",
+    citizen_grazer_hump_tools="citizen_grazer_hump_ranges",
     citizen_filter_b_bed="citizen_filter_b_frame",
     citizen_filter_swimming_bed="citizen_filter_swimming_metal",
     citizen_filter_a_metal="citizen_filter_a_city",
