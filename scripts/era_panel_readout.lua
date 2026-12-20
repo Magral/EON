@@ -1,6 +1,7 @@
 -- Presentation only: a tracked era, recorded capabilities and the next
 -- named stage are different claims. An estimate never becomes a discovery.
 local CivicTech=require "scripts.civic_technology_rules"
+local Technology=require "scripts.technology"
 local M={}
 local function known_labels()
     local out={}
@@ -17,7 +18,7 @@ function M.mastered(v)
         if labels[opened[i]] then return opened[i],labels[opened[i]] end
     end
 end
-function M.read(v,t,eras,materials)
+function M.read(v,t,eras,materials,population)
     local stage=t.era+1
     local record=t.history or {}
     local year
@@ -34,11 +35,17 @@ function M.read(v,t,eras,materials)
         out.target={kind="tech",name=name,
             knowledge=v.knowledge or 0,needed_knowledge=next_tool.knowledge,
             materials=materials or 0,needed_materials=next_tool.materials}
+        out.target.requirements={
+            {key="knowledge",value=out.target.knowledge,needed=out.target.needed_knowledge,
+                met=out.target.knowledge>=out.target.needed_knowledge},
+            {key="materials",value=out.target.materials,needed=out.target.needed_materials,
+                met=out.target.materials>=out.target.needed_materials}
+        }
     else
         -- Era zero has no research quota. At later tiers this number is
         -- research only, not a percent-complete estimate of the transition.
         out.target={kind="era",name=next_stage.name,
-            research=t.era>0 and t.progress or nil}
+            research=t.era>0 and t.progress or nil,requirements=Technology.requirements(v,t,population)}
     end
     return out
 end

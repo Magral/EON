@@ -3512,10 +3512,11 @@ local function draw_technology_panel(self,g)
     local x_left=g.margin+scene_w*.5
     -- The inhabited settlement is current context, not the location
     -- of an era transition or an illustrated claim about a future era.
-    local town_count,leading,materials=0,nil,0
+    local town_count,leading,materials,population=0,nil,0,0
     for _,settlement in ipairs(c.settlements) do
         if settlement.civilization_id==v.id and settlement.population>0 then
             town_count=town_count+1
+            population=population+settlement.population
             materials=materials+math.max(0,settlement.materials or 0)
             if not leading or settlement.population>leading.population or
                 (settlement.population==leading.population and settlement.region_id<leading.region_id) then
@@ -3542,8 +3543,7 @@ local function draw_technology_panel(self,g)
             " · "..integer(leading.population).." ЖИТ.",.44,COLORS.text)
     end
 
-    local read=require("scripts.era_panel_readout").read(v,t,eras,materials)
-    local inset=10
+    local read=require("scripts.era_panel_readout").read(v,t,eras,materials,population)
     local left_edge=x_right-info_w*.5
     local function named(cx,cy,width,name,scale,tint)
         local node=add_text(self,cx,cy,name,scale,tint)
@@ -3576,58 +3576,74 @@ local function draw_technology_panel(self,g)
         add_text(self,cx,303,current and "СЕЙЧАС" or (past and "РАНЬШЕ" or (target and "СЛЕДУЮЩАЯ" or "ВПЕРЕДИ")),.31,tint)
     end
 
-    local mastered_w=info_w*.425
-    local mastered_x=left_edge+mastered_w*.5
-    local target_w=info_w-mastered_w-gap
-    local target_x=left_edge+mastered_w+gap+target_w*.5
-    add_box(self,mastered_x,242,mastered_w,94,COLORS.panel_alt)
-    add_box(self,target_x,242,target_w,94,COLORS.panel_alt)
-    add_box(self,mastered_x,287,mastered_w,2,COLORS.accent)
-    add_box(self,target_x,287,target_w,2,COLORS.migration)
-    add_text(self,mastered_x,272,"ОСВОЕНО",.43,COLORS.accent)
-    named(mastered_x,246,mastered_w-16,read.mastered or "Нет записи",.50,
+    -- Wide, stacked rows keep the completed discovery and the next goal
+    -- visually distinct even when a native technology name wraps.
+    local detail=provenance.target(self,v)
+    local action_w=detail and 120 or 0
+    local discovery_x=x_right-action_w*.5
+    add_box(self,x_right,259,info_w,56,COLORS.panel_alt)
+    add_box(self,x_right,287,info_w,1.5,COLORS.accent)
+    add_text(self,discovery_x,275,"ОСВОЕННАЯ ТЕХНОЛОГИЯ",.42,COLORS.accent)
+    named(discovery_x,251,info_w-action_w-14,read.mastered or "Подтверждённых записей нет",.53,
         read.mastered and COLORS.text or COLORS.muted)
-    if provenance.target(self,v) then
-        add_button(self,mastered_x,209,mastered_w-16,23,"КАК ОТКРЫЛИ","technology_provenance_open",false)
-    else
-        add_text(self,mastered_x,207,read.mastered and "ТЕХНОЛОГИЯ ОБЩЕСТВА" or "ОТКРЫТИЕ НЕ ПОДТВЕРЖДЕНО",.32,COLORS.muted)
-    end
-    local target=read.target
-    add_text(self,target_x,272,target and (target.kind=="tech" and "БЛИЖАЙШАЯ ТЕХНОЛОГИЯ" or "СЛЕДУЮЩИЙ РУБЕЖ")
-        or "ПРЕДЕЛ ЭПОХ",.43,COLORS.migration)
-    named(target_x,246,target_w-16,target and target.name or "Дальше нет ступеней",.52,COLORS.text)
-    if target and target.kind=="tech" then
-        add_text(self,target_x,219,"ЗНАНИЯ "..number(target.knowledge).."/"..number(target.needed_knowledge)
-            .." · МАТЕРИАЛЫ "..number(target.materials).."/"..number(target.needed_materials),.35,COLORS.muted)
-        add_text(self,target_x,205,"ТЕХНОЛОГИЯ ЕЩЁ НЕ ОСВОЕНА",.33,COLORS.migration)
-    elseif target then
-        add_text(self,target_x,219,target.research and ("ИССЛЕДОВАНИЯ К РУБЕЖУ · "..integer(target.research*100).."%")
-            or "ЭТО ЦЕЛЬ, А НЕ ОТКРЫТИЕ",.36,COLORS.muted)
-        add_text(self,target_x,205,"ПЕРЕХОД ЕЩЁ НЕ СОСТОЯЛСЯ",.34,COLORS.migration)
+    if detail then
+        add_button(self,left_edge+info_w-70,253,120,26,"КАК ОТКРЫЛИ","technology_provenance_open",false)
     end
 
-    local stat_gap=5
-    local stat_w=(info_w-stat_gap*3)/4
-    local stats={
-        {"ЖИТЕЛИ",integer(v.population),COLORS.text},
-        {"ПОСЕЛЕНИЯ",integer(town_count),COLORS.accent},
-        {"ОБУЧЕНИЕ",integer(t.education*100).."%",COLORS.selected},
-        {"ЭНЕРГИЯ",integer(t.energy_access*100).."%",COLORS.season}
-    }
-    for index,item in ipairs(stats) do
-        local cx=left_edge+(index-.5)*stat_w+(index-1)*stat_gap
-        add_box(self,cx,155,stat_w,58,COLORS.panel_alt)
-        add_text(self,cx,162,item[2],.59,item[3])
-        add_text(self,cx,140,item[1],.36,COLORS.muted)
+    local target=read.target
+    add_box(self,x_right,156,info_w,138,COLORS.panel_alt)
+    add_box(self,x_right,225,info_w,1.5,COLORS.migration)
+    add_text(self,x_right,213,target and (target.kind=="tech" and "СЛЕДУЮЩАЯ ТЕХНОЛОГИЯ" or "УСЛОВИЯ СЛЕДУЮЩЕЙ ЭПОХИ")
+        or "ПРЕДЕЛ ЭПОХ",.44,COLORS.migration)
+    named(x_right,194,info_w-18,target and target.name or "На этой шкале больше нет эпох",.60,COLORS.text)
+    if target then
+        local labels={civic="Освоено технологий",population="Жители поселений",industry="Индекс промышленности",
+            energy_access="Индекс доступа к энергии",research="Исследования",literacy="Грамотность",
+            infrastructure="Индекс инфраструктуры",network="Покрытие энергосети",knowledge="Знания",materials="Материалы"}
+        local shares={literacy=true,network=true}
+        local whole={civic=true,population=true}
+        local function value(key,n)
+            if shares[key] then return math.floor(n*100+1e-8).."%" end
+            if whole[key] then return tostring(math.floor(n)) end
+            return (string.format("%.2f",math.floor(n*100+1e-8)/100):gsub("%.?0+$",""):gsub("%.",","))
+        end
+        local open={}
+        local met=0
+        for _,row in ipairs(target.requirements) do
+            if row.met then met=met+1 end
+            if target.kind=="tech" or not row.met then open[#open+1]=row end
+        end
+        if #open==0 then
+            add_text(self,x_right,154,"УСЛОВИЯ ВЫПОЛНЕНЫ ПО ТЕКУЩИМ ДАННЫМ",.44,COLORS.accent)
+            add_text(self,x_right,129,"Переход проверяется на ходу.",.45,COLORS.muted)
+        end
+        for index=1,math.min(3,#open) do
+            local row=open[index]
+            local line=index-1
+            local cell_w=info_w
+            local cx=x_right
+            local cy=168-line*22
+            local tint=row.met and COLORS.accent or COLORS.selected
+            add_box(self,cx,cy,cell_w-12,19,COLORS.panel)
+            add_pie(self,cx-cell_w*.5+14,cy,6,6,tint)
+            local label=add_text(self,cx-cell_w*.5+23,cy,labels[row.key],.41,COLORS.text)
+            gui.set_pivot(label,gui.PIVOT_W)
+            local actual=row.value~=nil and value(row.key,row.value) or (row.key=="network" and "Нет сети" or "Нет данных")
+            local caption=actual.." / "..value(row.key,row.needed)
+            local mark=add_text(self,cx+cell_w*.5-11,cy,caption,.43,tint)
+            gui.set_pivot(mark,gui.PIVOT_E)
+        end
+        if #open>0 then
+            local summary="ТЕКУЩЕЕ / ТРЕБУЕТСЯ"
+            if target.kind=="era" then
+                summary=summary.."  ·  ВЫПОЛНЕНО "..met.." ИЗ "..#target.requirements
+                if #open>3 then summary=summary.."  ·  ЕЩЁ "..(#open-3).." НЕ ВЫПОЛНЕНО" end
+            end
+            add_text(self,x_right,97,summary,.36,COLORS.muted)
+        end
     end
-    local detail=add_text(self,left_edge+inset,111,
-        "ЗАПИСЬ ЗНАНИЙ "..integer(t.literacy*100).."%  ·  ПРОМЫШЛЕННОСТЬ "..integer(t.industry*100).."%  ·  ИССЛЕД. "..number(t.research),
-        .37,COLORS.text)
-    gui.set_pivot(detail,gui.PIVOT_W)
-    local ecological=add_text(self,left_edge+inset,86,
-        "НАГРУЗКА "..integer(t.environmental_load*100).."%  ·  ВЫБРОСЫ "..number(t.cumulative_emissions),
-        .37,t.environmental_load>.55 and COLORS.disaster or COLORS.muted)
-    gui.set_pivot(ecological,gui.PIVOT_W)
+    add_text(self,x_right,71,integer(v.population).." ЖИТ. В ОБЩЕСТВЕ  ·  ПОСЕЛЕНИЯ "..integer(town_count),
+        .42,COLORS.muted)
     if self.android_probe then
         local key=v.id..":"..t.era
         if key~=self.technology_focus_probe then

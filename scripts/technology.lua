@@ -11,6 +11,44 @@ local ERAS={
     {id="information",name="Глобальная координация",energy="Распределённые источники энергии"},
     {id="prespace",name="Орбитальные технологии",energy="Высокоплотные смешанные источники"}
 }
+-- These are the simulation's existing transition gates. The UI reads the
+-- same thresholds instead of treating accumulated research as overall readiness.
+local transition_gates={
+    [0]={{"civic",4},{"population",80},{"industry",.10},{"energy_access",.18}},
+    [1]={{"research",1.8},{"literacy",.24},{"infrastructure",.12}},
+    [2]={{"research",4.2},{"literacy",.52},{"energy_access",.42}},
+    [3]={{"research",8.5},{"literacy",.76},{"network",.90},{"infrastructure",.55},{"industry",.40}}
+}
+local function gate_value(key,v,t,population,science,power)
+    if key=="civic" then return v.tech_level
+    elseif key=="population" then return population
+    elseif key=="network" then
+        if positive(science.energy_demand)>0 then return power end
+    else return t[key] end
+end
+local function meets(value,needed) return type(value)=="number" and value>=needed end
+local function transition_ready(v,t,population,science,power)
+    local checks=transition_gates[t.era]
+    if not checks then return false end
+    for _,gate in ipairs(checks) do
+        if not meets(gate_value(gate[1],v,t,population,science,power),gate[2]) then return false end
+    end
+    return true
+end
+local function energy_coverage(science)
+    return science.energy_demand and science.energy_demand>0 and clamp(science.energy_coverage or 1,0,1) or 1
+end
+function M.requirements(v,t,population)
+    local rows={}
+    local science=v.science or {}
+    local power=energy_coverage(science)
+    for _,gate in ipairs(transition_gates[t.era] or {}) do
+        local key,needed=gate[1],gate[2]
+        local value=gate_value(key,v,t,population,science,power)
+        rows[#rows+1]={key=key,value=value,needed=needed,met=meets(value,needed)}
+    end
+    return rows
+end
 local function event(world,year,v,from,to)
     local events=world.civilization.events
     events[#events+1]={domain="technology",kind="era_transition",year=year,
@@ -74,7 +112,7 @@ local function step_society(world,v,year)
     local cooperation=clamp(v.culture.cooperation or .4,0,1)
     local science=v.science or {}
     local discoveries=science.discoveries or {}
-    local power=science.energy_demand and science.energy_demand>0 and clamp(science.energy_coverage or 1,0,1) or 1
+    local power=energy_coverage(science)
 
     -- Education and infrastructure compound slowly and depend on stable food supply.
     t.education=clamp(.12+t.infrastructure*.48+curiosity*.22+stability*.12,0,1)
@@ -137,20 +175,8 @@ local function step_society(world,v,year)
     t.cumulative_emissions=t.cumulative_emissions+emissions
     t.mineral_depletion=positive(t.mineral_depletion)+depleted
 
-    -- The pre-space transition uses measured grid coverage from Science.
-    local next_era=t.era
-    if t.era==0 and v.tech_level>=4 and population>=80 and t.industry>=.10 and t.energy_access>=.18 then
-        next_era=1
-    elseif t.era==1 and t.research>=1.8 and t.literacy>=.24 and t.infrastructure>=.12 then
-        next_era=2
-    elseif t.era==2 and t.research>=4.2 and t.literacy>=.52 and t.energy_access>=.42 then
-        next_era=3
-    elseif t.era==3 and t.research>=8.5 and t.literacy>=.76
-        and positive(science.energy_demand)>0 and power>=.90
-        and t.infrastructure>=.55 and t.industry>=.40 then
-        next_era=4
-    end
-    if next_era>t.era then
+    if transition_ready(v,t,population,science,power) then
+        local next_era=t.era+1
         local previous=t.era
         t.era=next_era
         t.technologies[#t.technologies+1]=ERAS[next_era+1].id

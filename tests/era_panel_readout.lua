@@ -21,3 +21,23 @@ assert(late.era==3 and #late.history==2 and #heir.technologies==3)
 pane=project({tech_level=4,technologies={"unknown"}},{era=4,progress=1,history={{era=3,year=571}}},9)
 assert(pane.target==nil and pane.next_stage==nil and pane.year==nil and pane.mastered==nil)
 print("EON EPOCH READOUT: native next target, known discoveries, no timing or acquisition inferred")
+
+-- UI shows the actual requirements, not only the tally of research.
+local function by_key(rows,key)
+    for _,row in ipairs(rows) do if row.key==key then return row end end
+end
+pane=EraPanel.read(early,progress,eras,.8,100)
+assert(#pane.target.requirements==2 and not by_key(pane.target.requirements,"materials").met)
+pane=EraPanel.read(heir,{era=0,industry=.099,energy_access=.18},eras,9,80)
+assert(by_key(pane.target.requirements,"population").met and by_key(pane.target.requirements,"energy_access").met)
+assert(not by_key(pane.target.requirements,"industry").met and by_key(pane.target.requirements,"industry").needed==.10)
+local power_state={era=3,research=8.5,literacy=.76,infrastructure=.55,industry=.40}
+local function late_gate(demand,coverage)
+    local v={tech_level=4,science={energy_demand=demand,energy_coverage=coverage}}
+    local r=EraPanel.read(v,power_state,eras,9,500).target.requirements
+    assert(#r==5 and by_key(r,"research").met and by_key(r,"literacy").met)
+    return by_key(r,"network")
+end
+assert(late_gate(0,1).value==nil and not late_gate(0,1).met)
+assert(late_gate(1,.899).value==.899 and not late_gate(1,.899).met)
+assert(late_gate(1,.90).value==.90 and late_gate(1,.90).met)
