@@ -6,13 +6,14 @@ local function step(w)
     local rng=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,rng);w.rng_states.biosphere=rng:get_state()
     if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
 end
-for _,case in ipairs({{1466206,93,119,1,"filter_b"},{104729,109,97,2,"grazer_a"}}) do
-    local seed,year,receipt,form,sprite=unpack(case)
+-- The retained natural recipe and the rendered body are two separate assertions.
+for _,case in ipairs({{1466206,93,119,1,"filter_b","filter_b_swimming"},{104729,109,97,2,"grazer_a","grazer_a"}}) do
+    local seed,year,receipt,form,source,sprite=unpack(case)
     local w=assert(S.new_standard(seed,true,true))
     while w.meta.year<year-1 do step(w) end
     local l=w.civilization.figures.lines[1];local p=l.people[1]
     local first=assert(Face.describe(l,p));local key=p.portrait.k
-    assert(first.file==sprite and not Style.resolve(w,l,p,Style.date(w,l,p)))
+    assert(l.portrait_base.f==source and first.file==sprite and not Style.resolve(w,l,p,Style.date(w,l,p)))
     local origin
     for _,e in ipairs(w.chronicle.entries) do
         if e.source=="civilization" and e.kind=="founding" and e.society_id==l.society_id then origin=e end
