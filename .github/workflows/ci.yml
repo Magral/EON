@@ -39,6 +39,16 @@ jobs:
           luajit tests/house_portfolio_choices.lua
           luajit tests/figure_personal_duties.lua
           luajit tests/figure_work_continuity.lua
+          luajit tests/chronicle_house_legacy.lua
+          visual_core="$(mktemp -d)"
+          trap 'rm -rf "$visual_core"' EXIT
+          visual_core_url="$(sed -n 's|^dependencies#0 = \(https://github.com/Magral/Defold-Visual-Core/archive/[0-9a-f]*\.zip\)$|\1|p' game.project)"
+          test -n "$visual_core_url"
+          curl -fsSL --retry 3 -o "$visual_core/core.zip" "$visual_core_url"
+          unzip -q "$visual_core/core.zip" -d "$visual_core"
+          visual_core_root="$(find "$visual_core" -mindepth 1 -maxdepth 1 -type d -name 'Defold-Visual-Core-*' -print -quit)"
+          test -f "$visual_core_root/visual_core/random.lua"
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_illustration.lua
       - run: luajit tests/narrator_evidence.lua > /tmp/prose.md && diff -u docs/evidence/narrator/PROSE.md /tmp/prose.md
       - run: luajit tests/local_nornik_cohort.lua
       - name: Check turn transactions and actual outcome evidence

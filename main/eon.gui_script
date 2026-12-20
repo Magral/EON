@@ -3996,7 +3996,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local milestone_kind=ChronicleView.society_milestone_kind(event)
     local milestone=milestone_kind and read_society_milestone(self.world,event)
     local disaster=ChronicleView.disaster(self.world,event)
-    local project=ChronicleView.project_result(event,self.world.chronicle.entries)
+    local project=ChronicleView.project_result(event,self.world.chronicle.entries,self.world)
     local passage_sites=require "scripts.chronicle_passage_sites"
     local lesson_places=passage_sites.read_lesson(self.world,event)
     local project_places=lesson_places or passage_sites.read(self.world,event,project)

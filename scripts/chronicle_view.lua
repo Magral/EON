@@ -4,7 +4,7 @@ local M={}
 local SocietyOrigin=require "scripts.society_origin"
 local ProjectResult=require "scripts.chronicle_project_result"
 local PassageResult=require "scripts.chronicle_passage_result"
-function M.project_result(event,entries)
+function M.project_result(event,entries,world)
     local result=ProjectResult.read(event,entries) or PassageResult.read(event,entries)
     if result then
         if result.exchange_credential then
@@ -12,6 +12,9 @@ function M.project_result(event,entries)
             if result.signed_contract then result.body=result.body.." По этому проекту подписали договор." end
         elseif event.kind=="passage_signed" then
             result.support_project=PassageResult.project_pair(event,entries)
+        elseif world and result.contract then
+            local legacy=require("scripts.chronicle_house_legacy").read(world,event,result)
+            if legacy and result.short_body then result.body=legacy..result.short_body end
         end
     end
     return result
