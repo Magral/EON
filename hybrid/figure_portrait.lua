@@ -97,6 +97,13 @@ local civic_plates={
     plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
     grazer_a={form=2,sw=636,sh=419,fx=.93,fy=.18,mw=1.76,mh=2.42},
 }
+local function late_filter_image(era)
+    if era.kit~=3 or era.material~="metal_available" then return end
+    local c=require "scripts.civic_technology_rules"
+    if era.style==c.list[3].name then return "citizen_filter_a_metal" end
+    if era.style==c.list[4].name and type(era.filtration_source)=="number"
+        and era.filtration_source>0 and era.filtration_source<era.source then return "citizen_filter_a_city" end
+end
 function M.civic_frame(l,p,era)
     if not (type(era)=="table"
         and type(era.source)=="number" and era.source>0 and era.material_source==era.source
@@ -115,6 +122,11 @@ function M.civic_frame(l,p,era)
         local c=require "scripts.civic_technology_rules"
         return type(p.adult_year)=="number" and era.year>=p.adult_year
             and era.material=="worked_stock" and era.style==c.subsistence.pastoral.technology
+    end
+    if f.file=="filter_a" and era.kit==3 then
+        return type(p.adult_year)=="number" and era.year>=p.adult_year
+            and l.portrait_base.kind==nil and l.portrait_base.parts==nil
+            and late_filter_image(era)~=nil
     end
     if f.file=="filter_b" then
         local c=require "scripts.civic_technology_rules"
@@ -139,6 +151,11 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     local crop
     if civic then
         local spec=civic_plates[f.file]
+        if f.file=="filter_a" and epoch.kit==3 then
+            -- Keep the face, two working palps, shaped shoulder and grounded
+            -- workpiece together; the early-tool close-up would crop them out.
+            spec={fx=.68,fy=.66,mw=1.13,mh=1.18}
+        end
         crop={x=x,y=y,w=fit.w,h=fit.h,fx=spec.fx,fy=spec.fy}
         fit={w=fit.w*spec.mw,h=fit.h*spec.mh}
     end
@@ -211,7 +228,8 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
             vmath.vector3(w*sw/bw,h*sh/bh,0))
         gui.set_texture(plate,"story_fauna")
         local image="citizen_"..f.file
-        if f.file=="plant" and epoch.kit==2 then image="citizen_plant_cultivation"
+        if f.file=="filter_a" and epoch.kit==3 then image=late_filter_image(epoch)
+        elseif f.file=="plant" and epoch.kit==2 then image="citizen_plant_cultivation"
         elseif f.file=="grazer_a" and epoch.kit==2 then image="citizen_grazer_ranges"
         elseif f.file=="filter_b" then image=epoch.kit==2 and "citizen_filter_b_bed" or "citizen_filter_b_frame" end
         gui.play_flipbook(plate,image)

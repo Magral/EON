@@ -109,13 +109,19 @@ local function evidence(w,society,facts,until_date,check_ids)
     return milestones,mechanical,mechanical_name,ids
 end
 
-local function outfit(form,when,first,milestones,mechanical,mechanical_name)
+local function outfit(form,when,first,milestones,mechanical,mechanical_name,water_plate)
     for i=#Civic.list,1,-1 do
         local row=milestones[i]
         if row and as_of(row.event,when,first) then
             local fact,best=row.event,row.proof
             local use_machines=best.kit==3 and mechanical and as_of(mechanical,when,first)
-            return {form=form,kit=use_machines and 4 or best.kit,material=best.material,
+            -- A water gate is not generic city furniture. Carry the dated
+            -- source of this society's earlier wet technological practice.
+            local wet=milestones[2] and milestones[2].event
+            local filtration=water_plate and form==1 and i==4 and not use_machines and wet
+                and wet.detail==Civic.subsistence.aquatic.technology and earlier(wet,fact)
+                and as_of(wet,when,first) and wet.id or nil
+            return {form=form,filtration_source=filtration,kit=use_machines and 4 or best.kit,material=best.material,
                 source=use_machines and mechanical.id or fact.id,material_source=fact.id,
                 year=when.year,style=use_machines and mechanical_name or fact.detail}
         end
@@ -129,7 +135,7 @@ function M.resolve(w,line,p,when)
         and (not p.death_year or when.year<=p.death_year)
         and (not line.untraced or when.year<line.untraced)) then return end
     local milestones,mechanical,name=evidence(w,society,facts,when)
-    return outfit(form,when,society.origin_year,milestones,mechanical,name)
+    return outfit(form,when,society.origin_year,milestones,mechanical,name,line.portrait_base.f=="filter_a")
 end
 
 local function registered(w,line,p)
@@ -172,7 +178,7 @@ function M.history(w,line,p)
     local rows,prev={},nil
     for _,e in ipairs(anchors) do
         local when={year=e.year,id=e.id}
-        local look=outfit(form,when,society.origin_year,milestones,mechanical,name)
+        local look=outfit(form,when,society.origin_year,milestones,mechanical,name,line.portrait_base.f=="filter_a")
         if look and look.kit~=prev then
             if e.year>p.first_seen and ids[e.id]==1 and ids[look.source]==1 and ids[look.material_source]==1 then
                 rows[#rows+1]={year=e.year,event_id=e.id,when=when,outfit=look,is_current=false}
