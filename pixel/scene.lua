@@ -10,6 +10,15 @@ local Surface=require "pixel.surface_climate"
 local socket=require "socket"
 local M={}
 local serial=0
+local function same_ground(old,c,w,layer,s,serial)
+ return old and old.serial==serial and old.stream==s and old.world==w and old.year==w.meta.year
+  and old.layer==layer and old.revision==s.revision and old.town_draw==s.town_draw_revision
+  and old.season==(w.planet.climate and w.planet.climate.current_season_index)
+  and old.bounds==s.bounds_ok and old.x==c.x and old.z==c.z and old.surface_y==c.surface_y
+  and old.yaw==c.yaw and old.pitch==c.pitch and old.zoom==c.zoom and old.theme==c.theme
+  and old.clock==c.clock and old.aspect==c.aspect and old.lzoom==c.lzoom and old.tilt==c.tilt
+  and old.wet==c.air_moisture and old.temp==c.air_temperature
+end
 
 local function fitted_radius(full, orbit, zoom)
  -- Only the resting globe needs breathing room. Restore the original
@@ -58,9 +67,26 @@ local function request(self,cam,trace)
  -- orbit: drawing the same 3D sphere needlessly competes with the chunk job.
  if not trace and cam.blend<.001 and old and old.blend<.001 and old.yaw==cam.yaw
       and old.pitch==cam.pitch and old.zoom==cam.zoom and old.theme==cam.theme then return end
- cam.raster={yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,blend=cam.blend,theme=cam.theme}
  local w=self.world
+ local stream=cam.stream
+ local full=cam.mode=="ground" and cam.blend==1 and stream and stream.ready and not stream.dead
+ -- Paused ground may become stationary while the live panel, terrain
+ -- prefetch and town display still work. Reuse only the exact last bake:
+ -- shader time, view, ground resource revisions and world all must agree.
+ if full and not trace and not cam.drag and same_ground(old,cam,w,self.layer,stream,serial) then
+  return
+ end
  serial=serial+1
+ local stamp={yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,blend=cam.blend,theme=cam.theme}
+ if full then
+  stamp.serial,stamp.stream,stamp.world,stamp.year,stamp.layer=serial,stream,w,w.meta.year,self.layer
+  stamp.revision,stamp.town_draw,stamp.bounds=stream.revision,stream.town_draw_revision,stream.bounds_ok
+  stamp.season=w.planet.climate and w.planet.climate.current_season_index
+  stamp.x,stamp.z,stamp.surface_y,stamp.clock=cam.x,cam.z,cam.surface_y,cam.clock
+  stamp.aspect,stamp.lzoom,stamp.tilt=cam.aspect,cam.lzoom,cam.tilt
+  stamp.wet,stamp.temp=cam.air_moisture,cam.air_temperature
+ end
+ cam.raster=stamp
  msg.post("@render:","eon_pixel_map_bake",{serial=serial,seed=w.meta.seed,year=w.meta.year,
   yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
   safe_ground_bounds=cam.stream and cam.stream.bounds_ok==true or false,

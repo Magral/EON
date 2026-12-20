@@ -575,6 +575,7 @@ function M.step(cam,world)
   col[k+1],col[k+2],col[k+3],col[k+4]=v[2][1],v[2][2],v[2][3],1
  end
  resource.set_buffer(hash("/pixel/towns.bufferc"),data)
+ s.town_draw_revision=(s.town_draw_revision or 0)+1
  s.town_world,s.town_year,s.town_revision=world,world.meta.year,s.revision
  s.town_beds,s.town_season,s.town_ice=beds,current_season,marine_ice
 end
