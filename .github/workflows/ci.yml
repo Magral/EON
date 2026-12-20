@@ -27,6 +27,7 @@ jobs:
           luajit tests/house_duty_evidence.lua
           luajit tests/figure_tree_portrait.lua
           luajit tests/figure_epoch_filter_b.lua
+          luajit tests/figure_epoch_ranges.lua
           luajit tests/figure_activities_view.lua
           luajit tests/figure_settlement_story.lua
           luajit tests/house_duties.lua

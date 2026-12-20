@@ -1,4 +1,7 @@
 images {
+  image: "/hybrid/story_fauna/citizen_grazer_ranges.png"
+}
+images {
   image: "/hybrid/story_fauna/grazer_a.png"
 }
 images {

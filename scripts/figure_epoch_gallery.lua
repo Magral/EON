@@ -95,6 +95,8 @@ function M.draw(self,v,g,rows,ui)
         local c=require "scripts.civic_technology_rules"
         local paired=b and not b.kind and not b.parts and rows[2] and (
             b.f=="plant" and rows[1].outfit.kit==1 and rows[2].outfit.kit==2 and rows[2].outfit.style==c.list[2].name
+            or b.f=="grazer_a" and rows[1].outfit.kit==1 and rows[1].outfit.style==c.list[1].name
+                and rows[2].outfit.kit==2 and rows[2].outfit.style==c.subsistence.pastoral.technology
             or b.f=="filter_b" and rows[1].outfit.kit==2 and rows[1].outfit.style==c.subsistence.aquatic.technology
                 and rows[2].outfit.kit==3 and rows[2].outfit.style==c.list[3].name)
         if paired and i<=2 and require("hybrid.figure_portrait").civic_frame(v.line,v.person,rows[1].outfit)

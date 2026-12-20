@@ -111,6 +111,11 @@ function M.civic_frame(l,p,era)
             and era.kit==1 and era.material=="local_stock"
             and era.style==require("scripts.civic_technology_rules").list[1].name
     end
+    if f.file=="grazer_a" and era.kit==2 then
+        local c=require "scripts.civic_technology_rules"
+        return type(p.adult_year)=="number" and era.year>=p.adult_year
+            and era.material=="worked_stock" and era.style==c.subsistence.pastoral.technology
+    end
     if f.file=="filter_b" then
         local c=require "scripts.civic_technology_rules"
         -- The wet filtration bed and the metal frame are dated cultural
@@ -207,6 +212,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         gui.set_texture(plate,"story_fauna")
         local image="citizen_"..f.file
         if f.file=="plant" and epoch.kit==2 then image="citizen_plant_cultivation"
+        elseif f.file=="grazer_a" and epoch.kit==2 then image="citizen_grazer_ranges"
         elseif f.file=="filter_b" then image=epoch.kit==2 and "citizen_filter_b_bed" or "citizen_filter_b_frame" end
         gui.play_flipbook(plate,image)
         gui.set_parent(plate,root,false)
