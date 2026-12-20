@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="265" viewBox="0 0 600 265"><defs>
+<linearGradient id="cloak" x2=".95" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#f0c178"/><stop offset=".23" stop-color="#bd7256"/><stop offset=".49" stop-color="#793f4f"/><stop offset=".8" stop-color="#593d4d"/><stop offset="1" stop-color="#2a3c4a"/></linearGradient><linearGradient id="slate" x2=".3" y2="1"><stop stop-color="#dcca98"/><stop offset=".45" stop-color="#c5a774"/><stop offset="1" stop-color="#7b6f56"/></linearGradient></defs>
+<!-- A shell-shaped mantle riding overlapping dorsal plates; not a human coat. -->
+<g stroke-linejoin="round"><path d="M109 60 Q147 56 177 36 Q213 17 251 12 Q280 6 291 13 C270 37 281 52 268 80 Q261 95 241 106 L223 99 206 116 188 104 169 120 155 108 137 110 Q150 93 151 80 Q130 82 109 74Z" fill="url(#cloak)" stroke="#443746" stroke-width="3"/>
+<path d="M119 65 Q158 63 185 44 Q220 21 268 15 M144 100Q159 92 162 78 M175 107Q193 88 199 72 M208 99Q233 76 235 62 M240 95Q258 70 263 54" fill="none" stroke="#743e49" stroke-width="6"/>
+<path d="M119 71 Q159 69 190 49 Q223 26 277 19 M141 103l15 -4 10 7 11 -4 9 10 12 -4 12 -7 12 3 12 -10 12 3 14 -14" fill="none" stroke="#e5b678" stroke-width="4"/>
+<path d="M207 52l14 -7 -3 13 -15 12 6 -12 -8 2z M235 38l13 -5 -5 12 -13 8 6 -8 -7 1z M178 67l12 -7 -5 12 -14 10 6 -10 -6 0z" fill="#e1af6f"/>
+<!-- A split strip of local stock lies across a rounded support. A narrow
+wedge enters its actual split: no marks, writing, metal, literacy or trade. -->
+<path d="M383 174 Q377 162 390 156 Q440 131 492 133 Q515 135 522 146 Q525 158 505 168 Q455 192 415 197 Q392 197 383 182Z" fill="#655c4d" stroke="#424547" stroke-width="4"/>
+<path d="M385 168 Q411 145 468 137 Q496 131 511 144 Q507 155 476 166 Q444 181 399 188 Q380 187 385 168Z" fill="url(#slate)" stroke="#d4b68c" stroke-width="3"/>
+<path d="M392 147Q411 146 426 157L452 162Q472 164 494 181Q505 189 517 200L506 201Q491 191 474 182L451 171Q431 173 404 157L388 154Z" fill="#b17649" stroke="#715444" stroke-width="3"/>
+<path d="M450 167Q478 164 502 158L530 148 541 151Q512 169 477 175L451 173Z" fill="#d2a266" stroke="#775a48" stroke-width="3"/>
+<path d="M404 151Q414 153 428 161L447 165M468 169Q486 167 507 159M475 178Q495 187 506 198" fill="none" stroke="#eed39a" stroke-width="3" stroke-linecap="round"/>
+<!-- A divided fixture spreads load across two intact palps, around the stylus. -->
+<path d="M419 96 Q437 109 453 102 L470 106 464 116 446 113 Q429 119 415 107Z" fill="#b5794b" stroke="#674d43" stroke-width="2.5"/>
+<path d="M425 123 Q440 128 450 120L466 116 471 124 454 131 Q436 139 423 132Z" fill="#d39959" stroke="#695344" stroke-width="2.5"/>
+<path d="M466 87l11 3 -6 36 -18 44 -1 -14 9 -34z" fill="#81664b" stroke="#473c39" stroke-width="3"/><path d="M463 112l9 2m-11 5 9 3" stroke="#ebbf7c" stroke-width="4"/>
+<path d="M455 151l7 2 -10 18 -2 1z" fill="#dfceac"/><path d="M447 168q6 0 11 -3" fill="none" stroke="#e1bb83" stroke-width="3"/></g></svg>

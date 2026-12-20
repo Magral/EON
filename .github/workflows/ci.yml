@@ -25,6 +25,7 @@ jobs:
       - name: Verify family activities and settlement context
         run: |
           luajit tests/house_duty_evidence.lua
+          luajit tests/figure_tree_portrait.lua
           luajit tests/figure_activities_view.lua
           luajit tests/figure_settlement_story.lua
           luajit tests/house_duties.lua

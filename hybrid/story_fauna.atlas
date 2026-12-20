@@ -102,3 +102,6 @@ images {
 images {
   image: "/hybrid/story_fauna/k2_sail.png"
 }
+
+images { image: "/hybrid/story_fauna/citizen_filter_a.png" }
+images { image: "/hybrid/story_fauna/citizen_plant.png" }

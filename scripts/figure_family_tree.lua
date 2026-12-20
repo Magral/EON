@@ -102,12 +102,41 @@ function M.draw(self,g,v,view,ui)
     if shortcuts.live then
         ui.button(self,cx+span*.36,top,152,26,"ЖИВОЙ ПОТОМОК","figure_focus_live",false)
     end
-    local nodew=math.min(194,span/view.leaves-12)
+    -- The focus portrait uses this person's saved anatomy and era, not the
+    -- current world's best technology or a generic image of its wildlife.
+    local w=self.world
+    local rail=w and ui.portrait and span>=810 and math.min(200,span*.20,span-view.leaves*145) or 0
+    if rail<158 then rail=0 end
+    local stamp=view.focus_look
+    if rail>0 and (not stamp or stamp.world~=w or stamp.year~=w.meta.year) then
+        local style=require "scripts.figure_epoch_style"
+        local when=style.date(w,v.line,current)
+        local era=style.resolve(w,v.line,current,when)
+        stamp={world=w,year=w.meta.year,era=era,
+            eligible=require("hybrid.figure_portrait").civic_frame(v.line,current,era)}
+        view.focus_look=stamp
+    end
+    if rail>0 and not stamp.eligible then rail=0 end
+    local graph_span,graph_cx=span-rail,cx+rail*.5
+    if rail>0 then
+        local x=cx-span*.5+rail*.46
+        local y=top-184
+        ui.box(self,x,y,rail-12,166,C.border)
+        ui.box(self,x,y,rail-15,163,C.panel)
+        local portrait=ui.portrait(v.line,current,x,y+6,rail-31,stamp.era,{w=rail-23,h=86,citizen=true})
+        if portrait then self.nodes[#self.nodes+1]=portrait end
+        ui.text(self,x,y+62,current.name,.62,C.selected)
+        ui.text(self,x,y-46,portrait and "Облик эпохи" or "Облик не установлен",.45,C.muted)
+        if portrait and stamp.era then
+            ui.text(self,x,y-63,"Реконструкция · "..stamp.era.year.." г.",.40,C.accent)
+        end
+    end
+    local nodew=math.min(194,graph_span/view.leaves-12)
     local nodeh=58
     local y0=top-102
     local spacing=math.min(92,math.max(65,(y0-120)/2))
     local function point(n)
-        return cx-span*.5+span*n.x,y0-spacing*n.depth
+        return graph_cx-graph_span*.5+graph_span*n.x,y0-spacing*n.depth
     end
     -- Orthogonal connectors on their own layer, behind every nameplate.
     local selected_link

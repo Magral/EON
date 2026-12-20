@@ -1,0 +1,59 @@
+-- Real founding families retain a single body identity; the focus plate
+-- may depict only equipment supported by this individual's lived era.
+local E=require "scripts.eon"
+local W=require "scripts.world_slots"
+local Tree=require "scripts.figure_family_tree"
+local F=require "hybrid.figure_portrait"
+local Era=require "scripts.figure_epoch_style"
+local function run(seed,last,file)
+ local w=assert(W.new_standard(seed,true,true))
+ local rng=E.RNG.for_biosphere(w)
+ while w.meta.year<last do
+  E.Biosphere.season_step(w,rng)
+  if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+ end
+ local l=w.civilization.figures.lines[1]
+ local stamp=E.Save.boundary_stamp(w)
+ local v=Tree.view(l,1,w.meta.year)
+ assert(v.leaves>=1)
+ local rendered=0
+ local era=Era.resolve(w,l,l.people[1],Era.date(w,l,l.people[1]))
+ assert(era and era.source and era.kit)
+ local ui={colors={},button=function()end,text=function()end,box=function()return {} end}
+ ui.portrait=function(line,p,x,y,d,look)
+  local f=assert(F.describe(line,p))
+  assert(line==l and f.file==file)
+  if d>75 then
+   assert(p==l.people[1] and look and look.source==era.source and look.year==era.year)
+   rendered=rendered+1
+  end
+  return {}
+ end
+ local s={world=w,nodes={},buttons={}}
+ Tree.draw(s,{width=960,height=540,margin=15},{line=l},v,ui)
+ Tree.draw(s,{width=1200,height=540,margin=15},{line=l},v,ui)
+ assert(rendered==2 and #s.buttons>0)
+ for _,width in ipairs({640,800}) do
+    Tree.draw(s,{width=width,height=540,margin=15},{line=l},v,ui)
+    assert(rendered==2)
+ end
+ local p=l.people[1]
+ assert(F.civic_frame(l,p,era) and not F.civic_frame(l,p,nil))
+ for _,kv in ipairs({{"year",p.first_seen-1},{"kit",2},{"form",99},{"source",0},{"material_source",0}}) do
+    local bad={};for k,val in pairs(era) do bad[k]=val end;bad[kv[1]]=kv[2]
+    assert(not F.civic_frame(l,p,bad))
+ end
+ local foreign={};for k,val in pairs(p) do foreign[k]=val end
+ foreign.species_id="other"; assert(not F.civic_frame(l,foreign,era))
+ local saved=l.portrait_base
+ l.portrait_base=nil;local legacy=Tree.view(l,1,w.meta.year)
+ local big=0;local legacy_ui={colors={},button=ui.button,text=ui.text,box=ui.box,
+   portrait=function(_,_,_,_,d)if d>75 then big=big+1 end end}
+ Tree.draw(s,{width=960,height=540,margin=15},{line=l},legacy,legacy_ui)
+ assert(big==0 and not legacy.focus_look.eligible)
+ l.portrait_base=saved
+ assert(E.Save.boundary_stamp(w)==stamp)
+ print("TREE PORTRAIT",seed,l.name,file,era.year,era.source,era.kit,#v.nodes)
+end
+run(3874973,128,"filter_a")
+run(87867631,128,"plant")

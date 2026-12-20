@@ -87,9 +87,30 @@ function M.fit_frame(f,fit,sx,sy)
     local h=math.min(fit.h,fit.w/f.ratio,pixels[2]/sy,pixels[1]/(sx*f.ratio))
     return h*f.ratio,h
 end
+-- Catalogue of registered overlay anchors. A mature culture may be real but
+-- lack an appropriate illustrated recipe; in that case preserve its old view.
+function M.civic_frame(l,p,era)
+    if not (type(era)=="table" and era.kit==1 and era.material=="local_stock"
+        and type(era.source)=="number" and era.source>0 and era.material_source==era.source
+        and type(era.year)=="number" and p and p.first_seen and era.year>=p.first_seen
+        and (not p.death_year or era.year<=p.death_year)) then return false end
+    local f=M.describe(l,p)
+    return f~=nil and not f.plan and ((era.form==1 and f.file=="filter_a")
+        or (era.form==4 and f.file=="plant"))
+end
 function M.draw(l,p,x,y,diameter,epoch,fit)
     local f=M.describe(l,p)
     if not f then return end
+    -- Deliberate bust composition of the original individual, keeping pose,
+    -- pigment and family shape; crop toward the working organ instead of
+    -- shrinking the whole body into a natural-history silhouette.
+    local civic=fit and fit.citizen and M.civic_frame(l,p,epoch)
+    local crop
+    if civic then
+        local aquatic=f.file=="filter_a"
+        crop={x=x,y=y,w=fit.w,h=fit.h,fx=aquatic and .84 or .43,fy=aquatic and .60 or .67}
+        fit={w=fit.w*(aquatic and 1.64 or 1.30),h=fit.h*(aquatic and 1.35 or 1.75)}
+    end
     local h=diameter*.92
     local w=h*f.ratio
     if w>diameter*.99 then h=h*(diameter*.99/w);w=diameter*.99 end
@@ -119,6 +140,16 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
             pixel_w,pixel_h=w*sx,h*sy
         end
     end
+    local clip
+    if crop then
+        -- UV picture y=0 is top; Defold screen y=0 is bottom.
+        x=crop.x-(crop.fx-.5)*w*f.flip; y=crop.y+(crop.fy-.5)*h
+        gui.set_position(root,vmath.vector3(x,y,0));a=gui.get_screen_position(root)
+        clip=gui.new_box_node(vmath.vector3(crop.x,crop.y,0),vmath.vector3(crop.w,crop.h,0))
+        gui.set_clipping_mode(clip,gui.CLIPPING_MODE_STENCIL)
+        gui.set_clipping_visible(clip,false)
+        gui.set_parent(root,clip,true)
+    end
     local bounds=vmath.vector4(a.x,a.y,pixel_w,pixel_h)
     gui.set_scale(root,vmath.vector3(f.flip,1,1))
     local function dye(n)
@@ -137,6 +168,19 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         if epoch.form==1 or epoch.form==2 then kit_material="figure_epoch_kit"
         elseif epoch.form==3 and f.file=="burrow" and not f.plan then kit_material="figure_epoch_burrow"
         elseif epoch.form==4 and f.file=="plant" and not f.plan then kit_material="figure_epoch_plant" end
+    end
+    -- A reconstruction, not an actual deed: a species-housed handling fixture and
+    -- hand-fashioned mantle. Never mount on a multipart or unrecorded form.
+    if civic then
+        local aquatic=f.file=="filter_a"
+        local bw,bh=480,(aquatic and 173 or 340)
+        local sw,sh=(aquatic and 600 or 540),(aquatic and 265 or 365)
+        local plate=gui.new_box_node(vmath.vector3((sw-bw)*w/(2*bw),(bh-sh)*h/(2*bh),0),
+            vmath.vector3(w*sw/bw,h*sh/bh,0))
+        gui.set_texture(plate,"story_fauna")
+        gui.play_flipbook(plate,"citizen_"..f.file)
+        gui.set_parent(plate,root,false)
+        return clip or root,f
     end
     if kit_material then
         local kit=gui.new_box_node(vmath.vector3(0,0,0),vmath.vector3(w,h,0))
