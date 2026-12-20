@@ -102,7 +102,10 @@ function M.describe(q,origin,institution,target,field)
     elseif q.family=="joint_research" then
         p.note="Назначение не тратит Эхо или материалы. Открытие не гарантировано."
     end
-    if q.family=="outreach_program" and q.available==false and q.unavailable=="outreach_gap_absorbed" then
+    if (q.family=="workshop_program" or q.family=="workshop_retool")
+        and q.available==false and q.unavailable=="workshop_capacity_full" then
+        p.unavailable="К началу оснащения производство достигнет предела и без проекта."
+    elseif q.family=="outreach_program" and q.available==false and q.unavailable=="outreach_gap_absorbed" then
         p.unavailable="Обычный обмен сократит разницу в знаниях настолько, что второй этап курса не состоится."
     elseif follow[q.family] and q.available==false and q.unavailable=="first_year_after_deadline" then
         p.unavailable=q.family=="joint_research" and "Срок наставничества истечёт до начала работ."

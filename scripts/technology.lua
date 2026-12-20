@@ -1,4 +1,5 @@
 -- Planetary technological maturity. Independent of the legacy 0..4 civic-tech ladder.
+local Industry=require "scripts.industry_growth"
 local Projects=require "scripts.strategic_projects"
 local M={}
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
@@ -98,7 +99,7 @@ local function step_society(world,v,year)
     local access_factor=(.35+.65*security)*(.55+.45*stability)
     t.infrastructure=clamp(t.infrastructure+.0008+invested*infra_share*.012*access_factor,0,1)
     local industrial_factor=(t.era>=1 and 1.35 or .65)*(.40+.60*power)*(discoveries.engineering and 1.25 or 1)
-    t.industry=clamp(t.industry+.0005+invested*industry_share*.012*industrial_factor*(1-.25*conservation),0,1)
+    t.industry=clamp(t.industry+Industry.annual_floor+invested*industry_share*.012*industrial_factor*(1-.25*conservation),0,1)
     local workshop=Projects.workshop(world,v,.012*industrial_factor*(1-.25*conservation),1-t.industry,year,
         ordinary_town_spend,industry_share)
     t.industry=clamp(t.industry+workshop,0,1)

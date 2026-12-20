@@ -82,6 +82,30 @@ for _,world in ipairs(worlds) do
     local seed,year,finished,chapter,region,destination=unpack(world)
     local base=first_courses(seed,year)
     local base_stamp=assert(E.Save.boundary_stamp(base))
+    if seed==1466206 then
+        -- Synthetic capacity boundary on an otherwise untouched natural pause.
+        -- Economic change is neither a new discovery nor a naturally reached cap.
+        local b=copy(base)
+        local town,v=E.Civilization.region(b,region)
+        local function quote(f)
+            for _,x in ipairs(Turn.strategic_offers(b,region)) do if x.family==f then return x end end
+        end
+        v.technology.industry=.9992
+        local blocked=assert(quote("workshop_program"))
+        local stamp=assert(E.Save.boundary_stamp(b))
+        assert(not blocked.available and blocked.unavailable=="workshop_capacity_full" and blocked.cost==6)
+        local rejected,why=Turn.support_project(b,blocked,forbidden)
+        assert(not rejected and why=="strategic_unavailable" and E.Save.boundary_stamp(b)==stamp)
+        assert(#Turn.strategic_journal(b)==0 and quote("outreach_program").available)
+        local school=require "scripts.school_project_view"
+        assert(school.describe(blocked,town).unavailable=="К началу оснащения производство достигнет предела и без проекта.")
+        -- Remaining room might be lost to investment, but that is not guaranteed.
+        -- The fractional boundary uses the same FP additions as the annual step.
+        v.technology.industry=1-.0015-1e-10
+        assert(quote("workshop_program").available)
+        v.technology.industry=1-.0015+1e-10
+        assert(not quote("workshop_program").available)
+    end
     if seed==87867631 then
         -- Controlled boundaries on the same live pair. Only a saturated
         -- teacher and guaranteed ordinary same-society exchange can stop
@@ -181,6 +205,20 @@ for _,world in ipairs(worlds) do
         assert(job and job.year==finished+1 and job.data.measure.materials==next_quote.materials)
         if after=="outreach_lesson" then assert(job.data.measure.last.recipient_materials==.02) end
         if seed==1466206 then
+            if after=="workshop_retool" then
+                local b=copy(w)
+                local _,v=E.Civilization.region(b,region)
+                v.technology.industry=.9996
+                local found
+                for _,x in ipairs(Turn.strategic_offers(b,region)) do
+                    if x.family==after then found=x end
+                end
+                assert(found and not found.available and found.unavailable=="workshop_capacity_full")
+                local denied,why=Turn.support_project(b,found,forbidden)
+                assert(not denied and why=="strategic_unavailable")
+                v.technology.industry=1-.0005-1e-10
+                assert(offer(b,region,after))
+            end
             -- Explicit inclusive control: only the stored right's date changes.
             local last=copy(w)
             last.chronicle.strategic_projects.certificates[q.town].expires=finished+1

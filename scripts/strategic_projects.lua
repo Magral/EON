@@ -22,6 +22,7 @@ local rules={
     outreach_lesson={cost=0,years=2,work=1,materials=.06,recipient_materials=.02,title="Провести выездной урок"},
     joint_research={cost=0,years=2,work=1,materials=.08,partner_materials=.04,title="Провести совместное исследование"}
 }
+local Industry=require "scripts.industry_growth"
 local Ready=require "scripts.research_readiness"
 local fields={energy=true,engineering=true,biology=true,information=true}
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
@@ -251,6 +252,17 @@ function M.offers(w,region)
         -- job whose first possible working year is outside that right.
         if through and now+1>through then
             q.available,q.unavailable=false,"first_year_after_deadline"
+        end
+        -- A practical course only grants its own town the right to retool.
+        -- Its two distinct paid years and the later retool year all run
+        -- Technology before Science; each needs the same, populated actor.
+        -- Succession creates a new actor, not a way to transfer this right.
+        local tech=v.technology
+        if not q.unavailable and (family=="workshop_program" or family=="workshop_retool")
+            and tech and finite(tech.last_year) and tech.last_year<=now
+            and finite(w.civilization.technology_last_year) and w.civilization.technology_last_year<=now
+            and Industry.no_room_after(tech.industry,family=="workshop_program" and r.work+1 or 1) then
+            q.available,q.unavailable=false,"workshop_capacity_full"
         end
         if family=="research" then
             if field=="information" and Ready.information_paused(v) then
