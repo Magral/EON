@@ -15,3 +15,9 @@ inkscape docs/art/figure_civic_plate/grazer_a.svg -o hybrid/story_fauna/citizen_
 ### Flat filter_b: two society milestones
 
 Filter-b galleries can display a woven bed at managed filtration and an open reinforced threshold at metallurgy. These are cultural reconstructions, not personal activities. No human hands, the filtration fan remains free, and the original resident's portrait and pigment are unchanged. Matching kit numbers or shared materials alone are insufficient.
+
+### Норник: раннее ремесло
+
+Разрезная накидка ложится поперёк спинных щитков. Низкая деревянная вилка держит петлю, передний коготь прижимает второй конец шнура, а короткий челнок с обмоткой находится в пасти: дополнительной кисти или перемены строения не требуется. Это реконструкция одного возможного движения, не биографическая запись о профессии. Слой применяется лишь для сохранённого плоского норника после датированного свидетельства о ранних орудиях.
+
+`inkscape docs/art/figure_civic_plate/burrow.svg -o hybrid/story_fauna/citizen_burrow.png`

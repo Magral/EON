@@ -44,5 +44,27 @@ for _,spec in ipairs({{"warm_burrow",nil,nil},{"burrow","burrow_compact",{}},{"b
  local wrong=copy(family);wrong.portrait_base.f,wrong.portrait_base.kind,wrong.portrait_base.parts=unpack(spec)
  assert(not S.resolve(w,wrong,p,S.date(w,wrong,p)))
 end
+-- A child's established parent and anatomy survive read-only reconstruction.
+-- Same-species membership is not guessed from a matching name or body file.
+local Tree=require "scripts.figure_family_tree"
+local child=family.people[2]
+assert(child.parent_id==p.id and child.relation=="biological" and child.portrait.k~=p.portrait.k)
+assert(Tree.index(family,139).parents[2]==1 and F.describe(family,child).file==face.file)
+assert(F.civic_frame(family,p,d))
+local dc=assert(S.resolve(w,family,child,S.date(w,family,child)))
+assert(F.civic_frame(family,child,dc)==(dc.year>=child.adult_year))
+local wrong=copy(d);wrong.style="Неизвестный уклад";assert(not F.civic_frame(family,p,wrong))
+wrong=copy(d);wrong.kit=2;assert(not F.civic_frame(family,p,wrong))
+wrong=copy(d);wrong.material_source=175;assert(not F.civic_frame(family,p,wrong))
+local toddler=copy(child);toddler.adult_year=140;assert(not F.civic_frame(family,toddler,dc))
+local saved=child.species_id
+for _,sp in ipairs(w.planet.biosphere.species) do
+ if sp.id~=saved then child.species_id=sp.id;break end
+end
+assert(child.species_id~=saved)
+local graph=Tree.index(family,139)
+assert(not graph.known(2) and not graph.parents[2] and not F.describe(family,child) and not F.civic_frame(family,child,dc))
+child.species_id=saved
+assert(Tree.index(family,139).parents[2]==1)
 assert(E.Save.boundary_stamp(w)==after)
 print("EON BURROW ERA",w.meta.seed,138,139,p.name,p.id,p.portrait.k,d.source,before,after,"face, legs, historic event unaltered in data")

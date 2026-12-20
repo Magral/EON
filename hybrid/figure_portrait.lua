@@ -91,6 +91,7 @@ end
 -- lack an appropriate illustrated recipe; in that case preserve its old view.
 local civic_plates={
     -- native artwork extent, focus in body UV, and framing multipliers
+    burrow={form=3,sw=495,sh=253,fx=.625,fy=.556,mw=1.16,mh=1.14},
     filter_a={form=1,sw=600,sh=265,fx=.84,fy=.60,mw=1.64,mh=1.35},
     filter_b={form=1,sw=584,sh=242,fx=.77,fy=.606,mw=1.28,mh=1.51},
     plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
@@ -104,6 +105,12 @@ function M.civic_frame(l,p,era)
     local f=M.describe(l,p)
     local spec=f and not f.plan and civic_plates[f.file]
     if not spec or era.form~=spec.form then return false end
+    if f.file=="burrow" then
+        return type(p.adult_year)=="number" and era.year>=p.adult_year
+            and l.portrait_base.s=="burrower" and l.portrait_base.kind==nil and l.portrait_base.parts==nil
+            and era.kit==1 and era.material=="local_stock"
+            and era.style==require("scripts.civic_technology_rules").list[1].name
+    end
     if f.file=="filter_b" then
         local c=require "scripts.civic_technology_rules"
         -- The wet filtration bed and the metal frame are dated cultural
