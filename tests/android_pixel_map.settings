@@ -7,5 +7,4 @@ android_seed = 87867631
 android_mature_year = 222
 creator_modal_probe = 0
 pixel_climate_probe = 1
-# Only the internal Pixel-map proof bundle uses the guarded experiment.
 test_stock_cull = 1
