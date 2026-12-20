@@ -23,8 +23,26 @@ adb logcat -c
 # Keep timestamps and faults, but drop the per-frame emulator GPU/audio flood.
 adb logcat -v threadtime -s defold:D EONPixelSmoke:I AndroidRuntime:E ActivityManager:W libc:F DEBUG:F > "$out/runtime.log" &
 log_pid=$!
+# Pin the post-recreation game PID, never infer it from whatever is running at failure.
+capture_pid=''
+dump_input_diagnostics() {
+    local collector=stopped current rc=0
+    if kill -0 "$log_pid" 2>/dev/null; then collector=running; fi
+    current=$(timeout 4s adb shell pidof "$package" 2>/dev/null | tr -d '\r') || current=''
+    printf 'collector=%s\ncapture_pid=%s\ncurrent_pid=%s\n' \
+        "$collector" "$capture_pid" "$current" > "$out/capture-status.txt"
+    if [[ "$capture_pid" =~ ^[0-9]+$ && "$current" == "$capture_pid" ]]; then
+        # Diagnostic only. Do not repair runtime.log, retry input or change the exit code.
+        timeout 8s adb logcat -d --pid="$capture_pid" -v threadtime -s defold:D \
+            > "$out/failure-pid-buffer.log" 2> "$out/failure-pid-buffer.stderr" || rc=$?
+        printf 'buffer_exit=%s\n' "$rc" >> "$out/capture-status.txt"
+    else
+        printf 'buffer=skipped_unconfirmed_process\n' >> "$out/capture-status.txt"
+    fi
+}
 dump_on_exit() {
     local rc=$?
+    if (( rc != 0 )); then dump_input_diagnostics || true; fi
     kill "$log_pid" 2>/dev/null || true
     if (( rc != 0 )); then
         adb exec-out screencap -p > "$out/failure.png" || true
@@ -57,6 +75,7 @@ adb shell am start -W -n "$activity"
 wait_log "EON ANDROID LAYOUT 1200x540"
 wait_log "EON PIXEL MAP BAKED seed=87867631" 160
 wait_log "EON ANDROID MATURE year=222 " 200
+capture_pid=$(timeout 4s adb shell pidof "$package" | tr -d '\r') || capture_pid=''
 sleep 2
 adb exec-out screencap -p > "$out/orbit.png"
 

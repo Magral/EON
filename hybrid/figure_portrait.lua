@@ -96,13 +96,18 @@ local civic_plates={
     grazer_a={form=2,sw=636,sh=419,fx=.93,fy=.18,mw=1.76,mh=2.42},
 }
 function M.civic_frame(l,p,era)
-    if not (type(era)=="table" and era.kit==1 and era.material=="local_stock"
+    if not (type(era)=="table"
         and type(era.source)=="number" and era.source>0 and era.material_source==era.source
         and type(era.year)=="number" and p and p.first_seen and era.year>=p.first_seen
         and (not p.death_year or era.year<=p.death_year)) then return false end
     local f=M.describe(l,p)
     local spec=f and not f.plan and civic_plates[f.file]
-    return not not (spec and era.form==spec.form)
+    if not spec or era.form~=spec.form then return false end
+    if era.kit==1 then return era.material=="local_stock" end
+    -- Worked stock is shared by farming, grazing and filtration. Match the
+    -- precise registered society milestone, not just its ordinal or material.
+    return f.file=="plant" and era.kit==2 and era.material=="worked_stock"
+        and era.style==require("scripts.civic_technology_rules").list[2].name
 end
 function M.draw(l,p,x,y,diameter,epoch,fit)
     local f=M.describe(l,p)
@@ -185,7 +190,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         local plate=gui.new_box_node(vmath.vector3((sw-bw)*w/(2*bw),(bh-sh)*h/(2*bh),0),
             vmath.vector3(w*sw/bw,h*sh/bh,0))
         gui.set_texture(plate,"story_fauna")
-        gui.play_flipbook(plate,"citizen_"..f.file)
+        gui.play_flipbook(plate,epoch.kit==2 and "citizen_plant_cultivation" or "citizen_"..f.file)
         gui.set_parent(plate,root,false)
         return clip or root,f
     end

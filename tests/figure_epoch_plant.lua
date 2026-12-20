@@ -46,6 +46,26 @@ while w.meta.year<147 do step(w) end
 local after=assert(E.Save.boundary_stamp(w))
 local d2=assert(S.resolve(w,family,p,S.date(w,family,p)))
 assert(d2.form==4 and d2.kit==2 and d2.source==100 and d2.material=="worked_stock")
+assert(d1.year==128 and d2.year==147 and F.civic_frame(family,p,d1) and F.civic_frame(family,p,d2))
+local q=copy(d2)
+for _,wrong in ipairs({"Управляемые фильтрационные угодья","Сезонные маршруты выпаса",""}) do
+    q.style=wrong;assert(not F.civic_frame(family,p,q))
+end
+q=copy(d2);q.material_source=nil;assert(not F.civic_frame(family,p,q))
+q=copy(d2);q.material="local_stock";assert(not F.civic_frame(family,p,q))
+local g=require "scripts.figure_epoch_gallery"
+local hist=S.history(w,family,p)
+for _,width in ipairs({960,1200}) do
+    local drawn=0
+    local noop=function() end
+    g.draw({nodes={}}, {person=p,line=family},{width=width,height=540,margin=15},hist,
+      {colors={},text=noop,wrap=noop,box=noop,button=noop,portrait=function(l,person,_,_,_,outfit,fit)
+        assert(l==family and person==p and fit and fit.citizen and fit.w>220 and fit.h>150)
+        assert(F.civic_frame(l,person,outfit))
+        drawn=drawn+1;assert(outfit.source==(drawn==1 and 82 or 100))
+      end})
+    assert(drawn==2)
+end
 assert(p.status=="resident" and not p.death_year and p==family.people[1])
 assert(same(face,F.describe(family,p)) and same(base,family.portrait_base))
 assert(same(old,archive(w,82)) and same(founding,archive(w,founding.id)))

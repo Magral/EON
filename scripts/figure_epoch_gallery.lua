@@ -88,7 +88,17 @@ function M.draw(self,v,g,rows,ui)
         ui.wrap(self,x,top-47,card-31,r.outfit.style,.58,c.text)
         ui.box(self,x,top-79,card-35,1,c.border)
         local d=math.min(234,card-30,h-86)
-        local portrait=ui.portrait(v.line,v.person,x,low+(h-74)*.5,d,r.outfit)
+        -- Keep the same physical frame on either side of the verified change.
+        -- Do not grant the new close-up to a different body or a lone look.
+        local b=v.line.portrait_base
+        local fit
+        if b and b.f=="plant" and not b.kind and not b.parts and rows[2]
+            and rows[1].outfit.kit==1 and rows[2].outfit.kit==2
+            and rows[2].outfit.style==require("scripts.civic_technology_rules").list[2].name
+            and i<=2 and require("hybrid.figure_portrait").civic_frame(v.line,v.person,r.outfit) then
+            fit={w=card-24,h=h-93,citizen=true}
+        end
+        local portrait=ui.portrait(v.line,v.person,x,low+(h-74)*.5,d,r.outfit,fit)
         if portrait then self.nodes[#self.nodes+1]=portrait end
     end
     ui.text(self,cx,94,"ТОТ ЖЕ ПОРТРЕТ · ОСНАСТКА РЕКОНСТРУИРОВАНА ПО ТЕХНОЛОГИЯМ",.46,c.muted)
