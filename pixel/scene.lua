@@ -79,6 +79,10 @@ end
 function M.ground(self)
  return self.layer=="biome" and M.terrain_ground(self)
 end
+function M.ground_ice(self)
+ if not M.ground(self) then return end
+ return Towns.ice_blocked(self.pixel_paint.cam,self.world,self.selected_region)
+end
 function M.focus(self,id,kind)
  if M.enabled() then self.pixel_focus_region,self.pixel_focus_kind=id,kind end
 end
@@ -88,7 +92,14 @@ function M.toggle(self)
  local region=self.world.planet.map.regions[self.selected_region or 0]
  if region then
   local snapshot=cam.mode=="orbit" and Surface.snapshot(self.world,true) or nil
-  if Camera.toggle(cam,self.world,region,snapshot) then self.scene_dirty=true end
+  if Camera.toggle(cam,self.world,region,snapshot) then
+   if snapshot then
+    local climate=self.world.planet.climate
+    cam.stream.site_world,cam.stream.site_year,cam.stream.site_season=
+     self.world,self.world.meta.year,climate and climate.current_season_index
+   end
+   self.scene_dirty=true
+  end
  end
  return true
 end
@@ -205,7 +216,9 @@ function M.tick(self,dt)
   end
   request(self,paint.cam,false);show_marker(paint)
  end
- if changed then self.scene_dirty=true end
+ local ice=M.ground_ice(self)
+ if changed or paint.cam.readout_ice~=ice then self.scene_dirty=true end
+ paint.cam.readout_ice=ice
 end
 function M.draw(self,g,a)
  self.pixel_map_node=nil;self.pixel_paint=nil

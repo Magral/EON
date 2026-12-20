@@ -1798,13 +1798,14 @@ local function draw_region_panel(self, g)
         add_pie(self,pos,hero_y,disc+4,disc+4,edge)
         add_pie(self,pos,hero_y,disc,disc,shell)
         local filter=CivicIllustration.is_aquatic_filter(resident.id)
-        local resident_label
+        local resident_label,ice_hides_homes
         if filter then
             local site=self.world.planet.map.regions[self.selected_region]
             local ratio,founded=CivicIllustration.filter_settlement_ratio(self.world,site,local_city,local_society,resident)
             if ratio then
                 CivicIllustration.paint_swimmer(self,pos,hero_y,disc+9,ratio,add_box)
                 resident_label="РЕКОНСТРУКЦИЯ"
+                ice_hides_homes=require("pixel.scene").ground_ice(self)==local_city.id
                 local key=table.concat({self.world.meta.seed,self.world.meta.year,site.id,local_city.id,local_society.id,resident.id,founded},":")
                 if self.android_probe and self.surface_swimmer_trace~=key then
                     self.surface_swimmer_trace=key
@@ -1862,6 +1863,11 @@ local function draw_region_panel(self, g)
         local people_y=picture_y-11
         text_at(tx,people_y,integer(local_city.population).." жит.",.75,COLORS.selected)
         text_at(tx,people_y-19,compact_species_name(Story.names.role(resident),name_width,.38),.38,COLORS.muted)
+        if ice_hides_homes then
+            for i,line in ipairs({"Лёд у поселения","Жилища не показаны"}) do
+                text_at(tx,picture_y-44-(i-1)*12,line,readout_scale(line,name_width,.38),COLORS.muted)
+            end
+        end
         local supply=require("pixel.observations").latest_food(self.world,local_city.id)
         if supply then
             local action=supply.received and "Получили пищу" or "Отправили пищу"

@@ -45,13 +45,28 @@ local function paint(c,k)
  return {c[1]*k,c[2]*k,c[3]*k}
 end
 local FIGURE_RANGE=28
+local function season(world)
+ local climate=world.planet.climate
+ return climate and climate.current_season_index
+end
+function M.ice_blocked(cam,world,region)
+ local s=cam.stream
+ if cam.mode~="ground" or not s or not s.ready or s.town_revision~=s.revision
+    or s.town_world~=world or s.town_year~=world.meta.year or s.town_season~=season(world)
+    or s.site_world~=world or s.site_year~=world.meta.year or s.site_season~=season(world) then return end
+ local proof=s.town_ice and s.town_ice[region]
+ if proof and (cam.x-proof.x)^2+(cam.z-proof.z)^2<=FIGURE_RANGE^2 then
+  return proof.id
+ end
+end
 local FIGURE_LIMIT=8
 local FACING={{1,0},{.8660254,-.5},{.8660254,.5},{.7071068,-.7071068},{.7071068,.7071068}}
 function M.step(cam,world)
  local s=cam.stream
  if not s or not s.ready then return end
  local figures=cam.mode=="ground"
- if s.town_world==world and s.town_year==world.meta.year
+ local current_season=season(world)
+ if s.town_world==world and s.town_year==world.meta.year and s.town_season==current_season
     and (s.town_figures==figures or not s.town_ground_supported) then
   if s.town_revision==s.revision then return end
   -- A streamed chart has an immutable bed for each coordinate. Rebuild only
@@ -379,20 +394,30 @@ function M.step(cam,world)
  for _,v in ipairs(world.planet.biosphere.species or {}) do species[v.id]=v end
  local map=world.planet.map
  local illustrated,figure_vertices=0,0
+ local marine_ice,seen_sites={},{}
  for _,t in ipairs(towns) do
   local region=map.regions[t.region_id]
   local X,Y,Z=Observe.xyz(map,region)
   local x,z=Patch.coordinates(s.ctx,X,Y,Z)
   local resident= societies[t.civilization_id]
+  local unique=not seen_sites[t.region_id]
+  seen_sites[t.region_id]=true
+  if not unique then marine_ice[t.region_id]=nil end
   -- A local food/work receipt is not a forecast of the occupied architecture.
   local surface=not Observe.k2_habitat(t,resident)
   if surface and x and bed(x,z) and region.biome=="ocean" then
+   local ice_rejected,other_rejected=false,false
    local function water(px,pz)
     local y,_,_,_,ice=bed(px,pz)
+    if y~=0 then other_rejected=true
+    elseif (ice or 0)>=.35 then ice_rejected=true end
     return y==0 and (ice or 0)<.35
    end
    local count=math.max(1,floor(math.sqrt(t.population)*.93+.01))
    local modules,links=Reef.draw(x,z,count,world.meta.seed,t.region_id,water,quad)
+   if unique and modules==0 and ice_rejected and not other_rejected then
+    marine_ice[t.region_id]={id=t.id,x=x,z=z}
+   end
    if s.town_logged_year~=world.meta.year then
     print(("EON PIXEL REEF seed=%d year=%d sector=%d id=%s pop=%.3f modules=%d links=%d"):format(
       world.meta.seed,world.meta.year,t.region_id,t.id,t.population,modules,links))
@@ -570,6 +595,6 @@ function M.step(cam,world)
  end
  resource.set_buffer(hash("/pixel/towns.bufferc"),data)
  s.town_world,s.town_year,s.town_revision=world,world.meta.year,s.revision
- s.town_beds=beds
+ s.town_beds,s.town_season,s.town_ice=beds,current_season,marine_ice
 end
 return M

@@ -134,6 +134,60 @@ Stream.follow(hand,Stream.SIZE*.8,0,1/60)
 assert(hand.cx==1 and hand.grid["-2:0"]==nil and hand.grid["0:0"]~=nil and hand.revision==6)
 print("EON PIXEL LAND RESIDENTS PASS: supported land only, ordinary palette/bed cache, water/K2 and save unchanged")
 
+-- Record *why* zero modules were possible, not a second climate threshold.
+-- Fixed bed profiles here are in addition to the native ordinary-world walk.
+do
+    local W=E.WorldGen.generate(15050)
+    local clim=W.planet.climate
+    local site=W.planet.map.regions[113]
+    site.biome="ocean"
+    local city={id="marine-display",region_id=113,civilization_id="marine-d",population=60}
+    W.civilization.settlements[1]=city
+    W.civilization.societies[1]={id="marine-d",species_id="filter_feeder"}
+    local y,z=1,0
+    local function wet()
+        return y,nil,y,nil,z
+    end
+    local window={ready=true,ctx={x=0,z=0},revision=1,site_world=W,
+        site_year=W.meta.year,site_season=clim.current_season_index,grid={["0:0"]={facts={bed=wet}}}}
+    local camera={mode="ground",x=0,z=0,stream=window}
+    local function refresh(revision)
+        window.town_world=nil -- test-only invalidation of the old floor measurement
+        window.revision=revision
+        Towns.step(camera,W)
+    end
+    y,z=0,.55
+    local stamp=E.Save.boundary_stamp(W)
+    refresh(1)
+    assert(uploaded==3 and Towns.ice_blocked(camera,W,113)==city.id)
+    assert(not Towns.ice_blocked(camera,W,114))
+    camera.x=29;assert(not Towns.ice_blocked(camera,W,113));camera.x=0
+    camera.mode="up";assert(not Towns.ice_blocked(camera,W,113));camera.mode="ground"
+    window.ready=false;assert(not Towns.ice_blocked(camera,W,113));window.ready=true
+    window.revision=2;assert(not Towns.ice_blocked(camera,W,113))
+    local season=clim.current_season_index
+    clim.current_season_index=season%4+1;refresh(2)
+    assert(not Towns.ice_blocked(camera,W,113))
+    clim.current_season_index=season
+    W.meta.year=W.meta.year+1;refresh(3)
+    assert(not Towns.ice_blocked(camera,W,113));W.meta.year=W.meta.year-1
+    z=0;refresh(4)
+    assert(uploaded>3 and not Towns.ice_blocked(camera,W,113))
+    y=2;refresh(5)
+    assert(not Towns.ice_blocked(camera,W,113))
+    y,z=0,.55
+    window.grid["0:0"]=nil;refresh(6)
+    assert(not Towns.ice_blocked(camera,W,113))
+    window.grid["0:0"]={facts={bed=wet}}
+    W.civilization.settlements[2]={id="another-probe",region_id=113,civilization_id="marine-d",population=60}
+    refresh(7)
+    assert(not Towns.ice_blocked(camera,W,113),"an ambiguous location is not proof")
+    W.civilization.settlements[2]=nil;refresh(8)
+    assert(Towns.ice_blocked(camera,W,113)==city.id)
+    assert(E.Save.boundary_stamp(W)==stamp)
+    print("EON PIXEL MARINE ICE NOTE PASS: cold/visible/land/unloaded/ambiguous, view/range/season/year and no save mutation")
+end
+
 -- Real registered lineage on a deterministic flat test bed. Exact ordinary
 -- terrain and scale are checked independently by the bundled-engine A/B.
 local WorldSlots=require "scripts.world_slots"
