@@ -1,7 +1,7 @@
 -- A personal reader, never a project panel and never a view of communal work.
 local Context=require "scripts.figure_settlement_context"
 local House=require "scripts.house_duties"
-local Art=require "scripts.chronicle_art"
+local Scene=require "scripts.figure_duty_scene"
 local Geography=require "scripts.figure_settlement_story"
 local Epoch=require "scripts.figure_epoch_style"
 local M={}
@@ -250,19 +250,21 @@ function M.draw(self,v,g,state,rows,ui)
         local from=ui.transfer and ui.transfer(self,v,row)
         local extra=from and 22 or 0
         if from then ui.text(self,dx,top-59,"КТО ПЕРЕДАЛ ДЕЛО: "..from.name,.53,C.accent) end
-        ui.text(self,dx,top-62-extra,"ЧТО СДЕЛАЛ",.48,C.accent)
+        ui.text(self,dx,top-62-extra,"ЗА ЧТО ОТВЕЧАЛ",.48,C.accent)
         ui.wrap(self,dx,top-77-extra,dw-49,document.did,.57,C.text)
         ui.text(self,dx,top-118-extra,"ЧТО ИЗМЕНИЛОСЬ",.48,C.accent)
         ui.wrap(self,dx,top-134-extra,dw-49,document.effect,.57,C.text)
         if document.fact then
             ui.text(self,dx,top-172-extra,document.fact,.45,C.accent)
         end
-        if document.place and (ui.habitat or Art.habitat_profile(self.world,document.place.region)) then
-            local ih=math.min(93,math.max(49,h-198))-extra
-            local art={box=ui.box,text=ui.text,colors=C,panorama=true,civic=true}
-            local habitat=ui.habitat or Art.habitat
-            habitat(self,document.place.region,dx,floor+29+ih*.5,dw-32,ih,art,false)
-            ui.text(self,dx,floor+16,("РЕГИОН %d · ИЛЛЮСТРАЦИЯ МЕСТНОСТИ"):format(document.place.region.id),.41,C.muted)
+        local scene=not row.compact_evidence and Scene.read(self.world,document)
+        if scene then
+            local ih=math.min(93,h-198)-extra
+            if ih>=60 and dw>=416 and Scene.draw(self,scene,dx,floor+29+ih*.5,dw-32,ih,ui) then
+                local caption=scene.kind=="workshop" and ("РЕГИОН "..scene.region.." · СХЕМА РАБОТЫ")
+                    or "ПОСТАВКА · СХЕМА ПО ТЕКУЩЕЙ МЕСТНОСТИ"
+                ui.text(self,dx,floor+16,caption,.41,C.muted)
+            end
         end
     else
         ui.text(self,dx,top-25,"Запись о личной работе",.68,C.selected)

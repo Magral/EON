@@ -5,6 +5,7 @@ local F=require "scripts.figures_reader"
 local B=require "scripts.figure_biography"
 local P=require "scripts.figure_personal_duties"
 local H=require "scripts.house_duties"
+local Scene=require "scripts.figure_duty_scene"
 
 local function copy(t)
     if type(t)~="table" then return t end
@@ -108,6 +109,46 @@ local function test()
     print("EXCHANGE PROSE",journey)
     print("EXCHANGE SAVE",stamp(trade),deeds[2].receipt_ref,deeds[1].receipt_ref)
     assert(stamp(start)==original)
+
+    local tv=actor(trade)
+    local current=assert(P.document(trade,tv,deeds[1]))
+    local arr=assert(Scene.read(trade,current))
+    assert(arr.kind=="delivery" and arr.year==461 and arr.goods=="food" and arr.from.region.id==12 and arr.to.region.id==11,
+        "an inbound delivery must not follow the outgoing project proposal")
+    local first_pic=assert(Scene.read(trade,P.document(trade,tv,deeds[2])))
+    assert(first_pic.year==460 and first_pic.from.region.id==12 and first_pic.to.region.id==11)
+    local bands={}
+    local function geography(_,region,x,y,width,height)
+        assert(x>0 and y-height*.5>120 and width>100 and height>=45)
+        bands[#bands+1]=region.id
+        return true
+    end
+    for _,width in ipairs({960,1200}) do
+        local texts={}
+        local function text(_,x,y,s) if s then texts[s]=true end assert(x>0 and x<width and y>40 and y<540) end
+        local host={world=trade,world_index=1}
+        P.draw(host,tv,{width=width,height=540,margin=30},{index=1},deeds,
+            {colors={},text=text,wrap=function() end,box=function() end,button=function() end,
+                portrait=function()return true end,habitat=geography})
+        assert(texts["ЗА ЧТО ОТВЕЧАЛ"] and texts["ПИЩА"] and texts["ИЗ РЕГИОНА 12"] and texts["В РЕГИОН 11"]
+            and texts["ПОСТАВКА · СХЕМА ПО ТЕКУЩЕЙ МЕСТНОСТИ"])
+        assert(bands[#bands-1]==12 and bands[#bands]==11)
+    end
+    local bad_route=entry(trade,416).data.measure.route
+    bad_route.goods="unknown"
+    assert(not Scene.read(trade,current),"untyped cargo cannot receive a decorative good")
+    bad_route.goods="food"
+    bad_route.from_region=27
+    assert(not Scene.read(trade,current),"foreign route cannot use the project initiative's site")
+    bad_route.from_region=12
+    local saved_region=trade.planet.map.regions[12]
+    trade.planet.map.regions[12]=nil
+    assert(not Scene.read(trade,current),"two genuine grounded endpoints are mandatory")
+    trade.planet.map.regions[12]=saved_region
+    trade.chronicle.entries[#trade.chronicle.entries+1]=copy(entry(trade,416))
+    assert(not Scene.read(trade,current),"duplicate retained delivery is not art evidence")
+    table.remove(trade.chronicle.entries)
+    assert(stamp(trade)~=nil and Scene.read(trade,current))
 
     if bundled then
         -- Export only the two exact ordinary save states for the separate

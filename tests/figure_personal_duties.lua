@@ -1,6 +1,7 @@
 local E=require "scripts.eon"
 local Slots=require "scripts.world_slots"
 local Personal=require "scripts.figure_personal_duties"
+local Scene=require "scripts.figure_duty_scene"
 local Context=require "scripts.figure_settlement_context"
 local Reader=require "scripts.figures_reader"
 local T=require "scripts.civilization_turn"
@@ -126,9 +127,26 @@ assert(not Personal.chapter({world=ordinary,world_index=1},Project.read(communal
 assert(not require("scripts.figure_biography").prior_stage(self,v,rows[1]),"handing over an unpaid workshop is not a prior paid stage")
 local tampered=dup(rows[1]);tampered.receipt_ref="fake"
 assert(not Personal.document(w,v,tampered) and not Personal.document(w,parent,rows[1]))
+local scene=assert(Scene.read(w,doc))
+assert(scene.kind=="workshop" and scene.region==75 and scene.year==121 and scene.from==nil)
+local compact=dup(doc)
+compact.paid_fact.compact_evidence=true
+assert(not Scene.read(w,compact),"no embellished scene for a compact-only record")
+local unverified=dup(doc)
+assert(not Scene.read(w,unverified),"an equal but unattached record does not authorize painting")
+local located=assert(find(w.civilization.settlements,"id",doc.paid_fact.data.town))
+located.region_id=76
+assert(not Scene.read(w,doc),"contradictory location")
+located.region_id=75
+w.meta.year=120
+assert(not Scene.read(w,doc),"no future paid scene")
+w.meta.year=121
+w.chronicle.entries[#w.chronicle.entries+1]=dup(doc.paid_fact)
+assert(not Scene.read(w,doc),"duplicate canonical receipt")
+table.remove(w.chronicle.entries)
 local site=w.planet.map.regions[75]
 w.planet.map.regions[75]=nil
-assert(not assert(Personal.document(w,v,rows[1])).place,"missing terrain cannot be guessed")
+assert(not assert(Personal.document(w,v,rows[1])).place and not Scene.read(w,doc),"missing terrain cannot be guessed")
 w.planet.map.regions[75]=site
 for _,g in ipairs({{width=960,height=540,margin=30},{width=1200,height=540,margin=30}}) do
     local visible={}
@@ -140,11 +158,12 @@ for _,g in ipairs({{width=960,height=540,margin=30},{width=1200,height=540,margi
             assert(who.person.id==v.person.id and x-d*.5>0 and y-d*.5>90 and d>=220);return true
         end,
         habitat=function(_,region,x,y,ww,hh)
-            assert(region==site and x+ww*.5<g.width and y-hh*.5>90 and hh>70);visible.location=true
+            error("a workshop diagram must not paint a generic place or a literal workshop")
         end}
     Personal.draw(self,v,g,state,rows,ui)
     assert(visible["ЛИЧНЫЕ ДЕЛА"] and visible["К ПЕРСОНАЖУ"]=="figure_personal_back" and visible[doc.title]
-        and visible["ЧТО СДЕЛАЛ"] and visible["ЧТО ИЗМЕНИЛОСЬ"] and visible.location
+        and visible["ЗА ЧТО ОТВЕЧАЛ"] and visible["ЧТО ИЗМЕНИЛОСЬ"] and visible["РЕГИОН 75 · СХЕМА РАБОТЫ"]
+        and visible["МЕСТНЫЕ ЗАПАСЫ"] and visible["ОСНАЩЕНИЕ МАСТЕРСКОЙ"] and not visible["ЧТО СДЕЛАЛ"]
         and visible["КТО ПЕРЕДАЛ ДЕЛО: Ориэ"])
 end
 self.world_index=2;assert(not Personal.active(self,v));self.world_index=1
