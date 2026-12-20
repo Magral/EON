@@ -1,0 +1,61 @@
+name: EON Android Normal Turn Family
+on:
+  push:
+    branches: [eon/living-planet-integration]
+    paths:
+      - '.github/workflows/android-turn-family.yml'
+      - 'tests/android_turn_family.py'
+      - 'tests/android_turn_family.settings'
+      - 'tests/android_turn_family_observe.lua'
+      - 'tests/stage_android_turn_family.py'
+  # For later use when this workflow is available on the default branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-turn-family:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Validate the turn-proof input parser
+        run: python3 -B tests/android_turn_family.py --self-test
+      - name: Stage a private debug bundle with passive button diagnostics
+        run: |
+          src="$RUNNER_TEMP/eon-turn-family-ci-source"
+          mkdir "$src"
+          git archive HEAD | tar -xf - -C "$src"
+          python3 tests/stage_android_turn_family.py "$src"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/turn-bob.jar" https://github.com/defold/defold/releases/download/1.14.1/bob.jar
+          cd "$src"
+          java -jar "$RUNNER_TEMP/turn-bob.jar" --platform arm64-android --architectures x86_64-android \
+            --variant debug --settings tests/android_turn_family.settings --archive \
+            --bundle-format apk --bundle-output "$RUNNER_TEMP/eon-turn-family" resolve build bundle
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Follow the founding and a true family through Home and restart
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
+          script: python3 -B tests/android_turn_family.py "$RUNNER_TEMP/eon-turn-family/EON/EON.apk" build/android-turn-family
+      - name: Upload screenshots and logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eon-android-normal-turn-family
+          path: build/android-turn-family/
+          if-no-files-found: ignore
