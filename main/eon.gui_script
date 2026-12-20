@@ -1760,6 +1760,12 @@ local function draw_region_panel(self, g)
         gui.set_pivot(node,pivot or gui.PIVOT_W)
         return node
     end
+    local function readout_width(value)
+        return resource.get_text_metrics(gui.get_font_resource("planet"),value).width*1.20
+    end
+    local function readout_scale(value, width, scale)
+        return math.min(scale,math.max(1,width)/math.max(1,readout_width(value)))
+    end
     -- One coherent habitat card: no gap between the illustration and its
     -- touchable caption. Keep the centre of the historical panorama action.
     add_box(self,center,(top+bottom)*.5,panel_width,top-bottom,edge)
@@ -1890,13 +1896,21 @@ local function draw_region_panel(self, g)
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
     local number_y=top-298
-    text_at(left+8,number_y,event or (under_ice and "Дикая жизнь на поверхности" or inhabited and "Численность · все виды" or "Жизнь региона"),.44,highlight or COLORS.muted)
-    local value = local_population(summary.total_population)
+    local life_label=under_ice and "Дикая жизнь на поверхности" or inhabited and "Численность · все виды" or "Жизнь региона"
+    local population_amount=HabitatReadout.model_population(summary.total_population)
+    local value=population_amount
     if summary.disturbance>0 then value=HabitatReadout.level("disturbance",summary.disturbance)
     elseif summary.recovery_active then value=integer((summary.recovery_progress or 0)*100).."%" end
-    text_at(right-8,number_y,value,.49,highlight or COLORS.text,gui.PIVOT_E)
+    local label_scale,value_scale=.44,.49
+    if not event then
+        local occupied=readout_width(life_label)*label_scale+readout_width(value)*value_scale
+        local fit=math.min(1,math.max(1,scene_width-21)/math.max(1,occupied))
+        label_scale,value_scale=label_scale*fit,value_scale*fit
+    end
+    text_at(left+8,number_y,event or life_label,label_scale,highlight or COLORS.muted)
+    text_at(right-8,number_y,value,value_scale,highlight or COLORS.text,gui.PIVOT_E)
     if event then
-        text_at(right-8,number_y-13,(inhabited and "В природе  " or "Жизнь  ")..local_population(summary.total_population),.37,COLORS.muted,gui.PIVOT_E)
+        text_at(right-8,number_y-13,(inhabited and "В природе  " or "Жизнь  ")..population_amount,.37,COLORS.muted,gui.PIVOT_E)
     end
 
     local card_y = 143
@@ -1912,8 +1926,8 @@ local function draw_region_panel(self, g)
         local label=under_ice and "Вид на поверхности" or community and "Вид в дикой среде" or ((automatic or here) and "Местный вид" or "Выбранный вид")
         text_at(detail_x,card_y+17,label,.37,COLORS.accent)
         text_at(detail_x,card_y+2,compact_species_name(Story.names.display(self.world.meta.seed,species),scene_width-60,.49),.49,COLORS.text)
-        local stats=movement or population
-        text_at(detail_x,card_y-16,compact_species_name(stats,right-detail_x-8,.41),.41,
+        local stats=movement and compact_species_name(movement,right-detail_x-8,.41) or population
+        text_at(detail_x,card_y-16,stats,movement and .41 or readout_scale(stats,right-detail_x-8,.41),
             movement and COLORS.migration or here and COLORS.text or COLORS.muted)
     else
         -- A missing portrait is not evidence that the sector is lifeless.
@@ -1939,7 +1953,9 @@ local function draw_region_panel(self, g)
             self.buttons[#self.buttons+1]={node=tile,action="local_species_"..item.index}
             if active then add_box(self,x,88,tile_width-8,2,COLORS.selected) end
             add_atlas_image(self,x-tile_width*.25,102,18,18,species_art_role(item.species.role),.25)
-            add_text(self,x+tile_width*.12,106,integer(item.population),.41,active and COLORS.selected or COLORS.text)
+            local amount=HabitatReadout.model_population(item.population)
+            text_at(x+tile_width*.5-5,106,amount,readout_scale(amount,tile_width*.75-16,.41),
+                active and COLORS.selected or COLORS.text,gui.PIVOT_E)
             add_text(self,x+tile_width*.12,96,compact_species_name(Story.names.display(self.world.meta.seed,item.species),tile_width*.63,.31),.31,COLORS.muted)
         end
     else
@@ -2061,14 +2077,14 @@ local function draw_region_panorama(self, g)
     local left_edge, right_edge = g.margin + 14, right_x - column * .5 + 14
     if species then
         add_species_portrait(self, species, left_edge + 24, caption_y, 48)
-        caption(left_edge + 57, 123, "МЕСТНЫЙ ВИД  ·  " .. integer(summary.species_population), .39, COLORS.accent)
+        caption(left_edge + 57, 123, "МЕСТНЫЙ ВИД  ·  " .. HabitatReadout.model_population(summary.species_population), .39, COLORS.accent)
         caption(left_edge + 57, 102, compact_species_name(Story.names.display(self.world.meta.seed,species), column - 84, .54), .54, COLORS.text)
     else
         local label=present and "МЕСТНЫЕ ВИДЫ МАЛОЧИСЛЕННЫ"
             or "ЖИВЫЕ ВИДЫ НЕ ОТМЕЧЕНЫ"
         caption(left_edge, caption_y, label, .46, COLORS.muted)
     end
-    caption(right_edge, 124, "ЖИЗНЬ РЕГИОНА  ·  " .. local_population(summary.total_population), .47, COLORS.text)
+    caption(right_edge, 124, "ЖИЗНЬ РЕГИОНА  ·  " .. HabitatReadout.model_population(summary.total_population), .47, COLORS.text)
     local impact, band, impact_name = PlanetMap.landscape_impact(summary)
     local sample = self.world.planet.map.regions[summary.id]
     local climate = "Тепло: " .. HabitatReadout.heat_vs_year(sample.temperature,sample.climate_mean_temperature,false)

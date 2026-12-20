@@ -15,7 +15,8 @@ activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r
 [[ "$activity" == "$package/"* ]]
 
 adb logcat -c
-adb logcat -v brief > "$out/runtime.log" &
+# Keep timestamps and faults, but drop the per-frame emulator GPU/audio flood.
+adb logcat -v threadtime -s defold:D AndroidRuntime:E ActivityManager:W libc:F DEBUG:F > "$out/runtime.log" &
 log_pid=$!
 dump_on_exit() {
     local rc=$?
@@ -156,13 +157,51 @@ until awk '/EON ANDROID VIEW settlement/ {opened=1} opened && /EON ANDROID VIEW 
 done
 # Exercise Android's real touch path, moving past the centre chunk instead
 # of merely checking that a stationary camera can return.
+patch_event_after() {
+    local after=$1 pid=$2 pattern=$3
+    awk -v after="$after" -v pid="$pid" -v pattern="$pattern" '
+        NR>after && $3==pid && $5=="D" && $6=="defold" && match($0, /DEBUG:SCRIPT: EON PATCH /) {
+            entry=substr($0, RSTART+length("DEBUG:SCRIPT: ")); sub(/\r$/, "", entry)
+            if (entry ~ pattern) found=1
+        }
+        END { exit !found }
+    ' "$out/runtime.log"
+}
+wait_for_cross_chunk() {
+    local after=$1 pid=$2 soft=$((SECONDS + 75)) hard=$((SECONDS + 150)) extended=0
+    while ! patch_event_after "$after" "$pid" '^EON PATCH WINDOW cx=1 cz=0$'; do
+        if (( SECONDS >= soft )); then
+            if ! patch_event_after "$after" "$pid" '^EON PATCH CHUNK key=2:(-1|0|1)$'; then
+                echo "Missing marker: EON PATCH WINDOW cx=1 cz=0 (no fresh forward strip chunk)"
+                return 1
+            fi
+            if [[ -z "$pid" || "$(adb shell pidof "$package" | tr -d '\r')" != "$pid" ]]; then
+                echo "Missing marker: EON PATCH WINDOW cx=1 cz=0 (game process stopped or restarted)"
+                return 1
+            fi
+            if (( SECONDS >= hard )); then
+                echo "Missing marker: EON PATCH WINDOW cx=1 cz=0 (forward strip incomplete after 150s)"
+                return 1
+            fi
+            if (( ! extended )); then
+                echo "Surface swipe uploaded part of the forward strip; allowing the same window up to 150s."
+                extended=1
+            fi
+        fi
+        sleep 1
+    done
+}
+swipe_start=$(wc -l < "$out/runtime.log")
+swipe_pid=$(adb shell pidof "$package" | tr -d '\r')
+[[ "$swipe_pid" =~ ^[0-9]+$ ]] || { echo "Did not identify one game process before the surface swipe"; exit 1; }
 for attempt in 1 2 3 4; do
     wait_for_game_focus
     adb shell input swipe "$from_x" "$drag_y" "$to_x" "$drag_y" 900
     sleep 2
-    if grep -Fq 'EON PATCH WINDOW cx=1 cz=0' "$out/runtime.log"; then break; fi
+    if patch_event_after "$swipe_start" "$swipe_pid" '^EON PATCH WINDOW cx=1 cz=0$'; then break; fi
 done
-wait_log 'EON PATCH WINDOW cx=1 cz=0' 75
+adb exec-out screencap -p > "$out/pan-progress.png"
+wait_for_cross_chunk "$swipe_start" "$swipe_pid"
 adb exec-out screencap -p > "$out/panned.png"
 adb shell input tap "$zx" "$zy"
 wait_log "EON PIXEL RETURN OUTLINE"

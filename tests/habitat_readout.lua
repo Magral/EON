@@ -2,11 +2,14 @@ local E=require "scripts.eon"
 local O=require "scripts.observatory"
 local R=require "scripts.habitat_readout"
 local trace,present=R.species_population(.15)
-assert(trace=="В регионе: <1" and present)
+assert(trace=="В регионе: <1 усл. ед." and present)
 local absent,found=R.species_population(0)
 assert(absent=="В регионе не отмечен" and not found)
-assert(R.species_population(53.38)=="В регионе: 53")
+assert(R.species_population(53.38)=="В регионе: 53 усл. ед.")
 assert(R.species_population(nil)=="Нет данных о численности")
+assert(R.model_population(0)=="0 усл. ед." and R.model_population(.7)=="<1 усл. ед.")
+assert(R.model_population(5321.2)=="5321 усл. ед.")
+assert(R.model_population(nil)=="нет данных" and R.model_population(0/0)=="нет данных")
 assert(R.species_migration(0,0)==nil and R.species_migration(-1,1)==nil)
 assert(R.species_migration(.01,0)=="Прибыло: <0,1")
 assert(R.species_migration(0,.27)=="Ушло: 0,3")

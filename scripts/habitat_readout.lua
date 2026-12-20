@@ -13,12 +13,18 @@ local function finite(value)
     return type(value)=="number" and value==value and math.abs(value)<math.huge
 end
 
+-- Biosphere abundance is a model quantity, unlike the inhabitants of a settlement.
+function M.model_population(value)
+    if not finite(value) or value<0 then return "нет данных" end
+    return (value>0 and value<1 and "<1" or string.format("%.0f",value)).." усл. ед."
+end
+
 -- A pinned species can have a trace population below the discovery cutoff.
 -- Do not turn a nonzero model estimate into "not present" or bare "+0.0".
 function M.species_population(value)
     if not finite(value) or value<0 then return "Нет данных о численности",false end
     if value==0 then return "В регионе не отмечен",false end
-    return "В регионе: "..(value<1 and "<1" or string.format("%.0f",value)),true
+    return "В регионе: "..M.model_population(value),true
 end
 
 function M.species_migration(incoming,outgoing)
