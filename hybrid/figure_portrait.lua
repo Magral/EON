@@ -92,6 +92,7 @@ end
 local civic_plates={
     -- native artwork extent, focus in body UV, and framing multipliers
     filter_a={form=1,sw=600,sh=265,fx=.84,fy=.60,mw=1.64,mh=1.35},
+    filter_b={form=1,sw=584,sh=242,fx=.77,fy=.606,mw=1.28,mh=1.51},
     plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
     grazer_a={form=2,sw=636,sh=419,fx=.93,fy=.18,mw=1.76,mh=2.42},
 }
@@ -103,6 +104,13 @@ function M.civic_frame(l,p,era)
     local f=M.describe(l,p)
     local spec=f and not f.plan and civic_plates[f.file]
     if not spec or era.form~=spec.form then return false end
+    if f.file=="filter_b" then
+        local c=require "scripts.civic_technology_rules"
+        -- The wet filtration bed and the metal frame are dated cultural
+        -- reconstructions, not a profession or a personal fabrication event.
+        return (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.aquatic.technology)
+            or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name)
+    end
     if era.kit==1 then return era.material=="local_stock" end
     -- Worked stock is shared by farming, grazing and filtration. Match the
     -- precise registered society milestone, not just its ordinal or material.
@@ -190,7 +198,10 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         local plate=gui.new_box_node(vmath.vector3((sw-bw)*w/(2*bw),(bh-sh)*h/(2*bh),0),
             vmath.vector3(w*sw/bw,h*sh/bh,0))
         gui.set_texture(plate,"story_fauna")
-        gui.play_flipbook(plate,epoch.kit==2 and "citizen_plant_cultivation" or "citizen_"..f.file)
+        local image="citizen_"..f.file
+        if f.file=="plant" and epoch.kit==2 then image="citizen_plant_cultivation"
+        elseif f.file=="filter_b" then image=epoch.kit==2 and "citizen_filter_b_bed" or "citizen_filter_b_frame" end
+        gui.play_flipbook(plate,image)
         gui.set_parent(plate,root,false)
         return clip or root,f
     end

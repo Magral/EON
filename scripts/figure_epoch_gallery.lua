@@ -92,10 +92,13 @@ function M.draw(self,v,g,rows,ui)
         -- Do not grant the new close-up to a different body or a lone look.
         local b=v.line.portrait_base
         local fit
-        if b and b.f=="plant" and not b.kind and not b.parts and rows[2]
-            and rows[1].outfit.kit==1 and rows[2].outfit.kit==2
-            and rows[2].outfit.style==require("scripts.civic_technology_rules").list[2].name
-            and i<=2 and require("hybrid.figure_portrait").civic_frame(v.line,v.person,r.outfit) then
+        local c=require "scripts.civic_technology_rules"
+        local paired=b and not b.kind and not b.parts and rows[2] and (
+            b.f=="plant" and rows[1].outfit.kit==1 and rows[2].outfit.kit==2 and rows[2].outfit.style==c.list[2].name
+            or b.f=="filter_b" and rows[1].outfit.kit==2 and rows[1].outfit.style==c.subsistence.aquatic.technology
+                and rows[2].outfit.kit==3 and rows[2].outfit.style==c.list[3].name)
+        if paired and i<=2 and require("hybrid.figure_portrait").civic_frame(v.line,v.person,rows[1].outfit)
+            and require("hybrid.figure_portrait").civic_frame(v.line,v.person,rows[2].outfit) then
             fit={w=card-24,h=h-93,citizen=true}
         end
         local portrait=ui.portrait(v.line,v.person,x,low+(h-74)*.5,d,r.outfit,fit)

@@ -108,3 +108,6 @@ images { image: "/hybrid/story_fauna/citizen_plant.png" }
 images { image: "/hybrid/story_fauna/citizen_grazer_a.png" }
 
 images { image: "/hybrid/story_fauna/citizen_plant_cultivation.png" }
+
+images { image: "/hybrid/story_fauna/citizen_filter_b_bed.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_b_frame.png" }

@@ -11,3 +11,7 @@ inkscape docs/art/figure_civic_plate/grazer_a.svg -o hybrid/story_fauna/citizen_
 Реиам: 128 год, ранние орудия (#82); 147 год, «Земледелие и разведение» (#100). Второй культурный слой показывает закрытый от земли подол с открытыми разрезами между основаниями вай, неглубокий лоток и орудие посева; основание тела и положение рабочих завитков не меняются. Тон ткани, форма лотка и поза являются реконструкцией, не биографической записью о профессии или изобретении орудия. При фильтрационных угодьях, сезонном выпасе и непроверенном материале этот слой не применяется.
 
 `inkscape docs/art/figure_civic_plate/plant_cultivation.svg -o hybrid/story_fauna/citizen_plant_cultivation.png`
+
+### Flat filter_b: two society milestones
+
+Filter-b galleries can display a woven bed at managed filtration and an open reinforced threshold at metallurgy. These are cultural reconstructions, not personal activities. No human hands, the filtration fan remains free, and the original resident's portrait and pigment are unchanged. Matching kit numbers or shared materials alone are insufficient.
