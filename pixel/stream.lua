@@ -1,5 +1,14 @@
 local Patch=require "pixel.patch"
 local socket=require "socket"
+local function bounds_enabled()
+ return sys and type(sys.get_config_int)=="function" and sys.get_config_int("eon.test_stock_cull",0)==1
+  and buffer and type(buffer.set_metadata)=="function" and resource and type(resource.get_buffer)=="function"
+end
+local function install_bounds(path,bounds)
+ local live=resource.get_buffer(path)
+ if not live then return false end
+ return buffer.set_metadata(live,hash("AABB"),bounds,buffer.VALUE_TYPE_FLOAT32)~=false
+end
 local M={SIZE=Patch.SIZE,SLOTS=25}
 local key=function(x,z)return x..":"..z end
 local function slotname(i)return hash(("/pixel/chunk%02d.bufferc"):format(i)) end
@@ -64,7 +73,9 @@ function M.clear(s)
  if s then s.dead=true end
 end
 function M.new(ctx)
- local s={ctx=ctx,grid={},slots={},cx=0,cz=0,dx=0,dz=0,x=0,z=0}
+ local enabled=bounds_enabled() and true or false
+ local s={ctx=ctx,grid={},slots={},cx=0,cz=0,dx=0,dz=0,x=0,z=0,bounds_ok=enabled}
+ ctx.want_bounds=enabled
  retarget(s)
  return s
 end
@@ -87,7 +98,16 @@ function M.step(s)
     local i=1
     while s.slots[i] do i=i+1 end
     assert(i<=M.SLOTS)
-    resource.set_buffer(slotname(i),data)
+    local url=slotname(i)
+    resource.set_buffer(url,data)
+    if s.bounds_ok then
+     -- Bounds belong to the live destination, even when set_buffer reuses it.
+     -- A failed metadata update can leave old bounds on that buffer. Keep
+     -- this stream drawable, but disallow its frustum on the very next bake.
+     local ok,written=false,false
+     if facts.bounds then ok,written=pcall(install_bounds,url,facts.bounds) end
+     if not ok or not written then s.bounds_ok=false; s.ctx.want_bounds=false end
+    end
     s.slots[i]=w.p.key
     s.grid[w.p.key]={slot=i,facts=facts,mesh=data};s.revision=(s.revision or 0)+1
     print(("EON PATCH CHUNK key=%s"):format(w.p.key))

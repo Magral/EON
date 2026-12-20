@@ -51,6 +51,7 @@ function M.coordinates(ctx,x,y,z)
  return (x*rx+z*rz)/(dot*M.SCALE),-(x*nx+y*ny+z*nz)/(dot*M.SCALE)
 end
 function M.chunk(ctx,cx,cz)
+ local mesh_frustum=ctx.want_bounds
  local seed,d,sample,kind=ctx.seed,ctx.dir,ctx.sample,ctx.kind
  local rx,rz,nx,ny,nz=basis(d)
  local cool,wet,land,forest=0,0,0,0
@@ -171,10 +172,12 @@ function M.chunk(ctx,cx,cz)
   return {0,shade(base,.969+.053*var+wave*(1-ice)),h,m,t,var,grade,ice}
  end
  local grid={}
+ local max_y=0
  for j=0,rows+1 do
   for i=0,cols+1 do
    local a=measure((ix+i-cols*.5)*dt,(iz+j-rows*.5)*dt,ix+i,iz+j)
    grid[j*(cols+2)+i+1]=a
+   if mesh_frustum and a[1]>max_y then max_y=a[1] end
    if i>=1 and i<=cols and j>=1 and j<=rows then
     cool,wet=cool+a[5],wet+a[4]
     if a[3]>0 then land=land+1 end
@@ -510,6 +513,12 @@ function M.chunk(ctx,cx,cz)
   end
   return ground(k,heights[k],(x-x0)/dt-i,(z-z0)/dt-j),canopy[k] and true or nil,heights[k],grid[k][2],grid[k][8],tip
  end
- return data,{cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,outcrops=outcrops,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi}
+ -- The padded heights enclose all terrain and corner blends. Drawn detail
+ -- extends less than three units past a tile edge and less than six
+ -- vertically (the tallest canopy). Include extra space for downstream
+ -- float32 rounding, and leave the actual ground vertices untouched.
+ local bounds=mesh_frustum and {x0+dt-3,-.50,z0+dt-3,
+  x0+(cols+1)*dt+3,max_y+6,z0+(rows+1)*dt+3} or nil
+ return data,{bounds=bounds,cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,outcrops=outcrops,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi}
 end
 return M

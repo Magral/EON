@@ -22,7 +22,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Build EON with its default map
+      - name: Build the internal EON map proof bundle
         run: |
           curl -fsSL --retry 3 -o bob.jar https://github.com/defold/defold/releases/download/1.14.1/bob.jar
           java -jar bob.jar --platform arm64-android --architectures x86_64-android \
@@ -42,7 +42,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/android_pixel_map.sh "$RUNNER_TEMP/eon-android-map/EON/EON.apk" build/android-pixel-map
+          script: bash tests/android_pixel_map.sh "$RUNNER_TEMP/eon-android-map/EON/EON.apk" build/android-pixel-map --expect-ground-cull
       - name: Upload screenshots and logs only
         if: always()
         uses: actions/upload-artifact@v4

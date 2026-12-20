@@ -4,6 +4,11 @@ set -euo pipefail
 apk=$(realpath "$1")
 out=$(realpath -m "$2")
 package=com.magral.eon.smoke
+case "${3:-}" in
+    '') expect_ground_cull=false ;;
+    --expect-ground-cull) expect_ground_cull=true ;;
+    *) echo "Unknown Pixel map test option: $3" >&2; exit 2 ;;
+esac
 mkdir -p "$out"
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
@@ -192,10 +197,24 @@ adb shell input tap "$bx" "$by"
 wait_for_map_layer "$biome_return_start" "$map_pid" biome 'EON PIXEL MAP BAKED seed=87867631 ' 25 ||
     { echo "Themed globe did not return to native Biomes"; exit 1; }
 adb exec-out screencap -p > "$out/temperature-return.png"
+ground_start=$(wc -l < "$out/runtime.log")
 adb shell input tap "$zx" "$zy"
 wait_log "EON PIXEL APPROACH seed=87867631"
 wait_log "EON PIXEL OVERLAP"
 wait_log "EON PIXEL GROUND" 150
+if "$expect_ground_cull"; then
+    # The proof belongs to this process and descent, not a stale earlier
+    # approach, a generic ground marker, or the feature flag alone.
+    awk -v after="$ground_start" -v pid="$map_pid" '
+        NR>after && $3==pid && $5=="D" && $6=="defold" && match($0, /DEBUG:SCRIPT: EON PIXEL /) {
+            line=substr($0, RSTART + length("DEBUG:SCRIPT: ")); sub(/\r$/, "", line)
+            if (line ~ /^EON PIXEL APPROACH seed=87867631 /) stage=1
+            if (stage==1 && line=="EON PIXEL CULL SUBMITTED seed=87867631 depth=1 color=1") stage=2
+            if (stage==2 && line ~ /^EON PIXEL GROUND lift=/) found=1
+        }
+        END { exit !found }
+    ' "$out/runtime.log" || { echo "Missing marker: this descent did not submit guarded depth and color"; exit 1; }
+fi
 wait_log "sector=59 id=settlement_7 pop=" 30
 sleep 2
 adb exec-out screencap -p > "$out/ground.png"
