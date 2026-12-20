@@ -245,9 +245,16 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
             assert(paid.materials==.06 and paid.recipient_materials==.02
                 and math.abs(paid.material_before-paid.material_after-.06)<1e-10
                 and math.abs(paid.recipient_before-paid.recipient_after-.02)<1e-10)
-            assert(prose.recipient==neighbor and prose.body:find("Школа выделила материалы",1,true)
-                and prose.body:find("из запасов самого поселения",1,true)
-                and not prose.body:find("очка знаний",1,true))
+            assert(prose.recipient==neighbor and prose.body:find("Оба поселения выделили материалы на урок.",1,true)
+                and prose.body:find("знают и в соседнем посёлке",1,true)
+                and not prose.body:find("очка знаний",1,true) and not prose.body:find("приехали",1,true))
+            -- The historical readout must not credit both sides unless both actually paid.
+            for _,side in ipairs({"material","recipient"}) do
+                local unpaid=copy(event)
+                local m=unpaid.data.measure.last
+                m[side.."_after"]=m[side.."_before"]
+                assert(not Chronicle.project_result(unpaid),side.." debit must be proven")
+            end
             local historical=assert(Chronicle.recorded_site(done,event.id,"recipient"))
             assert(historical.event_id==event.id and historical.region_id==neighbor and historical.year==event.year)
             assert(Chronicle.recorded_site(done,event.id).region_id==region)
