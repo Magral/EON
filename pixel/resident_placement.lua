@@ -23,6 +23,17 @@ local grazer={rings={7.35,9.25,5.60,10.45,12.0,13.4,15.25,17.4,18.9},
         {.125,.129},{.54,.129},{.125,.40},{.54,.40}},
     rays={{.18,.56},{.96,1.40},{.49,2.58},{-.10,1.79}},
     require=4,clear_x=1.63,clear_z=1.04,near=10.2}
+-- Three supported rhizome pads and the bud, lower curl and two fronds.
+-- Visibility of a leafy tip by itself cannot authorize a planted-looking face.
+-- Finer near-plot lattice fits between root cells and tree canopy. Farther
+-- rings are sparse. This changes neither the visibility rule nor its cap.
+local fern_circle={}
+for i=0,31 do local a=i*math.pi/16;fern_circle[i+1]={math.cos(a),math.sin(a)} end
+local fern={rings={4.5,5.25,6.0,6.75,7.50,3.0,8.25,9.0,10.50,12.0,13.50,15.0,17.25,19.5},
+    circle=fern_circle,
+    probes={{-.64,.20},{-.44,.38},{.50,.38},{.37,.48},{.25,-.40},{.06,-.39}},
+    rays={{.10,.51},{0,1.54},{-.90,2.25},{.73,2.30}},
+    require=3,mandatory=2,clear_x=1.73,clear_z=1.00,near=10.2}
 local broad={rings=rings,probes=probes,rays=rays,require=4,clear_x=1.38,clear_z=.84,near=8.4}
 local function footing(bed,x,z,form)
  local y,tree,_,_,ice=bed(x,z)
@@ -46,7 +57,7 @@ local function room(x,z,plots,form)
 end
 local function clear(bed,x,y,z,plots,form)
  local clear_count,blocked=0,0
- for _,p in ipairs(form.rays) do
+ for index,p in ipairs(form.rays) do
   local clear_ray=true
   for i=1,16 do
    local d=i*.615
@@ -70,14 +81,14 @@ local function clear(bed,x,y,z,plots,form)
    if clear_count==form.require then return true end
   else
    blocked=blocked+1
-   if blocked>#form.rays-form.require then return false end
+   if index<=(form.mandatory or 0) or blocked>#form.rays-form.require then return false end
   end
  end
  return false
 end
 function M.find(bed,plots,x,z,phase,biped)
  if #plots==0 then return end
- local form=biped=="grazer" and grazer or biped and upright or broad
+ local form=biped=="grazer" and grazer or biped=="fern" and fern or biped and upright or broad
  -- Bound the extra reads even if every candidate needs a long visibility test.
  local remaining=1024
  local function sample(a,b,crown)
@@ -85,10 +96,11 @@ function M.find(bed,plots,x,z,phase,biped)
   remaining=remaining-1
   return bed(a,b,crown)
  end
+ local directions=form.circle or circle
  for _,r in ipairs(form.rings) do
-  for j=0,#circle-1 do
+  for j=0,#directions-1 do
    if remaining<=0 then return end
-   local p=circle[(j+phase)%#circle+1]
+   local p=directions[(j+phase)%#directions+1]
    local a,b=x+p[1]*r,z+p[2]*r
    if a*a+b*b<=25*25 and room(a,b,plots,form) then
     local y=footing(sample,a,b,form)

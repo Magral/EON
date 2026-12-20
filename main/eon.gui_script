@@ -1831,6 +1831,22 @@ local function draw_region_panel(self, g)
                 self.nodes[#self.nodes+1]=StoryFauna.unrecorded(pos,hero_y,disc-4,{notice=true})
                 resident_label="ОБЛИК НЕ ПОДТВЕРЖДЁН"
             end
+        elseif CivicIllustration.is_flat_fern(resident,self.world.meta.seed) then
+            local site=self.world.planet.map.regions[self.selected_region]
+            local ratio,founded=CivicIllustration.fern_settlement_ratio(self.world,site,local_city,local_society,resident)
+            if ratio then
+                local h=disc*.95
+                CivicIllustration.paint_fern(self,pos,hero_y,h*ratio,h,add_box)
+                resident_label="РЕКОНСТРУКЦИЯ"
+                local key=table.concat({self.world.meta.seed,self.world.meta.year,site.id,local_city.id,local_society.id,resident.id,founded},":")
+                if self.android_probe and self.surface_fern_trace~=key then
+                    self.surface_fern_trace=key
+                    print("EON FERN RESIDENT CARD "..key.." body=plant_mobile_frond")
+                end
+            else
+                self.nodes[#self.nodes+1]=StoryFauna.unrecorded(pos,hero_y,disc-4,{notice=true})
+                resident_label="ОБЛИК НЕ ПОДТВЕРЖДЁН"
+            end
         elseif resident.id=="burrower" then
             local site=self.world.planet.map.regions[self.selected_region]
             local ratio=not resident.extinct and CivicIllustration.nornik_settlement_ratio(

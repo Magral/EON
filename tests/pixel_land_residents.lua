@@ -81,17 +81,16 @@ changed_year();soc.k2_community.habitat="k2:tidal-community-v1"
 town.k2_local.habitat="k2:tidal-community-v1"
 verify(0)
 assert(uploaded==3)
--- An ordinary forest producer with the actual plant recipe adds one
--- static outline; its houses and the orbital/ascent mesh do not move.
+-- A forest producer without a documented local founding body is not
+-- a resident. Keep its actual architecture; do not borrow its wild plant.
 changed_year(); water=false; ice=0; region.biome="temperate_forest"
 soc.species_id="spore_fern"; soc.k2_community=nil; town.k2_local=nil
 cam.mode="down"; verify(0)
 local forest_houses=last_buffer
-cam.mode="ground"; verify(240)
-assert(uploaded==forest_houses.n+240)
-local fern_ground=last_buffer
+cam.mode="ground"; verify(0)
+same_geometry(forest_houses,last_buffer)
 cam.mode="up"; verify(0); same_geometry(forest_houses,last_buffer)
-cam.mode="ground"; verify(240); same_geometry(fern_ground,last_buffer)
+cam.mode="ground"; verify(0); same_geometry(forest_houses,last_buffer)
 
 local Placement=require "pixel.resident_placement"
 local open={{x=0,z=0,w=1.5,d=.8,hi=2}}
@@ -116,7 +115,7 @@ assert(not Placement.find(function(_,_,crown)
     return flat()
 end,open,0,0,0))
 assert(reads==1024,"even many late blocked visibility probes have a fixed total budget")
-print("EON FOREST RESIDENT PASS: recorded plant, unchanged house geometry/orbit, clear dry space, ice/tree/roof and late-block budget")
+print("EON FOREST RESIDENT PASS: no unsigned wild proxy, unchanged house geometry/orbit, clear dry space, ice/tree/roof and late-block budget")
 -- A real streamed-window shift invalidates evicted beds immediately, even
 -- when the next terrain upload has not happened yet.
 package.loaded.socket={gettime=function() return 0 end}
@@ -344,3 +343,76 @@ assert(not Placement.find(function(_,_,crown)
 end,open,0,0,0,"grazer"))
 assert(grazer_reads==1024,"tall form search has the same hard read budget")
 print("EON GRAZER VOXEL PASS: actual distinct founders, legacy grazer_b unchanged, no unsigned proxy, grounded silhouette, fixed bed budget")
+
+-- Actual root and split lineages, without invented breeding, climates or
+-- founding records. The test bed is flat so the engine's plot and mesh
+-- invariants are separate from the native view's real rainforest/forest.
+local function local_fern(seed,year,id,name)
+    local w=assert(WorldSlots.new_standard(seed,true,true))
+    while w.meta.year<year do
+        if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+        local r=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,r);w.rng_states.biosphere=r:get_state()
+    end
+    local site=w.planet.map.regions[id]
+    local t,s=E.Civilization.region(w,id)
+    local f0=E.Save.boundary_stamp(w)
+    local sp
+    for _,v in ipairs(w.planet.biosphere.species) do if v.id==name then sp=v;break end end
+    assert(t and s and s.species_id==name and sp and Fauna.shape(sp,seed)=="plant")
+    local ratio,civic_year=assert(Civic.fern_settlement_ratio(w,site,t,s,sp))
+    assert(math.abs(ratio-720/760)<1e-10 and civic_year==year)
+    local xx,yy,zz=Observe.xyz(w.planet.map,site)
+    Patch.coordinates=function(_,x,y,z)
+        if x==xx and y==yy and z==zz then return 0,0 end
+    end
+    local function plan()
+        local p=assert(Civic.profile(w,site,t,s))
+        return Civic.resident_poses(p,seed,t.population,-96,96,0,850,12,270,480)
+    end
+    local poses,file=plan()
+    assert(#poses==1 and file=="plant_mobile_frond" and poses[1].height>57)
+    assert(Fauna.shape(sp,seed)=="plant","ecological artwork unchanged")
+    local live={x=0,z=0,mode="down",stream={ready=true,revision=1,ctx={},grid=grid}}
+    Towns.step(live,w)
+    local foundations=last_buffer
+    live.mode="ground";Towns.step(live,w)
+    local mesh=last_buffer
+    local n=live.stream.town_resident_vertices
+    assert(n>=450 and n<=1000 and mesh.n-foundations.n==n)
+    for i,v in ipairs(foundations.position) do assert(mesh.position[i]==v) end
+    for i,v in ipairs(foundations.color) do assert(mesh.color[i]==v) end
+    local lo,hi={math.huge,math.huge,math.huge},{-math.huge,-math.huge,-math.huge}
+    for i=foundations.n*3+1,#mesh.position do
+        local k=(i-1)%3+1
+        lo[k],hi[k]=math.min(lo[k],mesh.position[i]),math.max(hi[k],mesh.position[i])
+    end
+    assert(hi[2]-lo[2]>2.5 and hi[1]-lo[1]>2.5 and hi[3]-lo[3]>.80 and lo[2]>=2 and hi[2]<4.8)
+    local own
+    for _,l in ipairs(w.civilization.figures.lines) do if l.society_id==s.id then own=l;break end end
+    assert(own and own.founding.region_id==id)
+    assert(live.stream.town_resident_vertices>0);live.mode="up";Towns.step(live,w);same_geometry(foundations,last_buffer)
+    live.mode="ground";Towns.step(live,w);same_geometry(mesh,last_buffer)
+    local function invalid(table,key,bad)
+        local before=table[key]
+        table[key]=bad
+        live.stream.town_world=nil -- renderer cache only
+        Towns.step(live,w)
+        assert(live.stream.town_resident_vertices==0 and #plan()==0 and not Civic.fern_settlement_ratio(w,site,t,s,sp))
+        same_geometry(foundations,last_buffer)
+        table[key]=before
+    end
+    invalid(own.portrait_base,"body",false)
+    invalid(own.founding,"region_id",id-1)
+    invalid(own.founding,"year",year+1)
+    invalid(own,"species_id",name=="spore_fern" and "spore_fern_s12" or "spore_fern")
+    invalid(s,"predecessor_id","foreign")
+    invalid(sp,"sapient",false)
+    assert(E.Save.boundary_stamp(w)==f0)
+    print("EON FERN LAND AND PANORAMA",seed,year,id,name,own.founding.event_id,n,f0)
+end
+local_fern(87867631,116,95,"spore_fern")
+local_fern(87867631,222,59,"spore_fern_s12")
+local freads=0
+assert(not Placement.find(function(_,_,crown)
+    freads=freads+1 end,open,0,0,0,"fern"))
+assert(freads<=1024,"bounded fern visibility search")

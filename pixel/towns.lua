@@ -2,13 +2,13 @@
 local Patch=require "pixel.patch"
 local Observe=require "pixel.observations"
 local Reef=require "pixel.reef"
-local Fauna=require "hybrid.story_fauna"
 local Civic=require "scripts.civic_illustration"
 local Placement=require "pixel.resident_placement"
 local Grazer=require "pixel.resident_grazer"
+local Fern=require "pixel.resident_fern"
 local open_bed={temperate_forest=true,boreal_forest=true,rainforest=true,grassland=true,savanna=true}
 -- Scenery only: a few anatomy cues for supported land residents, not agents.
-local function resident_shape(species,seed,rooted,world,region,town,society)
+local function resident_shape(species,seed,world,region,town,society)
  if not species or species.extinct then return end
  local source=species.lineage_id or species.id
  local root=type(source)=="string" and source:match("^[^/]+")
@@ -28,10 +28,8 @@ local function resident_shape(species,seed,rooted,world,region,town,society)
      and Civic.nornik_settlement_ratio(world,region,town,society) then return "burrow_upright" end
   return
  end
- if rooted and root=="spore_fern" then
-  local file,ratio,tint,_,plan=Fauna.shape(species,seed)
-  -- Represent the familiar painted crown, never a new alpine/multipart form.
-  if file=="plant" and not plan then return "fern",ratio,tint end
+ if root=="spore_fern" and Civic.fern_settlement_ratio(world,region,town,society,species) then
+  return "fern_mobile"
  end
 end
 local function rooted_lineage(species,region)
@@ -101,7 +99,7 @@ function M.step(cam,world)
  end
  -- Deterministic silhouettes fitted to the same three-dimensional bed as
  -- houses. Primitive groups keep coherent contact, highlights and shade.
- local function illustration(kind,x,z,y,scale,face,ink,facing,ratio)
+ local function illustration(kind,x,z,y,scale,face,ink,facing)
   local a,b=facing[1],facing[2]
   local function p(u,v,w) return {x+(face*u*a-w*b)*scale,y+v*scale,z+(face*u*b+w*a)*scale} end
   local dark=paint(ink,.55)
@@ -136,36 +134,8 @@ function M.step(cam,world)
    quad(p(.88,.52,-.16),p(1.26,.64,-.14),p(1.26,.64,.14),p(.88,.52,.19),sun)
    quad(p(1.26,.64,-.14),p(1.26,.64,.14),p(1.44,.42,.14),p(1.44,.42,-.14),dark)
    tri(p(1.05,.61,.144),p(.94,.81,.19),p(1.23,.65,.15),paint(ink,1.21))
-  elseif kind=="fern" then
-   -- The dossier's amber fan leaves converge on one reddish rooted crown.
-   -- Curve each stem and put the raised fold on the sun-facing leaf surface.
-   local spread=ratio/1.26
-   local stalk={.55,.30,.24}
-   local base=p(0,.026,0)
-   for i,leaf in ipairs({
-       {-.61,1.22,-.23,.38},{.53,1.26,.24,.42},
-       {-.98,1.84,.045,.45},{.84,1.90,-.18,.44},
-       {-.29,2.38,-.095,.49},{.36,2.48,.105,.43}}) do
-    local x1,y1,z1,w=leaf[1]*spread,leaf[2],leaf[3],leaf[4]
-    local stem=p(x1*.46,y1*.51,z1*.58)
-    local join=p(x1*.64,y1*.62,z1*.72)
-    tri(base,p(.061,.039,.068),stem,paint(stalk,.72))
-    quad(stem,p(x1*.46+.074,y1*.51,z1*.58),p(x1*.64+.033,y1*.62,z1*.72),join,paint(stalk,.86+i*.053))
-    local nx,ny=-y1/sqrt(x1*x1+y1*y1),x1/sqrt(x1*x1+y1*y1)
-    local function fan(t,r,bend)
-     return p(x1*t+nx*w*r,y1*t+ny*w*r,z1*t+bend)
-    end
-    local bend=.08+i%2*.02
-    local rim={join,fan(.77,-.72,.005),fan(.91,-1,.014),fan(1.02,-.59,.032),
-       fan(1.055,-.04,.019),fan(.99,.74,.012),fan(.84,.80,-.012),fan(.72,.40,-.008)}
-    local ridge=fan(.88,0,bend)
-    for k=1,#rim do
-     tri(rim[k],rim[k%#rim+1],ridge,paint(ink,.72+k*.040+i*.017))
-    end
-    tri(join,fan(.90,-.06,bend-.002),fan(1.037,-.14,.033),paint(ink,1.15))
-   end
-   tri(base,p(-.39,.17,.10),p(.02,.36,.15),paint(stalk,.81))
-   tri(base,p(.02,.36,.15),p(.31,.14,.13),paint(stalk,1.15))
+  elseif kind=="fern_mobile" then
+   Fern.draw(p,quad,tri)
   elseif kind=="grazer_upright" then
    Grazer.draw(p,quad,tri,ink,paint)
   elseif kind=="burrow_upright" then
@@ -218,8 +188,8 @@ function M.step(cam,world)
   local x,z=mark.x,mark.z
   local _,_,_,ground=bed(x,z)
   if not ground then return end
-  local w,d=(shape=="fern" and .53 or shape=="grazer" and .85 or shape=="grazer_upright" and .61 or .75)*size,
-    (shape=="fern" and .42 or shape=="grazer" and .48 or shape=="grazer_upright" and .46 or .43)*size
+  local w,d=(shape=="fern_mobile" and .68 or shape=="grazer" and .85 or shape=="grazer_upright" and .61 or .75)*size,
+    (shape=="fern_mobile" and .51 or shape=="grazer" and .48 or shape=="grazer_upright" and .46 or .43)*size
   local center={x,mark.y+.022,z}
   local ring={}
   for i=0,5 do
@@ -495,8 +465,8 @@ function M.step(cam,world)
     if d<125 then footway(best,placed[i]) end
    end
    local token=resident and not resident.extinct and species[resident.species_id]
-   local shape,ratio,tint=resident_shape(token,world.meta.seed,rooted,world,region,t,resident)
-   local one=shape=="fern" or shape=="burrow_upright" or shape=="grazer_upright"
+   local shape=resident_shape(token,world.meta.seed,world,region,t,resident)
+   local one=shape=="fern_mobile" or shape=="burrow_upright" or shape=="grazer_upright"
    local shown={}
    if shape and x*x+z*z<FIGURE_RANGE^2 and #placed>0 then
     s.town_ground_supported=true
@@ -506,7 +476,7 @@ function M.step(cam,world)
     for i=1,want do
      local found
      if one then
-      local form=shape=="grazer_upright" and "grazer" or shape=="burrow_upright"
+      local form=shape=="grazer_upright" and "grazer" or shape=="fern_mobile" and "fern" or shape=="burrow_upright"
       found=Placement.find(bed,placed,x,z,(world.meta.seed+t.region_id)%16,form)
      end
      -- Try distinct visible door approaches first, then open soil. Avoid
@@ -558,14 +528,13 @@ function M.step(cam,world)
      if not found then break end
      shown[#shown+1]=found
      local shade=((world.meta.seed+t.region_id+i*13)%7-3)*.023
-     local ink=shape=="fern" and {.92*tint[1],.66*tint[2],.32*tint[3]}
-          or shape=="grazer" and {.79+shade,.44+shade,.18+shade}
+     local ink=shape=="grazer" and {.79+shade,.44+shade,.18+shade}
           or shape=="grazer_upright" and {.82+shade,.455+shade,.232+shade}
          or {.63+shade,.37+shade,.23+shade}
-     local size=shape=="fern" and 1.12 or shape=="grazer" and (1.09-.085*((i-1)%3))
+     local size=shape=="fern_mobile" and .94 or shape=="grazer" and (1.09-.085*((i-1)%3))
           or 1.02
      footprint(shape,found,size)
-     illustration(shape,found.x,found.z,found.y,size,(i%2==0 and -1 or 1),ink,found.facing,ratio)
+     illustration(shape,found.x,found.z,found.y,size,(i%2==0 and -1 or 1),ink,found.facing)
      lo,hi=math.min(lo,found.r),math.max(hi,found.r)
     end
     illustrated=illustrated+#shown
