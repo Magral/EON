@@ -2205,7 +2205,7 @@ local function draw_life_legend(self,g)
     end
 end
 local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index_by_id, selected_root)
-    local counts,last,points={},{},{}
+    local counts,last={},{}
     for _, species in ipairs(all) do
         if not species.extinct then
             local root_id = tree_root(species, by_id).id
@@ -2223,28 +2223,14 @@ local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index
         add_box(self,origin_x,origin_y+21+i*35,width-24,1,bm)
     end
     local diameter=math.max(19,math.min(74,cell_w*.60,cell_h*.57))
+    -- A shared biosphere is not a recorded ancestor. Keep founder tiles
+    -- independent; the branch view draws only documented parent IDs.
+    add_text(self,origin_x,origin_y-21,"ИСХОДНЫЕ ВИДЫ · ОБЩИЙ ПРЕДОК НЕ ЗАПИСАН",.46,COLORS.muted)
     for i,id in ipairs(roots) do
         local col,row=(i-1)%columns,math.floor((i-1)/columns)
         local x=left+(col+.5)*cell_w
         local y=g.height-154-(row+.47)*cell_h
-        points[i]={x=x,y=y}
         local root=by_id[id]
-        local active=id==selected_root
-        local color=life_color(root,active)
-        local side=(row%2==0 and 1 or -1)
-        local tx=x+side*diameter*.39
-        local ty=y-diameter*.33
-        local rise=ty-origin_y-6
-        life_link(self,origin_x,origin_y+6,tx,ty,color,active,
-            origin_x+(tx-origin_x)*.54,origin_y+6+rise*.14,
-            tx+side*cell_w*.31,ty-rise*.13)
-    end
-    add_pie(self,origin_x,origin_y,19,19,vmath.vector4(.91,.70,.38,.36))
-    add_pie(self,origin_x,origin_y,10,10,COLORS.selected)
-    add_text(self,origin_x,origin_y-21,"БИОСФЕРА · ИСХОДНЫЕ ВИДЫ",.46,COLORS.selected)
-    for i,id in ipairs(roots) do
-        local root=by_id[id]
-        local x,y=points[i].x,points[i].y
         local live,active=counts[id] or 0,id==selected_root
         local color=life_color(root,active)
         add_pie(self,x,y,diameter+12,diameter+12,vmath.vector4(color.x,color.y,color.z,active and .27 or .10))
