@@ -16,7 +16,7 @@ activity=$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r
 
 adb logcat -c
 # Keep timestamps and faults, but drop the per-frame emulator GPU/audio flood.
-adb logcat -v threadtime -s defold:D AndroidRuntime:E ActivityManager:W libc:F DEBUG:F > "$out/runtime.log" &
+adb logcat -v threadtime -s defold:D EONPixelSmoke:I AndroidRuntime:E ActivityManager:W libc:F DEBUG:F > "$out/runtime.log" &
 log_pid=$!
 dump_on_exit() {
     local rc=$?
@@ -118,23 +118,79 @@ adb exec-out screencap -p > "$out/migration.png"
 adb shell input tap "$fx" "$fy"
 wait_log_after "EON ANDROID MIGRATION FOCUS true region=59" "EON PIXEL MIGRATION seed=87867631"
 adb exec-out screencap -p > "$out/migration-focused.png"
+# Only markers emitted after this command, from the same game process, can
+# acknowledge a layer switch. A bake from the previous layer is not proof.
+map_layer_after() {
+    local after=$1 pid=$2 layer=$3 marker=$4
+    awk -v after="$after" -v pid="$pid" -v layer="$layer" -v marker="$marker" '
+        NR>after && $3==pid && $5=="D" && $6=="defold" {
+            if ($0 ~ /DEBUG:SCRIPT: EON ANDROID LAYER /) {
+                active=($NF==layer); ready=0
+            }
+            if ($0 ~ /DEBUG:SCRIPT: EON ANDROID VIEW / && $0 !~ /EON ANDROID VIEW map($| )/) {
+                active=0; ready=0
+            }
+            if (active && marker!="" && index($0, marker)) ready=1
+        }
+        END { exit !(active && (marker=="" || ready)) }
+    ' "$out/runtime.log"
+}
+wait_for_map_layer() {
+    local after=$1 pid=$2 layer=$3 marker=$4 deadline=$((SECONDS + $5))
+    until map_layer_after "$after" "$pid" "$layer" "$marker"; do
+        if (( SECONDS >= deadline )); then return 1; fi
+        sleep 1
+    done
+}
+ensure_map_process() {
+    local pid=$1
+    wait_for_game_focus &&
+        [[ "$(adb shell pidof "$package" | tr -d '\r')" == "$pid" ]] ||
+        { echo "Map process stopped, restarted, or lost focus"; return 1; }
+}
+tap_map_temperature() {
+    local biome_start=$1 pid=$2 heat_start=$3 attempt kind
+    local ready='EON ANDROID PLANET CONTROLS rebuilt layer=biome '
+    for attempt in 1 2; do
+        if map_layer_after "$heat_start" "$pid" temperature ""; then return 0; fi
+        ensure_map_process "$pid" || return 1
+        # The second attempt is a real, ordinary tap, only while Biomes are
+        # still active and its controls were rebuilt after our return.
+        if ! map_layer_after "$biome_start" "$pid" biome "$ready"; then
+            if map_layer_after "$heat_start" "$pid" temperature ""; then return 0; fi
+            echo "Biomes controls are no longer active; not tapping Heat"
+            return 1
+        fi
+        kind=initial; if (( attempt == 2 )); then kind=fallback; fi
+        adb shell log -p i -t EONPixelSmoke "HEAT_INPUT_${kind}_tap_${heat_x}_${heat_y}"
+        adb shell input tap "$heat_x" "$heat_y"
+        if wait_for_map_layer "$heat_start" "$pid" temperature "" 8; then return 0; fi
+        if (( attempt == 1 )); then
+            adb exec-out screencap -p > "$out/temperature-first-tap.png"
+        fi
+    done
+    echo "Missing fresh marker: EON ANDROID LAYER temperature"
+    return 1
+}
+
+map_pid=$(adb shell pidof "$package" | tr -d '\r')
+[[ "$map_pid" =~ ^[0-9]+$ ]]
+biome_start=$(wc -l < "$out/runtime.log")
 adb shell input tap "$bx" "$by"
-wait_log_after "EON ANDROID LAYER biome" "EON ANDROID PLANET CONTROLS rebuilt layer=biome"
+wait_for_map_layer "$biome_start" "$map_pid" biome 'EON ANDROID PLANET CONTROLS rebuilt layer=biome ' 25 ||
+    { echo "Biomes controls did not rebuild after leaving Migration"; exit 1; }
+adb exec-out screencap -p > "$out/temperature-entry.png"
+
 # The same orbit, on a visible themed control with no old CPU raster.
-adb shell input tap "$heat_x" "$heat_y"
-wait_log "EON ANDROID LAYER temperature" 25
-wait_log_after "EON ANDROID LAYER temperature" "EON PIXEL MAP BAKED seed=87867631" 25
+heat_start=$(wc -l < "$out/runtime.log")
+tap_map_temperature "$biome_start" "$map_pid" "$heat_start"
+wait_for_map_layer "$heat_start" "$map_pid" temperature 'EON PIXEL MAP BAKED seed=87867631 ' 25 ||
+    { echo "Heat did not bake on the native globe"; exit 1; }
 adb exec-out screencap -p > "$out/temperature.png"
+biome_return_start=$(wc -l < "$out/runtime.log")
 adb shell input tap "$bx" "$by"
-wait_log_after "EON ANDROID LAYER temperature" "EON ANDROID LAYER biome" 25
-theme_until=$((SECONDS + 25))
-until awk '/EON ANDROID LAYER temperature/{theme=1}
-    theme && /EON ANDROID LAYER biome/{returned=1}
-    returned && /EON PIXEL MAP BAKED seed=87867631/{baked=1}
-    END{exit !baked}' "$out/runtime.log"; do
-    if (( SECONDS >= theme_until )); then echo "Themed globe did not return to native Biomes"; exit 1; fi
-    sleep 1
-done
+wait_for_map_layer "$biome_return_start" "$map_pid" biome 'EON PIXEL MAP BAKED seed=87867631 ' 25 ||
+    { echo "Themed globe did not return to native Biomes"; exit 1; }
 adb exec-out screencap -p > "$out/temperature-return.png"
 adb shell input tap "$zx" "$zy"
 wait_log "EON PIXEL APPROACH seed=87867631"
