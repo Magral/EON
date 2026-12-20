@@ -4616,13 +4616,37 @@ local function draw_history(self, g)
     local focus=current_chronicle_focus(self,links)
     if self.history_event then
         local event,cause,effect=ChronicleView.links(self.world,self.history_event,links)
-        if event then draw_history_event(self,g,event,cause,effect,era,focus); return end
+        if event then
+            draw_history_event(self,g,event,cause,effect,era,focus)
+            local picked=self.android_history_input
+            if self.android_probe and picked and picked.world==self.world and picked.id==event.id then
+                self.android_history_input=nil
+                local world,remaining=self.world,3
+                -- A debug action line can be missing even when Android shows
+                -- the detail. Observe the actual screen, not only the input.
+                timer.delay(.30,true,function(_,handle)
+                    if self.world~=world or self.view~="history" or self.history_event~=picked.id
+                        or self.figure_line or self.story_open or self.history_paid_origin or self.creator_modal then
+                        timer.cancel(handle)
+                        return
+                    end
+                    print(("EON ANDROID HISTORY DETAIL first=%s id=%d year=%d seed=%d"):format(
+                        tostring(picked.first),picked.id,event.year,world.meta.seed))
+                    remaining=remaining-1
+                    if remaining==0 then timer.cancel(handle) end
+                end)
+            end
+            return
+        end
         self.history_event=nil
     end
     if offset >= total and offset > 0 then
         offset = math.floor(math.max(0, total - 1) / HISTORY_PAGE_SIZE) * HISTORY_PAGE_SIZE
         self.history_offset = offset
         entries, total, era = EON.Chronicle.page(self.world, offset, filter, HISTORY_PAGE_SIZE)
+    end
+    if self.android_probe then
+        self.android_history_first=entries[1] and entries[1].id
     end
     local has_figures=#FiguresReader.lines(self.world)>0
     if self.story_run or self.story_book or not self.turn_clock then
@@ -6967,6 +6991,9 @@ local function apply_action(self, action)
         if entry then
             self.school_chapter_origin,self.school_project_link=nil,nil
             self.history_reading_site=(history_site(self,entry) or ChronicleView.civic_reserve_scene(self.world,entry)) and id or nil
+            if self.android_probe and self.view=="history" and not self.history_event then
+                self.android_history_input={world=self.world,id=id,first=id==self.android_history_first}
+            end
             self.history_event=id
             if self.android_probe then print("EON ANDROID HISTORY EVENT "..id) end
         end

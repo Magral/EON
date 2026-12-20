@@ -368,7 +368,12 @@ PY
     tap_and_wait "$history_x" "$y" "EON ANDROID VIEW history"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-history.png"
-    tap_and_wait "$history_card_x" "$history_card_y" "EON ANDROID HISTORY EVENT "
+    # Require a fresh render of the list's first chapter. The one-shot input
+    # marker can be lost even when Android opened exactly that chapter.
+    local detail_marker="EON ANDROID HISTORY DETAIL first=true "
+    local details_seen
+    details_seen=$(grep -Fc "$detail_marker" "$reports/$phase.log" || true)
+    tap_and_wait "$history_card_x" "$history_card_y" "$detail_marker" "$((details_seen + 1))"
     adb exec-out screencap -p > "$reports/$phase-history-event.png"
     tap_and_wait "$history_back_x" "$history_back_y" "EON ANDROID HISTORY LIST"
     # Same debug build, active book on both sides of the process restart.
