@@ -303,9 +303,16 @@ function M.generate(seed,world,quick,previous,legacy)
   col[t+1],col[t+2],col[t+3],col[t+4]=a[2]*bright,a[3]*bright,a[4]*bright,a[5]
   index=index+1
  end
+ -- The second triangle starts with two complete vertices already written
+ -- by the first. Defold buffer offsets count elements from zero.
+ local function repeat_first_third()
+  buffer.copy_buffer(data,index,data,index-3,1)
+  buffer.copy_buffer(data,index+1,data,index-1,1)
+  index=index+2
+ end
  local function band(a,b,low,top,color)
   vertex(a,low,color,.74);vertex(b,low,color,.74);vertex(b,top,color,.91)
-  vertex(a,low,color,.74);vertex(b,top,color,.91);vertex(a,top,color,.91)
+  repeat_first_third();vertex(a,top,color,.91)
  end
  -- Only two rows of cube corners are used by the emitter. Reuse
  -- their positions across rows and faces; the buffer copies each vertex.
@@ -359,7 +366,7 @@ function M.generate(seed,world,quick,previous,legacy)
     if clock then coast_profile.emit_ms=coast_profile.emit_ms+(clock()-start)*1000 end
    else
    vertex(nw,r,a,lit);vertex(ne,r,a,lit);vertex(se,r,a,lit)
-   vertex(nw,r,a,lit);vertex(se,r,a,lit);vertex(sw,r,a,lit)
+   repeat_first_third();vertex(sw,r,a,lit)
    end
    if r>l then band(sw,nw,l,r,a) end
    if r>ri then band(ne,se,ri,r,a) end
