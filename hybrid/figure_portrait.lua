@@ -47,9 +47,10 @@ local bodies={
     plant_mobile_frond={source="plant",species="spore_fern",flat_branches=true,pixels={720,760}},
     burrow_upright={source="burrow",species="burrower",pixels={640,720}},
     grazer_upright={source="grazer_a",species="grazer",pixels={620,840}},
+    grazer_hump={source="grazer_b",species="grazer",pixels={704,880}},
     filter_b_swimming={source="filter_b",species="filter_feeder",flat_branches=true,pixels={1024,396}},
 }
-local ordinary_bodies={burrow="burrow_upright",filter_b="filter_b_swimming",plant="plant_mobile_frond",grazer_a="grazer_upright"}
+local ordinary_bodies={burrow="burrow_upright",filter_b="filter_b_swimming",plant="plant_mobile_frond",grazer_a="grazer_upright",grazer_b="grazer_hump"}
 local function body_origin(l,kind)
     local recipe=bodies[kind]
     local b,o=l and l.portrait_base,l and l.founding
@@ -267,7 +268,8 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     local root
     local texture=f.body=="filter_b_swimming" and "figure_swimming"
         or f.body=="plant_mobile_frond" and "figure_mobile_frond"
-        or f.body=="grazer_upright" and "figure_grazer_upright" or "story_fauna"
+        or f.body=="grazer_upright" and "figure_grazer_upright"
+        or f.body=="grazer_hump" and "figure_grazer_hump" or "story_fauna"
     if f.plan then
         f.plan.portrait_nodes={}
         root=Morph.mount(f.plan,x,y,w,h,{f.tint[1],f.tint[2],f.tint[3],1},{portrait=true})
@@ -313,7 +315,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         -- Both swimming tools are fitted to the same contact points. Vary
         -- pigment, but don't warp an open grip out from under its handle.
         local warp=(f.plan or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond"
-            or f.body=="grazer_upright") and 0 or f.flip
+            or f.body=="grazer_upright" or f.body=="grazer_hump") and 0 or f.flip
         gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,warp,f.flip))
     end
     if f.plan then

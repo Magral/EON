@@ -1,0 +1,4 @@
+images { image: "/hybrid/story_fauna/grazer_hump.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1

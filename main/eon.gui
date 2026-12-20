@@ -50,6 +50,10 @@ textures {
   texture: "/hybrid/figure_grazer_upright.atlas"
 }
 textures {
+  name: "figure_grazer_hump"
+  texture: "/hybrid/figure_grazer_hump.atlas"
+}
+textures {
   name: "ocean_sprites"
   texture: "/hybrid/species_seabed.atlas"
 }

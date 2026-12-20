@@ -62,6 +62,9 @@ local function context(w,line,p)
         and line.founding.year==line.origin_year and line.founding.society_id==line.society_id
         and line.founding.settlement_id==line.settlement_id and line.species_id==p.species_id
         and p.lineage_id==line.id and p.portrait and p.portrait.v==1) then return end
+    -- Old stamped wardrobes and proven technologies remain in the world.
+    -- The new shoulders and native grips do not yet have fitted clothing.
+    if Portrait.reconstructed_body(line,p)=="grazer_hump" then return end
     local form=shape(line.portrait_base)
     if not form or line.portrait_base.s~=line.species_id then return end
     local society

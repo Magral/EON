@@ -65,8 +65,9 @@ end
 verify(87867631,230,95,"rainforest")
 verify(1466206,138,75,"ocean")
 
--- Exact live tall fern branch from the user's forest settlement frame.
-local w=ordinary(87867631,224)
+-- The forest case from the previous block is now the signed mobile
+-- silhouette, not two decorative wild plants on an unsigned site.
+local w=ordinary(87867631,224,true)
 local land=w.planet.map.regions[59]
 local town,society=E.Civilization.region(w,59)
 local stamp=assert(E.Save.boundary_stamp(w))
@@ -83,8 +84,8 @@ for _,width in ipairs({916,1148}) do
         left,right=math.min(left,xx-half),math.max(right,xx+half)
     end
     local plan,file=Civic.resident_poses(p,w.meta.seed,town.population,left,right,x,width,bottom,h,span)
-    assert(#plan==2 and file=="plant")
-    assert(plan[1].height>plan[2].height and plan[1].y<plan[2].y)
+    assert(#plan==1 and file=="plant_mobile_frond" and p.fern_body_ratio)
+    assert(require("hybrid.story_fauna").shape(p.species,w.meta.seed)=="plant")
     for _,q in ipairs(plan) do
         assert(q.x+q.width*.5<left or q.x-q.width*.5>right)
         assert(q.x-q.width*.5>=x-width*.36 and q.x+q.width*.5<=x+width*.36)
@@ -95,12 +96,15 @@ for _,width in ipairs({916,1148}) do
     p.species={id="unrecorded"}
     assert(#Civic.resident_poses(p,w.meta.seed,town.population,left,right,x,width,bottom,h,span)==0)
     p.species=actual
+    local ratio=p.fern_body_ratio;p.fern_body_ratio=nil
+    assert(#Civic.resident_poses(p,w.meta.seed,town.population,left,right,x,width,bottom,h,span)==0)
+    p.fern_body_ratio=ratio
     p.water=true
     assert(#Civic.resident_poses(p,w.meta.seed,town.population,left,right,x,width,bottom,h,span)==0)
     p.water=false
 end
 assert(E.Save.boundary_stamp(w)==stamp)
-print("PASS civic: two real-species poses on the open margins, no unrecorded or water proxy, unchanged save",59,town.population)
+print("PASS civic: one confirmed fern pose, no unrecorded or water proxy, unchanged save",59,town.population)
 
 -- Distinct terrestrial anatomy remains tied to the actual taxon.
 local grazer=ordinary(104729,118)
@@ -213,17 +217,55 @@ upright(1047290,87,"civilization_1",93)
 upright(3874973,159,"civilization_3",93)
 
 
--- A real ordinary pasture society of the very same root taxon has the
--- alternate ecological drawing. It keeps both prior dry-ground poses.
-local alternate=observed(128,116)
-local soil=alternate.planet.map.regions[34]
-local village,people=E.Civilization.region(alternate,34)
-local saved=assert(E.Save.boundary_stamp(alternate))
-local remains=assert(Civic.profile(alternate,soil,village,people))
-assert(remains.connected_ground and people.id=="civilization_1" and people.species_id=="grazer"
-    and people.subsistence=="pastoral" and Fauna.shape(remains.species,128)=="grazer_b")
-assert(not Civic.is_grazer_a(remains.species,128)
-    and not Civic.grazer_settlement_ratio(alternate,soil,village,people,remains.species))
-local prior,key=Civic.resident_poses(remains,128,village.population,324,637,480,916,102,340,462)
-assert(#prior==2 and key=="grazer_b" and E.Save.boundary_stamp(alternate)==saved)
-print("GRAZER B CONTROL PASS",128,116,34,village.id,people.id,village.population,key,saved)
+-- Two real ordinary societies with the hump-grazer source. The root
+-- taxon is shared with the long-necked variant, but the art is not.
+local function hump(seed,year,id,name,chapter)
+    local world=observed(seed,year)
+    local soil=world.planet.map.regions[id]
+    local village,people=E.Civilization.region(world,id)
+    local line
+    for _,l in ipairs(world.civilization.figures.lines) do if l.society_id==people.id then line=l end end
+    local founder=assert(line and line.people[1])
+    local recorded
+    for _,e in ipairs(world.chronicle.entries) do
+        if e.id==chapter and e.kind=="founding" and e.society_id==people.id and e.region_id==id then recorded=e end
+    end
+    assert(recorded and line.name==name and people.origin_year==year and line.founding.region_id==id
+        and people.subsistence=="pastoral" and people.species_id=="grazer")
+    local saved=assert(E.Save.boundary_stamp(world))
+    local function present()
+        local plan=assert(Civic.profile(world,soil,village,people))
+        return Civic.resident_poses(plan,seed,village.population,324,637,480,916,102,340,462)
+    end
+    local sp=assert(require("scripts.species_names").find(world,"grazer"))
+    local ratio,y=Civic.grazer_hump_settlement_ratio(world,soil,village,people,sp)
+    assert(ratio and y==year and Civic.is_grazer_b(sp,seed) and Fauna.shape(sp,seed)=="grazer_b"
+        and not Civic.is_grazer_a(sp,seed) and not Civic.grazer_settlement_ratio(world,soil,village,people,sp))
+    local P=require "hybrid.figure_portrait"
+    local EPOCH=require "scripts.figure_epoch_style"
+    local likeness=assert(P.describe(line,founder))
+    assert(likeness.file=="grazer_hump" and likeness.ratio>=ratio*.94 and likeness.ratio<=ratio*1.06
+        and P.reconstructed_body(line,founder)=="grazer_hump")
+    local pose,key=present()
+    assert(#pose==1 and key=="grazer_hump" and pose[1].height>60 and pose[1].height<76)
+    local function reject(owner,k,value)
+        local before=owner[k];owner[k]=value
+        assert(not Civic.grazer_hump_settlement_ratio(world,soil,village,people,sp))
+        owner[k]=before
+    end
+    reject(line.portrait_base,"f","grazer_a")
+    reject(line.portrait_base,"body","grazer_upright")
+    reject(line.founding,"person_id","foreign")
+    reject(line.founding,"region_id",id-1)
+    reject(people,"predecessor_id","foreign")
+    reject(sp,"sapient",false)
+    local body=line.portrait_base.body;line.portrait_base.body=nil
+    assert(#present()==0 and P.describe(line,founder).file=="grazer_b",
+        "legacy identity stays readable but no wild substitute in a living resident scene")
+    line.portrait_base.body=body
+    assert(not EPOCH.resolve(world,line,founder,EPOCH.date(world,line,founder))
+        and E.Save.boundary_stamp(world)==saved)
+    print("GRAZER B BODY AND PANORAMA",seed,year,id,line.id,line.name,founder.name,chapter,key,saved)
+end
+hump(128,116,34,"Сарир",108)
+hump(69651375,119,40,"Талан",92)

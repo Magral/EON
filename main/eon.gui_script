@@ -1831,6 +1831,22 @@ local function draw_region_panel(self, g)
                 self.nodes[#self.nodes+1]=StoryFauna.unrecorded(pos,hero_y,disc-4,{notice=true})
                 resident_label="ОБЛИК НЕ ПОДТВЕРЖДЁН"
             end
+        elseif CivicIllustration.is_grazer_b(resident,self.world.meta.seed) then
+            local site=self.world.planet.map.regions[self.selected_region]
+            local ratio,founded=CivicIllustration.grazer_hump_settlement_ratio(self.world,site,local_city,local_society,resident)
+            if ratio then
+                local h=disc*.95
+                CivicIllustration.paint_grazer_hump(self,pos,hero_y,h*ratio,h,add_box)
+                resident_label="РЕКОНСТРУКЦИЯ"
+                local key=table.concat({self.world.meta.seed,self.world.meta.year,site.id,local_city.id,local_society.id,resident.id,founded},":")
+                if self.android_probe and self.surface_hump_trace~=key then
+                    self.surface_hump_trace=key
+                    print("EON GRAZER HUMP RESIDENT CARD "..key.." body=grazer_hump")
+                end
+            else
+                self.nodes[#self.nodes+1]=StoryFauna.unrecorded(pos,hero_y,disc-4,{notice=true})
+                resident_label="ОБЛИК НЕ ПОДТВЕРЖДЁН"
+            end
         elseif CivicIllustration.is_flat_fern(resident,self.world.meta.seed) then
             local site=self.world.planet.map.regions[self.selected_region]
             local ratio,founded=CivicIllustration.fern_settlement_ratio(self.world,site,local_city,local_society,resident)
@@ -4556,7 +4572,7 @@ local function draw_figures_reader(self,g)
     -- A tall, independently modelled body belongs beside the biography.
     -- Keep the old header, buttons and short landscape-shaped plates intact.
     local body=art.reconstructed_body(line,person)
-    local grazer=body=="grazer_upright"
+    local grazer=body=="grazer_upright" or body=="grazer_hump"
     local split=(body=="burrow_upright" or body=="plant_mobile_frond" or grazer) and detail>=438
     local pic_x,pic_y=rx,heading-120
     local info_x,info_w=rx,detail-35

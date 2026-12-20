@@ -19,6 +19,10 @@ local function resident_shape(species,seed,world,region,town,society)
    if Civic.grazer_settlement_ratio(world,region,town,society,species) then return "grazer_upright" end
    return
   end
+  -- The second signed standing body is a picture, not yet a terrain mesh.
+  -- A primitive quadruped would contradict the living resident card. Keep
+  -- it only on the unregistered legacy route and on other exact taxa.
+  if Civic.is_grazer_b(species,seed) and world.civilization.founding_families_version==1 then return end
   return "grazer"
  end
  if root=="burrower" then

@@ -102,6 +102,30 @@ function M.grazer_settlement_ratio(world,region,town,society,species)
     if body=="grazer_upright" and M.is_grazer_a(species,world.meta.seed) then return ratio,year end
 end
 
+-- The low, broad grazing form is not the long-necked grazer_a. Do not
+-- take the root's appearance as proof for a split species or later town.
+function M.is_grazer_b(species,seed)
+    if not (type(species)=="table" and species.id=="grazer") then return end
+    local file,_,_,_,plan=Fauna.shape(species,seed)
+    return file=="grazer_b" and not plan
+end
+
+function M.grazer_hump_settlement_ratio(world,region,town,society,species)
+    if not (world and world.meta and region and continuous[region.biome] and society
+        and society.subsistence=="pastoral" and society.species_id=="grazer"
+        and M.is_grazer_b(species,world.meta.seed)) then return end
+    local body,ratio,year=local_founding(world,region,town,society,species)
+    if body=="grazer_hump" then return ratio,year end
+end
+
+function M.paint_grazer_hump(self,x,y,w,h,box,mirror,light)
+    local tint=light and vmath.vector4(.94,.94,.89,1) or vmath.vector4(1,1,1,1)
+    local n=box(self,x,y,w,h,tint)
+    gui.set_texture(n,"figure_grazer_hump")
+    gui.play_flipbook(n,"grazer_hump")
+    if mirror then gui.set_scale(n,vmath.vector3(-1,1,1)) end
+end
+
 -- Only flat, registered spore-fern lineages with the same source recipe.
 -- A split taxon remains independent; a matching ID prefix alone proves no body.
 function M.is_flat_fern(species,seed)
@@ -161,6 +185,8 @@ function M.profile(world,region,town,society)
         p.nornik_body_ratio=M.nornik_settlement_ratio(world,region,town,society)
     elseif p.connected_ground and M.is_grazer_a(p.species,world.meta.seed) then
         p.grazer_body_ratio=M.grazer_settlement_ratio(world,region,town,society,p.species)
+    elseif p.connected_ground and M.is_grazer_b(p.species,world.meta.seed) then
+        p.grazer_hump_ratio=M.grazer_hump_settlement_ratio(world,region,town,society,p.species)
     elseif p.connected_ground and M.is_flat_fern(p.species,world.meta.seed) then
         p.fern_body_ratio=M.fern_settlement_ratio(world,region,town,society,p.species)
     end
@@ -182,6 +208,7 @@ function M.resident_poses(p,seed,population,left,right,x,w,bottom,h,span)
     local is_nornik=p.species.id=="burrower"
     local is_grazer=M.is_grazer_a(p.species,seed)
     local is_fern=M.is_flat_fern(p.species,seed)
+    local is_hump=M.is_grazer_b(p.species,seed)
     local file,ratio,_,swims
     if is_nornik then
         -- The natural quadruped is not a substitute for a pictured settler.
@@ -194,6 +221,10 @@ function M.resident_poses(p,seed,population,left,right,x,w,bottom,h,span)
         ratio=p.grazer_body_ratio
         if not ratio then return {} end
         file="grazer_upright"
+    elseif is_hump then
+        ratio=p.grazer_hump_ratio
+        if not ratio then return {} end
+        file="grazer_hump"
     elseif is_fern then
         ratio=p.fern_body_ratio
         if not ratio then return {} end
@@ -204,9 +235,9 @@ function M.resident_poses(p,seed,population,left,right,x,w,bottom,h,span)
     if not file or swims then return {} end
     local plans={}
     for i,depth in ipairs(resident_depths) do
-        if i==2 and (is_nornik or is_grazer or is_fern or population<3) then break end
+        if i==2 and (is_nornik or is_grazer or is_fern or is_hump or population<3) then break end
         local side=i==1 and p.side or -p.side
-        local width=math.min(span*.20,h*(is_fern and .225 or is_grazer and .177 or depth[1])*ratio)
+        local width=math.min(span*.20,h*(is_fern and .225 or is_hump and .206 or is_grazer and .177 or depth[1])*ratio)
         local xx=(side<0 and left or right)+side*(width*.5+h*.024)
         -- Each plan stays on the painting and away from the decorative
         -- wooded rims on narrow panes.
@@ -319,6 +350,10 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                 ui.shadow(self,q.x-q.facing*q.width*.17,q.y+q.height*.035,q.width*.61,q.height*.14,.83)
                 M.paint_grazer(self,q.x,q.y+q.height*.49,q.width,q.height,ui.box,q.facing<0,true)
                 drawn=drawn+1
+            elseif sprite=="grazer_hump" then
+                ui.shadow(self,q.x-q.facing*q.width*.04,q.y+q.height*.024,q.width*.61,q.height*.14,.83)
+                M.paint_grazer_hump(self,q.x,q.y+q.height*.49,q.width,q.height,ui.box,q.facing<0,true)
+                drawn=drawn+1
             elseif sprite=="plant_mobile_frond" then
                 -- Three rhizome supports contact the same foreground as the houses.
                 ui.shadow(self,q.x+q.facing*q.width*.04,q.y+q.height*.030,q.width*.68,q.height*.15,.83)
@@ -336,14 +371,14 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             local label_x,label_y=x+w*.5-label_w*.5-8,y+h*.5-22
             local name=ui.compact and ui.compact(Names.display(seed,p.species),label_w-18,.49)
             ui.box(self,label_x,label_y,label_w,name and 34 or 24,vmath.vector4(.025,.055,.085,.90))
-            ui.text(self,label_x,label_y+(name and 8 or 0),(sprite=="burrow_upright" or sprite=="grazer_upright" or sprite=="plant_mobile_frond")
+            ui.text(self,label_x,label_y+(name and 8 or 0),(sprite=="burrow_upright" or sprite=="grazer_upright" or sprite=="grazer_hump" or sprite=="plant_mobile_frond")
                 and "ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ" or "ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ",.39,ui.colors.muted)
             if name then ui.text(self,label_x,label_y-7,name,.49,ui.colors.text) end
         end
     end
     if drawn==0 and nearest and p.species and not p.species.extinct and not p.water
         and (self.view~="settlement" or p.species.id~="burrower" and not M.is_grazer_a(p.species,seed)
-            and not M.is_flat_fern(p.species,seed)) then
+            and not M.is_flat_fern(p.species,seed) and not M.is_grazer_b(p.species,seed)) then
         local file,ratio,_,swims=Fauna.shape(p.species,seed)
         if file and not swims then
             local foot=nearest.y-h*.055
