@@ -4436,7 +4436,14 @@ local function draw_figures_reader(self,g)
     -- Use the clear space above the species line, without moving or
     -- reducing any name, era label, prose or navigation hit area.
     local fit=not linked and not origin and {w=detail-56,h=124} or nil
-    local portrait,recipe=require("hybrid.figure_portrait").draw(line,person,rx,heading-120,
+    local art=require "hybrid.figure_portrait"
+    -- The tree's side rail can disappear on narrow or densely branched pages.
+    -- Its existing History button opens this same person. Reuse the dated plate
+    -- here without putting later cultural equipment into an origin chapter.
+    if fit and art.civic_frame(line,person,epoch) then
+        fit={w=math.min(fit.w,224),h=fit.h,citizen=true}
+    end
+    local portrait,recipe=art.draw(line,person,rx,heading-120,
         math.min(147,detail*.42),epoch,fit)
     if portrait then self.nodes[#self.nodes+1]=portrait
     else add_species_portrait(self,species,rx,heading-120,math.min(147,detail*.42),true,nil) end
@@ -4445,7 +4452,14 @@ local function draw_figures_reader(self,g)
         add_text(self,rx,heading-193,"ВИД РОДА · "..Story.names.display(self.world.meta.seed,known),.48,COLORS.accent)
     end
     if portrait and gallery.rows(self,v)[2] then
-        add_button(self,rx,heading-211,211,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
+        -- A gallery link is navigation, not provenance. Keep the date next to
+        -- the current portrait even when two earlier looks can be compared.
+        local x,w=rx,211
+        if epoch then
+            x,w=rx-detail*.24,math.min(190,detail*.45)
+            add_text(self,rx+detail*.23,heading-211,"РЕКОНСТРУКЦИЯ · "..epoch.year.." Г.",.46,COLORS.accent)
+        end
+        add_button(self,x,heading-211,w,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
     else
         add_text(self,rx,heading-209,portrait and (epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."
             or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or species and ("ОБЛИК ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  "..origin_year.."-Й ГОД")
