@@ -20,6 +20,7 @@ end
 -- An explicit link from a historical chapter is a new destination,
 -- unlike an ordinary ascent, which must keep the panned coordinates.
 function M.focus(a,world,region)
+ a.return_site=nil
  local x,y,z=Observe.xyz(world.planet.map,region)
  set_direction(a,vmath.vector3(x,y,z))
  if a.stream then Stream.clear(a.stream) end
@@ -31,10 +32,19 @@ end
 function M.toggle(a,world,region,snapshot)
  if a.mode=="orbit" then
   local x,y,z=Observe.xyz(world.planet.map,region)
-  local aim=vmath.vector3(x,y,z)
+  local anchor=vmath.vector3(x,y,z)
+  local visit=a.return_site
+  a.return_site=nil
+  local px,pz=0,0
+  if visit and visit.world==world and visit.region==region.id then
+   anchor,px,pz=visit.anchor,visit.x,visit.z
+  end
+  local ctx=Patch.context(world.meta.seed,anchor,snapshot or a.job.snapshot)
+  local aim=(px~=0 or pz~=0) and Patch.direction(ctx,px,pz) or anchor
+  x,y,z=aim.x,aim.y,aim.z
   set_direction(a,aim)
   if a.stream then Stream.clear(a.stream) end
-  a.stream=Stream.new(Patch.context(world.meta.seed,aim,snapshot or a.job.snapshot))
+  a.stream=Stream.new(ctx,px,pz)
   local h,wet,t,_,p,_,_,ridge,_,_,annual=a.stream.ctx.sample(x,y,z)
   a.air_moisture,a.air_temperature=wet,t
   if sys.get_config_int("eon.pixel_climate_probe",0)==1 then
@@ -44,7 +54,7 @@ function M.toggle(a,world,region,snapshot)
    print(("EON PIXEL CLIMATE ORBIT seed=%d year=%d sector=%d biome=%s h=%.3f mean=%.3f local=%.3f wet=%.3f cover=%.3f"):format(
       world.meta.seed,world.meta.year,r.id,r.biome,h,annual,t,wet,Surface.cover(h,wet,t,annual,p,ridge)))
   end
-  a.x,a.z,a.wantx,a.wantz=0,0,0,0
+  a.x,a.z,a.wantx,a.wantz=px,pz,px,pz
   a.surface_y=0
   a.t,a.fly=0,nil
   a.from_yaw,a.from_pitch,a.from_zoom=a.yaw,a.pitch,a.zoom
@@ -55,6 +65,7 @@ function M.toggle(a,world,region,snapshot)
   return true
  elseif a.mode=="ground" then
   local aim=Patch.direction(a.stream.ctx,a.x,a.z)
+  a.return_site={world=world,region=region.id,anchor=a.stream.ctx.dir,x=a.x,z=a.z}
   set_direction(a,aim)
   a.yaw,a.pitch,a.zoom=a.target_yaw,a.target_pitch,MATCH_UP
   a.t=0;a.mode="up";a.drag=nil
@@ -77,10 +88,10 @@ function M.step(a,dt,paused)
    a.mark_opacity=1-smooth((a.t-.65)/.40)
    if a.stream.ready and a.t>=.95 then
     if sys.get_config_int("eon.pixel_climate_probe",0)==1 then
-     local f=a.stream.grid["0:0"].facts
+     local f=a.stream.grid[a.stream.cx..":"..a.stream.cz].facts
      print(("EON PIXEL CLIMATE GROUND h=%.3f cover=%.3f"):format(f.h,f.cover))
     end
-    a.surface_y=Stream.height(a.stream,0,0) or 0
+    a.surface_y=Stream.height(a.stream,a.x,a.z) or 0
     a.fly=0
    end
   else

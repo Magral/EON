@@ -35,7 +35,11 @@ function M.pick(self,position)
  if not paint or not self.pixel_map_node or paint.cam.mode~="orbit" then return end
  local px,py=(position.x-paint.x)/paint.radius,(position.y-paint.y)/paint.radius
  if px*px+py*py>1.01 then return end
- if paint.theme then return Theme.pick(px,py,paint.yaw,paint.pitch) end
+ if paint.theme then
+  local id=Theme.pick(px,py,paint.yaw,paint.pitch)
+  if id then paint.cam.return_site=nil end
+  return id
+ end
  local selected,best=nil,math.huge
  local map=self.world.planet.map
  for _,r in ipairs(map.regions) do
@@ -45,6 +49,7 @@ function M.pick(self,position)
    if d<best then selected,best=r.id,d end
   end
  end
+ if selected then paint.cam.return_site=nil end
  return selected
 end
 local function request(self,cam,trace)

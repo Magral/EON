@@ -72,9 +72,10 @@ function M.clear(s)
  for i=1,M.SLOTS do resource.set_buffer(slotname(i),empty) end
  if s then s.dead=true end
 end
-function M.new(ctx)
+function M.new(ctx,x,z)
  local enabled=bounds_enabled() and true or false
- local s={ctx=ctx,grid={},slots={},cx=0,cz=0,dx=0,dz=0,x=0,z=0,bounds_ok=enabled}
+ x,z=x or 0,z or 0
+ local s={ctx=ctx,grid={},slots={},cx=x==0 and 0 or Patch.chunk_at(x),cz=z==0 and 0 or Patch.chunk_at(z),dx=0,dz=0,x=x,z=z,bounds_ok=enabled}
  ctx.want_bounds=enabled
  retarget(s)
  return s
@@ -112,9 +113,9 @@ function M.step(s)
     s.grid[w.p.key]={slot=i,facts=facts,mesh=data};s.revision=(s.revision or 0)+1
     print(("EON PATCH CHUNK key=%s"):format(w.p.key))
     s.work=nil
-    if not s.ready and ring(s,0,0) then
+    if not s.ready and ring(s,s.cx,s.cz) then
      s.ready=true;retarget(s)
-     print("EON PATCH WINDOW cx=0 cz=0")
+     print(("EON PATCH WINDOW cx=%d cz=%d"):format(s.cx,s.cz))
     end
     -- Do not upload several large buffers in a single frame.
     return

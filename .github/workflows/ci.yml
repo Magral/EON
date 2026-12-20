@@ -67,6 +67,7 @@ jobs:
           lua5.1 tests/pixel_species_range.lua
           lua5.1 tests/chronicle_recorded_site.lua
           lua5.1 tests/pixel_theme.lua
+          lua5.1 tests/pixel_return_site.lua
       - name: Check upgrades from both published release sources
         run: |
           git fetch --no-tags --depth=1 origin \
