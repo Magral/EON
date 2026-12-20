@@ -98,7 +98,11 @@ function M.describe(q,flow,guest,host,field)
     elseif q.command=="close" then
         v.button="РАСТОРГНУТЬ"
         v.aim="Новые работы по договору станут недоступны."
-        v.note="Закрытие договора не продвигает время."
+        if q.plan and finite(q.plan.year) then
+            v.aim=materials and ("Поставка на %d-й год отменится."):format(q.plan.year)
+                or ("Занятия на %d-й год отменятся."):format(q.plan.year)
+        end
+        v.note="Закрытие не продвинет время. Тот же обмен не даст нового договора."
         if finite(q.expires) then v.rows[#v.rows+1]="ДО   "..q.expires.." ГОДА" end
         return v
     else

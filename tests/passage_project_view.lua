@@ -155,13 +155,74 @@ local function run(kind)
     press(s,"projects_confirm")
     assert(slots==2 and #T.passage_journal(s.world)==2 and s.pixel_job.world==s.world and s.pixel_job.cam.x==2.41)
     local loaded=assert(E.Save.load(kind))
-    assert(stamp(loaded)==stamp(s.world))
+    local planned_stamp=stamp(loaded)
+    assert(planned_stamp==stamp(s.world))
+    -- Same persisted order: keep it in one branch, explicitly cancel in the other.
+    local fork=host(assert(E.Save.load(kind)),60)
+    draw(fork);press(fork,"projects_open");draw(fork)
+    local cancel
+    for i,rec in ipairs(fork.projects_sheet.visible) do
+        if rec.flow=="passage_act" and rec.quote.command=="close" then cancel=i;break end
+    end
+    press(fork,"projects_pick_"..assert(cancel))
+    local menu,warning=draw(fork)
+    assert(menu.projects_confirm and warning:find(kind=="materials" and "Поставка на 493-й год отменится."
+        or "Занятия на 493-й год отменятся.",1,true)
+        and warning:find("Тот же обмен не даст нового договора.",1,true),warning)
+    assert(stamp(fork.world)==planned_stamp and fork.world.meta.year==492)
+    press(fork,"projects_confirm",function(nextw)
+        assert(nextw.meta.year==492 and nextw.creator.influence==echo)
+        return E.Save.save(nextw,kind.."-cancelled")
+    end)
+    assert(fork.projects_sheet.result.kind=="passage_ended" and #T.passage_actions(fork.world,60)==0)
+    local cancelled=seek(assert(E.Save.load(kind.."-cancelled")),493)
+    local cp=T.status(cancelled)
+    if cp and cp.phase=="choice" and cp.choice_kind=="community" then
+        cancelled=assert(T.resolve_community(cancelled,cp.choice_id,"delegate",function()return true end))
+    end
+    assert(#T.passage_actions(cancelled,60)==0 and #T.passage_rights(cancelled)==0)
+    for _,q in ipairs(T.passage_offers(cancelled,60)) do assert(q.project~=right.id:match("^passage/(.+)$")) end
+    for _,receipt in ipairs(T.passage_journal(cancelled)) do
+        assert(receipt.kind~="passage_traded" and receipt.kind~="passage_trained")
+    end
+    assert(stamp(assert(E.Save.load(kind)))==planned_stamp)
     local done=seek(loaded,493)
     local phase=T.status(done)
     if phase and phase.phase=="choice" and phase.choice_kind=="community" then
         assert(not draw(host(done,60)).projects_open)
         done=assert(T.resolve_community(done,phase.choice_id,"delegate",function()return true end))
     end
+    assert(done.meta.year==cancelled.meta.year
+        and done.planet.climate.season_index==cancelled.planet.climate.season_index)
+    -- With work already performed, the same control must not say it is still pending.
+    local later=host(done,60)
+    draw(later);press(later,"projects_open");draw(later)
+    local close
+    for i,rec in ipairs(later.projects_sheet.visible) do
+        if rec.flow=="passage_act" and rec.quote.command=="close" then close=i;break end
+    end
+    press(later,"projects_pick_"..assert(close))
+    local later_buttons,later_text=draw(later)
+    assert(later_buttons.projects_confirm and later_text:find("Новые работы по договору станут недоступны.",1,true)
+        and not later_text:find("отменится",1,true) and not later_text:find("отменятся",1,true))
+    local _,used=E.Civilization.region(done,60)
+    local _,retained=E.Civilization.region(cancelled,60)
+    if kind=="materials" then assert(math.abs(retained.treasury-used.treasury-.12)<1e-10)
+    else
+        local got
+        for _,receipt in ipairs(T.passage_journal(done)) do
+            if receipt.kind=="passage_trained" then got=receipt.data.measure.work end
+        end
+        assert(got and math.abs(used.science.progress.energy-retained.science.progress.energy-got)<1e-10)
+    end
+    local next_action
+    for _,q in ipairs(T.passage_actions(done,60)) do
+        if q.command=="use" and q.kind==kind then next_action=q;break end
+    end
+    assert(next_action and next_action.expires==495)
+    print("KEPT VS CANCELLED",kind,done.meta.year,done.planet.climate.season_index,
+        next_action.available,next_action.work_reason,retained.treasury-used.treasury,
+        used.science.progress.energy-retained.science.progress.energy)
     local after=host(done,60)
     assert(draw(after).projects_open)
     press(after,"projects_open")
