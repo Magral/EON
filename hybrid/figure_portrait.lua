@@ -41,11 +41,20 @@ function M.record(w,l,p)
 end
 -- A distinct founding-population likeness, not a civic technology overlay.
 -- The ecology keeps its cutout and the society keeps its existing taxon ID.
-local upright_burrow="burrow_upright"
-local function upright_origin(l)
+-- Keys are the flipbook IDs. The source cutout and the confirmed taxon
+-- must both match: another ecotype never inherits a shape just by name.
+local bodies={
+    burrow_upright={source="burrow",species="burrower",pixels={640,720}},
+    filter_b_swimming={source="filter_b",species="filter_feeder",flat_branches=true,pixels={1024,396}},
+}
+local ordinary_bodies={burrow="burrow_upright",filter_b="filter_b_swimming"}
+local function body_origin(l,kind)
+    local recipe=bodies[kind]
     local b,o=l and l.portrait_base,l and l.founding
     local founder=l and l.people and l.people[1]
-    return b and b.v==1 and b.f=="burrow" and b.s=="burrower" and l.species_id==b.s
+    local taxon=recipe and b and type(b.s)=="string" and (b.s==recipe.species
+        or recipe.flat_branches and b.s:match("^"..recipe.species.."_s%d+$")~=nil)
+    return taxon and b.v==1 and b.f==recipe.source and l.species_id==b.s
         and b.kind==nil and b.parts==nil
         and o and o.version==1 and o.society_id==l.society_id and o.settlement_id==l.settlement_id
         and o.year==l.origin_year and type(o.year)=="number"
@@ -53,14 +62,16 @@ local function upright_origin(l)
         and founder.species_id==b.s and founder.lineage_id==l.id
 end
 function M.record_founding_body(line)
-    if upright_origin(line) then line.portrait_base.body=upright_burrow end
+    local body=line.portrait_base and ordinary_bodies[line.portrait_base.f]
+    if body_origin(line,body) and not line.portrait_base.body then line.portrait_base.body=body end
 end
 function M.reconstructed_body(l,p)
+    local body=l and l.portrait_base and l.portrait_base.body
     if not (l and p and p.portrait and p.portrait.v==1 and p.lineage_id==l.id
-        and p.species_id==l.species_id and upright_origin(l) and l.portrait_base.body==upright_burrow
+        and p.species_id==l.species_id and body_origin(l,body)
         and type(p.id)=="string" and type(p.first_seen)=="number" and p.first_seen>=l.origin_year) then return end
     local n=tonumber(p.id:sub(#l.id+2))
-    if n and p.id==l.id.."."..n and l.people[n]==p then return upright_burrow end
+    if n and p.id==l.id.."."..n and l.people[n]==p then return body end
 end
 
 local pigments={
@@ -86,7 +97,8 @@ function M.describe(l,p)
     if body then
         f.body=body
         f.file=body
-        f.ratio=(640/720)*(.94+.12*f.variation)
+        local pixels=bodies[body].pixels
+        f.ratio=(pixels[1]/pixels[2])*(.94+.12*f.variation)
         for i=1,3 do f.tint[i]=.55+f.tint[i]*.45 end
     end
     if b.parts and b.kind then
@@ -110,10 +122,10 @@ end
 local flat_pixels={
     filter_a={480,173}, filter_b={480,181},
     grazer_a={480,419}, grazer_b={480,321},
-    plant={480,340}, burrow={471,226}, burrow_upright={640,720},
+    plant={480,340}, burrow={471,226},
 }
 function M.fit_frame(f,fit,sx,sy)
-    local pixels=not f.plan and flat_pixels[f.file]
+    local pixels=not f.plan and (f.body and bodies[f.body].pixels or flat_pixels[f.file])
     if not (pixels and fit and fit.w>0 and fit.h>0 and sx>0 and sy>0 and f.ratio>0) then return end
     local h=math.min(fit.h,fit.w/f.ratio,pixels[2]/sy,pixels[1]/(sx*f.ratio))
     return h*f.ratio,h
@@ -124,6 +136,7 @@ local civic_plates={
     -- native artwork extent, focus in body UV, and framing multipliers
     filter_a={form=1,sw=600,sh=265,fx=.84,fy=.60,mw=1.64,mh=1.35},
     filter_b={form=1,sw=584,sh=242,fx=.77,fy=.606,mw=1.28,mh=1.51},
+    filter_b_swimming={form=1,sw=1024,sh=396},
     plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
     grazer_a={form=2,sw=636,sh=419,fx=.93,fy=.18,mw=1.76,mh=2.42},
 }
@@ -152,7 +165,7 @@ function M.civic_frame(l,p,era)
             and l.portrait_base.kind==nil and l.portrait_base.parts==nil
             and late_filter_image(era)~=nil
     end
-    if f.file=="filter_b" then
+    if f.file=="filter_b" or f.file=="filter_b_swimming" then
         local c=require "scripts.civic_technology_rules"
         -- The wet filtration bed and the metal frame are dated cultural
         -- reconstructions, not a profession or a personal fabrication event.
@@ -172,6 +185,9 @@ function M.civic_image(l,p,era)
     if f=="filter_a" and era.kit==3 then return late_filter_image(era) end
     if f=="plant" and era.kit==2 then return "citizen_plant_cultivation" end
     if f=="grazer_a" and era.kit==2 then return "citizen_grazer_ranges" end
+    if M.reconstructed_body(l,p)=="filter_b_swimming" then
+        return era.kit==2 and "citizen_filter_swimming_bed" or "citizen_filter_swimming_metal"
+    end
     if f=="filter_b" then return era.kit==2 and "citizen_filter_b_bed" or "citizen_filter_b_frame" end
     return "citizen_"..f
 end
@@ -179,6 +195,7 @@ local pairs_for_gallery={
     citizen_plant="citizen_plant_cultivation",
     citizen_grazer_a="citizen_grazer_ranges",
     citizen_filter_b_bed="citizen_filter_b_frame",
+    citizen_filter_swimming_bed="citizen_filter_swimming_metal",
     citizen_filter_a_metal="citizen_filter_a_city",
 }
 function M.comparison_pair(l,p,first,second)
@@ -197,7 +214,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     -- shrinking the whole body into a natural-history silhouette.
     local civic=fit and fit.citizen and M.civic_image(l,p,epoch)
     local crop
-    if civic then
+    if civic and not f.body then
         local spec=civic_plates[f.file]
         if f.file=="filter_a" and epoch.kit==3 then
             -- Keep the face, two working palps, shaped shoulder and grounded
@@ -211,12 +228,13 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     local w=h*f.ratio
     if w>diameter*.99 then h=h*(diameter*.99/w);w=diameter*.99 end
     local root
+    local texture=f.body=="filter_b_swimming" and "figure_swimming" or "story_fauna"
     if f.plan then
         f.plan.portrait_nodes={}
         root=Morph.mount(f.plan,x,y,w,h,{f.tint[1],f.tint[2],f.tint[3],1},{portrait=true})
     else
         root=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(w,h,0))
-        gui.set_texture(root,"story_fauna");gui.play_flipbook(root,f.file)
+        gui.set_texture(root,texture);gui.play_flipbook(root,f.file)
         gui.set_color(root,vmath.vector4(f.tint[1],f.tint[2],f.tint[3],1))
     end
     -- Screen-space bounds are measured via the GUI transform, not assumed
@@ -253,14 +271,17 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         gui.set(n,"figure_frame",bounds)
         gui.set(n,"figure_ink",vmath.vector4(f.ink[1],f.ink[2],f.ink[3],f.pose))
         gui.set(n,"family_ink",vmath.vector4(f.family[1],f.family[2],f.family[3],f.variation))
-        gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,f.plan and 0 or f.flip,f.flip))
+        -- Both swimming tools are fitted to the same contact points. Vary
+        -- pigment, but don't warp an open grip out from under its handle.
+        local warp=(f.plan or f.body=="filter_b_swimming") and 0 or f.flip
+        gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,warp,f.flip))
     end
     if f.plan then
         -- Morphology uses independent GUI children for the individual pigment.
         for _,n in ipairs(f.plan.portrait_nodes or {}) do dye(n) end
     else dye(root) end
     local kit_material
-    if epoch and diameter>=75 then
+    if epoch and not f.body and diameter>=75 then
         if epoch.form==1 or epoch.form==2 then kit_material="figure_epoch_kit"
         elseif epoch.form==4 and f.file=="plant" and not f.plan then kit_material="figure_epoch_plant" end
     end
@@ -268,12 +289,12 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     -- hand-fashioned mantle. Never mount on a multipart or unrecorded form.
     if civic then
         local spec=civic_plates[f.file]
-        local body=flat_pixels[f.file]
-        local bw,bh=body[1],body[2]
+        local pixels=f.body and bodies[f.body].pixels or flat_pixels[f.file]
+        local bw,bh=pixels[1],pixels[2]
         local sw,sh=spec.sw,spec.sh
         local plate=gui.new_box_node(vmath.vector3((sw-bw)*w/(2*bw),(bh-sh)*h/(2*bh),0),
             vmath.vector3(w*sw/bw,h*sh/bh,0))
-        gui.set_texture(plate,"story_fauna")
+        gui.set_texture(plate,texture)
         gui.play_flipbook(plate,civic)
         gui.set_parent(plate,root,false)
         return clip or root,f

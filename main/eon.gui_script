@@ -4439,7 +4439,8 @@ local function draw_figures_reader(self,g)
     local art=require "hybrid.figure_portrait"
     -- A tall, independently modelled body belongs beside the biography.
     -- Keep the old header, buttons and short landscape-shaped plates intact.
-    local split=art.reconstructed_body(line,person) and detail>=438
+    local body=art.reconstructed_body(line,person)
+    local split=body=="burrow_upright" and detail>=438
     local pic_x,pic_y=rx,heading-120
     local info_x,info_w=rx,detail-35
     if split then
@@ -4447,6 +4448,10 @@ local function draw_figures_reader(self,g)
         info_x,info_w=rx+detail*.228,detail*.51-18
         fit={w=detail*.425,h=255}
         add_box(self,rx-detail*.024,pic_y,1,244,COLORS.border)
+    elseif body=="filter_b_swimming" then
+        -- The other independent body swims horizontally; show the fins and
+        -- both grasping limbs together, rather than a narrow bust crop.
+        fit={w=detail-33,h=137,citizen=not (linked or origin)}
     elseif fit and art.civic_frame(line,person,epoch) then
         fit={w=math.min(fit.w,224),h=fit.h,citizen=true}
     end

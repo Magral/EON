@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="396" viewBox="0 0 1024 396">
+<title>Металлический зажим: рычаг под дальним хватом</title>
+<defs>
+ <linearGradient id="cloth" x2="75%" y2="100%"><stop stop-color="#bd927f"/><stop offset=".29" stop-color="#954759"/><stop offset=".65" stop-color="#613852"/><stop offset="1" stop-color="#3b304d"/></linearGradient>
+ <linearGradient id="iron" x2="27%" y2="100%"><stop stop-color="#edce9c"/><stop offset=".18" stop-color="#cda884"/><stop offset=".37" stop-color="#797c84"/><stop offset=".66" stop-color="#3d5965"/><stop offset="1" stop-color="#324b5a"/></linearGradient>
+ <linearGradient id="metal" x2="0%" y2="100%"><stop stop-color="#b6cbcc"/><stop offset=".36" stop-color="#73929b"/><stop offset=".59" stop-color="#3f6977"/><stop offset="1" stop-color="#2a404f"/></linearGradient>
+ <linearGradient id="bronze" x2="100%" y2="25%"><stop stop-color="#6f4a40"/><stop offset=".4" stop-color="#ca9064"/><stop offset=".64" stop-color="#f0c08e"/><stop offset="1" stop-color="#9d6c53"/></linearGradient>
+ <path id="collar" d="M416 83 Q444 57 477 43 L507 30 L542 21 Q566 17 588 29 L616 61 L595 71 L578 90 L554 103 L529 116 L521 109 L499 122 L482 122 L480 112 L454 126 L441 120 L436 102 L417 104 Z"/>
+ <pattern id="grain" width="9" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)"><path d="M0 1h9 M1 4h3 M5 4h3" stroke="#edd4ae" stroke-width=".64" opacity=".27"/></pattern>
+</defs>
+<!-- A doubled and fastened dorsal garment, still above the open gill fans. -->
+<use href="#collar" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#collar" stroke="#27343f" stroke-width="6" fill="#282d40" opacity=".82" transform="translate(1 3)"/>
+<use href="#collar" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#collar" stroke="#a67779" stroke-width="1.8" fill="url(#cloth)"/>
+<use href="#collar" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#collar" fill="url(#grain)"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M429 92 Q457 67 484 59 L529 42 Q562 29 579 36 L602 60 M447 105 L484 87 Q519 65 545 59 L574 52 L598 69 M490 113 Q524 90 552 85 L578 75" stroke="#d4aa92" stroke-width="3.2" opacity=".82"/>
+ <path d="M448 106 L485 89 Q534 61 563 56 M494 111 Q525 92 550 86" stroke="#e6c6a9" stroke-width="1.4" stroke-dasharray="2 4"/>
+ <path d="M497 52 Q521 42 537 40 M509 79 Q523 72 537 67 M473 90l16-9" stroke="#513549" stroke-width="3.3"/>
+</g>
+<path d="M542 48l19-9 13 3 6 8-6 9-16 5-11-4z M500 78l13-6 14 2 4 5-6 9-16 5-10-4z" fill="url(#bronze)" stroke="#4a3d4d" stroke-width="2.1"/>
+<path d="M550 49l18-6 M505 79l16-4" stroke="#ffe0ab" stroke-width="1.7"/>
+<circle cx="568" cy="52" r="2.6" fill="#514255"/><circle cx="518" cy="83" r="2.5" fill="#514255"/>
+<!-- Narrow lever through the open far grip, then drops clear of the fins. -->
+<path d="M954 212 L978 216 Q985 223 982 237 L971 263 Q968 271 969 284 L966 305 L956 306 L957 280 Q956 268 962 254 L972 231 Q975 224 968 224 L953 223z" fill="url(#iron)" stroke="#2e4657" stroke-width="2.8"/>
+<path d="M956 213l18 5 Q982 219 980 231L971 253" fill="none" stroke="#eee0bf" stroke-width="1.7"/>
+<path d="M955 211q4-3 8 0l8 3-2 12-10-3q-5-1-5-4z" fill="url(#bronze)" stroke="#745947" stroke-width="1.75"/>
+<!-- C-frame and adjustable screw, widening only below the working body. -->
+<path d="M910 278 L961 282 Q982 283 993 300 L996 349 Q986 370 966 374 L900 374 L900 355 L951 355 Q968 353 968 340 L967 312 Q963 303 951 303 L910 303z"
+ fill="url(#metal)" stroke="#2a3c48" stroke-width="3.8" stroke-linejoin="round"/>
+<path d="M911 280 L960 284 Q983 287 990 301 L994 342 Q984 362 970 368 L904 369" fill="none" stroke="#a4bdbe" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M904 355L952 355 Q973 350 973 337 L970 309 Q967 299 953 298 L916 299" fill="none" stroke="#244553" stroke-width="3.8" stroke-linecap="round"/>
+<path d="M904 297 L904 322 L921 324 L922 295z" fill="url(#iron)" stroke="#465b67" stroke-width="2"/>
+<path d="M888 338 L938 336 L943 345 L934 351 L896 350 L888 345z" fill="url(#bronze)" stroke="#704a43" stroke-width="2"/>
+<path d="M894 339 L932 338 M898 344 L938 343" stroke="#edbe8c" stroke-width="1.3"/>
+<path d="M883 367 L922 368 L922 359 L918 358 L918 349 L910 349 L909 358 L884 358 z" fill="url(#iron)" stroke="#304758" stroke-width="2.2"/>
+<path d="M892 360l-1 6m6-6l-1 6m6-6l-1 6m6-6l-1 6m6-5l-1 6" stroke="#acc1bb" stroke-width="1.2"/>
+<circle cx="978" cy="311" r="4.3" fill="url(#bronze)" stroke="#45505b" stroke-width="1.25"/>
+<circle cx="975" cy="351" r="3.5" fill="url(#bronze)" stroke="#45505b" stroke-width="1.25"/>
+</svg>

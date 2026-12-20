@@ -21,6 +21,18 @@ function M.rows(self,v)
     if c and c.world==w and c.slot==self.world_index and c.line==v.line and c.person==v.person
         and c.year==y and c.season==z and c.sequence==rev and c.kin_sequence==kin_rev then return c.rows end
     local rows,raw={},Epoch.history(w,v.line,v.person)
+    if Portrait.reconstructed_body(v.line,v.person)=="filter_b_swimming" and type(raw)=="table" and #raw<=3 then
+        -- A proven technology is not evidence that its gear fits this body.
+        -- Retain this body's two authored pages without adding an empty
+        -- comparison for no-longer-fitted older clothing.
+        local dressed={}
+        for _,r in ipairs(raw) do
+            if type(r)=="table" and Portrait.civic_image(v.line,v.person,r.outfit) then
+                dressed[#dressed+1]=r
+            end
+        end
+        raw=dressed
+    end
     if type(raw)=="table" and #raw<=3 then
         local last,seen=nil,{}
         local first,second=raw[1],raw[2]
@@ -109,7 +121,9 @@ function M.draw(self,v,g,rows,ui)
         local portrait=ui.portrait(v.line,v.person,x,low+(h-74)*.5,d,r.outfit,fit)
         if portrait then self.nodes[#self.nodes+1]=portrait end
     end
-    ui.text(self,cx,94,"ТОТ ЖЕ ПОРТРЕТ · ОСНАСТКА РЕКОНСТРУИРОВАНА ПО ТЕХНОЛОГИЯМ",.46,c.muted)
+    local swimming=Portrait.reconstructed_body(v.line,v.person)=="filter_b_swimming"
+    ui.text(self,cx,94,swimming and "ОСНАСТКА ОБЩЕСТВА · РЕКОНСТРУКЦИЯ, НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"
+        or "ТОТ ЖЕ ПОРТРЕТ · ОСНАСТКА РЕКОНСТРУИРОВАНА ПО ТЕХНОЛОГИЯМ",.46,c.muted)
     ui.button(self,cx,56,228,37,"К ПЕРСОНАЖУ","figure_epoch_gallery_back",true)
 end
 
