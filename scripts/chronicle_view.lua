@@ -19,6 +19,16 @@ function M.project_result(event,entries,world)
             end
         end
     end
+    if result and world and event.source=="strategy" and event.kind=="strategic_finished"
+        and (event.data.family=="workshop_retool" or event.data.family=="workshop_practical") then
+        local story=require("scripts.chronicle_workshop_story").read(world,event,result)
+        if story then
+            result.body=story
+            if event.data.family=="workshop_retool" and result.applied_training then
+                result.applied_caption="Запись прикладной работы"
+            end
+        end
+    end
     return result
 end
 function M.passage_links(event,project,cause,effect,is_list)

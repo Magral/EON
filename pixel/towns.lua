@@ -5,6 +5,7 @@ local Reef=require "pixel.reef"
 local Civic=require "scripts.civic_illustration"
 local Placement=require "pixel.resident_placement"
 local Grazer=require "pixel.resident_grazer"
+local GrazerHump=require "pixel.resident_grazer_hump"
 local Fern=require "pixel.resident_fern"
 local open_bed={temperate_forest=true,boreal_forest=true,rainforest=true,grassland=true,savanna=true}
 -- Scenery only: a few anatomy cues for supported land residents, not agents.
@@ -19,10 +20,13 @@ local function resident_shape(species,seed,world,region,town,society)
    if Civic.grazer_settlement_ratio(world,region,town,society,species) then return "grazer_upright" end
    return
   end
-  -- The second signed standing body is a picture, not yet a terrain mesh.
-  -- A primitive quadruped would contradict the living resident card. Keep
-  -- it only on the unregistered legacy route and on other exact taxa.
-  if Civic.is_grazer_b(species,seed) and world.civilization.founding_families_version==1 then return end
+  -- The broad-backed form uses the same local registry as its picture.
+  -- Never replace a missing confirmed grazer_b with the wild quadruped
+  -- on registered worlds. Preserve the existing unregistered route.
+  if Civic.is_grazer_b(species,seed) and world.civilization.founding_families_version==1 then
+   if Civic.grazer_hump_settlement_ratio(world,region,town,society,species) then return "grazer_hump" end
+   return
+  end
   return "grazer"
  end
  if root=="burrower" then
@@ -142,6 +146,8 @@ function M.step(cam,world)
    Fern.draw(p,quad,tri)
   elseif kind=="grazer_upright" then
    Grazer.draw(p,quad,tri,ink,paint)
+  elseif kind=="grazer_hump" then
+   GrazerHump.draw(p,quad,tri,ink,paint)
   elseif kind=="burrow_upright" then
    -- Standing reconstruction of the local founding form: compact legs,
    -- broad digging claws, long muzzle and three overlapping dorsal plates.
@@ -192,8 +198,8 @@ function M.step(cam,world)
   local x,z=mark.x,mark.z
   local _,_,_,ground=bed(x,z)
   if not ground then return end
-  local w,d=(shape=="fern_mobile" and .68 or shape=="grazer" and .85 or shape=="grazer_upright" and .61 or .75)*size,
-    (shape=="fern_mobile" and .51 or shape=="grazer" and .48 or shape=="grazer_upright" and .46 or .43)*size
+  local w,d=(shape=="fern_mobile" and .68 or shape=="grazer" and .85 or shape=="grazer_upright" and .61 or shape=="grazer_hump" and .63 or .75)*size,
+    (shape=="fern_mobile" and .51 or shape=="grazer" and .48 or shape=="grazer_upright" and .46 or shape=="grazer_hump" and .47 or .43)*size
   local center={x,mark.y+.022,z}
   local ring={}
   for i=0,5 do
@@ -470,7 +476,7 @@ function M.step(cam,world)
    end
    local token=resident and not resident.extinct and species[resident.species_id]
    local shape=resident_shape(token,world.meta.seed,world,region,t,resident)
-   local one=shape=="fern_mobile" or shape=="burrow_upright" or shape=="grazer_upright"
+   local one=shape=="fern_mobile" or shape=="burrow_upright" or shape=="grazer_upright" or shape=="grazer_hump"
    local shown={}
    if shape and x*x+z*z<FIGURE_RANGE^2 and #placed>0 then
     s.town_ground_supported=true
@@ -480,7 +486,8 @@ function M.step(cam,world)
     for i=1,want do
      local found
      if one then
-      local form=shape=="grazer_upright" and "grazer" or shape=="fern_mobile" and "fern" or shape=="burrow_upright"
+      local form=shape=="grazer_upright" and "grazer" or shape=="fern_mobile" and "fern"
+        or shape=="grazer_hump" and "hump" or shape=="burrow_upright"
       found=Placement.find(bed,placed,x,z,(world.meta.seed+t.region_id)%16,form)
      end
      -- Try distinct visible door approaches first, then open soil. Avoid
@@ -510,7 +517,7 @@ function M.step(cam,world)
        end
        if okay then
         local foot=1.11
-        -- This is only the unchanged grazer path; the three single-mark forms
+        -- This is only the unchanged grazer path; the single-mark forms
         -- use the bounded orthographic dry-footing and visibility search.
         do
          local c,d=FACING[1][1],FACING[1][2]
@@ -534,6 +541,7 @@ function M.step(cam,world)
      local shade=((world.meta.seed+t.region_id+i*13)%7-3)*.023
      local ink=shape=="grazer" and {.79+shade,.44+shade,.18+shade}
           or shape=="grazer_upright" and {.82+shade,.455+shade,.232+shade}
+          or shape=="grazer_hump" and {.83+shade,.464+shade,.219+shade}
          or {.63+shade,.37+shade,.23+shade}
      local size=shape=="fern_mobile" and .94 or shape=="grazer" and (1.09-.085*((i-1)%3))
           or 1.02

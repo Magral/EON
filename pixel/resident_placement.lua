@@ -23,6 +23,13 @@ local grazer={rings={7.35,9.25,5.60,10.45,12.0,13.4,15.25,17.4,18.9},
         {.125,.129},{.54,.129},{.125,.40},{.54,.40}},
     rays={{.18,.56},{.96,1.40},{.49,2.58},{-.10,1.79}},
     require=4,clear_x=1.63,clear_z=1.04,near=10.2}
+-- Broad grazer: test the entire staggered footprint and four distinct
+-- outline points. Seeing just its back through a house is not an occupant.
+local hump={rings=grazer.rings,
+    probes={{-.306,-.438},{.338,-.438},{-.306,-.127},{.338,-.127},
+        {.061,.138},{.679,.138},{.061,.433},{.679,.433}},
+    rays={{.27,.52},{.91,1.26},{.49,2.32},{-.51,2.45}},
+    require=4,clear_x=1.63,clear_z=1.06,near=10.2}
 -- Three supported rhizome pads and the bud, lower curl and two fronds.
 -- Visibility of a leafy tip by itself cannot authorize a planted-looking face.
 -- Finer near-plot lattice fits between root cells and tree canopy. Farther
@@ -88,7 +95,8 @@ local function clear(bed,x,y,z,plots,form)
 end
 function M.find(bed,plots,x,z,phase,biped)
  if #plots==0 then return end
- local form=biped=="grazer" and grazer or biped=="fern" and fern or biped and upright or broad
+ local form=biped=="grazer" and grazer or biped=="fern" and fern or biped=="hump" and hump
+     or biped and upright or broad
  -- Bound the extra reads even if every candidate needs a long visibility test.
  local remaining=1024
  local function sample(a,b,crown)

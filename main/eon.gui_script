@@ -4237,7 +4237,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             draw_link(effect_y or ((cause or event.related_id) and heading-281 or heading-219),"ДОГОВОР",effect)
         elseif project and (project.applied_training==effect or project.technology_opening==effect) then
             draw_link(effect_y or ((cause or event.related_id) and heading-281 or heading-219),
-                project.applied_training==effect and "ПРИКЛАДНАЯ РАБОТА" or "ТЕХНОЛОГИЯ",effect)
+                project.applied_training==effect and "ПРИКЛАДНАЯ РАБОТА" or "ТЕХНОЛОГИЯ",effect,project.applied_caption)
         else
             draw_link(effect_y or (disaster and heading-322 or heading-281),disaster and "СВЯЗАННАЯ ЗАПИСЬ" or "ПОСЛЕДСТВИЕ",effect)
         end

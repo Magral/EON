@@ -416,3 +416,81 @@ local freads=0
 assert(not Placement.find(function(_,_,crown)
     freads=freads+1 end,open,0,0,0,"fern"))
 assert(freads<=1024,"bounded fern visibility search")
+
+-- The broad-backed standing grazer is deliberately not the tall-necked
+-- one or the old four-legged proxy. Real save data, deterministic dry
+-- test bed; ordinary real-engine comparisons cover the actual landscape.
+local function local_grazer_hump(seed,year,id,name,event)
+    local w=assert(WorldSlots.new_standard(seed,true,true))
+    while w.meta.year<year do
+        if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+        local r=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,r);w.rng_states.biosphere=r:get_state()
+    end
+    local site=w.planet.map.regions[id]
+    local t,s=E.Civilization.region(w,id)
+    local sp
+    for _,v in ipairs(w.planet.biosphere.species) do if v.id=="grazer" then sp=v;break end end
+    assert(t and s and s.species_id=="grazer" and sp and site.biome=="grassland")
+    assert(Fauna.shape(sp,seed)=="grazer_b" and not Civic.is_grazer_a(sp,seed))
+    local ratio,civic_year=assert(Civic.grazer_hump_settlement_ratio(w,site,t,s,sp))
+    assert(math.abs(ratio-.8)<1e-10 and civic_year==year)
+    local chapter,line
+    for _,e in ipairs(w.chronicle.entries) do if e.id==event then chapter=e;break end end
+    for _,l in ipairs(w.civilization.figures.lines) do if l.society_id==s.id then line=l;break end end
+    assert(chapter and chapter.source=="civilization" and chapter.kind=="founding"
+        and chapter.year==year and chapter.region_id==id and chapter.society_id==s.id)
+    assert(line and line.founding.region_id==id and line.portrait_base.body=="grazer_hump")
+    local xx,yy,zz=Observe.xyz(w.planet.map,site)
+    Patch.coordinates=function(_,x,y,z)
+        if x==xx and y==yy and z==zz then return 0,0 end
+    end
+    local f0=E.Save.boundary_stamp(w)
+    local live={x=0,z=0,mode="down",stream={ready=true,revision=1,ctx={},grid=grid}}
+    Towns.step(live,w)
+    assert(live.stream.town_resident_vertices==0)
+    local foundations=last_buffer
+    live.mode="ground";Towns.step(live,w)
+    local mesh=last_buffer
+    local n=live.stream.town_resident_vertices
+    assert(n>=600 and n<=1000 and mesh.n-foundations.n==n,"one small, true-depth figure plus shadow")
+    for i,v in ipairs(foundations.position) do assert(mesh.position[i]==v) end
+    for i,v in ipairs(foundations.color) do assert(mesh.color[i]==v) end
+    local lo,hi={math.huge,math.huge,math.huge},{-math.huge,-math.huge,-math.huge}
+    for i=foundations.n*3+1,#mesh.position do
+        local k=(i-1)%3+1
+        lo[k],hi[k]=math.min(lo[k],mesh.position[i]),math.max(hi[k],mesh.position[i])
+    end
+    assert(hi[2]-lo[2]>2.5 and hi[1]-lo[1]>1.65 and hi[3]-lo[3]>.95)
+    assert(lo[2]>=2 and hi[2]<4.9,"grounded feet and a broad hump, not another roof")
+    live.mode="up";Towns.step(live,w);same_geometry(foundations,last_buffer)
+    live.mode="ground";Towns.step(live,w);same_geometry(mesh,last_buffer)
+    local function invalid(table,key,bad)
+        local before=table[key]
+        table[key]=bad
+        live.stream.town_world=nil -- renderer cache only
+        Towns.step(live,w)
+        assert(live.stream.town_resident_vertices==0 and not Civic.grazer_hump_settlement_ratio(w,site,t,s,sp))
+        same_geometry(foundations,last_buffer)
+        table[key]=before
+    end
+    invalid(line.portrait_base,"body","grazer_upright")
+    invalid(line.founding,"region_id",id-1)
+    invalid(line.founding,"year",year+1)
+    invalid(line.founding,"settlement_id","wrong_site")
+    invalid(s,"predecessor_id","foreign")
+    invalid(sp,"sapient",false)
+    assert(E.Save.boundary_stamp(w)==f0)
+    print("EON HUMP LAND",seed,year,id,name,line.founding.event_id,n,f0)
+end
+local_grazer_hump(128,116,34,"Sarir",108)
+local_grazer_hump(69651375,119,40,"Talan",92)
+assert(Placement.find(flat,open,0,0,0,"hump"))
+assert(not Placement.find(function() return 0,nil,0,nil,0 end,open,0,0,0,"hump"))
+assert(not Placement.find(function() return 2,nil,2,nil,.35 end,open,0,0,0,"hump"))
+local hreads=0
+assert(not Placement.find(function(_,_,crown)
+    hreads=hreads+1
+    if crown then return 2,true,2,nil,0,20 end
+    return flat()
+end,open,0,0,0,"hump"))
+assert(hreads<=1024,"visible clear land search remains capped")
