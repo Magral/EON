@@ -6,15 +6,20 @@ local Archive=require "scripts.figure_evidence_archive"
 local Context=require "scripts.figure_settlement_context"
 local Personal=require "scripts.figure_personal_duties"
 local Projects=require "scripts.strategic_projects"
+local Continuity=require "scripts.figure_work_continuity"
 local M={}
 local cache=setmetatable({}, {__mode="k"}) -- A closed world's archived view may be collected.
 local families={workshop_retool=true,partnership=true}
-local function story(e,from,prior,chain)
+local function story(e,from,prior,chain,course,exchange)
     local p,write=e.person.name,e.document
     if write.industry then
         local opener=from and ("У мастерской сменился ответственный: "..from.name
             .." передал поручение, а "..p.." принял его.")
             or ("За переоснащение местной мастерской отвечал "..p..".")
+        if course then
+            return "В "..course.."-м община закончила курс. "..opener
+                .." На оснащение пошли местные запасы, и производство общества усилилось."
+        end
         return opener.." На оснащение пошли местные запасы, и производство общества усилилось."
     end
 
@@ -30,6 +35,18 @@ local function story(e,from,prior,chain)
         opener=from.name.." передал работу по обмену, а "..p.." продолжил её."
     else
         opener=p.." отвечал за поддержку обмена."
+    end
+    if exchange then
+        local cargo=exchange.goods=="food" and "пищи" or "материалов"
+        local first="В "..exchange.start.."-м "..(exchange.from_home and ("отправили первый груз "..cargo)
+            or ("прибыл первый груз "..cargo))
+        local again=exchange.finish==exchange.start+1 and "Год спустя" or ("В "..exchange.finish.."-м")
+        local second=exchange.from_home and " отправили второй" or " пришёл второй"
+        local effect=exchange.tension=="again" and ", и напряжение между обществами снова спало."
+            or exchange.tension=="down" and ", и напряжение между обществами спало." or "."
+        -- Do not compress a proven two-owner chain into a single name, or
+        -- invent a transfer to join two separately recorded payments.
+        return first..". "..again..second..effect.." В оба года за поддержку обмена отвечал "..p.."."
     end
     local arriving=write.route_to==e.row.region_id
     local goods=write.route_goods
@@ -59,6 +76,7 @@ local function compile(w,line,snapshot)
     if #entries==0 or not line.founding then return {stories=results,pairs=pairs_by_end,transfers=transfers} end
     local journal=Projects.journal(w)
     local positions=Handoff.positions(journal)
+    local finished=Continuity.finished(journal)
     local function remember(p,e,body)
         local old=results[p.id]
         local r=e.row
@@ -83,7 +101,10 @@ local function compile(w,line,snapshot)
             if p and from and (chain or from.id==p.person.id) and p.person.id~=e.person.id then
                 pairs_by_end[e.row.chapter_id]={previous=p,successor=e,index=people[p.person.id].index,chain=chain}
             end
-            local body=story(e,from,p,chain)
+            local course=Continuity.course(e.document.paid_fact,journal,positions,finished)
+            local exchange=p and p.person.id==e.person.id and not from
+                and Continuity.two_deliveries(p.document.paid_fact,e.document.paid_fact)
+            local body=story(e,from,p,chain,course,exchange)
             remember(e.person,e,body)
             if from then remember(from,e,body) end
             if p and (chain or not from or from.id==p.person.id) then remember(p.person,e,body) end
