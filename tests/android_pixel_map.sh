@@ -1,6 +1,65 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Match a new process and this restart, not earlier frames in the same log.
+reload_map_after() {
+    local log=$1 after=$2 pid=$3
+    awk -v after="$after" -v pid="$pid" '
+        NR>after && $3==pid && $5=="D" && $6=="defold" && match($0,/DEBUG:SCRIPT: /) {
+            entry=substr($0,RSTART+length("DEBUG:SCRIPT: ")); sub(/\r$/, "", entry)
+            if (entry=="EON ANDROID START year=222 loaded=true") stage=1
+            if (stage==1 && entry ~ /^EON PIXEL MAP DETAIL seed=87867631 y[0-9]+ /) {
+                split(entry, fields, " ")
+                detail_year=substr(fields[6], 2)+0
+                if (detail_year>=222) stage=2
+            }
+            if (stage==2 && entry=="EON PIXEL MAP BAKED seed=87867631 year=" detail_year) stage=3
+        }
+        END { exit (stage!=3) }
+    ' "$log"
+}
+
+reload_gate_self_test() (
+    local launch='EON ANDROID START year=222 loaded=true'
+    local detail='EON PIXEL MAP DETAIL seed=87867631 y222 tiles=86400'
+    local baked='EON PIXEL MAP BAKED seed=87867631 year=222'
+    fixture() {
+        local pid=$1 line
+        shift
+        for line in "$@"; do
+            printf '12-20 14:12:18.389  %s  2569 D defold  : DEBUG:SCRIPT: %s\n' "$pid" "$line"
+        done
+    }
+    # Reproduce the archived green check: old bakes and a new process
+    # logging saved-world startup, but without one new globe frame.
+    if { fixture 2256 "$detail" "$baked" "$baked" "$baked"; fixture 2548 "$launch"; } |
+        reload_map_after /dev/stdin 4 2548; then exit 1; fi
+    if { fixture 2548 "$launch"; fixture 2256 "$detail" "$baked"; } |
+        reload_map_after /dev/stdin 0 2548; then exit 1; fi
+    if fixture 2548 "$launch" "$baked" "$detail" | reload_map_after /dev/stdin 0 2548; then exit 1; fi
+    if fixture 2548 "$launch" "$detail" "$baked" | reload_map_after /dev/stdin 1 2548; then exit 1; fi
+    if fixture 2548 'EON ANDROID START year=221 loaded=true' "$detail" "$baked" |
+        reload_map_after /dev/stdin 0 2548; then exit 1; fi
+    if fixture 2548 "$launch" "$detail" 'EON PIXEL MAP BAKED seed=1 year=222' |
+        reload_map_after /dev/stdin 0 2548; then exit 1; fi
+    if fixture 2548 "$launch" 'EON PIXEL MAP DETAIL seed=87867631 y221 tiles=86400' "$baked" |
+        reload_map_after /dev/stdin 0 2548; then exit 1; fi
+    if fixture 2548 "$launch" "$detail" 'EON PIXEL MAP BAKED seed=87867631 year=223' |
+        reload_map_after /dev/stdin 0 2548; then exit 1; fi
+    { fixture 2256 "$detail" "$baked"; fixture 2548 "$launch" "$detail" "$baked"; } |
+        reload_map_after /dev/stdin 2 2548 || exit 1
+    # The legacy-clock fixture may advance while the same saved world is
+    # being baked. Both render markers must agree, not mimic the load year.
+    fixture 2548 "$launch" 'EON PIXEL MAP DETAIL seed=87867631 y224 tiles=86400' \
+        'EON PIXEL MAP BAKED seed=87867631 year=224' | reload_map_after /dev/stdin 0 2548 || exit 1
+)
+
+if ! reload_gate_self_test; then echo "Pixel reload log gate regression" >&2; exit 1; fi
+if [[ ${1:-} == --self-test-reload ]]; then
+    echo "Pixel reload gate self-test passed"
+    exit 0
+fi
+
 apk=$(realpath "$1")
 out=$(realpath -m "$2")
 package=com.magral.eon.smoke
@@ -333,16 +392,25 @@ wait_log "EON PIXEL RETURN OUTLINE"
 wait_log "EON PIXEL ORBIT lat="
 sleep 2
 adb exec-out screencap -p > "$out/return.png"
-# Exercise the actual save path of the same installed EON app.
+# Exercise the saved-world path of the same installed EON app.
+reload_start=$(wc -l < "$out/runtime.log")
 adb shell am force-stop "$package"
 adb shell am start -W -n "$activity"
-wait_log "EON ANDROID START year=222 loaded=true" 90
 wait_for_game_focus
-reload_deadline=$((SECONDS + 120))
-until [[ $(grep -c 'EON PIXEL MAP BAKED seed=87867631' "$out/runtime.log") -ge 2 ]]; do
-    if (( SECONDS >= reload_deadline )); then echo "Map did not rebake after loading"; exit 1; fi
+reload_pid=$(adb shell pidof "$package" | tr -d '\r')
+[[ "$reload_pid" =~ ^[0-9]+$ && "$reload_pid" != "$map_pid" ]] ||
+    { echo "Did not identify a fresh EON process after restart"; exit 1; }
+capture_pid=$reload_pid
+# Allow the same cold-map budget as at first launch, not the orbit-return time.
+reload_deadline=$((SECONDS + 160))
+until reload_map_after "$out/runtime.log" "$reload_start" "$reload_pid"; do
+    if (( SECONDS >= reload_deadline )); then
+        echo "No fresh saved-world start, detail upload and globe bake in restarted process"
+        exit 1
+    fi
     sleep 1
 done
+ensure_map_process "$reload_pid"
 adb exec-out screencap -p > "$out/reloaded.png"
 python3 - "$out/runtime.log" "$focused_year" <<'PY'
 import re
