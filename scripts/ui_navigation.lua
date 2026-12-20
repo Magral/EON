@@ -26,6 +26,13 @@ function M.show(state,view)
     if view=="history" then state.history_offset,state.history_event=0,nil end
     return true
 end
+-- A round trip from an archive page is not a new visit to the Chronicle.
+-- The caller restores the validated person or event; keep the list position.
+function M.resume_history(state)
+    local offset=state.history_offset
+    M.show(state,"history")
+    state.history_offset=offset
+end
 local settlement_origins={map=true,region=true,civilization=true}
 function M.open_settlement(state,region)
     if not settlement_origins[state.view] or type(region)~="number" or region%1~=0 or region<1 then return false end

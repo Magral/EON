@@ -76,9 +76,13 @@ while #craft.civilization.settlements==0 and craft.meta.year<118 do season(craft
 for _=1,5 do craft=next_boundary(craft,true) end
 local Panel=require "scripts.strategic_project_panel"
 local Reader=require "scripts.figures_reader"
+local Nav=require "scripts.ui_navigation"
 local function route(w,family,duty)
     local v=assert(Reader.select(w,1,1))
     local host={world=w,world_index=1,view="history",turn_clock=true,figure_line=1}
+    host.history_filter,host.history_offset="all",4
+    local page=E.Chronicle.page(w,4,"all",4)
+    local first=assert(page[1]).id
     local before=stamp(w)
     local target=assert(Panel.house_target(host,v.line))
     assert(target.region==75 and target.duty==duty and (target.quote and target.quote.family)==family)
@@ -103,7 +107,12 @@ local function route(w,family,duty)
     assert((p.quote and p.quote.family)==family and p.duty_id==duty and (p.duty_mode=="detail")==not not duty)
     assert(Panel.action(host,"projects_close",function() error("opening or closing must not save") end,nil,function(h,origin)
         assert(h==host and origin==p.house_return);reads=reads+1
+        Nav.resume_history(h)
+        h.figure_line,h.figure_person=origin.line_index,origin.person_index
     end))
+    assert(host.view=="history" and host.history_offset==4 and host.history_filter=="all")
+    assert(E.Chronicle.page(w,host.history_offset,host.history_filter,4)[1].id==first)
+    assert(Reader.select(w,host.figure_line,host.figure_person).person.id==v.person.id)
     assert(reads==2 and not host.projects_sheet and stamp(w)==before)
 end
 route(craft,"workshop_program")

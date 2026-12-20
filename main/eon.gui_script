@@ -6342,7 +6342,7 @@ local function apply_action(self, action)
             if origin.slot~=host.world_index or origin.seed~=host.world.meta.seed then return end
             local v=FiguresReader.select(host.world,origin.line_index,origin.person_index)
             if not (v and v.line.id==origin.line and v.person.id==origin.person) then return end
-            Navigation.show(host,"history")
+            Navigation.resume_history(host)
             host.figure_line,host.figure_person,host.figure_episode=v.line_index,v.person_index,nil
             host.house_project_target=nil
             if host.android_probe then
@@ -6357,7 +6357,7 @@ local function apply_action(self, action)
             local e=ChronicleView.links(w,origin.id)
             local project=ChronicleView.project_result(e,w.chronicle.entries)
             if not (project and require("scripts.figure_personal_duties").chapter(host,project)) then return end
-            Navigation.show(host,"history")
+            Navigation.resume_history(host)
             host.history_event=origin.id
             host.history_paid_origin={world=w,slot=origin.slot,id=origin.id}
             if host.android_probe then
