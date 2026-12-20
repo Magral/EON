@@ -89,14 +89,20 @@ function M.fit_frame(f,fit,sx,sy)
 end
 -- Catalogue of registered overlay anchors. A mature culture may be real but
 -- lack an appropriate illustrated recipe; in that case preserve its old view.
+local civic_plates={
+    -- native artwork extent, focus in body UV, and framing multipliers
+    filter_a={form=1,sw=600,sh=265,fx=.84,fy=.60,mw=1.64,mh=1.35},
+    plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
+    grazer_a={form=2,sw=636,sh=419,fx=.93,fy=.18,mw=1.76,mh=2.42},
+}
 function M.civic_frame(l,p,era)
     if not (type(era)=="table" and era.kit==1 and era.material=="local_stock"
         and type(era.source)=="number" and era.source>0 and era.material_source==era.source
         and type(era.year)=="number" and p and p.first_seen and era.year>=p.first_seen
         and (not p.death_year or era.year<=p.death_year)) then return false end
     local f=M.describe(l,p)
-    return f~=nil and not f.plan and ((era.form==1 and f.file=="filter_a")
-        or (era.form==4 and f.file=="plant"))
+    local spec=f and not f.plan and civic_plates[f.file]
+    return not not (spec and era.form==spec.form)
 end
 function M.draw(l,p,x,y,diameter,epoch,fit)
     local f=M.describe(l,p)
@@ -107,9 +113,9 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     local civic=fit and fit.citizen and M.civic_frame(l,p,epoch)
     local crop
     if civic then
-        local aquatic=f.file=="filter_a"
-        crop={x=x,y=y,w=fit.w,h=fit.h,fx=aquatic and .84 or .43,fy=aquatic and .60 or .67}
-        fit={w=fit.w*(aquatic and 1.64 or 1.30),h=fit.h*(aquatic and 1.35 or 1.75)}
+        local spec=civic_plates[f.file]
+        crop={x=x,y=y,w=fit.w,h=fit.h,fx=spec.fx,fy=spec.fy}
+        fit={w=fit.w*spec.mw,h=fit.h*spec.mh}
     end
     local h=diameter*.92
     local w=h*f.ratio
@@ -172,9 +178,10 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     -- A reconstruction, not an actual deed: a species-housed handling fixture and
     -- hand-fashioned mantle. Never mount on a multipart or unrecorded form.
     if civic then
-        local aquatic=f.file=="filter_a"
-        local bw,bh=480,(aquatic and 173 or 340)
-        local sw,sh=(aquatic and 600 or 540),(aquatic and 265 or 365)
+        local spec=civic_plates[f.file]
+        local body=flat_pixels[f.file]
+        local bw,bh=body[1],body[2]
+        local sw,sh=spec.sw,spec.sh
         local plate=gui.new_box_node(vmath.vector3((sw-bw)*w/(2*bw),(bh-sh)*h/(2*bh),0),
             vmath.vector3(w*sw/bw,h*sh/bh,0))
         gui.set_texture(plate,"story_fauna")
