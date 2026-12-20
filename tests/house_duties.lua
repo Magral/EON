@@ -533,6 +533,67 @@ do
     assert(Bridge.open(host)==p.entry and not host.history_paid_origin)
     assert(Bridge.close(host).paid==a.e and host.history_paid_origin==anchor and host.history_event==a.e.id)
     assert(stamp(later)==before_link)
+    do (function()
+        -- The recognised ancestor passed the project before the first payment.
+        -- The same adult is the actual holder on both receipts, not on both ends
+        -- of a second imagined handoff.
+        local Personal=require "scripts.figure_personal_duties"
+        local function published(w)
+            local act={world=w,world_index=1,view="history",turn_clock=true,history_event=p.entry.id}
+            local finish=assert(find(w.chronicle.entries,"id",p.entry.id))
+            local actor,receipt=Personal.chapter(act,R.read(finish,w.chronicle.entries))
+            act.history_paid_origin={world=w,slot=1,id=finish.id}
+            return act,actor,receipt
+        end
+        local page,actor,receipt=published(later)
+        assert(actor.person.id==c and receipt.chapter_id==b.e.id)
+        local first_person,first_paid,chain,before_first=Biography.prior_stage(page,actor,receipt)
+        assert(first_person.person==actor.person and first_paid.chapter_id==a.e.id and not chain and before_first)
+        assert(Biography.transfer(page,first_person,first_paid).id=="lineage.civilization_3.6")
+        assert(not Biography.transfer(page,actor,receipt))
+        local texts,buttons={},{}
+        local function text(_,x,y,words) texts[words]=true end
+        local panel={colors={},text=text,wrap=function(_,x,y,w,words)texts[words]=true end,
+            box=function()end,button=function(_,x,y,w,h,words,action)buttons[action]=words end,
+            portrait=function()return true end,prior_stage=Biography.prior_stage,transfer=Biography.transfer,outcome=Bridge.read}
+        local state={index=1,public=true,public_finished=true,anchor=page.history_paid_origin}
+        local g={width=810,height=540,margin=30}
+        local function paint() texts,buttons={},{};Personal.draw(page,actor,g,state,{receipt},panel) end
+        paint()
+        assert(buttons.paid_pair_previous=="К ПЕРВОМУ ЭТАПУ · 452" and not buttons.figure_personal_older
+            and texts["ИТОГ ПОДТВЕРЖДЁН · ПОРУЧЕНИЕ ЗАВЕРШЕНО"])
+        assert(Personal.pair_action(page,actor,receipt,state.anchor,"paid_pair_previous",Biography.prior_stage))
+        paint()
+        assert(texts["ДВА ЭТАПА ОДНОГО ПОРУЧЕНИЯ"] and texts["КТО ПЕРЕДАЛ ДЕЛО: Нарор"])
+        for label in pairs(texts) do assert(not label:find("ПОРУЧЕНИЕ ПЕРЕДАНО:",1,true)) end
+        assert(buttons.paid_pair_return=="КО ВТОРОМУ ЭТАПУ · 453")
+        assert(Personal.pair_action(page,actor,receipt,state.anchor,"paid_pair_return",Biography.prior_stage))
+        assert(page.history_event==p.entry.id and stamp(later)==before_link and not state.anchor.pair_ref)
+        local bad=dup(receipt);bad.region_id=12
+        assert(not Biography.prior_stage(page,actor,bad))
+        for _,mode in ipairs({"missing_first","truncated_handoff","duplicate_first","contradictory_first","contradictory_last"}) do
+            local missing=dup(later)
+            if mode=="truncated_handoff" then
+                local journal=missing.chronicle.strategic_projects.journal
+                for i=#journal,1,-1 do if journal[i].kind=="strategic_duty_handoff" then table.remove(journal,i) end end
+            elseif mode=="missing_first" or mode=="duplicate_first" then
+                for i,e in ipairs(missing.chronicle.entries) do
+                    if e.id==a.e.id then
+                        if mode=="missing_first" then table.remove(missing.chronicle.entries,i)
+                        else table.insert(missing.chronicle.entries,i,dup(e)) end
+                        break
+                    end
+                end
+            else
+                local ref=mode=="contradictory_first" and a.e.ref or b.e.ref
+                local raw=assert(find(missing.chronicle.strategic_projects.journal,"ref",ref))
+                raw.data.measure.route.amount=raw.data.measure.route.amount+.01
+            end
+            local view,who,one=published(missing)
+            assert(who and one and one.chapter_id==b.e.id and not Biography.prior_stage(view,who,one),mode)
+        end
+        print("PERSONAL EARLY HANDOFF",seed,a.e.id,b.e.id,p.entry.id,first_person.person.id)
+    end)() end
     print("PERSONAL EXCHANGE OUTCOME",seed,a.e.id,b.e.id,p.entry.id,c)
     print("SAME-YEAR HOUSE HANDOFFS",seed,451,452,first.ref,second.ref,body)
 end

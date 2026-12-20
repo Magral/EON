@@ -100,6 +100,15 @@ local function compile(w,line,snapshot)
                 and Handoff.between(line,p.document.paid_fact,e.document.paid_fact,journal,positions,people,parent_of)
             if p and from and (chain or from.id==p.person.id) and p.person.id~=e.person.id then
                 pairs_by_end[e.row.chapter_id]={previous=p,successor=e,index=people[p.person.id].index,chain=chain}
+            elseif p and p.person==e.person and not from and p.row.year<e.row.year
+                and Archive.handoff(w,line,p.document.paid_fact,journal,positions,people,parent_of) then
+                -- The handoff can predate both paid stages. The first receipt
+                -- proves it; two payments by the same person alone do not.
+                local _,conflict=Handoff.confirm(line,e.document.paid_fact,journal,positions,people,parent_of)
+                if not conflict then
+                    pairs_by_end[e.row.chapter_id]={previous=p,successor=e,index=people[p.person.id].index,
+                        handoff_before_first=true}
+                end
             end
             local course=Continuity.course(e.document.paid_fact,journal,positions,finished)
             local exchange=p and p.person.id==e.person.id and not from
@@ -133,8 +142,15 @@ function M.prior_stage(self,v,row)
     if row.action~="partnership" or row.holder_id~=v.person.id then return end
     local pair=records(self,v.line).pairs[row.chapter_id]
     if not (pair and pair.successor.row.receipt_ref==row.receipt_ref and pair.successor.person==v.person) then return end
+    if pair.handoff_before_first then
+        local paid=pair.successor.row
+        if row.scope~="person" or row.status~="completed" or row.action_id~=paid.action_id
+            or row.region_id~=paid.region_id or row.year~=paid.year then return end
+    end
     local old=require("scripts.figures_reader").select(self.world,v.line_index,pair.index)
-    if old and old.line==v.line and old.person==pair.previous.person then return old,pair.previous.row,pair.chain end
+    if old and old.line==v.line and old.person==pair.previous.person then
+        return old,pair.previous.row,pair.chain,pair.handoff_before_first
+    end
 end
 function M.read(self,v)
     local p,line=v.person,v.line

@@ -210,9 +210,9 @@ end
 function M.draw(self,v,g,state,rows,ui)
     local C,row=ui.colors,rows[state.index]
     local anchor=state.anchor or state
-    local prev,p,chain
+    local prev,p,chain,before_first
     if ui.prior_stage and anchor and row.action=="partnership" then
-        prev,p,chain=ui.prior_stage(self,v,row)
+        prev,p,chain,before_first=ui.prior_stage(self,v,row)
     end
     local linked=prev and anchor.pair_ref==row.receipt_ref
     local origin_year,origin_name=row.year,v.person.name
@@ -271,7 +271,8 @@ function M.draw(self,v,g,state,rows,ui)
         ui.wrap(self,dx,top-64,dw-49,"Подробности результата больше не подтверждаются.",.57,C.muted)
     end
     if linked then
-        local link=chain and ("УЧАСТНИКИ ЭТАПОВ: "..v.person.name.." И "..origin_name)
+        local link=before_first and "ДВА ЭТАПА ОДНОГО ПОРУЧЕНИЯ"
+            or chain and ("УЧАСТНИКИ ЭТАПОВ: "..v.person.name.." И "..origin_name)
             or ("ПОРУЧЕНИЕ ПЕРЕДАНО: "..v.person.name.." → "..origin_name)
         ui.text(self,cx,88,link,.49,C.accent)
         ui.button(self,cx,59,math.min(275,width*.58),34,"КО ВТОРОМУ ЭТАПУ · "..origin_year,"paid_pair_return",true)
@@ -287,10 +288,11 @@ function M.draw(self,v,g,state,rows,ui)
     if #rows>1 then ui.text(self,cx,88,state.index.." / "..#rows,.47,C.muted) end
     local bw=math.min(214,width*.31)
     if rows[state.index-1] then ui.button(self,cx-width*.34,59,bw,34,"◀ ПОЗЖЕ","figure_personal_newer",false) end
-    if state.public and document and not prev then
+    if state.public and document and (not prev or before_first and state.public_finished) then
         local caption=state.public_finished and "ИТОГ ПОДТВЕРЖДЁН · ПОРУЧЕНИЕ ЗАВЕРШЕНО"
             or state.current_duty and "ЭТАП ЗАВЕРШЁН · ПОРУЧЕНИЕ ЕЩЁ ДЕЙСТВУЕТ" or "ОПЛАЧЕННЫЙ ЭТАП ПОДТВЕРЖДЁН"
-        ui.text(self,cx,91,caption,.47,C.accent)
+        if before_first and width<720 then caption="ПОРУЧЕНИЕ ЗАВЕРШЕНО" end
+        ui.text(self,before_first and cx-width*.20 or cx,91,caption,.47,C.accent)
     end
     if state.current_duty then
         ui.button(self,cx+bw*.56,59,bw,34,"К ОСТАВШЕЙСЯ РАБОТЕ","history_paid_duty",true)
