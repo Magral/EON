@@ -3,6 +3,8 @@
 local Civic=require "scripts.civic_technology_rules"
 local Technology=require "scripts.technology"
 local Archive=require "scripts.figure_evidence_archive"
+local Portrait=require "hybrid.figure_portrait"
+local Kin=require "scripts.figure_kin_story"
 local M={}
 local stages={
     tools={level=1,kit=1,material="local_stock"},
@@ -155,6 +157,59 @@ local function registered(w,line,p)
     return match==line
 end
 
+-- A child's recorded birth can attest that this exact parent was already
+-- an adult in this society. It does NOT attest to any action or clothing.
+-- Registry IDs and Chronicle IDs are deliberately kept in separate fields.
+local function recorded_parent(w,line,p,metal_year,city_year)
+    local records,seen,by_child={},{},{}
+    for _,e in ipairs(w.civilization.figures.events or {}) do
+        if natural(e.id) then seen[e.id]=(seen[e.id] or 0)+1 end
+        if e.kind=="birth" and type(e.figure_id)=="string" then
+            by_child[e.figure_id]=(by_child[e.figure_id] or 0)+1
+            if e.lineage_id==line.id and e.society_id==line.society_id and e.settlement_id==line.settlement_id
+                and e.parent_id==p.id and natural(e.id) and natural(e.year) and e.year>metal_year
+                and e.year<city_year and e.year>p.first_seen and natural(p.adult_year) and p.adult_year<e.year
+                and e.region_id==line.founding.region_id then
+                records[#records+1]=e
+            end
+        end
+    end
+    if #records==0 then return end
+    local known,parent_of=Kin.links(line,w.meta.year)
+    local children={}
+    for i,c in ipairs(line.people) do
+        if c.parent_id==p.id and known(i)==c then children[c.id]=i end
+    end
+    local first
+    for _,e in ipairs(records) do
+        local i=children[e.figure_id]; local parent=i and parent_of(i)
+        if seen[e.id]==1 and by_child[e.figure_id]==1 and parent and line.people[parent]==p
+            and line.people[i].birth_year==e.year and (not first or earlier(e,first)) then first=e end
+    end
+    return first
+end
+
+local function water_comparison(w,line,p,form,first,milestones,mechanical,name,ids)
+    local metal=milestones[3] and milestones[3].event
+    local city=milestones[4] and milestones[4].event
+    if not (line.portrait_base.f=="filter_a" and metal and city and metal.year<city.year
+        and p.first_seen<city.year and natural(p.adult_year) and p.adult_year<city.year and ids[metal.id]==1 and ids[city.id]==1) then return end
+    local wc={year=city.year,id=city.id}
+    local urban=outfit(form,wc,first,milestones,mechanical,name,true)
+    if not (urban and urban.filtration_source and ids[urban.filtration_source]==1) then return end
+    local wm=metal.year>p.first_seen and metal.year>p.adult_year and {year=metal.year,id=metal.id}
+    local worked=wm and outfit(form,wm,first,milestones,mechanical,name,true)
+    if not Portrait.comparison_pair(line,p,worked,urban) then
+        local trace=recorded_parent(w,line,p,metal.year,city.year)
+        if not trace then return end
+        wm={year=trace.year,kin_id=trace.id} -- only facts strictly before trace.year
+        worked=outfit(form,wm,first,milestones,mechanical,name,true)
+        if not Portrait.comparison_pair(line,p,worked,urban) then return end
+    end
+    return {year=wm.year,event_id=wm.id,kin_id=wm.kin_id,when=wm,outfit=worked,is_current=false},
+        {year=city.year,event_id=city.id,when=wc,outfit=urban,is_current=false}
+end
+
 -- Dated, attested looks of the same portrait. No synthetic first day or
 -- retrospective filling of missing source events. An old milestone before
 -- first observation can determine the existing kit but cannot be a picture.
@@ -171,6 +226,8 @@ function M.history(w,line,p)
     local last=math.min(w.meta.year,death and death-1 or math.huge,lost and lost-1 or math.huge)
     if last<p.first_seen then return {} end
     local milestones,mechanical,name,ids=evidence(w,society,facts,{year=last,live=true},true)
+    local working,urban=water_comparison(w,line,p,form,society.origin_year,milestones,mechanical,name,ids)
+    if working then return {working,urban} end
     local anchors={}
     for _,row in pairs(milestones) do anchors[#anchors+1]=row.event end
     if mechanical then anchors[#anchors+1]=mechanical end
@@ -179,11 +236,12 @@ function M.history(w,line,p)
     for _,e in ipairs(anchors) do
         local when={year=e.year,id=e.id}
         local look=outfit(form,when,society.origin_year,milestones,mechanical,name,line.portrait_base.f=="filter_a")
-        if look and look.kit~=prev then
+        local key=look and Portrait.comparison_key(line,p,look,false)
+        if key and key~=prev then
             if e.year>p.first_seen and ids[e.id]==1 and ids[look.source]==1 and ids[look.material_source]==1 then
                 rows[#rows+1]={year=e.year,event_id=e.id,when=when,outfit=look,is_current=false}
             end
-            prev=look.kit
+            prev=key
         end
     end
     if #rows<2 then return {} end

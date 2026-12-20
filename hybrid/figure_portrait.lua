@@ -141,13 +141,37 @@ function M.civic_frame(l,p,era)
     return f.file=="plant" and era.kit==2 and era.material=="worked_stock"
         and era.style==require("scripts.civic_technology_rules").list[2].name
 end
+-- Renderer-authoritative key: a style name alone never adds an appearance.
+function M.civic_image(l,p,era)
+    if not M.civic_frame(l,p,era) then return end
+    local f=l.portrait_base.f
+    if f=="filter_a" and era.kit==3 then return late_filter_image(era) end
+    if f=="plant" and era.kit==2 then return "citizen_plant_cultivation" end
+    if f=="grazer_a" and era.kit==2 then return "citizen_grazer_ranges" end
+    if f=="filter_b" then return era.kit==2 and "citizen_filter_b_bed" or "citizen_filter_b_frame" end
+    return "citizen_"..f
+end
+local pairs_for_gallery={
+    citizen_plant="citizen_plant_cultivation",
+    citizen_grazer_a="citizen_grazer_ranges",
+    citizen_filter_b_bed="citizen_filter_b_frame",
+    citizen_filter_a_metal="citizen_filter_a_city",
+}
+function M.comparison_pair(l,p,first,second)
+    local a,b=M.civic_image(l,p,first),M.civic_image(l,p,second)
+    return a~=nil and b~=nil and pairs_for_gallery[a]==b
+end
+function M.comparison_key(l,p,era,paired)
+    return paired and M.civic_image(l,p,era) or era.form..":"..era.kit
+end
+
 function M.draw(l,p,x,y,diameter,epoch,fit)
     local f=M.describe(l,p)
     if not f then return end
     -- Deliberate bust composition of the original individual, keeping pose,
     -- pigment and family shape; crop toward the working organ instead of
     -- shrinking the whole body into a natural-history silhouette.
-    local civic=fit and fit.citizen and M.civic_frame(l,p,epoch)
+    local civic=fit and fit.citizen and M.civic_image(l,p,epoch)
     local crop
     if civic then
         local spec=civic_plates[f.file]
@@ -227,12 +251,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         local plate=gui.new_box_node(vmath.vector3((sw-bw)*w/(2*bw),(bh-sh)*h/(2*bh),0),
             vmath.vector3(w*sw/bw,h*sh/bh,0))
         gui.set_texture(plate,"story_fauna")
-        local image="citizen_"..f.file
-        if f.file=="filter_a" and epoch.kit==3 then image=late_filter_image(epoch)
-        elseif f.file=="plant" and epoch.kit==2 then image="citizen_plant_cultivation"
-        elseif f.file=="grazer_a" and epoch.kit==2 then image="citizen_grazer_ranges"
-        elseif f.file=="filter_b" then image=epoch.kit==2 and "citizen_filter_b_bed" or "citizen_filter_b_frame" end
-        gui.play_flipbook(plate,image)
+        gui.play_flipbook(plate,civic)
         gui.set_parent(plate,root,false)
         return clip or root,f
     end

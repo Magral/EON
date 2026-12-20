@@ -1,6 +1,7 @@
 -- Two or three genuine, dated outfits of the very same portrait.
 -- This screen never advances time, changes a figure or opens an old chapter.
 local Epoch=require "scripts.figure_epoch_style"
+local Portrait=require "hybrid.figure_portrait"
 local M={}
 local EMPTY={}
 local function positive(n) return type(n)=="number" and n>=1 and n%1==0 and n<math.huge end
@@ -14,27 +15,35 @@ function M.rows(self,v)
     local w=self.world
     local y,z=w.meta.year,w.planet.climate.season_index
     local rev=w.chronicle.sequence
+    local genealogy=w.civilization and w.civilization.figures
+    local kin_rev=genealogy and genealogy.sequence
     local c=self.figure_epoch_gallery_cache
     if c and c.world==w and c.slot==self.world_index and c.line==v.line and c.person==v.person
-        and c.year==y and c.season==z and c.sequence==rev then return c.rows end
+        and c.year==y and c.season==z and c.sequence==rev and c.kin_sequence==kin_rev then return c.rows end
     local rows,raw={},Epoch.history(w,v.line,v.person)
     if type(raw)=="table" and #raw<=3 then
         local last,seen=nil,{}
+        local first,second=raw[1],raw[2]
+        local paired=type(first)=="table" and type(second)=="table"
+            and Portrait.comparison_pair(v.line,v.person,first.outfit,second.outfit)
         for _,r in ipairs(raw) do
             local outfit=type(r)=="table" and r.outfit
             local stamp=type(r)=="table" and r.when
             if type(outfit)~="table" or type(stamp)~="table" or not positive(r.year) or r.year>y
                 or stamp.year~=r.year or outfit.year~=r.year
                 or not positive(outfit.form) or not positive(outfit.kit) or type(outfit.style)~="string" or outfit.style==""
-                or not (positive(r.event_id) and stamp.id==r.event_id or r.is_current==true and r.event_id==nil
-                    and stamp.live==true and r.year==y) then
+                or not (positive(r.event_id) and stamp.id==r.event_id and r.kin_id==nil
+                    or paired and r==first and positive(r.kin_id) and stamp.kin_id==r.kin_id
+                        and r.event_id==nil and stamp.id==nil and r.is_current==false and stamp.live==nil
+                    or r.is_current==true and r.event_id==nil and r.kin_id==nil
+                        and stamp.live==true and r.year==y) then
                 rows={};break
             end
             if last and (r.year<last.year or r.year==last.year
                     and (not positive(last.event_id) or positive(r.event_id) and r.event_id<=last.event_id)) then
                 rows={};break
             end
-            local visual=outfit.form..":"..outfit.kit
+            local visual=Portrait.comparison_key(v.line,v.person,outfit,paired and #rows<2)
             if seen[visual] then rows={};break end
             seen[visual]=true
             rows[#rows+1],last=r,r
@@ -42,7 +51,7 @@ function M.rows(self,v)
     end
     if #rows<2 then rows=EMPTY end
     self.figure_epoch_gallery_cache={world=w,slot=self.world_index,line=v.line,person=v.person,
-        year=y,season=z,sequence=rev,rows=rows}
+        year=y,season=z,sequence=rev,kin_sequence=kin_rev,rows=rows}
     return rows
 end
 
@@ -90,18 +99,12 @@ function M.draw(self,v,g,rows,ui)
         local d=math.min(234,card-30,h-86)
         -- Keep the same physical frame on either side of the verified change.
         -- Do not grant the new close-up to a different body or a lone look.
-        local b=v.line.portrait_base
         local fit
-        local c=require "scripts.civic_technology_rules"
-        local paired=b and not b.kind and not b.parts and rows[2] and (
-            b.f=="plant" and rows[1].outfit.kit==1 and rows[2].outfit.kit==2 and rows[2].outfit.style==c.list[2].name
-            or b.f=="grazer_a" and rows[1].outfit.kit==1 and rows[1].outfit.style==c.list[1].name
-                and rows[2].outfit.kit==2 and rows[2].outfit.style==c.subsistence.pastoral.technology
-            or b.f=="filter_b" and rows[1].outfit.kit==2 and rows[1].outfit.style==c.subsistence.aquatic.technology
-                and rows[2].outfit.kit==3 and rows[2].outfit.style==c.list[3].name)
-        if paired and i<=2 and require("hybrid.figure_portrait").civic_frame(v.line,v.person,rows[1].outfit)
-            and require("hybrid.figure_portrait").civic_frame(v.line,v.person,rows[2].outfit) then
+        if i<=2 and rows[2] and Portrait.comparison_pair(v.line,v.person,rows[1].outfit,rows[2].outfit) then
             fit={w=card-24,h=h-93,citizen=true}
+        end
+        if rows[1].kin_id then
+            ui.text(self,x,top-66,r.kin_id and "ЗАПИСЬ РОДА" or "ЗАПИСЬ ОБЩЕСТВА",.43,c.accent)
         end
         local portrait=ui.portrait(v.line,v.person,x,low+(h-74)*.5,d,r.outfit,fit)
         if portrait then self.nodes[#self.nodes+1]=portrait end

@@ -58,7 +58,7 @@ for _,args in ipairs({
     assert(S.resolve(w,l,p,{year=year+1,id=city}).source==city)
     for _,row in ipairs(S.history(w,l,p)) do
         if row.year==p.first_seen then error("fabricated historic appearance") end
-        if row.outfit.source==metal then assert(not P.civic_frame(l,p,row.outfit)) end -- still a minor on metal opening date
+        if row.outfit.source==metal and not row.kin_id then assert(not P.civic_frame(l,p,row.outfit)) end -- minor on the opening, adult on an attested later date
     end
     assert(stamp==E.Save.boundary_stamp(w))
     print("FILTER A LATE PASS",seed,p.name,id,key,year,metal,year+1,city,"wet proof",wet)

@@ -28,6 +28,7 @@ jobs:
           luajit tests/figure_tree_portrait.lua
           luajit tests/figure_epoch_filter_b.lua
           luajit tests/figure_epoch_filter_a_late.lua
+          luajit tests/figure_epoch_filter_a_gallery.lua
           luajit tests/figure_epoch_ranges.lua
           luajit tests/figure_activities_view.lua
           luajit tests/figure_settlement_story.lua
