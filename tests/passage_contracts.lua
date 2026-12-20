@@ -60,10 +60,12 @@ assert(offer.destination==59)
 w=seek(assert(T.support_project(w,offer,persist)),492)
 assert(w.meta.year==492)
 local base=assert(stamp(w))
+local quoted=assert(E.Save.civic_quote_stamp(w))
+if w.chronicle.local_nornik_cohort~=nil then assert(quoted~=base) end
 local options=T.passage_offers(w,60)
 local materials=assert(find(options,"kind","materials"))
 local school=assert(find(options,"kind","schools"))
-assert(school.field=="energy" and school.stamp==base and materials.stamp==base)
+assert(school.field=="energy" and school.stamp==quoted and materials.stamp==quoted)
 assert(not school.consent and not materials.consent and #T.passage_actions(w,60)==0)
 local View=require "scripts.passage_project_view"
 local guest=assert(E.Civilization.region(w,60))

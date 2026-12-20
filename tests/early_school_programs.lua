@@ -152,10 +152,12 @@ for _,case in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==cas
     local w=natural(seed,year)
     locator_checks(w,year,region)
     local original=E.Save.boundary_stamp(w)
+    local quoted=assert(E.Save.civic_quote_stamp(w))
+    if w.chronicle.local_nornik_cohort~=nil then assert(quoted~=original) end
     local offers=T.strategic_offers(w,region)
     local a,b=assert(pick(offers,"workshop_program")),assert(pick(offers,"outreach_program"))
     assert(a.available and b.available and a.cost==6 and a.cost==b.cost and b.destination==dest
-        and a.stamp==original and b.stamp==original and E.Save.boundary_stamp(w)==original)
+        and a.stamp==quoted and b.stamp==quoted and E.Save.boundary_stamp(w)==original)
     assert(not pick(offers,"workshop_retool") and not pick(offers,"outreach_lesson"))
     local failed,why=T.support_project(w,a,function()return false end)
     assert(not failed and why=="strategic_save_failed" and E.Save.boundary_stamp(w)==original)
