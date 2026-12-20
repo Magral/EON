@@ -42,6 +42,10 @@ textures {
   texture: "/hybrid/figure_swimming.atlas"
 }
 textures {
+  name: "figure_mobile_frond"
+  texture: "/hybrid/figure_mobile_frond.atlas"
+}
+textures {
   name: "ocean_sprites"
   texture: "/hybrid/species_seabed.atlas"
 }

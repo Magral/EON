@@ -70,5 +70,5 @@ local function run(seed,last,file)
  print("TREE PORTRAIT",seed,l.name,file,era.year,era.source,era.kit,#v.nodes)
 end
 run(3874973,128,"filter_a")
-run(87867631,128,"plant")
+run(87867631,128,"plant_mobile_frond")
 run(104729,118,"grazer_a")

@@ -4440,14 +4440,15 @@ local function draw_figures_reader(self,g)
     -- A tall, independently modelled body belongs beside the biography.
     -- Keep the old header, buttons and short landscape-shaped plates intact.
     local body=art.reconstructed_body(line,person)
-    local split=body=="burrow_upright" and detail>=438
+    local split=(body=="burrow_upright" or body=="plant_mobile_frond") and detail>=438
     local pic_x,pic_y=rx,heading-120
     local info_x,info_w=rx,detail-35
     if split then
-        pic_x,pic_y=rx-detail*.255,heading-198
-        info_x,info_w=rx+detail*.228,detail*.51-18
-        fit={w=detail*.425,h=255}
-        add_box(self,rx-detail*.024,pic_y,1,244,COLORS.border)
+        local frond=body=="plant_mobile_frond"
+        pic_x,pic_y=rx-detail*(frond and .225 or .255),heading-(frond and 188 or 198)
+        info_x,info_w=rx+detail*(frond and .273 or .228),detail*(frond and .448 or .51)-18
+        fit={w=detail*(frond and .52 or .425),h=frond and 243 or 255,citizen=frond and not (linked or origin)}
+        add_box(self,rx+detail*(frond and .043 or -.024),pic_y,1,244,COLORS.border)
     elseif body=="filter_b_swimming" then
         -- The other independent body swims horizontally; show the fins and
         -- both grasping limbs together, rather than a narrow bust crop.

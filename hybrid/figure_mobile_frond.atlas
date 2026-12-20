@@ -1,0 +1,6 @@
+images { image: "/hybrid/story_fauna/plant_mobile_frond.png" }
+images { image: "/hybrid/story_fauna/citizen_mobile_frond_tools.png" }
+images { image: "/hybrid/story_fauna/citizen_mobile_frond_cultivation.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1

@@ -44,10 +44,11 @@ end
 -- Keys are the flipbook IDs. The source cutout and the confirmed taxon
 -- must both match: another ecotype never inherits a shape just by name.
 local bodies={
+    plant_mobile_frond={source="plant",species="spore_fern",flat_branches=true,pixels={720,760}},
     burrow_upright={source="burrow",species="burrower",pixels={640,720}},
     filter_b_swimming={source="filter_b",species="filter_feeder",flat_branches=true,pixels={1024,396}},
 }
-local ordinary_bodies={burrow="burrow_upright",filter_b="filter_b_swimming"}
+local ordinary_bodies={burrow="burrow_upright",filter_b="filter_b_swimming",plant="plant_mobile_frond"}
 local function body_origin(l,kind)
     local recipe=bodies[kind]
     local b,o=l and l.portrait_base,l and l.founding
@@ -138,6 +139,7 @@ local civic_plates={
     filter_b={form=1,sw=584,sh=242,fx=.77,fy=.606,mw=1.28,mh=1.51},
     filter_b_swimming={form=1,sw=1024,sh=396},
     plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
+    plant_mobile_frond={form=4,sw=720,sh=760},
     grazer_a={form=2,sw=636,sh=419,fx=.93,fy=.18,mw=1.76,mh=2.42},
 }
 local function late_filter_image(era)
@@ -172,6 +174,11 @@ function M.civic_frame(l,p,era)
         return (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.aquatic.technology)
             or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name)
     end
+    if f.file=="plant_mobile_frond" then
+        local c=require "scripts.civic_technology_rules"
+        return (era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
+            or (era.kit==2 and era.material=="worked_stock" and era.style==c.list[2].name)
+    end
     if era.kit==1 then return era.material=="local_stock" end
     -- Worked stock is shared by farming, grazing and filtration. Match the
     -- precise registered society milestone, not just its ordinal or material.
@@ -183,6 +190,9 @@ function M.civic_image(l,p,era)
     if not M.civic_frame(l,p,era) then return end
     local f=l.portrait_base.f
     if f=="filter_a" and era.kit==3 then return late_filter_image(era) end
+    if M.reconstructed_body(l,p)=="plant_mobile_frond" then
+        return era.kit==1 and "citizen_mobile_frond_tools" or "citizen_mobile_frond_cultivation"
+    end
     if f=="plant" and era.kit==2 then return "citizen_plant_cultivation" end
     if f=="grazer_a" and era.kit==2 then return "citizen_grazer_ranges" end
     if M.reconstructed_body(l,p)=="filter_b_swimming" then
@@ -193,6 +203,7 @@ function M.civic_image(l,p,era)
 end
 local pairs_for_gallery={
     citizen_plant="citizen_plant_cultivation",
+    citizen_mobile_frond_tools="citizen_mobile_frond_cultivation",
     citizen_grazer_a="citizen_grazer_ranges",
     citizen_filter_b_bed="citizen_filter_b_frame",
     citizen_filter_swimming_bed="citizen_filter_swimming_metal",
@@ -214,7 +225,12 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     -- shrinking the whole body into a natural-history silhouette.
     local civic=fit and fit.citizen and M.civic_image(l,p,epoch)
     local crop
-    if civic and not f.body then
+    if f.body=="plant_mobile_frond" and fit and fit.frond_focus then
+        -- A tree rail is short. Use the same portrait at the growth bud,
+        -- not a second face or a shrunken full silhouette.
+        crop={x=x,y=y,w=fit.w,h=fit.h,fx=.50,fy=.492}
+        fit={w=fit.w*2.8,h=fit.h*2.65}
+    elseif civic and not f.body then
         local spec=civic_plates[f.file]
         if f.file=="filter_a" and epoch.kit==3 then
             -- Keep the face, two working palps, shaped shoulder and grounded
@@ -228,7 +244,8 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     local w=h*f.ratio
     if w>diameter*.99 then h=h*(diameter*.99/w);w=diameter*.99 end
     local root
-    local texture=f.body=="filter_b_swimming" and "figure_swimming" or "story_fauna"
+    local texture=f.body=="filter_b_swimming" and "figure_swimming"
+        or f.body=="plant_mobile_frond" and "figure_mobile_frond" or "story_fauna"
     if f.plan then
         f.plan.portrait_nodes={}
         root=Morph.mount(f.plan,x,y,w,h,{f.tint[1],f.tint[2],f.tint[3],1},{portrait=true})
@@ -273,7 +290,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         gui.set(n,"family_ink",vmath.vector4(f.family[1],f.family[2],f.family[3],f.variation))
         -- Both swimming tools are fitted to the same contact points. Vary
         -- pigment, but don't warp an open grip out from under its handle.
-        local warp=(f.plan or f.body=="filter_b_swimming") and 0 or f.flip
+        local warp=(f.plan or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond") and 0 or f.flip
         gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,warp,f.flip))
     end
     if f.plan then

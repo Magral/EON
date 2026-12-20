@@ -26,6 +26,7 @@ jobs:
         run: |
           luajit tests/house_duty_evidence.lua
           luajit tests/figure_tree_portrait.lua
+          luajit tests/figure_mobile_frond.lua
           luajit tests/figure_epoch_filter_b.lua
           luajit tests/figure_swimming_body.lua
           luajit tests/figure_epoch_filter_a_late.lua
