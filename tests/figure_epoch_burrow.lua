@@ -1,8 +1,10 @@
--- Natural ordinary founder, before and after real recorded local technology.
+-- A named settler keeps a distinct upright anatomy across an actual local
+-- opening of technology. A prehistoric ecology cutout is not his childhood.
 local E=require "scripts.eon"
 local W=require "scripts.world_slots"
 local S=require "scripts.figure_epoch_style"
 local F=require "hybrid.figure_portrait"
+local Fauna=require "hybrid.story_fauna"
 local function copy(t)
  if type(t)~="table" then return t end
  local out={};for k,v in pairs(t) do out[k]=copy(v) end;return out
@@ -31,7 +33,13 @@ local p=family.people[1]
 assert(p.id=="lineage.civilization_2.1" and p.portrait.k==1718056175 and p.status=="resident" and p.adult_year<=138)
 assert(family.founding.region_id==101 and family.portrait_base.f=="burrow" and family.portrait_base.s=="burrower")
 assert(not S.resolve(w,family,p,S.date(w,family,p)))
-local face=assert(F.describe(family,p));local old=copy(assert(archive(w,147)));local base=copy(family.portrait_base)
+local face=assert(F.describe(family,p))
+assert(face.file=="burrow_upright" and face.body=="burrow_upright" and face.ratio<1)
+assert(F.reconstructed_body(family,p)==face.body and family.portrait_base.body==face.body)
+local original_species
+for _,sp in ipairs(w.planet.biosphere.species) do if sp.id==p.species_id then original_species=sp end end
+assert(Fauna.shape(assert(original_species),w.meta.seed)=="burrow")
+local old=copy(assert(archive(w,147)));local base=copy(family.portrait_base)
 local before=assert(E.Save.boundary_stamp(w));native_save(w,"burrow_y138")
 while w.meta.year<139 do step(w) end
 local after=assert(E.Save.boundary_stamp(w));local d=assert(S.resolve(w,family,p,S.date(w,family,p)))
@@ -50,9 +58,19 @@ local Tree=require "scripts.figure_family_tree"
 local child=family.people[2]
 assert(child.parent_id==p.id and child.relation=="biological" and child.portrait.k~=p.portrait.k)
 assert(Tree.index(family,139).parents[2]==1 and F.describe(family,child).file==face.file)
-assert(F.civic_frame(family,p,d))
+assert(not F.civic_frame(family,p,d) and not F.civic_image(family,p,d))
 local dc=assert(S.resolve(w,family,child,S.date(w,family,child)))
-assert(F.civic_frame(family,child,dc)==(dc.year>=child.adult_year))
+assert(not F.civic_frame(family,child,dc) and F.reconstructed_body(family,child)==face.body)
+local invalid=copy(family)
+invalid.founding=nil
+assert(not F.reconstructed_body(invalid,invalid.people[1]))
+invalid=copy(family);invalid.founding.person_id=invalid.people[2].id
+assert(not F.reconstructed_body(invalid,invalid.people[1]))
+invalid=copy(family);invalid.portrait_base.kind="burrow_compact"
+assert(not F.reconstructed_body(invalid,invalid.people[1]))
+invalid=copy(family);invalid.portrait_base.body=nil
+assert(F.describe(invalid,invalid.people[1]).file=="burrow")
+assert(not F.reconstructed_body(family,copy(p)))
 local wrong=copy(d);wrong.style="Неизвестный уклад";assert(not F.civic_frame(family,p,wrong))
 wrong=copy(d);wrong.kit=2;assert(not F.civic_frame(family,p,wrong))
 wrong=copy(d);wrong.material_source=175;assert(not F.civic_frame(family,p,wrong))
@@ -67,4 +85,16 @@ assert(not graph.known(2) and not graph.parents[2] and not F.describe(family,chi
 child.species_id=saved
 assert(Tree.index(family,139).parents[2]==1)
 assert(E.Save.boundary_stamp(w)==after)
-print("EON BURROW ERA",w.meta.seed,138,139,p.name,p.id,p.portrait.k,d.source,before,after,"face, legs, historic event unaltered in data")
+print("EON BURROW ERA",w.meta.seed,138,139,p.name,p.id,p.portrait.k,d.source,before,after,face.file)
+local other=assert(W.new_standard(1780393,true,true))
+while other.meta.year<203 do step(other) end
+local l2=assert(other.civilization.figures.lines[1]);local p2=l2.people[1]
+assert(l2.species_id=="burrower" and l2.founding.year==203 and p2.portrait.k==920075815)
+assert(F.reconstructed_body(l2,p2)==face.body and not S.resolve(other,l2,p2,S.date(other,l2,p2)))
+local before2=E.Save.boundary_stamp(other)
+while other.meta.year<216 do step(other) end
+local descendant=l2.people[2];local face2=assert(F.describe(l2,p2));local young=assert(F.describe(l2,descendant))
+assert(Tree.index(l2,216).parents[2]==1 and descendant.portrait.k~=p2.portrait.k
+    and face2.body==face.body and young.body==face.body and p2.first_seen==203)
+native_save(other,"burrow_1780393_y216")
+print("EON BURROW FOUNDER",other.meta.seed,l2.name,p2.name,face2.body,before2,E.Save.boundary_stamp(other))

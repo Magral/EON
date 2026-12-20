@@ -122,8 +122,10 @@ function M.draw(self,g,v,view,ui)
         local style=require "scripts.figure_epoch_style"
         local when=style.date(w,v.line,current)
         local era=style.resolve(w,v.line,current,when)
-        stamp={world=w,year=w.meta.year,era=era,
-            eligible=require("hybrid.figure_portrait").civic_frame(v.line,current,era)}
+        local art=require "hybrid.figure_portrait"
+        local body=art.reconstructed_body(v.line,current)
+        stamp={world=w,year=w.meta.year,era=era,body=body,
+            eligible=body or art.civic_frame(v.line,current,era)}
         view.focus_look=stamp
     end
     if rail>0 and not stamp.eligible then rail=0 end
@@ -133,11 +135,14 @@ function M.draw(self,g,v,view,ui)
         local y=top-184
         ui.box(self,x,y,rail-12,166,C.border)
         ui.box(self,x,y,rail-15,163,C.panel)
-        local portrait=ui.portrait(v.line,current,x,y+6,rail-31,stamp.era,{w=rail-23,h=86,citizen=true})
+        local portrait=ui.portrait(v.line,current,x,y+6,rail-31,stamp.era,{w=rail-23,h=stamp.body and 99 or 86,citizen=not stamp.body})
         if portrait then self.nodes[#self.nodes+1]=portrait end
         ui.text(self,x,y+62,current.name,.62,C.selected)
-        ui.text(self,x,y-46,portrait and "Облик эпохи" or "Облик не установлен",.45,C.muted)
-        if portrait and stamp.era then
+        ui.text(self,x,y-(stamp.body and 49 or 46),portrait and (stamp.body and "Облик поселенца" or "Облик эпохи")
+            or "Облик не установлен",.45,C.muted)
+        if portrait and stamp.body then
+            ui.text(self,x,y-64,"Реконструкция",.40,C.accent)
+        elseif portrait and stamp.era then
             ui.text(self,x,y-63,"Реконструкция · "..stamp.era.year.." г.",.40,C.accent)
         end
     end

@@ -4437,19 +4437,26 @@ local function draw_figures_reader(self,g)
     -- reducing any name, era label, prose or navigation hit area.
     local fit=not linked and not origin and {w=detail-56,h=124} or nil
     local art=require "hybrid.figure_portrait"
-    -- The tree's side rail can disappear on narrow or densely branched pages.
-    -- Its existing History button opens this same person. Reuse the dated plate
-    -- here without putting later cultural equipment into an origin chapter.
-    if fit and art.civic_frame(line,person,epoch) then
+    -- A tall, independently modelled body belongs beside the biography.
+    -- Keep the old header, buttons and short landscape-shaped plates intact.
+    local split=art.reconstructed_body(line,person) and detail>=438
+    local pic_x,pic_y=rx,heading-120
+    local info_x,info_w=rx,detail-35
+    if split then
+        pic_x,pic_y=rx-detail*.255,heading-198
+        info_x,info_w=rx+detail*.228,detail*.51-18
+        fit={w=detail*.425,h=255}
+        add_box(self,rx-detail*.024,pic_y,1,244,COLORS.border)
+    elseif fit and art.civic_frame(line,person,epoch) then
         fit={w=math.min(fit.w,224),h=fit.h,citizen=true}
     end
-    local portrait,recipe=art.draw(line,person,rx,heading-120,
+    local portrait,recipe=art.draw(line,person,pic_x,pic_y,
         math.min(147,detail*.42),epoch,fit)
     if portrait then self.nodes[#self.nodes+1]=portrait
     else add_species_portrait(self,species,rx,heading-120,math.min(147,detail*.42),true,nil) end
     local known=species_by_id(self.world,line.species_id)
     if known then
-        add_text(self,rx,heading-193,"ВИД РОДА · "..Story.names.display(self.world.meta.seed,known),.48,COLORS.accent)
+        add_text(self,info_x,heading-(split and 91 or 193),"ВИД РОДА · "..Story.names.display(self.world.meta.seed,known),.48,COLORS.accent)
     end
     if portrait and gallery.rows(self,v)[2] then
         -- A gallery link is navigation, not provenance. Keep the date next to
@@ -4461,7 +4468,8 @@ local function draw_figures_reader(self,g)
         end
         add_button(self,x,heading-211,w,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
     else
-        add_text(self,rx,heading-209,portrait and (epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."
+        add_text(self,info_x,heading-(split and 107 or 209),portrait and (recipe.body and "ОБЛИК ПОСЕЛЕНЦА · РЕКОНСТРУКЦИЯ"
+            or epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."
             or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or species and ("ОБЛИК ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  "..origin_year.."-Й ГОД")
             or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.40,COLORS.muted)
     end
@@ -4478,14 +4486,18 @@ local function draw_figures_reader(self,g)
     note=note or (linked and FiguresReader.keeper_story(v) or FiguresReader.story(v))
     local dates=not linked and FiguresReader.life_labels(v,self.world.meta.year) or {}
     if #dates>0 then
-        add_text(self,rx,heading-230,table.concat(dates,"  ·  "),.49,COLORS.accent)
+        if split then
+            for i,label in ipairs(dates) do add_text(self,info_x,heading-132-(i-1)*15,label,.49,COLORS.accent) end
+        else
+            add_text(self,rx,heading-230,table.concat(dates,"  ·  "),.49,COLORS.accent)
+        end
     end
-    local note_top=heading-(#dates>0 and 250 or 226)
+    local note_top=heading-(split and (143+math.max(#dates,1)*15) or #dates>0 and 250 or 226)
     if place then
-        add_text(self,rx,note_top+3,"МЕСТО ДЕЛА  ·  РЕГИОН "..place,.43,COLORS.accent)
+        add_text(self,info_x,note_top+3,"МЕСТО ДЕЛА  ·  РЕГИОН "..place,.43,COLORS.accent)
         note_top=note_top-12
     end
-    history_wrap(self,rx,note_top,detail-35,note,.53,COLORS.text)
+    history_wrap(self,info_x,note_top,info_w,note,.53,COLORS.text)
     if not linked and v.parent then
         add_button(self,rx-detail*.24,heading-327,detail*.44,30,
             "РОДИТЕЛЬ · "..line.people[v.parent].name,"figure_member_"..v.parent,false)

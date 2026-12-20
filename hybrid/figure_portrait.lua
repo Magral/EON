@@ -39,6 +39,30 @@ function M.record(w,l,p)
         p.portrait={v=1,k=mix(b.k,p.id)}
     end
 end
+-- A distinct founding-population likeness, not a civic technology overlay.
+-- The ecology keeps its cutout and the society keeps its existing taxon ID.
+local upright_burrow="burrow_upright"
+local function upright_origin(l)
+    local b,o=l and l.portrait_base,l and l.founding
+    local founder=l and l.people and l.people[1]
+    return b and b.v==1 and b.f=="burrow" and b.s=="burrower" and l.species_id==b.s
+        and b.kind==nil and b.parts==nil
+        and o and o.version==1 and o.society_id==l.society_id and o.settlement_id==l.settlement_id
+        and o.year==l.origin_year and type(o.year)=="number"
+        and founder and founder.id==o.person_id and founder.first_seen==o.year
+        and founder.species_id==b.s and founder.lineage_id==l.id
+end
+function M.record_founding_body(line)
+    if upright_origin(line) then line.portrait_base.body=upright_burrow end
+end
+function M.reconstructed_body(l,p)
+    if not (l and p and p.portrait and p.portrait.v==1 and p.lineage_id==l.id
+        and p.species_id==l.species_id and upright_origin(l) and l.portrait_base.body==upright_burrow
+        and type(p.id)=="string" and type(p.first_seen)=="number" and p.first_seen>=l.origin_year) then return end
+    local n=tonumber(p.id:sub(#l.id+2))
+    if n and p.id==l.id.."."..n and l.people[n]==p then return upright_burrow end
+end
+
 local pigments={
     {.96,.63,.24},{.35,.76,.69},{.80,.36,.22},{.72,.59,.79},
     {.90,.78,.48},{.43,.68,.45},{.56,.69,.83},{.71,.41,.42}
@@ -58,6 +82,13 @@ function M.describe(l,p)
     local f={file=b.f,ratio=b.r*.001*(.87+.28*roll()),tint={b.t[1]*.001,b.t[2]*.001,b.t[3]*.001},
         family=family,ink=individual,pose=(roll()-.5)*2,mark_x=roll(),mark_y=roll(),variation=roll(),
         flip=roll()<.5 and -1 or 1}
+    local body=M.reconstructed_body(l,p)
+    if body then
+        f.body=body
+        f.file=body
+        f.ratio=(640/720)*(.94+.12*f.variation)
+        for i=1,3 do f.tint[i]=.55+f.tint[i]*.45 end
+    end
     if b.parts and b.kind then
         local plan={ratio=f.ratio,kind=b.kind,parts={}}
         for i,e in ipairs(b.parts) do
@@ -79,7 +110,7 @@ end
 local flat_pixels={
     filter_a={480,173}, filter_b={480,181},
     grazer_a={480,419}, grazer_b={480,321},
-    plant={480,340}, burrow={471,226},
+    plant={480,340}, burrow={471,226}, burrow_upright={640,720},
 }
 function M.fit_frame(f,fit,sx,sy)
     local pixels=not f.plan and flat_pixels[f.file]
@@ -91,7 +122,6 @@ end
 -- lack an appropriate illustrated recipe; in that case preserve its old view.
 local civic_plates={
     -- native artwork extent, focus in body UV, and framing multipliers
-    burrow={form=3,sw=495,sh=253,fx=.625,fy=.556,mw=1.16,mh=1.14},
     filter_a={form=1,sw=600,sh=265,fx=.84,fy=.60,mw=1.64,mh=1.35},
     filter_b={form=1,sw=584,sh=242,fx=.77,fy=.606,mw=1.28,mh=1.51},
     plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
@@ -112,12 +142,6 @@ function M.civic_frame(l,p,era)
     local f=M.describe(l,p)
     local spec=f and not f.plan and civic_plates[f.file]
     if not spec or era.form~=spec.form then return false end
-    if f.file=="burrow" then
-        return type(p.adult_year)=="number" and era.year>=p.adult_year
-            and l.portrait_base.s=="burrower" and l.portrait_base.kind==nil and l.portrait_base.parts==nil
-            and era.kit==1 and era.material=="local_stock"
-            and era.style==require("scripts.civic_technology_rules").list[1].name
-    end
     if f.file=="grazer_a" and era.kit==2 then
         local c=require "scripts.civic_technology_rules"
         return type(p.adult_year)=="number" and era.year>=p.adult_year
@@ -238,7 +262,6 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     local kit_material
     if epoch and diameter>=75 then
         if epoch.form==1 or epoch.form==2 then kit_material="figure_epoch_kit"
-        elseif epoch.form==3 and f.file=="burrow" and not f.plan then kit_material="figure_epoch_burrow"
         elseif epoch.form==4 and f.file=="plant" and not f.plan then kit_material="figure_epoch_plant" end
     end
     -- A reconstruction, not an actual deed: a species-housed handling fixture and
