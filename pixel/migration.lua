@@ -111,6 +111,7 @@ function M.draw(self,paint,a,species)
   local n=a.box(self,(ax+bx)*.5,(ay+by)*.5,math.sqrt(dx*dx+dy*dy)+.55,width,color)
   gui.set_rotation(n,vmath.quat_rotation_z(math.atan2(dy,dx)))
  end
+ local report=self.android_probe and {}
  for j=#paths,1,-1 do
   local path=paths[j]
   local arrow=path.arrow
@@ -130,10 +131,15 @@ function M.draw(self,paint,a,species)
    end
    stroke(hx,hy,lx,ly,w,color);stroke(hx,hy,rx,ry,w,color)
   end
-  if self.android_probe then
+  if report then
+   report[#report+1]=("%d:%d:%.12g"):format(path.row.from_region,path.row.to_region,path.row.amount)
    print(("EON PIXEL MIGRATION seed=%d year=%d from=%d to=%d amount=%.6f"):format(
     self.world.meta.seed,self.world.meta.year,path.row.from_region,path.row.to_region,path.row.amount))
   end
+ end
+ if report then
+  print(("EON PIXEL MIGRATION PAINT seed=%d year=%d focus=%d routes=%s"):format(
+   self.world.meta.seed,self.world.meta.year,focus or 0,table.concat(report,",")))
  end
  local where=focus and ("РЕГИОН "..focus.."  ·  ") or ""
  if #paths==0 then return where..(total>0 and "ПОТОКИ НЕ ВИДНЫ В ЭТОМ РАКУРСЕ" or "НЕТ ЗАПИСАННЫХ ПЕРЕМЕЩЕНИЙ") end

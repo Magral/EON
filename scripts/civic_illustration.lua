@@ -45,6 +45,52 @@ local function current(rows,row)
     return match
 end
 
+function M.is_aquatic_filter(id)
+    return type(id)=="string" and (id=="filter_feeder" or id:match("^filter_feeder_s%d+$")~=nil)
+end
+
+local function year(n)
+    return type(n)=="number" and n>=1 and n<math.huge and n%1==0
+end
+
+-- This is the present-day settlement, not the current range of the wild
+-- filter feeder. Proof is the exact family's saved founding-population body.
+-- Match the real occupied open-water site; do not infer a body for a new colony.
+function M.filter_settlement_ratio(world,region,town,society,species)
+    local c=world.civilization
+    local bio=world.planet.biosphere
+    if not (c.founding_families_version==1 and region and region.biome=="ocean"
+        and world.planet.map.regions[region.id]==region and current(c.settlements,town) and current(c.societies,society)
+        and town.region_id==region.id and town.civilization_id==society.id and type(town.population)=="number"
+        and town.population>0 and town.population<math.huge and type(society.population)=="number"
+        and society.population>0 and society.population<math.huge and not society.extinct and not society.predecessor_id
+        and society.subsistence=="aquatic" and M.is_aquatic_filter(society.species_id)
+        and bio and current(bio.species,species) and species.id==society.species_id
+        and species.role=="herbivore" and species.sapient and not species.extinct
+        and require("scripts.planet_map").sea_ice_strength(region)<.53) then return end
+    local id="lineage."..society.id
+    local match
+    for _,line in ipairs(c.figures and c.figures.lines or {}) do
+        if line.society_id==society.id or line.id==id then
+            if match or line.id~=id or line.society_id~=society.id then return end
+            match=line
+        end
+    end
+    local f=match and match.founding
+    if not (type(f)=="table" and not match.untraced and match.species_id==species.id and match.settlement_id==town.id
+        and f.version==1 and f.region_id==region.id and f.settlement_id==town.id and f.society_id==society.id
+        and year(f.year) and f.year==society.origin_year and f.year<=world.meta.year and year(f.event_id)
+        and year(f.cohort) and f.cohort>=20 and f.cohort<=60) then return end
+    local body,ratio=Portrait.founding_population_body(match)
+    if body=="filter_b_swimming" and Fauna.shape(species,world.meta.seed)=="filter_b" then return ratio,f.year end
+end
+
+function M.paint_swimmer(self,x,y,w,ratio,box)
+    local n=box(self,x,y,w,w/ratio,vmath.vector4(1,1,1,1))
+    gui.set_texture(n,"figure_swimming")
+    gui.play_flipbook(n,"filter_b_swimming")
+end
+
 function M.profile(world,region,town,society)
     local c=world and world.civilization
     local planet=world and world.planet

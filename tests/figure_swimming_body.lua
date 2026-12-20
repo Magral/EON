@@ -8,6 +8,7 @@ local G=require "scripts.figure_epoch_gallery"
 local R=require "scripts.figures_reader"
 local F=require "hybrid.story_fauna"
 local T=require "scripts.figure_family_tree"
+local C=require "scripts.civic_illustration"
 
 local function step(w,year)
     while w.meta.year<year do
@@ -22,6 +23,7 @@ local function shape(w)
 end
 local choose="filter_b_swimming"
 local w=assert(W.new_standard(1466206,true,true))
+assert(shape(w)=="filter_b" and #w.civilization.societies==0)
 step(w,81)
 local f=assert(R.select(w,1,1))
 local l=f.line
@@ -89,3 +91,37 @@ assert(heir.person.species_id==heir.line.species_id and heir.line.portrait_base.
 assert(P.describe(heir.line,heir.person).file==choose)
 assert(not P.describe(l,heir.person))
 print("AQUATIC DISTINCT VARIANT",variant.meta.seed,heir.line.name,heir.line.species_id,heir.person.id)
+
+-- Two genuinely founded ocean settlements use the same presentation body
+-- as their exact family. Wild art and foreign/stale records do not qualify.
+local function settled(world,r,id,sid,year)
+    local region=world.planet.map.regions[r]
+    local town,society=E.Civilization.region(world,r)
+    local species=require("scripts.species_names").find(world,id)
+    local before=assert(E.Save.boundary_stamp(world))
+    local ratio,origin=C.filter_settlement_ratio(world,region,town,society,species)
+    assert(region.biome=="ocean" and ratio==1024/396 and origin==year and society.id==sid)
+    assert(F.shape(species,world.meta.seed)=="filter_b")
+    local found
+    for _,q in ipairs(world.civilization.figures.lines) do if q.society_id==sid then found=q end end
+    local function reject(owner,key,value)
+        local old=owner[key];owner[key]=value
+        assert(not C.filter_settlement_ratio(world,region,town,society,species))
+        owner[key]=old
+    end
+    reject(town,"population",0)
+    reject(society,"extinct",true)
+    reject(species,"extinct",true)
+    reject(region,"biome","wetland")
+    reject(region,"climate_mean_temperature",.1)
+    reject(found,"untraced",year)
+    reject(found.founding,"year",year+1)
+    reject(found.founding,"settlement_id","wrong")
+    reject(found.portrait_base,"body",nil)
+    assert(not C.filter_settlement_ratio(world,region,town,society,
+        require("scripts.species_names").find(world,id=="filter_feeder" and "burrower" or "filter_feeder")))
+    assert(E.Save.boundary_stamp(world)==before)
+end
+settled(w,75,"filter_feeder","civilization_1",81)
+settled(variant,113,"filter_feeder_s11","civilization_2",241)
+print("AQUATIC RESIDENT CARD",w.meta.seed,variant.meta.seed,"confirmed ocean; wrong site, variant, date and retired proof rejected")

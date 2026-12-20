@@ -1797,7 +1797,24 @@ local function draw_region_panel(self, g)
         add_pie(self,pos,hero_y,disc+12,disc+12,vmath.vector4(edge.x,edge.y,edge.z,.41))
         add_pie(self,pos,hero_y,disc+4,disc+4,edge)
         add_pie(self,pos,hero_y,disc,disc,shell)
-        if resident.id=="burrower" then
+        local filter=CivicIllustration.is_aquatic_filter(resident.id)
+        local filter_label
+        if filter then
+            local site=self.world.planet.map.regions[self.selected_region]
+            local ratio,founded=CivicIllustration.filter_settlement_ratio(self.world,site,local_city,local_society,resident)
+            if ratio then
+                CivicIllustration.paint_swimmer(self,pos,hero_y,disc+9,ratio,add_box)
+                filter_label="РЕКОНСТРУКЦИЯ"
+                local key=table.concat({self.world.meta.seed,self.world.meta.year,site.id,local_city.id,local_society.id,resident.id,founded},":")
+                if self.android_probe and self.surface_swimmer_trace~=key then
+                    self.surface_swimmer_trace=key
+                    print("EON AQUATIC RESIDENT CARD "..key.." body=filter_b_swimming habitat=ocean")
+                end
+            else
+                self.nodes[#self.nodes+1]=StoryFauna.unrecorded(pos,hero_y,disc-4,{notice=true})
+                filter_label="ОБЛИК НЕ ПОДТВЕРЖДЁН"
+            end
+        elseif resident.id=="burrower" then
             local site=self.world.planet.map.regions[self.selected_region]
             local ratio=not resident.extinct and CivicIllustration.nornik_settlement_ratio(
                 self.world,site,local_city,local_society)
@@ -1823,6 +1840,9 @@ local function draw_region_panel(self, g)
             end
         end
         text_at(tx,picture_y+33,line,.53,COLORS.text)
+        if filter_label then
+            text_at(tx,picture_y+5,filter_label,readout_scale(filter_label,name_width,.35),COLORS.migration)
+        end
         local people_y=picture_y-11
         text_at(tx,people_y,integer(local_city.population).." жит.",.75,COLORS.selected)
         text_at(tx,people_y-19,compact_species_name(Story.names.role(resident),name_width,.38),.38,COLORS.muted)

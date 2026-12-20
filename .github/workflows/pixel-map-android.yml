@@ -8,6 +8,7 @@ on:
       - '.github/workflows/pixel-map-android.yml'
       - 'tests/android_pixel_map.sh'
       - 'tests/android_pixel_map.settings'
+      - 'tests/check_pixel_migration.py'
 
 permissions:
   contents: read

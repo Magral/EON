@@ -58,17 +58,6 @@ wait_log() {
         sleep 1
     done
 }
-wait_log_after() {
-    local marker=$1 next=$2 deadline=$((SECONDS + ${3:-25}))
-    until awk -v marker="$marker" -v next_line="$next" '
-        index($0, marker) { armed=1; next }
-        armed && index($0, next_line) { found=1; exit }
-        END { exit !found }
-    ' "$out/runtime.log"; do
-        if (( SECONDS >= deadline )); then echo "Missing marker after $marker: $next"; return 1; fi
-        sleep 1
-    done
-}
 # The first API 35 theme update may recreate the game activity.
 sleep 8
 adb shell am start -W -n "$activity"
@@ -133,15 +122,6 @@ for attempt in 1 2 3; do
 done
 wait_log "EON ANDROID REGION index=59" 10
 adb exec-out screencap -p > "$out/selected.png"
-# Exercise the exact same installed globe with real recorded movements, not
-# the view that the desktop test or the old Android story fixture selects.
-adb shell input tap "$mx" "$my"
-wait_log "EON ANDROID LAYER migration" 25
-wait_log "EON PIXEL MIGRATION seed=87867631" 25
-adb exec-out screencap -p > "$out/migration.png"
-adb shell input tap "$fx" "$fy"
-wait_log_after "EON ANDROID MIGRATION FOCUS true region=59" "EON PIXEL MIGRATION seed=87867631"
-adb exec-out screencap -p > "$out/migration-focused.png"
 # Only markers emitted after this command, from the same game process, can
 # acknowledge a layer switch. A bake from the previous layer is not proof.
 map_layer_after() {
@@ -199,6 +179,57 @@ tap_map_temperature() {
 
 map_pid=$(adb shell pidof "$package" | tr -d '\r')
 [[ "$map_pid" =~ ^[0-9]+$ ]]
+# Use the actual focused renderer, not an earlier raw migration line. The
+# screenshot must leave the preceding Biomes frame before tapping the control.
+wait_migration_paint() {
+    local after=$1 focus=$2 deadline=$((SECONDS + 25)) painted
+    until painted=$(python3 "$(dirname "$0")/check_pixel_migration.py" "$out/runtime.log" \
+        "$map_pid" "$migration_start" "$after" "$focus"); do
+        if (( SECONDS >= deadline )); then
+            echo "Missing native migration paint: focus=$focus" >&2
+            return 1
+        fi
+        sleep 1
+    done
+    printf '%s\n' "$painted"
+}
+
+[[ "$capture_pid" == "$map_pid" ]]
+ensure_map_process "$map_pid"
+migration_start=$(wc -l < "$out/runtime.log")
+adb shell input tap "$mx" "$my"
+global_year=$(wait_migration_paint "$migration_start" 0)
+for _ in {1..10}; do
+    ensure_map_process "$map_pid"
+    adb exec-out screencap -p > "$out/migration.png"
+    if ! cmp -s "$out/selected.png" "$out/migration.png"; then break; fi
+    sleep .5
+done
+if cmp -s "$out/selected.png" "$out/migration.png"; then
+    echo "Migration still displays the preceding Biomes frame" >&2
+    exit 1
+fi
+# No blind toggle retry: an unobserved first tap could already be focused.
+ensure_map_process "$map_pid"
+[[ "$(wait_migration_paint "$migration_start" 0)" == "$global_year" ]]
+focus_start=$(wc -l < "$out/runtime.log")
+adb shell input tap "$fx" "$fy"
+focused_year=$(wait_migration_paint "$focus_start" 59)
+[[ "$global_year" == "$focused_year" ]]
+ensure_map_process "$map_pid"
+adb exec-out screencap -p > "$out/migration-focused.png"
+for _ in {1..10}; do
+    if ! cmp -s "$out/migration.png" "$out/migration-focused.png"; then break; fi
+    sleep .5
+    ensure_map_process "$map_pid"
+    adb exec-out screencap -p > "$out/migration-focused.png"
+done
+if cmp -s "$out/migration.png" "$out/migration-focused.png"; then
+    echo "Focused migration still displays the preceding all-world frame" >&2
+    exit 1
+fi
+ensure_map_process "$map_pid"
+[[ "$(wait_migration_paint "$focus_start" 59)" == "$focused_year" ]]
 biome_start=$(wc -l < "$out/runtime.log")
 adb shell input tap "$bx" "$by"
 wait_for_map_layer "$biome_start" "$map_pid" biome 'EON ANDROID PLANET CONTROLS rebuilt layer=biome ' 25 ||
@@ -313,7 +344,7 @@ until [[ $(grep -c 'EON PIXEL MAP BAKED seed=87867631' "$out/runtime.log") -ge 2
     sleep 1
 done
 adb exec-out screencap -p > "$out/reloaded.png"
-python3 - "$out/runtime.log" <<'PY'
+python3 - "$out/runtime.log" "$focused_year" <<'PY'
 import re
 import sys
 log = open(sys.argv[1], encoding='utf-8', errors='replace').read()
@@ -332,16 +363,8 @@ mature = re.search(r'EON ANDROID MATURE year=222 societies=(\d+) settlements=(\d
 assert mature and int(mature[1]) >= 2 and int(mature[2]) >= 2, "Fixture must have several active communities"
 town = re.search(r'EON PIXEL TOWN seed=87867631 year=(\d+) sector=59 id=settlement_7 pop=([\d.]+) modules=(\d+) rooted=true', log)
 assert town and int(town[1]) >= 222 and float(town[2]) > 0 and int(town[3]) > 0, "Surface lacks actual populated settlement"
-layer = log.split("EON ANDROID LAYER migration", 1)[1]
-whole, after = layer.split("EON ANDROID MIGRATION FOCUS true region=59", 1)
-focus = after.split("EON ANDROID LAYER biome", 1)[0]
-routes = r"EON PIXEL MIGRATION seed=87867631 year=(\d+) from=(\d+) to=(\d+) amount=[\d.]+"
-all_routes = re.findall(routes, whole)
-local_routes = re.findall(routes, focus)
-assert all_routes and local_routes, "Migration did not draw both scales on the actual globe"
-assert all("59" in (source, target) for year, source, target in local_routes), "Region focus leaked another movement"
-assert {year for year, *_ in all_routes + local_routes} == {re.search(r"year=(\d+)", down[0])[1]}, "Viewing layers advanced the paused world"
-assert not re.search(r"EON PIXEL (LIVE ROUTE|UNUSED RIGHT)", whole + focus), "Migration view displayed trade or access"
+# The native render trace already validated both route sets in the same PID.
+assert sys.argv[2] == re.search(r"year=(\d+)", down[0])[1], "Viewing layers advanced the paused world"
 theme = log.split("EON ANDROID LAYER temperature", 1)[1].split("EON ANDROID LAYER biome", 1)[0]
 assert "EON ANDROID MAP CACHE" not in theme, "Themed map used the old raster"
 view_year = re.search(r"year=(\d+)", down[0])[1]
