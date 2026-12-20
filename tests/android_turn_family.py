@@ -122,7 +122,58 @@ def self_test():
     fixture.raw += b"\n"
     assert len(list(stream.fresh(3175, cut))) == 1
     assert len(list(stream.fresh(2601, cut))) == 1
-    print("Probe parser, fresh PID gate and Android viewport inversion self-test passed.")
+    launcher = "mCurrentFocus=Window{f41 u0 Application Not Responding: "
+    assert launcher_anr_package(launcher+"Quickstep}") == "com.android.launcher3"
+    assert launcher_anr_package(launcher+"com.android.launcher3}") == "com.android.launcher3"
+    assert launcher_anr_package(launcher+"com.google.android.apps.nexuslauncher}") == "com.google.android.apps.nexuslauncher"
+    assert launcher_anr_package(launcher+PACKAGE+"}") is None
+    assert launcher_anr_package(launcher+"Quickstep.fake}") is None
+    assert launcher_anr_package("mCurrentFocus=Window{f41 u0 com.android.launcher3/.Launcher}") is None
+    # Exercise the focus gate itself: only the whitelisted launcher is
+    # stopped, retry is bounded, and the expected EON PID is never redrawn
+    # or replaced to fake recovery.
+    from unittest.mock import patch
+    class FocusArtifact:
+        def __truediv__(self, _): return self
+        def write_text(self, *_args, **_kw): pass
+    app=Game("activity", FocusArtifact())
+    app.pid=2325
+    def bounded(read, seconds, message):
+        assert seconds==18
+        for _ in range(2):
+            if read():
+                return True
+        raise TimeoutError(message)
+    mine=f"mCurrentFocus=Window{{abc u0 {PACKAGE}/.Activity}}"
+    app.until=bounded
+    app.process=lambda:2325
+    with patch.object(app,"focus_window",side_effect=[launcher+"Quickstep}",mine]), \
+            patch(f"{__name__}.adb") as commands:
+        app.require_focus()
+        assert list(commands.call_args[0])==["shell","am","force-stop","com.android.launcher3"]
+        assert commands.call_count==1
+    with patch.object(app,"focus_window",return_value=launcher+PACKAGE+"}"), \
+            patch(f"{__name__}.adb") as commands:
+        try:
+            app.require_focus()
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("EON ANR must not count as focused")
+        commands.assert_not_called()
+    print("Probe parser, fresh PID gate, viewport inversion and launcher ANR allowlist self-test passed.")
+
+def launcher_anr_package(focused):
+    # This is the same narrow allowlist as the legacy API35 smoke. Match the
+    # dialog's title, not a component name anywhere in the window dump.
+    title = re.search(
+        r"\bApplication Not Responding:\s+"
+        r"(Quickstep|com[.]android[.]launcher3|com[.]google[.]android[.]apps[.]nexuslauncher)"
+        r"(?=\}|\s|$)", focused)
+    if not title:
+        return None
+    shell = title[1]
+    return "com.android.launcher3" if shell=="Quickstep" else shell
 
 class Game:
     def __init__(self, activity, report):
@@ -147,12 +198,33 @@ class Game:
         s = result.stdout.strip()
         return int(s) if re.fullmatch(r"\d+", s) else None
 
-    def focus(self):
+    def focus_window(self):
         snapshot = adb("shell","dumpsys","window","displays")
-        return any(f"{PACKAGE}/" in s for s in snapshot.splitlines() if "mCurrentFocus=" in s)
+        return next((s.strip() for s in snapshot.splitlines() if "mCurrentFocus=" in s),"<missing>")
+
+    def focus(self):
+        return f"{PACKAGE}/" in self.focus_window()
 
     def require_focus(self):
-        self.until(self.focus, 18, "focus did not return to EON")
+        recovered = False
+
+        def ready():
+            nonlocal recovered
+            assert self.process() == self.pid, "process changed while waiting for focus"
+            focused = self.focus_window()
+            (self.report/"focus.txt").write_text(focused+"\n",encoding="utf-8")
+            if f"{PACKAGE}/" in focused:
+                return True
+            launcher = launcher_anr_package(focused)
+            if launcher and not recovered:
+                recovered = True
+                # A known emulator launcher alert can steal a healthy EON
+                # window. Never dismiss an EON/unknown ANR or retry the app.
+                print(f"PID {self.pid}: recovering emulator launcher ANR {launcher}: {focused}",flush=True)
+                adb("shell","am","force-stop",launcher)
+            return False
+
+        self.until(ready, 18, "focus did not return to EON; see focus.txt")
         assert self.process() == self.pid, "process changed unexpectedly"
 
     def marker(self, after, rx, seconds=100):
@@ -346,6 +418,15 @@ def main():
                 (args.out/"failure.png").write_bytes(adb("exec-out","screencap","-p",binary=True))
             except (OSError,subprocess.SubprocessError) as err:
                 print(f"Failure screenshot unavailable: {err}",flush=True)
+            for name, argv in (
+                ("failure-windows.txt", ("shell","dumpsys","window","displays")),
+                ("failure-activity.txt", ("shell","dumpsys","activity","activities")),
+                ("failure-pid.txt", ("shell","pidof",PACKAGE)),
+            ):
+                try:
+                    (args.out/name).write_text(adb(*argv),encoding="utf-8")
+                except (OSError,subprocess.SubprocessError) as err:
+                    print(f"{name} unavailable: {err}",flush=True)
             raise
         finally:
             p.terminate()
