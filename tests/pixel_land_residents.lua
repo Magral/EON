@@ -81,6 +81,42 @@ changed_year();soc.k2_community.habitat="k2:tidal-community-v1"
 town.k2_local.habitat="k2:tidal-community-v1"
 verify(0)
 assert(uploaded==3)
+-- An ordinary forest producer with the actual plant recipe adds one
+-- static outline; its houses and the orbital/ascent mesh do not move.
+changed_year(); water=false; ice=0; region.biome="temperate_forest"
+soc.species_id="spore_fern"; soc.k2_community=nil; town.k2_local=nil
+cam.mode="down"; verify(0)
+local forest_houses=last_buffer
+cam.mode="ground"; verify(240)
+assert(uploaded==forest_houses.n+240)
+local fern_ground=last_buffer
+cam.mode="up"; verify(0); same_geometry(forest_houses,last_buffer)
+cam.mode="ground"; verify(240); same_geometry(fern_ground,last_buffer)
+
+local Placement=require "pixel.resident_placement"
+local open={{x=0,z=0,w=1.5,d=.8,hi=2}}
+local function flat() return 2,nil,2,nil,0 end
+assert(Placement.find(flat,open,0,0,0),"flat land with no canopy needs no optional tree data")
+assert(not Placement.find(function() return 2,nil,2,nil,.35 end,open,0,0,0))
+assert(not Placement.find(function(_,_,crown)
+    if crown then return 2,true,2,nil,0,6.6 end
+    return flat()
+end,open,0,0,0),"do not show the figure through the foreground")
+local function narrow(x,z,crown)
+    if not crown and (math.abs(x)>.76 or math.abs(z+5.60)>.59) then return 2,true,2,nil,0 end
+    return flat()
+end
+assert(Placement.find(narrow,{{x=5.5,z=-5.6,w=1.5,d=.8,hi=2}},0,0,0))
+assert(not Placement.find(narrow,{{x=0,z=-.9,w=1.5,d=.8,hi=2}},0,0,0),"roof obscures the only suitable footprint")
+local reads,rays=0,0
+assert(not Placement.find(function(_,_,crown)
+    reads=reads+1
+    rays=crown and rays+1 or 0
+    if crown and rays%47==0 then return 2,true,2,nil,0,20 end
+    return flat()
+end,open,0,0,0))
+assert(reads==1024,"even many late blocked visibility probes have a fixed total budget")
+print("EON FOREST RESIDENT PASS: recorded plant, unchanged house geometry/orbit, clear dry space, ice/tree/roof and late-block budget")
 -- A real streamed-window shift invalidates evicted beds immediately, even
 -- when the next terrain upload has not happened yet.
 package.loaded.socket={gettime=function() return 0 end}

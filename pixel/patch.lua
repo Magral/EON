@@ -340,10 +340,13 @@ function M.chunk(ctx,cx,cz)
    end
   end
  end
- local function pine(x,y,z,a,i,j)
+ local function pine_dimensions(a,i,j)
   local scale=.73+r(i,j,29)*.56
   local slender=r(i,j,39)
-  local ht=(1.68+.72*slender+.60*a[6])*scale
+  return scale,slender,(1.68+.72*slender+.60*a[6])*scale
+ end
+ local function pine(x,y,z,a,i,j)
+  local scale,slender,ht=pine_dimensions(a,i,j)
   local width=(.78-.24*slender)*scale
   local leanx,leanz=(r(i,j,36)-.52)*.44*scale,(r(i,j,37)-.50)*.46*scale
   local tint=color({.063,.294,.154},{.344,.626,.168},a[6]*.76)
@@ -352,10 +355,13 @@ function M.chunk(ctx,cx,cz)
   crown(x+leanx*.35,y+ht*.41,z+leanz*.35,width*.61,width*.55,y+ht,nil,leanx,leanz,
    shade(tint,1.10),i,j,90)
  end
- local function broadleaf(x,y,z,a,i,j)
+ local function broad_dimensions(a,i,j)
   local scale=.72+.58*r(i,j,29)
   local spread=r(i,j,39)
-  local ht=(.97+.60*a[6]+.28*(1-spread))*scale
+  return scale,spread,(.97+.60*a[6]+.28*(1-spread))*scale
+ end
+ local function broadleaf(x,y,z,a,i,j)
+  local scale,spread,ht=broad_dimensions(a,i,j)
   local h,leaf=y+ht,y+ht*1.43
   local w,d=(.56+.36*spread)*scale,(.51+.30*r(i,j,35))*scale
   local ox,oz=(r(i,j,36)-.5)*.51*scale,(r(i,j,37)-.5)*.50*scale
@@ -486,11 +492,23 @@ function M.chunk(ctx,cx,cz)
  local ix_center=math.floor(cols*.5)
  local iz_center=math.floor(rows*.5)
  local center=grid[iz_center*stride+ix_center+1]
- local function bed(x,z)
+ local function bed(x,z,wants_crown)
   local i,j=floor((x-x0)/dt+1e-8),floor((z-z0)/dt+1e-8)
   if i<1 or i>cols or j<1 or j>rows then return nil end
   local k=j*stride+i+1
-  return ground(k,heights[k],(x-x0)/dt-i,(z-z0)/dt-j),canopy[k] and true or nil,heights[k],grid[k][2],grid[k][8]
+  local tip
+  if wants_crown and canopy[k] then
+   -- Same recorded roots and dimensions as the mesh. No new trees or arrays.
+   local root=ground(k,heights[k],.49,.52)
+   if canopy[k]==2 then
+    local scale,spread,ht=broad_dimensions(grid[k],ix+i,iz+j)
+    tip=root+ht*1.43+(.62-.34*spread)*scale
+   else
+    local _,_,ht=pine_dimensions(grid[k],ix+i,iz+j)
+    tip=root+ht
+   end
+  end
+  return ground(k,heights[k],(x-x0)/dt-i,(z-z0)/dt-j),canopy[k] and true or nil,heights[k],grid[k][2],grid[k][8],tip
  end
  return data,{cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,outcrops=outcrops,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi}
 end

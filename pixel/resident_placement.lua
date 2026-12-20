@@ -1,0 +1,83 @@
+-- Only a scenic footprint. Search already placed roofs and streamed land.
+-- The fully lowered view is orthographic (see eon_map.render_script).
+local M={}
+local abs,max,sqrt=math.abs,math.max,math.sqrt
+local RAY_X,RAY_Y=-11/189,93/189
+local rings={3.3,4.55,5.6,6.85,8.0,9.25,10.45,12.0,13.4,15.25,17.4,18.9}
+local circle={}
+for i=0,15 do local a=i*math.pi/8;circle[i+1]={math.cos(a),math.sin(a)} end
+local probes={{-.64,-.30},{.63,-.24},{-.62,.53},{.67,.54}}
+local rays={{0,1.46},{-.58,1.74},{0,2.17},{.58,1.77},{0,.48}}
+local function footing(bed,x,z)
+ local y,tree,_,_,ice=bed(x,z)
+ if not y or tree or y<.4 or (ice or 0)>=.35 then return end
+ local low,hi=y,y
+ for _,p in ipairs(probes) do
+  local h,leaf,_,_,cover=bed(x+p[1],z+p[2])
+  if not h or h<.4 or leaf or (cover or 0)>=.35 then return end
+  low,hi=math.min(low,h),math.max(hi,h)
+ end
+ if hi-low<=.192 then return low+.013 end
+end
+local function room(x,z,plots)
+ local nearest=math.huge
+ for _,p in ipairs(plots) do
+  local dx,dz=abs(x-p.x)-p.w,abs(z-p.z)-p.d
+  if dx<1.38 and dz<.84 then return false end
+  nearest=math.min(nearest,max(dx,0)^2+max(dz,0)^2)
+ end
+ return nearest<=8.4^2
+end
+local function clear(bed,x,y,z,plots)
+ local clear_count,blocked=0,0
+ for _,p in ipairs(rays) do
+  local clear_ray=true
+  for i=1,16 do
+   local d=i*.615
+   local xx,yy,zz=x+p[1]+RAY_X*d,y+p[2]+RAY_Y*d,z+d
+   local h,leaf,_,_,_,tip=bed(xx,zz,true)
+   if not h or h+.047>=yy or (leaf and (tip or h+4.30)>=yy) then clear_ray=false;break end
+   -- Adjacent, actually drawn crowns can extend out of their root cell.
+   for dx=-.48,.48,.96 do
+    local height,tree,_,_,_,top=bed(xx+dx,zz,true)
+    if not height or (tree and (top or height+4.30)>=yy) then clear_ray=false;break end
+   end
+   if not clear_ray then break end
+   for _,q in ipairs(plots) do
+    if abs(q.x-xx)<q.w+.27 and abs(q.z-zz)<q.d+.22 and (q.hi or y)+4.40>=yy then clear_ray=false;break end
+   end
+   if not clear_ray then break end
+  end
+  if clear_ray then
+   clear_count=clear_count+1
+   -- Sampling one blocked tip should not hide the rest of the readable crown.
+   if clear_count==4 then return true end
+  else
+   blocked=blocked+1
+   if blocked==2 then return false end
+  end
+ end
+ return false
+end
+function M.find(bed,plots,x,z,phase)
+ if #plots==0 then return end
+ -- Bound the extra reads even if every candidate needs a long visibility test.
+ local remaining=1024
+ local function sample(a,b,crown)
+  if remaining<=0 then return end
+  remaining=remaining-1
+  return bed(a,b,crown)
+ end
+ for _,r in ipairs(rings) do
+  for j=0,#circle-1 do
+   if remaining<=0 then return end
+   local p=circle[(j+phase)%#circle+1]
+   local a,b=x+p[1]*r,z+p[2]*r
+   if a*a+b*b<=25*25 and room(a,b,plots) then
+    local y=footing(sample,a,b)
+    if y and clear(sample,a,y,b,plots) then return {x=a,z=b,y=y,r=sqrt(a*a+b*b),facing={1,0}} end
+   end
+  end
+ end
+end
+return M
