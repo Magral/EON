@@ -3,8 +3,9 @@ local E=require "scripts.eon"
 local Art=require "scripts.chronicle_art"
 local Civic=require "scripts.civic_illustration"
 
-local function ordinary(seed,year)
+local function ordinary(seed,year,founding_families)
     local w=E.WorldGen.generate(seed)
+    if founding_families then w.civilization.founding_families_version=1 end
     while w.meta.year<year do
         if w.creator.pending then
             assert(E.Creator.choose(w,w.creator.pending.id,"observe"))
@@ -108,3 +109,41 @@ local grazing_town,grazing_society=E.Civilization.region(grazer,23)
 local grazing=assert(Civic.profile(grazer,grazing_land,grazing_town,grazing_society))
 local animals,asset=Civic.resident_poses(grazing,grazer.meta.seed,grazing_town.population,324,637,480,916,102,340,462)
 assert(#animals==2 and asset=="grazer_a" and grazing_society.species_id=="grazer")
+
+-- The ordinary registered household can describe anatomy without casting a
+-- recorded person or treating the old ecological fieldguide as civil art.
+local nornik=ordinary(1780393,203,true)
+local here=nornik.planet.map.regions[103]
+local home,community=E.Civilization.region(nornik,103)
+local family=nornik.civilization.figures.lines[1]
+local found=assert(family.founding)
+local Fauna=require "hybrid.story_fauna"
+local proof=assert(E.Save.boundary_stamp(nornik))
+assert(home.population==55 and community.species_id=="burrower" and found.cohort==55
+    and found.region_id==here.id and found.settlement_id==home.id and found.year==203)
+local function resident()
+    local p=assert(Civic.profile(nornik,here,home,community))
+    return Civic.resident_poses(p,nornik.meta.seed,home.population,324,637,480,916,102,340,462)
+end
+local people,file=resident()
+assert(#people==1 and file=="burrow_upright" and people[1].height<60
+    and (people[1].x<324 or people[1].x>637) and people[1].y>102)
+local n=assert(Civic.profile(nornik,here,home,community))
+assert(Fauna.shape(n.species,nornik.meta.seed)=="burrow")
+for _,bad in ipairs({{"region_id",102},{"settlement_id","elsewhere"},{"year","203"},
+    {"year",204},{"event_id",0},{"cohort",0}}) do
+    local prev=found[bad[1]]
+    found[bad[1]]=bad[2]
+    assert(#resident()==0)
+    found[bad[1]]=prev
+end
+local lines=nornik.civilization.figures.lines
+lines[2]=family
+assert(#resident()==0)
+lines[2]=nil
+local stamp=family.portrait_base.body
+family.portrait_base.body=nil
+assert(#resident()==0)
+family.portrait_base.body=stamp
+assert(E.Save.boundary_stamp(nornik)==proof)
+print("PASS civic: exact founded nornik body in town, wild original, no proxy without evidence",here.id,home.population)

@@ -75,6 +75,16 @@ function M.reconstructed_body(l,p)
     if n and p.id==l.id.."."..n and l.people[n]==p then return body end
 end
 
+-- Shared anatomical proportions, not the founder's pose or personal pigment.
+function M.founding_population_body(line)
+    local founder=line and line.people and line.people[1]
+    local body=M.reconstructed_body(line,founder)
+    if body then
+        local pixels=bodies[body].pixels
+        return body,pixels[1]/pixels[2]
+    end
+end
+
 local pigments={
     {.96,.63,.24},{.35,.76,.69},{.80,.36,.22},{.72,.59,.79},
     {.90,.78,.48},{.43,.68,.45},{.56,.69,.83},{.71,.41,.42}

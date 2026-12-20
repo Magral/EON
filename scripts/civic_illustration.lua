@@ -4,9 +4,32 @@ local Art=require "scripts.chronicle_art"
 local Homes=require "scripts.settlement_close_art"
 local Fauna=require "hybrid.story_fauna"
 local Names=require "scripts.species_names"
+local Portrait=require "hybrid.figure_portrait"
 local M={}
 local continuous={temperate_forest=true,boreal_forest=true,rainforest=true,grassland=true,savanna=true}
 local resident_depths={{.169,.158,.96},{.122,.205,.86}}
+
+-- Only the currently active founding site from this society's own record.
+-- Six registered families at most; no scan of people, species or the Chronicle.
+local function local_nornik_body(world,region,town,society)
+    local c=world.civilization
+    if c.founding_families_version~=1 or society.species_id~="burrower" or society.predecessor_id then return end
+    local match
+    for _,line in ipairs(c.figures and c.figures.lines or {}) do
+        if line.society_id==society.id then
+            if match then return end
+            match=line
+        end
+    end
+    local f=match and match.founding
+    if not (type(f)=="table" and match.species_id==society.species_id and f.region_id==region.id
+        and f.settlement_id==town.id and type(f.year)=="number" and f.year%1==0 and f.year>0
+        and f.year==society.origin_year and f.year<=world.meta.year
+        and type(f.event_id)=="number" and f.event_id%1==0 and f.event_id>0
+        and type(f.cohort)=="number" and f.cohort>0 and f.cohort<math.huge) then return end
+    local file,ratio=Portrait.founding_population_body(match)
+    if file=="burrow_upright" then return ratio end
+end
 
 local function current(rows,row)
     if type(row)~="table" or not row.id then return false end
@@ -37,6 +60,9 @@ function M.profile(world,region,town,society)
     p.species=planet.biosphere and Names.find(world,society.species_id)
     p.water=p.biome=="ocean" or p.biome=="wetland"
     p.connected_ground=continuous[p.biome]==true
+    if p.connected_ground and p.species and p.species.id=="burrower" and not p.species.extinct then
+        p.nornik_body_ratio=local_nornik_body(world,region,town,society)
+    end
     -- A marine visual vocabulary is not evidence that a natural reef,
     -- a bridge, or rock below the platforms actually exists.
     p.marine=p.biome=="ocean" and (p.ice or 0)<.53
@@ -52,11 +78,20 @@ end
 function M.resident_poses(p,seed,population,left,right,x,w,bottom,h,span)
     if not (p.connected_ground and not p.water and p.species and not p.species.extinct
         and left and right and population>0) then return {} end
-    local file,ratio,_,swims=Fauna.shape(p.species,seed)
+    local is_nornik=p.species.id=="burrower"
+    local file,ratio,_,swims
+    if is_nornik then
+        -- The natural quadruped is not a substitute for a pictured settler.
+        ratio=p.nornik_body_ratio
+        if not ratio then return {} end
+        file="burrow_upright"
+    else
+        file,ratio,_,swims=Fauna.shape(p.species,seed)
+    end
     if not file or swims then return {} end
     local plans={}
     for i,depth in ipairs(resident_depths) do
-        if i==2 and population<3 then break end
+        if i==2 and (is_nornik or population<3) then break end
         local side=i==1 and p.side or -p.side
         local width=math.min(span*.20,h*depth[1]*ratio)
         local xx=(side<0 and left or right)+side*(width*.5+h*.024)
@@ -149,9 +184,24 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         poses,sprite=M.resident_poses(p,seed,town.population,left,right,x,w,bottom,h,span)
         for i=#poses,1,-1 do
             local q=poses[i]
-            ui.shadow(self,q.x,q.y+q.height*.035,q.width*.94,q.height*.22,.77)
-            local node=Fauna.draw(p.species,seed,q.x,q.y,q.height,
-                {anchored=true,facing=q.facing,shade=q.shade})
+            local node
+            if sprite=="burrow_upright" then
+                -- The source looks left. Bidirectional town margin always faces
+                -- inward. Anchor the two feet, not the endpoint of the tail.
+                local mirror=-q.facing
+                ui.shadow(self,q.x-mirror*q.width*.19,q.y+q.height*.026,q.width*.54,q.height*.15,.83)
+                node=ui.box(self,q.x,q.y+q.height*.5,q.width,q.height,vmath.vector4(.87,.91,.92,1))
+                -- ui.box tracks this node; append only the independent fauna below.
+                gui.set_texture(node,"story_fauna")
+                gui.play_flipbook(node,sprite)
+                if mirror<0 then gui.set_scale(node,vmath.vector3(-1,1,1)) end
+                drawn=drawn+1
+                node=nil
+            else
+                ui.shadow(self,q.x,q.y+q.height*.035,q.width*.94,q.height*.22,.77)
+                node=Fauna.draw(p.species,seed,q.x,q.y,q.height,
+                    {anchored=true,facing=q.facing,shade=q.shade})
+            end
             if node then self.nodes[#self.nodes+1]=node;drawn=drawn+1 end
         end
         if drawn>0 then
@@ -159,11 +209,13 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             local label_x,label_y=x+w*.5-label_w*.5-8,y+h*.5-22
             local name=ui.compact and ui.compact(Names.display(seed,p.species),label_w-18,.49)
             ui.box(self,label_x,label_y,label_w,name and 34 or 24,vmath.vector4(.025,.055,.085,.90))
-            ui.text(self,label_x,label_y+(name and 8 or 0),"ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ",.39,ui.colors.muted)
+            ui.text(self,label_x,label_y+(name and 8 or 0),sprite=="burrow_upright"
+                and "ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ" or "ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ",.39,ui.colors.muted)
             if name then ui.text(self,label_x,label_y-7,name,.49,ui.colors.text) end
         end
     end
-    if drawn==0 and nearest and p.species and not p.species.extinct and not p.water then
+    if drawn==0 and nearest and p.species and not p.species.extinct and not p.water
+        and (self.view~="settlement" or p.species.id~="burrower") then
         local file,ratio,_,swims=Fauna.shape(p.species,seed)
         if file and not swims then
             local foot=nearest.y-h*.055
