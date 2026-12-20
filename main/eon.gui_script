@@ -2838,8 +2838,9 @@ local function draw_species_panel(self, g)
         end
         readout(center+w*(columns==3 and 1/3 or 1/4),"ЗАНЯТО ОБЛАСТЕЙ",tostring(occupied),COLORS.migration,columns)
     elseif species then
+        local inheritance=require("scripts.local_nornik_view").read(self.world,species.id)
         local portrait_x = center - g.side_width * 0.31
-        local portrait_y = g.height - 202
+        local portrait_y = g.height - (inheritance and 196 or 202)
         local portrait_size = math.min(96, g.side_width * 0.29)
         local role_color = life_color(species,false)
         add_pie(self, portrait_x, portrait_y, portrait_size + 12, portrait_size + 12,
@@ -2858,39 +2859,51 @@ local function draw_species_panel(self, g)
         detail(compact_species_name(Story.names.display(self.world.meta.seed,species), g.side_width * .46, .54),
             g.height - 129, 0.54, COLORS.text)
         detail(compact_species_name(Story.names.diet_label(species.role), g.side_width*.47, .39),
-            g.height - 153, 0.39, COLORS.accent)
-        detail("ПОПУЛЯЦИЯ  " .. integer(species.total_population), g.height - 178, 0.43, COLORS.text)
-        detail("ШАГ ВЕТВИ  " .. tostring(species.generation or 0), g.height - 199, 0.40, COLORS.muted)
-        detail("МУТАЦИИ ВИДА  " .. tostring(species.mutation_count or 0), g.height - 219, 0.40, COLORS.muted)
-        detail("ПРИСПОСОБЛЕННОСТЬ  " .. number(species.mean_fitness), g.height - 240, 0.37, COLORS.text)
-        detail("КОНКУРЕНЦИЯ  " .. number(species.competition_index), g.height - 260, 0.37, COLORS.season)
+            g.height - (inheritance and 151 or 153), 0.39, COLORS.accent)
+        detail("ПОПУЛЯЦИЯ  " .. integer(species.total_population), g.height - (inheritance and 173 or 178), 0.43, COLORS.text)
+        detail("ШАГ ВЕТВИ  " .. tostring(species.generation or 0), g.height - (inheritance and 192 or 199), 0.40, COLORS.muted)
+        detail("МУТАЦИИ ВИДА  " .. tostring(species.mutation_count or 0), g.height - (inheritance and 211 or 219), 0.40, COLORS.muted)
+        detail("ПРИСПОСОБЛЕННОСТЬ  " .. number(species.mean_fitness), g.height - (inheritance and 230 or 240), 0.37, COLORS.text)
+        detail("КОНКУРЕНЦИЯ  " .. number(species.competition_index), g.height - (inheritance and 249 or 260), 0.37, COLORS.season)
+
+        if inheritance then
+            local y,w=g.height-285,g.side_width-20
+            add_box(self,center,y,w,61,COLORS.panel_alt)
+            add_box(self,center-w*.5+1,y,2,61,COLORS.selected)
+            add_text(self,center,y+20,("МЕСТНОЕ НАСЛЕДОВАНИЕ · СЕКТОР %d"):format(inheritance.site),
+                .39,COLORS.selected)
+            add_text(self,center,y+5,"Часть потомков унаследовала",.43,COLORS.text)
+            add_text(self,center,y-8,"короткие опорные передние лапы.",.43,COLORS.text)
+            add_text(self,center,y-23,("Отделение: %d г. · Подтверждено: %d г."):format(inheritance.origin,inheritance.verified),
+                .41,COLORS.muted)
+        end
 
         local profile = EON.Civilization.sapience_profile(self.world, species)
         local readiness = profile and profile.readiness or 0
-        add_text(self, center, g.height - 287,
+        add_text(self, center, g.height - (inheritance and 324 or 287),
             "ФАКТОРЫ РАЗУМА  ·  ГОТОВНОСТЬ " .. integer(readiness * 100) .. "%",
             0.43, readiness >= 0.40 and COLORS.accent or COLORS.muted)
         if profile then
-            local function factors(items, top)
+            local function factors(items, top, columns, spacing)
                 for index, factor in ipairs(items) do
-                    local column = (index - 1) % 2
-                    local row = math.floor((index - 1) / 2)
-                    local x = center + (column - 0.5) * g.side_width * 0.48
-                    local y = top - row * 22
+                    local column = (index - 1) % columns
+                    local row = math.floor((index - 1) / columns)
+                    local x = center + (column - (columns-1)*.5) * g.side_width * .96 / columns
+                    local y = top - row * spacing
                     local tint = factor.value >= 0.55 and COLORS.accent or COLORS.muted
                     add_text(self, x, y + 5, string.upper(factor.label), .34, COLORS.muted)
                     add_text(self, x, y - 6, integer(factor.value * 100) .. "%", .36, tint)
                 end
             end
-            add_text(self, center, g.height - 307, "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", .40, COLORS.text)
-            factors(profile.factors, g.height - 327)
-            add_text(self, center, g.height - 390, "УСЛОВИЯ ЭКОСИСТЕМЫ", .40, COLORS.text)
+            add_text(self, center, g.height - (inheritance and 344 or 307), "НАСЛЕДУЕМЫЕ СПОСОБНОСТИ", .40, COLORS.text)
+            factors(profile.factors,g.height-(inheritance and 359 or 327),inheritance and 3 or 2,22)
+            add_text(self, center, g.height - (inheritance and 401 or 390), "УСЛОВИЯ ЭКОСИСТЕМЫ", .40, COLORS.text)
             factors({
                 { label = "ПОДДЕРЖКА ПОПУЛЯЦИИ", value = profile.population_support },
                 { label = "ПРИГОДНОСТЬ СРЕДЫ", value = profile.habitat_fit },
                 { label = "СТАБИЛЬНОСТЬ МЕСТ", value = profile.habitat_stability },
                 { label = "СЛОЖНОСТЬ ЭКОСИСТЕМЫ", value = profile.ecological_complexity }
-            }, g.height - 409)
+            },g.height-(inheritance and 417 or 409),2,22)
         end
     end
     if species then

@@ -4,6 +4,7 @@ local E=require "scripts.eon"
 local W=require "scripts.world_slots"
 local T=require "scripts.civilization_turn"
 local M=require "scripts.local_nornik_cohort"
+local View=require "scripts.local_nornik_view"
 local function copy(t)
     if type(t)~="table" then return t end
     local x={};for k,v in pairs(t) do x[k]=copy(v) end;return x
@@ -35,6 +36,7 @@ local function plant(w,fn)
     local x=copy(w)
     fn(x.chronicle[M.KEY],x)
     assert(not M.read(x),"invalid evidence admitted")
+    assert(not View.read(x,"burrower_s13"),"the card must use the strict reader")
     local strict=assert(E.Save.boundary_stamp(x))
     local quote=assert(E.Save.civic_quote_stamp(x))
     x.chronicle[M.KEY]=nil
@@ -44,6 +46,7 @@ end
 local w=assert(W.new_standard(235245964,true,true))
 assert(M.read(w).status=="armed")
 assert(not M.read(W.new_standard(235245964,true)))
+assert(not View.read(w,"burrower_s13"),"armed world cannot show inheritance")
 assert(not M.read(E.WorldGen.generate(235245964)))
 do
     local manual=assert(W.new_standard(1466206,true,true))
@@ -57,6 +60,7 @@ w=through(w,112) -- A's second winter is accepted; B is not born yet.
 local prior=assert(M.read(w))
 local s=prior.proof
 assert(prior.status=="active" and s.A and not s.B and s.last.a>0 and s.A.tick==105)
+assert(not View.read(w,s.child),"active A is not verified inheritance")
 do
     local f=copy(w)
     local c=assert(M.begin(f))
@@ -160,6 +164,15 @@ end
 w=through(w,120)
 local active=assert(M.read(w))
 assert(active.status=="verified" and active.proof.B.parent==active.proof.A.id and #active.proof.winters==4)
+local stamp=assert(E.Save.boundary_stamp(w))
+assert(equal(View.read(w,active.proof.child),{site=100,origin=26,verified=30}))
+assert(not View.read(w,"burrower") and not View.read(w,"filter_feeder") and not View.read(w,"burrower_s999"),
+    "the origin species, another family and another branch own no local record")
+assert(E.Save.boundary_stamp(w)==stamp,"reading the card does not alter the world")
+do
+    local old=through(assert(W.new_standard(235245964,true)),120)
+    assert(not View.read(old,active.proof.child),"old save-equivalent world without the optional witness")
+end
 do
     local f=copy(w)
     for _,sp in ipairs(f.planet.biosphere.species) do
