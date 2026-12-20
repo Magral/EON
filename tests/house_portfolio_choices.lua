@@ -71,3 +71,35 @@ active={{house="h",town="t1",id="active"}};offers={workshop,ex2,ex3}
 local busy=history();assert(Panel.house_target(busy,line).duty=="active" and Panel.open_house(busy,v,enter))
 assert(busy.projects_sheet.duty_mode=="detail" and not busy.projects_sheet.house_choices and snap(world)==before)
 print("PASS: synthetic two partners + workshop; pagination, prices, target, stale refusal, direct/active priority, return and unchanged world")
+
+-- A community workshop course must not disappear behind two family duties.
+-- It is the only civic option projected into this narrow portfolio.
+local course=quote("workshop_program",nil,6,.04)
+active={}
+offers={workshop,ex2,ex3,course,other,unavailable}
+local mixed=history()
+local portfolio=assert(Panel.house_target(mixed,line))
+assert(portfolio.label=="ПРОЕКТЫ · 4" and portfolio.course==course.key
+    and portfolio.choices[course.key]==course.stamp and not portfolio.choices[other.key])
+-- A price/quote revision in the civic row invalidates the displayed set
+-- just as a change in a named row does. No implicit default confirmation.
+local replaced={}
+for k,x in pairs(course) do replaced[k]=x end
+replaced.stamp="replaced"
+offers={workshop,ex2,ex3,replaced,other,unavailable}
+assert(not Panel.open_house(mixed,v,enter) and mixed.view=="history")
+offers={workshop,ex2,ex3,course,other,unavailable}
+assert(Panel.house_target(mixed,line,true) and Panel.open_house(mixed,v,enter))
+assert(mixed.projects_sheet.house_course==course.key)
+labels={};Panel.draw(mixed,g,u)
+assert(mixed.projects_sheet.visible[1].quote==course
+    and table.concat(labels,"|"):find("Общинное обучение: ",1,true)
+    and table.concat(labels,"|"):find("Дело рода: ",1,true))
+local direct=history();offers={course,other}
+assert(Panel.house_target(direct,line).quote==course and Panel.open_house(direct,v,enter)
+    and direct.projects_sheet.quote==course and not direct.projects_sheet.house_choices)
+local single=history();offers={ex2,course,other}
+local pair=assert(Panel.house_target(single,line))
+assert(pair.label=="ПРОЕКТЫ · 2" and pair.choices[ex2.key] and pair.choices[course.key])
+assert(snap(world)==before,"viewing the civic option must not alter the world")
+print("PASS: community workshop visible first among family jobs; stale civic quote, civic-only and single-duty cases")

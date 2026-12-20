@@ -223,7 +223,10 @@ local function visible_state(s,p)
     local filtered={}
     for _,item in ipairs(items) do
         if item.flow=="project" and item.quote.available and p.house_choices[item.quote.key]==item.quote.stamp then
-            filtered[#filtered+1]=item
+            -- Put the community route on the first page even when two
+            -- named partnerships are simultaneously available.
+            if item.quote.key==p.house_course then table.insert(filtered,1,item)
+            else filtered[#filtered+1]=item end
         end
     end
     return filtered
@@ -698,7 +701,8 @@ function M.draw(s,g,u)
     if school then h=h+129 end
     if duties[1] then h=h+34 end
     local x,top,bottom,w=scene(s,g,u,h)
-    u.text(s,x,top-23,(p.house_choices and "ПОРУЧЕНИЯ РОДУ" or p.contract_origin and "ДОГОВОРЫ" or "ПРОЕКТЫ").."   /   РЕГИОН "..p.region,.62,c.selected)
+    u.text(s,x,top-23,(p.house_course and "РОД И ПОСЕЛЕНИЕ" or p.house_choices and "ПОРУЧЕНИЯ РОДУ"
+        or p.contract_origin and "ДОГОВОРЫ" or "ПРОЕКТЫ").."   /   РЕГИОН "..p.region,.62,c.selected)
     u.text(s,x,top-49,echo,.44,c.muted)
     local y=top-93
     if school then
@@ -736,6 +740,9 @@ function M.draw(s,g,u)
             if field then title="Обучение: "..field end
         end
         if p.house_choices and q.family=="partnership" then title=title.." · регион "..q.destination end
+        if p.house_course then
+            title=(q.key==p.house_course and "Общинное обучение: " or "Дело рода: ")..title
+        end
         text(s,u,x,y+9,w-88,title,.58,c.text)
         local caption=item.funded and ("РЕГИОН "..q.destination.."   ·   "..number(q.cost).." ЭХО")
             or flow=="project" and actionable_joint(q) and ("С НАСТАВНИКОМ ИЗ РЕГИОНА "..q.destination)
@@ -747,6 +754,10 @@ function M.draw(s,g,u)
         if p.house_choices then
             local limit=q.family=="workshop_retool" and "ДО " or ""
             caption=number(q.cost).." ЭХО · "..limit..number(q.materials).." МАТ. ЗА ЭТАП"
+            if p.house_course then
+                local echo=q.cost>0 and (number(q.cost).." ЭХО СРАЗУ") or "БЕЗ ЭХА"
+                caption=echo.." · "..limit..number(q.materials).." МАТ./ЭТАП"
+            end
         end
         u.text(s,x,y-13,caption..(available and "   ·   ПОДРОБНЕЕ ›" or "   ·   НЕДОСТУПНО"),.44,c.muted)
         p.visible[i]=item
@@ -837,10 +848,12 @@ function M.house_target(s,line,refresh)
                 end
             end
             local chosen=ready[1] or course
-            if #ready>1 then
+            if #ready>1 or (#ready>0 and course) then
                 local choices={}
                 for _,q in ipairs(ready) do choices[q.key]=q.stamp end
-                target={region=r,choices=choices,label="ВЫБРАТЬ ПОРУЧЕНИЕ · "..#ready}
+                if course then choices[course.key]=course.stamp end
+                target={region=r,choices=choices,course=course and course.key,
+                    label=course and ("ПРОЕКТЫ · "..(#ready+1)) or ("ВЫБРАТЬ ПОРУЧЕНИЕ · "..#ready)}
             elseif chosen then
                 target={region=r,quote=chosen,label=ready[1] and "НАЗНАЧИТЬ ПОРУЧЕНИЕ" or "ПОДГОТОВИТЬ МАСТЕРСКУЮ"}
             end
@@ -857,7 +870,7 @@ function M.open_house(s,v,enter)
         and type(enter)=="function") then return false end
     local drawn=c.target
     local target=M.house_target(s,v.line,true)
-    if not target or target.region~=drawn.region or target.duty~=drawn.duty
+    if not target or target.region~=drawn.region or target.duty~=drawn.duty or target.course~=drawn.course
         or (target.quote and target.quote.key)~=(drawn.quote and drawn.quote.key)
         or (target.quote and target.quote.stamp)~=(drawn.quote and drawn.quote.stamp) then return false end
     if drawn.choices or target.choices then
@@ -873,7 +886,7 @@ function M.open_house(s,v,enter)
     local p=s.projects_sheet
     p.house_return=origin
     if target.duty then p.duty_mode,p.duty_id="detail",target.duty
-    elseif target.choices then p.house_choices=target.choices
+    elseif target.choices then p.house_choices,p.house_course=target.choices,target.course
     else p.quote,p.flow=target.quote,"project" end
     probe(s,"HOUSE",target.duty or (target.quote and target.quote.key) or "choices")
     s.scene_dirty=true
@@ -965,7 +978,7 @@ local function accepted(s,p,previous,w)
     local job=s.pixel_job
     if job and job.world==previous then job.world=w end
     s.world,p.world=w,w
-    s.projects_preview,p.duty_cache,p.house_choices=nil,nil,nil
+    s.projects_preview,p.duty_cache,p.house_choices,p.house_course=nil,nil,nil,nil
     s.rng=EON.RNG.for_biosphere(w)
     if s.archive_previews then s.archive_previews[p.slot]=nil end
 end
