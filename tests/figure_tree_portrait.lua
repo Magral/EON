@@ -18,24 +18,44 @@ local function run(seed,last,file)
  local v=Tree.view(l,1,w.meta.year)
  assert(v.leaves>=1)
  local rendered=0
+ local members={}
+ local unknown=0
  local era=Era.resolve(w,l,l.people[1],Era.date(w,l,l.people[1]))
  assert(era and era.source and era.kit)
+ local function personal_era(p)
+  local when=Era.date(w,l,p)
+  if when and p.adult_year and p.adult_year<=when.year then return Era.resolve(w,l,p,when) end
+ end
  local labels={}
- local ui={colors={},button=function()end,text=function(_,_,y,label)labels[label]=y end,box=function()return {} end}
+ local ui={colors={},button=function()end,text=function(_,_,y,label)labels[label]=y; if label=="Облик не установлен" then unknown=unknown+1 end end,box=function()return {} end}
  local named="ВИД РОДА  ·  "..Names.display(w.meta.seed,assert(Names.find(w,l.species_id)))
  local legend="Линия связывает родителя и ребёнка. Под именем указан год первой записи."
- ui.portrait=function(line,p,x,y,d,look)
+ ui.portrait=function(line,p,x,y,d,look,fit)
   local f=assert(F.describe(line,p))
   assert(line==l and f.file==file)
   if d>75 then
    assert(p==l.people[1] and look and look.source==era.source and look.year==era.year)
    rendered=rendered+1
+  else
+   assert(fit and fit.w>=38 and fit.h==fit.w and d<=56,"unframed wildlife thumbnail")
+   local expected=personal_era(p)
+   assert(fit.citizen==F.civic_frame(l,p,expected) and (fit.citizen or F.reconstructed_body(l,p)))
+   assert((look and look.source)==(expected and expected.source) and (look and look.year)==(expected and expected.year))
+   members[p]=(members[p] or 0)+1
   end
   return {}
  end
  local s={world=w,nodes={},buttons={}}
  Tree.draw(s,{width=960,height=540,margin=15},{line=l},v,ui)
  Tree.draw(s,{width=1200,height=540,margin=15},{line=l},v,ui)
+ local n=0
+ for _,node in ipairs(v.nodes) do
+  local p=node.person
+  local expected=personal_era(p)
+  if F.reconstructed_body(l,p) or F.civic_frame(l,p,expected) then assert(members[p]==2);n=n+1
+  else assert(not members[p]) end
+ end
+ assert(n>0 and unknown==2*(#v.nodes-n))
  assert(rendered==2 and #s.buttons>0 and labels[named]==433 and labels[legend]==104)
  -- Exact historical ID only: leave the relation legend in place if the
  -- register no longer contains this species. Never substitute another taxon.

@@ -117,18 +117,35 @@ function M.draw(self,g,v,view,ui)
     -- current world's best technology or a generic image of its wildlife.
     local rail=w and ui.portrait and span>=810 and math.min(200,span*.20,span-view.leaves*145) or 0
     if rail<158 then rail=0 end
-    local stamp=view.focus_look
-    if rail>0 and (not stamp or stamp.world~=w or stamp.year~=w.meta.year) then
-        local style=require "scripts.figure_epoch_style"
-        local when=style.date(w,v.line,current)
-        local era=style.resolve(w,v.line,current,when)
-        local art=require "hybrid.figure_portrait"
-        local body=art.reconstructed_body(v.line,current)
-        local civic=art.civic_frame(v.line,current,era)
-        stamp={world=w,year=w.meta.year,era=era,body=body,civic=civic,eligible=body or civic}
-        view.focus_look=stamp
+    -- A node is a member of this house, not an atlas thumbnail.  Use the
+    -- same as-of-person record as the detail plate (death clips the date).
+    -- Cache only the small visible window; never store art state in a save.
+    local function likeness(person,index)
+        if not (w and w.meta and person and person.lineage_id==v.line.id
+            and person.species_id==v.line.species_id and v.line.people[index]==person) then return end
+        local looks=view.node_looks
+        if not looks or looks.world~=w or looks.year~=w.meta.year then
+            looks={world=w,year=w.meta.year};view.node_looks=looks
+        end
+        if not looks[index] then
+            local style=require "scripts.figure_epoch_style"
+            local art=require "hybrid.figure_portrait"
+            local when=style.date(w,v.line,person)
+            -- These cultural plates depict working equipment; a young member
+            -- can retain their recorded face without an adult outfitting.
+            local era
+            if when and type(person.adult_year)=="number" and person.adult_year<=when.year then
+                era=style.resolve(w,v.line,person,when)
+            end
+            local body=art.reconstructed_body(v.line,person)
+            local civic=art.civic_frame(v.line,person,era)
+            looks[index]={era=era,body=body,civic=civic,eligible=body or civic}
+        end
+        return looks[index]
     end
-    if rail>0 and not stamp.eligible then rail=0 end
+    local stamp=rail>0 and likeness(current,view.selected)
+    if rail>0 then view.focus_look=stamp end
+    if rail>0 and not (stamp and stamp.eligible) then rail=0 end
     local graph_span,graph_cx=span-rail,cx+rail*.5
     if rail>0 then
         local x=cx-span*.5+rail*.46
@@ -148,7 +165,7 @@ function M.draw(self,g,v,view,ui)
         end
     end
     local nodew=math.min(194,graph_span/view.leaves-12)
-    local nodeh=58
+    local nodeh=64
     local y0=top-102
     local spacing=math.min(92,math.max(65,(y0-120)/2))
     local function point(n)
@@ -177,15 +194,33 @@ function M.draw(self,g,v,view,ui)
         local state=p.death_year and ("ум. "..p.death_year)
             or p.status=="untraced" and "след потерян" or "в поселении"
         local label=p.first_seen.." г. · "..state
-        -- Keep this view bounded even when a family has many layered bodies.
-        -- Never substitute a generic "face" for a missing individual record.
+        -- Never dress a descendant in the active person's era.  An empty
+        -- nameplate is preferable to a miniature prehistoric atlas body.
         local base=v.line.portrait_base
         local cheap=type(base)=="table" and (not base.parts or #base.parts*#view.nodes<=120)
-        local portrait=ui.portrait and nodew>=130 and cheap and ui.portrait(v.line,p,x-nodew*.5+25,y,34)
-        if portrait then self.nodes[#self.nodes+1]=portrait end
-        local tx=x+(portrait and 17 or 0)
-        ui.text(self,tx,y+9,p.name,.64,on and C.selected or C.text)
-        ui.text(self,tx,y-13,label,.42,C.muted)
+        local look=ui.portrait and nodew>=130 and cheap and likeness(p,n.index)
+        local tx=x
+        if look and look.eligible then
+            local size=math.min(56,math.floor(nodew*.32))
+            local px=x-nodew*.5+4+size*.5
+            ui.box(self,px,y,size+2,size+2,on and C.selected or C.border)
+            ui.box(self,px,y,size,size,C.panel_alt)
+            local portrait=ui.portrait(v.line,p,px,y,size,look.era,{w=size-2,h=size-2,
+                citizen=look.civic,frond_focus=look.body=="plant_mobile_frond"})
+            if portrait then self.nodes[#self.nodes+1]=portrait end
+            tx=x+size*.5+1
+        end
+        ui.text(self,tx,y+13,p.name,.64,on and C.selected or C.text)
+        if look and not look.eligible then
+            ui.text(self,tx,y-3,label,.44,C.text)
+            ui.text(self,tx,y-19,"Облик не установлен",.40,C.muted)
+        elseif tx~=x then
+            -- One narrow column remains beside a portrait on a phone.
+            ui.text(self,tx,y-4,p.first_seen.." г.",.46,C.text)
+            ui.text(self,tx,y-19,state,.43,C.muted)
+        else
+            ui.text(self,tx,y-13,label,.44,C.muted)
+        end
         self.buttons[#self.buttons+1]={node=hit,action="figure_tree_node_"..n.index}
     end
     local button=math.min(245,(span-26)/3)
