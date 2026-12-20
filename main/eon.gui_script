@@ -2241,7 +2241,7 @@ local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index
     end
     add_pie(self,origin_x,origin_y,19,19,vmath.vector4(.91,.70,.38,.36))
     add_pie(self,origin_x,origin_y,10,10,COLORS.selected)
-    add_text(self,origin_x,origin_y-21,"БИОСФЕРА · ОСНОВАТЕЛИ ЛИНИЙ",.46,COLORS.selected)
+    add_text(self,origin_x,origin_y-21,"БИОСФЕРА · ИСХОДНЫЕ ВИДЫ",.46,COLORS.selected)
     for i,id in ipairs(roots) do
         local root=by_id[id]
         local x,y=points[i].x,points[i].y
@@ -2382,11 +2382,11 @@ local function draw_tree(self, g)
     local selected_root = root_species.id
     local title=add_text(self,left+12,g.height-83,"ЖИЗНЬ И ЭВОЛЮЦИЯ",.84,COLORS.text)
     gui.set_pivot(title,gui.PIVOT_W)
-    local subtitle=add_text(self,left+13,g.height-106,gallery and "ОСНОВАТЕЛИ ЛИНИЙ"
-        or "РОДОСЛОВНОЕ ДРЕВО",.42,COLORS.accent)
+    local subtitle=add_text(self,left+13,g.height-106,gallery and "ИСХОДНЫЕ ВИДЫ"
+        or "ВЕТВЛЕНИЕ ВИДОВ",.42,COLORS.accent)
     gui.set_pivot(subtitle,gui.PIVOT_W)
     add_button(self,left+width-75,g.height-114,139,28,
-        gallery and "К ДРЕВУ" or "АТЛАС ЛИНИЙ",gallery and "tree_show_branches" or "tree_show_atlas",gallery)
+        gallery and "К ВЕТВЯМ" or "АТЛАС ВИДОВ",gallery and "tree_show_branches" or "tree_show_atlas",gallery)
     draw_life_legend(self,g)
     if gallery then
         draw_lineage_atlas(self,g,left,width,root_slots,all,by_id,index_by_id,selected_root)
@@ -2455,7 +2455,7 @@ local function draw_tree(self, g)
         end
     end
     add_button(self, focus_x, g.height - 114, 220, 28,
-        focused and "← ВСЕ ЛИНИИ" or "ПОКАЗАТЬ РОДСТВЕННИКОВ", "tree_toggle_focus", focused)
+        focused and "← ВСЕ ВЕТВИ" or "ПОКАЗАТЬ ВЕТВЬ", "tree_toggle_focus", focused)
     table.sort(visible, function(a,b)
         local ag,bg = a.generation or 0,b.generation or 0
         if ag ~= bg then return ag < bg end
@@ -3301,7 +3301,7 @@ local function draw_settlement_close(self, g)
     local left,center,right=margin+.5*cell_w,margin+1.5*cell_w,margin+2.5*cell_w
     add_text(self,left,footer_y+14,compact_species_name(founder_name,cell_w-18,.49),.49,COLORS.text)
     if founder_index then
-        add_button(self,left,footer_y-11,math.min(178,cell_w*.82),24,"РОДОСЛОВНАЯ","founder_species_"..founder_index,false)
+        add_button(self,left,footer_y-11,math.min(178,cell_w*.82),24,"ВЕТВЬ ВИДА","founder_species_"..founder_index,false)
     end
     add_text(self,center,footer_y+11,integer(settlement.population).." ЖИТ.",.78,COLORS.selected)
     add_text(self,center,footer_y-13,compact_species_name(stage and stage.name or "ЭПОХА "..era,cell_w-18,.42),.42,COLORS.text)
