@@ -744,7 +744,10 @@ function M.draw(s,g,u)
             or flow=="passage_sign" and (q.consent and "ЗАПРОС ДОГОВОРА" or "ДОГОВОР БЕЗ ОПЛАТЫ")
             or q.command=="use" and (q.plan and "РАБОТА УЖЕ НАЗНАЧЕНА" or "НАЗНАЧЕНИЕ БЕЗ ОПЛАТЫ")
             or "ДЕЙСТВУЮЩИЙ ДОГОВОР"
-        if p.house_choices then caption=number(q.cost).." ЭХО · "..number(q.materials).." МАТ. ЗА ЭТАП" end
+        if p.house_choices then
+            local limit=q.family=="workshop_retool" and "ДО " or ""
+            caption=number(q.cost).." ЭХО · "..limit..number(q.materials).." МАТ. ЗА ЭТАП"
+        end
         u.text(s,x,y-13,caption..(available and "   ·   ПОДРОБНЕЕ ›" or "   ·   НЕДОСТУПНО"),.44,c.muted)
         p.visible[i]=item
         y=y-63

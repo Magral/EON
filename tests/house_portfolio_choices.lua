@@ -53,7 +53,10 @@ for page=1,2 do
  labels={};Panel.draw(h,g,u)
  for _,item in ipairs(h.projects_sheet.visible) do seen[item.quote.key]=true end
  local t=table.concat(labels,"|")
- if page==1 then assert(t:find("регион 2",1,true) and t:find("регион 3",1,true) and t:find("8 ЭХО · 0,04 МАТ.",1,true)) end
+ if page==1 then assert(t:find("регион 2",1,true) and t:find("регион 3",1,true) and t:find("8 ЭХО · 0,04 МАТ.",1,true))
+ else
+  assert(t:find("0 ЭХО · ДО 0,2 МАТ. ЗА ЭТАП",1,true),"workshop debits only the materials actually used")
+ end
  Panel.action(h,"projects_next",forbid)
 end
 assert(seen[workshop.key] and seen[ex2.key] and seen[ex3.key] and not seen[other.key] and not seen[unavailable.key])

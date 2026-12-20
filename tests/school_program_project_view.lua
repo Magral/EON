@@ -217,6 +217,7 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
             assert(detail:find("ПРОИЗВОДСТВЕННЫЙ ПРОЕКТ",1,true)
                 and detail:find("Производство поселения · регион "..region,1,true)
                 and detail:find("Поселение вложит материалы в оснащение производства.",1,true)
+                and detail:find("оснащение до 0,2",1,true)
                 and not detail:find("Научная школа",1,true) and not detail:find("Университет",1,true))
         end
         if candidate then

@@ -55,6 +55,10 @@ function M.describe(q,origin,institution,target,field)
     elseif q.family=="workshop_retool" then
         p.site=origin and ("Производство поселения · регион "..q.region) or nil
         p.aim="Поселение вложит материалы в оснащение производства."
+        if p.local_cost then
+            p.funding="Из местного запаса: оснащение до "..number(q.materials,4).." ед. материалов."
+            p.local_cost=false
+        end
     elseif q.family=="joint_research" then
         p.aim="Результат возможен, только если обе стороны выполнят свою работу."
         if joint(q,origin,target) then
