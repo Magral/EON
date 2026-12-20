@@ -4949,7 +4949,7 @@ local function draw_history(self, g)
     end
 end
 
-local ARCHIVE_PORTRAIT_SIZE, OUTCOME_PORTRAIT_SIZE = 96, 160
+local ARCHIVE_PORTRAIT_SIZE, OUTCOME_PORTRAIT_SIZE = 96, 288
 local function rasterize_world_preview(regions, seed, biome_colors, size, row_checkpoint)
     local colors = {}
     for index, region in ipairs(regions) do
@@ -5007,7 +5007,7 @@ local function advance_archive_portrait(self)
                 local seed, regions, biome_colors, size = target.seed, target.regions, target.biome_colors, target.size
                 job = {slot=slot, key=target.key, world=target.world, worker=coroutine.create(function()
                     return rasterize_world_preview(regions, seed, biome_colors, size, function(row, height)
-                        if row < height and row % (slot == 0 and 8 or 16) == 0 then coroutine.yield() end
+                        if row < height and row % (slot == 0 and 4 or 16) == 0 then coroutine.yield() end
                     end)
                 end)}
                 break
@@ -5044,8 +5044,9 @@ local function draw_outcome(self, g)
     local center = g.width * .5
     local width = g.width - g.margin * 2
     local heading = g.height - 76
-    local globe_x, globe_y = g.margin + width * .165, g.height - 242
-    local globe_diameter = math.min(262, width * .287)
+    local planet_width = width * .327
+    local globe_x, globe_y = g.margin + planet_width * .5, g.height - 248
+    local globe_diameter = math.min(268, planet_width - 24)
     local detail_width = width * .655
     local detail_x = g.width - g.margin - detail_width * .5
     local tint = final and COLORS.selected or COLORS.accent
@@ -5061,15 +5062,14 @@ local function draw_outcome(self, g)
         self.outcome_achievements and "ОБЗОР" or "ПОДРОБНОСТИ", "outcome_achievements", self.outcome_achievements)
 
     local world = self.world
+    -- The generator has only today's map, not an archived panorama. Label
+    -- the globe independently of whichever data snapshot is being read.
+    life_frame(self,globe_x,291,planet_width,238,COLORS.migration)
     draw_world_preview(self, { seed = world.meta.seed, year = math.floor(world.meta.year / 8),
         preview = { regions = world.planet.map.regions } }, 0, globe_x, globe_y, globe_diameter)
-    local globe_caption = 180
-    add_box(self, globe_x, globe_caption, 174, 18, COLORS.panel)
-    if final and stats.year ~= world.meta.year then
-        add_text(self, globe_x, globe_caption, "ОБЛИК ПЛАНЕТЫ СЕЙЧАС", .46, COLORS.muted)
-    else
-        add_text(self, globe_x, globe_caption, "СИД " .. tostring(world.meta.seed), .45, COLORS.muted)
-    end
+    add_box(self,globe_x,177,planet_width-10,32,COLORS.panel)
+    add_text(self,globe_x,182,"ПЛАНЕТА СЕЙЧАС  ·  ГОД "..integer(world.meta.year),.44,COLORS.text)
+    add_text(self,globe_x,170,"СИД "..tostring(world.meta.seed),.35,COLORS.muted)
 
     if self.outcome_achievements then
         add_box(self, detail_x, 296, detail_width, 222, COLORS.panel)
@@ -5098,55 +5098,48 @@ local function draw_outcome(self, g)
                 .40, year and COLORS.accent or COLORS.muted)
         end
     else
-        add_box(self, detail_x, 379, detail_width, 53, COLORS.panel)
-        add_box(self, detail_x, 406, detail_width, 2, tint)
-        history_wrap(self, detail_x, 380, detail_width - 30, view.reason, .53, COLORS.text)
-        local best = stats.best
-        local tiles = {
-            { "БИОСФЕРА", integer(stats.biomass * 100) .. "%", stats.living_species .. " ЖИВЫХ ВИДОВ",
-                COLORS.producer, stats.living_species > 0, "life" },
-            { "ОБЩЕСТВА", tostring(stats.living_societies), integer(stats.population) .. " ЖИТЕЛЕЙ",
-                COLORS.selected, stats.living_societies > 0, "city" },
-            { "ЗРЕЛОСТЬ", best and (best.passed .. " / " .. #best.checks) or "—", "УСЛОВИЙ ВЫПОЛНЕНО",
-                COLORS.consumer, best ~= nil, "maturity" },
-            { "СОЗДАТЕЛЬ", tostring(stats.creator.chosen), "РЕШЕНИЙ",
-                COLORS.migration, stats.creator.chosen > 0, "creator" }
-        }
-        local tile_width = (detail_width - 21) / #tiles
-        for index, tile in ipairs(tiles) do
-            local x = detail_x + (index - (#tiles + 1) * .5) * (tile_width + 7)
-            local tone = tile[5] and tile[4] or COLORS.muted
-            add_box(self, x, 286, tile_width, 116, COLORS.panel)
-            add_box(self, x, 286, tile_width - 2, 114, COLORS.panel_alt)
-            add_box(self, x, 228, tile_width, 1, tone)
-            add_pie(self, x, 320, 33, 33, vmath.vector4(tone.x, tone.y, tone.z, .16))
-            if tile[6] == "life" then
-                local leaf = add_pie(self, x, 321, 17, 8, tone)
-                gui.set_rotation(leaf, vmath.vector3(0, 0, 42))
-                local stem = add_box(self, x-2, 317, 13, 1, tone)
-                gui.set_rotation(stem, vmath.vector3(0, 0, 44))
-            elseif tile[6] == "city" then
-                for j, height in ipairs({10, 17, 12}) do
-                    add_box(self, x+(j-2)*6, 314+height*.5, 4, height, tone)
-                end
-            elseif tile[6] == "maturity" then
-                add_box(self, x, 320, 14, 14, tone)
-                local core = add_box(self, x, 320, 8, 8, COLORS.panel_alt)
-                gui.set_rotation(core, vmath.vector3(0, 0, 45))
-            else
-                for _, angle in ipairs({0, 60, 120}) do
-                    local ray = add_box(self, x, 320, 18, 2, tone)
-                    gui.set_rotation(ray, vmath.vector3(0, 0, angle))
-                end
-                add_pie(self, x, 320, 7, 7, tone)
+        life_frame(self,detail_x,366,detail_width,87,tint)
+        if info.outcome then
+            local edge=detail_x-detail_width*.5
+            local half=detail_width*.5-10
+            local label_y=386
+            local function stamp(cx,active,label,year)
+                add_box(self,cx,label_y,half,23,active and COLORS.panel_alt or COLORS.panel)
+                if active then add_box(self,cx,label_y-11,half,2,tint) end
+                add_text(self,cx,label_y,label.." · "..integer(year).." г.",.46,active and tint or COLORS.muted)
             end
-            add_text(self, x, 295, tile[1], .45, tone)
-            add_text(self, x, 267, tile[2], .80, tone)
-            add_text(self, x, 242, tile[3], .37, COLORS.muted)
+            stamp(edge+detail_width*.25,final,"ПЕРВЫЙ ИТОГ",info.outcome.year)
+            stamp(edge+detail_width*.75,not final,"СЕЙЧАС",info.current.year)
+        else
+            add_text(self,detail_x,386,"ИСТОРИЯ ПРОДОЛЖАЕТСЯ",.48,COLORS.accent)
         end
-        add_text(self, detail_x, 202, stats.creator.style .. "  ·  ЭХО ПОТРАЧЕНО " ..
-            integer(stats.creator.spent) .. (stats.creator.partial and "  ·  ЧАСТИЧНЫЙ УЧЁТ" or ""),
-            .44, COLORS.muted)
+        history_wrap(self,detail_x,367,detail_width-34,view.reason,.54,COLORS.text)
+
+        local best=stats.best
+        local tiles={
+            {"ЖИВЫЕ ВИДЫ",tostring(stats.living_species),stats.living_species>0 and "БИОСФЕРА" or "НЕ ОБНАРУЖЕНЫ",
+                COLORS.producer,stats.living_species>0,"biosphere"},
+            {"ОБЩЕСТВА",tostring(stats.living_societies),integer(stats.population).." ЖИТЕЛЕЙ",
+                COLORS.selected,stats.living_societies>0,"society"},
+            {"ЗРЕЛОСТЬ",best and (best.passed.." / "..#best.checks) or "—",best and "УСЛОВИЯ ВЫПОЛНЕНЫ" or "НЕТ ДАННЫХ ОБ ОБЩЕСТВЕ",
+                COLORS.consumer,best~=nil,"technosphere"},
+            {"СОЗДАТЕЛЬ",tostring(stats.creator.chosen),"РЕШЕНИЙ",
+                COLORS.migration,stats.creator.chosen>0,"reason"},
+        }
+        local tile_width=(detail_width-21)/#tiles
+        for index,tile in ipairs(tiles) do
+            local cx=detail_x+(index-(#tiles+1)*.5)*(tile_width+7)
+            local tone=tile[5] and tile[4] or COLORS.muted
+            add_box(self,cx,261,tile_width,112,COLORS.border)
+            add_box(self,cx,261,tile_width-2,110,COLORS.panel_alt)
+            ChronicleArt.topic(self,tile[6],cx,294,tile_width-6,32,{box=add_box},tile[5])
+            add_text(self,cx,268,tile[1],.46,tone)
+            add_text(self,cx,244,tile[2],.80,tone)
+            add_text(self,cx,220,tile[3],.34,COLORS.muted)
+        end
+        add_text(self,detail_x,188,stats.creator.style.."  ·  ЭХО ПОТРАЧЕНО "..
+            integer(stats.creator.spent)..(stats.creator.partial and "  ·  ЧАСТИЧНЫЙ УЧЁТ" or ""),
+            .44,COLORS.muted)
     end
 
     local facts_width = width * .243
