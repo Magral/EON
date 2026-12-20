@@ -61,7 +61,7 @@ ctx.x=29;changed_year()
 verify(0)
 ctx.x=0;changed_year()
 soc.species_id="burrower"
-verify(774)
+verify(0) -- unsigned residents do not borrow the wild quadruped
 changed_year();soc.species_id="spore_fern"
 verify(0)
 changed_year();soc.species_id="missing"
@@ -133,3 +133,79 @@ hand.ready,hand.revision,hand.x=true,1,Stream.SIZE*.60
 Stream.follow(hand,Stream.SIZE*.8,0,1/60)
 assert(hand.cx==1 and hand.grid["-2:0"]==nil and hand.grid["0:0"]~=nil and hand.revision==6)
 print("EON PIXEL LAND RESIDENTS PASS: supported land only, ordinary palette/bed cache, water/K2 and save unchanged")
+
+-- Real registered lineage on a deterministic flat test bed. Exact ordinary
+-- terrain and scale are checked independently by the bundled-engine A/B.
+local WorldSlots=require "scripts.world_slots"
+local Civic=require "scripts.civic_illustration"
+local Observe=require "pixel.observations"
+local Fauna=require "hybrid.story_fauna"
+local function founded(seed,year,id)
+    local w=assert(WorldSlots.new_standard(seed,true,true))
+    while w.meta.year<year do
+        if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+        local r=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,r);w.rng_states.biosphere=r:get_state()
+    end
+    local site=w.planet.map.regions[id]
+    local t,s=E.Civilization.region(w,id)
+    assert(t and s and s.species_id=="burrower" and Civic.nornik_settlement_ratio(w,site,t,s))
+    local xx,yy,zz=Observe.xyz(w.planet.map,site)
+    Patch.coordinates=function(_,x,y,z)
+        if x==xx and y==yy and z==zz then return 0,0 end
+    end
+    local f0=E.Save.boundary_stamp(w)
+    local live={x=0,z=0,mode="down",stream={ready=true,revision=1,ctx={},grid=grid}}
+    Towns.step(live,w)
+    assert(live.stream.town_resident_vertices==0)
+    local foundations=last_buffer
+    live.mode="ground";Towns.step(live,w)
+    local combined=last_buffer
+    assert(live.stream.town_resident_vertices==321 and combined.n-foundations.n==321)
+    for i,v in ipairs(foundations.position) do assert(combined.position[i]==v) end
+    for i,v in ipairs(foundations.color) do assert(combined.color[i]==v) end
+    local lo,hi,d={math.huge,math.huge,math.huge},{-math.huge,-math.huge,-math.huge},{}
+    for i=foundations.n*3+1,#combined.position do
+        local k=(i-1)%3+1
+        lo[k],hi[k]=math.min(lo[k],combined.position[i]),math.max(hi[k],combined.position[i])
+    end
+    -- A placed 3D form makes appreciable extent in all axes; the upright
+    -- anatomical profile has greater height than depth or footprint width.
+    assert(hi[2]-lo[2]>2 and hi[1]-lo[1]>1.4 and hi[3]-lo[3]>.70)
+    assert(lo[2]>=2 and hi[2]<4.3)
+    assert(E.Save.boundary_stamp(w)==f0)
+    local sp
+    for _,v in ipairs(w.planet.biosphere.species) do if v.id=="burrower" then sp=v;break end end
+    assert(sp and Fauna.shape(sp,seed)=="burrow")
+    local line
+    for _,l in ipairs(w.civilization.figures.lines) do if l.society_id==s.id then line=l;break end end
+    assert(line and line.founding)
+    local function invalid(table,key,bad)
+        local before=table[key]
+        table[key]=bad
+        live.stream.town_world=nil -- independent render cache, not a game turn
+        Towns.step(live,w)
+        assert(live.stream.town_resident_vertices==0)
+        same_geometry(foundations,last_buffer)
+        table[key]=before
+    end
+    invalid(line.portrait_base,"body",false)
+    invalid(line.founding,"region_id",id-1)
+    invalid(line.founding,"settlement_id","wrong_site")
+    invalid(s,"predecessor_id","older")
+    invalid(sp,"extinct",true)
+    assert(E.Save.boundary_stamp(w)==f0)
+    print("EON NOR NATIVE ANATOMY BUFFER",seed,year,id,t.id,line.founding.event_id,321,f0)
+end
+founded(1780393,203,103)
+founded(3874973,139,101)
+assert(Placement.find(flat,open,0,0,0,true),"compact upright clear public margin")
+assert(not Placement.find(function() return 2,nil,2,nil,.35 end,open,0,0,0,true),
+    "no compact upright form on ice")
+local biped_reads=0
+assert(not Placement.find(function(_,_,crown)
+    biped_reads=biped_reads+1
+    if crown then return 2,true,2,nil,15 end
+    return flat()
+end,open,0,0,0,true),"no compact upright form behind a continuous canopy")
+assert(biped_reads<=1024,"same extra-bed budget for upright placement")
+print("EON NOR VOXEL PASS: unsigned, wrong site, old lineage, extinct, ice, dense canopy, true volume and capped visibility")

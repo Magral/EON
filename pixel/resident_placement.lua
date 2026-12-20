@@ -8,29 +8,37 @@ local circle={}
 for i=0,15 do local a=i*math.pi/8;circle[i+1]={math.cos(a),math.sin(a)} end
 local probes={{-.64,-.30},{.63,-.24},{-.62,.53},{.67,.54}}
 local rays={{0,1.46},{-.58,1.74},{0,2.17},{.58,1.77},{0,.48}}
-local function footing(bed,x,z)
+-- A narrow, upright body is not a six-leaf crown. Start in the public
+-- margin between plots, not against a doorway, with its own contact span
+-- and head/shoulder sight samples. Both recipes reject blocked dry beds.
+local upright={rings={7.35,9.25,5.60,10.45,12.0,13.4,15.25,17.4,18.9},
+    probes={{-.38,-.31},{.43,-.29},{-.39,.34},{.43,.36}},
+    rays={{0,2.04},{-.39,1.35},{.39,1.31},{.04,.49}},
+    require=3,clear_x=1.58,clear_z=1.05,near=10.2}
+local broad={rings=rings,probes=probes,rays=rays,require=4,clear_x=1.38,clear_z=.84,near=8.4}
+local function footing(bed,x,z,form)
  local y,tree,_,_,ice=bed(x,z)
  if not y or tree or y<.4 or (ice or 0)>=.35 then return end
  local low,hi=y,y
- for _,p in ipairs(probes) do
+ for _,p in ipairs(form.probes) do
   local h,leaf,_,_,cover=bed(x+p[1],z+p[2])
   if not h or h<.4 or leaf or (cover or 0)>=.35 then return end
   low,hi=math.min(low,h),math.max(hi,h)
  end
  if hi-low<=.192 then return low+.013 end
 end
-local function room(x,z,plots)
+local function room(x,z,plots,form)
  local nearest=math.huge
  for _,p in ipairs(plots) do
   local dx,dz=abs(x-p.x)-p.w,abs(z-p.z)-p.d
-  if dx<1.38 and dz<.84 then return false end
+  if dx<form.clear_x and dz<form.clear_z then return false end
   nearest=math.min(nearest,max(dx,0)^2+max(dz,0)^2)
  end
- return nearest<=8.4^2
+ return nearest<=form.near^2
 end
-local function clear(bed,x,y,z,plots)
+local function clear(bed,x,y,z,plots,form)
  local clear_count,blocked=0,0
- for _,p in ipairs(rays) do
+ for _,p in ipairs(form.rays) do
   local clear_ray=true
   for i=1,16 do
    local d=i*.615
@@ -50,8 +58,8 @@ local function clear(bed,x,y,z,plots)
   end
   if clear_ray then
    clear_count=clear_count+1
-   -- Sampling one blocked tip should not hide the rest of the readable crown.
-   if clear_count==4 then return true end
+   -- One masked tip does not hide an otherwise readable silhouette.
+   if clear_count==form.require then return true end
   else
    blocked=blocked+1
    if blocked==2 then return false end
@@ -59,8 +67,9 @@ local function clear(bed,x,y,z,plots)
  end
  return false
 end
-function M.find(bed,plots,x,z,phase)
+function M.find(bed,plots,x,z,phase,biped)
  if #plots==0 then return end
+ local form=biped and upright or broad
  -- Bound the extra reads even if every candidate needs a long visibility test.
  local remaining=1024
  local function sample(a,b,crown)
@@ -68,14 +77,14 @@ function M.find(bed,plots,x,z,phase)
   remaining=remaining-1
   return bed(a,b,crown)
  end
- for _,r in ipairs(rings) do
+ for _,r in ipairs(form.rings) do
   for j=0,#circle-1 do
    if remaining<=0 then return end
    local p=circle[(j+phase)%#circle+1]
    local a,b=x+p[1]*r,z+p[2]*r
-   if a*a+b*b<=25*25 and room(a,b,plots) then
-    local y=footing(sample,a,b)
-    if y and clear(sample,a,y,b,plots) then return {x=a,z=b,y=y,r=sqrt(a*a+b*b),facing={1,0}} end
+   if a*a+b*b<=25*25 and room(a,b,plots,form) then
+    local y=footing(sample,a,b,form)
+    if y and clear(sample,a,y,b,plots,form) then return {x=a,z=b,y=y,r=sqrt(a*a+b*b),facing={1,0}} end
    end
   end
  end

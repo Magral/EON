@@ -3,13 +3,22 @@ local Patch=require "pixel.patch"
 local Observe=require "pixel.observations"
 local Reef=require "pixel.reef"
 local Fauna=require "hybrid.story_fauna"
+local Civic=require "scripts.civic_illustration"
+local Placement=require "pixel.resident_placement"
+local open_bed={temperate_forest=true,boreal_forest=true,rainforest=true,grassland=true,savanna=true}
 -- Scenery only: a few anatomy cues for supported land residents, not agents.
-local function resident_shape(species,seed,rooted)
+local function resident_shape(species,seed,rooted,world,region,town,society)
  if not species or species.extinct then return end
  local source=species.lineage_id or species.id
  local root=type(source)=="string" and source:match("^[^/]+")
  if root=="grazer" and species.role=="herbivore" then return "grazer" end
- if root=="burrower" and species.role=="herbivore" then return "burrower" end
+ if root=="burrower" then
+  -- The field-guide quadruped is not a resident proxy. A signed local
+  -- formation recipe is shared with the close panorama and the map card.
+  if species.id=="burrower" and species.role=="herbivore" and open_bed[region.biome]
+     and Civic.nornik_settlement_ratio(world,region,town,society) then return "burrow_upright" end
+  return
+ end
  if rooted and root=="spore_fern" then
   local file,ratio,tint,_,plan=Fauna.shape(species,seed)
   -- Represent the familiar painted crown, never a new alpine/multipart form.
@@ -133,53 +142,58 @@ function M.step(cam,world)
    end
    tri(base,p(-.39,.17,.10),p(.02,.36,.15),paint(stalk,.81))
    tri(base,p(.02,.36,.15),p(.31,.14,.13),paint(stalk,1.15))
-  else
-   -- The broad shell ridge, short wide feet and horizontal muzzle match
-   -- the low burrower portrait. Posed standing, not performing an action.
-   local plate={.83,.63,.36}
-   local nail={.72,.68,.54}
-   for _,d in ipairs({-.34,.36}) do
-    for _,q in ipairs({{-.65,-.51,.18},{.44,.68,.26}}) do
-     local a,b,w=q[1],q[2],q[3]
-     local c=d<0 and dark or ink
-     quad(p(a-w,.51,d),p(a+w,.51,d),p(b+w,.147,d+.08),p(b-w,.147,d+.08),c)
-     quad(p(b-w,.147,d+.08),p(b+w,.147,d+.08),p(b+w+.13,.023,d+.07),p(b-w,.023,d+.07),c)
-     if a>0 then
-      tri(p(b+w*.4,.162,d+.084),p(b+w+.02,.144,d+.084),p(b+w+.20,.025,d+.086),nail)
-      tri(p(b+w*.14,.131,d+.096),p(b+w*.56,.13,d+.097),p(b+w+.075,.025,d+.098),paint(nail,.74))
-     end
-    end
+  elseif kind=="burrow_upright" then
+   -- Standing reconstruction of the local founding form: compact legs,
+   -- broad digging claws, long muzzle and three overlapping dorsal plates.
+   -- Tapered closed-depth cells, not upright planes; fixed resting pose.
+   local shell={.84,.53,.27}
+   local rim={.99,.74,.44}
+   local claw={.94,.83,.57}
+   local shade={.20,.135,.108}
+   local function cell(a0,a1,w0,w1,y0,y1,b0,b1,k0,k1,c)
+    local A,B,C,D=p(a0,y0,w0),p(a1,y0,w0),p(a1,y0,w1),p(a0,y0,w1)
+    local E,F,G,H=p(b0,y1,k0),p(b1,y1,k0),p(b1,y1,k1),p(b0,y1,k1)
+    quad(E,F,G,H,paint(c,1.17))
+    quad(A,B,F,E,paint(c,.61));quad(B,C,G,F,paint(c,.75))
+    quad(C,D,H,G,c);quad(D,A,E,H,paint(c,.84))
    end
-   local ribs={{-1.10,.59,.22},{-.79,.87,.40},{-.43,1.09,.49},{-.07,1.20,.53},{.27,1.14,.48},{.56,.94,.37},{.78,.76,.26}}
-   for i=1,#ribs-1 do
-    local a,b=ribs[i],ribs[i+1]
-    local c=paint(plate,i%2==0 and 1 or .84)
-    for _,side in ipairs({-1,1}) do
-     local h=.48+(i%2)*.034
-     quad(p(a[1],a[2],0),p(b[1],b[2],0),p(b[1]-.095,h,side*b[3]),p(a[1]-.095,h,side*a[3]),
-           paint(c,side==1 and 1 or .81))
-     tri(p(a[1]-.095,h,side*a[3]),p(b[1]-.095,h,side*b[3]),p(b[1],.34,side*b[3]*.95),ink)
-     tri(p(a[1],a[2],.013*side),p(a[1]-.095,h,.998*side*a[3]),
-          p(a[1]+.067,a[2]-.041,.120*side),paint(c,1.12))
-    end
+   -- Both rear supports meet the bed. The nearer foot is offset forward
+   -- so legs read as a pair even in the orthographic slope view.
+   cell(-.36,.06,-.31,-.055,.019,.77,-.34,.04,-.27,-.054,dark)
+   cell(-.13,.37,.036,.34,.019,.80,-.25,.13,.025,.27,paint(ink,.79))
+   cell(-.42,.19,-.29,.29,.69,1.67,-.31,.27,-.31,.31,ink)
+   -- The pelvis and tail stay behind the two small upright front arms.
+   cell(-.97,-.39,-.115,.11,.14,.78,-.60,-.28,-.18,.19,paint(ink,.76))
+   cell(.13,.41,-.43,-.24,.94,1.55,-.03,.22,-.41,-.23,paint(ink,.72))
+   cell(.15,.43,.22,.46,.91,1.59,-.02,.23,.22,.43,paint(ink,1.01))
+   -- Flat digging muzzle projects forwards; brow and black tip are
+   -- visible without human-like eye whites or clothing.
+   cell(-.18,.37,-.25,.25,1.60,2.14,-.27,.39,-.21,.21,shell)
+   cell(.25,.68,-.18,.18,1.64,1.91,.25,.59,-.20,.20,paint(ink,1.15))
+   quad(p(.679,1.66,-.13),p(.679,1.66,.13),p(.652,1.77,.13),p(.652,1.77,-.13),shade)
+   tri(p(.30,1.92,.221),p(.42,1.89,.221),p(.34,1.82,.239),shade)
+   -- Three stepped plate faces wrap over the spine. No extra physics or
+   -- character bones; folds are already visible below a full house's roof.
+   local steps={{-.58,.85,.27},{-.56,1.13,.30},{-.52,1.38,.33},{-.39,1.62,.29}}
+   for i=1,3 do
+    local h,k=steps[i],steps[i+1]
+    quad(p(h[1],h[2],-h[3]),p(k[1],k[2],-k[3]),p(k[1],k[2],k[3]),p(h[1],h[2],h[3]),
+        paint(shell,i%2==0 and .91 or 1.07))
+    quad(p(h[1],h[2],h[3]),p(k[1],k[2],k[3]),p(k[1]+.20,k[2]-.07,k[3]+.025),
+        p(h[1]+.18,h[2]-.12,h[3]+.035),paint(rim,.82+i*.045))
    end
-   for _,d in ipairs({-.23,.25}) do
-    quad(p(.69,.75,d),p(1.05,.65,.90*d),p(1.47,.375,.45*d),p(1.13,.263,d),ink)
-    tri(p(.69,.75,d),p(1.05,.65,.90*d),p(.94,.59,d),sun)
+   for _,w in ipairs({-.34,.32,.412}) do
+    tri(p(.23,.99,w),p(.40,.98,w),p(.49,.81,w),claw)
+    tri(p(.30,.99,w+.025),p(.40,.98,w+.025),p(.53,.87,w+.025),paint(claw,.78))
    end
-   quad(p(.69,.75,-.23),p(.69,.75,.25),p(1.47,.375,.116),p(1.47,.375,-.107),paint(plate,.87))
-   tri(p(1.47,.375,.116),p(1.47,.375,-.107),p(1.53,.271,.05),dark)
-   tri(p(.96,.565,.249),p(1.08,.54,.236),p(1.01,.50,.251),dark)
-   tri(p(-.99,.53,.215),p(-1.09,.31,.16),p(-1.52,.118,.24),ink)
-   tri(p(-.99,.53,.215),p(-1.52,.118,.24),p(-1.35,.351,.13),paint(plate,.76))
   end
  end
  local function footprint(shape,mark,size)
   local x,z=mark.x,mark.z
   local _,_,_,ground=bed(x,z)
   if not ground then return end
-  local w,d=(shape=="fern" and .53 or shape=="grazer" and .85 or 1.06)*size,
-    (shape=="fern" and .42 or shape=="grazer" and .48 or .46)*size
+  local w,d=(shape=="fern" and .53 or shape=="grazer" and .85 or .75)*size,
+    (shape=="fern" and .42 or shape=="grazer" and .48 or .43)*size
   local center={x,mark.y+.022,z}
   local ring={}
   for i=0,5 do
@@ -445,21 +459,22 @@ function M.step(cam,world)
     if d<125 then footway(best,placed[i]) end
    end
    local token=resident and not resident.extinct and species[resident.species_id]
-   local shape,ratio,tint=resident_shape(token,world.meta.seed,rooted)
+   local shape,ratio,tint=resident_shape(token,world.meta.seed,rooted,world,region,t,resident)
+   local one=shape=="fern" or shape=="burrow_upright"
    local shown={}
    if shape and x*x+z*z<FIGURE_RANGE^2 and #placed>0 then
     s.town_ground_supported=true
-    local want=figures and math.min(shape=="fern" and 1 or t.population>=40 and 3 or 2,FIGURE_LIMIT-illustrated) or 0
+    local want=figures and math.min(one and 1 or t.population>=40 and 3 or 2,FIGURE_LIMIT-illustrated) or 0
     local before=#vertices
     local lo,hi=math.huge,0
     for i=1,want do
      local found
-     if shape=="fern" then
-      found=require("pixel.resident_placement").find(bed,placed,x,z,(world.meta.seed+t.region_id)%16)
+     if one then
+      found=Placement.find(bed,placed,x,z,(world.meta.seed+t.region_id)%16,shape=="burrow_upright")
      end
      -- Try distinct visible door approaches first, then open soil. Avoid
      -- placing a resident inside roofs, against trees or where the bed jumps.
-     for j=1,shape=="fern" and 0 or 48 do
+     for j=1,one and 0 or 48 do
       local px,pz
       if j<=24 then
        local plot=placed[1+((i*3+j-4)%#placed)]
@@ -482,24 +497,12 @@ function M.step(cam,world)
        for _,q in ipairs(shown) do
         if (q.x-px)^2+(q.z-pz)^2<10 then okay=false;break end
        end
-       if okay and shape=="burrower" then
-        -- Low bodies are easy to hide behind a tree. Keep the actual terrain.
-        for _,k in ipairs({1.08,2.52,4.07}) do
-         local y,tree=bed(px-k*.056,pz+k)
-         local _,adjacent=bed(px-k*.056+.57,pz+k*.88)
-         if not y or tree or adjacent then okay=false;break end
-        end
-        for _,q in ipairs(placed) do
-         local ahead=q.z-pz
-         if ahead>0 and ahead<q.d+3.15 and math.abs(q.x-px)<q.w+.83 then okay=false;break end
-        end
-       end
        if okay then
-        local foot=shape=="grazer" and 1.11 or 1.28
-        -- Turn broad bodies along a real contour when the head-on span
-        -- straddles a slope. Every angle is tested on the same dry bed.
-        for k=1,shape=="grazer" and 1 or #FACING do
-         local c,d=FACING[k][1],FACING[k][2]
+        local foot=1.11
+        -- This is only the unchanged grazer path; the two upright forms
+        -- use the bounded orthographic dry-footing and visibility search.
+        do
+         local c,d=FACING[1][1],FACING[1][2]
          local y0,y1=math.huge,-math.huge
          local land=true
          for _,ex in ipairs({-foot,0,foot}) do for _,ez in ipairs({-.49,0,.49}) do
@@ -508,8 +511,7 @@ function M.step(cam,world)
           else y0,y1=math.min(y0,y),math.max(y1,y) end
          end end
          if land and y1-y0<=.19 then
-          found={x=px,z=pz,y=y0+.013,r=r,facing=FACING[k]}
-          break
+          found={x=px,z=pz,y=y0+.013,r=r,facing=FACING[1]}
          end
         end
         if found then break end
@@ -521,9 +523,9 @@ function M.step(cam,world)
      local shade=((world.meta.seed+t.region_id+i*13)%7-3)*.023
      local ink=shape=="fern" and {.92*tint[1],.66*tint[2],.32*tint[3]}
           or shape=="grazer" and {.79+shade,.44+shade,.18+shade}
-         or {.54+shade,.377+shade,.244+shade}
+         or {.63+shade,.37+shade,.23+shade}
      local size=shape=="fern" and 1.12 or shape=="grazer" and (1.09-.085*((i-1)%3))
-          or (1.08-.065*((i-1)%3))
+          or 1.02
      footprint(shape,found,size)
      illustration(shape,found.x,found.z,found.y,size,(i%2==0 and -1 or 1),ink,found.facing,ratio)
      lo,hi=math.min(lo,found.r),math.max(hi,found.r)
