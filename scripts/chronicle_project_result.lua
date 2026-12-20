@@ -36,6 +36,29 @@ local function pair(e,d)
     return site(d.destination) and d.destination~=e.region_id and id(d.other)
         and d.other~=d.town and d.partner==d.actor
 end
+-- An earlier course can be named only by the lesson's own certificate
+-- pointer and a retained matching receipt. Missing history shortens the
+-- lead; it does not erase the real lesson that follows.
+local function prepared_lesson(e,d,m,entries)
+    if type(entries)~="table" or d.completed~=1 or m.school_program==d.id then return end
+    local match
+    for _,past in ipairs(entries) do
+        if type(past)=="table" and past.kind=="strategic_finished"
+            and type(past.data)=="table" and past.data.id==m.school_program then
+            local q,measure=dossier(past)
+            local paid=measure and measure.last
+            if match or not (q and q.family=="outreach_program" and q.completed==2
+                and past.id<e.id and past.year<e.year and past.region_id==e.region_id
+                and q.actor==d.actor and q.town==d.town and q.partner==d.partner
+                and q.other==d.other and q.destination==d.destination
+                and measure.reason=="completed" and type(paid)=="table" and paid.program=="outreach_lesson"
+                and positive(paid.ordinary_school_work) and debit(paid.material_before,paid.material_after,paid.materials)
+                and near(measure.materials,2*paid.materials)) then return end
+            match=past
+        end
+    end
+    return match
+end
 -- A joint receipt already stored the mentorship's exact lesson id.
 -- Look up the witnessed earlier result, never a similar title, date or town.
 local function earlier_lesson(e,d,m,entries)
@@ -241,9 +264,12 @@ local function read_project(e,entries)
         and debit(m.material_before,m.material_after,m.materials)
         and debit(m.recipient_before,m.recipient_after,m.recipient_materials)
         and near(total.knowledge,m.knowledge) then
+        local course=prepared_lesson(e,d,m,entries)
+        local before=course and ("Подготовку к уроку закончили в %d-м. "):format(course.year) or ""
         return {title="Урок у соседей",recipient=d.destination,
             completed_joint=later_joint(e,d,entries),
-            body="На этот урок учителя приехали к соседям. Школа выделила материалы для занятия, но не она одна: часть взяли из запасов самого поселения."}
+            body=before.."Оба поселения выделили материалы на урок. "
+                .."Теперь часть того, что знали в школе, знают и в соседнем посёлке."}
     elseif d.family=="joint_research" and pair(e,d) and fields[d.field]
         and m.learner==d.town and m.teacher==d.other and m.field==d.field and id(m.lesson)
         and positive(m.teacher_work) and positive(m.learner_work) and positive(m.knowledge)
