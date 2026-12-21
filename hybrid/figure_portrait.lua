@@ -323,6 +323,13 @@ local function late_filter_image(era)
     if era.style==c.list[3].name then return "citizen_filter_a_metal" end
     if era.style==c.list[4].name and wet_city_evidence(era) then return "citizen_filter_a_city" end
 end
+-- A flat or upright swimmer keeps its own face before reaching working age.
+-- Early societal knowledge never grants an adult plate to a juvenile.
+function M.swimmer_adult_at(person,year)
+    return person and positive_integer(person.first_seen) and positive_integer(person.adult_year)
+        and positive_integer(year) and person.first_seen<=person.adult_year and person.adult_year<=year
+        and (not person.death_year or positive_integer(person.death_year) and person.death_year>person.adult_year)
+end
 function M.civic_frame(l,p,era)
     if not (type(era)=="table"
         and type(era.source)=="number" and era.source>0 and era.material_source==era.source
@@ -387,6 +394,7 @@ function M.civic_frame(l,p,era)
             and late_filter_image(era)~=nil
     end
     if f.file=="filter_b" or f.file=="filter_b_swimming" then
+        if not M.swimmer_adult_at(p,era.year) then return false end
         local c=require "scripts.civic_technology_rules"
         if f.file=="filter_b_swimming" and era.style==c.list[4].name then
             return era.kit==3 and era.material=="metal_available" and wet_city_evidence(era) and type(p.adult_year)=="number"
@@ -631,7 +639,8 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
         for _,n in ipairs(f.plan.portrait_nodes or {}) do dye(n) end
     else dye(root) end
     local kit_material
-    if epoch and not f.body and diameter>=75 then
+    if epoch and not f.body and diameter>=75
+        and (f.file~="filter_b" or M.swimmer_adult_at(p,epoch.year)) then
         if epoch.form==1 or epoch.form==2 then kit_material="figure_epoch_kit"
         elseif epoch.form==4 and f.file=="plant" and not f.plan then kit_material="figure_epoch_plant" end
     end

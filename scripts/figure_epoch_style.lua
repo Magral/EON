@@ -145,6 +145,7 @@ function M.resolve(w,line,p,when)
         and when.year>=p.first_seen and when.year<=w.meta.year
         and (not p.death_year or when.year<=p.death_year)
         and (not line.untraced or when.year<line.untraced)) then return end
+    if line.portrait_base.f=="filter_b" and not Portrait.swimmer_adult_at(p,when.year) then return end
     local body=Portrait.reconstructed_body(line,p)
     local swimmer=body=="filter_b_swimming" or body=="filter_a_risen" or body=="filter_branch_upright"
     local fern=body=="fern_branch_walker"
@@ -257,9 +258,9 @@ end
 -- This branch may have been born after its early workshop or fields opened.
 -- Use a real later registry record of this adult, before the next invention;
 -- never depict an underage person on the earlier discovery's date.
-local function fern_life_anchor(w,line,p,form,first,milestones,mechanical,name,ids)
+local function cultural_life_anchor(w,line,p,form,first,milestones,mechanical,name,ids,start)
     if not natural(p.adult_year) then return end
-    for i=1,2 do
+    for i=start,2 do
         local early=milestones[i] and milestones[i].event
         local late=milestones[i+1] and milestones[i+1].event
         if early and early.year>p.first_seen and early.year>p.adult_year then return end
@@ -295,6 +296,8 @@ function M.history(w,line,p)
     if last<p.first_seen then return {} end
     local milestones,mechanical,name,ids=evidence(w,society,facts,{year=last,live=true},true)
     local body=Portrait.reconstructed_body(line,p)
+    local swimmer_b=line.portrait_base.f=="filter_b"
+    if swimmer_b and not Portrait.swimmer_adult_at(p,last) then return {} end
     if body=="burrow_upright" then
         local early,field=burrow_comparison(w,line,p,form,society.origin_year,milestones,mechanical,name,ids)
         return early and {early,field} or {}
@@ -306,8 +309,12 @@ function M.history(w,line,p)
     if mechanical then anchors[#anchors+1]=mechanical end
     table.sort(anchors,earlier) -- at most one per civic level plus one real era
     local rows,prev={},nil
-    if body=="fern_branch_walker" then
-        local anchor=fern_life_anchor(w,line,p,form,society.origin_year,milestones,mechanical,name,ids)
+    local anchored_family=body=="fern_branch_walker" or swimmer_b
+    if anchored_family then
+        -- Blue swimmers compare managed filtration to metal, not the
+        -- earlier unfitted generic tools. Same adult evidence gate as land.
+        local start=swimmer_b and 2 or 1
+        local anchor=cultural_life_anchor(w,line,p,form,society.origin_year,milestones,mechanical,name,ids,start)
         if anchor then rows[1],prev=anchor,Portrait.civic_image(line,p,anchor.outfit) end
     end
     for _,e in ipairs(anchors) do
@@ -317,11 +324,12 @@ function M.history(w,line,p)
         if look then
             -- Do not let an unsupported later stage displace the two
             -- fitted historic pages for this body.
-            if hump or body=="filter_branch_upright" or body=="fern_branch_walker" then key=Portrait.civic_image(line,p,look)
+            if hump or body=="filter_branch_upright" or anchored_family then key=Portrait.civic_image(line,p,look)
             else key=Portrait.comparison_key(line,p,look,false) end
         end
         if key and key~=prev then
-            if e.year>p.first_seen and (body~="fern_branch_walker" or not rows[1] or e.year>rows[1].year)
+            if e.year>p.first_seen and (not anchored_family or not rows[1] or e.year>rows[1].year)
+                and (not swimmer_b or e.year>p.adult_year)
                 and ids[e.id]==1 and ids[look.source]==1 and ids[look.material_source]==1 then
                 rows[#rows+1]={year=e.year,event_id=e.id,when=when,outfit=look,is_current=false}
             end

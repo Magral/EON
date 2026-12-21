@@ -3188,8 +3188,11 @@ local function draw_civilization_panel(self,g,c,living,settlement,scene_region,s
     add_text(self,x,title_y,"ОБЩЕСТВА ПЛАНЕТЫ",.73,COLORS.accent)
     add_button(self,x,47,math.min(200,panel_w*.84),32,"ДИПЛОМАТИЯ","view_diplomacy",false)
     if scene_region then
-        add_button(self,x,scene_top-17,scene_w,34,show_map and "К ПОСЕЛЕНИЮ" or "КАРТА ОБЩЕСТВ",
-            "civ_toggle_map",show_map)
+        -- Open the confirmed settlement first. The secondary map keeps
+        -- the same control and position when toggling back to its panorama.
+        local open_y,map_y=scene_top-17,scene_bottom-37
+        add_button(self,x,map_y,scene_w,27,show_map and "К ПАНОРАМЕ" or "КАРТА ОБЩЕСТВ",
+            "civ_toggle_map",false)
         local color=COLORS.selected
         local y=scene_top-102
         local frame_w=scene_w-4
@@ -3226,12 +3229,12 @@ local function draw_civilization_panel(self,g,c,living,settlement,scene_region,s
         local go="settlement_region_"..scene_region.id
         if offer or receipt then
             local bw=(scene_w-8)*.5
-            add_button(self,x-scene_w*.254,scene_bottom-37,bw,27,"ПОСЕЛЕНИЕ",go,false)
-            add_button(self,x+scene_w*.254,scene_bottom-37,bw,27,
+            add_button(self,x-scene_w*.254,open_y,bw,33,"ПОСЕЛЕНИЕ",go,true)
+            add_button(self,x+scene_w*.254,open_y,bw,33,
                 offer and "ЗАМЕР БЕРЕГА" or "ОБСЛЕДОВАНИЕ","shore_survey_open",offer~=nil)
             self.shore_survey_anchor={world=self.world,slot=self.world_index,site=scene_region.id,town=settlement.id}
         else
-            add_button(self,x,scene_bottom-37,scene_w,27,community and "ДАННЫЕ ПОСЕЛЕНИЯ" or "КРУПНЫЙ ПЛАН",go,false)
+            add_button(self,x,open_y,scene_w,38,community and "ДАННЫЕ ПОСЕЛЕНИЯ" or "ОТКРЫТЬ ПОСЕЛЕНИЕ",go,true)
         end
     else
         local info=CIVILIZATION_EMPTY[Observatory.civilization_empty(self.world)]
@@ -4109,6 +4112,14 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local discovery=event.kind=="scientific_discovery" and require("scripts.chronicle_discovery").read(self.world,event)
     local practice=event.kind=="technology" and require("scripts.chronicle_subsistence").read(self.world,event)
     local rebuilding=event.source=="lifecycle" and require("scripts.chronicle_rebuilding").read(self.world,event)
+    local chapter_inheritance=(event.kind=="revival" or event.kind=="collapse_record")
+        and require("scripts.chronicle_inheritance").read(self.world,event)
+    if chapter_inheritance then
+        cause=cause or chapter_inheritance.link or chapter_inheritance.loss
+        if event.kind=="collapse_record" then
+            effect=chapter_inheritance.next or effect and effect.kind~="revival" and effect or nil
+        end
+    end
     local society_phase=event.source=="lifecycle" and event.region_id==0
         and type(event.society_id)=="string" and event.society_id~=""
         and (event.kind=="decline" or event.kind=="rebuilding" or rebuilding and event.kind=="flourishing")
@@ -4207,6 +4218,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     elseif founders_work and require("scripts.chronicle_founders_work").draw(self,ix,heading-192,image_width,287,
         founders_work,{box=add_box,text=add_text,button=add_button,colors=COLORS}) then
         -- The portrait is a reconstruction of the paid participant, not the invention.
+    elseif chapter_inheritance and require("scripts.chronicle_inheritance").draw(self,chapter_inheritance,ix,heading-192,image_width,287,
+        {box=add_box,text=add_text,colors=COLORS}) then
+        -- Terrain depicts the archived locations today, never a migration.
     elseif project_places then
         passage_sites.draw(self,project_places,ix,heading-192,image_width,287,
             {box=add_box,text=add_text,colors=COLORS},lesson_places~=nil)
@@ -4252,7 +4266,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         or (first or site or reserve_scene or turn_region or terrain_memory)
         and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
     local voice_title=alliance and alliance.title or terrain_memory and terrain_memory.title
+        or chapter_inheritance and chapter_inheritance.title
     local voice_body=alliance and alliance.body or terrain_memory and terrain_memory.body
+        or chapter_inheritance and chapter_inheritance.body
     if observed and (civic or observed.rule=="education_institution" or observed.rule=="settlement_expansion") then
         voice_title,voice_body=require("scripts.story_situation_facts").describe(event,self.world.chronicle.entries,self.world)
         if voice_body and self.android_probe and self.last_institution_story~=event then
@@ -4359,12 +4375,14 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 or project and project.support_project==cause and "ПОДДЕРЖКА ОБМЕНА"
                 or previous_research and cause.id==previous_research.id and "ПРЕЖНЕЕ ИССЛЕДОВАНИЕ"
                 or project and project.prepared_by==cause and "ПЕРЕОСНАЩЕНИЕ"
+                or chapter_inheritance and chapter_inheritance.link==cause and "НАСЛЕДИЕ ПРЕЖНЕГО ОБЩЕСТВА"
                 or rebuilding and rebuilding.previous==cause
                     and (rebuilding.kind=="rebuilding" and "НАЧАЛО УПАДКА" or "НАЧАЛО ВОССТАНОВЛЕНИЯ")
                 or alliance and alliance.peace==cause and "ЗАКЛЮЧЕНИЕ МИРА"
                 or hazard and "СВЯЗАННАЯ ЗАПИСЬ" or "ПРЕДЫСТОРИЯ"
+            local caption=chapter_inheritance and chapter_inheritance.link==cause and "Что сохранилось после распада" or nil
             draw_link(society_phase and heading-248 or exchange and heading-313 or reserve_scene and heading-285 or heading-219,
-                label,cause)
+                label,cause,caption)
         end
     elseif event.related_id then
         add_text(self,tx,exchange and heading-313 or heading-219,"Ранняя запись больше не хранится.",.49,COLORS.muted)
@@ -4381,6 +4399,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 print(("EON CHRONICLE LESSON WORK lesson=%d work=%d field=%s"):format(
                     event.id,effect.id,completed_joint.field))
             end
+        elseif chapter_inheritance and chapter_inheritance.next==effect then
+            draw_link(heading-281,"ПОЗДНЯЯ ЗАПИСЬ",effect,"Новое общество унаследовало часть знаний")
         elseif rebuilding and rebuilding.next==effect then
             draw_link(cause and heading-301 or heading-248,"ПОЗДНЯЯ ЗАПИСЬ",effect,
                 effect.kind=="flourishing" and "Расцвет общества" or "Возвращение упадка")

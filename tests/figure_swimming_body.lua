@@ -36,13 +36,20 @@ assert(face.file==choose and face.ratio>2 and shape(w)=="filter_b")
 step(w,114)
 local v=assert(R.select(w,1,9));local p=v.person
 assert(p.id=="lineage.civilization_1.9" and p.portrait.k==1271062809)
-local early=assert(Q.resolve(w,l,p,Q.date(w,l,p,133)))
 local a=assert(P.describe(l,p))
-assert(a.body==choose and P.civic_image(l,p,early)=="citizen_filter_swimming_bed" and p.adult_year==118)
-assert(early.year==114 and early.source==133)
+assert(a.body==choose and p.adult_year==118 and p.first_seen==112)
+assert(not Q.resolve(w,l,p,Q.date(w,l,p,133)) and not Q.resolve(w,l,p,Q.date(w,l,p)))
+local premature={form=1,kit=2,material="worked_stock",style=require("scripts.civic_technology_rules").subsistence.aquatic.technology,
+    source=133,material_source=133,year=114}
+assert(not P.civic_image(l,p,premature))
+assert(#G.rows({world=w,world_index=1},v)==0)
 step(w,142)
 v=assert(R.select(w,1,9));p=v.person
 local stamp=E.Save.boundary_stamp(w)
+local rows=G.rows({world=w,world_index=1},v)
+assert(#rows==2 and rows[1].kin_id==21 and not rows[1].event_id and rows[1].year==123 and rows[2].event_id==180)
+local early=rows[1].outfit
+assert(early.year==123 and early.source==133 and P.civic_image(l,p,early)=="citizen_filter_swimming_bed")
 local later=assert(Q.resolve(w,l,p,Q.date(w,l,p,180)))
 local b=assert(P.describe(l,p))
 assert(later.year==142 and later.source==180 and P.civic_image(l,p,later)=="citizen_filter_swimming_metal")
@@ -52,8 +59,7 @@ wrong.material_source=133;assert(not P.civic_image(l,p,wrong))
 wrong.material_source=180;wrong.style="Несуществующая технология";assert(not P.civic_image(l,p,wrong))
 assert(a.body==b.body and a.flip==b.flip and a.mark_x==b.mark_x and a.mark_y==b.mark_y and a.ratio==b.ratio)
 assert(p.parent_id and T.index(l,142).parents[9] and p.portrait.k==1271062809 and shape(w)=="filter_b")
-local rows=G.rows({world=w,world_index=1},v)
-assert(#rows==2 and rows[1].event_id==133 and rows[2].event_id==180)
+assert(not Q.resolve(w,l,p,Q.date(w,l,p,133)))
 assert(E.Save.boundary_stamp(w)==stamp)
 local lineage=l.portrait_base
 local source=lineage.f;lineage.f="filter_a"
@@ -76,7 +82,9 @@ assert(not P.reconstructed_body(l,p) and P.describe(l,p).file=="filter_b")
 assert(P.civic_image(l,p,early)=="citizen_filter_b_bed" and P.civic_image(l,p,later)=="citizen_filter_b_frame")
 local still=G.rows({world=w,world_index=1},v)
 assert(#still==2 and P.comparison_pair(l,p,still[1].outfit,still[2].outfit))
-assert(still[1].event_id==133 and still[2].event_id==180 and E.Save.boundary_stamp(w)==old_stamp)
+assert(still[1].kin_id==21 and not still[1].event_id and still[1].year==123
+    and still[1].outfit.source==133 and still[2].event_id==180 and E.Save.boundary_stamp(w)==old_stamp)
+assert(not P.civic_image(l,p,premature))
 lineage.body=choose
 assert(E.Save.boundary_stamp(w)==stamp)
 print("AQUATIC BODY AND GEAR",w.meta.seed,l.name,f.person.name,p.name,p.id,p.portrait.k,early.year,later.year,stamp,"old gallery distinct")
