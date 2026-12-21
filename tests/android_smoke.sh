@@ -181,7 +181,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_preview_y dossier_x dossier_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y story_open_y story_return_y story_text_x story_text_y story_map_x story_map_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_preview_y dossier_x dossier_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y civ_settlement_x civ_settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y story_open_y story_return_y story_text_x story_text_y story_map_x story_map_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -245,7 +245,12 @@ tree_left = margin + (tree_area - tree_width) / 2
 tree_sidebar_left = margin + tree_area + 28
 tree_sidebar_width = max(180, logical_width - tree_area - 2*margin - 28)
 founder_x = side_left + side_width * .10 + 17
-civ_scene_bottom = 540 - 100 - 540 * .263
+civ_scene_top = 540 - 100
+civ_scene_bottom = civ_scene_top - 540 * .263
+# Match the current Civilization buttons in both layouts: the primary
+# settlement entrance is above the scene; map/panorama toggles below it.
+civ_settlement_open_y = civ_scene_top - 17
+civ_map_toggle_y = civ_scene_bottom - 37
 founder_y = civ_scene_bottom - 79 + 1
 # Stay inside the button (3..31), below the transient Android status bar.
 settings_tap_y = 27
@@ -256,12 +261,12 @@ print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(species_layer), gui_y(layer_y), x(species_layer + 104), x(logical_width / 2), gui_y(540 * .40),
       x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
       x(margin + (logical_width - 2*margin - 42)/8), gui_y(310), x(logical_width/2), gui_y(59), x(logical_width - margin - 80), gui_y(540 - 76 - 28),
-      x(side_left + side_width / 2), gui_y(civ_scene_bottom - 37),
+      x(side_left + side_width / 2), gui_y(civ_settlement_open_y),
       x(margin + 80), gui_y(540 - 70), gui_y(79), x(region_x), gui_y(region_y), x(tree_left + tree_width / 2), y(114), x(side_left + side_width / 2), gui_y(101), x(margin + 68), y(78), x(side_left + side_width / 2), gui_y(47),
       x(side_left + side_width / 2), gui_y(540 - 70 - 164), gui_y(58), x(logical_width/2-131),
       x(map_left + map_width / 2 + 2.5 * planet_diameter / 16 * (1-(1/8)**2)**.5),
       gui_y(planet_y - planet_diameter / 16), gui_y(73),
-      x(tree_left + tree_width - 12 - 75), x(tree_left + 12 + (tree_width - 24) * .375), gui_y(325), x(side_left + side_width / 2), gui_y(540 - 117),
+      x(tree_left + tree_width - 12 - 75), x(tree_left + 12 + (tree_width - 24) * .375), gui_y(325), x(side_left + side_width / 2), gui_y(civ_map_toggle_y),
       x(margin + map_area - 55), gui_y(layer_y),
       x(map_left + map_width / 2 - 7.5 * full_diameter / 16 * (1-(7/8)**2)**.5),
       gui_y(overview_y_center + 7 * full_diameter / 16),
@@ -346,7 +351,7 @@ PY
     # Require a fresh view so a dropped tap cannot pass on that earlier marker.
     local settlement_views
     settlement_views=$(grep -Fc "EON ANDROID VIEW settlement" "$reports/$phase.log" || true)
-    tap_and_wait "$settlement_x" "$settlement_y" "EON ANDROID VIEW settlement" "$((settlement_views + 1))"
+    tap_and_wait "$civ_settlement_x" "$civ_settlement_y" "EON ANDROID VIEW settlement" "$((settlement_views + 1))"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-settlement.png"
     local city_views

@@ -36,8 +36,13 @@ local function verify(w,line,p,want)
     assert(#got==#want)
     for i,a in ipairs(want) do
         local row=got[i]
-        assert(row.year==a[1] and row.event_id==a[2] and row.outfit.kit==a[3] and row.is_current==false)
-        assert(same(S.date(w,line,p,row.event_id),row.when))
+        assert(row.year==a[1] and row.event_id==a[2] and row.kin_id==a.kin_id
+            and row.outfit.kit==a[3] and row.is_current==false)
+        if a.kin_id then
+            assert(same(row.when,{year=a[1],kin_id=a.kin_id}) and row.outfit.source==a.source)
+        else
+            assert(same(S.date(w,line,p,row.event_id),row.when))
+        end
         assert(same(S.resolve(w,line,p,row.when),row.outfit))
     end
     assert(E.Save.boundary_stamp(w)==before)
@@ -59,7 +64,10 @@ local ocean=assert(W.new_standard(1466206,true,true))
 step(ocean,142)
 local school,member=focus(ocean,9)
 assert(member.name=="Таран" and member.id=="lineage.civilization_1.9" and member.portrait.k==1271062809)
-verify(ocean,school,member,{{114,133,2},{142,180,3}})
+-- The society knew filtration in 114, four years before Taran reached adulthood.
+local early_date=assert(S.date(ocean,school,member,133))
+assert(early_date.year==114 and member.adult_year==118 and not S.resolve(ocean,school,member,early_date))
+local taran=verify(ocean,school,member,{{123,nil,2,kin_id=21,source=133},{142,180,3}})
 step(ocean,227)
 local person2=school.people[84]
 assert(person2.name=="Таиис" and person2.first_seen==192)
@@ -102,4 +110,4 @@ for i=1,math.floor(#reordered.chronicle.entries/2) do
     reordered.chronicle.entries[i],reordered.chronicle.entries[j]=reordered.chronicle.entries[j],reordered.chronicle.entries[i]
 end
 verify(reordered,rline,rp,{{147,82,1},{147,100,2}})
-print("EON FIGURE EPOCH HISTORY",p.name,first[1].event_id,first[2].event_id,member.name,133,180,ground_person.name,86,103)
+print("EON FIGURE EPOCH HISTORY",p.name,first[1].event_id,first[2].event_id,member.name,taran[1].kin_id,taran[1].outfit.source,taran[2].event_id,ground_person.name,86,103)
