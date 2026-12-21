@@ -157,7 +157,7 @@ function M.outcome(e,field)
         return reasons[m.reason]
     end
 end
-function M.receipt(r)
+function M.receipt(r,work)
     if not r or not labels[r.kind] then return end
     local data=r.data or {}
     local m=data.measure or {}
@@ -165,6 +165,8 @@ function M.receipt(r)
     if r.kind=="passage_signed" then
         note="Работа ещё не назначена. Казна и материалы не списаны."
         if finite(m.until_year) then note="Право действует до "..m.until_year.." года. Работа ещё не назначена." end
+        local why=work and work.available==false and work.work_possible==false and M.work_limit(work)
+        if why then note=note.."\n"..why end
     elseif r.kind=="passage_planned" then
         note=finite(m.year) and ("Назначено на "..m.year.." год. Работа ещё не состоялась.")
             or "Работа назначена, но ещё не состоялась."

@@ -432,7 +432,10 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         -- pigment, but don't warp an open grip out from under its handle.
         local warp=(f.plan or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond"
             or f.body=="grazer_upright" or f.body=="grazer_hump" or zoom) and 0 or f.flip
-        gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,warp,f.flip))
+        -- Mark this exact portrait plate (not its atlas precursor or
+        -- the settlement sprite). Its unwarped eye/claws are known UVs.
+        local body_tone=f.body=="grazer_hump" and .25 or warp
+        gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,body_tone,f.flip))
     end
     if f.plan then
         -- Morphology uses independent GUI children for the individual pigment.

@@ -138,8 +138,9 @@ local function quotes(w,region)
     return items
 end
 -- A signature grants a specific existing right, not an order. Resolve
--- its currently usable action by identity rather than by list position.
-local function signed_action(p,items)
+-- its current work quote by identity. A blocked quote explains the receipt
+-- but must not expose the shortcut or become an instruction to schedule.
+local function signed_work(p,items)
     local e=p.result
     local d=e and e.data
     if not (e and e.kind=="passage_signed" and e.region_id==p.region and d
@@ -147,7 +148,7 @@ local function signed_action(p,items)
         and finite(d.measure.until_year)) then return end
     for _,row in ipairs(items) do
         local q=row.quote
-        if row.flow=="passage_act" and q.command=="use" and q.available==true and not q.plan
+        if row.flow=="passage_act" and q.command=="use" and not q.plan
             and q.id==d.id and q.project==d.project and q.kind==d.mode and q.field==d.field
             and q.actor==d.actor and q.partner==d.partner and q.town==d.town and q.other==d.other
             and q.region==p.region and q.destination==d.destination and q.expires==d.measure.until_year then
@@ -632,7 +633,8 @@ function M.draw(s,g,u)
     if p.result then
         local x,top,bottom,w=scene(s,g,u,213)
         local e=p.result
-        local stage,note=Passage.receipt(e)
+        local work=signed_work(p,items)
+        local stage,note=Passage.receipt(e,work)
         local m=e.data and e.data.measure
         local duty=m and m.house_duty
         local named=type(duty)=="table" and type(duty.person)=="string" and type(duty.person_name)=="string"
@@ -645,8 +647,7 @@ function M.draw(s,g,u)
         u.text(s,x,top-94,"ГОД "..e.year..fee,.49,c.text)
         text(s,u,x,top-124,w-48,(named and note) or p.result_note or note or (stage and "Решение сохранено. Время не изменилось."
             or "Работы могут начаться в следующих ходах."),.51,c.muted)
-        local next_work=signed_action(p,items)
-        if next_work then
+        if work and work.available==true then
             local wing=math.min(108,(w-54)*.23)
             local body=math.min(250,w-2*wing-58)
             u.button(s,x-w*.5+18+wing*.5,bottom+26,wing,34,"К СПИСКУ","projects_list",false)
@@ -1120,8 +1121,8 @@ function M.action(s,action,persist,focus,return_house,return_paid)
             end
         elseif action=="projects_signed_work" then
             if p.result and p.result.kind=="passage_signed" then
-                local work=signed_action(p,Passage.entries(s.world,p.region))
-                if work then
+                local work=signed_work(p,Passage.entries(s.world,p.region))
+                if work and work.available==true then
                     p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=work,"passage_act",nil,nil,nil,nil
                 end
             end

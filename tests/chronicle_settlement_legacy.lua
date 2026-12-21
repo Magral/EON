@@ -3,6 +3,7 @@ local W=require "scripts.world_slots"
 local T=require "scripts.civilization_turn"
 local Rules=require "scripts.situation_rule_catalog"
 local Story=require "scripts.story_situation_facts"
+local View=require "scripts.chronicle_situation_view"
 local function copy(t)
     if type(t)~="table" then return t end
     local out={}
@@ -14,7 +15,7 @@ if not bundled then
     local files={}
     sys={save=function(k,t) files[k]=copy(t);return true end,load=function(k) return copy(files[k] or {}) end}
 end
-local cases={{1047290,199,168,117,100,93,109,110},{3874973,205,269,119,143,97,81,82}}
+local cases={{1047290,199,168,117,100,93,109,110},{3874973,205,269,119,143,97,81,82},{15050,273,232,150,120,29,28,12}}
 local function run(q)
     local seed,year,id,prior_year,prior_id,a,b,c=unpack(q)
     local w=assert(W.new_standard(seed,true,true))
@@ -57,6 +58,31 @@ local function run(q)
     local f=assert(find(fresh,id))
     local reused,reused_body=Story.describe(f,fresh.chronicle.entries)
     assert(stamp==E.Save.boundary_stamp(fresh) and reused==title and reused_body==body)
+    local note=assert(View.read(f,fresh))
+    local sites=assert(View.expansion_landscapes(fresh,f))
+    assert(sites[1].region==fresh.planet.map.regions[b] and sites[2].region==fresh.planet.map.regions[c])
+    local seen,texts={},{}
+    local function step(_,_,_,line) texts[#texts+1]=line end
+    local ui={colors={},box=yes,text=step,habitat=function(_,region,x,y,width,height,layout,caption)
+        assert(layout.local_climate and not caption and width>0 and height>0)
+        seen[#seen+1]={id=region.id,x=x}
+    end}
+    View.draw({world=fresh},300,200,396,287,note,ui)
+    assert(#seen==2 and seen[1].id==b and seen[2].id==c and seen[1].x<seen[2].x)
+    assert(table.concat(texts," "):find("ПО ТЕКУЩЕЙ СРЕДЕ",1,true))
+    seen={}
+    View.draw({world=fresh},100,100,200,145,note,ui);assert(#seen==0)
+    assert(not View.expansion_landscapes(fresh,copy(f)))
+    local altered=copy(fresh)
+    local printed=assert(find(altered,id))
+    printed.situation=nil
+    assert(not View.expansion_landscapes(altered,printed))
+    altered=copy(fresh)
+    local relocated=assert(find(altered,id))
+    relocated.situation.actors[2].region_id=b
+    assert(not View.expansion_landscapes(altered,relocated))
+    assert(stamp==E.Save.boundary_stamp(fresh))
+    print("EON PROCEDURAL CHRONICLE LANDSCAPES",seed,id,b,sites[1].label,c,sites[2].label)
     -- Same region is not the same town; contradictory earlier history can
     -- never replace the weaker, independently supported present expansion.
     for _,mode in ipairs({"missing older page","duplicate earlier ID","duplicate current ID",

@@ -297,3 +297,75 @@ do
     assert(stamp(paid)==before_paid)
     print("SCHOOL TREATY SUBJECTS",paid.meta.seed,paid.meta.year,11,12,4)
 end
+
+-- Natural 69651375, ordinary Turn: a route can yield a signed right without
+-- a usable order. Keep the current supplier reason visible on that receipt.
+do
+    local function step(world)
+        local r=assert(T.start(world))
+        while r.phase=="seeking" do world,r=T.advance_detached(world,function()return true end);assert(world,r) end
+        if r.phase=="choice" and r.choice_kind=="creator" then
+            assert(E.Creator.choose(world,r.choice_id,"observe"));E.Chronicle.collect(world)
+        elseif r.phase=="choice" and r.choice_kind=="community" then
+            world=assert(T.resolve_community(world,r.choice_id,"delegate",function()return true end))
+        end
+        return world
+    end
+    local function at(world,year)
+        for _=1,800 do
+            if world.meta.year>=year then assert(world.meta.year==year,world.meta.year);return world end
+            world=step(world)
+        end
+        error("ordinary turn did not reach blocked procurement")
+    end
+    local seed,region,dest=69651375,65,66
+    local w=at(assert(W.new_standard(seed,true,true)),470)
+    local project
+    for _,q in ipairs(T.strategic_offers(w,region)) do
+        if q.family=="partnership" and q.destination==dest and q.available then project=q end
+    end
+    w=at(assert(T.support_project(w,assert(project),function()return true end)),474)
+    assert(w.meta.year==474)
+    local before,s=stamp(w),host(w,region)
+    draw(s);press(s,"projects_open")
+    local found
+    for _=1,10 do
+        local buttons=draw(s)
+        for i,row in ipairs(s.projects_sheet.visible) do
+            if row.flow=="passage_sign" and row.quote.kind=="materials" and row.quote.destination==dest then
+                local q=row.quote
+                assert(not q.consent and not q.work_possible and q.work_reason=="supplier_stock" and q.price==.12)
+                press(s,"projects_pick_"..i);found=true;break
+            end
+        end
+        if found or not buttons.projects_next then break end
+        press(s,"projects_next")
+    end
+    assert(found)
+    local blocker="У поставщика сейчас нет излишка материалов."
+    local actions,before_sign=draw(s)
+    assert(actions.projects_confirm and before_sign:find(blocker,1,true))
+    press(s,"projects_confirm",function(nextw)
+        assert(nextw.meta.year==474 and nextw.creator.influence==w.creator.influence)
+        local buyer,b=E.Civilization.region(w,region)
+        local vendor,h=E.Civilization.region(w,dest)
+        local bb,bs=E.Civilization.region(nextw,region)
+        local vv,hs=E.Civilization.region(nextw,dest)
+        assert(buyer.materials==bb.materials and vendor.materials==vv.materials
+            and b.treasury==bs.treasury and h.treasury==hs.treasury)
+        return E.Save.save(nextw,"material-right")
+    end)
+    assert(s.projects_sheet.result.kind=="passage_signed" and #T.passage_journal(s.world)==1)
+    local btn,memo=draw(s)
+    assert(memo:find("ДОГОВОР ПОДПИСАН",1,true) and not btn.projects_signed_work)
+    assert(memo:find("Право действует до 477 года.",1,true) and memo:find(blocker,1,true))
+    local actual=s.projects_sheet.result
+    local wrong=copy(actual);wrong.data.other="unrelated";s.projects_sheet.result=wrong
+    local gone,wrong_note=draw(s)
+    assert(not gone.projects_signed_work and not wrong_note:find(blocker,1,true))
+    s.projects_sheet.result=actual
+    press(s,"projects_signed_work")
+    assert(s.projects_sheet.result==actual and not s.projects_sheet.quote)
+    assert(stamp(s.world)==stamp(assert(E.Save.load("material-right"))) and stamp(w)==before)
+    print("BLOCKED PROCUREMENT RECEIPT",seed,474,region,dest,477,"supplier_stock")
+end

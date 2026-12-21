@@ -5104,18 +5104,16 @@ local function draw_outcome(self, g)
     local width = g.width - g.margin * 2
     local heading = g.height - 76
     local planet_width = width * .327
-    local globe_x, globe_y = g.margin + planet_width * .5, g.height - 248
-    local globe_diameter = math.min(268, planet_width - 24)
+    local globe_x = g.margin + planet_width * .5
+    local globe_y = g.height - (info.outcome and 202 or 248)
+    local globe_diameter = math.min(info.outcome and 258 or 268, planet_width - 24)
     local detail_width = width * .655
     local detail_x = g.width - g.margin - detail_width * .5
     local tint = final and COLORS.selected or COLORS.accent
 
     add_text(self, center, heading, view.title, .72, tint)
-    add_text(self, center, heading - 28, (final and "ПЕРВЫЙ ИТОГ" or "ТЕКУЩЕЕ СОСТОЯНИЕ") ..
-        "  ·  ГОД " .. integer(stats.year), .47, COLORS.text)
-    if info.outcome then
-        add_button(self, g.margin + 75, heading - 20, 144, 28,
-            final and "ПОКАЗАТЬ СЕЙЧАС" or "ПЕРВЫЙ ИТОГ", "outcome_live", false)
+    if not info.outcome then
+        add_text(self, center, heading - 28, "ТЕКУЩЕЕ СОСТОЯНИЕ  ·  ГОД " .. integer(stats.year), .47, COLORS.text)
     end
     add_button(self, g.width - g.margin - 80, heading - 28, 156, 28,
         self.outcome_achievements and "ОБЗОР" or "ПОДРОБНОСТИ", "outcome_achievements", self.outcome_achievements)
@@ -5123,22 +5121,46 @@ local function draw_outcome(self, g)
     local world = self.world
     -- The generator has only today's map, not an archived panorama. Label
     -- the globe independently of whichever data snapshot is being read.
-    life_frame(self,globe_x,291,planet_width,238,COLORS.migration)
+    local globe_bottom = info.outcome and 174 or 172
+    local globe_top = info.outcome and heading + 12 or 410
+    life_frame(self,globe_x,(globe_top+globe_bottom)*.5,planet_width,globe_top-globe_bottom,COLORS.migration)
     draw_world_preview(self, { seed = world.meta.seed, year = math.floor(world.meta.year / 8),
         preview = { regions = world.planet.map.regions } }, 0, globe_x, globe_y, globe_diameter)
-    add_box(self,globe_x,177,planet_width-10,32,COLORS.panel)
-    add_text(self,globe_x,182,"ПЛАНЕТА СЕЙЧАС  ·  ГОД "..integer(world.meta.year),.44,COLORS.text)
-    add_text(self,globe_x,170,"СИД "..tostring(world.meta.seed),.35,COLORS.muted)
+    local globe_label = info.outcome and 187 or 177
+    add_box(self,globe_x,globe_label,planet_width-10,32,COLORS.panel)
+    add_text(self,globe_x,globe_label+5,"ПЛАНЕТА СЕЙЧАС  ·  ГОД "..integer(world.meta.year),.44,COLORS.text)
+    add_text(self,globe_x,globe_label-7,"СИД "..tostring(world.meta.seed),.35,COLORS.muted)
+
+    if info.outcome then
+        -- The two snapshots are a single selector above both the overview and
+        -- its details. Only the other snapshot invokes the existing toggle.
+        local stamp_y = heading - 59
+        local stamp_w = (detail_width - 8) * .5
+        local function stamp(cx, active, label, year)
+            if active then
+                add_box(self, cx, stamp_y, stamp_w, 30, tint)
+                add_box(self, cx, stamp_y + 1, stamp_w - 2, 26, COLORS.panel_alt)
+            else
+                add_button(self, cx, stamp_y, stamp_w, 30, nil, "outcome_live", false)
+            end
+            add_text(self, cx, stamp_y, label .. "  ·  " .. integer(year) .. " г.",
+                .53, active and tint or COLORS.text)
+        end
+        stamp(detail_x - (stamp_w + 8) * .5, final, "ПЕРВЫЙ ИТОГ", info.outcome.year)
+        stamp(detail_x + (stamp_w + 8) * .5, not final, "СЕЙЧАС", info.current.year)
+    end
 
     if self.outcome_achievements then
-        add_box(self, detail_x, 296, detail_width, 222, COLORS.panel)
-        add_box(self, detail_x, 406, detail_width, 2, tint)
+        local top = info.outcome and 388 or 406
+        add_box(self, detail_x, (top + 186) * .5, detail_width, top - 184, COLORS.panel)
+        add_box(self, detail_x, top, detail_width, 2, tint)
         local best = stats.best
         local lx = detail_x - detail_width * .245
         local rx = detail_x + detail_width * .245
-        add_text(self, lx, 386, "УСЛОВИЯ ЗРЕЛОСТИ", .48, COLORS.selected)
-        add_text(self, rx, 386, "ДОСТИЖЕНИЯ", .48, COLORS.accent)
-        add_box(self, detail_x, 290, 1, 202, COLORS.border)
+        local label_y = top - (info.outcome and 12 or 20)
+        add_text(self, lx, label_y, "УСЛОВИЯ ЗРЕЛОСТИ", .48, COLORS.selected)
+        add_text(self, rx, label_y, "ДОСТИЖЕНИЯ", .48, COLORS.accent)
+        add_box(self, detail_x, info.outcome and 281 or 290, 1, top - 204, COLORS.border)
         if best then
             add_text(self, lx, 363, best.passed .. " / " .. #best.checks .. " УСЛОВИЙ", .48, COLORS.text)
             for i, check in ipairs(best.checks) do
@@ -5157,22 +5179,14 @@ local function draw_outcome(self, g)
                 .40, year and COLORS.accent or COLORS.muted)
         end
     else
-        life_frame(self,detail_x,366,detail_width,87,tint)
         if info.outcome then
-            local edge=detail_x-detail_width*.5
-            local half=detail_width*.5-10
-            local label_y=386
-            local function stamp(cx,active,label,year)
-                add_box(self,cx,label_y,half,23,active and COLORS.panel_alt or COLORS.panel)
-                if active then add_box(self,cx,label_y-11,half,2,tint) end
-                add_text(self,cx,label_y,label.." · "..integer(year).." г.",.46,active and tint or COLORS.muted)
-            end
-            stamp(edge+detail_width*.25,final,"ПЕРВЫЙ ИТОГ",info.outcome.year)
-            stamp(edge+detail_width*.75,not final,"СЕЙЧАС",info.current.year)
+            life_frame(self,detail_x,353,detail_width,62,tint)
+            history_wrap(self,detail_x,368,detail_width-39,view.reason,.58,COLORS.text)
         else
+            life_frame(self,detail_x,366,detail_width,87,tint)
             add_text(self,detail_x,386,"ИСТОРИЯ ПРОДОЛЖАЕТСЯ",.48,COLORS.accent)
+            history_wrap(self,detail_x,367,detail_width-34,view.reason,.54,COLORS.text)
         end
-        history_wrap(self,detail_x,367,detail_width-34,view.reason,.54,COLORS.text)
 
         local best=stats.best
         local tiles={

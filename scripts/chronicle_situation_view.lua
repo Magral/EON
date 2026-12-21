@@ -1,5 +1,6 @@
 -- Historical evidence shown through the normal Chronicle list and detail.
--- No live civilization or region is looked up to fill a missing old fact.
+-- Current terrain can illustrate a confirmed place, never fill a missing
+-- historical fact or imply that buildings, people or routes looked that way.
 local Catalog=require "scripts.situation_rule_catalog"
 local Creator=require "scripts.creator"
 local CivicArrival=require "scripts.civic_arrival"
@@ -157,7 +158,7 @@ function M.read(entry,world,civic)
         return {family="ПОСЕЛЕНИЯ",rule=proof.rule_id,region=founding.region_id,
             caption=caption,short_caption=short_caption,from_region=source.region_id,before=from,after=to,short_before=from,short_after=to,
             before_label="ОТКУДА",after_label="КУДА",
-            metric="ПЕРЕСЕЛИЛИСЬ: "..arrived.population,
+            expansion_entry=entry,metric="ПЕРЕСЕЛИЛИСЬ: "..arrived.population,
             place="Пища на старте: "..amount(arrived.food).." ед.",
             note=("Материалы: %s списано, %s на новом месте"):format(
                 amount(proof.costs[1].amount),amount(arrived.materials)),
@@ -175,9 +176,73 @@ function M.read(entry,world,civic)
     end
 end
 
+-- An autonomous expansion receipt identifies two sites. Only the terrain
+-- comes from the current world; it is not a reconstruction of past activity.
+function M.expansion_landscapes(w,entry)
+    local meta=w and w.meta
+    local h=w and w.chronicle
+    local map=w and w.planet and w.planet.map
+    if not (meta and type(meta.year)=="number" and h and type(h.entries)=="table"
+        and map and type(map.regions)=="table" and type(entry)=="table"
+        and entry.source=="civilization" and entry.kind=="settlement"
+        and type(entry.id)=="number" and entry.id>=1 and entry.id%1==0
+        and type(entry.year)=="number" and entry.year>=1 and entry.year%1==0
+        and entry.year<=meta.year) then return end
+    local retained
+    for _,other in ipairs(h.entries) do
+        if type(other)=="table" and other.id==entry.id then
+            if retained or other~=entry then return end
+            retained=true
+        end
+    end
+    if not retained then return end
+    local q=Catalog.observation(entry)
+    if not q or q.rule_id~="settlement_expansion" then return end
+    local a,b=q.actors[1],q.actors[2]
+    -- If a town still exists, its own ID must agree with the archived place.
+    -- The panorama needs neither modern buildings nor a surviving town.
+    for _,t in ipairs(w.civilization and w.civilization.settlements or {}) do
+        if t.id==a.id and t.region_id~=a.region_id or t.id==b.id and t.region_id~=b.region_id then return end
+    end
+    local Art=require "scripts.chronicle_art"
+    local place=require("scripts.figure_settlement_story").place
+    local origin,destination=place(w,a.region_id),place(w,b.region_id)
+    if not (origin and destination and Art.habitat_region(w,origin.region)
+        and Art.habitat_region(w,destination.region)) then return end
+    return {origin,destination}
+end
+
+local function draw_expansion_landscapes(s,x,y,w,h,places,o,u)
+    local C=u.colors
+    local top=y+h*.5
+    local cell=(w-24)/2
+    local image_height=h-121
+    local image_top=top-58
+    local art={box=u.box,text=u.text,colors=C,panorama=true,local_climate=true,meadow_bank=true}
+    local paint=u.habitat or require("scripts.chronicle_art").habitat
+    u.box(s,x,y,w,h,C.panel_alt)
+    u.box(s,x,top-5,w-12,2,C.accent)
+    u.text(s,x,top-19,"ПЕЙЗАЖИ МЕСТ ПЕРЕСЕЛЕНИЯ",.54,C.accent)
+    u.text(s,x,top-36,o.metric,.46,C.muted)
+    for i,place in ipairs(places) do
+        local cx=x+(i==1 and -1 or 1)*(cell+8)/2
+        local ink=i==1 and C.text or C.selected
+        u.text(s,cx,top-50,i==1 and "ОТКУДА УШЛИ" or "ГДЕ ОСНОВАЛИ ПОСЁЛОК",.47,ink)
+        u.box(s,cx,image_top-image_height*.5,cell+2,image_height+2,C.border)
+        paint(s,place.region,cx,image_top-image_height*.5,cell,image_height,art,false)
+        local at=image_top-image_height-10
+        u.text(s,cx,at,("РЕГИОН %d · %s"):format(place.region.id,place.label),.47,ink)
+    end
+    u.text(s,x,y-h*.5+39,"ПО ТЕКУЩЕЙ СРЕДЕ · НЕ СНИМОК СОБЫТИЯ",.42,C.muted)
+    u.text(s,x,y-h*.5+23,o.place,.46,C.text)
+    u.text(s,x,y-h*.5+10,o.note,.44,C.muted)
+end
+
 function M.draw(s,x,y,w,h,o,u)
     local C=u.colors
     local wide=w>310 and h>180
+    local places=wide and h>=250 and o.expansion_entry and M.expansion_landscapes(s.world,o.expansion_entry)
+    if places then return draw_expansion_landscapes(s,x,y,w,h,places,o,u) end
     local step=math.min(w*.255,118)
     u.box(s,x,y,w,h,C.panel_alt)
     u.box(s,x,y+h*.47,w*.94,2,C.accent)

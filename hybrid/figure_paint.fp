@@ -16,6 +16,25 @@ void main(){
         delta.x=(family_ink.w-.5)*.11*spot(p,vec2(-.18,.0),vec2(.30,.45));
         delta*=max(vec2(0.),min(vec2(1.),(.5-abs(p))*18.0));
     }
+    bool broad_grazer=abs(figure_mark.z-.25)<.08;
+    vec2 shade_point=p;
+    if(broad_grazer){
+        // A slight, bounded turn at the surviving plate-and-neck joint:
+        // raise the existing nose instead of turning this grazer into a
+        // human face. Its eyes, throat, shield and working limbs stay attached.
+        vec2 hinge=vec2(.153,.282);
+        vec2 head=p-hinge;
+        vec2 q=head*vec2(.800,1.);
+        vec2 leaned=vec2(.978*q.x+.208*q.y,-.208*q.x+.978*q.y)/vec2(.800,1.);
+        float weight=spot(p,vec2(.278,.314),vec2(.163,.123));
+        delta+=(leaned-head)*weight;
+        shade_point=p+delta;
+        // Widen the existing eye's visible lid opening, once, in the
+        // opaque face only. The muzzle, brow crest and body outline never
+        // move, and normal-sized atlas silhouettes are untouched.
+        vec2 face=shade_point-vec2(.255,.329);
+        delta+=face*vec2(-.33,-.43)*spot(face,vec2(0.),vec2(.052,.026));
+    }
     vec2 sample_uv=uv+dFdx(uv)*delta.x*figure_mark.w*figure_frame.z+dFdy(uv)*delta.y*figure_frame.w;
     vec4 c=texture(texture_sampler,sample_uv);
     vec3 base=c.rgb/max(c.a,.001);
@@ -36,5 +55,22 @@ void main(){
     vec3 coat_color=mix(base,vec3(lum),.38)*fig_ratio*mix(.81,1.22,figure_mark.y);
     vec3 ink=mix(base,mantle_color,mantle*.70*light);
     ink=mix(ink,coat_color,coat*.91*light);
+    // On the broad grazer, the heavy brow and rounded grasping pads
+    // fall into the same midtone at portrait size. Keep the painted
+    // glints, eyes and digits: grade only these fixed regions, never alpha,
+    // pose, local pigment key, or the overlays that contact the hands.
+    if(broad_grazer){
+        float eye=spot(shade_point,vec2(.258,.329),vec2(.032,.016));
+        float amber=smoothstep(.15,.43,lum)*(1.-smoothstep(.72,.93,lum));
+        float bright=smoothstep(.47,.85,lum);
+        ink*=1.+eye*(.26*amber+.27*bright-.20*(1.-smoothstep(.08,.25,lum)));
+        ink=mix(ink,ink*vec3(1.13,1.05,.82),eye*amber*.48);
+        float nearpads=spot(p,vec2(.045,-.038),vec2(.086,.068));
+        float farpads=spot(p,vec2(.262,-.060),vec2(.082,.068));
+        float palms=max(nearpads,farpads);
+        // Dark pad join and brighter pad rim, not an added finger line.
+        float relief=smoothstep(.23,.48,lum)-.65*(1.-smoothstep(.11,.29,lum));
+        ink*=1.+palms*.29*relief;
+    }
     color_out=vec4(clamp(ink,0.,1.)*paint_color.rgb*c.a,c.a)*paint_color.a;
 }
