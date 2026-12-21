@@ -13,7 +13,14 @@ local eon_turn_proof_actions = {
 local function eon_turn_proof_wanted(a)
     return eon_turn_proof_actions[a] or a:match("^creator_choice_%d+_observe$")
 end
+local function eon_turn_proof_hit(s,a,input)
+    if not eon_turn_proof_enabled(s) then return end
+    print(("EON TURN PROBE HIT %d %s %.2f %.2f"):format(
+        s.eon_turn_proof_serial or 0,a,input.screen_x or -1,input.screen_y or -1))
+end
+
 render = function(s)
+    s.eon_turn_proof_hit=eon_turn_proof_hit
     eon_turn_proof_original_render(s)
     if not eon_turn_proof_enabled(s) or s.turn_driving then return end
     local ww, hh = window.get_size()
@@ -45,9 +52,4 @@ render = function(s)
     s.eon_turn_proof_scene=scene
     s.eon_turn_proof_serial=(s.eon_turn_proof_serial or 0)+1
     print(("EON TURN PROBE FRAME %d %s"):format(s.eon_turn_proof_serial,scene))
-end
-local function eon_turn_proof_hit(s,a,input)
-    if not eon_turn_proof_enabled(s) then return end
-    print(("EON TURN PROBE HIT %d %s %.2f %.2f"):format(
-        s.eon_turn_proof_serial or 0,a,input.screen_x or -1,input.screen_y or -1))
 end

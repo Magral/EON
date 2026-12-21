@@ -77,7 +77,7 @@ function M.at_founding(world,society,town,e)
     -- this attested origin, not a second event stream or a second figure.
     line.founding={version=1,event_id=h.sequence,person_id=p.id,region_id=town.region_id,
         settlement_id=town.id,society_id=society.id,year=e.year,cohort=town.population}
-    require("hybrid.figure_portrait").record_founding_body(line)
+    require("hybrid.figure_portrait").record_founding_body(line,world)
     if not c.figures_work_enabled then Archive.enable(line) end
 end
 

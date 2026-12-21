@@ -709,3 +709,32 @@ local function course_access(seed,year,teacher,learner,finished_year,available)
 end
 course_access(1047290,127,93,109,129,false)
 course_access(1466206,117,75,76,119,true)
+
+-- Two natural, simultaneously available school programs may share a price and
+-- a name. The ordinary Projects list must distinguish their real recipients
+-- before opening either detail. Reading every page does not advance time.
+do
+    local w=assert(W.new_standard(1466206,true,true))
+    while w.meta.year<133 do w=ordinary_stop(w) end
+    assert(w.meta.year==133)
+    local stamp=assert(E.Save.boundary_stamp(w))
+    local s=open(w,75)
+    local visited,targets={},{}
+    while not visited[s.projects_sheet.page] do
+        visited[s.projects_sheet.page]=true
+        local buttons,labels=draw(s)
+        for _,item in ipairs(s.projects_sheet.visible) do
+            local q=item.quote
+            if q.family=="outreach_program" and q.available then
+                local label="Выездное обучение → регион "..q.destination
+                assert(labels:find(label,1,true),"same-price course lacks actual recipient: "..label)
+                assert(not targets[q.destination] and q.cost==6)
+                targets[q.destination]=true
+            end
+        end
+        if not buttons.projects_next then break end
+        press(s,"projects_next")
+    end
+    assert(targets[76] and targets[91] and E.Save.boundary_stamp(w)==stamp)
+    print("SCHOOL LIST RECIPIENTS", w.meta.seed,w.meta.year,75,76,91)
+end

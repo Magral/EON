@@ -51,7 +51,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: python3 -B tests/android_turn_family.py "$RUNNER_TEMP/eon-turn-family/EON/EON.apk" build/android-turn-family
+          script: python3 -B tests/android_turn_family.py --ground-resume "$RUNNER_TEMP/eon-turn-family/EON/EON.apk" build/android-turn-family
       - name: Upload screenshots and logs only
         if: always()
         uses: actions/upload-artifact@v4

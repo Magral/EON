@@ -83,6 +83,13 @@ function M.describe(q,origin,institution,target,field)
     if (q.family=="outreach_program" or q.family=="outreach_lesson") and origin and target then
         local who=q.family=="outreach_program" and "Кого можно будет обучить" or "Получатель знаний"
         p.evidence=who..": поселение региона "..q.destination.."."
+        -- Unlike the detail card, the ordinary project list has no recipient
+        -- line. Two simultaneously available courses can share a title and fee.
+        if q.family=="outreach_program" and origin~=target and q.region~=q.destination and origin.id==q.town and target.id==q.other
+            and origin.region_id==q.region and target.region_id==q.destination
+            and origin.civilization_id==q.actor and target.civilization_id==q.partner then
+            p.list_title=p.title.." → регион "..q.destination
+        end
     end
     if first[q.family] then
         p.note="У школы одна программа за раз. Эхо списывается разово; ход не начинается."

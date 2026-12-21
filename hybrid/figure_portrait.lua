@@ -51,11 +51,48 @@ local bodies={
     filter_b_swimming={source="filter_b",species="filter_feeder",flat_branches=true,pixels={1024,396}},
 }
 local ordinary_bodies={burrow="burrow_upright",filter_b="filter_b_swimming",plant="plant_mobile_frond",grazer_a="grazer_upright",grazer_b="grazer_hump"}
+-- A flat daughter grazer may look unlike the root. Preserve one matched
+-- split index with the family's own plate at founding; do not infer anatomy
+-- by parsing a taxon name, the parent's picture, or today's ecological state.
+local function founding_grazer_split(w,l)
+    local bio=w and w.planet and w.planet.biosphere
+    local b=l and l.portrait_base
+    if not (bio and w.meta and type(w.meta.seed)=="number" and b and type(l.origin_year)=="number"
+        and b.s==l.species_id and type(b.s)=="string" and b.s:match("^grazer_s%d+$")
+        and (b.f=="grazer_a" or b.f=="grazer_b") and not b.kind and not b.parts) then return end
+    local child
+    for _,s in ipairs(bio.species or {}) do
+        if s.id==b.s then if child then return end;child=s end
+    end
+    if not (child and child.parent_species_id=="grazer" and child.role=="herbivore"
+        and type(child.parent_lineage_id)=="string" and type(child.origin_year)=="number"
+        and child.origin_year>=0 and child.origin_year<=l.origin_year) then return end
+    local file,_,_,_,plan=Fauna.shape(child,w.meta.seed)
+    if file~=b.f or plan then return end
+    local id
+    for _,e in ipairs(bio.speciation_log or {}) do
+        if e.child_species_id==child.id then
+            if id or type(e.id)~="number" or e.id%1~=0 or e.id<1
+                or b.s~="grazer_s"..e.id or e.parent_species_id~=child.parent_species_id
+                or e.parent_lineage_id~=child.parent_lineage_id or e.year~=child.origin_year
+                or e.child_lineage_id~=child.parent_lineage_id.."/S"..e.id then return end
+            -- Later ordinary mutations append /N to this same species;
+            -- never let those become additional founder generations.
+            local ancestry=child.lineage_id
+            if type(ancestry)~="string" or ancestry:sub(1,#e.child_lineage_id)~=e.child_lineage_id
+                or ancestry:sub(#e.child_lineage_id+1):gsub("/%d+","")~="" then return end
+            id=e.id
+        end
+    end
+    return id
+end
 local function body_origin(l,kind)
     local recipe=bodies[kind]
     local b,o=l and l.portrait_base,l and l.founding
     local founder=l and l.people and l.people[1]
     local taxon=recipe and b and type(b.s)=="string" and (b.s==recipe.species
+        or recipe.species=="grazer" and type(b.split)=="number" and b.split>=1
+            and b.split%1==0 and b.s=="grazer_s"..b.split
         or recipe.flat_branches and b.s:match("^"..recipe.species.."_s%d+$")~=nil)
     return taxon and b.v==1 and b.f==recipe.source and l.species_id==b.s
         and b.kind==nil and b.parts==nil
@@ -64,9 +101,12 @@ local function body_origin(l,kind)
         and founder and founder.id==o.person_id and founder.first_seen==o.year
         and founder.species_id==b.s and founder.lineage_id==l.id
 end
-function M.record_founding_body(line)
+function M.record_founding_body(line,w)
     local body=line.portrait_base and ordinary_bodies[line.portrait_base.f]
-    if body_origin(line,body) and not line.portrait_base.body then line.portrait_base.body=body end
+    local b=line.portrait_base
+    if not b or b.body then return end
+    b.split=founding_grazer_split(w,line)
+    if body_origin(line,body) then b.body=body else b.split=nil end
 end
 function M.reconstructed_body(l,p)
     local body=l and l.portrait_base and l.portrait_base.body

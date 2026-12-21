@@ -91,7 +91,7 @@ function M.draw(self,g,v,view,ui)
     local w=self.world
     local current=v.line.people[view.selected]
     local legend=#view.nodes==1 and "Других подтверждённых связей пока нет"
-        or "Линия связывает родителя и ребёнка. Под именем указан год первой записи."
+        or "Золотые линии: родитель и дети выбранного. Под именем — год первой записи."
     local names=require "scripts.species_names"
     local species=w and current.lineage_id==v.line.id and current.species_id==v.line.species_id
         and names.find(w,v.line.species_id)
@@ -172,7 +172,7 @@ function M.draw(self,g,v,view,ui)
         return graph_cx-graph_span*.5+graph_span*n.x,y0-spacing*n.depth
     end
     -- Orthogonal connectors on their own layer, behind every nameplate.
-    local selected_link
+    local nearby={}
     local function connector(link,ink,size)
         local ax,ay=point(view.by_index[link[1]])
         local bx,by=point(view.by_index[link[2]])
@@ -182,11 +182,13 @@ function M.draw(self,g,v,view,ui)
         if math.abs(bx-ax)>1 then ui.box(self,(ax+bx)*.5,mid,math.abs(bx-ax),size,ink) end
         ui.box(self,bx,(mid+b)*.5,size,mid-b,ink)
     end
+    -- Draw secondary branches first, so an immediate relative stays clear
+    -- when the two connectors share a short trunk. Highlight only real edges.
     for _,link in ipairs(view.edges) do
-        if link[2]==view.selected and link[1]==view.parent then selected_link=link
-        else connector(link,C.accent,2) end
+        if link[1]==view.selected or link[2]==view.selected then nearby[#nearby+1]=link
+        else connector(link,C.muted,2) end
     end
-    if selected_link then connector(selected_link,C.selected,4) end
+    for _,link in ipairs(nearby) do connector(link,C.selected,4) end
     for _,n in ipairs(view.nodes) do
         local p=n.person;local x,y=point(n);local on=n.index==view.selected
         ui.box(self,x,y,nodew,nodeh,on and C.selected or C.border)

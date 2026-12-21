@@ -4013,6 +4013,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local milestone=milestone_kind and read_society_milestone(self.world,event)
     local disaster=ChronicleView.disaster(self.world,event)
     local project=ChronicleView.project_result(event,self.world.chronicle.entries,self.world)
+    local practice=event.kind=="technology" and require("scripts.chronicle_subsistence").read(self.world,event)
     local rebuilding=event.kind=="rebuilding" and require("scripts.chronicle_rebuilding").read(self.world,event)
     local society_phase=event.source=="lifecycle" and event.region_id==0
         and type(event.society_id)=="string" and event.society_id~=""
@@ -4169,14 +4170,14 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     history_wrap(self,tx,heading-83,tw,origin_scene and "Первые жители" or founder and Story.names.display(self.world.meta.seed,founder)
         or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or voice_title
         or disaster and disaster.title or milestone and milestone.title or edit and edit.family and edit.title
-        or rebuilding and rebuilding.title or project and project.title or event.title,.74,COLORS.selected)
+        or rebuilding and rebuilding.title or project and project.title or practice and event.detail or event.title,.74,COLORS.selected)
     if rebuilding then
         local subject=require("scripts.chronicle_rebuilding").subject(self.world,event)
         if subject~=event.title then history_wrap(self,tx,heading-111,tw,subject,.55,COLORS.accent) end
     end
     local description=origin_scene or first and (ChronicleView.founding_body(event,self.world) or "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества.") or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or voice_body or observed and observed.body
         or disaster and disaster.body or milestone and milestone.body or milestone_kind and "Запись относится ко всему обществу. Подтверждённых подробностей нет."
-        or rebuilding and rebuilding.body or project and project.body or ChronicleView.detail(event,self.world)
+        or rebuilding and rebuilding.body or project and project.body or practice or ChronicleView.detail(event,self.world)
     if not origin_scene and family and family.founder and family.family then
         description="Среди первых жителей — "..family.founder..". С этого имени начинается история рода «"..family.family.."»."
         local origin=ChronicleView.founding_body(event,self.world)

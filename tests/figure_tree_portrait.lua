@@ -29,7 +29,7 @@ local function run(seed,last,file)
  local labels={}
  local ui={colors={},button=function()end,text=function(_,_,y,label)labels[label]=y; if label=="Облик не установлен" then unknown=unknown+1 end end,box=function()return {} end}
  local named="ВИД РОДА  ·  "..Names.display(w.meta.seed,assert(Names.find(w,l.species_id)))
- local legend="Линия связывает родителя и ребёнка. Под именем указан год первой записи."
+ local legend="Золотые линии: родитель и дети выбранного. Под именем — год первой записи."
  ui.portrait=function(line,p,x,y,d,look,fit)
   local f=assert(F.describe(line,p))
   assert(line==l and f.file==file)

@@ -91,13 +91,20 @@ function M.filter_settlement_ratio(world,region,town,society,species)
         and Fauna.shape(species,world.meta.seed)=="filter_b" then return ratio,year end
 end
 
+local function grazing_source(s)
+    return type(s)=="table" and (s.id=="grazer" or
+        s.parent_species_id=="grazer" and s.role=="herbivore" and type(s.id)=="string" and s.id:match("^grazer_s%d+$"))
+end
+
 function M.is_grazer_a(species,seed)
-    return type(species)=="table" and species.id=="grazer" and Fauna.shape(species,seed)=="grazer_a"
+    if not grazing_source(species) then return false end
+    local file,_,_,_,plan=Fauna.shape(species,seed)
+    return file=="grazer_a" and not plan
 end
 
 function M.grazer_settlement_ratio(world,region,town,society,species)
     if not (region and continuous[region.biome] and society and society.subsistence=="pastoral"
-        and society.species_id=="grazer") then return end
+        and grazing_source(species) and society.species_id==species.id) then return end
     local body,ratio,year=local_founding(world,region,town,society,species)
     if body=="grazer_upright" and M.is_grazer_a(species,world.meta.seed) then return ratio,year end
 end
@@ -105,14 +112,14 @@ end
 -- The low, broad grazing form is not the long-necked grazer_a. Do not
 -- take the root's appearance as proof for a split species or later town.
 function M.is_grazer_b(species,seed)
-    if not (type(species)=="table" and species.id=="grazer") then return end
+    if not grazing_source(species) then return false end
     local file,_,_,_,plan=Fauna.shape(species,seed)
     return file=="grazer_b" and not plan
 end
 
 function M.grazer_hump_settlement_ratio(world,region,town,society,species)
     if not (world and world.meta and region and continuous[region.biome] and society
-        and society.subsistence=="pastoral" and society.species_id=="grazer"
+        and society.subsistence=="pastoral" and grazing_source(species) and society.species_id==species.id
         and M.is_grazer_b(species,world.meta.seed)) then return end
     local body,ratio,year=local_founding(world,region,town,society,species)
     if body=="grazer_hump" then return ratio,year end

@@ -49,6 +49,37 @@ Tree.draw(view,{width=1200,height=540,margin=30},{line=l},close,{
     button=function(_,x,y,w,h,caption,action) actual[action]=caption end,
 })
 assert(highlight>=2 and actual["ПОДТВЕРЖДЁННЫЙ РОДИТЕЛЬ: "..l.people[1].name.."   →   "..l.people[child].name.."  ·  ВЫБРАН"])
+assert(actual["Золотые линии: родитель и дети выбранного. Под именем — год первой записи."])
+-- At the root, both direct children are gold even though there is no
+-- incoming edge. Their children stay muted; layout and action IDs are fixed.
+local rendered={nodes={},buttons={}}
+local marks={}
+Tree.draw(rendered,{width=960,height=540,margin=18},{line=l},first,{
+    colors=colors,
+    text=function() end,
+    box=function(_,x,y,ww,hh,ink)
+        if (ink=="selected" and ww==4) or (ink=="muted" and ww==2) then
+            marks[#marks+1]={x=x,y=y,ink=ink}
+        end
+        return {}
+    end,
+    button=function() end,
+})
+local node_y0=540-78-102
+local step=92
+local function child_end(n,ink)
+    local x=18+924*n.x
+    local mid=node_y0-step*(n.depth-.5)
+    local b=node_y0-step*n.depth+32
+    for _,m in ipairs(marks) do
+        if math.abs(m.x-x)<.00001 and math.abs(m.y-(mid+b)*.5)<.00001 and m.ink==ink then return true end
+    end
+end
+for _,edge in ipairs(first.edges) do
+    assert(child_end(first.by_index[edge[2]],edge[1]==first.selected and "selected" or "muted"))
+end
+assert(#rendered.buttons==#first.nodes)
+
 assert(actual.figure_tree_previous=="НАЗАД ПО ПРОСМОТРУ" and actual.figure_tree_back=="К РОДУ")
 assert(Tree.previous(state,year) and Tree.page(state,year).selected==1 and not Tree.previous(state,year))
 -- A browsing shortcut may jump across several true links, not a new

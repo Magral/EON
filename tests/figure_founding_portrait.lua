@@ -43,3 +43,49 @@ for _,args in ipairs{{1047290,77,87,"grazer_upright"},{1466206,93,81,"filter_b_s
         print("EON FOUNDING PORTRAIT SAFELY UNAVAILABLE",seed,id,year,target.founder)
     end
 end
+
+-- Two independently generated ordinary worlds. The same flat grazing taxon
+-- has a slender source in one and a broad source in the other.
+local Civic=require "scripts.civic_illustration"
+local Fauna=require "hybrid.story_fauna"
+for _,case in ipairs{{6,214,218,"grazer_a","grazer_upright"},{7,272,227,"grazer_b","grazer_hump"}} do
+    local seed,year,chapter,source,body=unpack(case)
+    local w=assert(W.new_standard(seed,true,true))
+    while w.meta.year<year do
+        if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+        assert(T.start(w)); w=assert(T.advance_detached(w,yes))
+    end
+    local line,founder,shown=F.founding_portrait(w,chapter)
+    assert(shown==body and line.founding.year==year and P.describe(line,founder).file==body)
+    local bio,b=w.planet.biosphere,line.portrait_base
+    local function matching(rows,id)
+        for _,r in ipairs(rows) do if r.id==id then return r end end
+    end
+    local species=assert(matching(bio.species,b.s))
+    local society=assert(matching(w.civilization.societies,line.society_id))
+    local town=assert(matching(w.civilization.settlements,line.settlement_id))
+    local site=w.planet.map.regions[town.region_id]
+    assert(b.s=="grazer_s9" and b.split==9 and b.f==source and Fauna.shape(species,seed)==source)
+    local ratio=Civic.grazer_settlement_ratio(w,site,town,society,species)
+        or Civic.grazer_hump_settlement_ratio(w,site,town,society,species)
+    assert(ratio and ratio>0)
+    local original=bio.speciation_log
+    local event=assert(matching(original,b.split))
+    local function sign(log,ok)
+        bio.speciation_log=log
+        b.body,b.split=nil,nil
+        P.record_founding_body(line,w)
+        assert((ok and b.body==body and b.split==event.id) or (not ok and b.body==nil and b.split==nil))
+    end
+    local stamp=E.Save.boundary_stamp(w)
+    sign({},false); sign({event,event},false)
+    local parent=event.parent_species_id
+    event.parent_species_id="burrower"; sign({event},false); event.parent_species_id=parent
+    b.f=source=="grazer_a" and "grazer_b" or "grazer_a"; sign({event},false); b.f=source
+    local lineage=species.lineage_id
+    species.lineage_id=lineage.."/S99"; sign({event},false)
+    species.lineage_id=lineage.."/3"; sign({event},true); species.lineage_id=lineage
+    sign(original,true)
+    assert(stamp==E.Save.boundary_stamp(w))
+    print("EON SPLIT FOUNDING PORTRAIT",seed,year,chapter,line.name,founder.name,source,body,town.region_id)
+end

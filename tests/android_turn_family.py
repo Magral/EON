@@ -8,6 +8,7 @@ import re
 import struct
 import subprocess
 import time
+import zlib
 
 PACKAGE = "com.magral.eon.turnfamily.smoke"
 LINE = re.compile(r"^\S+\s+\S+\s+(\d+)\s+\d+\s+D\s+defold\s+:\s+DEBUG:SCRIPT: (.*)$")
@@ -161,7 +162,19 @@ def self_test():
         else:
             raise AssertionError("EON ANR must not count as focused")
         commands.assert_not_called()
-    print("Probe parser, fresh PID gate, viewport inversion and launcher ANR allowlist self-test passed.")
+    test_size=(40,40)
+    px=bytes((17,23,41,255))*(40*40)
+    hd=struct.pack("<4I",40,40,1,0)
+    full,crop=raw_ground(hd+px,test_size)
+    assert full==px and png_size(ground_png(full,test_size))==test_size
+    assert raw_ground(hd[:12]+px,test_size)==(full,crop)
+    assert ground_change(crop,crop)==0
+    assert ground_change(crop,bytes((255,23,41,0))*(len(crop)//4),12)==1
+    assert ground_change(crop,bytes((17,23,41,0))*(len(crop)//4),12)==0
+    warm_pattern=GROUND.pattern.replace("(REUSE|POST)","REUSE").replace(r"(-?\d+) cz=(-?\d+)","0 cz=0")
+    assert re.fullmatch(warm_pattern,"EON GROUND PROBE REUSE serial=321 seed=87867631 year=116 paused=true cx=0 cz=0")
+    assert not re.fullmatch(warm_pattern,"EON GROUND PROBE POST serial=321 seed=87867631 year=116 paused=true cx=0 cz=0")
+    print("Probe parser, fresh PID gate, screenshots, raster markers and launcher allowlist self-test passed.")
 
 def launcher_anr_package(focused):
     # This is the same narrow allowlist as the legacy API35 smoke. Match the
@@ -174,6 +187,38 @@ def launcher_anr_package(focused):
         return None
     shell = title[1]
     return "com.android.launcher3" if shell=="Quickstep" else shell
+
+GROUND = re.compile(r"EON GROUND PROBE (REUSE|POST) serial=(\d+) seed=87867631 "
+                    r"year=116 paused=true cx=(-?\d+) cz=(-?\d+)")
+ACTIVITY = re.compile(r"(?:topResumedActivity|mResumedActivity)\s*[:=]\s*"
+                      r"ActivityRecord\{([0-9a-f]+) u\d+ (\S+) t(\d+)\b")
+
+def raw_ground(raw, size):
+    """Android 35 <w,h,format[,dataspace]> and packed RGBA/RGBX."""
+    w, h, fmt = struct.unpack_from("<III", raw)
+    offset = len(raw) - 4*w*h
+    assert (w,h) == size and fmt in (1,2) and offset in (12,16), "unexpected raw screenshot"
+    crop = b"".join(raw[offset + 4*(y*w+w*35//100):offset + 4*(y*w+w*65//100)]
+                    for y in range(h*31//100,h*58//100))
+    return raw[offset:],crop
+
+def ground_png(pixels, size):
+    w,h = size
+    def chunk(tag, data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
+    def row(i):
+        rgb=bytearray(3*w)
+        for k in range(3):
+            rgb[k::3]=pixels[i+k:i+w*4:4]
+        return b"\0"+rgb
+    rows = b"".join(row(i) for i in range(0,len(pixels),w*4))
+    return (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">2I5B",w,h,8,2,0,0,0))
+            +chunk(b"IDAT",zlib.compress(rows,1))+chunk(b"IEND",b""))
+
+def ground_change(base, other, tolerance=0):
+    assert len(base) == len(other) and len(base)%4 == 0
+    return sum(any(abs(base[i+k]-other[i+k]) > tolerance for k in range(3))
+               for i in range(0,len(base),4)) / (len(base)//4)
 
 class Game:
     def __init__(self, activity, report):
@@ -320,7 +365,80 @@ class Game:
                       rf" to={re.escape(CHILD)} parent={re.escape(ANCESTOR)} at=134:1",30)
         return self.frame("figure_tree_previous",a,view="history",year=134,season=1,selected=CHILD).stamp
 
-    def run(self):
+
+    def ground_resume(self):
+        def probe(after, kind, seconds, cx=0, cz=0):
+            return self.marker(after,
+                GROUND.pattern.replace("(REUSE|POST)", kind)
+                .replace(r"(-?\d+) cz=(-?\d+)", f"{cx} cz={cz}"), seconds)
+
+        def top_activity():
+            output = adb("shell","dumpsys","activity","activities")
+            match = next((m for m in ACTIVITY.finditer(output)
+                          if m[2].startswith(PACKAGE+"/")), None)
+            assert match, "missing resumed EON ActivityRecord"
+            return match[1],match[3]
+
+        def capture(tag):
+            assert self.process() == self.pid, f"{tag}: process changed"
+            assert self.focus(), f"{tag}: app not focused"
+            raw = adb("exec-out","screencap",binary=True)
+            assert self.process() == self.pid and self.focus(), f"{tag}: lost original game"
+            pixels,crop = raw_ground(raw,self.size)
+            (self.report/f"ground-home-{tag}.png").write_bytes(ground_png(pixels,self.size))
+            return crop
+
+        warm = probe(self.log.count(),"REUSE",75)
+        a = capture("A")
+        assert len(set(zip(a[::4],a[1::4],a[2::4]))) > 16, "stationary baseline is blank"
+        warm2 = probe(self.log.count(),"REUSE",15)
+        assert warm==warm2, "stationary raster serial changed before HOME"
+        a2 = capture("A2")
+        assert ground_change(a,a2) == 0, "stationary crop wasn't stable before HOME"
+        original, activity = self.pid, top_activity()
+        launcher = adb("shell","cmd","package","resolve-activity","--brief",
+                       "-a","android.intent.action.MAIN","-c","android.intent.category.HOME")
+        launcher = launcher.strip().splitlines()[-1].split("/")[0]
+        assert "." in launcher and launcher != PACKAGE, f"invalid HOME component: {launcher}"
+        start = self.log.count()
+        adb("shell","input","keyevent","KEYCODE_HOME")
+        home = self.until(lambda: next((s for s in [self.focus_window()] if launcher+"/" in s), None),
+                          18,"HOME never focused the launcher")
+        assert self.process()==original, "HOME killed EON"
+        time.sleep(5)
+        assert launcher+"/" in self.focus_window() and self.process()==original
+        adb("shell","am","start","-W","-a","android.intent.action.MAIN",
+            "-c","android.intent.category.LAUNCHER","-n",self.activity,timeout=45)
+        self.until(self.focus,18,"launcher relaunch never restored EON focus")
+        assert self.process()==original and top_activity()==activity, "new process or activity"
+        first = capture("B1")
+        time.sleep(3)
+        settled = capture("B2")
+        after = self.log.count()
+        assert probe(after,"REUSE",15) == warm, "foreground didn't reuse original ground raster"
+        observed = list(self.log.fresh(original,start))
+        assert not any(s.startswith(("EON ANDROID START ","EON GROUND PROBE POST "))
+                       for s in observed), "restart or rebake before first touch"
+        d1,d2 = ground_change(a,first),ground_change(a,settled)
+        print(f"EON GROUND HOME pid={original} activity={activity} launcher={home} "
+              f"reuse={warm} pixel_change={d1:.6f}/{d2:.6f}",flush=True)
+        assert d1==d2==0, "ground appeared different immediately or remained different after HOME"
+
+        swipe = self.log.count()
+        w,h = self.size
+        adb("shell","input","swipe",str(round(w*1190/2400)),str(round(h*590/1080)),
+            str(round(w*520/2400)),str(round(h*590/1080)),"900")
+        self.marker(swipe,r"EON PATCH WINDOW cx=1 cz=0",150)
+        post = probe(swipe,"POST",20,cx=1)
+        assert int(GROUND.fullmatch(post)[2]) > int(GROUND.fullmatch(warm)[2])
+        self.until(lambda: ground_change(a,capture("C-neighbor"),12)>.01,10,
+                   "adjacent tile selected but visible raster did not move")
+        self.frame("history_return",view="map",year=116,season=1,region=95)
+        assert top_activity()==activity
+        assert not any(s.startswith("EON ANDROID START ") for s in self.log.fresh(original,swipe))
+        print(f"EON GROUND HOME PAN pid={original} raster={post}",flush=True)
+
+    def run(self, ground_resume=False):
         self.start(0,False)
         previous=0
         for seq,year in enumerate((6,22,38,54,70,86,102),1):
@@ -347,6 +465,9 @@ class Game:
         self.frame("settlement_back",a,view="settlement",year=116,region=95)
         self.snapshot("spore-settlement-116")
         a=self.tap("settlement_back",view="settlement",year=116,region=95)
+        if ground_resume:
+            self.frame("history_return",a,view="map",year=116,season=1,region=95)
+            self.ground_resume()
         self.frame("history_return",a,view="map",year=116,region=95)
         a=self.tap("history_return",view="map",year=116,region=95)
         self.marker(a,r"EON CHRONICLE REGION RETURN event=74 region=95 year=116 season=1",30)
@@ -384,6 +505,7 @@ class Game:
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test",action="store_true")
+    parser.add_argument("--ground-resume",action="store_true",help="also check stationary ground through HOME")
     parser.add_argument("apk",nargs="?",type=Path)
     parser.add_argument("out",nargs="?",type=Path)
     args=parser.parse_args()
@@ -410,7 +532,7 @@ def main():
         p = subprocess.Popen(["adb","logcat","-v","threadtime","-s",
                               "defold:D","AndroidRuntime:E","libc:F","DEBUG:F"],stdout=file)
         try:
-            Game(entry,args.out).run()
+            Game(entry,args.out).run(ground_resume=args.ground_resume)
             transcript=(args.out/"runtime.log").read_text(encoding="utf-8",errors="replace")
             assert not re.search(r"ERROR:(SCRIPT|GUI|RESOURCE|RENDER|CRASH)|EON SAVE BLOCKED|EON TURN UI SAVE ERROR",transcript)
         except Exception:
