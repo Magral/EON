@@ -169,10 +169,11 @@ function M.read(entry,world,civic)
         if not (first and last) then return end
         local a,c=proof.actors[1].id:match("^civilization_(%d+)$"),proof.actors[2].id:match("^civilization_(%d+)$")
         local place=a and c and ("Общества "..a.." и "..c) or "Два общества"
-        return {family="ОТНОШЕНИЯ",rule=proof.rule_id,place=place,before=first,after=last,
+        local story=world and require("scripts.chronicle_alliance").read(world,entry,proof)
+        return {alliance=story,family="ОТНОШЕНИЯ",rule=proof.rule_id,place=place,before=first,after=last,
             short_before=short_relations[b.treaty],short_after=short_relations[z.treaty],
             note=("Счётчик доверия: %d → %d лет"):format(b.trust_years,z.trust_years),
-            body=b.treaty=="trade" and "Торговый договор между этими обществами сменился союзом."
+            body=story and story.body or b.treaty=="trade" and "Торговый договор между этими обществами сменился союзом."
                 or "Два общества заключили союз."}
     end
 end
@@ -242,6 +243,7 @@ end
 function M.draw(s,x,y,w,h,o,u)
     local C=u.colors
     local wide=w>310 and h>180
+    if wide and o.alliance and require("scripts.chronicle_alliance").draw(s,x,y,w,h,o.alliance,u) then return end
     local places=wide and h>=250 and o.expansion_entry and M.expansion_landscapes(s.world,o.expansion_entry)
     if places then return draw_expansion_landscapes(s,x,y,w,h,places,o,u) end
     if wide and h>=250 and o.school_line_entry

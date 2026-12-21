@@ -4084,6 +4084,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local observations=require "scripts.chronicle_situation_view"
     local civic=EON.Chronicle.civic_founding(event)
     local observed=observations.read(event,self.world,civic)
+    local alliance=observed and observed.alliance
+    if alliance and alliance.peace and not cause then cause=alliance.peace end
     local edit=ChronicleView.timeline_edit(self.world,event,observed,EON.Biomes)
     if observed then
         observations.draw(self,ix,heading-192,image_width,287,observed,
@@ -4194,7 +4196,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local place=observed and observed.family or disaster and "БЕДСТВИЕ" or milestone_kind or society_phase and "ОБЩЕСТВО"
         or (first or site or reserve_scene or turn_region)
         and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
-    local voice_title,voice_body
+    local voice_title,voice_body=alliance and alliance.title,alliance and alliance.body
     if observed and (civic or observed.rule=="education_institution" or observed.rule=="settlement_expansion") then
         voice_title,voice_body=require("scripts.story_situation_facts").describe(event,self.world.chronicle.entries,self.world)
         if voice_body and self.android_probe and self.last_institution_story~=event then
@@ -4302,6 +4304,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 or project and project.prepared_by==cause and "ПЕРЕОСНАЩЕНИЕ"
                 or rebuilding and rebuilding.previous==cause
                     and (rebuilding.kind=="rebuilding" and "НАЧАЛО УПАДКА" or "НАЧАЛО ВОССТАНОВЛЕНИЯ")
+                or alliance and alliance.peace==cause and "ЗАКЛЮЧЕНИЕ МИРА"
                 or hazard and "СВЯЗАННАЯ ЗАПИСЬ" or "ПРЕДЫСТОРИЯ"
             draw_link(society_phase and heading-248 or exchange and heading-313 or reserve_scene and heading-285 or heading-219,
                 label,cause)
