@@ -135,6 +135,28 @@ function M.founding_likeness(l,p,year)
     return body
 end
 
+-- Only a person with a dated birth and a matching parent in the same
+-- recorded species can show the young fern reconstruction. This does not
+-- write a body key, infer a growth event, or override the stored identity.
+local function natural(n)
+    return type(n)=="number" and n%1==0 and n>=1 and n<math.huge
+end
+function M.frond_youth(l,p,year)
+    if M.reconstructed_body(l,p)~="plant_mobile_frond" or not natural(year)
+        or not natural(p.birth_year) or p.birth_year~=p.first_seen or year<p.birth_year
+        or not natural(p.adult_year) or year>=p.adult_year
+        or p.relation~="biological" or type(p.parent_id)~="string"
+        or p.portrait.k~=mix(l.portrait_base.k,p.id) then return false end
+    if p.death_year and (not natural(p.death_year) or year>p.death_year)
+        or l.untraced and (not natural(l.untraced) or year>=l.untraced) then return false end
+    local i=tonumber(p.parent_id:sub(#l.id+2))
+    local parent=natural(i) and l.people[i]
+    return not not (parent and parent~=p and parent.id==p.parent_id and parent.lineage_id==l.id
+        and parent.species_id==l.species_id and natural(parent.adult_year)
+        and parent.adult_year<=p.birth_year and (not parent.death_year or natural(parent.death_year)
+            and p.birth_year<=parent.death_year))
+end
+
 -- Shared anatomical proportions, not the founder's pose or personal pigment.
 function M.founding_population_body(line)
     local founder=line and line.people and line.people[1]
@@ -195,8 +217,9 @@ local flat_pixels={
     grazer_a={480,419}, grazer_b={480,321},
     plant={480,340}, burrow={471,226},
 }
+local young_frond_pixels={640,676}
 function M.fit_frame(f,fit,sx,sy)
-    local pixels=not f.plan and (f.body and bodies[f.body].pixels or flat_pixels[f.file])
+    local pixels=not f.plan and (f.young and young_frond_pixels or f.body and bodies[f.body].pixels or flat_pixels[f.file])
     if not (pixels and fit and fit.w>0 and fit.h>0 and sx>0 and sy>0 and f.ratio>0) then return end
     local h=math.min(fit.h,fit.w/f.ratio,pixels[2]/sy,pixels[1]/(sx*f.ratio))
     return h*f.ratio,h
@@ -393,13 +416,17 @@ function M.swimmer_stamp(f,fit)
     return .704,.435,{w=fit.w/limits.w,h=fit.h/limits.h},limits
 end
 
-function M.draw(l,p,x,y,diameter,epoch,fit)
+function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
     local f=M.describe(l,p)
     if not f then return end
+    if f.body=="plant_mobile_frond" and M.frond_youth(l,p,appearance_year) then
+        f.young=true
+        f.file="plant_mobile_frond_young"
+    end
     -- Deliberate bust composition of the original individual, keeping pose,
     -- pigment and family shape; crop toward the working organ instead of
     -- shrinking the whole body into a natural-history silhouette.
-    local civic=fit and fit.citizen and M.civic_image(l,p,epoch)
+    local civic=not f.young and fit and fit.citizen and M.civic_image(l,p,epoch)
     local crop
     -- The grasp framing is granted only for the confirmed adult's
     -- ordinary card. Pick a stable rest pose from its own likeness key:
@@ -419,7 +446,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     elseif f.body=="plant_mobile_frond" and fit and fit.frond_focus then
         -- A tree rail is short. Use the same portrait at the growth bud,
         -- not a second face or a shrunken full silhouette.
-        crop={x=x,y=y,w=fit.w,h=fit.h,fx=.50,fy=.492}
+        crop={x=x,y=y,w=fit.w,h=fit.h,fx=.50,fy=f.young and .517 or .492}
         fit={w=fit.w*2.8,h=fit.h*2.65}
     elseif civic and not f.body then
         local spec=civic_plates[f.file]
@@ -435,7 +462,8 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     local w=h*f.ratio
     if w>diameter*.99 then h=h*(diameter*.99/w);w=diameter*.99 end
     local root
-    local texture=f.body=="filter_b_swimming" and "figure_swimming"
+    local texture=f.young and "figure_frond_young"
+        or f.body=="filter_b_swimming" and "figure_swimming"
         or f.body=="filter_a_risen" and "figure_filter_risen"
         or f.body=="plant_mobile_frond" and "figure_mobile_frond"
         or f.body=="grazer_upright" and "figure_grazer_upright"

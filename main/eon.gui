@@ -50,6 +50,10 @@ textures {
   texture: "/hybrid/figure_swimming.atlas"
 }
 textures {
+  name: "figure_frond_young"
+  texture: "/hybrid/figure_frond_young.atlas"
+}
+textures {
   name: "figure_mobile_frond"
   texture: "/hybrid/figure_mobile_frond.atlas"
 }

@@ -139,7 +139,7 @@ function M.draw(self,g,v,view,ui)
             end
             local body=art.reconstructed_body(v.line,person)
             local civic=art.civic_frame(v.line,person,era)
-            looks[index]={era=era,body=body,civic=civic,eligible=body or civic}
+            looks[index]={era=era,body=body,civic=civic,eligible=body or civic,year=when and when.year}
         end
         return looks[index]
     end
@@ -152,11 +152,11 @@ function M.draw(self,g,v,view,ui)
         local y=top-184
         ui.box(self,x,y,rail-12,166,C.border)
         ui.box(self,x,y,rail-15,163,C.panel)
-        local portrait=ui.portrait(v.line,current,x,y+6,rail-31,stamp.era,{w=rail-23,h=stamp.body and 99 or 86,
-            citizen=stamp.civic,frond_focus=stamp.body=="plant_mobile_frond",nornik_focus=stamp.body=="burrow_upright" and "face"})
+        local portrait,recipe=ui.portrait(v.line,current,x,y+6,rail-31,stamp.era,{w=rail-23,h=stamp.body and 99 or 86,
+            citizen=stamp.civic,frond_focus=stamp.body=="plant_mobile_frond",nornik_focus=stamp.body=="burrow_upright" and "face"},stamp.year)
         if portrait then self.nodes[#self.nodes+1]=portrait end
         ui.text(self,x,y+62,current.name,.62,C.selected)
-        ui.text(self,x,y-(stamp.body and 49 or 46),portrait and (stamp.civic and "Облик эпохи" or "Облик поселенца")
+        ui.text(self,x,y-(stamp.body and 49 or 46),portrait and (recipe and recipe.young and "Молодой облик" or stamp.civic and "Облик эпохи" or "Облик поселенца")
             or "Облик не установлен",.45,C.muted)
         if portrait and stamp.civic then
             ui.text(self,x,y-63,"Реконструкция · "..stamp.era.year.." г.",.40,C.accent)
@@ -212,7 +212,7 @@ function M.draw(self,g,v,view,ui)
             -- side plate and paired epochs still show its supported gear.
             local portrait=ui.portrait(v.line,p,px,y,size,look.era,{w=size-2,h=size-2,
                 citizen=not swimming and look.civic,swimmer_thumb=swimming,
-                frond_focus=look.body=="plant_mobile_frond",nornik_focus=look.body=="burrow_upright" and "face"})
+                frond_focus=look.body=="plant_mobile_frond",nornik_focus=look.body=="burrow_upright" and "face"},look.year)
             if portrait then self.nodes[#self.nodes+1]=portrait end
             tx=x+size*.5+1
         end

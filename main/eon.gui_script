@@ -2895,32 +2895,49 @@ local function draw_species_panel(self, g)
         readout(center+w*(columns==3 and 1/3 or 1/4),"ЗАНЯТО ОБЛАСТЕЙ",tostring(occupied),COLORS.migration,columns)
     elseif species then
         local inheritance=require("scripts.local_nornik_view").read(self.world,species.id)
-        local portrait_x = center - g.side_width * 0.31
-        local portrait_y = g.height - (inheritance and 196 or 202)
-        local portrait_size = math.min(96, g.side_width * 0.29)
-        local role_color = life_color(species,false)
-        add_pie(self, portrait_x, portrait_y, portrait_size + 12, portrait_size + 12,
-            vmath.vector4(role_color.x, role_color.y, role_color.z, 0.27))
-        add_pie(self, portrait_x, portrait_y, portrait_size + 4, portrait_size + 4,
-            vmath.vector4(.035, .075, .09, 1))
-        add_species_portrait(self, species, portrait_x, portrait_y, portrait_size)
+        local seed=self.world.meta.seed
+        local role_color=life_color(species,false)
+        local width=g.side_width-14
+        local left,right=center-width*.5,center+width*.5
+        add_text(self,center,g.height-116,
+            compact_species_name(Story.names.display(seed,species),width-12,.68),.68,COLORS.text)
+        add_text(self,center,g.height-135,Story.names.diet_label(species.role),.43,role_color)
 
-        local detail_x = center + g.side_width * 0.02
-        local function detail(text, y, scale, color)
-            local node = add_text(self, detail_x, y, text, scale, color)
-            gui.set_pivot(node, gui.PIVOT_W)
-            gui.set_size(node, vmath.vector3(g.side_width * .47 / scale, 20, 0))
-            return node
+        -- The adaptation view is a study plate, not a second habitat scene.
+        -- Reserve a wide rectangle for the same unaltered likeness and keep
+        -- the known measurements in their own, non-overlapping column.
+        local cy,height=g.height-193,102
+        local portrait_width=width*.46
+        local portrait_x=left+portrait_width*.5
+        add_box(self,center,cy,width,height,COLORS.panel_alt)
+        local matte=add_box(self,portrait_x,cy,portrait_width-2,height-2,COLORS.panel)
+        local origin=gui.get_screen_position(matte)
+        local probe=gui.new_box_node(vmath.vector3(portrait_x+16,cy,0),vmath.vector3(1,1,0))
+        local pixel_scale=math.abs(gui.get_screen_position(probe).x-origin.x)/16
+        gui.delete_node(probe)
+        local portrait_w,portrait_h=StoryFauna.dossier_box(species,seed,portrait_width-12,height-10,pixel_scale)
+        if portrait_w>0 then
+            add_species_portrait(self,species,portrait_x,cy,portrait_h/.92,true,nil,
+                {portrait=true,max_width=portrait_w})
+        else
+            add_species_portrait(self,species,portrait_x,cy,math.min(80,portrait_width-12))
         end
-        detail(compact_species_name(Story.names.display(self.world.meta.seed,species), g.side_width * .46, .54),
-            g.height - 129, 0.54, COLORS.text)
-        detail(compact_species_name(Story.names.diet_label(species.role), g.side_width*.47, .39),
-            g.height - (inheritance and 151 or 153), 0.39, COLORS.accent)
-        detail("ПОПУЛЯЦИЯ  " .. integer(species.total_population), g.height - (inheritance and 173 or 178), 0.43, COLORS.text)
-        detail("ШАГ ВЕТВИ  " .. tostring(species.generation or 0), g.height - (inheritance and 192 or 199), 0.40, COLORS.muted)
-        detail("МУТАЦИИ ВИДА  " .. tostring(species.mutation_count or 0), g.height - (inheritance and 211 or 219), 0.40, COLORS.muted)
-        detail("ПРИСПОСОБЛЕННОСТЬ  " .. number(species.mean_fitness), g.height - (inheritance and 230 or 240), 0.37, COLORS.text)
-        detail("КОНКУРЕНЦИЯ  " .. number(species.competition_index), g.height - (inheritance and 249 or 260), 0.37, COLORS.season)
+        add_box(self,left+portrait_width,cy,1,height-12,COLORS.border)
+        local facts={
+            {"ПОПУЛЯЦИЯ",integer(species.total_population),COLORS.text},
+            {"ШАГ ВЕТВИ",tostring(species.generation or 0),COLORS.muted},
+            {"МУТАЦИИ ВИДА",tostring(species.mutation_count or 0),COLORS.muted},
+            {"ПРИСПОСОБЛЕННОСТЬ",number(species.mean_fitness),COLORS.text},
+            {"КОНКУРЕНЦИЯ",number(species.competition_index),COLORS.season},
+        }
+        local facts_left=left+portrait_width+10
+        for index,fact in ipairs(facts) do
+            local y=cy+38-(index-1)*19
+            local label=add_text(self,facts_left,y,fact[1],.37,COLORS.muted)
+            gui.set_pivot(label,gui.PIVOT_W)
+            local value=add_text(self,right-9,y,fact[2],.47,fact[3])
+            gui.set_pivot(value,gui.PIVOT_E)
+        end
 
         if inheritance then
             local y,w=g.height-285,g.side_width-20
@@ -4042,6 +4059,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local image_width=w*.43
     local ix=left+image_width*.5+12
     local from,to=ChronicleView.biomes(event)
+    local terrain_memory=from and require("scripts.chronicle_landscape_memory").read(self.world,event)
     local site=history_site(self,event)
     local reserve_scene=ChronicleView.civic_reserve_scene(self.world,event)
     local grouped=TurnUI.chapter_group(self,event)
@@ -4194,9 +4212,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local tx=reading_only and cx or left+image_width+22+(w-image_width-34)*.5
     local tw=reading_only and math.min(w-84,710) or w-image_width-46
     local place=observed and observed.family or disaster and "БЕДСТВИЕ" or milestone_kind or society_phase and "ОБЩЕСТВО"
-        or (first or site or reserve_scene or turn_region)
+        or (first or site or reserve_scene or turn_region or terrain_memory)
         and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
-    local voice_title,voice_body=alliance and alliance.title,alliance and alliance.body
+    local voice_title=alliance and alliance.title or terrain_memory and terrain_memory.title
+    local voice_body=alliance and alliance.body or terrain_memory and terrain_memory.body
     if observed and (civic or observed.rule=="education_institution" or observed.rule=="settlement_expansion") then
         voice_title,voice_body=require("scripts.story_situation_facts").describe(event,self.world.chronicle.entries,self.world)
         if voice_body and self.android_probe and self.last_institution_story~=event then
@@ -4311,6 +4330,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         end
     elseif event.related_id then
         add_text(self,tx,exchange and heading-313 or heading-219,"Ранняя запись больше не хранится.",.49,COLORS.muted)
+    elseif terrain_memory and not visible_effect then
+        draw_link(heading-219,terrain_memory.label,terrain_memory.anchor,"Ранняя запись об этом месте")
     end
     if effect and not (grouped and grouped.lookup[effect.id]) then
         local effect_y=exchange and heading-313
@@ -4707,7 +4728,7 @@ local function draw_figures_reader(self,g)
         fit={w=math.min(fit.w,224),h=fit.h,citizen=true}
     end
     local portrait,recipe=art.draw(line,person,pic_x,pic_y,
-        math.min(147,detail*.42),epoch,fit)
+        math.min(147,detail*.42),epoch,fit,when and when.year)
     if portrait then self.nodes[#self.nodes+1]=portrait
     else add_species_portrait(self,species,rx,heading-120,math.min(147,detail*.42),true,nil) end
     local known=species_by_id(self.world,line.species_id)
@@ -4729,7 +4750,7 @@ local function draw_figures_reader(self,g)
         end
         add_button(self,x,heading-(side_gallery and 111 or 211),w,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
     else
-        add_text(self,info_x,heading-(split and 107 or 209),portrait and (nornik_detail=="face" and "ЛИЦО · РЕКОНСТРУКЦИЯ" or recipe.body and "ОБЛИК ПОСЕЛЕНЦА · РЕКОНСТРУКЦИЯ"
+        add_text(self,info_x,heading-(split and 107 or 209),portrait and (recipe.young and "МОЛОДОЙ ОБЛИК · РЕКОНСТРУКЦИЯ" or nornik_detail=="face" and "ЛИЦО · РЕКОНСТРУКЦИЯ" or recipe.body and "ОБЛИК ПОСЕЛЕНЦА · РЕКОНСТРУКЦИЯ"
             or epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."
             or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or species and ("ОБЛИК ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  "..origin_year.."-Й ГОД")
             or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.40,COLORS.muted)

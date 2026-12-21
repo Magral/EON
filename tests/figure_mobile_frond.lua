@@ -123,6 +123,37 @@ assert(same_person.person.portrait.k==young.person.portrait.k and same_person.pe
 -- Opening an 128 record after reaching 131 must never show the later adult kit.
 local older_historical=Q.resolve(older,same_person.line,same_person.person,Q.date(older,same_person.line,same_person.person,82))
 assert(older_historical and older_historical.year==128 and not P.civic_image(same_person.line,same_person.person,older_historical))
+-- A genuine dated descendant may show the young cutout in life or in a
+-- historical chapter. This is not a state change/second stored portrait.
+local q=young.person
+local stamp2=E.Save.boundary_stamp(older)
+assert(P.frond_youth(young.line,q,128) and P.frond_youth(same_person.line,same_person.person,128))
+assert(not P.frond_youth(same_person.line,same_person.person,131))
+assert(not P.frond_youth(young.line,q,nil) and not P.frond_youth(young.line,q,121)
+    and not P.frond_youth(young.line,q,128.4) and not P.frond_youth(young.line,q,"128")
+    and not P.frond_youth(young.line,adult.person,128))
+local function mutate(owner,key,val)
+    local prior=owner[key];owner[key]=val
+    assert(not P.frond_youth(young.line,q,128),key)
+    owner[key]=prior
+end
+mutate(q,"adult_year",nil)
+mutate(q,"birth_year",nil)
+mutate(q,"first_seen",123)
+mutate(q,"relation","unknown")
+mutate(q,"parent_id","lineage.civilization_1.99")
+mutate(q,"parent_id",q.id)
+mutate(q,"species_id","grazer")
+mutate(q,"death_year",127)
+mutate(q.portrait,"k",q.portrait.k+1)
+mutate(young.line,"untraced",128)
+mutate(young.line.portrait_base,"body",nil)
+mutate(adult.person,"species_id","filter_feeder")
+mutate(adult.person,"adult_year",123)
+assert(P.describe(young.line,q).body==id and P.describe(young.line,q).file==id)
+assert(E.Save.boundary_stamp(older)==stamp2 and E.Save.boundary_stamp(world)==before)
+local a,b=P.fit_frame({file="plant_mobile_frond_young",body=id,young=true,ratio=640/676},{w=700,h=780},1,1)
+assert(a<=640.001 and b<=676.001 and b>670)
 print("EON FROND AGE DATING",world.meta.seed,world.meta.year,older.meta.year,young.person.name,pre.source,before,young.person.portrait.k)
 
 -- Early grazers had the same bypass; the later range kit already checked age.
