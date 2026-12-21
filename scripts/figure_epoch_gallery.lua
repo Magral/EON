@@ -115,7 +115,8 @@ function M.draw(self,v,g,rows,ui)
         -- Do not grant the new close-up to a different body or a lone look.
         local fit
         if (i<=2 and rows[2] and Portrait.comparison_pair(v.line,v.person,rows[1].outfit,rows[2].outfit))
-            or body=="grazer_hump" and Portrait.civic_image(v.line,v.person,r.outfit)=="citizen_grazer_hump_metal" then
+            or body=="grazer_hump" and Portrait.civic_image(v.line,v.person,r.outfit)=="citizen_grazer_hump_metal"
+            or body=="plant_mobile_frond" and Portrait.civic_image(v.line,v.person,r.outfit)=="citizen_mobile_frond_metal" then
             fit={w=card-24,h=h-93,citizen=true,nornik_focus=body=="burrow_upright" and "grasp"}
         end
         if rows[1].kin_id then

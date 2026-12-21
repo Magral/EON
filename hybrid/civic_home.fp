@@ -105,6 +105,58 @@ void main() {
         out_fragColor=vec4(clamp(c,0.,1.)*alpha,alpha);
         return;
     }
+    if(building.w>=4.) {
+        // A matte bark front and a curved, vegetated barrel, as on Pixel.
+        // The side and front are projected together into the same lot.
+        float rear=building.w-4.;
+        float gx=x*(k<.50 ? -1. : 1.);
+        float variation=fract(5.67*k);
+        float frontCenter=-.225+.13*variation;
+        float capShift=.27+.17*k;
+        vec2 transom=vec2(gx-frontCenter,y-.068);
+        float footing=.037+.043*gx*gx;
+        float across=transom.x/.665;
+        float arch=sqrt(max(0.,1.-across*across));
+        float crown=.50+.135*variation;
+        float cut=.190+.027*k;
+        float frontal=min(.665-abs(transom.x),min(cut+crown*arch-y,y-footing));
+        float u=clamp((gx-frontCenter)*.70+(y-.34)*.53,.0,capShift);
+        float cross=(gx-frontCenter-u)/.665;
+        float arc=sqrt(max(0.,1.-cross*cross));
+        float rise=.22*u+.017*grain;
+        float roofTop=cut+crown*arc+rise;
+        float lip=max(footing+.045,cut+.127*arc+.11*u);
+        float cap=min(.665-abs(gx-frontCenter-u),min(roofTop-y,y-lip));
+        float sidemin=frontCenter-.66+.48*u;
+        float sidemax=frontCenter+.649+u;
+        float wall=min(min(gx-sidemin,sidemax-gx),min(lip+.022-y,y-footing-.10*u));
+        float shell=max(max(wall,cap),frontal);
+        float alpha=smoothstep(-aa,aa,shell);
+        float brush=.78+.27*grain+.11*tooth;
+        vec3 bark=mix(vec3(.275,.194,.113),vec3(.50,.37,.229),grain*.69+.18);
+        vec3 bottom=mix(bark*.68,bark,smoothstep(.103,.222,y));
+        vec3 leaf=mix(vec3(.294,.359,.127),vec3(.473,.502,.221),variation);
+        float slope=clamp((roofTop-y)*1.12-.12*cross,.0,1.);
+        vec3 canopy=leaf*(.94+.28*(1.-slope)+.10*grain);
+        canopy=mix(canopy,vec3(.186,.235,.102),.57*(1.-smoothstep(.0,.13,y-lip)));
+        float growth=wash(vec2(cross*5.+y*4.,y*16.+k*7.));
+        canopy=mix(canopy,canopy*vec3(1.17,1.10,.85),smoothstep(.46,.79,growth)*.65);
+        vec3 c=mix(bottom*.70,canopy,smoothstep(-aa,aa,cap));
+        float eave=cut+.145*arch;
+        vec3 face=mix(bottom,canopy,smoothstep(eave-aa,eave+aa,y));
+        float doorway=abs(transom.x+.035-.094*variation);
+        float gateWidth=.173+.024*k;
+        float lintel=.167+.115*sqrt(max(0.,1.-pow(doorway/gateWidth,2.)));
+        float gate=min(gateWidth-doorway,lintel-y);
+        float portalLight=smoothstep(-.032-aa,-.032+aa,gate);
+        face=mix(face,vec3(.57,.388,.197),portalLight*.76);
+        face=mix(face,vec3(.073,.073,.038),smoothstep(-aa,aa,gate));
+        float join=smoothstep(-aa,aa,frontal);
+        c=mix(c,face,join)*brush;
+        c=mix(c,vec3(.19,.272,.204),.26*rear+.14*pigment.a);
+        out_fragColor=vec4(clamp(c,0.,1.)*alpha,alpha);
+        return;
+    }
     // Corner and common eave describe a solid turned volume: not every
     // building presents the same facade to the observer.
     float turn=k<.50 ? -1. : 1.;

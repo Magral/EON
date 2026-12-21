@@ -166,3 +166,6 @@ assert(ila.person.name=="Илет" and ila.person.birth_year==95 and ila.person.
 assert(ta.person.name=="Таиун" and ta.person.adult_year==99
     and P.civic_image(ta.line,ta.person,look(plains,ta))=="citizen_grazer_upright_tools")
 print("EON GRAZER AGE DATING",plains.meta.seed,99,ila.person.name,ila.person.adult_year,open.source,ta.person.name)
+
+-- Keep the confirmed late-family cases in this existing CI gate.
+dofile("tests/figure_mobile_frond_metal.lua")

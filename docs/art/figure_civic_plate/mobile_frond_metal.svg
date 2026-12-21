@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="630" height="330" viewBox="25 275 630 330">
+  <title>Двуручный прижим для подвижного папоротника</title>
+  <defs>
+    <linearGradient id="frame" x1="0" x2="0.35" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#a8c6c3"/><stop offset=".46" stop-color="#678d91"/><stop offset="1" stop-color="#314849"/>
+    </linearGradient>
+    <linearGradient id="pivot" x1="0" x2=".8" y1="0" y2="1">
+      <stop stop-color="#eec080"/><stop offset=".48" stop-color="#bb8854"/><stop offset="1" stop-color="#654832"/>
+    </linearGradient>
+    <linearGradient id="grip" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#aa8654"/><stop offset=".42" stop-color="#6f533c"/><stop offset="1" stop-color="#44372c"/>
+    </linearGradient>
+    <mask id="foliarContact" maskUnits="userSpaceOnUse" x="25" y="275" width="630" height="330">
+      <path d="M25 275h630v330H25z" fill="#fff"/>
+      <!-- Only hide metal behind the existing grasping edges. No duplicate limbs. -->
+      <path d="M45 465q16 -13 46 -11 16 1 36 7l-4 9q-22 -4 -36 2l-15 6z
+               M57 519q9 5 24 1 22 -6 37 -17l12 5-9 13q-19 16 -45 15-12 -1 -26 -7z
+               M583 284q22 -16 53 -12l10 11-2 8q-12 -3 -20 -6-17 -2 -32 10z
+               M571 333q12 -10 32 -13 18 2 38 -9l4 4q-3 15 -17 22-18 10 -41 11z" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#foliarContact)" stroke-linejoin="round" stroke-linecap="round">
+    <!-- The lower left leaf steadies the fixed arm; the right curls over the hinged handle. -->
+    <path d="M62 472Q64 493 82 524L99 538Q220 570 337 542L439 513" fill="none" stroke="#1b2b29" stroke-width="25"/>
+    <path d="M62 472Q64 493 82 524L99 538Q220 570 337 542L439 513" fill="none" stroke="url(#frame)" stroke-width="18"/>
+    <path d="M92 530Q199 559 315 537L441 503" fill="none" stroke="#a9c5be" stroke-width="4"/>
+    <path d="M57 473l19-7 12 38-17 8q-12-19-14-39z" fill="url(#grip)" stroke="#3b3729" stroke-width="4"/>
+    <path d="M61 483l17-7m-13 18 17-6m-12 16 16-6" fill="none" stroke="#cb9d68" stroke-width="2.8"/>
+    <!-- Both arms close around one clearly visible, blunt pair of press jaws. -->
+    <path d="M438 500l45-17 37-6 69-2 10 5 1 18-68 1-30 12-55 20z" fill="url(#frame)" stroke="#253637" stroke-width="5"/>
+    <path d="M445 518l64 25 37-1 48-15 10 4 5 18-65 25-42-5-68-35z" fill="url(#frame)" stroke="#253637" stroke-width="5"/>
+    <path d="M486 489l42-3 62-2m-87 67 39 5 56-19" fill="none" stroke="#cad9c9" stroke-width="3.5"/>
+    <path d="M536 498l58-1m-56 49 58-19" fill="none" stroke="#3a504e" stroke-width="4"/>
+    <path d="M543 496v-5m13 5v-5m15 5v-5m13 5v-5m-32 49-2-5m15 1-2-5m15 1-2-5" fill="none" stroke="#bccbc1" stroke-width="2"/>
+    <path d="M445 520Q504 434 545 396Q588 351 618 292" fill="none" stroke="#213332" stroke-width="25"/>
+    <path d="M445 520Q504 434 545 396Q588 351 618 292" fill="none" stroke="url(#frame)" stroke-width="17"/>
+    <path d="M455 506Q508 433 553 394Q593 350 625 295" fill="none" stroke="#abc6c0" stroke-width="4"/>
+    <path d="M613 287l18 11-17 31-20-10z" fill="url(#grip)" stroke="#3b3729" stroke-width="4"/>
+    <path d="M607 296l18 9m-24 0 19 9m-23 0 16 9" fill="none" stroke="#c49a68" stroke-width="2.8"/>
+    <path d="M424 501q19-15 41 2 19 22-2 42-19 17-41 0-19-19 2-44z" fill="url(#pivot)" stroke="#514135" stroke-width="4"/>
+    <circle cx="444" cy="522" r="13" fill="#496063" stroke="#e0b27a" stroke-width="3"/>
+    <path d="M438 518l11 8" stroke="#bacacc" stroke-width="3"/>
+    <circle cx="102" cy="538" r="5.5" fill="#d4ab72" stroke="#513e2e" stroke-width="1.8"/>
+    <circle cx="532" cy="487" r="4.3" fill="#dbb57c"/>
+    <circle cx="540" cy="556" r="4.3" fill="#dbb57c"/>
+  </g>
+</svg>

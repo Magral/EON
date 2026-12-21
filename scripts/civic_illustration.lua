@@ -317,6 +317,13 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     end
     local seed=self.world.meta.seed
     local supported=self.view=="settlement" and p.connected_ground
+    -- Continue the Pixel settlement's rooted fern vaults in this view.
+    -- Use only a verified local mobile-fern recipe and the same rooted
+    -- lineage/forest condition as pixel/towns.lua, never the atlas alone.
+    local lineage=p.species and (p.species.lineage_id or p.species.id)
+    local rooted_home=supported and p.fern_body_ratio~=nil and not p.water
+        and p.species.role=="producer" and lineage and lineage:match("^[^/]+")=="spore_fern"
+        and (p.biome=="rainforest" or p.biome=="temperate_forest")
     local water_close=self.view=="settlement" and p.swimmer_ratio~=nil
     local hulls=water_close and {} or nil
     if p.biome~="alpine" or not require("scripts.alpine_panorama").draw(self,region,x,y,w,h,ui) then
@@ -372,7 +379,8 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                     bottom=ground-reflection,top=ground+height} end
                 local n=ui.box(self,xx,ground+(height-reflection)*.5,width,height+reflection,vmath.vector4(1,1,1,1))
                 gui.set_material(n,"civic_home")
-                gui.set(n,"building",vmath.vector4(k,q.h/(q.h+q.roof),wet,back+(supported and 2 or 0)))
+                local view_grade=rooted_home and 4 or supported and 2 or 0
+                gui.set(n,"building",vmath.vector4(k,q.h/(q.h+q.roof),wet,back+view_grade))
                 local pigment
                 if cold then pigment=vmath.vector4(.49,.69,.78,poll)
                 elseif p.marine then

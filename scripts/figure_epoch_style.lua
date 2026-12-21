@@ -150,7 +150,9 @@ function M.resolve(w,line,p,when)
     local swimmer=body=="filter_b_swimming" or body=="filter_a_risen" or body=="filter_branch_upright"
     local fern=body=="fern_branch_walker"
     local tall=body=="grazer_upright"
-    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer or fern or tall or body=="burrow_upright")
+    local mobile=body=="plant_mobile_frond"
+    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer or fern or tall or mobile
+        or body=="burrow_upright")
     local look=outfit(form,when,society.origin_year,milestones,mechanical,name,water_family(line,p))
     if fern and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
     -- Earlier equipment records describe the society, even for an underage person.
@@ -158,6 +160,10 @@ function M.resolve(w,line,p,when)
     -- rendering eligibility here in addition to the unique historical evidence.
     if tall and look and (ids[look.source]~=1 or ids[look.material_source]~=1
         or look.kit==3 and look.style==Civic.list[3].name and not Portrait.civic_image(line,p,look)) then return end
+    -- A new working plate requires an adult at the recorded date.
+    -- Raw proof of the older tools remains available no matter who reads it.
+    if mobile and look and look.kit==3 and look.style==Civic.list[3].name
+        and (ids[look.source]~=1 or ids[look.material_source]~=1 or not Portrait.civic_image(line,p,look)) then return end
     if body=="burrow_upright" and look and (ids[look.source]~=1 or ids[look.material_source]~=1) then return end
     if hump and (not look or ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
     if body=="filter_branch_upright" and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
@@ -316,11 +322,12 @@ function M.history(w,line,p)
     table.sort(anchors,earlier) -- at most one per civic level plus one real era
     local rows,prev={},nil
     local tall=body=="grazer_upright"
-    local anchored_family=body=="fern_branch_walker" or swimmer_b or tall
+    local mobile=body=="plant_mobile_frond"
+    local anchored_family=body=="fern_branch_walker" or swimmer_b or tall or mobile
     if anchored_family then
-        -- For swimmers and tall grazers, only the previous local specialty
-        -- may be anchored before metal. Don't invent an earlier toolkit.
-        local start=(swimmer_b or tall) and 2 or 1
+        -- A proven earlier family date may anchor the existing local craft
+        -- before metal. The original discovery and date are kept separate.
+        local start=(swimmer_b or tall or mobile) and 2 or 1
         local anchor=cultural_life_anchor(w,line,p,form,society.origin_year,milestones,mechanical,name,ids,start)
         if anchor then rows[1],prev=anchor,Portrait.civic_image(line,p,anchor.outfit) end
     end
@@ -335,8 +342,12 @@ function M.history(w,line,p)
             else key=Portrait.comparison_key(line,p,look,false) end
         end
         if key and key~=prev then
-            if e.year>p.first_seen and (not anchored_family or not rows[1] or e.year>rows[1].year)
-                and (not swimmer_b or e.year>p.adult_year)
+            -- A family date has no relative ordering inside its year. Two
+            -- dated chapters of this body still have exact Chronicle order.
+            local initial=rows[1]
+            local is_later=not anchored_family or not initial or e.year>initial.year
+                or mobile and initial.event_id and earlier(initial.when,e)
+            if e.year>p.first_seen and is_later and (not swimmer_b or e.year>p.adult_year)
                 and ids[e.id]==1 and ids[look.source]==1 and ids[look.material_source]==1 then
                 rows[#rows+1]={year=e.year,event_id=e.id,when=when,outfit=look,is_current=false}
             end
