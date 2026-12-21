@@ -211,6 +211,7 @@ local civic_plates={
     filter_b_swimming={form=1,sw=1024,sh=396},
     plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
     plant_mobile_frond={form=4,sw=720,sh=760},
+    burrow_upright={form=3,sw=368,sh=307,top=100,texture="figure_burrow_era"},
     grazer_upright={form=2,sw=620,sh=840},
     grazer_hump={form=2,sw=704,sh=880},
     grazer_a={form=2,sw=636,sh=419,fx=.93,fy=.18,mw=1.76,mh=2.42},
@@ -236,7 +237,7 @@ function M.civic_frame(l,p,era)
     -- A society can already have working gear when a child is born. Apply
     -- the dated adult gate in the renderer as well as in the family tree:
     -- opening the same child in the reader must not dress them as a worker.
-    if (f.body=="plant_mobile_frond" or f.body=="grazer_upright")
+    if (f.body=="burrow_upright" or f.body=="plant_mobile_frond" or f.body=="grazer_upright")
         and not (type(p.adult_year)=="number" and p.adult_year%1==0
             and p.adult_year>=p.first_seen and p.adult_year<=era.year
             and (not p.death_year or p.death_year>p.adult_year)) then return false end
@@ -279,6 +280,11 @@ function M.civic_frame(l,p,era)
         return (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.aquatic.technology)
             or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name)
     end
+    if f.file=="burrow_upright" then
+        local c=require "scripts.civic_technology_rules"
+        return (era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
+            or (era.kit==2 and era.material=="worked_stock" and era.style==c.list[2].name)
+    end
     if f.file=="plant_mobile_frond" then
         local c=require "scripts.civic_technology_rules"
         return (era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
@@ -304,6 +310,9 @@ function M.civic_image(l,p,era)
         return era.style==c.list[3].name and "citizen_filter_risen_metal" or "citizen_filter_risen_city"
     end
     if f=="filter_a" and era.kit==3 then return late_filter_image(era) end
+    if M.reconstructed_body(l,p)=="burrow_upright" then
+        return era.kit==1 and "citizen_burrow_upright_tools" or "citizen_burrow_upright_agriculture"
+    end
     if M.reconstructed_body(l,p)=="plant_mobile_frond" then
         return era.kit==1 and "citizen_mobile_frond_tools" or "citizen_mobile_frond_cultivation"
     end
@@ -325,6 +334,7 @@ function M.civic_image(l,p,era)
     return "citizen_"..f
 end
 local pairs_for_gallery={
+    citizen_burrow_upright_tools="citizen_burrow_upright_agriculture",
     citizen_plant="citizen_plant_cultivation",
     citizen_mobile_frond_tools="citizen_mobile_frond_cultivation",
     citizen_grazer_a="citizen_grazer_ranges",
@@ -502,7 +512,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         end
         local plate=gui.new_box_node(vmath.vector3((sw-bw+2*left)*w/(2*bw),(bh-sh-2*top)*h/(2*bh),0),
             vmath.vector3(w*sw/bw,h*sh/bh,0))
-        gui.set_texture(plate,texture)
+        gui.set_texture(plate,spec.texture or texture)
         gui.play_flipbook(plate,civic)
         gui.set_parent(plate,root,false)
         local contact=f.body=="plant_mobile_frond" and (

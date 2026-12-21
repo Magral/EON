@@ -73,6 +73,7 @@ local function context(w,line,p)
     end
     if not (society and society.species_id==line.species_id and society.origin_year==line.origin_year) then return end
     local hump=Portrait.reconstructed_body(line,p)=="grazer_hump"
+    if line.portrait_base.body=="burrow_upright" and society.subsistence~="general" then return end
     if line.portrait_base.body=="grazer_hump" and (not hump or society.subsistence~="pastoral") then return end
     local facts={}
     for i,tech in ipairs(Civic.list) do
@@ -144,8 +145,9 @@ function M.resolve(w,line,p,when)
         and (not line.untraced or when.year<line.untraced)) then return end
     local body=Portrait.reconstructed_body(line,p)
     local swimmer=body=="filter_b_swimming" or body=="filter_a_risen"
-    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer)
+    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer or body=="burrow_upright")
     local look=outfit(form,when,society.origin_year,milestones,mechanical,name,water_family(line,p))
+    if body=="burrow_upright" and look and (ids[look.source]~=1 or ids[look.material_source]~=1) then return end
     if hump and (not look or ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
     if swimmer and look and look.filtration_source and (ids[look.source]~=1 or ids[look.filtration_source]~=1) then return end
     return look
@@ -171,15 +173,15 @@ end
 -- A child's recorded birth can attest that this exact parent was already
 -- an adult in this society. It does NOT attest to any action or clothing.
 -- Registry IDs and Chronicle IDs are deliberately kept in separate fields.
-local function recorded_parent(w,line,p,metal_year,city_year)
+local function recorded_parent(w,line,p,early_year,late_year)
     local records,seen,by_child={},{},{}
     for _,e in ipairs(w.civilization.figures.events or {}) do
         if natural(e.id) then seen[e.id]=(seen[e.id] or 0)+1 end
         if e.kind=="birth" and type(e.figure_id)=="string" then
             by_child[e.figure_id]=(by_child[e.figure_id] or 0)+1
             if e.lineage_id==line.id and e.society_id==line.society_id and e.settlement_id==line.settlement_id
-                and e.parent_id==p.id and natural(e.id) and natural(e.year) and e.year>metal_year
-                and e.year<city_year and e.year>p.first_seen and natural(p.adult_year) and p.adult_year<e.year
+                and e.parent_id==p.id and natural(e.id) and natural(e.year) and e.year>early_year
+                and e.year<late_year and e.year>p.first_seen and natural(p.adult_year) and p.adult_year<e.year
                 and e.region_id==line.founding.region_id then
                 records[#records+1]=e
             end
@@ -225,6 +227,28 @@ local function water_comparison(w,line,p,form,first,milestones,mechanical,name,i
         {year=city.year,event_id=city.id,when=wc,outfit=urban,is_current=false}
 end
 
+-- Only when an adult literally spans both documented looks. If early
+-- tools were discovered before their active life, a later confirmed
+-- parenthood date can anchor that era; the two ID namespaces stay disjoint.
+local function burrow_comparison(w,line,p,form,first,milestones,mechanical,name,ids)
+    local early=milestones[1] and milestones[1].event
+    local field=milestones[2] and milestones[2].event
+    if not (form==3 and early and field and early.year<field.year
+        and ids[early.id]==1 and ids[field.id]==1 and natural(p.adult_year) and p.adult_year<field.year) then return end
+    local late_date={year=field.year,id=field.id}
+    local late=outfit(form,late_date,first,milestones,mechanical,name)
+    local early_date=early.year>p.first_seen and early.year>p.adult_year and {year=early.year,id=early.id}
+    if not early_date then
+        local record=recorded_parent(w,line,p,early.year,field.year)
+        if not record then return end
+        early_date={year=record.year,kin_id=record.id}
+    end
+    local initial=outfit(form,early_date,first,milestones,mechanical,name)
+    if not Portrait.comparison_pair(line,p,initial,late) then return end
+    return {year=early_date.year,event_id=early_date.id,kin_id=early_date.kin_id,when=early_date,outfit=initial,is_current=false},
+        {year=field.year,event_id=field.id,when=late_date,outfit=late,is_current=false}
+end
+
 -- Dated, attested looks of the same portrait. No synthetic first day or
 -- retrospective filling of missing source events. An old milestone before
 -- first observation can determine the existing kit but cannot be a picture.
@@ -241,6 +265,10 @@ function M.history(w,line,p)
     local last=math.min(w.meta.year,death and death-1 or math.huge,lost and lost-1 or math.huge)
     if last<p.first_seen then return {} end
     local milestones,mechanical,name,ids=evidence(w,society,facts,{year=last,live=true},true)
+    if Portrait.reconstructed_body(line,p)=="burrow_upright" then
+        local early,field=burrow_comparison(w,line,p,form,society.origin_year,milestones,mechanical,name,ids)
+        return early and {early,field} or {}
+    end
     local working,urban=water_comparison(w,line,p,form,society.origin_year,milestones,mechanical,name,ids)
     if working then return {working,urban} end
     local anchors={}

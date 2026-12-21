@@ -102,6 +102,7 @@ function M.draw(self,v,g,rows,ui)
     local cy=top-h*.5
     ui.text(self,cx,y,"ОБЛИК ПО ЭПОХАМ",.82,c.selected)
     ui.text(self,cx,y-24,v.person.name.."  ·  РОД «"..v.line.name.."»",.58,c.accent)
+    local body=Portrait.reconstructed_body(v.line,v.person)
     for i,r in ipairs(rows) do
         local x=cx-width*.5+card*.5+(i-1)*(card+gap)
         ui.box(self,x,cy,card,h,c.border)
@@ -114,7 +115,7 @@ function M.draw(self,v,g,rows,ui)
         -- Do not grant the new close-up to a different body or a lone look.
         local fit
         if i<=2 and rows[2] and Portrait.comparison_pair(v.line,v.person,rows[1].outfit,rows[2].outfit) then
-            fit={w=card-24,h=h-93,citizen=true}
+            fit={w=card-24,h=h-93,citizen=true,nornik_focus=body=="burrow_upright" and "grasp"}
         end
         if rows[1].kin_id then
             ui.text(self,x,top-66,r.kin_id and "ЗАПИСЬ РОДА" or "ЗАПИСЬ ОБЩЕСТВА",.43,c.accent)
@@ -122,8 +123,7 @@ function M.draw(self,v,g,rows,ui)
         local portrait=ui.portrait(v.line,v.person,x,low+(h-74)*.5,d,r.outfit,fit)
         if portrait then self.nodes[#self.nodes+1]=portrait end
     end
-    local body=Portrait.reconstructed_body(v.line,v.person)
-    ui.text(self,cx,94,(body=="filter_a_risen" or body=="filter_b_swimming" or body=="plant_mobile_frond" or body=="grazer_upright" or body=="grazer_hump") and "ОСНАСТКА ОБЩЕСТВА · РЕКОНСТРУКЦИЯ, НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"
+    ui.text(self,cx,94,(body=="burrow_upright" or body=="filter_a_risen" or body=="filter_b_swimming" or body=="plant_mobile_frond" or body=="grazer_upright" or body=="grazer_hump") and "ОСНАСТКА ОБЩЕСТВА · РЕКОНСТРУКЦИЯ, НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"
         or "ТОТ ЖЕ ПОРТРЕТ · ОСНАСТКА РЕКОНСТРУИРОВАНА ПО ТЕХНОЛОГИЯМ",.46,c.muted)
     ui.button(self,cx,56,228,37,"К ПЕРСОНАЖУ","figure_epoch_gallery_back",true)
 end

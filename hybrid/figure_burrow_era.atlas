@@ -1,0 +1,5 @@
+images { image: "/hybrid/story_fauna/citizen_burrow_upright_tools.png" }
+images { image: "/hybrid/story_fauna/citizen_burrow_upright_agriculture.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1

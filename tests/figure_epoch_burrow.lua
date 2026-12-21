@@ -58,9 +58,9 @@ local Tree=require "scripts.figure_family_tree"
 local child=family.people[2]
 assert(child.parent_id==p.id and child.relation=="biological" and child.portrait.k~=p.portrait.k)
 assert(Tree.index(family,139).parents[2]==1 and F.describe(family,child).file==face.file)
-assert(not F.civic_frame(family,p,d) and not F.civic_image(family,p,d))
+assert(F.civic_frame(family,p,d) and F.civic_image(family,p,d)=="citizen_burrow_upright_tools")
 local dc=assert(S.resolve(w,family,child,S.date(w,family,child)))
-assert(not F.civic_frame(family,child,dc) and F.reconstructed_body(family,child)==face.body)
+assert(child.adult_year==137 and F.civic_frame(family,child,dc) and F.reconstructed_body(family,child)==face.body)
 local invalid=copy(family)
 invalid.founding=nil
 assert(not F.reconstructed_body(invalid,invalid.people[1]))
@@ -126,3 +126,62 @@ for _,dims in ipairs{{195,226,1,1},{233,226,1,1},{56,56,2,2},{138,99,2.5,2}} do
     end
 end
 assert(E.Save.boundary_stamp(other)==view_stamp)
+
+-- Narrel was born after the early workshop opening. Show it only at a
+-- recorded adult date in her own life, never at the older society chapter.
+local P=require "scripts.figures_reader"
+local G=require "scripts.figure_epoch_gallery"
+while w.meta.year<157 do step(w) end
+local v=assert(P.select(w,2,4))
+local narrel,l=v.person,v.line
+local shape=F.describe(l,narrel)
+assert(narrel.name=="Нарель" and narrel.portrait.k==1297273539 and narrel.first_seen==143 and narrel.adult_year==153)
+assert(not S.date(w,l,narrel,176))
+local early=assert(S.resolve(w,l,narrel,S.date(w,l,narrel)))
+assert(early.year==157 and early.source==176 and F.civic_image(l,narrel,early)=="citizen_burrow_upright_tools")
+assert(not F.civic_frame(l,narrel,S.resolve(w,l,narrel,{year=152})))
+assert(#G.rows({world=w,world_index=1},v)==0)
+while w.meta.year<171 do step(w) end
+v=assert(P.select(w,2,4))
+local stamp=E.Save.boundary_stamp(w)
+local looks=G.rows({world=w,world_index=1},v)
+assert(#looks==2 and looks[1].kin_id==48 and looks[1].event_id==nil and looks[1].year==157
+    and looks[1].outfit.source==176 and looks[2].event_id==217 and looks[2].kin_id==nil and looks[2].year==171)
+assert(v.line.people[8].parent_id==v.person.id and v.line.people[8].birth_year==157
+    and same(shape,F.describe(v.line,v.person)) and F.comparison_pair(v.line,v.person,looks[1].outfit,looks[2].outfit))
+assert(F.civic_image(v.line,v.person,looks[2].outfit)=="citizen_burrow_upright_agriculture")
+local youth=assert(P.select(w,2,9))
+assert(youth.person.adult_year==172 and not F.civic_frame(youth.line,youth.person,looks[2].outfit))
+local function mutate(owner,key,val)
+    local orig=owner[key];owner[key]=val
+    assert(#G.rows({world=w,world_index=1},P.select(w,2,4))==0,tostring(key))
+    owner[key]=orig
+end
+local anchors={}
+for _,e in ipairs(w.civilization.figures.events) do
+    if e.kind=="birth" and e.parent_id==narrel.id and e.year<171 then anchors[#anchors+1]=e end
+end
+assert(#anchors==2 and anchors[1].id==48 and anchors[1].region_id==l.founding.region_id
+    and v.line.people[8].id==anchors[1].figure_id)
+-- An invalid first bridge falls through to the next independent real birth.
+local good_region=anchors[1].region_id
+anchors[1].region_id=good_region+1
+local alternate=G.rows({world=w,world_index=1},P.select(w,2,4))
+assert(#alternate==2 and alternate[1].kin_id==anchors[2].id and alternate[1].year==163)
+mutate(anchors[2],"region_id",good_region+1)
+anchors[1].region_id=good_region
+for _,arg in ipairs{{"society_id","civilization_other"},{"parent_id","lineage.civilization_2.1"}} do
+    local prev=anchors[1][arg[1]];anchors[1][arg[1]]=arg[2]
+    mutate(anchors[2],arg[1],arg[2]);anchors[1][arg[1]]=prev
+end
+mutate(narrel,"adult_year",167)
+mutate(v.line.portrait_base,"body",nil)
+local c=w.chronicle.entries
+for _,id in ipairs{176,217} do
+    local e=assert(archive(w,id))
+    c[#c+1]=copy(e)
+    assert(#G.rows({world=w,world_index=1},P.select(w,2,4))==0)
+    c[#c]=nil
+end
+assert(E.Save.boundary_stamp(w)==stamp)
+print("EON BURROW ADULT GALLERY",w.meta.seed,narrel.name,narrel.id,narrel.portrait.k,looks[1].kin_id,looks[1].year,looks[2].event_id,looks[2].year,stamp)
