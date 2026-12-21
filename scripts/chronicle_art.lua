@@ -151,6 +151,14 @@ local function plate(self,event,biome,x,y,w,h,ui)
         -- elevations. It does not claim a camera heading or precise profile.
         mode=math.min(.95,.17+2.55*event.meadow_relief)
     end
+    -- The signed interval is reserved for live meadows. Carry no remembered
+    -- pixels: relief, biomass, moisture and the site seed rebuild the scene.
+    local meadow_bank=ui.meadow_bank and biome=="grassland" and event.meadow_relief~=nil
+    if meadow_bank then
+        mode=-2-math.min(.94,.11+1.66*event.meadow_relief)
+        -- Pigment is separate from foliage height: a bare meadow has no canopy.
+        p={p[1],p[2],p[3],math.min(.19,math.max(0,event.meadow_growth or 0)*.62)}
+    end
     local n=ui.box(self,x,y,w,h,vmath.vector4(1,1,1,1))
     gui.set_material(n,"chronicle_plate")
     gui.set(n,"plate_view",vmath.vector4((key%179)/23,.5+side*(.10+key%11/100),w/h,mode))
@@ -167,6 +175,32 @@ local function plate(self,event,biome,x,y,w,h,ui)
         gui.set_texture(node,"species_bank")
         gui.play_flipbook(node,name)
         if (side<0 and not flip) or (side>0 and flip) then gui.set_scale(node,vmath.vector3(-1,1,1)) end
+    end
+    if meadow_bank then
+        -- Positions and sizes are in units of panel height (scene units),
+        -- not percentages of the panel width. No drift on opening Panorama.
+        -- Keep a site's central crop clean; parent edges may reveal more.
+        local growth=math.max(0,math.min(1,event.meadow_growth or 0))
+        local focus=.24+(key%13)*.013
+        local bounds=w/h*.5
+        local function anchored(asset,at,size,light,flip)
+            -- Skip distant clumps that would clip into the card's frame;
+            -- do not squeeze the remaining clumps to fit a narrower panel.
+            local hw=size*ratio[asset]*.5
+            if math.abs(at)+hw < bounds-.002 then
+                spr(asset,at*h/w,0,size,light,1,flip)
+            end
+        end
+        if event.meadow_relief>.24 then
+            anchored("slate",.68+(key%9)*.018,.22+event.meadow_relief*.105,.76)
+        end
+        if growth>.035 then
+            local height=.16+.18*math.sqrt(growth)
+            anchored("a_grasses",-focus-.09,height,.94)
+            anchored("a_grasses",focus+.22,height*.63,.81,true)
+            anchored("a_grasses",-1.0-(key%17)*.011,height*1.14,.90,true)
+        end
+        return
     end
     if biome=="study" then return spr end
     if biome=="ocean" then return end
@@ -262,6 +296,7 @@ function M.habitat_profile(world,region,local_climate)
             out.meadow_moisture=actual.moisture
         end
         out.meadow_relief=meadow_relief(actual,map.regions)
+        out.meadow_growth=actual.biomass
     end
     return out
 end

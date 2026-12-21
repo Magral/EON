@@ -422,6 +422,40 @@ local function research_receipt(w,e,region)
     return complete and "ИССЛЕДОВАНИЕ ЗАВЕРШЕНО" or "ИССЛЕДОВАНИЕ НЕ ЗАВЕРШЕНО",
         name and ("Тема: "..name..".")
 end
+-- Local research can be offered earlier than joint Informatics. Explain
+-- only a confirmed learner's live link, not every nearby school.
+local function information_hint(w,region,items)
+    local learner
+    for _,row in ipairs(items) do
+        local q=row.quote
+        if row.flow=="project" and q.available==true and q.family=="research" and q.field=="information" then
+            learner=settlement(w,q.town,region,q.actor)
+            if learner then break end
+        end
+    end
+    if not learner or not learner.science or learner.science.institute<1 then return end
+    local level=Ready.INFORMATION_RESUME_ERA
+    local era=EON.Technology.eras()[level+1]
+    if not era then return end
+    local v
+    for _,society in ipairs(w.civilization.societies) do
+        if society.id==learner.civilization_id then v=society;break end
+    end
+    local tech=v and v.technology and v.technology.era
+    if not finite(tech) or tech>=level then return end
+    local now,partner=w.meta.year
+    for _,link in pairs(Turn.strategic_mentorships(w)) do
+        if not link.used and type(link.lesson)=="string" and link.lesson~="" and finite(link.year)
+            and finite(link.deadline) and link.year<=now and now<link.deadline
+            and link.actor==learner.civilization_id and link.learner==learner.id and link.destination==region
+            and link.region~=region then
+            local teacher=settlement(w,link.teacher,link.region,link.actor)
+            if teacher and teacher.science and teacher.science.institute>=1 and teacher.science.focus=="information"
+                and (not partner or link.region<partner) then partner=link.region end
+        end
+    end
+    if partner then return ("С регионом %d: для совместной информатики нужна эпоха «%s»."):format(partner,era.name) end
+end
 local function presentation(w,q)
     local origin=settlement(w,q.town,q.region,q.actor)
     local target=settlement(w,q.other,q.destination,q.partner)
@@ -695,9 +729,16 @@ function M.draw(s,g,u)
     local outcome=research_theme or last and (School.outcome(last,items) or Passage.outcome(last,specialty(s.world,{
         actor=last.civilization_id,field=last.data and last.data.field
     })))
+    local hint
+    if not (p.house_choices or p.contract_origin) then
+        local cache=s.projects_preview
+        if cache.information_hint==nil then cache.information_hint=information_hint(s.world,p.region,items) or false end
+        hint=cache.information_hint
+    end
     local h=128+math.max(1,visible)*63+(active and (#active>1 and 33 or 27) or 0)+(last and 25 or 0)
         +(right and 27 or 0)+(preparation and 25 or 0)+(outcome and 24 or 0)
     local duties=not p.house_choices and DutyPanel.rows(s,p,Turn) or {}
+    if hint then h=h+24 end
     if school then h=h+129 end
     if duties[1] then h=h+34 end
     local x,top,bottom,w=scene(s,g,u,h)
@@ -786,6 +827,10 @@ function M.draw(s,g,u)
         local plan=right.planned and ("   ·   РАБОТА НА "..right.planned.." ГОД") or ""
         text(s,u,x,y,w-48,kind.."   ·   ПРАВО ДО "..right.until_year.." ГОДА"..plan,.47,c.accent)
         y=y-27
+    end
+    if hint then
+        text(s,u,x,y,w-48,hint,.49,c.muted)
+        y=y-24
     end
     if last then
         local label=research_stage or ("ПОСЛЕДНЯЯ ЗАПИСЬ: "..(stages[last.kind] or Passage.label(last.kind)))

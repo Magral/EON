@@ -98,3 +98,31 @@ assert(Tree.index(l2,216).parents[2]==1 and descendant.portrait.k~=p2.portrait.k
     and face2.body==face.body and young.body==face.body and p2.first_seen==203)
 native_save(other,"burrow_1780393_y216")
 print("EON BURROW FOUNDER",other.meta.seed,l2.name,p2.name,face2.body,before2,E.Save.boundary_stamp(other))
+
+-- The biography is an upper-body view of the same sprite. The miniature
+-- favours the muzzle and eyes, and neither mode applies to an ancestor or
+-- another species. Expanded frames still obey the source-pixel bounds.
+local view_stamp=E.Save.boundary_stamp(other)
+assert(F.nornik_detail(p2,S.date(other,l2,p2))=="grasp")
+assert(F.nornik_detail(descendant,S.date(other,l2,descendant))=="face")
+assert(F.nornik_detail(descendant,{year=descendant.adult_year})=="grasp")
+assert(F.nornik_detail(descendant,nil)=="face")
+for _,dims in ipairs{{195,226,1,1},{233,226,1,1},{56,56,2,2},{138,99,2.5,2}} do
+    local w,h,sx,sy=unpack(dims)
+    for _,mode in ipairs{"grasp","face"} do
+        local fit={w=w,h=h,nornik_focus=mode}
+        local fx,fy,zoom,aperture,limits=F.nornik_focus(face2,fit)
+        assert(fx>.30 and fx<.33 and fy>.11 and fy<.29 and zoom.w>fit.w and zoom.h>fit.h)
+        assert(not F.nornik_focus({file="burrow"},fit))
+        assert(not F.nornik_focus({body="grazer_upright"},fit))
+        local aw,ah=F.fit_frame(face2,zoom,sx,sy)
+        local bw,bh=F.fit_frame(face2,fit,sx,sy)
+        assert(aw>bw and ah>bh and aw*sx<=640.001 and ah*sy<=720.001)
+        local r=mode=="face" and {.161,.014,.457,.219} or {.021,.014,.596,.526}
+        local cw,ch=aperture/aw,h/ah
+        if limits then cw,ch=math.min(cw,limits.w),math.min(ch,limits.h) end
+        local left,top=fx-cw*.5,fy-ch*.5
+        assert(left<=r[1] and top<=r[2] and left+cw>=r[3] and top+ch>=r[4])
+    end
+end
+assert(E.Save.boundary_stamp(other)==view_stamp)

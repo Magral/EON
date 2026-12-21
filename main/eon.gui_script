@@ -1518,9 +1518,9 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local impact, band = PlanetMap.landscape_impact(region)
     local ocean = region.biome == "ocean" and ice == 0 and band == 0
         and OceanIllustration.profile(self.world.planet.map,region.id)
-    -- Steppe cards use the open-land painter with their own climate,
-    -- rather than scaling the old low-detail generic terrain.
-    local paint_biome=self.view=="tree" and region.biome=="grassland" and "savanna" or region.biome
+    -- A live steppe uses the same procedural plate in Species and on Planet;
+    -- its habitat is not a savanna just because it is viewed in the atlas.
+    local paint_biome=region.biome
     local cold_card = self.view=="tree" and (paint_biome=="tundra" or paint_biome=="alpine")
     local layered = ValleyIllustration.supports(paint_biome) and band == 0
         and (cold_card or (paint_biome~="tundra" and paint_biome~="alpine"))
@@ -1530,8 +1530,10 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
     local wide_land=panorama and self.view=="region" and band==0 and not layered
         and region.biome~="alpine" and region.biome~="ocean"
     if wide_land or habitat_card and (not layered or region.biome=="ocean") then
-        local ok=ChronicleArt.habitat(self,region,x,y,width,height,
-            {box=add_box,text=add_text,colors=COLORS,panorama=wide_land},self.view~="tree")
+        local meadow=region.biome=="grassland" and band==0
+        local ok=ChronicleArt.habitat(self,region,x,y,width,height,{
+            box=add_box,text=add_text,colors=COLORS,panorama=wide_land,
+            local_climate=meadow,meadow_bank=meadow},self.view~="tree")
         if self.android_probe then
             local key=self.view..":"..tostring(region.id)..":"..tostring(region.biome)
             if self.habitat_card_probe~=key then
@@ -4013,6 +4015,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local milestone=milestone_kind and read_society_milestone(self.world,event)
     local disaster=ChronicleView.disaster(self.world,event)
     local project=ChronicleView.project_result(event,self.world.chronicle.entries,self.world)
+    local discovery=event.kind=="scientific_discovery" and require("scripts.chronicle_discovery").read(self.world,event)
     local practice=event.kind=="technology" and require("scripts.chronicle_subsistence").read(self.world,event)
     local rebuilding=event.kind=="rebuilding" and require("scripts.chronicle_rebuilding").read(self.world,event)
     local society_phase=event.source=="lifecycle" and event.region_id==0
@@ -4163,21 +4166,21 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             end
         end
     end
-    local stamp="ГОД "..event.year.."  ·  "..place
+    local stamp="ГОД "..event.year.."  ·  "..(discovery and discovery.society and compact_species_name(discovery.society,tw-100,.53) or place)
     if origin_scene then stamp=stamp.."  ·  ЖИТЕЛЕЙ: "..event.society_origin.headcount end
     if edit and edit.region and edit.family then stamp=stamp.."  ·  РЕГИОН "..edit.region end
     add_text(self,tx,heading-62,stamp,.53,COLORS.accent)
     history_wrap(self,tx,heading-83,tw,origin_scene and "Первые жители" or founder and Story.names.display(self.world.meta.seed,founder)
         or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or voice_title
         or disaster and disaster.title or milestone and milestone.title or edit and edit.family and edit.title
-        or rebuilding and rebuilding.title or project and project.title or practice and event.detail or event.title,.74,COLORS.selected)
+        or rebuilding and rebuilding.title or project and project.title or discovery and discovery.title or practice and event.detail or event.title,.74,COLORS.selected)
     if rebuilding then
         local subject=require("scripts.chronicle_rebuilding").subject(self.world,event)
         if subject~=event.title then history_wrap(self,tx,heading-111,tw,subject,.55,COLORS.accent) end
     end
     local description=origin_scene or first and (ChronicleView.founding_body(event,self.world) or "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества.") or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or voice_body or observed and observed.body
         or disaster and disaster.body or milestone and milestone.body or milestone_kind and "Запись относится ко всему обществу. Подтверждённых подробностей нет."
-        or rebuilding and rebuilding.body or project and project.body or practice or ChronicleView.detail(event,self.world)
+        or rebuilding and rebuilding.body or project and project.body or discovery and discovery.body or practice or ChronicleView.detail(event,self.world)
     if not origin_scene and family and family.founder and family.family then
         description="Среди первых жителей — "..family.founder..". С этого имени начинается история рода «"..family.family.."»."
         local origin=ChronicleView.founding_body(event,self.world)
@@ -4634,14 +4637,16 @@ local function draw_figures_reader(self,g)
     -- Keep the old header, buttons and short landscape-shaped plates intact.
     local body=art.reconstructed_body(line,person)
     local grazer=body=="grazer_upright" or body=="grazer_hump"
+    local nornik_detail=body=="burrow_upright" and not (linked or origin) and art.nornik_detail(person,when)
     local split=(body=="burrow_upright" or body=="plant_mobile_frond" or grazer) and detail>=438
     local pic_x,pic_y=rx,heading-120
     local info_x,info_w=rx,detail-35
     if split then
         local frond=body=="plant_mobile_frond"
-        pic_x,pic_y=rx-detail*(frond and .225 or .255),heading-(frond and 188 or 198)
+        pic_x,pic_y=rx-detail*(frond and .225 or .255),heading-((frond or nornik_detail) and 188 or 198)
         info_x,info_w=rx+detail*(frond and .273 or .228),detail*(frond and .448 or .51)-18
-        fit={w=detail*(frond and .52 or .425),h=frond and 243 or 255,citizen=(frond or grazer) and not (linked or origin)}
+        fit={w=detail*(frond and .52 or .425),h=frond and 243 or nornik_detail and 226 or 255,
+            citizen=(frond or grazer) and not (linked or origin),nornik_focus=nornik_detail}
         add_box(self,rx+detail*(frond and .043 or -.024),pic_y,1,244,COLORS.border)
     elseif body=="filter_b_swimming" then
         -- The other independent body swims horizontally; show the fins and
@@ -4671,7 +4676,7 @@ local function draw_figures_reader(self,g)
         end
         add_button(self,x,heading-(grazer and split and 111 or 211),w,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
     else
-        add_text(self,info_x,heading-(split and 107 or 209),portrait and (recipe.body and "ОБЛИК ПОСЕЛЕНЦА · РЕКОНСТРУКЦИЯ"
+        add_text(self,info_x,heading-(split and 107 or 209),portrait and (nornik_detail=="face" and "ЛИЦО · РЕКОНСТРУКЦИЯ" or recipe.body and "ОБЛИК ПОСЕЛЕНЦА · РЕКОНСТРУКЦИЯ"
             or epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."
             or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or species and ("ОБЛИК ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  "..origin_year.."-Й ГОД")
             or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.40,COLORS.muted)
@@ -5517,18 +5522,21 @@ local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
     add_text(self,x,top-42,"ГОД "..integer(entry.year).."  ·  СИД "..entry.seed,.43,COLORS.muted)
     local region=require("scripts.archive_dossier_art").selected_site(self.world,entry,self.selected_region)
     local biome=region and EON.Biomes[region.biome]
-    add_box(self,x,top-108,inner,103,COLORS.background)
-    local painted=entry.active and ChronicleArt.habitat(self,biome and region or nil,x,top-108,inner,103,
+    -- Give the selected world a real scene rather than a fourth equal tile.
+    -- The inactive slot still uses its saved globe: never reuse the live region.
+    local art_y,art_h=top-128,143
+    add_box(self,x,art_y,inner,art_h,COLORS.background)
+    local painted=entry.active and ChronicleArt.habitat(self,biome and region or nil,x,art_y,inner,art_h,
         {box=add_box,text=add_text,colors=COLORS},true)
     local caption
     if painted then
         caption=biome.name.." · регион "..region.id
     else
-        draw_space(self,g,x,top-108,inner,103,vmath.vector4(.76,.86,1,1))
-        draw_world_preview(self,entry,ARCHIVE_DOSSIER_SLOT,x,top-108,94)
+        draw_space(self,g,x,art_y,inner,art_h,vmath.vector4(.76,.86,1,1))
+        draw_world_preview(self,entry,ARCHIVE_DOSSIER_SLOT,x,art_y,129)
         caption="ПЛАНЕТА ИЗ СОХРАНЕНИЯ"
     end
-    add_text(self,x,top-172,compact_species_name(caption,inner-12,.45),.45,COLORS.accent)
+    add_text(self,x,top-209,compact_species_name(caption,inner-12,.45),.45,COLORS.accent)
     if self.android_probe then
         local key=("%d/%d/%d/%d/%s"):format(index,entry.seed,entry.year,
             painted and region.id or 0,painted and region.biome or "planet")
@@ -5542,21 +5550,21 @@ local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
         {"ОБЩЕСТВ",integer(preview.living_societies),COLORS.selected},
     }) do
         local cx=x+(i%2==1 and -1 or 1)*inner*.25
-        add_box(self,cx,top-206,inner*.5-3,42,COLORS.panel_alt)
-        add_text(self,cx,top-198,r[2],.70,r[3])
-        add_text(self,cx,top-216,r[1],.37,COLORS.muted)
+        add_box(self,cx,top-237,inner*.5-3,34,COLORS.panel_alt)
+        add_text(self,cx,top-230,r[2],.70,r[3])
+        add_text(self,cx,top-246,r[1],.37,COLORS.muted)
     end
     local chapter=preview.chapter
-    add_box(self,x,top-258,inner,47,COLORS.panel_alt)
+    add_box(self,x,top-282,inner,42,COLORS.panel_alt)
     if chapter then
-        add_text(self,x,top-248,"ХРОНИКА · ГОД "..integer(chapter.year),.42,COLORS.accent)
-        add_text(self,x,top-267,compact_species_name(chapter.title,inner-10,.47),.47,COLORS.text)
+        add_text(self,x,top-273,"ХРОНИКА · ГОД "..integer(chapter.year),.42,COLORS.accent)
+        add_text(self,x,top-291,compact_species_name(chapter.title,inner-10,.47),.47,COLORS.text)
     else
-        add_text(self,x,top-258,"ХРОНИКА ПОКА ПУСТА",.44,COLORS.muted)
+        add_text(self,x,top-282,"ХРОНИКА ПОКА ПУСТА",.44,COLORS.muted)
     end
     local status,tone=archive_outcome(preview,entry.year)
-    add_text(self,x,top-297,compact_species_name(status,inner-8,.41),.41,tone)
-    add_button(self,x,bottom+62,inner,38,preview.stopped and "ОТКРЫТЬ ИТОГ" or
+    add_text(self,x,top-312,compact_species_name(status,inner-8,.41),.41,tone)
+    add_button(self,x,bottom+37,inner,38,preview.stopped and "ОТКРЫТЬ ИТОГ" or
         (entry.active and "К НАБЛЮДЕНИЮ" or "ОТКРЫТЬ МИР"),"world_open_"..index,true)
 end
 
@@ -5652,7 +5660,7 @@ local function draw_worlds(self, g)
     add_text(self,center,g.height-48,"ВЫБЕРИ КАРТОЧКУ ДЛЯ ПРОСМОТРА · ВРЕМЯ СТОИТ",.45,COLORS.muted)
     local focus=self.archive_focus or self.world_index
     local gap = g.width * .018
-    local dossier_width=width*.25
+    local dossier_width=width*.33
     local card_width=(width-dossier_width-gap*3)/3
     local card_height = g.height * .72
     local bottom = g.height * .12

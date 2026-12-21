@@ -174,6 +174,13 @@ def self_test():
     warm_pattern=GROUND.pattern.replace("(REUSE|POST)","REUSE").replace(r"(-?\d+) cz=(-?\d+)","0 cz=0")
     assert re.fullmatch(warm_pattern,"EON GROUND PROBE REUSE serial=321 seed=87867631 year=116 paused=true cx=0 cz=0")
     assert not re.fullmatch(warm_pattern,"EON GROUND PROBE POST serial=321 seed=87867631 year=116 paused=true cx=0 cz=0")
+    inner = [f"EON PATCH CHUNK key={x}:{z}" for x,z in GROUND_START_CHUNKS
+             if max(abs(x),abs(z))<=1]
+    outer = [f"EON PATCH CHUNK key={x}:{z}" for x,z in sorted(GROUND_START_CHUNKS)
+             if max(abs(x),abs(z))==2]
+    assert len(ground_missing_chunks(inner))==16
+    assert len(ground_missing_chunks(inner+outer[:-1]+[inner[0]]))==1
+    assert not ground_missing_chunks(inner+outer)
     print("Probe parser, fresh PID gate, screenshots, raster markers and launcher allowlist self-test passed.")
 
 def launcher_anr_package(focused):
@@ -192,6 +199,19 @@ GROUND = re.compile(r"EON GROUND PROBE (REUSE|POST) serial=(\d+) seed=87867631 "
                     r"year=116 paused=true cx=(-?\d+) cz=(-?\d+)")
 ACTIVITY = re.compile(r"(?:topResumedActivity|mResumedActivity)\s*[:=]\s*"
                       r"ActivityRecord\{([0-9a-f]+) u\d+ (\S+) t(\d+)\b")
+
+PATCH_CHUNK = re.compile(r"EON PATCH CHUNK key=(-?\d+):(-?\d+)")
+# pixel/stream.lua: a fresh 0:0 window reports ready after its first 3x3,
+# but can still upload the 16 known outer chunks for its 25 resident slots.
+GROUND_START_CHUNKS = frozenset((x,z) for z in range(-2,3) for x in range(-2,3))
+
+def ground_missing_chunks(events):
+    installed = set()
+    for event in events:
+        m = PATCH_CHUNK.fullmatch(event)
+        if m:
+            installed.add((int(m[1]), int(m[2])))
+    return GROUND_START_CHUNKS - installed
 
 def raw_ground(raw, size):
     """Android 35 <w,h,format[,dataspace]> and packed RGBA/RGBX."""
@@ -366,7 +386,25 @@ class Game:
         return self.frame("figure_tree_previous",a,view="history",year=134,season=1,selected=CHILD).stamp
 
 
-    def ground_resume(self):
+    def ground_resume(self, approach):
+        # Wait for the ordinary 5x5 prefetch to finish *before* establishing a
+        # stationary baseline. Only accept completed installs after this input
+        # and from this PID. Do not ignore a POST during/after HOME itself.
+        missing = GROUND_START_CHUNKS
+
+        def ready():
+            nonlocal missing
+            events = list(self.log.fresh(self.pid,approach))
+            starts = [i for i,event in enumerate(events) if event.startswith("EON PIXEL APPROACH ")]
+            assert len(starts)==1, "expected exactly one surface approach from the current input and PID"
+            missing = ground_missing_chunks(events[starts[0]+1:])
+            return not missing
+
+        try:
+            self.until(ready,210,"initial ground prefetch did not complete")
+        except TimeoutError as e:
+            raise TimeoutError(f"{e}: missing {sorted(missing)}") from e
+        print(f"EON GROUND PREFETCH pid={self.pid} chunks={len(GROUND_START_CHUNKS)}",flush=True)
         def probe(after, kind, seconds, cx=0, cz=0):
             return self.marker(after,
                 GROUND.pattern.replace("(REUSE|POST)", kind)
@@ -452,6 +490,7 @@ class Game:
         self.marker(a,r"EON PIXEL CHRONICLE REGION FOCUS sector=95 .*",120)
         self.frame("planet_framing",a,view="map",year=116,region=95)
         a=self.tap("planet_framing",view="map",year=116,region=95)
+        approach=a
         self.marker(a,r"EON PIXEL APPROACH seed=87867631 year=116 sector=95 .*",30)
         self.marker(a,r"EON PIXEL GROUND lift=.*",150)
         self.marker(a,r"EON PIXEL LAND RESIDENTS seed=87867631 year=116 sector=95"
@@ -467,7 +506,7 @@ class Game:
         a=self.tap("settlement_back",view="settlement",year=116,region=95)
         if ground_resume:
             self.frame("history_return",a,view="map",year=116,season=1,region=95)
-            self.ground_resume()
+            self.ground_resume(approach)
         self.frame("history_return",a,view="map",year=116,region=95)
         a=self.tap("history_return",view="map",year=116,region=95)
         self.marker(a,r"EON CHRONICLE REGION RETURN event=74 region=95 year=116 season=1",30)

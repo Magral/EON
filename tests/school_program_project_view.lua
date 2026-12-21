@@ -738,3 +738,71 @@ do
     assert(targets[76] and targets[91] and E.Save.boundary_stamp(w)==stamp)
     print("SCHOOL LIST RECIPIENTS", w.meta.seed,w.meta.year,75,76,91)
 end
+
+-- The learner can support a local subject while the same topic is not
+-- ready for joint work. Explain only the real, still-live lesson edge.
+do
+    local function run_to(w,y)
+        while w.meta.year<y do w=ordinary_stop(w) end
+        assert(w.meta.year==y)
+        return w
+    end
+    local w=run_to(assert(W.new_standard(1466206,true,true)),133)
+    local base=assert(E.Save.boundary_stamp(w))
+    local function take(world,region,family,destination)
+        local q=assert(teaching_offer(world,region,family,destination))
+        return finished(assert(T.support_project(world,q,save)),family)
+    end
+    local taught=take(w,75,"outreach_program",76)
+    local lesson
+    taught,lesson=take(taught,75,"outreach_lesson",76)
+    local studied=take(w,75,"research")
+    studied=take(studied,75,"dissemination",76)
+    assert(taught.meta.year==136 and studied.meta.year==136 and lesson.data.id=="project_2")
+    local taught_stamp=assert(E.Save.boundary_stamp(taught))
+    local elder,learner=E.Civilization.region(taught,75),E.Civilization.region(taught,76)
+    assert(elder.science.institute==1 and learner.science.institute==1
+        and elder.science.focus=="information" and learner.science.focus=="information")
+    local hint="С регионом 75: для совместной информатики нужна эпоха «Планетарная энергетика»."
+    local panel=open(taught,76)
+    local _,shown=draw(panel)
+    assert(shown:find(hint,1,true),"learner needs the actual joint-Informatics requirement")
+    assert(shown:find("Информатика",1,true) and shown:find("10 ЭХО",1,true))
+    assert(not teaching_offer(taught,76,"joint_research",75))
+    local _,control=draw(open(studied,76))
+    assert(not control:find(hint,1,true),"a knowledge transfer is not a teaching link")
+    local _,teacher=draw(open(taught,75))
+    assert(not teacher:find(hint,1,true),"only the learner can open this work")
+    -- Isolate the exact threshold on disposable snapshots. These are UI
+    -- guard cases, not observed historical transitions: change only the era.
+    local function actor(world)
+        for _,v in ipairs(world.civilization.societies) do
+            if v.id==learner.civilization_id then return v end
+        end
+    end
+    assert(actor(taught).technology.era==0)
+    local level=require("scripts.research_readiness").INFORMATION_RESUME_ERA
+    for era=level-1,level do
+        local boundary=copy(taught)
+        actor(boundary).technology.era=era
+        local _,menu=draw(open(boundary,76))
+        assert((menu:find(hint,1,true)~=nil)==(era<level))
+        local quote=teaching_offer(boundary,76,"joint_research",75)
+        assert((quote~=nil)==(era==level))
+        if quote then assert(quote.field=="information" and quote.mentorship==lesson.data.id) end
+    end
+    assert(E.Save.boundary_stamp(taught)==taught_stamp and E.Save.boundary_stamp(w)==base)
+    taught,studied=run_to(taught,166),run_to(studied,166)
+    local work=assert(teaching_offer(taught,76,"joint_research",75))
+    assert(work.mentorship==lesson.data.id and work.field=="engineering"
+        and work.cost==0 and work.materials==.08 and work.partner_materials==.04)
+    assert(not teaching_offer(studied,76,"joint_research",75))
+    panel=open(taught,76)
+    local _,ready=draw(panel)
+    assert(not ready:find(hint,1,true) and ready:find("Совместное исследование",1,true))
+    choose(panel,"joint_research")
+    local buttons,card=draw(panel)
+    assert(buttons.projects_confirm and card:find("Общая тема: Инженерия.",1,true)
+        and card:find("ученик 0,08 ед., наставник 0,04 ед.",1,true))
+    print("JOINT INFORMATION ERA READOUT",taught.meta.seed,136,76,75,166,work.field,work.cost,work.materials,work.partner_materials)
+end

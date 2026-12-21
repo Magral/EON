@@ -153,7 +153,7 @@ function M.draw(self,g,v,view,ui)
         ui.box(self,x,y,rail-12,166,C.border)
         ui.box(self,x,y,rail-15,163,C.panel)
         local portrait=ui.portrait(v.line,current,x,y+6,rail-31,stamp.era,{w=rail-23,h=stamp.body and 99 or 86,
-            citizen=stamp.civic,frond_focus=stamp.body=="plant_mobile_frond"})
+            citizen=stamp.civic,frond_focus=stamp.body=="plant_mobile_frond",nornik_focus=stamp.body=="burrow_upright" and "face"})
         if portrait then self.nodes[#self.nodes+1]=portrait end
         ui.text(self,x,y+62,current.name,.62,C.selected)
         ui.text(self,x,y-(stamp.body and 49 or 46),portrait and (stamp.civic and "Облик эпохи" or "Облик поселенца")
@@ -208,7 +208,7 @@ function M.draw(self,g,v,view,ui)
             ui.box(self,px,y,size+2,size+2,on and C.selected or C.border)
             ui.box(self,px,y,size,size,C.panel_alt)
             local portrait=ui.portrait(v.line,p,px,y,size,look.era,{w=size-2,h=size-2,
-                citizen=look.civic,frond_focus=look.body=="plant_mobile_frond"})
+                citizen=look.civic,frond_focus=look.body=="plant_mobile_frond",nornik_focus=look.body=="burrow_upright" and "face"})
             if portrait then self.nodes[#self.nodes+1]=portrait end
             tx=x+size*.5+1
         end

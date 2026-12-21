@@ -320,6 +320,28 @@ function M.comparison_key(l,p,era,paired)
     return paired and M.civic_image(l,p,era) or era.form..":"..era.kit
 end
 
+-- Bounds of the *same* painted nornik, measured on the source plate.
+-- The biography includes the lifted claw, the working claw, muzzle and
+-- shield edge. The much smaller family-tree frames prioritise the eyes.
+-- No separate asset, clothing assumption or artificial move in age.
+function M.nornik_detail(person,when)
+    return type(person.adult_year)=="number" and when and type(when.year)=="number"
+        and when.year>=person.adult_year and "grasp" or "face"
+end
+function M.nornik_focus(f,fit)
+    if not (fit and f and f.body=="burrow_upright") then return end
+    local mode=fit.nornik_focus
+    local left,top,right,bottom
+    if mode=="grasp" then left,top,right,bottom=.012,.005,.609,.562
+    elseif mode=="face" then left,top,right,bottom=.158,.004,.483,.231
+    else return end
+    -- A very wide rail would otherwise include an isolated claw tip at
+    -- the edge of a miniature meant to show the face.
+    local aperture=mode=="face" and math.min(fit.w,fit.h*.95) or fit.w
+    return (left+right)*.5,(top+bottom)*.5,{w=aperture/(right-left),h=fit.h/(bottom-top)},aperture,
+        mode=="face" and {w=right-left,h=bottom-top}
+end
+
 function M.draw(l,p,x,y,diameter,epoch,fit)
     local f=M.describe(l,p)
     if not f then return end
@@ -328,7 +350,11 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     -- shrinking the whole body into a natural-history silhouette.
     local civic=fit and fit.citizen and M.civic_image(l,p,epoch)
     local crop
-    if f.body=="plant_mobile_frond" and fit and fit.frond_focus then
+    local fx,fy,zoom,aperture,limits=M.nornik_focus(f,fit)
+    if zoom then
+        crop={x=x,y=y,w=aperture,h=fit.h,fx=fx,fy=fy}
+        fit=zoom
+    elseif f.body=="plant_mobile_frond" and fit and fit.frond_focus then
         -- A tree rail is short. Use the same portrait at the growth bud,
         -- not a second face or a shrunken full silhouette.
         crop={x=x,y=y,w=fit.w,h=fit.h,fx=.50,fy=.492}
@@ -381,7 +407,9 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         -- UV picture y=0 is top; Defold screen y=0 is bottom.
         x=crop.x-(crop.fx-.5)*w*f.flip; y=crop.y+(crop.fy-.5)*h
         gui.set_position(root,vmath.vector3(x,y,0));a=gui.get_screen_position(root)
-        clip=gui.new_box_node(vmath.vector3(crop.x,crop.y,0),vmath.vector3(crop.w,crop.h,0))
+        local cw,ch=crop.w,crop.h
+        if limits then cw,ch=math.min(cw,w*limits.w),math.min(ch,h*limits.h) end
+        clip=gui.new_box_node(vmath.vector3(crop.x,crop.y,0),vmath.vector3(cw,ch,0))
         gui.set_clipping_mode(clip,gui.CLIPPING_MODE_STENCIL)
         gui.set_clipping_visible(clip,false)
         gui.set_parent(root,clip,true)
@@ -396,7 +424,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         -- Both swimming tools are fitted to the same contact points. Vary
         -- pigment, but don't warp an open grip out from under its handle.
         local warp=(f.plan or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond"
-            or f.body=="grazer_upright" or f.body=="grazer_hump") and 0 or f.flip
+            or f.body=="grazer_upright" or f.body=="grazer_hump" or zoom) and 0 or f.flip
         gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,warp,f.flip))
     end
     if f.plan then

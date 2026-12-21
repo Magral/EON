@@ -190,10 +190,15 @@ void main(){
         out_fragColor=vec4(base+land*(ring*.24+shape*.78+frame),1.);
         return;
     }
-    vec2 delta=(p-vec2(sun,.756))*vec2(a,1.);
+    bool meadowVista=plate_view.w<=-2.;
+    // Same focal length per panel height. Expanding a live panorama exposes
+    // both sides; it must not slide the sun/pass sideways in front of hills.
+    float siteX=(p.x-.5)*a;
+    vec2 delta=vec2(siteX-(sun-.5)*(meadowVista?1.90:a),p.y-.756);
     float d=length(delta);
     float x=(p.x-.5)*a;
     float u=x+k, edge=abs(p.x-.5)*2.;
+    if(meadowVista) edge=min(1.,abs(siteX)*1.05);
     float haze=exp(-abs(delta.x)*3.2);
     vec3 air=mix(vec3(.20,.70,.78),land,.34);
     vec3 warm=vec3(1.,.79,.48);
@@ -213,10 +218,10 @@ void main(){
     float h=.389+.308*ridge(u*2.7)+.23*flank+.055*abs(noise(u*12.)-.36);
     float b=.344+.151*ridge(u*4.5+9.)+.188*flank;
     float distant=.279+.101*ridge(u*3.8+3.)+.179*flank;
-    if(plate_view.w>0. && plate_view.w<1.){
+    if(meadowVista || (plate_view.w>0. && plate_view.w<1.)){
         // Local meadow: neighbouring elevations control the relief of
         // the drawn ridges, not the precise outline of the real skyline.
-        float relief=plate_view.w;
+        float relief=meadowVista ? -2.-plate_view.w : plate_view.w;
         h=.375+(h-.375)*relief;
         b=.306+(b-.306)*relief;
         distant=.245+(distant-.245)*relief;
@@ -226,7 +231,7 @@ void main(){
     float grass=noise(u*193.)*noise(u*76.);
     float canopy=cover*(tuft*.083+grass*.026);
     float hill=.222+.071*ridge(u*4.1+8.)+.084*edge;
-    bool grounds=plate_view.w<0.;
+    bool grounds=plate_view.w<0. && !meadowVista;
     float nearSite=0.;
     if(grounds){
         // Connect just the cluster of lots to the foreground (same
