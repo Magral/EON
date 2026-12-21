@@ -181,7 +181,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y story_open_y story_return_y story_text_x story_text_y story_map_x story_map_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_preview_y dossier_x dossier_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y settlement_x settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y story_open_y story_return_y story_text_x story_text_y story_map_x story_map_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -209,7 +209,17 @@ tabs = right - tab_width * 7 - 62
 def tab(index):
     return x(tabs + (index - 0.5) * tab_width)
 
-archive_card = ((logical_width - margin * 4)*.75 - logical_width*.054) / 3
+# The archive gallery only selects a preview. Its separate right dossier
+# owns the sole action that opens a saved planet or starts the seed editor.
+archive_width = logical_width - 4 * margin
+archive_gap = logical_width * .014
+archive_dossier = archive_width * .435
+archive_card = (archive_width - archive_dossier - 3 * archive_gap) / 3
+archive_x0 = 2 * margin + archive_card / 2
+archive_bottom = 540 * .12
+archive_top = archive_bottom + 540 * .72
+archive_preview_y = gui_y((archive_top + archive_bottom + 50 + 45) / 2)
+archive_dossier_y = gui_y(archive_bottom + 24.5)
 map_area = logical_width * .67
 map_width = min(map_area, min(540 * .68, map_area * .59) * 1.76)
 map_left = margin + (map_area - map_width) / 2
@@ -240,7 +250,8 @@ founder_y = civ_scene_bottom - 79 + 1
 # Stay inside the button (3..31), below the transient Android status bar.
 settings_tap_y = 27
 print(y(28), x(right - 30), x(tabs - 61), y(28),
-      x(margin * 2 + archive_card / 2), x(margin * 2 + archive_card * 1.5 + logical_width*.018), y(413),
+      x(archive_x0), x(archive_x0 + archive_card + archive_gap), archive_preview_y,
+      x(logical_width - 2*margin - archive_dossier / 2), archive_dossier_y,
       tab(7), x(free_choice), y(368), tab(3), x(founder_x), gui_y(founder_y), x(tree_sidebar_left + tree_sidebar_width / 2), gui_y(75), tab(4), tab(5), tab(6),
       x(species_layer), gui_y(layer_y), x(species_layer + 104), x(logical_width / 2), gui_y(540 * .40),
       x(logical_width / 2 - 145), gui_y(540 * .29), x(logical_width / 2 + 145), x(margin + 258), y(settings_tap_y), gui_y(270 + 82), gui_y(270 - 148),
@@ -466,15 +477,37 @@ PY2
         tap_and_wait "$seed_center_x" "$audio_toggle_y" "EON ANDROID AUDIO SETTINGS enabled=false saved=true"
     fi
     tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" 1
-    sleep 1
-    adb exec-out screencap -p > "$reports/$phase-worlds.png"
+    wait_log "EON ARCHIVE CURRENT ART 1/1466206/"
+    local base_archive_year alternate_archive_year views writes switches editors
+    base_archive_year=$(sed -nE 's|.*EON ARCHIVE CURRENT ART 1/1466206/([0-9]+)/.*|\1|p' "$reports/$phase.log" | tail -n 1)
+    [[ "$base_archive_year" =~ ^[0-9]+$ ]]
+    capture_landscape "$reports/$phase-worlds.png"
+    views=$(grep -Fc "EON ANDROID VIEW worlds" "$reports/$phase.log" || true)
+    writes=$(grep -Fc "EON ANDROID SAVED " "$reports/$phase.log" || true)
+    switches=$(grep -Fc "EON ANDROID WORLD slot=" "$reports/$phase.log" || true)
+    editors=$(grep -Fc "EON ORDINARY SEED SUGGESTED " "$reports/$phase.log" || true)
+    tap_and_wait "$slot2_x" "$slot_preview_y" "EON ANDROID VIEW worlds" "$((views + 1))"
     if [[ "$loaded" == "true" ]]; then
-        # The first pass already created this slot; test that Android reopens it after restart.
-        tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID WORLD slot=2 seed=77 "
+        wait_log "EON ARCHIVE CURRENT ART 2/77/"
+        alternate_archive_year=$(sed -nE 's|.*EON ARCHIVE CURRENT ART 2/77/([0-9]+)/0/planet.*|\1|p' "$reports/$phase.log" | tail -n 1)
+        [[ "$alternate_archive_year" =~ ^[0-9]+$ ]]
+    fi
+    capture_landscape "$reports/$phase-slot2-preview.png"
+    # Choosing the preview must not switch worlds, save, or start the editor.
+    [[ $(grep -Fc "EON ANDROID WORLD slot=" "$reports/$phase.log" || true) == "$switches" ]]
+    [[ $(grep -Fc "EON ANDROID SAVED " "$reports/$phase.log" || true) == "$writes" ]]
+    [[ $(grep -Fc "EON ORDINARY SEED SUGGESTED " "$reports/$phase.log" || true) == "$editors" ]]
+    if [[ "$loaded" == "true" ]]; then
+        # The first pass already created this slot; open its saved year, not
+        # an accidental newly generated world.
+        tap_and_wait "$dossier_x" "$dossier_y" "EON ANDROID WORLD slot=2 seed=77 year=$alternate_archive_year"
+        grep -Eq "EON ANDROID WORLD slot=2 seed=77 year=${alternate_archive_year}$" "$reports/$phase.log"
     else
-        tap_and_wait "$slot2_x" "$slot_y" "EON ANDROID VIEW worlds" 2
+        tap_and_wait "$dossier_x" "$dossier_y" "EON ORDINARY SEED SUGGESTED slot=2 seed=" "$((editors + 1))"
+        grep -Eq 'EON ORDINARY SEED SUGGESTED slot=2 seed=[0-9]+ active=1466206$' "$reports/$phase.log"
         capture_landscape "$reports/$phase-seed-editor.png"
-        # Empty slots open the seed editor with the previous world's seed prefilled.
+        # Empty slots open the seed editor with a suggestion. Replace it
+        # through actual taps and keep the original fresh-seed requirement.
         for _ in {1..10}; do tap_game "$seed_backspace_x" "$seed_action_y"; done
         tap_game "$seed_center_x" "$seed_digit_y"
         tap_game "$seed_center_x" "$seed_digit_y"
@@ -486,10 +519,19 @@ PY2
     [[ "$alternate" == "77" ]]
     if [[ -z "$alternate_seed" ]]; then alternate_seed=$alternate; fi
     [[ "$alternate" == "$alternate_seed" ]]
-    local world_views
-    world_views=$(grep -Fc "EON ANDROID VIEW worlds" "$reports/$phase.log" || true)
-    tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" "$((world_views + 1))"
-    tap_and_wait "$slot1_x" "$slot_y" "EON ANDROID WORLD slot=1 seed=1466206 "
+    views=$(grep -Fc "EON ANDROID VIEW worlds" "$reports/$phase.log" || true)
+    tap_and_wait "$worlds_x" "$worlds_y" "EON ANDROID VIEW worlds" "$((views + 1))"
+    writes=$(grep -Fc "EON ANDROID SAVED " "$reports/$phase.log" || true)
+    switches=$(grep -Fc "EON ANDROID WORLD slot=" "$reports/$phase.log" || true)
+    local original_mark="EON ARCHIVE CURRENT ART 1/1466206/$base_archive_year/"
+    local original_seen
+    original_seen=$(grep -Fc "$original_mark" "$reports/$phase.log" || true)
+    tap_and_wait "$slot1_x" "$slot_preview_y" "$original_mark" "$((original_seen + 1))"
+    capture_landscape "$reports/$phase-slot1-preview.png"
+    [[ $(grep -Fc "EON ANDROID WORLD slot=" "$reports/$phase.log" || true) == "$switches" ]]
+    [[ $(grep -Fc "EON ANDROID SAVED " "$reports/$phase.log" || true) == "$writes" ]]
+    tap_and_wait "$dossier_x" "$dossier_y" "EON ANDROID WORLD slot=1 seed=1466206 year=$base_archive_year"
+    grep -Eq "EON ANDROID WORLD slot=1 seed=1466206 year=${base_archive_year}$" "$reports/$phase.log"
     wait_log "EON ANDROID SAVED year=$save_year slot=1"
     if [[ "$loaded" == "true" ]]; then
         # The existing reload route ends on the live biome map. Verify one
