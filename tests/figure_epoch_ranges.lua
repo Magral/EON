@@ -152,3 +152,62 @@ local function hump(seed,found,site,early,later,early_id,later_id,key,death,late
 end
 hump(128,116,34,128,149,125,144,232092343,157,176)
 hump(14,117,35,129,150,84,97,2122927564,156,196)
+
+-- Older living confirmed broad grazer, not an adult inferred from a similar
+-- face. Both comparison records actually fell within his own mature life.
+local w=assert(W.new_standard(7,true,true))
+local function until_year(y)
+    while w.meta.year<y do
+        local r=E.RNG.for_biosphere(w);E.Biosphere.season_step(w,r);w.rng_states.biosphere=r:get_state()
+        if w.creator.pending then assert(E.Creator.choose(w,w.creator.pending.id,"observe"));E.Chronicle.collect(w) end
+    end
+end
+until_year(163)
+local v=assert(Reader.select(w,1,4))
+local l,p=v.line,v.person
+local shape=assert(P.describe(l,p))
+assert(l.name=="Талай" and p.name=="Тарис" and p.portrait.k==2052697603 and p.adult_year==139
+    and p.first_seen==129 and not p.death_year and shape.file=="grazer_hump")
+local range=assert(S.resolve(w,l,p,S.date(w,l,p,135)))
+assert(range.year==163 and range.source==135 and P.civic_image(l,p,range)=="citizen_grazer_hump_ranges")
+until_year(262)
+v=assert(Reader.select(w,1,4));l,p=v.line,v.person
+local gallery=G.rows({world=w,world_index=1},v)
+assert(#gallery==2 and gallery[1].event_id==135 and gallery[1].year==163
+    and gallery[2].event_id==221 and gallery[2].year==262)
+local metal=gallery[2].outfit
+assert(metal.source==221 and metal.material_source==221 and metal.material=="metal_available"
+    and P.civic_image(l,p,metal)=="citizen_grazer_hump_metal" and P.comparison_pair(l,p,range,metal))
+local actual=assert(S.resolve(w,l,p,S.date(w,l,p)))
+assert(actual.year==262 and actual.source==221 and P.civic_image(l,p,actual)=="citizen_grazer_hump_metal")
+local current=assert(P.describe(l,p))
+assert(current.file==shape.file and current.flip==shape.flip and current.variation==shape.variation
+    and p.portrait.k==2052697603 and not p.death_year)
+local stamp=E.Save.boundary_stamp(w)
+local function rejected(owner,key,value)
+    local orig=owner[key];owner[key]=value
+    assert(not P.civic_frame(l,p,metal),key)
+    owner[key]=orig
+end
+rejected(p,"adult_year",263)
+rejected(p,"adult_year",nil)
+rejected(p,"adult_year",138.5)
+rejected(p,"death_year",261)
+for _,mut in ipairs{{"style",C.list[4].name},{"material","worked_stock"},{"material_source",135},{"form",1},{"kit",4}} do
+    rejected(metal,mut[1],mut[2])
+end
+rejected(l.portrait_base,"body",nil)
+rejected(l.portrait_base,"f","grazer_a")
+local record
+for _,e in ipairs(w.chronicle.entries) do if e.id==221 then record=e;break end end
+assert(record and record.society_id==l.society_id and record.region_id==0 and record.kind=="technology")
+local notes=w.chronicle.entries
+notes[#notes+1]=copy(record)
+assert(#G.rows({world=w,world_index=1},v)==0 and not S.resolve(w,l,p,S.date(w,l,p)))
+notes[#notes]=nil
+assert(Fauna.shape(Names.find(w,"grazer"),7)=="grazer_b" and E.Save.boundary_stamp(w)==stamp)
+print("GRAZER HUMP LATE GALLERY",w.meta.seed,l.name,p.name,p.id,p.portrait.k,gallery[1].year,gallery[1].event_id,gallery[2].year,gallery[2].event_id,stamp)
+until_year(303)
+assert(p.death_year==302 and p.status=="dead")
+local retained=G.rows({world=w,world_index=1},Reader.select(w,1,4))
+assert(#retained==2 and retained[2].event_id==221 and retained[2].year==262)

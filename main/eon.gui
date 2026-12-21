@@ -62,6 +62,10 @@ textures {
   texture: "/hybrid/figure_grazer_hump.atlas"
 }
 textures {
+  name: "figure_grazer_hump_metal"
+  texture: "/hybrid/figure_grazer_hump_metal.atlas"
+}
+textures {
   name: "ocean_sprites"
   texture: "/hybrid/species_seabed.atlas"
 }

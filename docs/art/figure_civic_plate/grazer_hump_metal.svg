@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="506" height="420" viewBox="177 198 506 420">
+<title>Горбатый пастбищник: двуручная скоба для заготовки</title>
+<defs>
+ <linearGradient id="smock" x1="20%" y1="0%" x2="95%" y2="100%"><stop stop-color="#f8d697"/><stop offset=".17" stop-color="#b98154"/><stop offset=".38" stop-color="#8f5053"/><stop offset=".71" stop-color="#64414f"/><stop offset="1" stop-color="#413844"/></linearGradient>
+ <linearGradient id="fold" x1="0%" y1="12%" x2="80%" y2="97%"><stop stop-color="#9c6054"/><stop offset=".5" stop-color="#72404d"/><stop offset="1" stop-color="#502f3b"/></linearGradient>
+ <linearGradient id="leather" x1="11%" y1="0%" x2="74%" y2="96%"><stop stop-color="#e4bd7d"/><stop offset=".52" stop-color="#a9734a"/><stop offset="1" stop-color="#584238"/></linearGradient>
+ <linearGradient id="iron" x1="17%" y1="0%" x2="92%" y2="93%"><stop stop-color="#e0e8d0"/><stop offset=".24" stop-color="#a3b4ae"/><stop offset=".52" stop-color="#72898d"/><stop offset=".75" stop-color="#516a73"/><stop offset="1" stop-color="#334959"/></linearGradient>
+ <linearGradient id="bronze" x1="0%" y1="18%" x2="100%" y2="92%"><stop stop-color="#efcd83"/><stop offset=".40" stop-color="#ce9758"/><stop offset=".66" stop-color="#996943"/><stop offset="1" stop-color="#785145"/></linearGradient>
+ <linearGradient id="stock" x1="17%" y1="0%" x2="92%" y2="93%"><stop stop-color="#d5aa7f"/><stop offset=".45" stop-color="#a1745a"/><stop offset="1" stop-color="#5a5552"/></linearGradient>
+ <pattern id="lining" width="10" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-23)"><path d="M1 1h5M4 5h4M0 8h4" stroke="#f8d7a2" stroke-width=".7" opacity=".36"/></pattern>
+ <path id="apron" d="M344 230Q360 234 371 252Q375 279 385 302Q405 327 436 350L435 378L416 411Q387 417 358 405Q342 399 332 391Q326 385 319 375Q338 354 346 329Q353 307 352 285Q350 270 344 259L329 242Z"/>
+ <!-- The two finger sets are the existing painted anatomy. The outer
+      handle is cut away only at an occluding digit, not at every alpha. -->
+ <mask id="pads"><path fill="white" d="M177 198H687V618H177Z"/><path fill="black" d="M376 427Q386 411 400 414Q415 420 415 435Q410 447 392 441Q382 438 376 427Z M386 477Q410 475 430 469L436 478Q438 493 409 504Q389 503 385 492Z M529 462Q544 452 557 459Q565 469 552 481Q541 496 525 495Q509 496 512 482Q518 469 529 462Z M522 504Q532 504 540 514Q556 506 568 517Q569 531 550 535Q531 549 519 530Q508 509 522 504Z"/></mask>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round">
+ <!-- Crossing soft support follows the humped shoulder, clear of the face
+      and working pads. The short protective flap ends over the flank. -->
+ <path d="M208 284Q201 262 220 234Q239 210 267 201L286 201Q306 203 318 215Q291 218 272 230Q250 244 244 264L229 288Z" fill="url(#fold)" stroke="#464043" stroke-width="3.3"/>
+ <path d="M215 279Q213 247 238 228Q260 212 288 209M227 283Q231 257 247 243Q264 226 287 220" fill="none" stroke="#d7bb81" stroke-width="2.9"/>
+ <path d="M275 211Q312 208 345 224L358 239L349 250Q320 231 297 232L272 227Z" fill="url(#leather)" stroke="#61463a" stroke-width="3.2"/>
+ <path d="M279 215Q306 216 329 228L346 239" fill="none" stroke="#f2d194" stroke-width="2.4" stroke-dasharray="3 4"/>
+ <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#apron" fill="url(#smock)" stroke="#52444b" stroke-width="3.7"/>
+ <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#apron" fill="url(#lining)"/>
+ <path d="M351 242Q361 259 363 286Q367 319 387 340L424 366M328 376Q357 405 413 404L428 380M354 359Q371 386 403 388" fill="none" stroke="#efcc94" stroke-width="3.1"/>
+ <path d="M361 352Q373 363 387 369L414 375L407 398Q379 396 360 385L351 378Z" fill="url(#fold)" stroke="#553944" stroke-width="2.4"/>
+ <path d="M360 377Q381 391 406 390M371 366l17 12" fill="none" stroke="#d6aa8b" stroke-width="2.4" stroke-dasharray="4 4"/>
+ <path d="M343 240L359 231L371 237L374 250L361 263L349 257Z" fill="url(#bronze)" stroke="#765046" stroke-width="2.9"/>
+ <path d="M349 242L359 237L366 241L367 249L361 256L354 254Z" fill="#6c5051" stroke="#f1ca8e" stroke-width="2.4"/>
+ <g mask="url(#pads)">
+  <!-- Both hands share one crossbar; their grip lines are fixed on the
+       native drawing. No weapon, written measurement or personal deed. -->
+  <path d="M333 426Q339 421 349 425L418 446L487 469L534 487L578 496L580 509L569 514L521 503L479 489L413 470L346 447Q337 444 333 438Z" fill="url(#iron)" stroke="#455965" stroke-width="3.2"/>
+  <path d="M342 430L415 452L487 476L533 492L569 502 M344 442L411 464L477 484L523 498" fill="none" stroke="#d3ddc6" stroke-width="2.7"/>
+  <path d="M351 428Q368 433 382 437L410 446L403 466L371 455L345 448Z M506 480L551 497L545 512L500 497Z" fill="url(#leather)" stroke="#5d483b" stroke-width="2.4"/>
+  <path d="M355 432l-5 12m14-9-5 12m14-9-5 11m14-9-5 13m137 30-4 12m13-8-4 13m13-10-4 13m13-9-4 12" fill="none" stroke="#efd096" stroke-width="2.4"/>
+  <path d="M561 489L581 491L583 509L574 518L557 512Z" fill="url(#bronze)" stroke="#69574d" stroke-width="2.6"/>
+  <path d="M568 504L583 496L616 498Q636 501 642 522L652 549Q655 569 637 578L596 587L593 575L628 563Q640 560 635 550L626 524Q623 516 609 517L588 517L586 537L570 535Z" fill="url(#iron)" stroke="#3b5261" stroke-width="4.3"/>
+  <path d="M575 506L585 501L613 503Q632 507 634 525L644 548Q648 565 634 573L602 582 M594 518L617 515Q629 518 631 533" fill="none" stroke="#dce8c8" stroke-width="3.9"/>
+  <path d="M574 541L597 534L615 540L622 554L608 563L585 562Z" fill="url(#stock)" stroke="#72584f" stroke-width="2.7"/>
+  <path d="M580 543L600 539L611 542M586 555L606 553" fill="none" stroke="#e4b98e" stroke-width="2.4"/>
+  <path d="M594 513L603 514L599 565L591 575L585 572L589 557Z" fill="url(#bronze)" stroke="#6b5150" stroke-width="2.8"/>
+  <path d="M586 535l12 4m-13 3 12 4m-13 3 12 4m-13 3 12 4" fill="none" stroke="#ece0a2" stroke-width="2"/>
+ </g>
+</g>
+</svg>

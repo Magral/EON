@@ -242,13 +242,16 @@ function M.civic_frame(l,p,era)
             and p.adult_year>=p.first_seen and p.adult_year<=era.year
             and (not p.death_year or p.death_year>p.adult_year)) then return false end
     if l.portrait_base.body=="grazer_upright" and f.file~="grazer_upright" then return false end
-    -- These two plates fit only the confirmed broad-bodied adult. Never
-    -- transplant them to the ecological quad or a different working limb.
+    -- All three plates fit only this confirmed broad-bodied adult.
+    -- In particular, metal spacing will not fit the flat atlas quad.
     if l.portrait_base.body=="grazer_hump" then
         local c=require "scripts.civic_technology_rules"
-        return f.file=="grazer_hump" and type(p.adult_year)=="number" and era.year>=p.adult_year
+        return f.file=="grazer_hump" and type(p.adult_year)=="number"
+            and p.adult_year%1==0 and p.adult_year>=p.first_seen and era.year>=p.adult_year
+            and (not p.death_year or p.death_year>p.adult_year)
             and ((era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
-              or (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.pastoral.technology))
+              or (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.pastoral.technology)
+              or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name))
     end
     if (f.file=="grazer_a" or f.file=="grazer_upright") and era.kit==2 then
         local c=require "scripts.civic_technology_rules"
@@ -321,6 +324,7 @@ function M.civic_image(l,p,era)
         return era.kit==1 and "citizen_grazer_upright_tools" or "citizen_grazer_upright_ranges"
     end
     if M.reconstructed_body(l,p)=="grazer_hump" then
+        if era.kit==3 then return "citizen_grazer_hump_metal" end
         return era.kit==1 and "citizen_grazer_hump_tools" or "citizen_grazer_hump_ranges"
     end
     if f=="grazer_a" and era.kit==2 then return "citizen_grazer_ranges" end
@@ -340,6 +344,7 @@ local pairs_for_gallery={
     citizen_grazer_a="citizen_grazer_ranges",
     citizen_grazer_upright_tools="citizen_grazer_upright_ranges",
     citizen_grazer_hump_tools="citizen_grazer_hump_ranges",
+    citizen_grazer_hump_ranges="citizen_grazer_hump_metal",
     citizen_filter_b_bed="citizen_filter_b_frame",
     citizen_filter_swimming_bed="citizen_filter_swimming_metal",
     citizen_filter_swimming_metal="citizen_filter_swimming_sluice",
@@ -507,12 +512,17 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         -- The source has no material left of x=384. Pack only the used span,
         -- retaining the same anatomical anchors as the full swimmer frame.
         if civic=="citizen_filter_swimming_sluice" then sw,left=640,384 end
+        local overlay_texture=spec.texture or texture
+        if civic=="citizen_grazer_hump_metal" then
+            sw,sh,left,top=506,420,177,198
+            overlay_texture="figure_grazer_hump_metal"
+        end
         if civic=="citizen_filter_risen_metal" or civic=="citizen_filter_risen_city" then
             sw,sh,left,top=476,294,420,126
         end
         local plate=gui.new_box_node(vmath.vector3((sw-bw+2*left)*w/(2*bw),(bh-sh-2*top)*h/(2*bh),0),
             vmath.vector3(w*sw/bw,h*sh/bh,0))
-        gui.set_texture(plate,spec.texture or texture)
+        gui.set_texture(plate,overlay_texture)
         gui.play_flipbook(plate,civic)
         gui.set_parent(plate,root,false)
         local contact=f.body=="plant_mobile_frond" and (
