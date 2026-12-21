@@ -18,6 +18,12 @@ end
 
 function M.read(w,event,project)
     if not project then return end
+    -- The completed chapter can show verified scenery without advertising
+    -- a new map action. Shipment navigation still uses read_shipment below.
+    if event.kind=="strategic_finished" and project.continued_shipment and not project.signed_contract then
+        local illustration=M.read_paid_exchange(w,event,project,true)
+        if illustration then return illustration end
+    end
     local signed
     if event.kind=="passage_signed" and project.support_project then
         signed=event
@@ -177,8 +183,14 @@ function M.previous_exchange(w,work)
     end
 end
 
-function M.read_paid_exchange(w,event,project)
+function M.read_paid_exchange(w,event,project,illustration)
     local route,work=M.paid_exchange_record(w,event,project)
+    if illustration and not route and project and not project.signed_contract and event.kind=="strategic_finished"
+        and project.continued_shipment==project.paid_entry and Duty.evidence(project.continued_shipment)
+        and recorded(w,event,"strategy") and recorded(w,project.continued_shipment,"strategy") then
+        work=project.continued_shipment
+        route=paid_step(work,event.society_id)
+    end
     if not route then return end
     -- Positions are recorded in actual delivery order, which can run
     -- opposite to the initiating project.

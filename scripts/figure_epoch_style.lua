@@ -72,7 +72,9 @@ local function context(w,line,p)
         end
     end
     if not (society and society.species_id==line.species_id and society.origin_year==line.origin_year) then return end
-    local hump=Portrait.reconstructed_body(line,p)=="grazer_hump"
+    local body=Portrait.reconstructed_body(line,p)
+    local hump=body=="grazer_hump"
+    if line.portrait_base.body=="fern_branch_walker" and body~="fern_branch_walker" then return end
     if line.portrait_base.body=="burrow_upright" and society.subsistence~="general" then return end
     if line.portrait_base.body=="grazer_hump" and (not hump or society.subsistence~="pastoral") then return end
     local facts={}
@@ -145,8 +147,10 @@ function M.resolve(w,line,p,when)
         and (not line.untraced or when.year<line.untraced)) then return end
     local body=Portrait.reconstructed_body(line,p)
     local swimmer=body=="filter_b_swimming" or body=="filter_a_risen" or body=="filter_branch_upright"
-    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer or body=="burrow_upright")
+    local fern=body=="fern_branch_walker"
+    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer or fern or body=="burrow_upright")
     local look=outfit(form,when,society.origin_year,milestones,mechanical,name,water_family(line,p))
+    if fern and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
     if body=="burrow_upright" and look and (ids[look.source]~=1 or ids[look.material_source]~=1) then return end
     if hump and (not look or ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
     if body=="filter_branch_upright" and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
@@ -250,6 +254,30 @@ local function burrow_comparison(w,line,p,form,first,milestones,mechanical,name,
         {year=field.year,event_id=field.id,when=late_date,outfit=late,is_current=false}
 end
 
+-- This branch may have been born after its early workshop or fields opened.
+-- Use a real later registry record of this adult, before the next invention;
+-- never depict an underage person on the earlier discovery's date.
+local function fern_life_anchor(w,line,p,form,first,milestones,mechanical,name,ids)
+    if not natural(p.adult_year) then return end
+    for i=1,2 do
+        local early=milestones[i] and milestones[i].event
+        local late=milestones[i+1] and milestones[i+1].event
+        if early and early.year>p.first_seen and early.year>p.adult_year then return end
+        if early and late and early.year<late.year and late.year>p.adult_year
+            and ids[early.id]==1 and ids[late.id]==1 then
+            local record=recorded_parent(w,line,p,early.year,late.year)
+            if record then
+                local when={year=record.year,kin_id=record.id}
+                local before=outfit(form,when,first,milestones,mechanical,name)
+                local after=outfit(form,{year=late.year,id=late.id},first,milestones,mechanical,name)
+                if before and before.source==early.id and Portrait.comparison_pair(line,p,before,after) then
+                    return {year=when.year,kin_id=when.kin_id,when=when,outfit=before,is_current=false}
+                end
+            end
+        end
+    end
+end
+
 -- Dated, attested looks of the same portrait. No synthetic first day or
 -- retrospective filling of missing source events. An old milestone before
 -- first observation can determine the existing kit but cannot be a picture.
@@ -278,6 +306,10 @@ function M.history(w,line,p)
     if mechanical then anchors[#anchors+1]=mechanical end
     table.sort(anchors,earlier) -- at most one per civic level plus one real era
     local rows,prev={},nil
+    if body=="fern_branch_walker" then
+        local anchor=fern_life_anchor(w,line,p,form,society.origin_year,milestones,mechanical,name,ids)
+        if anchor then rows[1],prev=anchor,Portrait.civic_image(line,p,anchor.outfit) end
+    end
     for _,e in ipairs(anchors) do
         local when={year=e.year,id=e.id}
         local look=outfit(form,when,society.origin_year,milestones,mechanical,name,water_family(line,p))
@@ -285,11 +317,12 @@ function M.history(w,line,p)
         if look then
             -- Do not let an unsupported later stage displace the two
             -- fitted historic pages for this body.
-            if hump or body=="filter_branch_upright" then key=Portrait.civic_image(line,p,look)
+            if hump or body=="filter_branch_upright" or body=="fern_branch_walker" then key=Portrait.civic_image(line,p,look)
             else key=Portrait.comparison_key(line,p,look,false) end
         end
         if key and key~=prev then
-            if e.year>p.first_seen and ids[e.id]==1 and ids[look.source]==1 and ids[look.material_source]==1 then
+            if e.year>p.first_seen and (body~="fern_branch_walker" or not rows[1] or e.year>rows[1].year)
+                and ids[e.id]==1 and ids[look.source]==1 and ids[look.material_source]==1 then
                 rows[#rows+1]={year=e.year,event_id=e.id,when=when,outfit=look,is_current=false}
             end
             prev=key

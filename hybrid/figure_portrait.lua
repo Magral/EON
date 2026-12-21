@@ -45,6 +45,7 @@ end
 -- must both match: another ecotype never inherits a shape just by name.
 local bodies={
     plant_mobile_frond={source="plant",species="spore_fern",flat_branches=true,pixels={720,760}},
+    fern_branch_walker={source="plant",species="spore_fern",nested_split=true,pixels={720,768}},
     burrow_upright={source="burrow",species="burrower",pixels={640,720}},
     grazer_upright={source="grazer_a",species="grazer",pixels={620,840}},
     grazer_hump={source="grazer_b",species="grazer",pixels={704,880}},
@@ -87,12 +88,67 @@ local function founding_flat_split(w,l,root,first_source,second_source)
     end
     return id
 end
+local function positive_integer(n)
+    return type(n)=="number" and n>=1 and n<math.huge and n%1==0
+end
+local function continuing(branch,ancestor)
+    return type(branch)=="string" and type(ancestor)=="string" and branch:sub(1,#ancestor)==ancestor
+        and branch:sub(#ancestor+1):gsub("/%d+","")==""
+end
+-- Both actual ecological edges must exist at the moment of this founding.
+-- Names only cross-check the records; a guessed compound suffix is not evidence.
+local function founding_nested_fern(w,l)
+    local bio=w and w.planet and w.planet.biosphere
+    local b=l and l.portrait_base
+    if not (bio and w.meta and type(w.meta.seed)=="number" and b and b.f=="plant" and not b.kind and not b.parts
+        and b.s==l.species_id and type(b.s)=="string" and positive_integer(l.origin_year)) then return end
+    local root="spore_fern"
+    local a,n=b.s:match("^"..root.."_s(%d+)_s(%d+)$")
+    a,n=tonumber(a),tonumber(n)
+    if not (positive_integer(a) and positive_integer(n) and a<n and b.s==root.."_s"..a.."_s"..n) then return end
+    local parent=root.."_s"..a
+    local selected,older,original
+    for _,sp in ipairs(bio.species or {}) do
+        if sp.id==b.s then if selected then return end;selected=sp
+        elseif sp.id==parent then if older then return end;older=sp
+        elseif sp.id==root then if original then return end;original=sp end
+    end
+    if not (selected and older and original and selected.role=="producer" and older.role=="producer" and original.role=="producer"
+        and selected.parent_species_id==parent and older.parent_species_id==root and not original.parent_species_id
+        and positive_integer(selected.origin_year) and positive_integer(older.origin_year)
+        and older.origin_year<selected.origin_year and selected.origin_year<=l.origin_year) then return end
+    local file,_,_,_,plan=Fauna.shape(selected,w.meta.seed)
+    if file~=b.f or plan then return end
+    local first,second
+    for _,r in ipairs(bio.speciation_log or {}) do
+        if r.child_species_id==parent or r.id==a then
+            if first or r.child_species_id~=parent or r.id~=a or r.parent_species_id~=root
+                or r.year~=older.origin_year or r.parent_lineage_id~=older.parent_lineage_id
+                or not continuing(r.parent_lineage_id,root)
+                or r.child_lineage_id~=r.parent_lineage_id.."/S"..a
+                or not continuing(older.lineage_id,r.child_lineage_id)
+                or not continuing(original.lineage_id,r.parent_lineage_id) then return end
+            first=r
+        elseif r.child_species_id==b.s or r.id==n then
+            if second or r.child_species_id~=b.s or r.id~=n or r.parent_species_id~=parent
+                or r.year~=selected.origin_year or r.parent_lineage_id~=selected.parent_lineage_id
+                or type(r.parent_lineage_id)~="string" or r.child_lineage_id~=r.parent_lineage_id.."/S"..n
+                or not continuing(selected.lineage_id,r.child_lineage_id)
+                or not continuing(older.lineage_id,r.parent_lineage_id) then return end
+            second=r
+        end
+    end
+    if not (first and second and continuing(second.parent_lineage_id,first.child_lineage_id)) then return end
+    return a,n
+end
 local function body_origin(l,kind)
     local recipe=bodies[kind]
     local b,o=l and l.portrait_base,l and l.founding
     local founder=l and l.people and l.people[1]
     local taxon=recipe and b and type(b.s)=="string" and (
-        not recipe.split_only and b.s==recipe.species
+        not recipe.split_only and not recipe.nested_split and b.s==recipe.species
+        or recipe.nested_split and positive_integer(b.parent_split) and positive_integer(b.split)
+            and b.parent_split<b.split and b.s==recipe.species.."_s"..b.parent_split.."_s"..b.split
         or (recipe.split_only or recipe.species=="grazer") and type(b.split)=="number" and b.split>=1
             and b.split%1==0 and b.s==recipe.species.."_s"..b.split
         or recipe.flat_branches and b.s:match("^"..recipe.species.."_s%d+$")~=nil)
@@ -112,7 +168,11 @@ function M.record_founding_body(line,w)
         local split=founding_flat_split(w,line,"filter_feeder","filter_a")
         if split then b.split,body=split,"filter_branch_upright" end
     end
-    if body_origin(line,body) then b.body=body else b.split=nil end
+    if b.f=="plant" then
+        local parent,split=founding_nested_fern(w,line)
+        if split then b.parent_split,b.split,body=parent,split,"fern_branch_walker" end
+    end
+    if body_origin(line,body) then b.body=body else b.split,b.parent_split=nil,nil end
 end
 function M.reconstructed_body(l,p)
     local body=l and l.portrait_base and l.portrait_base.body
@@ -120,7 +180,14 @@ function M.reconstructed_body(l,p)
         and p.species_id==l.species_id and body_origin(l,body)
         and type(p.id)=="string" and type(p.first_seen)=="number" and p.first_seen>=l.origin_year) then return end
     local n=tonumber(p.id:sub(#l.id+2))
-    if n and p.id==l.id.."."..n and l.people[n]==p then return body end
+    if n and p.id==l.id.."."..n and l.people[n]==p then
+        if body=="fern_branch_walker" then
+            local k=l.portrait_base.k
+            if type(k)~="number" or k<0 or k>=MOD or k%1~=0
+                or p.portrait.k~=mix(k,p.id) then return end
+        end
+        return body
+    end
 end
 
 -- Restrict the founding chapter to the saved adult individual's illustrated
@@ -240,6 +307,7 @@ local civic_plates={
     filter_b_swimming={form=1,sw=1024,sh=396},
     plant={form=4,sw=540,sh=365,fx=.43,fy=.67,mw=1.30,mh=1.75},
     plant_mobile_frond={form=4,sw=720,sh=760},
+    fern_branch_walker={form=4,sw=132,sh=116,left=0,top=501},
     burrow_upright={form=3,sw=368,sh=307,top=100,texture="figure_burrow_era"},
     grazer_upright={form=2,sw=620,sh=840},
     grazer_hump={form=2,sw=704,sh=880},
@@ -263,9 +331,18 @@ function M.civic_frame(l,p,era)
     local f=M.describe(l,p)
     local spec=f and not f.plan and civic_plates[f.file]
     if not spec or era.form~=spec.form then return false end
+    if l.portrait_base.body=="fern_branch_walker" and f.body~="fern_branch_walker" then return false end
     -- A society can already have working gear when a child is born. Apply
     -- the dated adult gate in the renderer as well as in the family tree:
     -- opening the same child in the reader must not dress them as a worker.
+    if f.body=="fern_branch_walker" then
+        local c=require "scripts.civic_technology_rules"
+        return positive_integer(p.adult_year) and p.adult_year>=p.first_seen and era.year>=p.adult_year
+            and (not p.death_year or p.death_year>p.adult_year)
+            and ((era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
+              or (era.kit==2 and era.material=="worked_stock" and era.style==c.list[2].name)
+              or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name))
+    end
     if (f.body=="burrow_upright" or f.body=="plant_mobile_frond" or f.body=="grazer_upright")
         and not (type(p.adult_year)=="number" and p.adult_year%1==0
             and p.adult_year>=p.first_seen and p.adult_year<=era.year
@@ -348,6 +425,10 @@ function M.civic_image(l,p,era)
     if body=="filter_branch_upright" then
         return era.kit==1 and "citizen_filter_branch_tools" or "citizen_filter_branch_bed"
     end
+    if body=="fern_branch_walker" then
+        return era.kit==1 and "citizen_fern_branch_tools" or era.kit==2 and "citizen_fern_branch_field"
+            or "citizen_fern_branch_metal"
+    end
     if body=="filter_a_risen" then
         if era.kit==1 then return "citizen_filter_risen_tools" end
         local c=require "scripts.civic_technology_rules"
@@ -382,6 +463,8 @@ local pairs_for_gallery={
     citizen_burrow_upright_tools="citizen_burrow_upright_agriculture",
     citizen_plant="citizen_plant_cultivation",
     citizen_mobile_frond_tools="citizen_mobile_frond_cultivation",
+    citizen_fern_branch_tools="citizen_fern_branch_field",
+    citizen_fern_branch_field="citizen_fern_branch_metal",
     citizen_grazer_a="citizen_grazer_ranges",
     citizen_grazer_upright_tools="citizen_grazer_upright_ranges",
     citizen_grazer_hump_tools="citizen_grazer_hump_ranges",
@@ -462,10 +545,11 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
             crop={x=x,y=y,w=fit.w,h=fit.h,fx=sx,fy=sy}
             fit,limits=expanded,stamp_limits
         end
-    elseif f.body=="plant_mobile_frond" and fit and fit.frond_focus then
+    elseif (f.body=="plant_mobile_frond" or f.body=="fern_branch_walker") and fit and fit.frond_focus then
         -- A tree rail is short. Use the same portrait at the growth bud,
         -- not a second face or a shrunken full silhouette.
-        crop={x=x,y=y,w=fit.w,h=fit.h,fx=.50,fy=f.young and .517 or .492}
+        crop={x=x,y=y,w=fit.w,h=fit.h,fx=f.body=="fern_branch_walker" and .527 or .50,
+            fy=f.young and .517 or .492}
         fit={w=fit.w*2.8,h=fit.h*2.65}
     elseif civic and not f.body then
         local spec=civic_plates[f.file]
@@ -486,6 +570,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
         or f.body=="filter_a_risen" and "figure_filter_risen"
         or f.body=="filter_branch_upright" and "figure_filter_branch"
         or f.body=="plant_mobile_frond" and "figure_mobile_frond"
+        or f.body=="fern_branch_walker" and "figure_fern_branch"
         or f.body=="grazer_upright" and "figure_grazer_upright"
         or f.body=="grazer_hump" and "figure_grazer_hump" or "story_fauna"
     if f.plan then
@@ -535,7 +620,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
         -- Both swimming tools are fitted to the same contact points. Vary
         -- pigment, but don't warp an open grip out from under its handle.
         local warp=(f.plan or f.body=="filter_a_risen" or f.body=="filter_branch_upright" or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond"
-            or f.body=="grazer_upright" or f.body=="grazer_hump" or zoom) and 0 or f.flip
+            or f.body=="fern_branch_walker" or f.body=="grazer_upright" or f.body=="grazer_hump" or zoom) and 0 or f.flip
         -- Mark this exact portrait plate (not its atlas precursor or
         -- the settlement sprite). Its unwarped eye/claws are known UVs.
         local body_tone=f.body=="grazer_hump" and .25 or folded_claw and .42 or warp
@@ -560,6 +645,8 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
         -- The source has no material left of x=384. Pack only the used span,
         -- retaining the same anatomical anchors as the full swimmer frame.
         if civic=="citizen_filter_swimming_sluice" then sw,left=640,384 end
+        if civic=="citizen_fern_branch_field" then sw,sh,left,top=160,182,560,270 end
+        if civic=="citizen_fern_branch_metal" then sw,sh,left,top=147,170,0,456 end
         local overlay_texture=spec.texture or texture
         if civic=="citizen_grazer_hump_metal" then
             sw,sh,left,top=506,420,177,198

@@ -36,6 +36,14 @@ function M.project_result(event,entries,world)
             end
         end
     end
+    if result and world and event.source=="strategy" and event.kind=="strategic_finished" and result.paid_entry
+        and (event.data.family=="workshop_retool" or event.data.family=="partnership") then
+        local continuation=require("scripts.chronicle_house_continuity").read(world,event,result)
+        if continuation then
+            result.body,result.record_note=continuation.body,continuation.note
+            result.continued_shipment=continuation.shipment
+        end
+    end
     return result
 end
 function M.passage_links(event,project,cause,effect,is_list)

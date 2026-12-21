@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="182" viewBox="560 270 160 182">
+ <title>Земледелие · корзинка для сухих семян в верхнем хвате</title>
+ <defs>
+  <linearGradient id="reed" x2="100%" y2="80%"><stop stop-color="#f8d99a"/><stop offset=".52" stop-color="#bf9159"/><stop offset="1" stop-color="#705440"/></linearGradient>
+  <linearGradient id="pouch" x2="100%" y2="90%"><stop stop-color="#d5cd88"/><stop offset=".52" stop-color="#94955a"/><stop offset="1" stop-color="#4f6455"/></linearGradient>
+ </defs>
+ <!-- Carry handle meets only the native upper leaf gap; a basket hangs below it. -->
+ <path d="M588 306L607 306L635 318L656 333L657 339L648 343L629 329L604 317L589 314Z" fill="url(#reed)" stroke="#514437" stroke-width="2.4" stroke-linejoin="round"/>
+ <path d="M596 309L631 322L649 336" fill="none" stroke="#f5dca0" stroke-width="2.3" stroke-linecap="round"/>
+ <path d="M644 332Q659 320 670 326L689 345L702 364L694 372L681 364L672 345L665 339Q658 335 654 343L642 368L634 365Z" fill="url(#reed)" stroke="#675445" stroke-width="2.4" stroke-linejoin="round"/>
+ <path d="M618 363Q659 343 703 362Q701 388 684 412Q656 428 631 409Q619 393 618 363Z" fill="url(#pouch)" stroke="#5c5a48" stroke-width="2.5"/>
+ <ellipse cx="661" cy="362" rx="43" ry="13" fill="#69654b" stroke="#ddbf86" stroke-width="4"/>
+ <path d="M633 369Q651 335 681 364Q673 372 643 371Z" fill="#a89664" opacity=".92"/>
+ <path d="M621 380Q661 398 700 378 M626 391Q661 409 693 390 M632 404Q661 418 686 403" fill="none" stroke="#ecd29b" stroke-width="3"/>
+ <path d="M633 372Q634 394 645 415 M648 375Q648 399 653 416 M664 375L665 417 M682 372Q678 402 673 415 M694 369Q688 400 681 412" fill="none" stroke="#806a4e" stroke-width="2.6"/>
+ <path d="M630 366Q660 377 691 366L699 361 M638 400Q660 409 682 400" fill="none" stroke="#f2d89e" stroke-width="2.3"/>
+</svg>

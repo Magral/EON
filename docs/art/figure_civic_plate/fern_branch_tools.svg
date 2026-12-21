@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="116" viewBox="0 501 132 116">
+ <title>Ранние орудия · каменный резец с короткой деревянной рукоятью</title>
+ <defs>
+  <linearGradient id="wood" x2="95%" y2="100%"><stop stop-color="#dec085"/><stop offset=".50" stop-color="#9d6c44"/><stop offset="1" stop-color="#58483a"/></linearGradient>
+  <linearGradient id="edge" x2="96%" y2="75%"><stop stop-color="#eee1bc"/><stop offset=".55" stop-color="#9eaaa6"/><stop offset="1" stop-color="#455b61"/></linearGradient>
+ </defs>
+ <!-- Shaft lies in the lower leaf pinch; the stone points away from the face. -->
+ <path d="M119 545L122 551L113 561L78 585L57 590L54 582L72 569L103 550Z" fill="url(#wood)" stroke="#4c4031" stroke-width="2.4" stroke-linejoin="round"/>
+ <path d="M112 550L86 565L66 583" fill="none" stroke="#f1c888" stroke-width="2.2" stroke-linecap="round"/>
+ <path d="M73 567L68 586L51 600L26 604L15 599L23 587L45 576L60 567Z" fill="url(#edge)" stroke="#4a5858" stroke-width="2.3" stroke-linejoin="round"/>
+ <path d="M23 596L58 581L67 580L52 596L30 602Z" fill="#728a88"/>
+ <path d="M17 598L27 603L50 598L62 590" fill="none" stroke="#dce8ce" stroke-width="2.6"/>
+ <path d="M60 569L66 577L62 584 M55 572L59 581L55 587" fill="none" stroke="#f4d293" stroke-width="3" stroke-linecap="round"/>
+</svg>

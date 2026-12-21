@@ -2002,34 +2002,69 @@ local function draw_region_panel(self, g)
     end
 
     local card_y = 143
-    add_box(self,center,card_y,scene_width,59,well)
-    add_box(self,center,card_y+29,scene_width,1,edge)
-    if species then
-        local portrait_x, detail_x = left+27, left+54
-        local ring=add_pie(self,portrait_x,card_y,41,41,edge)
-        gui.set_inner_radius(ring,19.5)
-        add_species_portrait(self,species,portrait_x,card_y,43)
-        local population,here=HabitatReadout.species_population(summary.species_population)
-        local movement=self.layer=="migration" and HabitatReadout.species_migration(summary.migration_in,summary.migration_out)
-        local label=under_ice and "Вид на поверхности" or community and "Вид в дикой среде" or ((automatic or here) and "Местный вид" or "Выбранный вид")
-        text_at(detail_x,card_y+17,label,.37,COLORS.accent)
-        text_at(detail_x,card_y+2,compact_species_name(Story.names.display(self.world.meta.seed,species),scene_width-60,.49),.49,COLORS.text)
-        local stats=movement and compact_species_name(movement,right-detail_x-8,.41) or population
-        text_at(detail_x,card_y-16,stats,movement and .41 or readout_scale(stats,right-detail_x-8,.41),
-            movement and COLORS.migration or here and COLORS.text or COLORS.muted)
+    local nearby = self.layer=="biome" and nearby_species(self) or {}
+    local rail_count=math.min(#nearby,3)
+    local locally_selected
+    if extra>0 and rail_count>=2 and not require("pixel.scene").terrain_ground(self) then
+        for i=1,rail_count do
+            if nearby[i].species==species then locally_selected=i; break end
+        end
+    end
+    if locally_selected then
+        -- The orbit habitat shows real local portraits once, not the same
+        -- selected animal above a row of tiny generic role icons.
+        local tile_width=(scene_width-10)/rail_count
+        add_box(self,center,129.5,scene_width,86,well)
+        add_box(self,center,172.5,scene_width,1,edge)
+        text_at(left+10,163,"ВИДЫ РЕГИОНА",.38,COLORS.accent)
+        for i=1,rail_count do
+            local item=nearby[i]
+            local x=center+(i-(rail_count+1)*.5)*tile_width
+            local active=i==locally_selected
+            local tint=active and COLORS.selected or vmath.vector4(edge.x,edge.y,edge.z,.72)
+            local tile=add_box(self,x,122,tile_width-5,66,tint)
+            self.buttons[#self.buttons+1]={node=tile,action="local_species_"..item.index}
+            add_box(self,x,122,tile_width-7,64,active and vmath.vector4(.069,.129,.135,1) or shell)
+            local diameter=math.min(35,tile_width-12)
+            local medallion=add_pie(self,x,136.5,diameter+2,diameter+2,tint)
+            gui.set_inner_radius(medallion,diameter*.5)
+            add_species_portrait(self,item.species,x,136.5,diameter,true,nil,
+                {portrait=true,max_width=diameter*.91})
+            local name=Story.names.display(self.world.meta.seed,item.species)
+            add_text(self,x,112,compact_species_name(name,tile_width-11,.44),.44,active and COLORS.selected or COLORS.text)
+            local amount=HabitatReadout.model_population(item.population)
+            add_text(self,x,98,amount,readout_scale(amount,tile_width-11,.40),COLORS.muted)
+        end
     else
-        -- A missing portrait is not evidence that the sector is lifeless.
-        local note = present and "Популяции ниже порога показа"
-            or inhabited and "Дикие виды пока не отмечены" or "Жизнь пока не обнаружена"
-        text_at(left+8,card_y+9,"Местные виды",.44,COLORS.accent)
-        text_at(left+8,card_y-11,note,.43,COLORS.muted)
+        add_box(self,center,card_y,scene_width,59,well)
+        add_box(self,center,card_y+29,scene_width,1,edge)
+        if species then
+            local portrait_x, detail_x = left+27, left+54
+            local ring=add_pie(self,portrait_x,card_y,41,41,edge)
+            gui.set_inner_radius(ring,19.5)
+            add_species_portrait(self,species,portrait_x,card_y,43)
+            local population,here=HabitatReadout.species_population(summary.species_population)
+            local movement=self.layer=="migration" and HabitatReadout.species_migration(summary.migration_in,summary.migration_out)
+            local label=under_ice and "Вид на поверхности" or community and "Вид в дикой среде" or ((automatic or here) and "Местный вид" or "Выбранный вид")
+            text_at(detail_x,card_y+17,label,.37,COLORS.accent)
+            text_at(detail_x,card_y+2,compact_species_name(Story.names.display(self.world.meta.seed,species),scene_width-60,.49),.49,COLORS.text)
+            local stats=movement and compact_species_name(movement,right-detail_x-8,.41) or population
+            text_at(detail_x,card_y-16,stats,movement and .41 or readout_scale(stats,right-detail_x-8,.41),
+                movement and COLORS.migration or here and COLORS.text or COLORS.muted)
+        else
+            -- A missing portrait is not evidence that the sector is lifeless.
+            local note = present and "Популяции ниже порога показа"
+                or inhabited and "Дикие виды пока не отмечены" or "Жизнь пока не обнаружена"
+            text_at(left+8,card_y+9,"Местные виды",.44,COLORS.accent)
+            text_at(left+8,card_y-11,note,.43,COLORS.muted)
+        end
     end
 
     if inhabited then
         add_button(self, center, 73, scene_width-12, 24,
             "ПОСЕЛЕНИЕ  ·  "..integer(local_city.population).." ЖИТ.", "settlement_local", false)
     end
-    local nearby = self.layer=="biome" and nearby_species(self) or {}
+    if locally_selected then return end
     if #nearby>1 then
         local count = math.min(#nearby,3)
         local tile_width = (scene_width-12)/count
@@ -4714,12 +4749,12 @@ local function draw_figures_reader(self,g)
     -- Keep the old header, buttons and short landscape-shaped plates intact.
     local body=art.reconstructed_body(line,person)
     local grazer=body=="grazer_upright" or body=="grazer_hump"
+    local frond=body=="plant_mobile_frond" or body=="fern_branch_walker"
     local nornik_detail=body=="burrow_upright" and not (linked or origin) and art.nornik_detail(person,when)
-    local split=(body=="burrow_upright" or body=="plant_mobile_frond" or grazer) and detail>=438
+    local split=(body=="burrow_upright" or frond or grazer) and detail>=438
     local pic_x,pic_y=rx,heading-120
     local info_x,info_w=rx,detail-35
     if split then
-        local frond=body=="plant_mobile_frond"
         pic_x,pic_y=rx-detail*(frond and .225 or .255),heading-((frond or nornik_detail) and 188 or 198)
         info_x,info_w=rx+detail*(frond and .273 or .228),detail*(frond and .448 or .51)-18
         fit={w=detail*(frond and .52 or .425),h=frond and 243 or nornik_detail and 226 or 255,
@@ -4745,7 +4780,7 @@ local function draw_figures_reader(self,g)
         -- the current portrait even when two earlier looks can be compared.
         local x,w=rx,211
         -- Tall civic portraits and their navigation have separate columns.
-        local side_gallery=split and (grazer or body=="plant_mobile_frond" or body=="burrow_upright")
+        local side_gallery=split and (grazer or frond or body=="burrow_upright")
         if side_gallery then
             x,w=info_x,math.min(info_w-10,205)
             if epoch then add_text(self,info_x,heading-72,"РЕКОНСТРУКЦИЯ · "..epoch.year.." Г.",.46,COLORS.accent) end
@@ -5611,16 +5646,19 @@ local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
     local inner=width-20
     life_frame(self,x,bottom+height*.5,width,height,COLORS.selected)
     add_text(self,x,top-19,"СЛОТ "..index.." · "..(entry.active and "АКТИВНЫЙ" or "ПРОСМОТР"),.59,COLORS.selected)
+    local art_y,art_h=top-149,188
     if not preview then
-        local focused=top-126
-        add_box(self,x,focused,inner,158,COLORS.background)
-        draw_space(self,g,x,focused,inner,158,vmath.vector4(.76,.86,1,1))
+        local focused=art_y
+        add_box(self,x,focused,inner,art_h,COLORS.background)
+        draw_space(self,g,x,focused,inner,art_h,vmath.vector4(.76,.86,1,1))
         add_pie(self,x,focused,78,78,vmath.vector4(.08,.14,.20,1))
         add_text(self,x,focused,entry.failed and "!" or "+",1.3,entry.failed and COLORS.disaster or COLORS.accent)
-        add_text(self,x,top-223,entry.failed and "Сохранение недоступно" or "Свободный слот",.52,COLORS.text)
-        if not entry.failed then
-            add_text(self,x,top-247,"Мир ещё не создан",.44,COLORS.muted)
-            add_button(self,x,bottom+62,inner,38,"СОЗДАТЬ МИР","world_open_"..index,true)
+        add_text(self,x,top-264,entry.failed and "Сохранение недоступно" or "Свободный слот",.52,COLORS.text)
+        if entry.active then
+            add_button(self,x,bottom+25,inner,38,"К НАБЛЮДЕНИЮ","world_open_"..index,true)
+        elseif not entry.failed then
+            add_text(self,x,top-290,"Мир ещё не создан",.44,COLORS.muted)
+            add_button(self,x,bottom+25,inner,38,"СОЗДАТЬ МИР","world_open_"..index,true)
         end
         return
     end
@@ -5629,7 +5667,6 @@ local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
     local biome=region and EON.Biomes[region.biome]
     -- Give the selected world a real scene rather than a fourth equal tile.
     -- The inactive slot still uses its saved globe: never reuse the live region.
-    local art_y,art_h=top-128,143
     add_box(self,x,art_y,inner,art_h,COLORS.background)
     local painted=entry.active and ChronicleArt.habitat(self,biome and region or nil,x,art_y,inner,art_h,
         {box=add_box,text=add_text,colors=COLORS},true)
@@ -5638,10 +5675,10 @@ local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
         caption=biome.name.." · регион "..region.id
     else
         draw_space(self,g,x,art_y,inner,art_h,vmath.vector4(.76,.86,1,1))
-        draw_world_preview(self,entry,ARCHIVE_DOSSIER_SLOT,x,art_y,129)
+        draw_world_preview(self,entry,ARCHIVE_DOSSIER_SLOT,x,art_y,art_h-27)
         caption="ПЛАНЕТА ИЗ СОХРАНЕНИЯ"
     end
-    add_text(self,x,top-209,compact_species_name(caption,inner-12,.45),.45,COLORS.accent)
+    add_text(self,x,top-254,compact_species_name(caption,inner-12,.45),.45,COLORS.accent)
     if self.android_probe then
         local key=("%d/%d/%d/%d/%s"):format(index,entry.seed,entry.year,
             painted and region.id or 0,painted and region.biome or "planet")
@@ -5650,26 +5687,26 @@ local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
             print("EON ARCHIVE CURRENT ART "..key)
         end
     end
+    local status,tone=archive_outcome(preview,entry.year)
+    add_text(self,x,top-271,compact_species_name(status,inner-8,.41),.41,tone)
     for i,r in ipairs({
         {"ЖИВЫХ ВИДОВ",integer(preview.living_species),COLORS.producer},
         {"ОБЩЕСТВ",integer(preview.living_societies),COLORS.selected},
     }) do
         local cx=x+(i%2==1 and -1 or 1)*inner*.25
-        add_box(self,cx,top-237,inner*.5-3,34,COLORS.panel_alt)
-        add_text(self,cx,top-230,r[2],.70,r[3])
-        add_text(self,cx,top-246,r[1],.37,COLORS.muted)
+        add_box(self,cx,top-292,inner*.5-3,31,COLORS.panel_alt)
+        add_text(self,cx,top-286,r[2],.64,r[3])
+        add_text(self,cx,top-299,r[1],.37,COLORS.muted)
     end
     local chapter=preview.chapter
-    add_box(self,x,top-282,inner,42,COLORS.panel_alt)
+    add_box(self,x,top-327,inner,33,COLORS.panel_alt)
     if chapter then
-        add_text(self,x,top-273,"ХРОНИКА · ГОД "..integer(chapter.year),.42,COLORS.accent)
-        add_text(self,x,top-291,compact_species_name(chapter.title,inner-10,.47),.47,COLORS.text)
+        add_text(self,x,top-320,"ХРОНИКА · ГОД "..integer(chapter.year),.42,COLORS.accent)
+        add_text(self,x,top-334,compact_species_name(chapter.title,inner-10,.47),.47,COLORS.text)
     else
-        add_text(self,x,top-282,"ХРОНИКА ПОКА ПУСТА",.44,COLORS.muted)
+        add_text(self,x,top-327,"ХРОНИКА ПОКА ПУСТА",.44,COLORS.muted)
     end
-    local status,tone=archive_outcome(preview,entry.year)
-    add_text(self,x,top-312,compact_species_name(status,inner-8,.41),.41,tone)
-    add_button(self,x,bottom+37,inner,38,preview.stopped and "ОТКРЫТЬ ИТОГ" or
+    add_button(self,x,bottom+24,inner,38,preview.stopped and "ОТКРЫТЬ ИТОГ" or
         (entry.active and "К НАБЛЮДЕНИЮ" or "ОТКРЫТЬ МИР"),"world_open_"..index,true)
 end
 
@@ -5764,27 +5801,32 @@ local function draw_worlds(self, g)
     add_button(self, g.width - g.margin - 65, g.height - 47, 120, 34, "НАЗАД", "world_close", false)
     add_text(self,center,g.height-48,"ВЫБЕРИ КАРТОЧКУ ДЛЯ ПРОСМОТРА · ВРЕМЯ СТОИТ",.45,COLORS.muted)
     local focus=self.archive_focus or self.world_index
-    local gap = g.width * .018
-    local dossier_width=width*.33
+    local gap = g.width * .014
+    local dossier_width=width*.435
     local card_width=(width-dossier_width-gap*3)/3
     local card_height = g.height * .72
     local bottom = g.height * .12
     local card_top = bottom + card_height
-    -- Each saved planet is the primary visual, with one shared star texture.
-    -- The cards and actions keep their geometry on both Android aspect ratios.
+    -- The left gallery chooses a world. Only the matching dossier opens it.
+    -- Replacement keeps its own explicit tap target and confirmation.
+    local gallery_height=card_height-50
+    local gallery_bottom=card_top-gallery_height
     local portrait_w = card_width - 12
-    local portrait_h = card_height * .49
-    local globe_size = math.min(portrait_w * .87, portrait_h - 21)
-    local globe_y = card_top - card_height * .315
+    local portrait_h = gallery_height * .46
+    local globe_size = math.min(portrait_w * .87, portrait_h - 18)
+    local globe_y = card_top - gallery_height * .325
     local star_tint = vmath.vector4(.76, .86, 1, 1)
     for index, entry in ipairs(self.world_slots) do
         local x = center - width * .5 + card_width * .5 + (index - 1) * (card_width + gap)
         local accent = index==focus and COLORS.selected or COLORS.border
-        add_box(self, x, bottom + card_height * .5, card_width, card_height, accent)
-        add_box(self, x, bottom + card_height * .5, card_width - 3, card_height - 3, COLORS.panel)
-        local live = entry.active and "  ·  АКТИВНА" or ""
-        add_text(self, x, card_top - 17, "ПЛАНЕТА " .. index .. live, .57,
-            entry.active and COLORS.selected or COLORS.accent)
+        add_box(self, x, gallery_bottom + gallery_height * .5, card_width, gallery_height, accent)
+        add_box(self, x, gallery_bottom + gallery_height * .5, card_width - 3, gallery_height - 3, COLORS.panel)
+        if entry.active then
+            add_text(self,x-card_width*.20,card_top-17,"ПЛАНЕТА "..index,.49,COLORS.selected)
+            add_text(self,x+card_width*.25,card_top-17,"АКТИВНА",.41,COLORS.selected)
+        else
+            add_text(self,x,card_top-17,"ПЛАНЕТА "..index,.57,COLORS.accent)
+        end
         add_box(self, x, globe_y, portrait_w + 2, portrait_h + 2, COLORS.border)
         add_box(self, x, globe_y, portrait_w, portrait_h, COLORS.background)
         draw_space(self, g, x, globe_y, portrait_w, portrait_h, star_tint)
@@ -5798,9 +5840,10 @@ local function draw_worlds(self, g)
         end
 
         -- Choosing the preview is read-only and does not open or create a world.
-        local pick=add_box(self,x,card_top-126,card_width-4,252,vmath.vector4(0,0,0,0))
+        local floor=gallery_bottom+((entry.seed or entry.failed) and 45 or 3)
+        local pick=add_box(self,x,(card_top+floor)*.5,card_width-4,card_top-floor,vmath.vector4(0,0,0,0))
         self.buttons[#self.buttons+1]={node=pick,action="world_focus_"..index}
-        local detail_y = bottom + card_height*.40
+        local detail_y = gallery_bottom + gallery_height*.41
         if entry.preview then
             local preview=entry.preview
             local status,tone=archive_outcome(preview,entry.year)
@@ -5823,15 +5866,8 @@ local function draw_worlds(self, g)
                 .51,entry.failed and COLORS.disaster or COLORS.text)
         end
 
-        if not entry.failed or entry.active then
-            local label = entry.preview and entry.preview.stopped and "ОТКРЫТЬ ИТОГ" or
-                (entry.active and "ПРОДОЛЖИТЬ" or
-                    (entry.seed and "ОТКРЫТЬ МИР" or "НОВЫЙ МИР"))
-            add_button(self, x, bottom + 62, card_width * .87, 38,
-                label, "world_open_" .. index, entry.active)
-        end
         if entry.seed or entry.failed then
-            add_button(self, x, bottom + 23, card_width * .87, 31,
+            add_button(self, x, gallery_bottom + 20, card_width * .87, 31,
                 "ЗАМЕНИТЬ", "world_replace_" .. index, false)
         end
     end

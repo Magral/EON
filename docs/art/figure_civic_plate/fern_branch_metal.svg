@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="147" height="170" viewBox="0 456 147 170">
+ <title>Металлургия · изогнутый зажим для заготовки в нижнем хвате</title>
+ <defs>
+  <linearGradient id="bronze" x2="94%" y2="100%"><stop stop-color="#f7dc9f"/><stop offset=".49" stop-color="#cb9461"/><stop offset="1" stop-color="#815347"/></linearGradient>
+  <linearGradient id="blank" x2="80%" y2="100%"><stop stop-color="#e0e2c6"/><stop offset=".46" stop-color="#9fae9e"/><stop offset="1" stop-color="#607676"/></linearGradient>
+ </defs>
+ <path d="M119 543L122 552L116 561L85 569L67 568L63 558L83 552Z" fill="url(#bronze)" stroke="#68483e" stroke-width="2.6"/>
+ <path d="M112 548L84 557L72 560" fill="none" stroke="#ffe0a2" stroke-width="2.5"/>
+ <path d="M91 550L69 567Q60 573 48 569L23 551Q17 546 17 534L21 508L33 501L38 507L30 516L28 530Q27 536 31 539L53 554Q58 557 63 552L75 542Z" fill="url(#bronze)" stroke="#674a42" stroke-width="3.1" stroke-linejoin="round"/>
+ <path d="M36 495L62 488L78 502L70 528L53 546L30 532Z" fill="url(#blank)" stroke="#455859" stroke-width="2.4" stroke-linejoin="round"/>
+ <path d="M36 495L60 491L71 503L47 511L32 529Z" fill="#bfceba"/>
+ <path d="M64 500L72 505L65 527L52 543L37 534" fill="none" stroke="#eef1cd" stroke-width="2.4"/>
+ <path d="M28 531L60 500L66 504L40 540Z" fill="url(#bronze)" stroke="#765244" stroke-width="2.5" stroke-linejoin="round"/>
+ <path d="M33 532L59 507M24 537Q23 543 30 547L50 562Q57 566 65 562" fill="none" stroke="#f3d09a" stroke-width="2.3"/>
+ <circle cx="73" cy="559" r="4" fill="#d2c68d" stroke="#634d42" stroke-width="1.5"/>
+</svg>

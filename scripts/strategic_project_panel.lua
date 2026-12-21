@@ -692,7 +692,12 @@ function M.draw(s,g,u)
         local duty=m and m.house_duty
         local named=type(duty)=="table" and type(duty.person)=="string" and type(duty.person_name)=="string"
             and type(duty.house)=="string" and type(duty.house_name)=="string"
-        if named then stage,note="ПОРУЧЕНИЕ СОХРАНЕНО",duty.person_name.." · род «"..duty.house_name.."». Работы ещё не выполнены." end
+        local role=DutyPanel.receipt_target(s,p,Turn)
+        p.duty_receipt_drawn=role
+        if named then
+            stage,note="ПОРУЧЕНИЕ СОХРАНЕНО",duty.person_name.." · род «"..duty.house_name.."». Работы ещё не выполнены."
+            if role then note=note.."\nПередача доступна сейчас. Срок работ: до "..role.deadline.." г." end
+        end
         u.text(s,x,top-23,(stage or "ПОДДЕРЖКА СОХРАНЕНА").."   /   РЕГИОН "..p.region,.55,c.selected)
         text(s,u,x,top-57,w-48,p.result_title or "ПРОЕКТ",.66,c.text)
         local fee=m and finite(m.echo) and (m.echo>0 and "   ·   СПИСАНО: "..number(m.echo).." ЭХО"
@@ -700,11 +705,12 @@ function M.draw(s,g,u)
         u.text(s,x,top-94,"ГОД "..e.year..fee,.49,c.text)
         text(s,u,x,top-124,w-48,(named and note) or p.result_note or note or (stage and "Решение сохранено. Время не изменилось."
             or "Работы могут начаться в следующих ходах."),.51,c.muted)
-        if work and work.available==true then
+        if role or work and work.available==true then
             local wing=math.min(108,(w-54)*.23)
             local body=math.min(250,w-2*wing-58)
             u.button(s,x-w*.5+18+wing*.5,bottom+26,wing,34,"К СПИСКУ","projects_list",false)
-            u.button(s,x,bottom+26,body,37,"К НАЗНАЧЕНИЮ","projects_signed_work",true)
+            u.button(s,x,bottom+26,body,37,role and "К ПОРУЧЕНИЮ" or "К НАЗНАЧЕНИЮ",
+                role and "projects_duty_receipt" or "projects_signed_work",true)
             close(x+w*.5-18-wing*.5,bottom+26,wing)
         else
             u.button(s,x-91,bottom+26,168,34,"К СПИСКУ","projects_list",false)

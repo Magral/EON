@@ -19,7 +19,7 @@ local function snapshot(s,p)
 end
 function M.clear(p)
     p.duty_mode,p.duty_page,p.duty_id,p.duty_pick,p.duty_visible,p.duty_error,p.duty_notice=nil,nil,nil,nil,nil,nil,nil
-    p.duty_replacement=nil
+    p.duty_replacement,p.duty_receipt_drawn,p.duty_receipt_return=nil,nil,nil
 end
 function M.choices(s,p,q,Turn)
     if not (q and allowed[q.family] and q.available==true and type(Turn.house_duty_candidates)=="function") then return {} end
@@ -49,6 +49,71 @@ end
 local function action_quote(q,command,row)
     return type(q)=="table" and q.command==command and q.id==row.id and q.region==row.region
         and key(q.key) and q.stamp~=nil and (command=="withdraw" or key(q.target_name))
+end
+-- A live appointment receipt may lead to exactly its current duty, never to a
+-- promised transfer. Require its saved origin and an unambiguous successor menu.
+local function appointment_match(a,b)
+    local x,y=a.data,b.data
+    if type(x)~="table" or type(y)~="table" or a.kind~=b.kind or a.ref~=b.ref or a.year~=b.year
+        or a.region_id~=b.region_id or a.civilization_id~=b.civilization_id then return false end
+    for _,k in ipairs({"id","family","stage","town","actor","other","destination","partner","field","completed"}) do
+        if x[k]~=y[k] then return false end
+    end
+    local i=x.measure and x.measure.house_duty
+    local j=y.measure and y.measure.house_duty
+    return type(i)=="table" and type(j)=="table" and i.house==j.house and i.person==j.person
+end
+function M.receipt_target(s,p,T,refresh)
+    local w,e=s.world,p.result
+    local d=e and e.data
+    local h=d and d.measure and d.measure.house_duty
+    if not (p.world==w and p.slot==s.world_index and p.region==s.selected_region and not p.duty_mode
+        and e and e.kind=="strategic_supported" and e.region_id==p.region and e.year==w.meta.year
+        and d and d.stage==e.kind and d.completed==0 and allowed[d.family] and key(d.id)
+        and e.ref==d.id.."/"..e.kind.."/"..e.year and e.civilization_id==d.actor
+        and key(d.town) and key(d.actor) and type(h)=="table" and key(h.house) and key(h.person)
+        and type(T.strategic_journal)=="function") then return end
+    if refresh then p.duty_cache=nil end
+    local c=snapshot(s,p)
+    if c.receipt_subject==e then return c.receipt_target or nil end
+    c.receipt_subject,c.receipt_target=e,false
+    local recorded
+    for _,r in ipairs(T.strategic_journal(w)) do
+        if r.ref==e.ref then
+            if recorded or not appointment_match(r,e) then return end
+            recorded=r
+        end
+    end
+    if not recorded then return end
+    local row
+    for _,r in ipairs(M.rows(s,p,T)) do
+        if r.id==d.id then
+            if row or r.family~=d.family or r.town~=d.town or r.house~=h.house or r.person~=h.person
+                or r.status~="active" or not number(r.deadline) or r.deadline<w.meta.year
+                or not number(r.completed) or not number(r.work) or r.completed>=r.work
+                or not r.terms or r.terms.destination~=d.destination then return end
+            row=r
+        end
+    end
+    if not row then return end
+    local stamps,people,count={},{},0
+    for _,q in ipairs(row.handoffs or {}) do
+        if not action_quote(q,"handoff",row) or not key(q.stamp) or not key(q.target)
+            or q.target==h.person or stamps[q.key] or people[q.target] then return end
+        stamps[q.key],people[q.target],count=q.stamp,true,count+1
+    end
+    if count==0 then return end
+    local target={world=w,slot=p.slot,region=p.region,event=e,id=row.id,deadline=row.deadline,
+        holder=row.person,count=count,stamps=stamps,year=c.year,season=c.season,sequence=c.sequence}
+    c.receipt_target=target
+    return target
+end
+local function same_receipt(a,b)
+    if not (a and b and a.world==b.world and a.slot==b.slot and a.region==b.region
+        and a.event==b.event and a.id==b.id and a.holder==b.holder and a.deadline==b.deadline
+        and a.year==b.year and a.season==b.season and a.sequence==b.sequence and a.count==b.count) then return false end
+    for k,v in pairs(a.stamps) do if b.stamps[k]~=v then return false end end
+    return true
 end
 -- Compare the exact local quotes around a completed withdrawal, never their stamps.
 local function settlement_at(w,id,region,actor)
@@ -301,7 +366,14 @@ end
 
 function M.action(s,p,a,T,commit)
     local mode=p.duty_mode
-    if a=="projects_duty_choose" then
+    if a=="projects_duty_receipt" then
+        local drawn=p.duty_receipt_drawn
+        local target=M.receipt_target(s,p,T,true)
+        if same_receipt(drawn,target) then
+            M.clear(p)
+            p.duty_mode,p.duty_id,p.duty_receipt_return="detail",target.id,p.result
+        end
+    elseif a=="projects_duty_choose" then
         if p.flow=="project" and not p.result and M.choices(s,p,p.quote,T)[1] then
             M.clear(p);p.duty_mode="appoint"
         end
@@ -309,6 +381,7 @@ function M.action(s,p,a,T,commit)
         if not (p.quote or p.result or mode) and M.rows(s,p,T)[1] then M.clear(p);p.duty_mode="list" end
     elseif a=="projects_duty_back" then
         if mode=="handoff" or mode=="withdraw" then p.duty_mode="detail"
+        elseif mode=="detail" and p.result and p.duty_receipt_return==p.result then M.clear(p)
         elseif mode=="detail" then p.duty_mode,p.duty_id="list",nil
         else M.clear(p) end
         p.duty_pick,p.duty_page,p.duty_error=nil,nil,nil
@@ -324,11 +397,13 @@ function M.action(s,p,a,T,commit)
     elseif a=="projects_duty_apply" and (mode=="handoff" or mode=="withdraw") then
         local q,row=p.duty_pick,active(s,p,T)
         if row and action_quote(q,mode,row) then
+            local came_from_receipt=p.result and p.duty_receipt_return==p.result
             local before=mode=="withdraw" and capture_alternatives(s,p,T,row)
             local ok,reason=commit(q)
             if ok then
                 local message=mode=="handoff" and ("Поручение передано: "..q.target_name..".") or "Незавершённые работы сняты."
                 local replacement=find_replacement(s,p,T,row,before)
+                if came_from_receipt then p.result,p.result_title,p.result_note=nil,nil,nil end
                 M.clear(p);p.duty_mode,p.duty_notice,p.duty_replacement="list",message,replacement
             else
                 p.duty_error=reason=="house_duty_save_failed" and "Сохранить не удалось. Поручение не изменено."

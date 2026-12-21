@@ -62,6 +62,10 @@ textures {
   texture: "/hybrid/figure_mobile_frond.atlas"
 }
 textures {
+  name: "figure_fern_branch"
+  texture: "/hybrid/figure_fern_branch.atlas"
+}
+textures {
   name: "figure_grazer_upright"
   texture: "/hybrid/figure_grazer_upright.atlas"
 }

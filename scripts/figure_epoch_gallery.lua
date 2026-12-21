@@ -22,7 +22,7 @@ function M.rows(self,v)
         and c.year==y and c.season==z and c.sequence==rev and c.kin_sequence==kin_rev then return c.rows end
     local rows,raw={},Epoch.history(w,v.line,v.person)
     local body=Portrait.reconstructed_body(v.line,v.person)
-    if (body=="filter_a_risen" or body=="filter_branch_upright" or body=="filter_b_swimming" or body=="plant_mobile_frond" or body=="grazer_upright" or body=="grazer_hump") and type(raw)=="table" and #raw<=3 then
+    if (body=="filter_a_risen" or body=="filter_branch_upright" or body=="filter_b_swimming" or body=="plant_mobile_frond" or body=="fern_branch_walker" or body=="grazer_upright" or body=="grazer_hump") and type(raw)=="table" and #raw<=3 then
         -- A proven technology is not evidence that its gear fits this body.
         -- Retain this body's two authored pages without adding an empty
         -- comparison for no-longer-fitted older clothing.
@@ -124,7 +124,7 @@ function M.draw(self,v,g,rows,ui)
         local portrait=ui.portrait(v.line,v.person,x,low+(h-74)*.5,d,r.outfit,fit)
         if portrait then self.nodes[#self.nodes+1]=portrait end
     end
-    ui.text(self,cx,94,(body=="burrow_upright" or body=="filter_a_risen" or body=="filter_branch_upright" or body=="filter_b_swimming" or body=="plant_mobile_frond" or body=="grazer_upright" or body=="grazer_hump") and "ОСНАСТКА ОБЩЕСТВА · РЕКОНСТРУКЦИЯ, НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"
+    ui.text(self,cx,94,(body=="burrow_upright" or body=="filter_a_risen" or body=="filter_branch_upright" or body=="filter_b_swimming" or body=="plant_mobile_frond" or body=="fern_branch_walker" or body=="grazer_upright" or body=="grazer_hump") and "ОСНАСТКА ОБЩЕСТВА · РЕКОНСТРУКЦИЯ, НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"
         or "ТОТ ЖЕ ПОРТРЕТ · ОСНАСТКА РЕКОНСТРУИРОВАНА ПО ТЕХНОЛОГИЯМ",.46,c.muted)
     ui.button(self,cx,56,228,37,"К ПЕРСОНАЖУ","figure_epoch_gallery_back",true)
 end
