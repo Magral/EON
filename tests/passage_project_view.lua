@@ -366,6 +366,47 @@ do
     s.projects_sheet.result=actual
     press(s,"projects_signed_work")
     assert(s.projects_sheet.result==actual and not s.projects_sheet.quote)
+    press(s,"projects_list")
+    local blocked_row
+    for _=1,10 do
+        local buttons,labels=draw(s)
+        for i,row in ipairs(s.projects_sheet.visible) do
+            local q=row.quote
+            if row.flow=="passage_act" and q.command=="use" and q.id==actual.data.id then
+                assert(q.available==false and q.work_possible==false and q.work_reason=="supplier_stock")
+                assert(buttons["projects_pick_"..i] and labels:find("РАБОТА ПОКА НЕДОСТУПНА · ПРИЧИНА ›",1,true))
+                press(s,"projects_pick_"..i);blocked_row=true;break
+            end
+        end
+        if blocked_row or not buttons.projects_next then break end
+        press(s,"projects_next")
+    end
+    assert(blocked_row and s.projects_sheet.quote.id==actual.data.id)
+    local blocked,detail=draw(s)
+    assert(not blocked.projects_confirm and blocked.projects_list and detail:find(blocker,1,true)
+        and detail:find("Поставка пока недоступна.",1,true) and not detail:find("если условия сохранятся",1,true))
+    press(s,"projects_confirm")
     assert(stamp(s.world)==stamp(assert(E.Save.load("material-right"))) and stamp(w)==before)
     print("BLOCKED PROCUREMENT RECEIPT",seed,474,region,dest,477,"supplier_stock")
 end
+
+local PV=require "scripts.passage_project_view"
+local function read(kind,key,a,possible,flow,plan)
+    local q={kind=kind,work_reason=key,available=a,work_possible=possible,command="use",plan=plan,
+        amount=.3,price=.12}
+    return PV.blocked_work(flow,q),PV.describe(q,flow).aim
+end
+local _,materials=read("materials","buyer_stock",false,false,"passage_act")
+local _,schools=read("schools","guest_energy_grid",false,false,"passage_act")
+assert(materials=="Поставка пока недоступна." and schools=="Занятия пока недоступны.")
+for _,q in ipairs({{"materials","future_unknown"},{"schools","buyer_stock"},{"materials","guest_stock"}}) do
+    local why,aim=read(q[1],q[2],false,false,"passage_act")
+    assert(not why and not aim:find("пока недоступ",1,true) and not aim:find("если условия",1,true))
+    assert(not PV.work_limit({kind=q[1],work_reason=q[2]}))
+end
+local why,plan=read("materials","supplier_stock",false,false,"passage_act",{year=495})
+assert(not why and plan=="Работа уже назначена. Результат появится только после хода.")
+local active,forecast=read("materials",nil,true,true,"passage_act")
+assert(not active and forecast:find("если условия сохранятся",1,true))
+assert(not read("materials","supplier_stock",false,false,"passage_sign"))
+print("PASSAGE WORK READOUT reason known and right kind; unknown/future terms, plans and signature stay separate")

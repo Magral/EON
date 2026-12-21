@@ -58,10 +58,12 @@ end
 local function finite(n)
     return type(n)=="number" and n==n and n>=0 and n<math.huge
 end
-local work_limits={
+local material_limits={
     supplier_stock="У поставщика сейчас нет излишка материалов.",
     buyer_stock="У покупателя сейчас слишком много материалов для заказа.",
     buyer_treasury="В казне покупателя сейчас не хватает средств.",
+}
+local school_limits={
     guest_stock="У гостей сейчас не хватает материалов для занятий.",
     host_stock="У хозяев сейчас не хватает материалов для занятий.",
     guest_energy_grid="У гостей пока нет действующей энергосети.",
@@ -69,7 +71,15 @@ local work_limits={
     school_field="Школа сейчас не может принять гостей по этой теме.",
 }
 function M.work_limit(q)
-    return work_limits[q.work_reason]
+    local limits=q.kind=="materials" and material_limits or q.kind=="schools" and school_limits
+    return limits and limits[q.work_reason] or nil
+end
+-- Treat the current, reasoned work refusal differently from a scheduled
+-- order, an unsigned agreement and a generic unavailable action.
+function M.blocked_work(flow,q)
+    if flow~="passage_act" or q.command~="use" or q.plan
+        or q.available~=false or q.work_possible~=false then return end
+    return M.work_limit(q)
 end
 function M.describe(q,flow,guest,host,field)
     local materials=q.kind=="materials"
@@ -118,12 +128,16 @@ function M.describe(q,flow,guest,host,field)
         if q.plan then
             v.aim="Работа уже назначена. Результат появится только после хода."
             if finite(q.plan.year) then v.rows[#v.rows+1]="НАЗНАЧЕНО НА   "..q.plan.year.." ГОД" end
-        else
+        elseif M.blocked_work(flow,q) then
+            v.aim=materials and "Поставка пока недоступна." or "Занятия пока недоступны."
+        elseif q.available==true and q.work_possible==true then
             v.aim=materials and "Поставка состоится, если условия сохранятся к следующему году."
                 or "Занятия пройдут, если условия сохранятся к следующему году."
             if materials and finite(q.amount) and q.amount>0 then
                 v.rows[#v.rows+1]="МАТЕРИАЛЫ   ДО "..number(q.amount).." ИГР. ЕД."
             end
+        else
+            v.aim="Работа по договору назначается отдельно."
         end
         v.note="Назначение не списывает ресурсы и не продвигает время."
     end
