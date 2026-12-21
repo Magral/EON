@@ -4026,7 +4026,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local section=role=="current" and "ТЕКУЩИЙ ХОД  ·  ХРОНИКА"
         or role=="related" and "СВЯЗАННАЯ ЗАПИСЬ ТЕКУЩЕГО ХОДА" or "ХРОНИКА · "..era
     add_text(self,cx,heading,first and "ПЕРВОЕ ОБЩЕСТВО" or section,.70,ink)
-    if require("scripts.figure_deed_outcome").back_at(self,event) then
+    if require("scripts.strategic_project_panel").discovery_back_at(self,event) then
+        add_button(self,left+87,heading,158,29,"К ПРОЕКТАМ","projects_discovery_back",false)
+    elseif require("scripts.figure_deed_outcome").back_at(self,event) then
         add_button(self,left+89,heading,162,29,"НАЗАД К ЗАПИСИ","deed_outcome_return",false)
     elseif require("scripts.technology_provenance").back_at(self,event) then
         add_button(self,left+79,heading,142,29,"К ЭПОХАМ","technology_provenance_back",false)
@@ -6342,7 +6344,7 @@ local function set_world(self, world, index, save_blocked)
     self.selected_region, self.selected_species = 1, 1
     self.shaorn_crossing_error,self.shaorn_crossing_unsaved,self.shaorn_notice=nil,nil,nil
     self.species_habitat_owner, self.species_habitat_biome = nil, nil
-    self.history_reading_site=nil
+    self.history_reading_site,self.project_discovery_return=nil,nil
     self.history_visit,self.history_visit_kind,self.history_visit_recipient,self.history_visit_turn=nil,nil,nil,nil
     self.history_visit_delivery,self.history_visit_species=nil,nil
     self.technology_provenance,self.technology_provenance_return=nil,nil
@@ -6611,6 +6613,14 @@ local function install_creator_modal_probe(self)
 end
 
 local function apply_action(self, action)
+    if action=="projects_discovery_back" then
+        if require("scripts.strategic_project_panel").discovery_return(self) then sync_audio(self) end
+        return
+    elseif self.project_discovery_return then
+        -- Only this reader entry can return to the exact paused sheet.
+        self.project_discovery_return=nil
+        self.scene_dirty=true
+    end
     if action=="deed_outcome_open" or action=="deed_outcome_return" then
         local bridge=require "scripts.figure_deed_outcome"
         local result=action=="deed_outcome_open" and bridge.open(self) or action=="deed_outcome_return" and bridge.close(self)
@@ -6712,6 +6722,17 @@ local function apply_action(self, action)
             host.history_paid_origin={world=w,slot=origin.slot,id=origin.id}
             if host.android_probe then
                 print(("EON PAID DUTY RETURN chapter=%d year=%d season=%d"):format(origin.id,origin.year,origin.season))
+            end
+            sync_audio(host)
+        end,function(host,anchor)
+            host.projects_sheet,host.projects_preview=nil,nil
+            Navigation.show(host,"history")
+            host.project_discovery_return=anchor
+            host.history_event,host.history_reading_site=anchor.opened.id,anchor.opened.id
+            host.school_chapter_origin,host.school_chapter_link=nil,nil
+            if host.android_probe then
+                print(("EON PROJECT UI DISCOVERY region=%d chapter=%d year=%d season=%d"):
+                    format(anchor.region,anchor.opened.id,anchor.year,anchor.season))
             end
             sync_audio(host)
         end) then return end

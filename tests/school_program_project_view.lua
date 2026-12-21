@@ -284,6 +284,42 @@ for _,case in ipairs({{1466206,118,75,76},{87867631,150,95,111}}) do
             local opened=stop_choice(until_year(copy(done),seed==1466206 and 141 or 174,true))
             local effect=assert(record(opened,"workshop_practical","strategic_finished"))
             local native=effect.data.measure.last
+            -- Follow the recorded opening from the second page without writing or starting a turn.
+            local Links=require "scripts.project_discovery_link"
+            local stamp=assert(E.Save.boundary_stamp(opened))
+            local journal=T.strategic_journal(opened)
+            local applied,chapter=Links.read(opened,region,effect,journal)
+            assert(applied and chapter and chapter==Chronicle.links(opened,chapter.id))
+            assert((seed==1466206 and applied.id==186 and chapter.id==183)
+                or (seed==87867631 and applied.id==122 and chapter.id==119))
+            assert(not Links.read(opened,region+1,effect,journal))
+            local duplicate=copy(journal)
+            duplicate[#duplicate+1]=copy(effect)
+            assert(not Links.read(opened,region,effect,duplicate))
+            local damaged=copy(opened)
+            for _,e in ipairs(damaged.chronicle.entries) do
+                if e.id==chapter.id then e.source="creator"; break end
+            end
+            assert(not Links.read(damaged,region,effect,journal))
+            local menu=open(opened,region)
+            assert(draw(menu).projects_next)
+            press(menu,"projects_next")
+            assert(menu.projects_sheet.page==2 and draw(menu).projects_discovery)
+            assert(UI.action(menu,"projects_discovery",function() error("reading must not write") end,nil,nil,nil,
+                function(s,anchor)
+                    assert(anchor.chapter==applied and anchor.opened==chapter and anchor.page==2)
+                    s.projects_sheet,s.projects_preview=nil,nil
+                    s.view,s.project_discovery_return="history",anchor
+                    s.history_event,s.history_reading_site=chapter.id,chapter.id
+                end))
+            assert(UI.discovery_back_at(menu,chapter))
+            menu.selected_region=region+1
+            assert(not UI.discovery_return(menu))
+            menu.selected_region=region
+            assert(UI.discovery_return(menu)==chapter and menu.view=="map" and menu.paused
+                and menu.projects_sheet.region==region and menu.projects_sheet.page==2)
+            assert(E.Save.boundary_stamp(opened)==stamp)
+            print("PROJECT DISCOVERY NAV",seed,region,applied.id,chapter.id,menu.projects_sheet.page,opened.meta.year)
             assert(native.native_opened==true and native.native_technology==candidate.id
                 and native.native_name==candidate.name and native.native_ref)
             local found=false

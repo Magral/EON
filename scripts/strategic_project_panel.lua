@@ -5,6 +5,7 @@ local Passage=require "scripts.passage_project_view"
 local School=require "scripts.school_project_view"
 local Catalog=require "scripts.situation_rule_catalog"
 local ProjectResult=require "scripts.chronicle_project_result"
+local DiscoveryLink=require "scripts.project_discovery_link"
 local ResearchSource=require "scripts.research_provenance"
 local Ready=require "scripts.research_readiness"
 local DutyPanel=require "scripts.house_duty_panel"
@@ -201,6 +202,29 @@ local function state(s)
     -- Avoid hashing the whole world on repeated map redraws.
     s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry,right=right,preparation=preparation,school=school}
     return items,a,entry,right,preparation,school
+end
+local function discovery(w,region,last)
+    local d=last and last.data
+    if not (last and last.kind=="strategic_finished" and type(d)=="table" and d.family=="workshop_practical") then return end
+    return DiscoveryLink.read(w,region,last,Turn.strategic_journal(w))
+end
+local function discovery_snapshot(s,p,last,chapter,opened,page)
+    local w=s.world
+    return {world=w,slot=s.world_index,region=p.region,page=page,year=w.meta.year,
+        season=w.planet.climate.season_index,sequence=w.chronicle.sequence,paused=s.paused,
+        raw_ref=last.ref,chapter=chapter,opened=opened}
+end
+local function discovery_anchor(s,a)
+    local w=s.world
+    return a and a.world==w and a.slot==s.world_index and a.region==s.selected_region
+        and a.year==w.meta.year and a.season==w.planet.climate.season_index
+        and a.sequence==w.chronicle.sequence and a.paused==s.paused
+end
+function M.discovery_back_at(s,event)
+    local a=s.project_discovery_return
+    return discovery_anchor(s,a) and s.view=="history" and not s.projects_sheet
+        and available_context(s,false,true) and event==a.opened
+        and s.history_event==event.id and s.history_reading_site==event.id
 end
 local function matching_contract(origin,q)
     return q.project==origin.project and q.town==origin.town and q.actor==origin.actor
@@ -550,7 +574,7 @@ function M.draw(s,g,u)
         return
     end
     local p=current(s)
-    if not p then s.projects_sheet=nil else p.partner_link=nil end
+    if not p then s.projects_sheet=nil else p.partner_link,p.discovery_link=nil,nil end
     local items,active,last,right,preparation,school=visible_state(s,p)
     if not p then
         local local_entry=#items>0 or active or last or right or preparation or school
@@ -739,6 +763,13 @@ function M.draw(s,g,u)
     local h=128+math.max(1,visible)*63+(active and (#active>1 and 33 or 27) or 0)+(last and 25 or 0)
         +(right and 27 or 0)+(preparation and 25 or 0)+(outcome and 24 or 0)
     local duties=not p.house_choices and DutyPanel.rows(s,p,Turn) or {}
+    local chapter,opened
+    if not (school or p.house_choices or p.contract_origin or p.paid_return or p.house_return)
+        and outcome and s.paused and s.pixel_paint and s.pixel_paint.cam.mode=="orbit" then
+        chapter,opened=discovery(s.world,p.region,last)
+    end
+    if chapter and opened and h+32+(hint and 24 or 0)+(duties[1] and 34 or 0)<=g.height-42 then h=h+32
+    else chapter,opened=nil,nil end
     if hint then h=h+24 end
     if school then h=h+129 end
     if duties[1] then h=h+34 end
@@ -837,6 +868,10 @@ function M.draw(s,g,u)
         local label=research_stage or ("ПОСЛЕДНЯЯ ЗАПИСЬ: "..(stages[last.kind] or Passage.label(last.kind)))
         text(s,u,x,y,w-48,label.."   ·   ГОД "..last.year,.44,c.muted)
         if outcome then text(s,u,x,y-24,w-48,outcome,.49,c.text) end
+        if opened and y-71>=bottom+44 then
+            u.button(s,x,y-56,186,28,"ОТКРЫТЬ ИТОГ","projects_discovery",false)
+            p.discovery_link=discovery_snapshot(s,p,last,chapter,opened,page)
+        end
     end
     if pages>1 then
         u.button(s,x-116,bottom+26,206,34,"ЕЩЁ ПРОЕКТЫ  ·  "..page.."/"..pages,"projects_next",false)
@@ -857,6 +892,21 @@ local function open(s)
     s.projects_sheet={world=s.world,slot=s.world_index,region=s.selected_region,page=1}
     if s.pixel_paint then s.pixel_paint.cam.drag=nil end
     probe(s,"OPEN")
+end
+function M.discovery_return(s)
+    local a=s.project_discovery_return
+    if not (a and M.discovery_back_at(s,a.opened)) then return end
+    s.projects_preview=nil
+    local items,_,last=state(s)
+    local c,o=discovery(s.world,a.region,last)
+    if not (last and last.ref==a.raw_ref and c==a.chapter and o==a.opened
+        and a.page>=1 and a.page<=math.max(1,math.ceil(#items/2))) then return end
+    Navigation.show(s,"map")
+    s.project_discovery_return,s.history_reading_site,s.history_event=nil,nil,nil
+    open(s)
+    s.projects_sheet.page=a.page
+    s.scene_dirty=true
+    return o
 end
 -- Only existing offers for this exact, still inhabited founding settlement.
 -- A course enables later municipal work; it is not itself a house duty.
@@ -1034,7 +1084,7 @@ local function guarded_save(s,p,persist)
         return persist(w,p.slot)
     end
 end
-function M.action(s,action,persist,focus,return_house,return_paid)
+function M.action(s,action,persist,focus,return_house,return_paid,open_discovery)
     local p=current(s)
     if not p then s.projects_sheet=nil end
     if not p and not action:match("^projects_") then
@@ -1081,6 +1131,17 @@ function M.action(s,action,persist,focus,return_house,return_paid)
             elseif p.contract_origin then
                 return_contract(s,p.contract_origin)
                 probe(s,"CONTRACT RETURN",p.contract_origin.id)
+            end
+        elseif action=="projects_discovery" then
+            local a=p.discovery_link
+            if type(open_discovery)=="function" and discovery_anchor(s,a) and p.page==a.page
+                and not (p.quote or p.result or p.duty_mode or p.active_page or p.house_choices
+                    or p.contract_origin or p.paid_return or p.house_return)
+                and s.pixel_paint and s.pixel_paint.cam.mode=="orbit" then
+                s.projects_preview=nil
+                local _,_,last=state(s)
+                local c,o=discovery(s.world,p.region,last)
+                if last and last.ref==a.raw_ref and c==a.chapter and o==a.opened then open_discovery(s,a) end
             end
         elseif action=="projects_list" then
             DutyPanel.clear(p)
