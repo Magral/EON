@@ -40,6 +40,8 @@ jobs:
           luajit tests/house_portfolio_choices.lua
           luajit tests/figure_personal_duties.lua
           luajit tests/figure_work_continuity.lua
+          luajit tests/figure_founding_portrait.lua
+          luajit tests/figure_founding_later.lua
           luajit tests/chronicle_house_legacy.lua
           visual_core="$(mktemp -d)"
           trap 'rm -rf "$visual_core"' EXIT

@@ -22,7 +22,7 @@ function M.read(w,r,t,v)
         and quantity(year) and year>=1 and year%1==0 and w.meta and year==w.meta.year
     if not (deposit or stock or measured) then return end
     local balance={heading="МИНЕРАЛЫ И МАТЕРИАЛЫ · УСЛ. ЕД.",
-        ground="В земле: "..amount(r.minerals),stock="На складе: "..amount(t.materials)}
+        ground="Залежь региона: "..amount(r.minerals),stock="Склад посёлка: "..amount(t.materials)}
     if measured then
         balance.mined=("Добыто за %d год: %s"):format(year,amount(t.mined))
     else

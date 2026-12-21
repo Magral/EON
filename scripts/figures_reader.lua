@@ -127,6 +127,17 @@ function M.founding_target(world,id)
     return {event_id=id,line_index=line_index,line_id=match.id}
 end
 
+-- "Founder" here means the first attested member of this family, never
+-- the named builder or sole founder of the settlement.
+function M.founding_portrait(world,id)
+    local target=M.founding_target(world,id)
+    if not (target and target.founder and target.family) then return end
+    local line=M.lines(world)[target.line_index]
+    local first=line.people[1]
+    local body=require("hybrid.figure_portrait").founding_likeness(line,first,line.origin_year)
+    if body then return line,first,body end
+end
+
 -- Reading focus, not a title or a job. Closest living adult biological
 -- descendant by proved parent edges; never substitute an unrelated resident.
 function M.follow_generation(line,year)

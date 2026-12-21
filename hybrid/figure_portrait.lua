@@ -77,6 +77,23 @@ function M.reconstructed_body(l,p)
     if n and p.id==l.id.."."..n and l.people[n]==p then return body end
 end
 
+-- Restrict the founding chapter to the saved adult individual's illustrated
+-- society body. The ecological silhouette is not a fallback for this use.
+function M.founding_likeness(l,p,year)
+    if not (l and p and p==l.people[1] and p.first_seen==year and p.adult_year==year
+        and (p.status=="resident" or p.status=="dead" or p.status=="untraced")
+        and (not p.death_year or type(p.death_year)=="number" and p.death_year>year)
+        and (not l.untraced or type(l.untraced)=="number" and l.untraced>year)) then return end
+    local body=M.reconstructed_body(l,p)
+    if not body then return end
+    local b,r=l.portrait_base,p.portrait
+    local function bounded(n,lo,hi) return type(n)=="number" and n%1==0 and n>=lo and n<=hi end
+    if not (bounded(b.k,0,MOD-1) and bounded(r.k,0,MOD-1) and r.k==mix(b.k,p.id)
+        and bounded(b.r,1,10000) and type(b.t)=="table") then return end
+    for i=1,3 do if not bounded(b.t[i],0,1000) then return end end
+    return body
+end
+
 -- Shared anatomical proportions, not the founder's pose or personal pigment.
 function M.founding_population_body(line)
     local founder=line and line.people and line.people[1]

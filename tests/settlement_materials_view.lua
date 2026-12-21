@@ -5,22 +5,22 @@ local function run()
     local t={region_id=4,civilization_id="a",population=26,materials=.5,mined=0,deaths=0}
     local v={id="a"}
     local row=assert(V.read(w,r,t,v))
-    assert(row.ground=="В земле: 24,38" and row.stock=="На складе: 0,5"
+    assert(row.ground=="Залежь региона: 24,38" and row.stock=="Склад посёлка: 0,5"
         and row.mined=="Добыча: нет замера" and row.heading:find("УСЛ. ЕД.",1,true))
     t.mined,t.materials,t.deaths=.061,100,.9
     row=assert(V.read(w,r,t,v))
-    assert(row.mined=="Добыто за 123 год: 0,06" and row.stock=="На складе: 100")
+    assert(row.mined=="Добыто за 123 год: 0,06" and row.stock=="Склад посёлка: 100")
     t.mined=.00001
     assert(V.read(w,r,t,v).mined=="Добыто за 123 год: <0,01")
     t.mined,r.minerals=0,0
     row=assert(V.read(w,r,t,v))
-    assert(row.mined=="Добыто за 123 год: 0" and row.ground=="В земле: 0")
+    assert(row.mined=="Добыто за 123 год: 0" and row.ground=="Залежь региона: 0")
     t.mined,r.minerals,t.materials=nil,"0",-.2
     assert(not V.read(w,r,t,v)) -- legacy/invalid readings are not zero
     t.mined,t.materials=.1,0
     w.civilization.last_year=122
     row=assert(V.read(w,r,t,v))
-    assert(row.ground=="В земле: нет данных" and row.mined=="Добыча: нет замера" and row.stock=="На складе: 0")
+    assert(row.ground=="Залежь региона: нет данных" and row.mined=="Добыча: нет замера" and row.stock=="Склад посёлка: 0")
     t.k2_local=true; assert(not V.read(w,r,t,v)); t.k2_local=nil
     v.k2_community=true; assert(not V.read(w,r,t,v)); v.k2_community=nil
     r.id=5; assert(not V.read(w,r,t,v)); r.id=4

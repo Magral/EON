@@ -58,6 +58,29 @@ local function story(e,from,prior,chain,course,exchange)
     return opener.." Из другого поселения "..delivery.."."
 end
 
+-- A compact archive note, not a second version of the paid receipt.
+-- Its space is shared with the portrait, dates and family navigation.
+local function later_note(e,from,prior)
+    local p,work=e.person.name,e.document
+    if work.industry then
+        local open=from and (from.name.." передал дело, "..p.." продолжил переоснащение мастерской.")
+            or ("За переоснащение мастерской отвечал "..p..".")
+        return open.." После работ производство выросло."
+    end
+    local open
+    if from and prior and from.id==prior.person.id then
+        open=from.name.." передал дело. За второй этап отвечал "..p.."."
+    elseif from then open=from.name.." передал дело. За продолжение отвечал "..p.."."
+    else open="За обмен отвечал "..p.."." end
+    local incoming=work.route_to==e.row.region_id
+    local movement
+    if work.route_goods=="food" then movement=incoming and "Поселение получило пищу." or "Поселение отправило пищу."
+    elseif work.route_goods=="materials" then
+        movement=incoming and "Поселение получило материалы." or "Поселение отправило материалы."
+    else movement=incoming and "Поселение получило груз." or "Поселение отправило груз." end
+    return open.." "..movement
+end
+
 local function compile(w,line,snapshot)
     local entries,projects,results,pairs_by_end,transfers={}, {}, {}, {}, {}
     local people,parent_of=Handoff.people(w,line)
@@ -77,11 +100,11 @@ local function compile(w,line,snapshot)
     local journal=Projects.journal(w)
     local positions=Handoff.positions(journal)
     local finished=Continuity.finished(journal)
-    local function remember(p,e,body)
+    local function remember(p,e,body,note)
         local old=results[p.id]
         local r=e.row
         if not old or r.year>old.year or r.year==old.year and r.chapter_id>old.id then
-            results[p.id]={body=body,region=r.region_id,year=r.year,id=r.chapter_id}
+            results[p.id]={body=body,note=note,region=r.region_id,year=r.year,id=r.chapter_id}
         end
     end
     for _,e in ipairs(entries) do
@@ -114,9 +137,10 @@ local function compile(w,line,snapshot)
             local exchange=p and p.person.id==e.person.id and not from
                 and Continuity.two_deliveries(p.document.paid_fact,e.document.paid_fact)
             local body=story(e,from,p,chain,course,exchange)
-            remember(e.person,e,body)
-            if from then remember(from,e,body) end
-            if p and (chain or not from or from.id==p.person.id) then remember(p.person,e,body) end
+            local note=later_note(e,from,p)
+            remember(e.person,e,body,note)
+            if from then remember(from,e,body,note) end
+            if p and (chain or not from or from.id==p.person.id) then remember(p.person,e,body,note) end
         end
     end
     return {stories=results,pairs=pairs_by_end,transfers=transfers}
@@ -152,11 +176,35 @@ function M.prior_stage(self,v,row)
         return old,pair.previous.row,pair.chain,pair.handoff_before_first
     end
 end
-function M.read(self,v)
+local function own_biography(v)
     local p,line=v.person,v.line
     -- Preserve the already authenticated stories of the isolated reserves.
-    if line.reserve and (p.reserve_opened or p.reserve_taken) or require("scripts.figures_reader").keeper_story(v) then return end
-    local r=records(self,line).stories[p.id]
+    return not (line.reserve and (p.reserve_opened or p.reserve_taken)
+        or require("scripts.figures_reader").keeper_story(v))
+end
+
+-- Here a chapter is only the entry point to the current family archive.
+-- Keep its date separate from the date of the later paid receipt.
+function M.from_founding(self,v)
+    local a=self.figure_origin
+    local w=self.world
+    if not (a and a.world==w and a.slot==self.world_index and a.line==v.line.id
+        and self.history_event==a.id and own_biography(v)) then return end
+    local reader=require "scripts.figures_reader"
+    local anchor=reader.founding_target(w,a.id)
+    if not (anchor and anchor.line_id==v.line.id and anchor.line_index==v.line_index
+        and v.line.people[v.person_index]==v.person) then return end
+    local record=records(self,v.line).stories[v.person.id]
+    local origin=v.line.origin_year
+    if record and record.year>origin and record.year<=w.meta.year then
+        return record.note,record.region,record.year
+    end
+end
+
+function M.read(self,v)
+    local p=v.person
+    if not own_biography(v) then return end
+    local r=records(self,v.line).stories[p.id]
     if r then return r.body,r.region end
     if p.status=="untraced" then
         return "Запись об этой жизни обрывается. Что было дальше, Хроника не знает."

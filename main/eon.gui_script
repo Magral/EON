@@ -4004,7 +4004,6 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local image_width=w*.43
     local ix=left+image_width*.5+12
     local from,to=ChronicleView.biomes(event)
-    local founder=first and ChronicleArt.origin(self.world,self.founding_species,event.year)
     local site=history_site(self,event)
     local reserve_scene=ChronicleView.civic_reserve_scene(self.world,event)
     local grouped=TurnUI.chapter_group(self,event)
@@ -4084,12 +4083,18 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         self.nodes[#self.nodes+1]=panel
         add_text(self,ix,heading-74,"КАЛЬДУЖИ  ·  ПОДО ЛЬДОМ",.58,COLORS.migration)
         add_text(self,ix,heading-310,"ЩИТКИ  ·  УВЕЛИЧЕНО",.46,COLORS.muted)
-    elseif first then
+    elseif first or (event.kind=="founding" and event==Prologue.founding_entry(self.world)) then
         add_box(self,ix,heading-192,image_width,287,COLORS.panel_alt)
-        add_species_portrait(self,founder,ix,heading-177,math.min(240,image_width*.73),true,nil)
-        add_text(self,ix,heading-288,origin_scene and Story.names.display(self.world.meta.seed,event.society_origin.species_id) or "ВИД ОСНОВАТЕЛЕЙ",.56,COLORS.accent)
-        add_text(self,ix,heading-308,founder and "РЕКОНСТРУКЦИЯ ОБЛИКА ПРИ ВОЗНИКНОВЕНИИ ВИДА"
-            or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.41,COLORS.muted)
+        local line,person=FiguresReader.founding_portrait(self.world,event.id)
+        local portrait=line and require("hybrid.figure_portrait").draw(line,person,ix,heading-179,194,nil,
+            {w=image_width-28,h=190})
+        if portrait then
+            self.nodes[#self.nodes+1]=portrait
+            add_text(self,ix,heading-288,person.name.." · РОД «"..line.name.."»",.57,COLORS.accent)
+            add_text(self,ix,heading-309,"ПОРТРЕТ ОСНОВАТЕЛЯ РОДА",.44,COLORS.muted)
+        else
+            history_wrap(self,ix,heading-182,image_width-50,"Портрет основателя рода пока не восстановлен.",.58,COLORS.muted)
+        end
     elseif event.source=="speciation" or event.source=="biome" then
         history_landscape(self,event,to,ix,heading-192,image_width,287,from)
     elseif event.source=="civilization" and event.kind=="k2_tidal_survey_measured" then
@@ -4678,8 +4683,12 @@ local function draw_figures_reader(self,g)
         if portrait then print(("EON FIGURE EPOCH id=%s y=%d style=%d form=%d proof=%d"):format(
             person.id,when and when.year or 0,epoch and epoch.kit or 0,epoch and epoch.form or 0,epoch and epoch.source or 0)) end
     end
-    local note,place
-    if not linked and not origin then note,place=require("scripts.figure_biography").read(self,v) end
+    local note,place,later
+    if not linked then
+        local biography=require "scripts.figure_biography"
+        if origin then note,place,later=biography.from_founding(self,v)
+        else note,place=biography.read(self,v) end
+    end
     note=note or (linked and FiguresReader.keeper_story(v) or FiguresReader.story(v))
     local dates=not linked and FiguresReader.life_labels(v,self.world.meta.year) or {}
     if #dates>0 then
@@ -4691,7 +4700,8 @@ local function draw_figures_reader(self,g)
     end
     local note_top=heading-(split and (143+math.max(#dates,1)*15) or #dates>0 and 250 or 226)
     if place then
-        add_text(self,info_x,note_top+3,"МЕСТО ДЕЛА  ·  РЕГИОН "..place,.43,COLORS.accent)
+        local label=later and ("ПОЗДНЕЕ · "..later.."-Й ГОД · РЕГИОН "..place) or ("МЕСТО ДЕЛА  ·  РЕГИОН "..place)
+        add_text(self,info_x,note_top+3,label,.43,COLORS.accent)
         note_top=note_top-12
     end
     history_wrap(self,info_x,note_top,info_w,note,.53,COLORS.text)

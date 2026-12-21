@@ -153,25 +153,43 @@ local function show_marker(p)
  local cam=p.cam
  local alpha=cam.mark_opacity or 0
  if alpha<=.02 or not cam.dir then
-  for _,n in ipairs(p.marker) do gui.set_enabled(n,false) end
+  if p.marker_on then
+   for _,n in ipairs(p.marker) do gui.set_enabled(n,false) end
+   p.marker_on=false
+  end
   return
  end
- local aspect=cam.aspect or 1
- local x,y,r=Flight.outline(cam.dir,cam.yaw,cam.pitch,cam.zoom,aspect)
- if not x then for _,n in ipairs(p.marker) do gui.set_enabled(n,false) end;return end
+ local outline=Flight.sector_outline(cam.dir,cam.job.world.planet.map,cam.yaw,cam.pitch,cam.zoom)
  local wh=p.radius*2.24
- local half=math.max(9,math.min(48,r*wh))
- local span=math.max(4,half*.43)
- local cx,cy=p.x+(x-.5)*wh*aspect,p.y+(y-.5)*wh
- local ink=vmath.vector4(.99,.78,.34,alpha)
- for i,sy in ipairs({-1,1}) do for j,sx in ipairs({-1,1}) do
-  local k=(i-1)*4+(j-1)*2
-  local x0,y0=cx+sx*half,cy+sy*half
-  local u,v=p.marker[k+1],p.marker[k+2]
-  gui.set_position(u,vmath.vector3(x0-sx*span*.5,y0,0));gui.set_size(u,vmath.vector3(span,1.9,0))
-  gui.set_position(v,vmath.vector3(x0,y0-sy*span*.5,0));gui.set_size(v,vmath.vector3(1.9,span,0))
-  gui.set_color(u,ink);gui.set_color(v,ink);gui.set_enabled(u,true);gui.set_enabled(v,true)
- end end
+ local back=vmath.vector4(.04,.10,.13,.8*alpha)
+ local ink=vmath.vector4(1,.79,.38,alpha)
+ local count=#p.marker/2
+ for i=1,count do
+  local a,b=outline and outline[i],outline and outline[i%#outline+1]
+  local visible=false
+  -- Paint all shadow segments below the face of the whole contour.
+  local shadow,stroke=p.marker[i],p.marker[count+i]
+  if a and a.depth>.05 and b.depth>.05 then
+   local ax,ay=p.x+a.x*wh,p.y+a.y*wh
+   local bx,by=p.x+b.x*wh,p.y+b.y*wh
+   local dx,dy=bx-ax,by-ay
+   local length=math.sqrt(dx*dx+dy*dy)
+   -- The line is a GUI overlay. Keep it out of the header, side panel
+   -- and controls even if a sector is selected near the limb.
+   visible=length>.22 and math.min(ax,bx)>=p.left and math.max(ax,bx)<=p.right
+    and math.min(ay,by)>=p.bottom and math.max(ay,by)<=p.top
+   if visible then
+    local center=vmath.vector3((ax+bx)*.5,(ay+by)*.5,0)
+    local angle=vmath.quat_rotation_z(math.atan2(dy,dx))
+    gui.set_position(shadow,center);gui.set_rotation(shadow,angle)
+    gui.set_position(stroke,center);gui.set_rotation(stroke,angle)
+    gui.set_size(shadow,vmath.vector3(length+2.5,3.8,0));gui.set_color(shadow,back)
+    gui.set_size(stroke,vmath.vector3(length+1.6,1.8,0));gui.set_color(stroke,ink)
+   end
+  end
+  gui.set_enabled(shadow,visible);gui.set_enabled(stroke,visible)
+ end
+ p.marker_on=true
 end
 local function build_task(job,quick,legacy)
  return coroutine.create(function()
@@ -294,7 +312,8 @@ function M.draw(self,g,a)
  self.map_position_node=node;self.pixel_map_node=node
  local map=w.planet.map
  local paint={cam=cam,x=x,y=y,radius=radius,available_width=available,full_radius=full_radius,orbit_radius=orbit_radius,yaw=cam.yaw,pitch=cam.pitch,marker={},bottom=g.map_near_bottom,top=g.map_near_top}
- for i=1,8 do
+ paint.left,paint.right=g.map_left+3,g.map_end-3
+ for i=1,Flight.OUTLINE_STEPS*8 do
   local edge=gui.new_box_node(vmath.vector3(),vmath.vector3(1,1,0))
   gui.set_enabled(edge,false);self.nodes[#self.nodes+1]=edge;paint.marker[i]=edge
  end
