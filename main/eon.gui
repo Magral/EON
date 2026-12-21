@@ -42,6 +42,10 @@ textures {
   texture: "/hybrid/figure_filter_risen.atlas"
 }
 textures {
+  name: "figure_filter_branch"
+  texture: "/hybrid/figure_filter_branch.atlas"
+}
+textures {
   name: "figure_burrow_era"
   texture: "/hybrid/figure_burrow_era.atlas"
 }

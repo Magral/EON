@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="246" viewBox="630 173 132 246">
+ <title>Управляемые угодья · кассета с плетёным фильтром</title>
+ <defs>
+  <linearGradient id="edge" x2="90%" y2="100%"><stop stop-color="#f5d399"/><stop offset=".43" stop-color="#b68457"/><stop offset="1" stop-color="#795447"/></linearGradient>
+  <linearGradient id="cloth" x2="100%" y2="70%"><stop stop-color="#bacdaa"/><stop offset=".55" stop-color="#72a094"/><stop offset="1" stop-color="#3d6c6d"/></linearGradient>
+ </defs>
+ <!-- The two openings of the bearer's limbs hold separate transverse grips. -->
+ <path d="M668 210Q676 205 691 209L713 214L713 221L694 223L668 219Z M671 343Q679 339 691 342L714 343L716 352L696 354L671 351Z" fill="url(#edge)" stroke="#4f4540" stroke-width="2.5"/>
+ <path d="M713 210L752 239L752 362L710 350L701 334L704 228Z" fill="#344e53" stroke="#40504c" stroke-width="2.7" stroke-linejoin="round"/>
+ <path d="M713 224L743 244L743 349L716 341L710 333L710 244Z" fill="url(#cloth)" stroke="#58716b" stroke-width="2"/>
+ <path d="M711 249L744 265M711 263L744 278M711 277L744 291M711 291L744 304M711 305L744 317M711 319L744 330M715 333L744 343" fill="none" stroke="#ced5a9" stroke-width="2.4" opacity=".91"/>
+ <path d="M720 234L720 343M728 237L728 346M736 241L736 347" fill="none" stroke="#4e7b78" stroke-width="2.3" opacity=".91"/>
+ <path d="M709 214L714 217L710 337L716 345L714 352L707 349L701 335L704 227Z M744 237L751 239L752 358L745 357Z" fill="url(#edge)" stroke="#564c43" stroke-width="1.8" stroke-linejoin="round"/>
+ <path d="M704 223L715 228M704 232L714 237M700 332L713 336M702 342L715 346M744 248L752 251M745 344L753 347" fill="none" stroke="#e6d3ac" stroke-width="2.4" stroke-linecap="round"/>
+ <path d="M676 213L695 216M677 346L695 348" fill="none" stroke="#ffdda6" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

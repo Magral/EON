@@ -19,6 +19,13 @@ function M.project_result(event,entries,world)
             end
         end
     end
+    if result and world and event.source=="passage" and not result.record_note then
+        local story=PassageResult.order_scene(world,event,entries,result)
+        if story then
+            result.body,result.contract,result.record_note=story.body,story.contract,story.record_note
+            result.previous_delivery=story.previous_delivery
+        end
+    end
     if result and world and event.source=="strategy" and event.kind=="strategic_finished"
         and (event.data.family=="workshop_retool" or event.data.family=="workshop_practical") then
         local story=require("scripts.chronicle_workshop_story").read(world,event,result)

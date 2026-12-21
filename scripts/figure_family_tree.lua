@@ -103,9 +103,24 @@ function M.draw(self,g,v,view,ui)
         ui.text(self,cx,top-29,legend,.48,C.accent)
     end
     local parent=view.parent and v.line.people[view.parent]
-    local relation=parent and ("ПОДТВЕРЖДЁННЫЙ РОДИТЕЛЬ: "..parent.name.."   →   "..current.name.."  ·  ВЫБРАН")
-        or ("ВЫБРАН: "..current.name.."  ·  родитель не подтверждён")
-    ui.text(self,cx,top-55,relation,.49,parent and C.selected or C.muted)
+    -- Names can repeat across confirmed generations. Put each person's
+    -- first recorded year in the relationship strip, not a birth claim.
+    local stamp_y=top-52
+    local stamp_w=math.min(330,(span-48)*.5)
+    local function identity(x,person,caption,tone)
+        ui.box(self,x,stamp_y,stamp_w,29,C.border)
+        ui.box(self,x,stamp_y,stamp_w-2,27,C.panel_alt)
+        ui.text(self,x,stamp_y+6,caption,.37,tone)
+        ui.text(self,x,stamp_y-6,person.name.."  ·  первая запись: "..person.first_seen.." г.",.49,C.text)
+    end
+    if parent then
+        local shift=(stamp_w+28)*.5
+        identity(cx-shift,parent,"ПОДТВЕРЖДЁННЫЙ РОДИТЕЛЬ",C.accent)
+        ui.text(self,cx,stamp_y,"→",.70,C.selected)
+        identity(cx+shift,current,"ВЫБРАННЫЙ ПЕРСОНАЖ",C.selected)
+    else
+        identity(cx,current,"ВЫБРАННЫЙ ПЕРСОНАЖ  ·  РОДИТЕЛЬ НЕ ПОДТВЕРЖДЁН",C.muted)
+    end
     local shortcuts=view.shortcuts or {}
     if shortcuts.first then
         ui.button(self,cx-span*.36,top,152,26,"ПЕРВАЯ ЗАПИСЬ","figure_focus_first",false)

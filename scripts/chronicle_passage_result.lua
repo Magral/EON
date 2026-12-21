@@ -140,11 +140,15 @@ function M.project_pair(event,entries)
     return source
 end
 
+local missed={conditions_changed=true,expired=true,lost_endpoint=true,war=true,hostility=true}
+
 function M.read(e,entries)
-    if type(e)~="table" or (e.kind~="passage_traded" and e.kind~="passage_trained" and e.kind~="passage_signed") then return end
+    if type(e)~="table" then return end
     local d,m=data(e)
     if not d then return end
-    if e.kind=="passage_traded" or e.kind=="passage_trained" then
+    if e.kind=="passage_unused" and d.mode=="materials" and d.field==nil and missed[m.reason] then
+        return {title="Заказ без поставки",body="Назначенная поставка по договору не состоялась."}
+    elseif e.kind=="passage_traded" or e.kind=="passage_trained" then
         local proof=fulfilled(e,d,m)
         if proof then proof.contract=signature(entries,e,d) end
         return proof
@@ -161,5 +165,83 @@ function M.read(e,entries)
                     format(e.region_id,kind,d.destination,m.until_year,sentence)}
         end
     end
+end
+
+local function kept(entries,item)
+    if not (type(entries)=="table" and type(item)=="table" and id(item.ref)) then return end
+    local exact
+    for _,x in ipairs(entries) do
+        if type(x)=="table" and (x.id==item.id or x.ref==item.ref) then
+            if exact or x~=item then return end
+            exact=true
+        end
+    end
+    return exact
+end
+
+-- The archive can discuss one executed or missed order only when the
+-- independently saved order matches it. Signing, scheduling and work never
+-- stand for each other. Use no live stocks, current political state or names.
+function M.order_scene(w,e,entries,result)
+    if not (type(w)=="table" and type(w.meta)=="table" and int(w.meta.year,1) and type(result)=="table" and kept(entries,e)
+        and int(e.year,1) and e.year<=w.meta.year and (e.kind=="passage_traded" or e.kind=="passage_unused")) then return end
+    local d,m=data(e)
+    if not (d and d.mode=="materials" and d.field==nil) then return end
+    local success=e.kind=="passage_traded"
+    local paid=success and fulfilled(e,d,m)
+    if success and not paid or not success and not missed[m.reason] then return end
+    local signed=signature(entries,e,d)
+    local prior=kept(entries,signed) and M.project_pair(signed,entries)
+    if not prior then return end
+    local planned,outcome
+    local raw=require("scripts.passage_contracts").journal(w)
+    for _,x in ipairs(raw) do
+        if type(x)~="table" then return end
+        local a=type(x.data)=="table" and x.data
+        if x.ref==d.id.."/passage_planned/"..(e.year-1)
+            or a and a.id==d.id and x.kind=="passage_planned" and x.year==e.year-1 then
+            if planned or not (a and same_contract(x,a,e,d) and a.project==d.project
+                and x.kind=="passage_planned" and a.phase==x.kind and x.year==e.year-1
+                and x.year>=signed.year and x.civilization_id==e.society_id
+                and x.ref==d.id.."/passage_planned/"..x.year
+                and type(a.measure)=="table" and a.measure.year==e.year
+                and positive(a.measure.amount) and positive(a.measure.price)) then return end
+            planned=a.measure
+        elseif x.ref==e.ref or a and a.id==d.id and x.year==e.year
+            and (x.kind=="passage_traded" or x.kind=="passage_unused" or x.kind=="passage_trained") then
+            local v=a and a.measure
+            if outcome or not (a and same_contract(x,a,e,d) and a.project==d.project
+                and x.kind==e.kind and a.phase==x.kind and x.year==e.year and x.ref==e.ref
+                and x.civilization_id==e.society_id and type(v)=="table") then return end
+            if success then
+                local r=fulfilled(e,a,v)
+                if not (r and equal(v.price,m.price) and equal(v.amount,m.amount)
+                    and equal(v.posting.from_before,m.posting.from_before)
+                    and equal(v.posting.to_before,m.posting.to_before)) then return end
+            elseif v.reason~=m.reason then return end
+            outcome=true
+        end
+    end
+    if not (planned and outcome) or success and (m.amount>planned.amount+1e-8 or not equal(m.price,planned.price)) then return end
+    if success then
+        return {contract=signed,body="От соседей пришли материалы. Не только право на будущую поставку: этот заказ выполнили, и запас посёлка вырос. За доставленный груз заплатили из казны общества.",
+            record_note=paid.legacy_facts}
+    end
+    local previous
+    for _,x in ipairs(entries) do
+        if type(x)=="table" and x.kind=="passage_traded" then
+            local a,v=data(x)
+            if a and same_contract(x,a,e,d) and x.id<e.id and x.year<e.year and fulfilled(x,a,v)
+                and signature(entries,x,a)==signed then
+                if not kept(entries,x) or previous and previous.year==x.year then return end
+                if not previous or previous.year<x.year then previous=x end
+            end
+        end
+    end
+    if previous then
+        local body="Соседи уже доставляли материалы по этому договору. Посёлок сделал новый заказ, но на этот раз груз на склад не пришёл."
+        return {contract=signed,previous_delivery=previous,body=body}
+    end
+    return {contract=signed,body="Две работы по обмену дали посёлку право заказать материалы у соседей. Заказ назначили, но в год исполнения материалы по нему так и не пришли."}
 end
 return M

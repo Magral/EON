@@ -4092,6 +4092,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     if previous_lesson and not cause then cause=previous_lesson end
     if previous_research and not cause and not event.related_id then cause=previous_research end
     local previous_contract=project and project.contract
+    local previous_delivery=project and project.previous_delivery
+    if previous_delivery and not cause and not event.related_id then cause=previous_delivery end
     cause,effect=ChronicleView.passage_links(event,project,cause,effect)
     cause,effect=ChronicleView.workshop_links(project,cause,effect)
     local completed_joint=project and project.completed_joint
@@ -4317,6 +4319,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         if not (grouped and grouped.lookup[cause.id]) then
             local hazard=ChronicleView.is_disaster(cause)
             local label=previous_lesson and cause.id==previous_lesson.id and "ПРЕЖНИЙ УРОК"
+                or previous_delivery and cause==previous_delivery and "ПРЕДЫДУЩАЯ ПОСТАВКА"
                 or previous_contract and cause.id==previous_contract.id and "ПОДПИСАННЫЙ ДОГОВОР"
                 or project and project.support_project==cause and "ПОДДЕРЖКА ОБМЕНА"
                 or previous_research and cause.id==previous_research.id and "ПРЕЖНЕЕ ИССЛЕДОВАНИЕ"
@@ -4441,6 +4444,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 actions[#actions+1]={label,"history_school_projects"}
             elseif projects.contract_target(self,event) then
                 actions[#actions+1]={"К ДОГОВОРАМ","history_contract_choices"}
+            elseif alliance and projects.alliance_target(self,event) then
+                actions[#actions+1]={"К ПРОЕКТУ ОБМЕНА","history_alliance_exchange"}
             end
         end
         actions[#actions+1]={"СЛЕДУЮЩЕЕ СОБЫТИЕ","turn_go"}
@@ -7119,19 +7124,25 @@ local function apply_action(self, action)
         and (action:sub(1,5)=="view_" or action:sub(1,6)=="layer_" or action=="history_list" or action=="founding_open" or action=="story_open") then
         self.history_reading_site=nil
     end
-    if action=="history_school_projects" or action=="history_lesson_joint" or action=="history_contract_choices" then
+    if action=="history_school_projects" or action=="history_lesson_joint" or action=="history_contract_choices"
+        or action=="history_alliance_exchange" then
         local e=ChronicleView.links(self.world,self.history_event)
         local school=action=="history_school_projects"
         if e and require("pixel.scene").enabled() and (not school or TurnUI.can_continue_chapter(self)) then
             local Panel=require "scripts.strategic_project_panel"
-            local open=school and Panel.open_school or action=="history_contract_choices" and Panel.open_contract or Panel.open_lesson
-            open(self,e,function(host,r)
+            local exchange=action=="history_alliance_exchange"
+            local open=school and Panel.open_school or action=="history_contract_choices" and Panel.open_contract
+                or exchange and Panel.open_alliance or Panel.open_lesson
+            local function focus(host,r)
+                require("pixel.scene").focus(host,r,"PROJECTS")
+                sync_audio(host)
+            end
+            open(self,e,exchange and focus or function(host,r)
                 Navigation.show(host,"map")
                 host.map_layers.map,host.layer="biome","biome"
                 host.selected_region,host.region_species_pinned=r,false
                 host.school_chapter_origin,host.school_project_link=nil,nil
-                require("pixel.scene").focus(host,r,"PROJECTS")
-                sync_audio(host)
+                focus(host,r)
             end)
         end
         self.scene_dirty=true

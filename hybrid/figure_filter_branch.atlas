@@ -1,0 +1,6 @@
+images { image: "/hybrid/story_fauna/filter_branch_upright.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_branch_tools.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_branch_bed.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1

@@ -49,23 +49,23 @@ local bodies={
     grazer_upright={source="grazer_a",species="grazer",pixels={620,840}},
     grazer_hump={source="grazer_b",species="grazer",pixels={704,880}},
     filter_a_risen={source="filter_a",species="filter_feeder",pixels={896,540}},
+    filter_branch_upright={source="filter_a",species="filter_feeder",split_only=true,pixels={768,640}},
     filter_b_swimming={source="filter_b",species="filter_feeder",flat_branches=true,pixels={1024,396}},
 }
 local ordinary_bodies={filter_a="filter_a_risen",burrow="burrow_upright",filter_b="filter_b_swimming",plant="plant_mobile_frond",grazer_a="grazer_upright",grazer_b="grazer_hump"}
--- A flat daughter grazer may look unlike the root. Preserve one matched
--- split index with the family's own plate at founding; do not infer anatomy
--- by parsing a taxon name, the parent's picture, or today's ecological state.
-local function founding_grazer_split(w,l)
+-- Keep the matched split with this family's own flat plate at founding.
+-- A taxon-name suffix alone never establishes a history or a body.
+local function founding_flat_split(w,l,root,first_source,second_source)
     local bio=w and w.planet and w.planet.biosphere
     local b=l and l.portrait_base
     if not (bio and w.meta and type(w.meta.seed)=="number" and b and type(l.origin_year)=="number"
-        and b.s==l.species_id and type(b.s)=="string" and b.s:match("^grazer_s%d+$")
-        and (b.f=="grazer_a" or b.f=="grazer_b") and not b.kind and not b.parts) then return end
+        and b.s==l.species_id and type(b.s)=="string" and b.s:match("^"..root.."_s%d+$")
+        and (b.f==first_source or b.f==second_source) and not b.kind and not b.parts) then return end
     local child
     for _,s in ipairs(bio.species or {}) do
         if s.id==b.s then if child then return end;child=s end
     end
-    if not (child and child.parent_species_id=="grazer" and child.role=="herbivore"
+    if not (child and child.parent_species_id==root and child.role=="herbivore"
         and type(child.parent_lineage_id)=="string" and type(child.origin_year)=="number"
         and child.origin_year>=0 and child.origin_year<=l.origin_year) then return end
     local file,_,_,_,plan=Fauna.shape(child,w.meta.seed)
@@ -74,7 +74,7 @@ local function founding_grazer_split(w,l)
     for _,e in ipairs(bio.speciation_log or {}) do
         if e.child_species_id==child.id then
             if id or type(e.id)~="number" or e.id%1~=0 or e.id<1
-                or b.s~="grazer_s"..e.id or e.parent_species_id~=child.parent_species_id
+                or b.s~=root.."_s"..e.id or e.parent_species_id~=child.parent_species_id
                 or e.parent_lineage_id~=child.parent_lineage_id or e.year~=child.origin_year
                 or e.child_lineage_id~=child.parent_lineage_id.."/S"..e.id then return end
             -- Later ordinary mutations append /N to this same species;
@@ -91,9 +91,10 @@ local function body_origin(l,kind)
     local recipe=bodies[kind]
     local b,o=l and l.portrait_base,l and l.founding
     local founder=l and l.people and l.people[1]
-    local taxon=recipe and b and type(b.s)=="string" and (b.s==recipe.species
-        or recipe.species=="grazer" and type(b.split)=="number" and b.split>=1
-            and b.split%1==0 and b.s=="grazer_s"..b.split
+    local taxon=recipe and b and type(b.s)=="string" and (
+        not recipe.split_only and b.s==recipe.species
+        or (recipe.split_only or recipe.species=="grazer") and type(b.split)=="number" and b.split>=1
+            and b.split%1==0 and b.s==recipe.species.."_s"..b.split
         or recipe.flat_branches and b.s:match("^"..recipe.species.."_s%d+$")~=nil)
     return taxon and b.v==1 and b.f==recipe.source and l.species_id==b.s
         and b.kind==nil and b.parts==nil
@@ -106,7 +107,11 @@ function M.record_founding_body(line,w)
     local body=line.portrait_base and ordinary_bodies[line.portrait_base.f]
     local b=line.portrait_base
     if not b or b.body then return end
-    b.split=founding_grazer_split(w,line)
+    b.split=founding_flat_split(w,line,"grazer","grazer_a","grazer_b")
+    if b.f=="filter_a" then
+        local split=founding_flat_split(w,line,"filter_feeder","filter_a")
+        if split then b.split,body=split,"filter_branch_upright" end
+    end
     if body_origin(line,body) then b.body=body else b.split=nil end
 end
 function M.reconstructed_body(l,p)
@@ -229,6 +234,7 @@ end
 local civic_plates={
     -- native artwork extent, focus in body UV, and framing multipliers
     filter_a_risen={form=1,sw=140,sh=100,left=756,top=326},
+    filter_branch_upright={form=1,sw=132,sh=246,left=630,top=173},
     filter_a={form=1,sw=600,sh=265,fx=.84,fy=.60,mw=1.64,mh=1.35},
     filter_b={form=1,sw=584,sh=242,fx=.77,fy=.606,mw=1.28,mh=1.51},
     filter_b_swimming={form=1,sw=1024,sh=396},
@@ -281,6 +287,14 @@ function M.civic_frame(l,p,era)
         return type(p.adult_year)=="number" and era.year>=p.adult_year
             and era.material=="worked_stock" and era.style==c.subsistence.pastoral.technology
     end
+    if f.file=="filter_branch_upright" then
+        local c=require "scripts.civic_technology_rules"
+        return type(p.adult_year)=="number" and p.adult_year%1==0
+            and p.adult_year>=p.first_seen and era.year>=p.adult_year
+            and (not p.death_year or p.death_year>p.adult_year)
+            and ((era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
+              or (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.aquatic.technology))
+    end
     if l.portrait_base.body=="filter_a_risen" and f.file~="filter_a_risen" then return false end
     if f.file=="filter_a_risen" then
         local c=require "scripts.civic_technology_rules"
@@ -330,7 +344,11 @@ end
 function M.civic_image(l,p,era)
     if not M.civic_frame(l,p,era) then return end
     local f=l.portrait_base.f
-    if M.reconstructed_body(l,p)=="filter_a_risen" then
+    local body=M.reconstructed_body(l,p)
+    if body=="filter_branch_upright" then
+        return era.kit==1 and "citizen_filter_branch_tools" or "citizen_filter_branch_bed"
+    end
+    if body=="filter_a_risen" then
         if era.kit==1 then return "citizen_filter_risen_tools" end
         local c=require "scripts.civic_technology_rules"
         return era.style==c.list[3].name and "citizen_filter_risen_metal" or "citizen_filter_risen_city"
@@ -373,6 +391,7 @@ local pairs_for_gallery={
     citizen_filter_swimming_metal="citizen_filter_swimming_sluice",
     citizen_filter_a_metal="citizen_filter_a_city",
     citizen_filter_risen_metal="citizen_filter_risen_city",
+    citizen_filter_branch_tools="citizen_filter_branch_bed",
 }
 function M.comparison_pair(l,p,first,second)
     local a,b=M.civic_image(l,p,first),M.civic_image(l,p,second)
@@ -465,6 +484,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
     local texture=f.young and "figure_frond_young"
         or f.body=="filter_b_swimming" and "figure_swimming"
         or f.body=="filter_a_risen" and "figure_filter_risen"
+        or f.body=="filter_branch_upright" and "figure_filter_branch"
         or f.body=="plant_mobile_frond" and "figure_mobile_frond"
         or f.body=="grazer_upright" and "figure_grazer_upright"
         or f.body=="grazer_hump" and "figure_grazer_hump" or "story_fauna"
@@ -514,7 +534,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
         gui.set(n,"family_ink",vmath.vector4(f.family[1],f.family[2],f.family[3],f.variation))
         -- Both swimming tools are fitted to the same contact points. Vary
         -- pigment, but don't warp an open grip out from under its handle.
-        local warp=(f.plan or f.body=="filter_a_risen" or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond"
+        local warp=(f.plan or f.body=="filter_a_risen" or f.body=="filter_branch_upright" or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond"
             or f.body=="grazer_upright" or f.body=="grazer_hump" or zoom) and 0 or f.flip
         -- Mark this exact portrait plate (not its atlas precursor or
         -- the settlement sprite). Its unwarped eye/claws are known UVs.

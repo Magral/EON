@@ -13,6 +13,7 @@ local FoundingCourse=require "scripts.founding_course_offer"
 local House=require "scripts.house_duties"
 local TurnUI=require "scripts.civilization_turn_ui"
 local Navigation=require "scripts.ui_navigation"
+local AllianceProjects=require "scripts.alliance_project_link"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН",
@@ -377,6 +378,34 @@ function M.contract_target(s,event,refresh)
         end
     end
 end
+-- Only the immediate, validated chapter may offer today's existing project.
+function M.alliance_target(s,event,refresh)
+    if not (type(event)=="table" and event.kind=="alliance" and event.source=="politics"
+        and event.id==s.history_event and not s.projects_sheet and available_context(s)
+        and TurnUI.can_continue_chapter(s)) then return end
+    local w=s.world
+    local y,z,e,seq=w.meta.year,w.planet.climate.season_index,w.creator.influence,w.chronicle.sequence
+    local c=s.alliance_project_link
+    if not refresh and c and c.world==w and c.slot==s.world_index and c.event==event
+        and c.year==y and c.season==z and c.sequence==seq and c.echo==e and c.paused==s.paused then return c.quote end
+    local q=AllianceProjects.resolve(w,event,Turn.strategic_offers)
+    s.alliance_project_link={world=w,slot=s.world_index,event=event,year=y,season=z,sequence=seq,
+        echo=e,paused=s.paused,quote=q,filter=s.history_filter,offset=s.history_offset}
+    return q
+end
+local function return_alliance(s,origin)
+    local w=s.world
+    if origin.slot~=s.world_index or origin.world.meta.seed~=w.meta.seed or origin.year~=w.meta.year
+        or origin.season~=w.planet.climate.season_index or origin.sequence~=w.chronicle.sequence
+        or origin.paused~=s.paused then return end
+    local status=Turn.status(w)
+    local e=status and status.phase=="chapter" and status.event_id==origin.event.id
+        and AllianceProjects.chapter(w,origin.event.id,origin.event.ref)
+    if not e then return end
+    Navigation.show(s,"history")
+    s.history_event,s.history_filter,s.history_offset=e.id,origin.filter,origin.offset
+    s.alliance_project_link=nil
+end
 local function return_contract(s,origin)
     local w=s.world
     if origin.slot~=s.world_index or origin.seed~=w.meta.seed or origin.year~=w.meta.year
@@ -620,7 +649,7 @@ function M.draw(s,g,u)
     local echo="ЭХО: "..number(s.world.creator.influence).."   ·   ВРЕМЯ СТОИТ"
     local function close(x,y,w)
         u.button(s,x,y,w,34,p.paid_return and "К ЛИЧНОМУ ДЕЛУ" or p.house_return and "К РОДУ"
-            or p.contract_origin and "К ЗАПИСИ" or "ЗАКРЫТЬ","projects_close",false)
+            or (p.contract_origin or p.alliance_origin) and "К ЗАПИСИ" or "ЗАКРЫТЬ","projects_close",false)
     end
     if DutyPanel.draw(s,p,g,u,Turn,scene,text,number,
         p.duty_mode=="appoint" and p.quote and quote_view(s.world,p.quote,p.flow) or nil) then return end
@@ -764,7 +793,7 @@ function M.draw(s,g,u)
         +(right and 27 or 0)+(preparation and 25 or 0)+(outcome and 24 or 0)
     local duties=not p.house_choices and DutyPanel.rows(s,p,Turn) or {}
     local chapter,opened
-    if not (school or p.house_choices or p.contract_origin or p.paid_return or p.house_return)
+    if not (school or p.house_choices or p.contract_origin or p.alliance_origin or p.paid_return or p.house_return)
         and outcome and s.paused and s.pixel_paint and s.pixel_paint.cam.mode=="orbit" then
         chapter,opened=discovery(s.world,p.region,last)
     end
@@ -1040,6 +1069,31 @@ function M.open_contract(s,event,enter)
     s.scene_dirty=true
     return true
 end
+function M.open_alliance(s,event,focus)
+    local drawn=s.alliance_project_link
+    if not (drawn and drawn.quote and drawn.world==s.world and drawn.slot==s.world_index
+        and drawn.event==event and type(focus)=="function") then return false end
+    local q=M.alliance_target(s,event,true)
+    local verified=s.alliance_project_link
+    if not (q and q.key==drawn.quote.key and q.stamp==drawn.quote.stamp
+        and verified.year==drawn.year and verified.season==drawn.season and verified.sequence==drawn.sequence
+        and verified.paused==drawn.paused and verified.echo==drawn.echo) then return false end
+    local region=s.world.planet.map.regions[q.region]
+    if not (region and region.id==q.region and available_context(s)) then return false end
+    -- All rejection paths are above this line. The visual focus callback
+    -- runs only after a normal project sheet exists, and cannot veto it.
+    Navigation.show(s,"map")
+    if s.map_layers then s.map_layers.map="biome" end
+    s.layer,s.selected_region,s.region_species_pinned="biome",q.region,false
+    s.school_chapter_origin,s.school_project_link=nil,nil
+    open(s)
+    local p=s.projects_sheet
+    p.alliance_origin,p.quote,p.flow=verified,q,"project"
+    focus(s,q.region)
+    probe(s,"ALLIANCE EXCHANGE",q.key)
+    s.scene_dirty=true
+    return true
+end
 function M.open_school(s,event,enter)
     local drawn=s.school_project_link
     if not (drawn and drawn.region and drawn.world==s.world and drawn.slot==s.world_index
@@ -1136,12 +1190,14 @@ function M.action(s,action,persist,focus,return_house,return_paid,open_discovery
             elseif p.contract_origin then
                 return_contract(s,p.contract_origin)
                 probe(s,"CONTRACT RETURN",p.contract_origin.id)
+            elseif p.alliance_origin then
+                return_alliance(s,p.alliance_origin)
             end
         elseif action=="projects_discovery" then
             local a=p.discovery_link
             if type(open_discovery)=="function" and discovery_anchor(s,a) and p.page==a.page
                 and not (p.quote or p.result or p.duty_mode or p.active_page or p.house_choices
-                    or p.contract_origin or p.paid_return or p.house_return)
+                    or p.contract_origin or p.alliance_origin or p.paid_return or p.house_return)
                 and s.pixel_paint and s.pixel_paint.cam.mode=="orbit" then
                 s.projects_preview=nil
                 local _,_,last=state(s)

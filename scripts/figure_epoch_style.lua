@@ -144,11 +144,12 @@ function M.resolve(w,line,p,when)
         and (not p.death_year or when.year<=p.death_year)
         and (not line.untraced or when.year<line.untraced)) then return end
     local body=Portrait.reconstructed_body(line,p)
-    local swimmer=body=="filter_b_swimming" or body=="filter_a_risen"
+    local swimmer=body=="filter_b_swimming" or body=="filter_a_risen" or body=="filter_branch_upright"
     local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer or body=="burrow_upright")
     local look=outfit(form,when,society.origin_year,milestones,mechanical,name,water_family(line,p))
     if body=="burrow_upright" and look and (ids[look.source]~=1 or ids[look.material_source]~=1) then return end
     if hump and (not look or ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
+    if body=="filter_branch_upright" and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
     if swimmer and look and look.filtration_source and (ids[look.source]~=1 or ids[look.filtration_source]~=1) then return end
     return look
 end
@@ -265,7 +266,8 @@ function M.history(w,line,p)
     local last=math.min(w.meta.year,death and death-1 or math.huge,lost and lost-1 or math.huge)
     if last<p.first_seen then return {} end
     local milestones,mechanical,name,ids=evidence(w,society,facts,{year=last,live=true},true)
-    if Portrait.reconstructed_body(line,p)=="burrow_upright" then
+    local body=Portrait.reconstructed_body(line,p)
+    if body=="burrow_upright" then
         local early,field=burrow_comparison(w,line,p,form,society.origin_year,milestones,mechanical,name,ids)
         return early and {early,field} or {}
     end
@@ -283,7 +285,7 @@ function M.history(w,line,p)
         if look then
             -- Do not let an unsupported later stage displace the two
             -- fitted historic pages for this body.
-            if hump then key=Portrait.civic_image(line,p,look)
+            if hump or body=="filter_branch_upright" then key=Portrait.civic_image(line,p,look)
             else key=Portrait.comparison_key(line,p,look,false) end
         end
         if key and key~=prev then

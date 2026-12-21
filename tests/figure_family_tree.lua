@@ -41,22 +41,28 @@ local colors={selected="selected",accent="accent",muted="muted",text="text",bord
 local actual,highlight={},0
 Tree.draw(view,{width=1200,height=540,margin=30},{line=l},close,{
     colors=colors,
-    text=function(_,x,y,s) actual[s]=true end,
+    text=function(_,x,y,s) actual[s]={x=x,y=y} end,
     box=function(_,x,y,ww,hh,ink)
         if ink=="selected" and (ww==4 or hh==4) then highlight=highlight+1 end
         return {}
     end,
     button=function(_,x,y,w,h,caption,action) actual[action]=caption end,
 })
-assert(highlight>=2 and actual["ПОДТВЕРЖДЁННЫЙ РОДИТЕЛЬ: "..l.people[1].name.."   →   "..l.people[child].name.."  ·  ВЫБРАН"])
+local function record_name(p)
+    return p.name.."  ·  первая запись: "..p.first_seen.." г."
+end
+local known,focus=actual["ПОДТВЕРЖДЁННЫЙ РОДИТЕЛЬ"],actual["ВЫБРАННЫЙ ПЕРСОНАЖ"]
+local left,right=actual[record_name(l.people[1])],actual[record_name(l.people[child])]
+assert(highlight>=2 and known and focus and left and right and known.x<focus.x and actual["→"])
+assert(left.x==known.x and right.x==focus.x and left.y<known.y and right.y<focus.y)
 assert(actual["Золотые линии: родитель и дети выбранного. Под именем — год первой записи."])
 -- At the root, both direct children are gold even though there is no
 -- incoming edge. Their children stay muted; layout and action IDs are fixed.
 local rendered={nodes={},buttons={}}
-local marks={}
+local marks,root_labels={},{}
 Tree.draw(rendered,{width=960,height=540,margin=18},{line=l},first,{
     colors=colors,
-    text=function() end,
+    text=function(_,x,y,s) root_labels[s]=true end,
     box=function(_,x,y,ww,hh,ink)
         if (ink=="selected" and ww==4) or (ink=="muted" and ww==2) then
             marks[#marks+1]={x=x,y=y,ink=ink}
@@ -79,6 +85,8 @@ for _,edge in ipairs(first.edges) do
     assert(child_end(first.by_index[edge[2]],edge[1]==first.selected and "selected" or "muted"))
 end
 assert(#rendered.buttons==#first.nodes)
+assert(root_labels["ВЫБРАННЫЙ ПЕРСОНАЖ  ·  РОДИТЕЛЬ НЕ ПОДТВЕРЖДЁН"]
+    and root_labels[record_name(l.people[1])] and not root_labels["ПОДТВЕРЖДЁННЫЙ РОДИТЕЛЬ"] and not root_labels["→"])
 
 assert(actual.figure_tree_previous=="НАЗАД ПО ПРОСМОТРУ" and actual.figure_tree_back=="К РОДУ")
 assert(Tree.previous(state,year) and Tree.page(state,year).selected==1 and not Tree.previous(state,year))
