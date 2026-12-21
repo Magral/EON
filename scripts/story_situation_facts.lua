@@ -232,7 +232,11 @@ function M.facts(record,history)
     return institution(record,history,confirmed)
 end
 
-function M.describe(record,history)
+function M.describe(record,history,world)
+    if world and record and record.kind=="university" then
+        local school=require("scripts.chronicle_school_line").read(world,record)
+        if school then return school.title,school.body end
+    end
     local f=M.facts(record,history)
     if not f then return end
     local title,body,closing=Narrator.describe(f)

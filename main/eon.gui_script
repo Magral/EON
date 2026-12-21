@@ -2779,11 +2779,11 @@ local function draw_species_panel(self, g)
         local habitats, habitat_index = species_habitat(self, species)
         local region = habitats[habitat_index]
         local biome = region and EON.Biomes[region.biome]
-        -- Keep the headline fixed and let the scene, rather than the
-        -- readout tiles, fill most of the dossier.
+        -- Give the picture its own viewport. Habitat navigation is docked
+        -- below it; no caption or opaque chrome covers the near bank.
         local w = g.side_width - 12
-        local scene_y,scene_h = g.height - 259,258
-        life_frame(self,center,scene_y,w+2,scene_h+3,COLORS.migration)
+        local scene_top,scene_bottom = g.height - 117,169
+        local scene_y,scene_h = (scene_top+scene_bottom)*.5,scene_top-scene_bottom
         add_box(self,center,scene_y,w,scene_h,COLORS.border)
         local matte=add_box(self,center,scene_y,w-2,scene_h-2,COLORS.panel_alt)
         -- Screen coordinates account for 16:9/20:9 and high-DPI scaling.
@@ -2826,16 +2826,17 @@ local function draw_species_panel(self, g)
                     {portrait=true,max_width=draw_width})
             end
         end
+        add_text(self,center,g.height-86,
+            compact_species_name(Story.names.display(self.world.meta.seed,species),w-10,.71),.71,COLORS.text)
         if region and file then
-            -- The caption sits outside the artwork, so it cannot hide a
-            -- tall silhouette. This is the selected habitat, not an origin.
-            local art=add_text(self,center-w*.5+6,g.height-86,"РЕКОНСТРУКЦИЯ",.42,COLORS.accent)
+            -- The observed sector identifies the selected scene, not an origin.
+            local art=add_text(self,center-w*.5+6,g.height-106,"РЕКОНСТРУКЦИЯ",.39,COLORS.accent)
             gui.set_pivot(art,gui.PIVOT_W)
-            local place=add_text(self,center+w*.5-6,g.height-86,
-                "МЕСТО НАБЛЮДЕНИЯ · СЕКТОР "..tostring(region.id),.41,COLORS.text)
+            local place=add_text(self,center+w*.5-6,g.height-106,
+                "МЕСТО НАБЛЮДЕНИЯ · СЕКТОР "..tostring(region.id),.38,COLORS.text)
             gui.set_pivot(place,gui.PIVOT_E)
         else
-            add_text(self,center,g.height-86,file and "РЕКОНСТРУКЦИЯ" or "КАРТОЧКА ВИДА",.51,COLORS.accent)
+            add_text(self,center,g.height-106,file and "РЕКОНСТРУКЦИЯ" or "КАРТОЧКА ВИДА",.42,COLORS.accent)
         end
         if self.android_probe then
             local key=species.id..":"..tostring(region and region.id)..":"..g.width
@@ -2846,8 +2847,8 @@ local function draw_species_panel(self, g)
                     tostring(region and region.biome),draw_width*pixels_per_unit,portrait_h*pixels_per_unit))
             end
         end
-        local caption_y=scene_y-scene_h*.5+14
-        add_box(self,center,caption_y,w-2,27,vmath.vector4(.019,.046,.066,.89))
+        local caption_y=scene_bottom-15
+        add_box(self,center,caption_y,w-2,26,COLORS.panel_alt)
         local habitat = biome and biome.name or (species.extinct and "Вымерший вид" or "Среда пока не освоена")
         if #habitats > 1 then
             add_button(self,center-w*.5+19,caption_y,36,26,"<","species_habitat_prev",false)
@@ -2857,11 +2858,10 @@ local function draw_species_panel(self, g)
         else
             add_text(self,center,caption_y,compact_species_name(habitat,w-12,.43),.43,COLORS.accent)
         end
-        add_text(self,center,g.height-112,compact_species_name(Story.names.display(self.world.meta.seed,species),w-10,.71),.71,COLORS.text)
         local left=center-w*.5
-        local band_y=g.height-396
-        add_box(self,center,band_y,w-2,19,vmath.vector4(.069,.139,.174,1))
-        add_box(self,left+2,band_y,3,18,role_color)
+        local band_y=131
+        add_box(self,center,band_y,w-2,16,vmath.vector4(.069,.139,.174,1))
+        add_box(self,left+2,band_y,3,15,role_color)
         local role=species.extinct and "ВЫМЕРШИЙ ВИД" or compact_species_name(Story.names.role(species),w-122,.43)
         local badge=add_text(self,left+13,band_y,role,.43,role_color)
         gui.set_pivot(badge,gui.PIVOT_W)
@@ -2875,10 +2875,10 @@ local function draw_species_panel(self, g)
             end
         end
         local function readout(x,label,value,tint,columns)
-            local cy=g.height-428
+            local cy=104
             local tile_w=w/columns-4
-            add_box(self,x,cy,tile_w,31,vmath.vector4(.036,.090,.120,1))
-            add_box(self,x,cy+15,tile_w,1,vmath.vector4(tint.x,tint.y,tint.z,.59))
+            add_box(self,x,cy,tile_w,27,vmath.vector4(.036,.090,.120,1))
+            add_box(self,x,cy+13,tile_w,1,vmath.vector4(tint.x,tint.y,tint.z,.59))
             add_text(self,x,cy+5,value,.66,COLORS.text)
             add_text(self,x,cy-8,label,.33,COLORS.muted)
         end
@@ -4155,7 +4155,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         and ("РЕГИОН "..event.region_id) or ChronicleView.category(event)
     local voice_title,voice_body
     if observed and (civic or observed.rule=="education_institution" or observed.rule=="settlement_expansion") then
-        voice_title,voice_body=require("scripts.story_situation_facts").describe(event,self.world.chronicle.entries)
+        voice_title,voice_body=require("scripts.story_situation_facts").describe(event,self.world.chronicle.entries,self.world)
         if voice_body and self.android_probe and self.last_institution_story~=event then
             self.last_institution_story=event
             if civic then

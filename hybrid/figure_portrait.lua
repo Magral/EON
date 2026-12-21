@@ -357,6 +357,11 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     -- shrinking the whole body into a natural-history silhouette.
     local civic=fit and fit.citizen and M.civic_image(l,p,epoch)
     local crop
+    -- The grasp framing is granted only for the confirmed adult's
+    -- ordinary card. Pick a stable rest pose from its own likeness key:
+    -- never a work action or a costume tied to a technology.
+    local folded_claw=f.body=="burrow_upright" and fit and fit.nornik_focus=="grasp"
+        and p.portrait.k%2==1 and not civic
     local fx,fy,zoom,aperture,limits=M.nornik_focus(f,fit)
     if zoom then
         crop={x=x,y=y,w=aperture,h=fit.h,fx=fx,fy=fy}
@@ -434,7 +439,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
             or f.body=="grazer_upright" or f.body=="grazer_hump" or zoom) and 0 or f.flip
         -- Mark this exact portrait plate (not its atlas precursor or
         -- the settlement sprite). Its unwarped eye/claws are known UVs.
-        local body_tone=f.body=="grazer_hump" and .25 or warp
+        local body_tone=f.body=="grazer_hump" and .25 or folded_claw and .42 or warp
         gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,body_tone,f.flip))
     end
     if f.plan then

@@ -35,6 +35,19 @@ void main(){
         vec2 face=shade_point-vec2(.255,.329);
         delta+=face*vec2(-.33,-.43)*spot(face,vec2(0.),vec2(.052,.026));
     }
+    if(abs(figure_mark.z-.42)<.06){
+        // Pivot the grip about the original elbow, using one rigid turn
+        // through the exposed fingers and wrist. Feather the upper arm
+        // into the position-locked body, outside the face and other claw.
+        vec2 elbow=vec2(-.292,.078);
+        vec2 q=(p-elbow)*vec2(.888889,1.);
+        vec2 flex=vec2(.971*q.x-.238*q.y,.238*q.x+.971*q.y)/vec2(.888889,1.)-(p-elbow);
+        float arm=(1.-smoothstep(-.347,-.263,p.x))*smoothstep(-.017,.084,p.y);
+        arm*=1.-smoothstep(.294,.322,p.y);
+        delta+=arm*flex;
+        vec2 room=max(vec2(0.),vec2(.497)-abs(p));
+        delta=clamp(delta,-room,room);
+    }
     vec2 sample_uv=uv+dFdx(uv)*delta.x*figure_mark.w*figure_frame.z+dFdy(uv)*delta.y*figure_frame.w;
     vec4 c=texture(texture_sampler,sample_uv);
     vec3 base=c.rgb/max(c.a,.001);
