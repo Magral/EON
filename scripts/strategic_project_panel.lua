@@ -832,7 +832,7 @@ function M.draw(s,g,u)
                 caption=echo.." · "..limit..number(q.materials).." МАТ./ЭТАП"
             end
         end
-        if Passage.blocked_work(flow,q) then
+        if flow=="passage_act" and Passage.blocked_work(flow,q) then
             caption="РАБОТА ПОКА НЕДОСТУПНА · ПРИЧИНА ›"
         else
             caption=caption..(available and "   ·   ПОДРОБНЕЕ ›" or "   ·   НЕДОСТУПНО")
