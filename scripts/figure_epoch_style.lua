@@ -152,7 +152,12 @@ function M.resolve(w,line,p,when)
     local tall=body=="grazer_upright"
     local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer or fern or tall or body=="burrow_upright")
     local look=outfit(form,when,society.origin_year,milestones,mechanical,name,water_family(line,p))
-    if (fern or tall) and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
+    if fern and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
+    -- Earlier equipment records describe the society, even for an underage person.
+    -- The renderer still denies a working outfit; only the new metal plate needs
+    -- rendering eligibility here in addition to the unique historical evidence.
+    if tall and look and (ids[look.source]~=1 or ids[look.material_source]~=1
+        or look.kit==3 and look.style==Civic.list[3].name and not Portrait.civic_image(line,p,look)) then return end
     if body=="burrow_upright" and look and (ids[look.source]~=1 or ids[look.material_source]~=1) then return end
     if hump and (not look or ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
     if body=="filter_branch_upright" and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end

@@ -85,8 +85,20 @@ for _,d in ipairs{
     wrong=copy(rows[2].outfit); wrong.material_source=range
     assert(not P.civic_image(l,p,wrong))
     p.adult_year=year+1
-    assert(not P.civic_image(l,p,rows[2].outfit) and #G.rows({world=w,world_index=1},v)==0)
+    local known_range=assert(Q.resolve(w,l,p,rows[1].when))
+    assert(known_range.source==range and known_range.material_source==range and known_range.kit==2
+        and not P.civic_image(l,p,known_range))
+    assert(not Q.resolve(w,l,p,rows[2].when) and not P.civic_image(l,p,rows[2].outfit)
+        and #G.rows({world=w,world_index=1},v)==0)
     p.adult_year=adult
+    local metal_when,metal_look=rows[2].when,assert(Q.resolve(w,l,p,rows[2].when))
+    assert(metal_look.source==metal and metal_look.material_source==metal
+        and P.civic_image(l,p,metal_look)=="citizen_grazer_upright_metal")
+    local entries,record=w.chronicle.entries
+    for _,e in ipairs(entries) do if e.id==metal then record=e;break end end
+    entries[#entries+1]=copy(assert(record))
+    assert(not Q.resolve(w,l,p,metal_when) and #G.rows({world=w,world_index=1},v)==0)
+    entries[#entries]=nil
     local old=l.portrait_base.body; l.portrait_base.body=nil
     assert(P.describe(l,p).file=="grazer_a" and not P.civic_image(l,p,rows[2].outfit))
     l.portrait_base.body=old
