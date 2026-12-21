@@ -54,19 +54,19 @@ function M.read(w,e)
         end
     end
     if not school or not unique(entries,school) then return end
-    local line
-    for _,l in ipairs(c.figures and c.figures.lines or {}) do
+    local line,line_index
+    for i,l in ipairs(c.figures and c.figures.lines or {}) do
         local f=l.founding
         if l.settlement_id==town and l.society_id==society then
             if line or (l.untraced and l.untraced<=e.year) or not name(l.name) or type(f)~="table"
                 or f.version~=1 or f.society_id~=society or f.settlement_id~=town or f.region_id~=e.region_id
                 or not ordinal(f.year) or f.year>=school.year or type(l.people)~="table" then return end
-            line=l
+            line,line_index=l,i
         end
     end
     if not line then return end
     local known,parent_of=Kin.links(line,w.meta.year)
-    local ancestor,descendant,distance
+    local ancestor,descendant,distance,ancestor_index,descendant_index
     for i=1,#line.people do
         local p=known(i)
         if adult(p,e.year) and ordinal(p.birth_year) and p.birth_year>school.year then
@@ -75,7 +75,7 @@ function M.read(w,e)
                 local a=known(j)
                 if adult(a,school.year) and a.status=="dead" and a.death_year<p.birth_year and a.name~=p.name
                     and (not distance or depth<distance or depth==distance and p.birth_year<descendant.birth_year) then
-                    ancestor,descendant,distance=a,p,depth
+                    ancestor,descendant,distance,ancestor_index,descendant_index=a,p,depth,j,i
                     break
                 end
                 j,depth=parent_of(j),depth+1
@@ -84,7 +84,8 @@ function M.read(w,e)
     end
     if not ancestor then return end
     return {school=school,line=line.id,town=town,ancestor=ancestor.id,descendant=descendant.id,
-        distance=distance,title="Дольше одной жизни",
+        distance=distance,line_index=line_index,ancestor_index=ancestor_index,descendant_index=descendant_index,
+        title="Дольше одной жизни",
         body=("В %d-м, когда открылась школа, в посёлке жил %s из рода «%s». В %d-м в том же посёлке появился университет. К тому году в той же ветви уже вырос %s. Его жизнь не пересеклась с жизнью предка."):
             format(school.year,ancestor.name,line.name,e.year,descendant.name)}
 end

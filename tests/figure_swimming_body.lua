@@ -125,3 +125,55 @@ end
 settled(w,75,"filter_feeder","civilization_1",81)
 settled(variant,113,"filter_feeder_s11","civilization_2",241)
 print("AQUATIC RESIDENT CARD",w.meta.seed,variant.meta.seed,"confirmed ocean; wrong site, variant, date and retired proof rejected")
+
+-- The miniature and adjoining full portrait are alternate views of the
+-- same registered creature. The node never borrows the adult outfit from
+-- the side plate, and anonymous or differently shaped records stay out.
+local cameo={swimmer_thumb=true,w=52,h=52}
+local sx,sy,expanded,limits=P.swimmer_stamp(b,cameo)
+assert(sx>.67 and sx<.74 and sy>.38 and sy<.48)
+assert(expanded.w>cameo.w*3 and expanded.h>cameo.h and limits.w<.4)
+assert(not P.swimmer_stamp({file="filter_b"},cameo))
+assert(not P.swimmer_stamp({body="burrow_upright"},cameo))
+assert(not P.swimmer_stamp(b,{swimmer_thumb=true,citizen=true,w=52,h=52}))
+assert(not P.swimmer_stamp(b,{swimmer_thumb=true,w=99,h=52}))
+assert(not P.swimmer_stamp(b,{w=52,h=52}))
+local fw,fh=P.fit_frame(b,expanded,2.5,2)
+assert(fw*2.5<=1024.001 and fh*2<=396.001 and fw>cameo.w*2)
+
+local next_year=assert(W.new_standard(1466206,true,true))
+step(next_year,93)
+step(variant,245)
+local function stamps(world,line,index,width,key,child,child_key)
+    local prior=E.Save.boundary_stamp(world)
+    local v=assert(T.view(line,index,world.meta.year))
+    local callback,mini,rail={},0,0
+    local expected=line.people[index]
+    local function noop() end
+    local shell={nodes={},buttons={},world=world}
+    local fake={colors={},text=noop,box=noop,button=noop}
+    fake.portrait=function(house,person,_,_,d,era,fit)
+        assert(house==line and P.describe(line,person).body==choose)
+        if d>75 then
+            rail=rail+1
+            assert(person==expected and person.portrait.k==key and not fit.swimmer_thumb)
+            assert(fit.citizen==P.civic_frame(line,person,era))
+        else
+            mini=mini+1
+            assert(fit.swimmer_thumb and not fit.citizen)
+            assert(P.swimmer_stamp(assert(P.describe(line,person)),fit))
+            callback[person.id]=person.portrait.k
+            if type(person.adult_year)=="number" and person.adult_year>world.meta.year then
+                assert(not era)
+            end
+        end
+    end
+    T.draw(shell,{width=width,height=540,margin=15},{line=line},v,fake)
+    assert(rail==1 and mini>=2 and callback[line.people[child].id]==child_key)
+    assert(P.describe(line,line.people[child]).body==choose
+        and T.index(line,world.meta.year).parents[child] and E.Save.boundary_stamp(world)==prior)
+    print("AQUATIC TREE STAMP",world.meta.seed,world.meta.year,line.name,expected.name,key,line.people[child].name,child_key,mini)
+end
+stamps(next_year,next_year.civilization.figures.lines[1],1,960,1677321956,2,821233195)
+stamps(variant,heir.line,1,1200,1477973644,2,621884883)
+assert(P.civic_image(l,p,later)=="citizen_filter_swimming_metal" and E.Save.boundary_stamp(w)==stamp)

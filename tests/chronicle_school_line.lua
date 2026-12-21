@@ -4,6 +4,8 @@ local T=require "scripts.civilization_turn"
 local Story=require "scripts.story_situation_facts"
 local Line=require "scripts.chronicle_school_line"
 local Rules=require "scripts.situation_rule_catalog"
+local View=require "scripts.chronicle_situation_view"
+local Art=require "scripts.chronicle_school_portraits"
 local function copy(t)
     if type(t)~="table" then return t end
     local out={}
@@ -15,7 +17,7 @@ if not bundled then
     local files={}
     sys={save=function(k,t) files[k]=copy(t);return true end,load=function(k) return copy(files[k] or {}) end}
 end
-local cases={{3874973,232,315,144,97},{1466206,227,283,134,75}}
+local cases={{3874973,232,315,144,97},{1466206,227,283,134,75},{87867631,260,205,101,95}}
 local function run(q)
     local seed,year,id,school_id,region=unpack(q)
     local w=assert(W.new_standard(seed,true,true))
@@ -54,6 +56,39 @@ local function run(q)
     local fresh=assert(W.load(1))
     local f=assert(find(fresh,id))
     assert(stamp==E.Save.boundary_stamp(fresh) and Line.read(fresh,f).body==body)
+    local card=assert(View.read(f,fresh))
+    if seed==3874973 then
+        assert(not Art.read(fresh,f),"never substitute an ecological atlas image for a society portrait")
+    else
+        local pair=assert(Art.read(fresh,f))
+        assert(pair[1].person.id==witness.ancestor and pair[2].person.id==witness.descendant)
+        assert(pair[1].year==prior.year and pair[2].year==e.year and pair.wide==(seed==1466206))
+        assert(pair[1].body==pair[2].body and pair[1].person.portrait.k~=pair[2].person.portrait.k)
+        local changed=copy(fresh)
+        local proof=assert(Line.read(changed,find(changed,id)))
+        local people=changed.civilization.figures.lines[proof.line_index].people
+        local first,last=people[proof.ancestor_index],people[proof.descendant_index]
+        local saved=first.portrait
+        first.portrait=nil
+        assert(not Art.read(changed,find(changed,id)))
+        first.portrait=saved;first.portrait.k=last.portrait.k
+        assert(not Art.read(changed,find(changed,id)))
+        local drawn,labels={},{}
+        local ui={colors={},box=yes,text=function(_,_,_,line) labels[#labels+1]=line end,
+            portrait=function(line,p,x,y,d,epoch,fit)
+                assert(line==pair.line and epoch==nil and fit.w>0 and fit.h>0)
+                drawn[#drawn+1]={id=p.id,x=x,y=y}
+                return true
+            end}
+        View.draw({world=fresh,nodes={}},300,200,396,287,card,ui)
+        assert(#drawn==2 and drawn[1].id==witness.ancestor and drawn[2].id==witness.descendant)
+        assert(pair.wide and drawn[1].y>drawn[2].y or not pair.wide and drawn[1].x<drawn[2].x)
+        assert(table.concat(labels," "):find("РЕКОНСТРУКЦИЯ ОБЛИКА",1,true))
+        drawn={}
+        View.draw({world=fresh,nodes={}},100,100,200,140,card,ui);assert(#drawn==0)
+        assert(E.Save.boundary_stamp(fresh)==stamp)
+        print("EON SCHOOL PORTRAITS READY",seed,id,pair[1].body,pair[1].person.portrait.k,pair[2].person.portrait.k)
+    end
     assert(not Line.read(fresh,copy(f)))
     for _,mode in ipairs({"missing older page","forged old settlement","duplicate current ID","moved town","unlinked people","school lost"}) do
         local world=copy(fresh)

@@ -148,6 +148,7 @@ function M.read(entry,world,civic)
         local field=fields[z.field]
         if field then body=body.." В тот год здесь развивали направление «"..field.."»." end
         return {family="ЗНАНИЯ",rule=proof.rule_id,place=place,region=a.region_id,actor=a.id,
+            school_line_entry=entry.kind=="university" and entry or nil,
             before=first,after=last,short_before=short_institutions[b.institution_level],
             short_after=short_institutions[z.institution_level],
             note=paid and ("Списано из местных запасов: "..paid.." ед. материалов") or nil, body=body}
@@ -243,6 +244,8 @@ function M.draw(s,x,y,w,h,o,u)
     local wide=w>310 and h>180
     local places=wide and h>=250 and o.expansion_entry and M.expansion_landscapes(s.world,o.expansion_entry)
     if places then return draw_expansion_landscapes(s,x,y,w,h,places,o,u) end
+    if wide and h>=250 and o.school_line_entry
+        and require("scripts.chronicle_school_portraits").draw(s,x,y,w,h,o,u) then return end
     local step=math.min(w*.255,118)
     u.box(s,x,y,w,h,C.panel_alt)
     u.box(s,x,y+h*.47,w*.94,2,C.accent)

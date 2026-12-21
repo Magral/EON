@@ -3092,20 +3092,20 @@ local function draw_civilization_hero(self,g,region,settlement,society)
     local biome=EON.Biomes[region.biome]
     local habitat=community=="subglacial" and "Подо льдом" or community=="tidal" and "Приливная зона"
         or biome and biome.name or "Неизвестный биом"
-    -- Readable name and place, joined to the current panorama rather than a
-    -- second unrelated card. This is the scene's society, not the map cursor.
-    local left=g.margin+12
-    local caption_w=math.min(w-24,320)
-    local caption_x=left+caption_w*.5
-    add_box(self,caption_x,top-34,caption_w,50,vmath.vector4(.025,.055,.085,.94))
-    add_box(self,left+1,top-34,2,50,COLORS.selected)
+    -- Use the clear space above this exact panorama, not a banner over its
+    -- landscape. This is the pictured society and region, not the cursor.
+    local header_y=top+14
+    local left,right=x-w*.5,x+w*.5
+    add_box(self,x,header_y,w+2,29,COLORS.border)
+    add_box(self,x,header_y,w,27,COLORS.panel_alt)
+    add_box(self,left+1,header_y,2,25,COLORS.selected)
     local name=Story.names.society(self.world,society)
-    local caption=add_text(self,left+11,top-25,compact_species_name(
-        name and name:gsub("^Общество: ","") or "Общество",caption_w-23,.68),.68,COLORS.text)
+    local caption=add_text(self,left+13,header_y,compact_species_name(
+        name and name:gsub("^Общество: ","") or "Общество",w*.54-18,.72),.72,COLORS.text)
     gui.set_pivot(caption,gui.PIVOT_W)
-    local site=add_text(self,left+11,top-44,compact_species_name(
-        habitat.."  ·  Регион "..region.id,caption_w-23,.44),.44,COLORS.accent)
-    gui.set_pivot(site,gui.PIVOT_W)
+    local site=add_text(self,right-12,header_y,compact_species_name(
+        habitat.."  ·  Регион "..region.id,w*.46-18,.47),.47,COLORS.accent)
+    gui.set_pivot(site,gui.PIVOT_E)
     add_text(self,x,49,integer(settlement.population).." ЖИТ. В ПОСЕЛЕНИИ"
         .."   ·   "..integer(society.population).." В ОБЩЕСТВЕ",.51,COLORS.text)
     local probe_key=region.id..":"..tostring(g.width)
@@ -5800,6 +5800,13 @@ local function draw_creator_decision_modal(self,g)
     add_box(self,x,y+h*.5-22,245,27,vmath.vector4(.38,.25,.12,1))
     add_box(self,x,y+h*.5-22,241,23,vmath.vector4(.12,.083,.045,1))
     add_text(self,x,y+h*.5-22,self.turn_clock and "ХОД ОСТАНОВЛЕН" or "СИМУЛЯЦИЯ НА ПАУЗЕ",.60,COLORS.selected)
+    -- Show the balance without rounding a nearly affordable option up to its price.
+    local balance=number(math.floor(self.world.creator.influence*10)/10):gsub("%.",",")
+    if w>=760 then
+        local bx,by=x+w*.5-106,y+h*.5-22
+        add_box(self,bx,by,176,23,vmath.vector4(.045,.103,.15,1))
+        add_text(self,bx,by,"В ЗАПАСЕ: "..balance.." ЭХО",.52,COLORS.text)
+    end
     add_text(self,x,y+h*.5-47,sheet.header(situation),.79,gold)
     add_text(self,x,y+h*.5-72,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
@@ -5891,7 +5898,7 @@ local function draw_creator_decision_modal(self,g)
         -- Keep the emblem unobstructed. All three cards use a quiet comparison
         -- strip in the same position; cost and duration come from the actual offer.
         local span=sheet.span(o.duration)
-        local amount=o.cost==0 and "БЕЗ ЗАТРАТ" or (integer(o.cost).." ЭХО")
+        local amount=o.cost==0 and "БЕЗ ЗАТРАТ" or (integer(o.cost).." ЭХО СРАЗУ")
         if span then amount=amount.." · "..span end
         if not affordable then amount=amount.." · МАЛО ЭХА"
         elseif not available then amount=amount.." · НЕДОСТУПНО" end

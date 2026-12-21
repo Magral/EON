@@ -349,6 +349,18 @@ function M.nornik_focus(f,fit)
         mode=="face" and {w=right-left,h=bottom-top}
 end
 
+-- Small kin stamps only. The original filter_b_swimming plate is more
+-- than twice as wide as it is high; at 54px the full tail makes both eyes
+-- almost disappear. Keep the existing eyes, front shield and sensory fan
+-- together in the stamp, without changing the saved likeness or enlarging
+-- its pixels past native size.
+function M.swimmer_stamp(f,fit)
+    if not (f and f.body=="filter_b_swimming" and fit and fit.swimmer_thumb and not fit.citizen
+        and fit.w>=24 and fit.w<=56 and fit.h>=24 and fit.h<=56) then return end
+    local limits={w=.302,h=.534}
+    return .704,.435,{w=fit.w/limits.w,h=fit.h/limits.h},limits
+end
+
 function M.draw(l,p,x,y,diameter,epoch,fit)
     local f=M.describe(l,p)
     if not f then return end
@@ -366,6 +378,12 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     if zoom then
         crop={x=x,y=y,w=aperture,h=fit.h,fx=fx,fy=fy}
         fit=zoom
+    elseif f.body=="filter_b_swimming" and fit and fit.swimmer_thumb then
+        local sx,sy,expanded,stamp_limits=M.swimmer_stamp(f,fit)
+        if expanded then
+            crop={x=x,y=y,w=fit.w,h=fit.h,fx=sx,fy=sy}
+            fit,limits=expanded,stamp_limits
+        end
     elseif f.body=="plant_mobile_frond" and fit and fit.frond_focus then
         -- A tree rail is short. Use the same portrait at the growth bud,
         -- not a second face or a shrunken full silhouette.

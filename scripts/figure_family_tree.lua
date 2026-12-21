@@ -207,8 +207,12 @@ function M.draw(self,g,v,view,ui)
             local px=x-nodew*.5+4+size*.5
             ui.box(self,px,y,size+2,size+2,on and C.selected or C.border)
             ui.box(self,px,y,size,size,C.panel_alt)
+            local swimming=look.body=="filter_b_swimming"
+            -- An identity stamp, not a second outfit. The selected figure's
+            -- side plate and paired epochs still show its supported gear.
             local portrait=ui.portrait(v.line,p,px,y,size,look.era,{w=size-2,h=size-2,
-                citizen=look.civic,frond_focus=look.body=="plant_mobile_frond",nornik_focus=look.body=="burrow_upright" and "face"})
+                citizen=not swimming and look.civic,swimmer_thumb=swimming,
+                frond_focus=look.body=="plant_mobile_frond",nornik_focus=look.body=="burrow_upright" and "face"})
             if portrait then self.nodes[#self.nodes+1]=portrait end
             tx=x+size*.5+1
         end
