@@ -226,6 +226,10 @@ local function revival_detail(e,w)
 end
 
 function M.detail(event,world)
+    if event.source=="passage" and event.kind=="passage_ended" then
+        local expiry=PassageResult.expiry_prose(world,event)
+        if expiry then return expiry end
+    end
     if event.source=="civilization" and event.kind=="revival" then return revival_detail(event,world) end
     local founding=M.founding_body(event,world)
     if founding then return founding end

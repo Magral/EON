@@ -501,3 +501,68 @@ for _,width in ipairs({398,456}) do
         and labels[3]:find("РЕГИОН 93",1,true) and labels[4]=="ПО ТЕКУЩИМ БИОМАМ · НЕ СНИМОК СОБЫТИЯ")
 end
 print("PASSAGE SIGNED WITHOUT SHIPMENT",dry.meta.seed,d_story.support_project.id,d_signed.id,d_signed.year,d_use.work_reason)
+
+
+-- A normal expiry can follow repeated paid work or an unused permission.
+-- These are two ordinary worlds, not artificial result records.
+local function repeat_visit(world,year)
+    local q=find(T.passage_actions(world,60),"command","use")
+    assert(q and q.available and q.field=="energy")
+    return seek(assert(T.act_on_passage(world,q,persist)),year)
+end
+local used_up=repeat_visit(repeat_visit(s,494),495)
+local dry_end=seek(dry,626)
+local function ending(world)
+    local result
+    for _,x in ipairs(world.chronicle.entries) do
+        if x.source=="passage" and x.kind=="passage_ended" then
+            assert(not result);result=x
+        end
+    end
+    return assert(result)
+end
+local expiry_default="Срок договора истёк."
+local function check_text(world,part)
+    local e=ending(world);local unchanged=stamp(world)
+    local body=Chronicle.detail(e,world)
+    assert(body:find(part,1,true) and not Chronicle.project_result(e,world.chronicle.entries,world))
+    assert(stamp(world)==unchanged)
+    return body
+end
+local visit=check_text(used_up,"Соседи трижды приняли исследователей.")
+assert(visit:find("Последнее занятие прошло в год, когда истёк договор.",1,true))
+local zero=check_text(dry_end,"ни одного заказа так и не назначили.")
+assert(not zero:find("запас",1,true))
+assert(check_text(round_trip(used_up,"visits-ended"),visit)==visit)
+assert(check_text(round_trip(dry_end,"unused-right-ended"),zero)==zero)
+
+local function ledger(w) return w.civilization.politics.passage_contracts.journal end
+local function expire_variant(w,edit,want)
+    local x=copy(w);local e=ending(x);edit(x,ledger(x),e)
+    assert(Chronicle.detail(e,x)==(want or expiry_default))
+end
+local function drop(a,k)
+    for i,r in ipairs(a) do if r.kind==k then return table.remove(a,i) end end
+    error(k)
+end
+expire_variant(used_up,function(_,j) drop(j,"passage_planned") end)
+expire_variant(used_up,function(w) drop(w.chronicle.entries,"passage_trained") end)
+expire_variant(used_up,function(_,j)
+    local p=assert(find(j,"kind","passage_trained"));p.data.measure.guest_paid=.081
+end)
+expire_variant(used_up,function(_,j)
+    local p=assert(find(j,"kind","passage_planned"));p.kind="unknown"
+end)
+expire_variant(dry_end,function(_,j) drop(j,"passage_signed") end)
+expire_variant(dry_end,function(w,_,endrow) table.insert(w.chronicle.entries,copy(endrow)) end)
+expire_variant(dry_end,function(w) w.civilization.politics.passage_contracts=nil end)
+-- The size limit alone is not proof of truncation inside retained anchors.
+local function at_limit(_,j)
+    assert(find(j,"kind","passage_signed")==j[1])
+    while #j<96 do
+        table.insert(j,1,{year=0,kind="other-fixture",ref="unrelated/"..#j})
+    end
+end
+expire_variant(dry_end,at_limit,zero)
+expire_variant(dry_end,function(w,j) at_limit(w,j);drop(j,"passage_signed") end)
+print("PASSAGE EXPIRY STORIES",used_up.meta.seed,ending(used_up).id,dry_end.meta.seed,ending(dry_end).id)

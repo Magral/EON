@@ -244,4 +244,112 @@ function M.order_scene(w,e,entries,result)
     end
     return {contract=signed,body="Две работы по обмену дали посёлку право заказать материалы у соседей. Заказ назначили, но в год исполнения материалы по нему так и не пришли."}
 end
+
+-- Full accounting is possible only between two retained endpoints of the
+-- same append-only FIFO. The public Chronicle does not keep scheduled orders.
+local function expiry_measure(a,b,depth)
+    if a==b then return true end
+    if depth<1 or type(a)~="table" or type(b)~="table" then return false end
+    for k,v in pairs(a) do if not expiry_measure(v,b[k],depth-1) then return false end end
+    for k in pairs(b) do if a[k]==nil then return false end end
+    return true
+end
+local function expiry_same(x,a,e,d)
+    return type(x)=="table" and type(a)=="table" and same_contract(x,a,e,d)
+        and a.project==d.project and x.ref==d.id.."/"..x.kind.."/"..x.year
+        and a.phase==x.kind and x.civilization_id==e.society_id and type(a.measure)=="table"
+end
+local expiry_fallback="Срок договора истёк."
+local durations={
+    schools={"Соседи приняли исследователей один раз.","Соседи дважды приняли исследователей.",
+        "Соседи трижды приняли исследователей."},
+    materials={"По договору пришла одна поставка.","По договору пришли две поставки.",
+        "По договору пришли три поставки."}
+}
+local function expiry_account(w,e,d,entries)
+    if not (w.meta and int(w.meta.year,e.year) and kept(entries,e) and durations[d.mode]
+        and (d.mode=="schools" and fields[d.field] or d.mode=="materials" and d.field==nil)) then return end
+    local prefix=d.id.."/"
+    local function belongs(x,a)
+        return type(x.ref)=="string" and x.ref:sub(1,#prefix)==prefix
+            or type(a)=="table" and (a.project==d.project or a.id==d.id)
+    end
+    local public={}
+    for _,x in ipairs(entries) do
+        if type(x)=="table" and x.source=="passage" and belongs(x,x.data) then
+            local a=data(x)
+            if not (a and same_contract(x,a,e,d) and kept(entries,x) and not public[x.ref]) then return end
+            public[x.ref]=x
+        end
+    end
+    local rows=require("scripts.passage_contracts").journal(w)
+    local n=#rows
+    if n<2 or n>96 then return end
+    -- Fail closed on holes and non-array data, not just ipairs' prefix.
+    for i in pairs(rows) do if not int(i,1) or i>n then return end end
+    local signed,ended,active,plan_count,paid_count,last,prev=nil,nil,nil,0,0,nil,-1
+    for i=1,n do
+        local x=rows[i]
+        if not (type(x)=="table" and int(x.year,0) and x.year>=prev and x.year<=w.meta.year) then return end
+        prev=x.year
+        local a=x.data
+        if belongs(x,a) then
+            if ended or not id(x.kind) or not expiry_same(x,a,e,d) then return end
+            local k,m,canon=x.kind,a.measure,public[x.ref]
+            if k~="passage_planned" then
+                if not (canon and canon.kind==k and canon.year==x.year
+                    and expiry_measure(canon.data.measure,m,3)) then return end
+                public[x.ref]=nil
+            elseif canon then return end
+            if k=="passage_signed" then
+                if signed or m.until_year~=e.year or x.year>=e.year or not M.project_pair(canon,entries) then return end
+                signed=canon
+            elseif not signed or x.year<signed.year or x.year>e.year then return
+            elseif k=="passage_planned" then
+                if active or m.year~=x.year+1 or m.year>e.year or not positive(m.price)
+                    or d.mode=="materials" and not positive(m.amount) then return end
+                active=m
+                plan_count=plan_count+1
+            elseif k=="passage_ended" then
+                if active or canon~=e or x.year~=e.year or m.reason~="expired" then return end
+                ended=true
+            else
+                if not active or active.year~=x.year then return end
+                if k=="passage_unused" then
+                    if not missed[m.reason] then return end
+                elseif fulfilled(canon,a,m) and (d.mode=="materials" and equal(m.price,active.price) and m.amount<=active.amount+1e-8
+                    or d.mode=="schools" and equal(m.guest_paid,active.price)) then
+                    paid_count,last=paid_count+1,x.year
+                else return end
+                active=nil
+            end
+        end
+    end
+    if not ended or next(public) then return end
+    return plan_count,paid_count,last
+end
+
+function M.expiry_prose(w,e)
+    local m=type(e.data)=="table" and e.data.measure
+    if not (e.source=="passage" and e.kind=="passage_ended" and type(m)=="table" and m.reason=="expired") then return end
+    local d=data(e)
+    local entries=type(w)=="table" and type(w.chronicle)=="table" and w.chronicle.entries
+    if not (d and entries) then return expiry_fallback end
+    local plans,paid,last=expiry_account(w,e,d,entries)
+    if plans==0 then
+        return d.mode=="materials" and "Посёлок получил право заказать материалы у соседей. Срок прошёл, а ни одного заказа так и не назначили."
+            or "Соседи могли принять исследователей. Срок прошёл, а ни одного занятия так и не назначили."
+    end
+    local first=durations[d.mode] and durations[d.mode][paid or 0]
+    if first and last==e.year then
+        if d.mode=="schools" then
+            return paid==1 and "Соседи приняли исследователей в последний год договора. Потом срок истёк."
+                or first.." Последнее занятие прошло в год, когда истёк договор."
+        end
+        return paid==1 and "Единственная поставка пришла в последний год договора. Потом срок истёк."
+            or first.." Последняя пришла в год, когда истёк договор."
+    end
+    return first and first.." Срок договора истёк." or expiry_fallback
+end
+
 return M
