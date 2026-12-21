@@ -49,4 +49,32 @@ function M.body(event,name)
         format(places[f.biome],f.headcount,resident(f.headcount),
             subsistence[f.subsistence],label and " Вид: "..label.."." or "")
 end
+-- Player-facing text uses only the saved founding receipt. The optional
+-- name pair is supplied by FiguresReader.founding_target, not today's ruler.
+function M.scene(event,family)
+    local f=M.read(event)
+    if not f or event.source~="civilization" or event.predecessor_id then return end
+    local site=places[f.biome]
+    local body
+    if f.species_id=="filter_feeder" and f.biome=="ocean" and f.subsistence=="aquatic" then
+        -- The original plankton filter is defined with cyanobacteria as food.
+        -- This is a way of feeding, not a reconstruction of one person's meal.
+        body="Вода проходит, пища остаётся. Так кормятся планктонные фильтраторы: отцеживают из воды мелкую живую взвесь. Здесь, в океане, возникло их поселение."
+    elseif f.species_id=="grazer" and f.subsistence=="pastoral" then
+        -- The root grazer can feed on spore ferns. The founding snapshot
+        -- proves pasture use, not the presence of ferns at a particular site.
+        body=("Пастбищнику не нужно искать добычу в зарослях: сами споровые папоротники годятся ему в пищу. Поселение этих травоядных возникло %s."):format(site)
+    elseif f.subsistence=="pastoral" then
+        body=("Поселение возникло %s. Чтобы прокормиться, община меняла места выпаса."):format(site)
+    elseif f.subsistence=="aquatic" then
+        body=("Община обосновалась %s. Пищу поселенцы добывали в воде."):format(site)
+    else
+        body=("Здесь, %s, возникло поселение."):format(site)
+    end
+    if family and family.event_id==event.id and type(family.founder)=="string" and family.founder~=""
+        and type(family.family)=="string" and family.family~="" then
+        body=body.." Первое имя в летописи рода «"..family.family.."» — "..family.founder.."."
+    end
+    return body
+end
 return M

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="396" viewBox="0 0 1024 396">
+<title>Городское водное хозяйство: гибкая плечевая перевязь и сменная створка в двух хватах</title>
+<defs>
+ <linearGradient id="fabric" x2=".7" y2="1"><stop stop-color="#f2bc74"/><stop offset=".22" stop-color="#ca7857"/><stop offset=".6" stop-color="#994950"/><stop offset="1" stop-color="#513952"/></linearGradient>
+ <linearGradient id="edge" x2=".35" y2=".98"><stop stop-color="#f8d5a5"/><stop offset=".14" stop-color="#cba974"/><stop offset=".42" stop-color="#6e7667"/><stop offset=".68" stop-color="#e4b176"/><stop offset="1" stop-color="#7c614d"/></linearGradient>
+ <linearGradient id="enamel" x2=".87" y2=".73"><stop stop-color="#bde0c9"/><stop offset=".17" stop-color="#73bdab"/><stop offset=".48" stop-color="#498d89"/><stop offset=".69" stop-color="#386e76"/><stop offset="1" stop-color="#294d64"/></linearGradient>
+ <pattern id="weave" width="7" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-27)"><path d="M0 1h7 M2 0v6" stroke="#f8dec7" opacity=".27" stroke-width=".8"/></pattern>
+ <path id="band" d="M392 102 Q418 72 454 56 Q487 40 501 26 L528 21 L516 46 Q479 74 447 86 L422 107 L417 130 L397 122Z"/>
+ <path id="pad" d="M490 54 Q513 35 535 26 L550 19 Q570 18 585 32 L609 57 L592 67 L587 80 L572 74 L565 86 L548 77 L544 91 L526 80 Q520 67 490 65Z"/>
+</defs>
+<g stroke="#493a48" stroke-width="3.5" stroke-linejoin="round"><use href="#band" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#band" fill="url(#fabric)"/><use href="#pad" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#pad" fill="url(#enamel)"/></g>
+<use href="#band" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#band" fill="url(#weave)"/>
+<g fill="none" stroke="#f4cb8f" stroke-linecap="round"><path d="M402 117Q423 83 464 66L502 40 M411 120Q431 89 465 75L501 54" stroke-width="2.6"/><path d="M521 49Q546 37 556 28 M537 59Q561 47 577 37 M550 68Q573 54 588 48 M568 71L596 57" stroke-width="2"/></g>
+<path d="M444 78l13-10 15 3-7 12-15 5z M525 47l8-6 10 5-7 10-10 2z" fill="url(#edge)" stroke="#604f49" stroke-width="2"/>
+<!-- A paired removable shutter with a long curved yoke; the eye, mouth fringe
+ and fin edges stay visible. A return hook passes through the small near grip. -->
+<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+ <path d="M632 311L652 323L702 335L764 344L875 309L915 270L957 218L964 214" stroke="#284551" stroke-width="12"/>
+ <path d="M632 311L652 323L702 335L764 344L875 309L915 270L957 218L964 214" stroke="url(#edge)" stroke-width="7.5"/>
+ <path d="M635 310l8 3-2 7-6-2m319-95 6 1 5-8-4-3" stroke="#f2d4a3" stroke-width="2.3"/>
+</g>
+<path d="M653 319l10 4-5 11-11-3z M912 265l7-9 9 8-7 9z" fill="#b9cbb9" stroke="#395263" stroke-width="2.2"/>
+<g transform="translate(819 329) rotate(-17) scale(1.43 1.14)">
+ <path d="M-46 12Q-44-13-24-36Q-12-47 10-50L38-48Q56-42 61-27L62 13Q58 29 40 35L-25 34Q-46 31-46 12Z" fill="#28444c" stroke="#293e4d" stroke-width="4"/>
+ <path d="M-42 10Q-39-15-20-34Q-7-46 13-46L36-45Q51-40 56-27L56 10Q54 24 40 29L-22 29Q-42 26-42 10Z" fill="url(#enamel)" stroke="url(#edge)" stroke-width="4"/>
+ <path d="M-24-11L-3-31L38-31L45-25L44-20L-6-20L-18-8Z M-27-4L45-12L45-4L-30 4Z M-30 10L45 2L45 11L-30 19Z"
+      fill="#254751" stroke="#aacbbb" stroke-width="1.8" stroke-linejoin="round"/>
+ <path d="M-31 21L44 14 M-4-36L34-37" fill="none" stroke="#cce4c5" stroke-width="2"/>
+ <g fill="#e1be89" stroke="#52605a" stroke-width="1.2"><circle cx="-30" cy="21" r="2.4"/><circle cx="49" cy="15" r="2.4"/><circle cx="40" cy="-35" r="2.4"/></g>
+ <path d="M-49 14l14 1 4 8-7 7-12-3z M53 5l11-1 6 6-4 9-10-1z" fill="url(#edge)" stroke="#54615b" stroke-width="2.2"/>
+</g>
+</svg>

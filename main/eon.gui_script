@@ -4009,6 +4009,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local reserve_scene=ChronicleView.civic_reserve_scene(self.world,event)
     local grouped=TurnUI.chapter_group(self,event)
     local family=event.kind=="founding" and FiguresReader.founding_target(self.world,event.id)
+    local origin_scene=event.kind=="founding" and require("scripts.society_origin").scene(event,family)
     local milestone_kind=ChronicleView.society_milestone_kind(event)
     local milestone=milestone_kind and read_society_milestone(self.world,event)
     local disaster=ChronicleView.disaster(self.world,event)
@@ -4086,7 +4087,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     elseif first then
         add_box(self,ix,heading-192,image_width,287,COLORS.panel_alt)
         add_species_portrait(self,founder,ix,heading-177,math.min(240,image_width*.73),true,nil)
-        add_text(self,ix,heading-288,"ВИД ОСНОВАТЕЛЕЙ",.56,COLORS.accent)
+        add_text(self,ix,heading-288,origin_scene and Story.names.display(self.world.meta.seed,event.society_origin.species_id) or "ВИД ОСНОВАТЕЛЕЙ",.56,COLORS.accent)
         add_text(self,ix,heading-308,founder and "РЕКОНСТРУКЦИЯ ОБЛИКА ПРИ ВОЗНИКНОВЕНИИ ВИДА"
             or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.41,COLORS.muted)
     elseif event.source=="speciation" or event.source=="biome" then
@@ -4157,9 +4158,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         end
     end
     local stamp="ГОД "..event.year.."  ·  "..place
+    if origin_scene then stamp=stamp.."  ·  ЖИТЕЛЕЙ: "..event.society_origin.headcount end
     if edit and edit.region and edit.family then stamp=stamp.."  ·  РЕГИОН "..edit.region end
     add_text(self,tx,heading-62,stamp,.53,COLORS.accent)
-    history_wrap(self,tx,heading-83,tw,founder and Story.names.display(self.world.meta.seed,founder)
+    history_wrap(self,tx,heading-83,tw,origin_scene and "Первые жители" or founder and Story.names.display(self.world.meta.seed,founder)
         or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or voice_title
         or disaster and disaster.title or milestone and milestone.title or edit and edit.family and edit.title
         or rebuilding and rebuilding.title or project and project.title or event.title,.74,COLORS.selected)
@@ -4167,10 +4169,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         local subject=require("scripts.chronicle_rebuilding").subject(self.world,event)
         if subject~=event.title then history_wrap(self,tx,heading-111,tw,subject,.55,COLORS.accent) end
     end
-    local description=first and (ChronicleView.founding_body(event,self.world) or "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества.") or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or voice_body or observed and observed.body
+    local description=origin_scene or first and (ChronicleView.founding_body(event,self.world) or "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества.") or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or voice_body or observed and observed.body
         or disaster and disaster.body or milestone and milestone.body or milestone_kind and "Запись относится ко всему обществу. Подтверждённых подробностей нет."
         or rebuilding and rebuilding.body or project and project.body or ChronicleView.detail(event,self.world)
-    if family and family.founder then
+    if not origin_scene and family and family.founder and family.family then
         description="Среди первых жителей — "..family.founder..". С этого имени начинается история рода «"..family.family.."»."
         local origin=ChronicleView.founding_body(event,self.world)
         if origin then description=description.." "..origin end
@@ -5814,7 +5816,7 @@ local function draw_creator_decision_modal(self,g)
     local count=math.max(1,#options)
     local gap=12
     local card_w=(w-48-gap*(count-1))/count
-    local art_h=card_h*.45
+    local art_h=card_h*.40
     local accents={
         vmath.vector4(.12,.45,.40,1),
         vmath.vector4(.52,.32,.13,1),
@@ -5850,22 +5852,22 @@ local function draw_creator_decision_modal(self,g)
         if ready then gui.set_texture(preview,name) end
         add_box(self,cx,top-1,card_w-4,2,accent)
 
-        local span=o.effects and sheet.span(o.duration)
-        local badge_w=(span or not available) and 140 or 93
-        local badge_x=cx+card_w*.5-badge_w*.5-7
+        -- Keep the emblem unobstructed. All three cards use a quiet comparison
+        -- strip in the same position; cost and duration come from the actual offer.
+        local span=sheet.span(o.duration)
         local amount=o.cost==0 and "БЕЗ ЗАТРАТ" or (integer(o.cost).." ЭХО")
+        if span then amount=amount.." · "..span end
         if not affordable then amount=amount.." · МАЛО ЭХА"
-        elseif not available then amount="ПОКА НЕДОСТУПНО"
-        elseif span then amount=amount.." · "..span end
-        add_box(self,badge_x,top-16,badge_w,20,vmath.vector4(.025,.055,.075,.94))
-        add_text(self,badge_x,top-16,amount,.39,available and COLORS.text or COLORS.selected)
+        elseif not available then amount=amount.." · НЕДОСТУПНО" end
+        add_box(self,cx,bottom+11,card_w-4,18,vmath.vector4(.025,.055,.075,.98))
+        add_text(self,cx,bottom+11,amount,.47,available and (o.cost>0 and COLORS.selected or COLORS.text) or COLORS.disaster)
 
         local label=add_text(self,cx,top-art_h-14,
             compact_species_name(o.label,card_w-14,.51),.51,affordable and COLORS.text or COLORS.selected)
         gui.set_size(label,vmath.vector3((card_w-12)/.51,24,0))
         local detail=self.turn_clock and o.id=="observe" and "Без вмешательства. Время продолжится в следующем ходе."
             or sheet.delta_line(o) or o.description
-        add_text(self,cx,bottom+27,wrap_creator_description(detail,card_w-24,.40),
+        add_text(self,cx,bottom+43,wrap_creator_description(detail,card_w-24,.40),
             .40,affordable and COLORS.text or COLORS.muted)
     end
 

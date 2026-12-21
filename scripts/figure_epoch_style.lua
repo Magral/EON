@@ -132,15 +132,21 @@ local function outfit(form,when,first,milestones,mechanical,mechanical_name,wate
     end
 end
 
+local function water_family(line,p)
+    return line.portrait_base.f=="filter_a" or Portrait.reconstructed_body(line,p)=="filter_b_swimming"
+end
+
 function M.resolve(w,line,p,when)
     local form,society,facts,hump=context(w,line,p)
     if not (form and when and natural(when.year) and (not when.live or when.year==w.meta.year)
         and when.year>=p.first_seen and when.year<=w.meta.year
         and (not p.death_year or when.year<=p.death_year)
         and (not line.untraced or when.year<line.untraced)) then return end
-    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump)
-    local look=outfit(form,when,society.origin_year,milestones,mechanical,name,line.portrait_base.f=="filter_a")
+    local swimmer=Portrait.reconstructed_body(line,p)=="filter_b_swimming"
+    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer)
+    local look=outfit(form,when,society.origin_year,milestones,mechanical,name,water_family(line,p))
     if hump and (not look or ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
+    if swimmer and look and look.filtration_source and (ids[look.source]~=1 or ids[look.filtration_source]~=1) then return end
     return look
 end
 
@@ -196,14 +202,18 @@ end
 local function water_comparison(w,line,p,form,first,milestones,mechanical,name,ids)
     local metal=milestones[3] and milestones[3].event
     local city=milestones[4] and milestones[4].event
-    if not (line.portrait_base.f=="filter_a" and metal and city and metal.year<city.year
+    if not (water_family(line,p) and metal and city and metal.year<city.year
         and p.first_seen<city.year and natural(p.adult_year) and p.adult_year<city.year and ids[metal.id]==1 and ids[city.id]==1) then return end
     local wc={year=city.year,id=city.id}
     local urban=outfit(form,wc,first,milestones,mechanical,name,true)
     if not (urban and urban.filtration_source and ids[urban.filtration_source]==1) then return end
+    if line.portrait_base.f~="filter_a" and not (metal.year>p.first_seen and metal.year>p.adult_year) then return end
     local wm=metal.year>p.first_seen and metal.year>p.adult_year and {year=metal.year,id=metal.id}
     local worked=wm and outfit(form,wm,first,milestones,mechanical,name,true)
     if not Portrait.comparison_pair(line,p,worked,urban) then
+        -- A swimming reconstruction uses two dated civic milestones during
+        -- this adult's life; do not silently substitute a child's registry row.
+        if line.portrait_base.f~="filter_a" then return end
         local trace=recorded_parent(w,line,p,metal.year,city.year)
         if not trace then return end
         wm={year=trace.year,kin_id=trace.id} -- only facts strictly before trace.year
@@ -239,7 +249,7 @@ function M.history(w,line,p)
     local rows,prev={},nil
     for _,e in ipairs(anchors) do
         local when={year=e.year,id=e.id}
-        local look=outfit(form,when,society.origin_year,milestones,mechanical,name,line.portrait_base.f=="filter_a")
+        local look=outfit(form,when,society.origin_year,milestones,mechanical,name,water_family(line,p))
         local key
         if look then
             -- Do not let an unsupported later stage displace the two

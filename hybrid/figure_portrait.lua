@@ -156,12 +156,15 @@ local civic_plates={
     grazer_hump={form=2,sw=704,sh=880},
     grazer_a={form=2,sw=636,sh=419,fx=.93,fy=.18,mw=1.76,mh=2.42},
 }
+local function wet_city_evidence(era)
+    return type(era.filtration_source)=="number"
+        and era.filtration_source>0 and era.filtration_source<era.source
+end
 local function late_filter_image(era)
     if era.kit~=3 or era.material~="metal_available" then return end
     local c=require "scripts.civic_technology_rules"
     if era.style==c.list[3].name then return "citizen_filter_a_metal" end
-    if era.style==c.list[4].name and type(era.filtration_source)=="number"
-        and era.filtration_source>0 and era.filtration_source<era.source then return "citizen_filter_a_city" end
+    if era.style==c.list[4].name and wet_city_evidence(era) then return "citizen_filter_a_city" end
 end
 function M.civic_frame(l,p,era)
     if not (type(era)=="table"
@@ -192,6 +195,10 @@ function M.civic_frame(l,p,era)
     end
     if f.file=="filter_b" or f.file=="filter_b_swimming" then
         local c=require "scripts.civic_technology_rules"
+        if f.file=="filter_b_swimming" and era.style==c.list[4].name then
+            return era.kit==3 and era.material=="metal_available" and wet_city_evidence(era) and type(p.adult_year)=="number"
+                and era.year>p.adult_year
+        end
         -- The wet filtration bed and the metal frame are dated cultural
         -- reconstructions, not a profession or a personal fabrication event.
         return (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.aquatic.technology)
@@ -229,6 +236,9 @@ function M.civic_image(l,p,era)
     end
     if f=="grazer_a" and era.kit==2 then return "citizen_grazer_ranges" end
     if M.reconstructed_body(l,p)=="filter_b_swimming" then
+        if era.kit==3 and era.style==require("scripts.civic_technology_rules").list[4].name then
+            return "citizen_filter_swimming_sluice"
+        end
         return era.kit==2 and "citizen_filter_swimming_bed" or "citizen_filter_swimming_metal"
     end
     if f=="filter_b" then return era.kit==2 and "citizen_filter_b_bed" or "citizen_filter_b_frame" end
@@ -242,6 +252,7 @@ local pairs_for_gallery={
     citizen_grazer_hump_tools="citizen_grazer_hump_ranges",
     citizen_filter_b_bed="citizen_filter_b_frame",
     citizen_filter_swimming_bed="citizen_filter_swimming_metal",
+    citizen_filter_swimming_metal="citizen_filter_swimming_sluice",
     citizen_filter_a_metal="citizen_filter_a_city",
 }
 function M.comparison_pair(l,p,first,second)
@@ -346,8 +357,11 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         local spec=civic_plates[f.file]
         local pixels=f.body and bodies[f.body].pixels or flat_pixels[f.file]
         local bw,bh=pixels[1],pixels[2]
-        local sw,sh=spec.sw,spec.sh
-        local plate=gui.new_box_node(vmath.vector3((sw-bw)*w/(2*bw),(bh-sh)*h/(2*bh),0),
+        local sw,sh,left=spec.sw,spec.sh,0
+        -- The source has no material left of x=384. Pack only the used span,
+        -- retaining the same anatomical anchors as the full swimmer frame.
+        if civic=="citizen_filter_swimming_sluice" then sw,left=640,384 end
+        local plate=gui.new_box_node(vmath.vector3((sw-bw+2*left)*w/(2*bw),(bh-sh)*h/(2*bh),0),
             vmath.vector3(w*sw/bw,h*sh/bh,0))
         gui.set_texture(plate,texture)
         gui.play_flipbook(plate,civic)
