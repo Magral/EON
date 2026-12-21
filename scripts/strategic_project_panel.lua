@@ -14,6 +14,7 @@ local House=require "scripts.house_duties"
 local TurnUI=require "scripts.civilization_turn_ui"
 local Navigation=require "scripts.ui_navigation"
 local AllianceProjects=require "scripts.alliance_project_link"
+local KnowledgeProjects=require "scripts.knowledge_project_link"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН",
@@ -244,6 +245,15 @@ local function visible_state(s,p)
         end
         return filtered
     end
+    if p and p.knowledge_origin then
+        local filtered={}
+        for _,item in ipairs(items) do
+            if item.flow=="project" and KnowledgeProjects.matches(p.knowledge_origin.target,item.quote) then
+                filtered[#filtered+1]=item
+            end
+        end
+        return filtered
+    end
     -- House choices are a read-only projection of the normal, stamped list.
     if not (p and p.house_choices) then return items,active,last,right,prep,school end
     local filtered={}
@@ -405,6 +415,36 @@ local function return_alliance(s,origin)
     Navigation.show(s,"history")
     s.history_event,s.history_filter,s.history_offset=e.id,origin.filter,origin.offset
     s.alliance_project_link=nil
+end
+-- Only the current receipt is an entry to today's selectable recipients.
+function M.knowledge_target(s,event,refresh)
+    local d=type(event)=="table" and event.data
+    if not (type(d)=="table" and d.family=="research" and event.kind=="strategic_finished"
+        and event.source=="strategy" and event.id==s.history_event and not s.projects_sheet
+        and available_context(s) and TurnUI.can_continue_chapter(s)) then return end
+    local w=s.world
+    local y,z,e,seq=w.meta.year,w.planet.climate.season_index,w.creator.influence,w.chronicle.sequence
+    local c=s.knowledge_project_link
+    if not refresh and c and c.world==w and c.slot==s.world_index and c.event==event
+        and c.year==y and c.season==z and c.sequence==seq and c.echo==e and c.paused==s.paused then return c.target end
+    local target=KnowledgeProjects.resolve(w,event,Turn.strategic_offers)
+    s.knowledge_project_link={world=w,slot=s.world_index,event=event,year=y,season=z,sequence=seq,
+        echo=e,paused=s.paused,target=target,filter=s.history_filter,offset=s.history_offset}
+    return target
+end
+local function return_knowledge(s,origin)
+    local w=s.world
+    if origin.slot~=s.world_index or origin.world.meta.seed~=w.meta.seed or origin.year~=w.meta.year
+        or origin.season~=w.planet.climate.season_index or origin.sequence~=w.chronicle.sequence
+        or origin.paused~=s.paused then return end
+    local status=Turn.status(w)
+    local a=origin.event
+    local e=status and status.phase=="chapter" and status.event_id==a.id
+        and KnowledgeProjects.chapter(w,a.id,a.ref,a.data.id)
+    if not e then return end
+    Navigation.show(s,"history")
+    s.history_event,s.history_filter,s.history_offset=e.id,origin.filter,origin.offset
+    s.knowledge_project_link=nil
 end
 local function return_contract(s,origin)
     local w=s.world
@@ -649,7 +689,7 @@ function M.draw(s,g,u)
     local echo="ЭХО: "..number(s.world.creator.influence).."   ·   ВРЕМЯ СТОИТ"
     local function close(x,y,w)
         u.button(s,x,y,w,34,p.paid_return and "К ЛИЧНОМУ ДЕЛУ" or p.house_return and "К РОДУ"
-            or (p.contract_origin or p.alliance_origin) and "К ЗАПИСИ" or "ЗАКРЫТЬ","projects_close",false)
+            or (p.contract_origin or p.alliance_origin or p.knowledge_origin) and "К ЗАПИСИ" or "ЗАКРЫТЬ","projects_close",false)
     end
     if DutyPanel.draw(s,p,g,u,Turn,scene,text,number,
         p.duty_mode=="appoint" and p.quote and quote_view(s.world,p.quote,p.flow) or nil) then return end
@@ -790,16 +830,16 @@ function M.draw(s,g,u)
         actor=last.civilization_id,field=last.data and last.data.field
     })))
     local hint
-    if not (p.house_choices or p.contract_origin) then
+    if not (p.house_choices or p.contract_origin or p.knowledge_origin) then
         local cache=s.projects_preview
         if cache.information_hint==nil then cache.information_hint=information_hint(s.world,p.region,items) or false end
         hint=cache.information_hint
     end
     local h=128+math.max(1,visible)*63+(active and (#active>1 and 33 or 27) or 0)+(last and 25 or 0)
         +(right and 27 or 0)+(preparation and 25 or 0)+(outcome and 24 or 0)
-    local duties=not p.house_choices and DutyPanel.rows(s,p,Turn) or {}
+    local duties=not (p.house_choices or p.knowledge_origin) and DutyPanel.rows(s,p,Turn) or {}
     local chapter,opened
-    if not (school or p.house_choices or p.contract_origin or p.alliance_origin or p.paid_return or p.house_return)
+    if not (school or p.house_choices or p.contract_origin or p.alliance_origin or p.knowledge_origin or p.paid_return or p.house_return)
         and outcome and s.paused and s.pixel_paint and s.pixel_paint.cam.mode=="orbit" then
         chapter,opened=discovery(s.world,p.region,last)
     end
@@ -810,7 +850,7 @@ function M.draw(s,g,u)
     if duties[1] then h=h+34 end
     local x,top,bottom,w=scene(s,g,u,h)
     u.text(s,x,top-23,(p.house_course and "РОД И ПОСЕЛЕНИЕ" or p.house_choices and "ПОРУЧЕНИЯ РОДУ"
-        or p.contract_origin and "ДОГОВОРЫ" or "ПРОЕКТЫ").."   /   РЕГИОН "..p.region,.62,c.selected)
+        or p.contract_origin and "ДОГОВОРЫ" or p.knowledge_origin and "ПЕРЕДАЧА ЗНАНИЙ" or "ПРОЕКТЫ").."   /   РЕГИОН "..p.region,.62,c.selected)
     u.text(s,x,top-49,echo,.44,c.muted)
     local y=top-93
     if school then
@@ -1100,6 +1140,28 @@ function M.open_alliance(s,event,focus)
     s.scene_dirty=true
     return true
 end
+function M.open_knowledge(s,event,focus)
+    local drawn=s.knowledge_project_link
+    if not (drawn and drawn.target and drawn.world==s.world and drawn.slot==s.world_index
+        and drawn.event==event and type(focus)=="function") then return false end
+    local target=M.knowledge_target(s,event,true)
+    local verified=s.knowledge_project_link
+    if not (KnowledgeProjects.same(drawn.target,target)
+        and verified.year==drawn.year and verified.season==drawn.season and verified.sequence==drawn.sequence
+        and verified.paused==drawn.paused and verified.echo==drawn.echo) then return false end
+    local region=s.world.planet.map.regions[target.region]
+    if not (region and region.id==target.region and available_context(s)) then return false end
+    Navigation.show(s,"map")
+    if s.map_layers then s.map_layers.map="biome" end
+    s.layer,s.selected_region,s.region_species_pinned="biome",target.region,false
+    s.school_chapter_origin,s.school_project_link=nil,nil
+    open(s)
+    s.projects_sheet.knowledge_origin=verified -- no recipient selected
+    focus(s,target.region)
+    probe(s,"KNOWLEDGE CHOICES",event.id)
+    s.scene_dirty=true
+    return true
+end
 function M.open_school(s,event,enter)
     local drawn=s.school_project_link
     if not (drawn and drawn.region and drawn.world==s.world and drawn.slot==s.world_index
@@ -1198,12 +1260,14 @@ function M.action(s,action,persist,focus,return_house,return_paid,open_discovery
                 probe(s,"CONTRACT RETURN",p.contract_origin.id)
             elseif p.alliance_origin then
                 return_alliance(s,p.alliance_origin)
+            elseif p.knowledge_origin then
+                return_knowledge(s,p.knowledge_origin)
             end
         elseif action=="projects_discovery" then
             local a=p.discovery_link
             if type(open_discovery)=="function" and discovery_anchor(s,a) and p.page==a.page
                 and not (p.quote or p.result or p.duty_mode or p.active_page or p.house_choices
-                    or p.contract_origin or p.alliance_origin or p.paid_return or p.house_return)
+                    or p.contract_origin or p.alliance_origin or p.knowledge_origin or p.paid_return or p.house_return)
                 and s.pixel_paint and s.pixel_paint.cam.mode=="orbit" then
                 s.projects_preview=nil
                 local _,_,last=state(s)
@@ -1224,6 +1288,7 @@ function M.action(s,action,persist,focus,return_house,return_paid,open_discovery
             local _,active=visible_state(s,p)
             if active and #active>1 then p.active_page=1 end
         elseif action:match("^projects_duty_") then
+            if p.knowledge_origin then return true end
             DutyPanel.action(s,p,action,Turn,function(q)
                 local previous=s.world
                 local w,r=Turn.act_on_house_duty(previous,q,guarded_save(s,p,persist))
@@ -1260,6 +1325,7 @@ function M.action(s,action,persist,focus,return_house,return_paid,open_discovery
             p.page=p.page%n+1
         elseif action=="projects_confirm" and p.quote and not p.result then
             local q,flow=p.quote,p.flow
+            if p.knowledge_origin and (flow~="project" or not KnowledgeProjects.matches(p.knowledge_origin.target,q)) then return true end
             local previous=s.world
             local title=quote_view(previous,q,flow).title
             local commit=flow=="project" and Turn.support_project or Passage.commit(flow)

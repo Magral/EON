@@ -149,9 +149,10 @@ function M.resolve(w,line,p,when)
     local body=Portrait.reconstructed_body(line,p)
     local swimmer=body=="filter_b_swimming" or body=="filter_a_risen" or body=="filter_branch_upright"
     local fern=body=="fern_branch_walker"
-    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer or fern or body=="burrow_upright")
+    local tall=body=="grazer_upright"
+    local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer or fern or tall or body=="burrow_upright")
     local look=outfit(form,when,society.origin_year,milestones,mechanical,name,water_family(line,p))
-    if fern and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
+    if (fern or tall) and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
     if body=="burrow_upright" and look and (ids[look.source]~=1 or ids[look.material_source]~=1) then return end
     if hump and (not look or ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
     if body=="filter_branch_upright" and look and (ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end
@@ -309,11 +310,12 @@ function M.history(w,line,p)
     if mechanical then anchors[#anchors+1]=mechanical end
     table.sort(anchors,earlier) -- at most one per civic level plus one real era
     local rows,prev={},nil
-    local anchored_family=body=="fern_branch_walker" or swimmer_b
+    local tall=body=="grazer_upright"
+    local anchored_family=body=="fern_branch_walker" or swimmer_b or tall
     if anchored_family then
-        -- Blue swimmers compare managed filtration to metal, not the
-        -- earlier unfitted generic tools. Same adult evidence gate as land.
-        local start=swimmer_b and 2 or 1
+        -- For swimmers and tall grazers, only the previous local specialty
+        -- may be anchored before metal. Don't invent an earlier toolkit.
+        local start=(swimmer_b or tall) and 2 or 1
         local anchor=cultural_life_anchor(w,line,p,form,society.origin_year,milestones,mechanical,name,ids,start)
         if anchor then rows[1],prev=anchor,Portrait.civic_image(line,p,anchor.outfit) end
     end

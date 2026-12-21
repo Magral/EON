@@ -3783,11 +3783,21 @@ local function draw_science_panel(self,g)
     local v=active[self.technology_selected]
     add_button(self,g.width-g.margin-68,y,120,26,"ОБЩЕСТВО "..self.technology_selected.."/"..#active,"technology_next",false)
     local info=EON.Science.summary(self.world,v.id)
-    add_text(self,x,y-38,compact_species_name(Story.names.society(self.world,v),w*.80,.60),.60,COLORS.selected)
+    local name=Story.names.society(self.world,v)
     if not info then
+        add_text(self,x,y-38,compact_species_name(name,w*.80,.60),.60,COLORS.selected)
         add_text(self,x,y-85,"Научная статистика появится после годового цикла.",.53,COLORS.muted)
         return
     end
+    -- Read both halves of the dossier for the same selected society and era.
+    local era=v.technology and v.technology.era
+    local actual=type(era)=="number" and EON.Technology.eras()[era+1]
+    add_box(self,x,y-38,w-4,27,COLORS.panel_alt)
+    local owner=add_text(self,g.margin+13,y-38,compact_species_name(name,w*.48-15,.59),.59,COLORS.selected)
+    gui.set_pivot(owner,gui.PIVOT_W)
+    local period=actual and "ТЕКУЩАЯ ЭПОХА · "..actual.name or "ЭПОХА НЕ ЗАПИСАНА"
+    local title=add_text(self,g.width-g.margin-13,y-38,compact_species_name(period,w*.48-15,.45),.45,COLORS.text)
+    gui.set_pivot(title,gui.PIVOT_E)
 
     local gap=12
     local left_w,right_w=w*.521,w*.479-gap
@@ -3797,7 +3807,14 @@ local function draw_science_panel(self,g)
     local area_y,area_h=(top+bottom)*.5,top-bottom
     life_frame(self,left_x,area_y,left_w,area_h,COLORS.accent)
     life_frame(self,right_x,area_y,right_w,area_h,COLORS.border)
-    add_text(self,right_x,top-16,"ИССЛЕДОВАНИЯ И ОТКРЫТИЯ",.52,COLORS.accent)
+    local research_left,research_right=right_x-right_w*.5,right_x+right_w*.5
+    local badge_w=math.min(140,right_w*.34)
+    local research=add_text(self,research_left+13,top-16,compact_species_name(
+        "ИССЛЕДОВАНИЯ И ОТКРЫТИЯ",right_w-badge_w-34,.48),.48,COLORS.accent)
+    gui.set_pivot(research,gui.PIVOT_W)
+    local badge_x=research_right-badge_w*.5-10
+    add_box(self,badge_x,top-16,badge_w,19,COLORS.panel_alt)
+    add_text(self,badge_x,top-16,"УНИВЕРСИТЕТЫ · "..integer(info.universities),.38,COLORS.text)
     local region,leading=ChronicleArt.science_site(self.world,v)
     add_text(self,left_x,top-16,"ПОСЕЛЕНИЕ СЕЙЧАС",.52,COLORS.accent)
     local scene_top,scene_bottom=top-31,bottom+78
@@ -3819,12 +3836,17 @@ local function draw_science_panel(self,g)
         add_box(self,left_x,scene_y,left_w-6,scene_h,COLORS.panel_alt)
         add_text(self,left_x,scene_y,"НЕТ АКТИВНОГО ПОСЕЛЕНИЯ",.48,COLORS.muted)
     end
-    add_box(self,left_x,bottom+51,left_w-18,1,COLORS.border)
+    -- Keep teaching and recorded exchange separate from the research list.
     -- Science counts universities as both active institutions and universities.
     local schools=math.max(0,(tonumber(info.schools) or 0)-(tonumber(info.universities) or 0))
-    add_text(self,left_x,bottom+35,"ШКОЛЫ "..integer(schools).."  ·  УНИВЕРСИТЕТЫ "..
-        integer(info.universities),.45,COLORS.text)
-    add_text(self,left_x,bottom+15,"ОБМЕН ЗНАНИЯМИ "..number(info.exchange),.40,COLORS.muted)
+    local strip_w=left_w-18
+    local teaching,exchange=left_x-strip_w*.25,left_x+strip_w*.25
+    add_box(self,left_x,bottom+26,strip_w,44,COLORS.panel_alt)
+    add_box(self,left_x,bottom+26,1,34,COLORS.border)
+    add_text(self,teaching,bottom+35,"ОБУЧЕНИЕ",.38,COLORS.accent)
+    add_text(self,teaching,bottom+16,"ШКОЛЫ · "..integer(schools),.48,COLORS.text)
+    add_text(self,exchange,bottom+35,"ОБМЕН ЗНАНИЯМИ",.38,COLORS.muted)
+    add_text(self,exchange,bottom+16,number(info.exchange),.48,COLORS.text)
 
     -- Only a unique, saved research focus becomes the lead card. With no
     -- such focus the dossier retains the ordinary order and equal weights.
@@ -4150,12 +4172,19 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local observations=require "scripts.chronicle_situation_view"
     local civic=EON.Chronicle.civic_founding(event)
     local observed=observations.read(event,self.world,civic)
+    local move_story=require("scripts.chronicle_move_story").read(self.world,event,project)
+    if move_story then
+        cause=cause or move_story.prior
+        effect=effect or move_story.next
+    end
     local alliance=observed and observed.alliance
     if alliance and alliance.peace and not cause then cause=alliance.peace end
     local edit=ChronicleView.timeline_edit(self.world,event,observed,EON.Biomes)
     if observed then
-        observations.draw(self,ix,heading-192,image_width,287,observed,
-            {box=add_box,text=add_text,colors=COLORS})
+        local ui={box=add_box,text=add_text,colors=COLORS}
+        if not (move_story and require("scripts.chronicle_move_story").draw(self,move_story,ix,heading-192,image_width,287,observed,ui)) then
+            observations.draw(self,ix,heading-192,image_width,287,observed,ui)
+        end
         if self.android_probe and self.last_observation_view~=event.id then
             self.last_observation_view=event.id
             local prefix=observed.origin=="creator" and "EON CHRONICLE CREATOR EFFECT OPEN" or "EON CHRONICLE OBSERVATION OPEN"
@@ -4284,6 +4313,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             end
         end
     end
+    if move_story then
+        voice_title=move_story.title or voice_title
+        voice_body=move_story.body or voice_body
+    end
     local stamp="ГОД "..event.year.."  ·  "..(discovery and discovery.society and compact_species_name(discovery.society,tw-100,.53) or place)
     if origin_scene then stamp=stamp.."  ·  ЖИТЕЛЕЙ: "..event.society_origin.headcount end
     if edit and edit.region and edit.family then stamp=stamp.."  ·  РЕГИОН "..edit.region end
@@ -4375,6 +4408,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 or project and project.support_project==cause and "ПОДДЕРЖКА ОБМЕНА"
                 or previous_research and cause.id==previous_research.id and "ПРЕЖНЕЕ ИССЛЕДОВАНИЕ"
                 or project and project.prepared_by==cause and "ПЕРЕОСНАЩЕНИЕ"
+                or move_story and move_story.prior==cause and "ПРЕЖНИЙ ПРИЁМ"
                 or chapter_inheritance and chapter_inheritance.link==cause and "НАСЛЕДИЕ ПРЕЖНЕГО ОБЩЕСТВА"
                 or rebuilding and rebuilding.previous==cause
                     and (rebuilding.kind=="rebuilding" and "НАЧАЛО УПАДКА" or "НАЧАЛО ВОССТАНОВЛЕНИЯ")
@@ -4399,6 +4433,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 print(("EON CHRONICLE LESSON WORK lesson=%d work=%d field=%s"):format(
                     event.id,effect.id,completed_joint.field))
             end
+        elseif move_story and move_story.next==effect then
+            local label=effect.kind=="civic_arrival" and "СНОВА ПРИНЯЛИ ПЕРЕСЕЛЕНЦЕВ" or "ПОЗДНЕЕ · СОСТОЯВШИЙСЯ УРОК"
+            draw_link(visible_cause and heading-281 or heading-219,label,effect,"Запись о том же поселении")
         elseif chapter_inheritance and chapter_inheritance.next==effect then
             draw_link(heading-281,"ПОЗДНЯЯ ЗАПИСЬ",effect,"Новое общество унаследовало часть знаний")
         elseif rebuilding and rebuilding.next==effect then
@@ -4415,6 +4452,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         else
             draw_link(effect_y or (disaster and heading-322 or heading-281),disaster and "СВЯЗАННАЯ ЗАПИСЬ" or "ПОСЛЕДСТВИЕ",effect)
         end
+    end
+    if move_story and move_story.origin and not visible_effect then
+        draw_link(visible_cause and heading-281 or heading-219,"ОСНОВАНИЕ ПОСЁЛКА",move_story.origin,"Запись о переселенцах")
     end
     if grouped then
         if self.history_group_anchor~=event.id then
@@ -4501,6 +4541,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 actions[#actions+1]={"К ДОГОВОРАМ","history_contract_choices"}
             elseif alliance and projects.alliance_target(self,event) then
                 actions[#actions+1]={"К ПРОЕКТУ ОБМЕНА","history_alliance_exchange"}
+            elseif projects.knowledge_target(self,event) then
+                actions[#actions+1]={"К ПЕРЕДАЧЕ ЗНАНИЙ","history_knowledge_choices"}
             end
         end
         actions[#actions+1]={"СЛЕДУЮЩЕЕ СОБЫТИЕ","turn_go"}
@@ -7181,19 +7223,20 @@ local function apply_action(self, action)
         self.history_reading_site=nil
     end
     if action=="history_school_projects" or action=="history_lesson_joint" or action=="history_contract_choices"
-        or action=="history_alliance_exchange" then
+        or action=="history_alliance_exchange" or action=="history_knowledge_choices" then
         local e=ChronicleView.links(self.world,self.history_event)
         local school=action=="history_school_projects"
         if e and require("pixel.scene").enabled() and (not school or TurnUI.can_continue_chapter(self)) then
             local Panel=require "scripts.strategic_project_panel"
             local exchange=action=="history_alliance_exchange"
+            local knowledge=action=="history_knowledge_choices"
             local open=school and Panel.open_school or action=="history_contract_choices" and Panel.open_contract
-                or exchange and Panel.open_alliance or Panel.open_lesson
+                or exchange and Panel.open_alliance or knowledge and Panel.open_knowledge or Panel.open_lesson
             local function focus(host,r)
                 require("pixel.scene").focus(host,r,"PROJECTS")
                 sync_audio(host)
             end
-            open(self,e,exchange and focus or function(host,r)
+            open(self,e,(exchange or knowledge) and focus or function(host,r)
                 Navigation.show(host,"map")
                 host.map_layers.map,host.layer="biome","biome"
                 host.selected_region,host.region_species_pinned=r,false

@@ -266,7 +266,7 @@ local function read_project(e,entries)
         and near(total.knowledge,m.knowledge) then
         local course=prepared_lesson(e,d,m,entries)
         local before=course and ("Подготовку к уроку закончили в %d-м. "):format(course.year) or ""
-        return {title="Урок у соседей",recipient=d.destination,
+        return {title="Урок у соседей",recipient=d.destination,preparation=course,
             completed_joint=later_joint(e,d,entries),
             body=before.."Оба поселения выделили материалы на урок. "
                 .."Теперь часть того, что знали в школе, знают и в соседнем посёлке."}

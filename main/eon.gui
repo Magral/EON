@@ -70,6 +70,10 @@ textures {
   texture: "/hybrid/figure_grazer_upright.atlas"
 }
 textures {
+  name: "figure_grazer_tall_metal"
+  texture: "/hybrid/figure_grazer_tall_metal.atlas"
+}
+textures {
   name: "figure_grazer_hump"
   texture: "/hybrid/figure_grazer_hump.atlas"
 }

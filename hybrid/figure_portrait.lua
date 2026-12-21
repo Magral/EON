@@ -417,7 +417,8 @@ function M.civic_frame(l,p,era)
     end
     if f.file=="grazer_upright" then
         local c=require "scripts.civic_technology_rules"
-        return era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name
+        return (era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
+            or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name)
     end
     if era.kit==1 then return era.material=="local_stock" end
     -- Worked stock is shared by farming, grazing and filtration. Match the
@@ -451,6 +452,7 @@ function M.civic_image(l,p,era)
     end
     if f=="plant" and era.kit==2 then return "citizen_plant_cultivation" end
     if M.reconstructed_body(l,p)=="grazer_upright" then
+        if era.kit==3 then return "citizen_grazer_upright_metal" end
         return era.kit==1 and "citizen_grazer_upright_tools" or "citizen_grazer_upright_ranges"
     end
     if M.reconstructed_body(l,p)=="grazer_hump" then
@@ -475,6 +477,7 @@ local pairs_for_gallery={
     citizen_fern_branch_field="citizen_fern_branch_metal",
     citizen_grazer_a="citizen_grazer_ranges",
     citizen_grazer_upright_tools="citizen_grazer_upright_ranges",
+    citizen_grazer_upright_ranges="citizen_grazer_upright_metal",
     citizen_grazer_hump_tools="citizen_grazer_hump_ranges",
     citizen_grazer_hump_ranges="citizen_grazer_hump_metal",
     citizen_filter_b_bed="citizen_filter_b_frame",
@@ -657,6 +660,10 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
         if civic=="citizen_fern_branch_field" then sw,sh,left,top=160,182,560,270 end
         if civic=="citizen_fern_branch_metal" then sw,sh,left,top=147,170,0,456 end
         local overlay_texture=spec.texture or texture
+        if civic=="citizen_grazer_upright_metal" then
+            sw,sh,left,top=484,418,108,203
+            overlay_texture="figure_grazer_tall_metal"
+        end
         if civic=="citizen_grazer_hump_metal" then
             sw,sh,left,top=506,420,177,198
             overlay_texture="figure_grazer_hump_metal"
