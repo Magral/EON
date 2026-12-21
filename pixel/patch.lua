@@ -6,10 +6,23 @@ local floor,sqrt,sin,abs=math.floor,math.sqrt,math.sin,math.abs
 local function mix(a,b,t)return a+(b-a)*t end
 local function color(a,b,t) return {mix(a[1],b[1],t),mix(a[2],b[2],t),mix(a[3],b[3],t)} end
 local function shade(a,m)return {clamp(a[1]*m,0,1),clamp(a[2]*m,0,1),clamp(a[3]*m,0,1)}end
-local function face(c,base,drop,slope,soften)
- if not soften then return shade(c,base) end
+-- Snow blankets neighbouring shallow steps. Keep the facet and its
+-- collision/bed height, but let its light follow the continuous slope.
+-- A true ledge, rock/snow edge or shoreline keeps the stock face.
+local function snow_step(a,b,drop)
+ if drop>.70 or a[8]<=.62 or b[8]<=.62 or b[1]<=0 then return 0 end
+ local raw=abs(a[9]-b[9])
+ return clamp((math.min(a[8],b[8])-.62)/.22,0,1)*clamp((.59-raw)/.29,0,1)
+  *clamp((.90-drop)/.53,0,1)
+end
+local function face(c,base,drop,slope,soften,a,b,snow_slope)
  -- Real escarpments retain shadow; tiny quantization steps are not cliffs.
- return shade(c,mix(1+slope-.065,base,clamp((drop-.30)/1.44,0,1)))
+ if soften then base=mix(1+slope-.065,base,clamp((drop-.30)/1.44,0,1)) end
+ if snow_slope then
+  local weight=snow_step(a,b,drop)
+  if weight>0 then base=mix(base,1+snow_slope-.033-drop*.047,weight) end
+ end
+ return shade(c,base)
 end
 local function r(i,j,k)
  local x=(i*18679+j*24281+k*971)%65521
@@ -159,7 +172,7 @@ function M.chunk(ctx,cx,cz)
     base=color(base,mineral,dry*(.23+exposure*.68))
     light=mix(light,.60+sun*.48+var*.023,dry)
    end
-   return {y,shade(base,light),h,m,t,var,crest,ice}
+   return {y,shade(base,light),h,m,t,var,crest,ice,peak}
   end
   -- Displace the *material* only: ledges, wet/dry topology and ice stay put.
   local width=.041+.027*(1-grade)
@@ -425,6 +438,16 @@ function M.chunk(ctx,cx,cz)
    local y,c=a[1],a[2]
    local l,ri,lo,hi=grid[k-1][1],grid[k+1][1],grid[k-stride][1],grid[k+stride][1]
    local slope=clamp((hi-lo)*.036+(ri-l)*.025,-.18,.23)
+   local snow_slope
+   if kind=="temperate" and y>0 and a[8]>.62 then
+    local W,E,N,S=grid[k-1],grid[k+1],grid[k-stride],grid[k+stride]
+    if W[9] and E[9] and N[9] and S[9] then
+     snow_slope=clamp((S[9]-N[9])*.036+(E[9]-W[9])*.025,-.18,.23)
+     local smooth=math.min(snow_step(a,W,abs(y-l)),snow_step(a,E,abs(y-ri)),
+      snow_step(a,N,abs(y-lo)),snow_step(a,S,abs(y-hi)))
+     if smooth>0 then slope=mix(slope,snow_slope,smooth) end
+    end
+   end
    local surface=shade(c,1+slope)
    if kind=="temperate" and y==0 then surface[4]=a[8] end
    local a0,a1,a2,a3=corners[k],corners[k+1],corners[k+stride+1],corners[k+stride]
@@ -444,10 +467,10 @@ function M.chunk(ctx,cx,cz)
     top(x,y,z,xx-x,zz-z,surface)
    end
    local soften=kind=="temperate" and a[3]>=.027 and a[8]<.70
-   if y>l then edge(x,zz,x,z,l,y,a3,a0,face(c,.82-.10*a[7],y-l,slope,soften)) end
-   if y>ri then edge(xx,z,xx,zz,ri,y,a1,a2,face(c,.64-.10*a[7],y-ri,slope,soften)) end
-   if y>lo then edge(x,z,xx,z,lo,y,a0,a1,face(c,.77-.10*a[7],y-lo,slope,soften)) end
-   if y>hi then edge(xx,zz,x,zz,hi,y,a2,a3,face(c,.73-.09*a[7],y-hi,slope,soften)) end
+   if y>l then edge(x,zz,x,z,l,y,a3,a0,face(c,.82-.10*a[7],y-l,slope,soften,a,grid[k-1],snow_slope)) end
+   if y>ri then edge(xx,z,xx,zz,ri,y,a1,a2,face(c,.64-.10*a[7],y-ri,slope,soften,a,grid[k+1],snow_slope)) end
+   if y>lo then edge(x,z,xx,z,lo,y,a0,a1,face(c,.77-.10*a[7],y-lo,slope,soften,a,grid[k-stride],snow_slope)) end
+   if y>hi then edge(xx,zz,x,zz,hi,y,a2,a3,face(c,.73-.09*a[7],y-hi,slope,soften,a,grid[k+stride],snow_slope)) end
    if foam[k] then
     local stripe=color(c,c_foam,.21+.16*a[7]);stripe[4]=a[8]
     top(x+dt*.12,.024,z+dt*(.20+.47*a[6]),dt*(.42+.35*a[6]),dt*.09,stripe)

@@ -5976,7 +5976,14 @@ local function draw_creator_decision_modal(self,g)
     local card_h=math.min(154,h*.34)
     local card_y=y-h*.238
     local goals=require "scripts.creator_civic_goal"
-    local goal=w>=700 and goals.lines(goals.read(self.world,situation))
+    local recorded_goal=w>=700 and goals.read(self.world,situation)
+    local goal=goals.lines(recorded_goal)
+    local owner
+    if goal then
+        for _,society in ipairs(self.world.civilization.societies) do
+            if society.id==recorded_goal.society_id then owner=society; break end
+        end
+    end
     local facts_h=goal and (goal.stocks and 64 or 39)
     local facts_bottom=card_y+card_h*.5+5
     local gold=vmath.vector4(.78,.56,.28,1)
@@ -6025,11 +6032,45 @@ local function draw_creator_decision_modal(self,g)
     if goal then
         local top=facts_bottom+facts_h
         add_box(self,x,top-facts_h*.5,banner_w,facts_h,vmath.vector4(.035,.075,.095,.98))
-        add_text(self,x,top-10,caption,.43,COLORS.muted)
-        add_text(self,x,top-24,goal.title,.48,COLORS.text)
-        if goal.stocks then
-            add_text(self,x,top-38,goal.stocks,.43,COLORS.muted)
-            add_text(self,x,top-52,goal.note,.44,COLORS.selected)
+        local name=owner and Story.names.society(self.world,owner)
+        if name then name=name:gsub("^Общество: ","",1) end
+        if name and name~="" then
+            -- A verified recipient and the current condition are two different
+            -- reads. Keep both in the existing panel; do not imply a site.
+            local left=x-banner_w*.5
+            local split=left+banner_w*.35
+            local left_width=split-left-28
+            local right_width=left+banner_w-split-28
+            local bx,rx=left+14,split+14
+            local pixels=self.view=="map" and 1.20 or 1.3
+            local font=gui.get_font_resource(self.view=="map" and "planet" or "default")
+            local function field(tx,ty,value,width,scale,color)
+                local m=resource.get_text_metrics(font,value)
+                local fit=math.min(scale,width/(math.max(1,m.width)*pixels))
+                gui.set_pivot(add_text(self,tx,ty,value,fit,color),gui.PIVOT_W)
+            end
+            add_box(self,split,top-facts_h*.5,1,facts_h-12,vmath.vector4(.15,.27,.32,1))
+            if goal.stocks then
+                field(bx,top-12,"ОБЩЕСТВО",left_width,.42,COLORS.accent)
+                field(bx,top-31,name,left_width,.68,COLORS.text)
+                field(bx,top-50,"Технологический уровень "..integer(owner.tech_level),left_width,.43,COLORS.muted)
+                field(rx,top-13,goal.title,right_width,.55,COLORS.text)
+                field(rx,top-32,goal.stocks,right_width,.45,COLORS.muted)
+                field(rx,top-51,goal.note,right_width,.49,COLORS.selected)
+            else
+                field(bx,top-11,"Общество: "..name,left_width,.55,COLORS.text)
+                local knowledge=(("%.2f"):format(owner.knowledge):gsub("0+$",""):gsub("%.$",""):gsub("%.",","))
+                field(bx,top-27,"Знания "..knowledge.." · Технологический уровень "
+                    ..integer(owner.tech_level),left_width,.42,COLORS.muted)
+                field(rx,top-19,goal.title,right_width,.55,COLORS.text)
+            end
+        else
+            add_text(self,x,top-10,caption,.43,COLORS.muted)
+            add_text(self,x,top-24,goal.title,.48,COLORS.text)
+            if goal.stocks then
+                add_text(self,x,top-38,goal.stocks,.43,COLORS.muted)
+                add_text(self,x,top-52,goal.note,.44,COLORS.selected)
+            end
         end
     else
         add_box(self,x,y-13,banner_w,31,vmath.vector4(.035,.075,.095,.98))

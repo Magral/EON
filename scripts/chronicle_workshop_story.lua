@@ -51,6 +51,31 @@ local function paid(world,source,summary,entries)
         and near(fact.material_after,full.material_after) and near(fact.industry_added,full.industry_added)) then return end
     return recorded_worker(world,source,e,a),full,fact
 end
+local function local_spend(m,receipt)
+    return type(m.ordinary_town_spend)=="number" and m.ordinary_town_spend>0
+        and m.ordinary_town_spend<math.huge and near(receipt.ordinary_town_spend,m.ordinary_town_spend)
+end
+
+-- The personal reader can use the same observed expense as the Chronicle,
+-- but never infer it from a later stock or an appointment without payment.
+function M.confirm_local_spend(world,entry)
+    local entries=world and world.chronicle and world.chronicle.entries
+    local holder=House.evidence(entry)
+    if not (holder and holder.family=="craft" and not entry.compact_evidence
+        and type(entries)=="table" and world.meta and type(world.meta.year)=="number") then return end
+    local done
+    for _,e in ipairs(entries) do
+        if type(e)=="table" and e.kind=="strategic_finished" and type(e.data)=="table" and e.data.id==holder.project then
+            if done then return end
+            done=e
+        end
+    end
+    local summary=done and Project.read(done,entries)
+    if not (summary and summary.paid_entry==entry) then return end
+    local name,m,receipt=paid(world,done,summary,entries)
+    if name and local_spend(m,receipt) then return true end
+end
+
 function M.read(world,e,result)
     local entries=world and world.chronicle and world.chronicle.entries
     if not (type(entries)=="table" and world.meta and type(world.meta.year)=="number"
@@ -58,8 +83,7 @@ function M.read(world,e,result)
         and type(e.year)=="number" and e.year<=world.meta.year and result and kept(entries,e)) then return end
     if e.data.family=="workshop_retool" then
         local name,m,receipt=paid(world,e,result,entries)
-        if name and type(m.ordinary_town_spend)=="number" and m.ordinary_town_spend>0
-            and m.ordinary_town_spend<math.huge and near(receipt.ordinary_town_spend,m.ordinary_town_spend) then
+        if name and local_spend(m,receipt) then
             return ("Обычные работы уже потребовали часть запасов. Из того, что осталось, поселение оплатило оснащение мастерской; за него отвечал %s. После этой работы производство усилилось."):format(name)
         end
     elseif e.data.family=="workshop_practical" then

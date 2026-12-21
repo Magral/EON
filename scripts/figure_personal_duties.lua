@@ -207,6 +207,19 @@ function M.pair_action(self,v,row,anchor,action,prior_stage)
     return false
 end
 
+-- Only verified transfers get this scene. Ordinary annual work and the
+-- recipient's named paid duty are separate, even though both used this stock.
+local function handover_scene(w,v,document,previous)
+    if not (previous and document.industry
+        and require("scripts.chronicle_workshop_story").confirm_local_spend(w,document.paid_fact)) then return end
+    local action=v.person.name.." принял поручение: переоснастить мастерскую. Часть местного запаса уже ушла на обычные работы."
+    local result="Посёлок выделил часть оставшихся материалов. Теперь общество могло производить больше."
+    if previous.status=="dead" and previous.death_year==document.paid_fact.year then
+        result="Общество могло производить больше. Того, кто передал дело, не стало в том же году."
+    end
+    return action,result
+end
+
 function M.draw(self,v,g,state,rows,ui)
     local C,row=ui.colors,rows[state.index]
     local anchor=state.anchor or state
@@ -250,10 +263,11 @@ function M.draw(self,v,g,state,rows,ui)
         local from=ui.transfer and ui.transfer(self,v,row)
         local extra=from and 22 or 0
         if from then ui.text(self,dx,top-59,"КТО ПЕРЕДАЛ ДЕЛО: "..from.name,.53,C.accent) end
+        local first,last=handover_scene(self.world,v,document,from)
         ui.text(self,dx,top-62-extra,"ЗА ЧТО ОТВЕЧАЛ",.48,C.accent)
-        ui.wrap(self,dx,top-77-extra,dw-49,document.did,.57,C.text)
+        ui.wrap(self,dx,top-77-extra,dw-49,first or document.did,.57,C.text)
         ui.text(self,dx,top-118-extra,"ЧТО ИЗМЕНИЛОСЬ",.48,C.accent)
-        ui.wrap(self,dx,top-134-extra,dw-49,document.effect,.57,C.text)
+        ui.wrap(self,dx,top-134-extra,dw-49,last or document.effect,.57,C.text)
         if document.fact then
             ui.text(self,dx,top-172-extra,document.fact,.45,C.accent)
         end
