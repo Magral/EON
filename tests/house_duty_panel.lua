@@ -18,9 +18,11 @@ local function never() error("read/leave changed the world") end
 local function press(a,f) UI.action(h,p,a,T,f or never) end
 local function draw(width)
     local nodes,raw={},{}
+    local notice_y
     local function text(_,x,y,v)
         assert(x>=0 and x<=width and y>=0 and y<=540 and type(v)=="string")
         raw[#raw+1]=v
+        if v:find("Можно поддержать обмен:",1,true) then notice_y=y end
     end
     local u={colors={},button=function(_,x,y,w,height,v,id)
         assert(x-w*.5>=0 and x+w*.5<=width and y-height*.5>=0 and y+height*.5<=540)
@@ -34,6 +36,9 @@ local function draw(width)
     local function scene(_,_,_,height)return width*.5,270+height*.5,270-height*.5,math.min(620,width-36)end
     local function wrap(_,_,x,y,_,v)text(nil,x,y,v)end
     assert(UI.draw(h,p,{},u,T,scene,wrap,tostring,{title="Дело рода",site="Поселение региона 75"}))
+    if notice_y and nodes.projects_duty_row_3 then
+        assert(nodes.projects_duty_row_3.y-nodes.projects_duty_row_3.h*.5-notice_y>=22,"replacement overlaps last row")
+    end
     return nodes,table.concat(raw," ")
 end
 assert(#UI.choices(h,p,{family="research",available=true},T)==0)
@@ -108,4 +113,65 @@ local gone,not_live=draw(960)
 assert(gone.projects_duty_back and not gone.projects_duty_withdraw)
 assert(not_live:find("больше не действует",1,true) and not not_live:find("Уже потрачено",1,true))
 assert(h.world.meta.year==120 and h.world.chronicle.sequence==17)
+-- Replacement offers are checked on both accepted snapshots, never committed here.
+local function replacement_world(sequence)
+    local regions,societies,towns={},{},{}
+    for r=72,80 do
+        regions[r]={id=r,biome=r==77 and "ocean" or "temperate_forest"}
+        societies[#societies+1]={id="c"..r,population=20}
+        towns[#towns+1]={id="t"..r,region_id=r,civilization_id="c"..r,population=20}
+    end
+    return {meta={year=120},planet={climate={season_index=1},map={regions=regions}},
+        creator={influence=93.05},chronicle={sequence=sequence},civilization={societies=societies,settlements=towns}}
+end
+local before,after=replacement_world(17),replacement_world(18)
+local function quote(r,stamp)
+    return {family="partnership",actor="c75",town="t75",region=75,other="t"..r,destination=r,
+        partner="c"..r,key="partnership/t75/t"..r.."/-",stamp=stamp,available=true}
+end
+local wrong=quote(74,"after");wrong.actor="other"
+local bad_biome=quote(70,"after")
+T.strategic_offers=function(w,r)
+    assert(r==75)
+    if w==before then return {quote(73,"before")} end
+    return {quote(80,"after"),wrong,bad_biome,quote(76,"after"),quote(72,"after"),
+        quote(72,"after"),quote(77,"after"),quote(73,"changed-stamp")}
+end
+h.world,h.world_index,h.selected_region=before,1,75
+p.world,p.slot,p.region=before,1,75
+rows={{id="d",town="t75",region=75,family="partnership",title="Поддержать обмен",house_name="Номам",
+    person_name="Ориель",completed=1,work=2,deadline=124,handoffs={},withdraw=remove,
+    terms={family="partnership",region=75,cost=8,materials=.04,paid=.04,destination=76}}}
+p.duty_cache=nil
+UI.clear(p)
+press("projects_duty_open");draw(960);press("projects_duty_row_1");press("projects_duty_withdraw")
+press("projects_duty_apply",function()return false,"house_duty_save_failed"end)
+assert(not p.duty_replacement)
+local commits=0
+press("projects_duty_apply",function(raw)
+    assert(raw==remove and h.world==before)
+    commits=commits+1
+    h.world,p.world,p.duty_cache=after,after,nil
+    rows={}
+    for i=1,3 do
+        rows[i]={id="control"..i,region=75,family="workshop_retool",title="Мастерская",house_name="Номам",person_name="Ориель"}
+    end
+    return true
+end)
+press("projects_duty_apply");assert(commits==1)
+for _,width in ipairs({960,1200}) do
+    local btn,copy=draw(width)
+    assert(btn.projects_duty_back.label=="К ПРОЕКТАМ" and btn.projects_duty_row_3)
+    assert(copy:find("Можно поддержать обмен: Океан · регион 77.",1,true))
+end
+for _,field in ipairs({{after.meta,"year",121},{after.planet.climate,"season_index",2},
+    {after.chronicle,"sequence",19},{after.creator,"influence",85.05},{h,"world_index",2},{h,"selected_region",80},{h,"world",before}}) do
+    local t,k,new=unpack(field);local original=t[k];t[k]=new
+    local btn,copy=draw(960)
+    assert(btn.projects_duty_back.label=="НАЗАД" and not copy:find("Можно поддержать обмен:",1,true))
+    t[k]=original
+end
+press("projects_duty_back")
+assert(not p.duty_replacement and not p.duty_mode and commits==1)
+print("EON HOUSE DUTY REPLACEMENT PASS edge validation, stable keys, full page and accepted snapshots")
 print("EON HOUSE DUTY PANEL PASS responsive choices, same-name people, explicit confirmation, stale write, keep/back, handoff and withdraw")

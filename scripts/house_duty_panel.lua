@@ -19,6 +19,7 @@ local function snapshot(s,p)
 end
 function M.clear(p)
     p.duty_mode,p.duty_page,p.duty_id,p.duty_pick,p.duty_visible,p.duty_error,p.duty_notice=nil,nil,nil,nil,nil,nil,nil
+    p.duty_replacement=nil
 end
 function M.choices(s,p,q,Turn)
     if not (q and allowed[q.family] and q.available==true and type(Turn.house_duty_candidates)=="function") then return {} end
@@ -48,6 +49,81 @@ end
 local function action_quote(q,command,row)
     return type(q)=="table" and q.command==command and q.id==row.id and q.region==row.region
         and key(q.key) and q.stamp~=nil and (command=="withdraw" or key(q.target_name))
+end
+-- Compare the exact local quotes around a completed withdrawal, never their stamps.
+local function settlement_at(w,id,region,actor)
+    if not (key(id) and key(actor)) then return end
+    local found
+    for _,town in ipairs(w.civilization.settlements) do
+        if town.id==id then
+            if found or town.region_id~=region or town.civilization_id~=actor
+                or not number(town.population) or town.population<=0 then return end
+            found=town
+        end
+    end
+    if not found then return end
+    local active
+    for _,society in ipairs(w.civilization.societies) do
+        if society.id==actor then
+            if active or society.extinct or not number(society.population) or society.population<=0 then return end
+            active=true
+        end
+    end
+    return active and found or nil
+end
+local function alternatives(w,p,T,row)
+    local result,seen={},{}
+    local regions=w.planet.map.regions
+    local biomes=require("scripts.eon").Biomes
+    for _,q in ipairs(T.strategic_offers(w,p.region) or {}) do
+        if type(q)=="table" and q.family=="partnership" and q.town==row.town and q.region==p.region and key(q.key) then
+            local dest=q.destination
+            local r=number(dest) and dest%1==0 and dest>0 and regions[dest]
+            local biome=r and r.id==dest and biomes[r.biome]
+            if seen[q.key] then
+                result[q.key]=false
+            elseif q.available==true and key(q.stamp) and biome and key(biome.name)
+                and dest~=p.region and dest~=row.terms.destination and q.other~=row.town
+                and settlement_at(w,row.town,p.region,q.actor)
+                and settlement_at(w,q.other,dest,q.partner) then
+                result[q.key]={region=dest,biome=biome.name}
+            end
+            seen[q.key]=true
+        end
+    end
+    return result
+end
+local function replacement_context(s,p)
+    local w=s.world
+    if not (w and p.world==w and p.slot==s.world_index and p.region==s.selected_region) then return end
+    return {world=w,slot=p.slot,region=p.region,year=w.meta.year,season=w.planet.climate.season_index,
+        sequence=w.chronicle.sequence,echo=w.creator.influence}
+end
+local function capture_alternatives(s,p,T,row)
+    if row.family~="partnership" or not row.terms or not number(row.terms.destination)
+        or not key(row.town) or type(T.strategic_offers)~="function" then return end
+    local before=replacement_context(s,p)
+    if before then before.offers=alternatives(before.world,p,T,row);return before end
+end
+local function find_replacement(s,p,T,row,before)
+    local now=before and replacement_context(s,p)
+    if not now or before.world==now.world or before.slot~=now.slot or before.region~=now.region
+        or before.year~=now.year or before.season~=now.season or before.echo~=now.echo then return end
+    local chosen,chosen_key
+    for k,item in pairs(alternatives(now.world,p,T,row)) do
+        if item and before.offers[k]==nil and (not chosen or item.region<chosen.region
+            or item.region==chosen.region and k<chosen_key) then chosen,chosen_key=item,k end
+    end
+    if not chosen then return end
+    now.label=("Можно поддержать обмен: %s · регион %d."):format(chosen.biome,chosen.region)
+    return now
+end
+local function shown_replacement(s,p)
+    local note,w=p.duty_replacement,s.world
+    if note and not p.duty_error and note.world==w and p.world==w and note.slot==p.slot and p.slot==s.world_index
+        and note.region==p.region and p.region==s.selected_region and note.year==w.meta.year
+        and note.season==w.planet.climate.season_index and note.sequence==w.chronicle.sequence
+        and note.echo==w.creator.influence then return note.label end
 end
 local function fee(q,num)
     return q.cost>0 and (num(q.cost).." ЭХО") or "БЕЗ ЭХА"
@@ -103,7 +179,9 @@ function M.draw(s,p,g,u,T,scene,wrap,num,offer)
     local x,top,bottom,w=scene(s,g,u,tall and 414 or 320)
     local function text(y,a,scale,color) wrap(s,u,x,y,w-48,a,scale or .53,color or c.text) end
     local function btn(dx,y,width,a,k,active) return u.button(s,x+dx,y,width,34,a,k,active) end
-    local function back() btn(-w*.34,bottom+24,math.min(151,w*.24),"НАЗАД","projects_duty_back",false) end
+    local function back(caption)
+        btn(-w*.34,bottom+24,math.min(151,w*.24),caption or "НАЗАД","projects_duty_back",false)
+    end
     local function readout(q,live,y)
         local funds,materials,purpose,next_step=terms(q,live,num)
         if funds then text(y,funds,.48,c.accent);y=y-23 end
@@ -153,11 +231,15 @@ function M.draw(s,p,g,u,T,scene,wrap,num,offer)
     elseif mode=="list" then
         text(top-27,"ПОРУЧЕНИЯ РОДАМ",.62,c.selected)
         text(top-58,"РЕГИОН "..p.region.." · ВРЕМЯ СТОИТ",.45,c.muted)
+        local replacement=p.duty_notice and shown_replacement(s,p)
         if p.duty_notice then text(bottom+65,p.duty_notice,.49,c.accent) end
+        -- The third list row ends at bottom+112; one line above the
+        -- withdrawal receipt fits below every row, even on a full page.
+        if replacement then text(bottom+88,replacement,.47,c.text) end
         local rows=M.rows(s,p,T)
         if #rows==0 then text(top-127,"Здесь больше нет действующих поручений.",.51,c.muted)
         else selectable(rows,function(a)return a.title.."  ·  "..a.person_name end) end
-        back()
+        back(replacement and "К ПРОЕКТАМ" or nil)
         if p.paid_return then btn(0,bottom+24,math.min(198,w*.30),"К ЛИЧНОМУ ДЕЛУ","projects_close",false)
         elseif p.house_return then btn(0,bottom+24,math.min(151,w*.24),"К РОДУ","projects_close",false) end
     else
@@ -242,10 +324,12 @@ function M.action(s,p,a,T,commit)
     elseif a=="projects_duty_apply" and (mode=="handoff" or mode=="withdraw") then
         local q,row=p.duty_pick,active(s,p,T)
         if row and action_quote(q,mode,row) then
+            local before=mode=="withdraw" and capture_alternatives(s,p,T,row)
             local ok,reason=commit(q)
             if ok then
                 local message=mode=="handoff" and ("Поручение передано: "..q.target_name..".") or "Незавершённые работы сняты."
-                M.clear(p);p.duty_mode,p.duty_notice="list",message
+                local replacement=find_replacement(s,p,T,row,before)
+                M.clear(p);p.duty_mode,p.duty_notice,p.duty_replacement="list",message,replacement
             else
                 p.duty_error=reason=="house_duty_save_failed" and "Сохранить не удалось. Поручение не изменено."
                     or "Условия изменились. Вернись к списку и проверь поручение."
