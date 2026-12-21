@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="100" viewBox="756 326 140 100">
+  <title>Ранние орудия: расщеплённая рейка и каменный резец</title>
+  <defs>
+    <linearGradient id="wood" x2="85%" y2="100%"><stop stop-color="#dfbe76"/><stop offset=".37" stop-color="#a97a4b"/><stop offset="1" stop-color="#62473b"/></linearGradient>
+    <linearGradient id="blade" x2="100%" y2="85%"><stop stop-color="#ded0ab"/><stop offset=".43" stop-color="#8f9c91"/><stop offset="1" stop-color="#44555a"/></linearGradient>
+  </defs>
+  <!-- The handle begins inside the lower frond's positive gap. Nothing is
+       overlaid on the face, shoulder, natural fin or filter fringe. -->
+  <path d="M771 348 Q785 344 798 349L850 369L854 381L844 385L801 367Q790 360 775 355Z" fill="url(#wood)" stroke="#4c3931" stroke-width="2.4"/>
+  <path d="M794 351 Q818 358 841 372" fill="none" stroke="#f1cc82" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M832 368 L852 357L873 361L880 377 L872 397 L841 397L821 385Z" fill="url(#blade)" stroke="#435654" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M827 384L849 374L873 375L868 393L842 395Z" fill="#758580"/>
+  <path d="M852 359L859 371L853 383 M863 360L870 372L866 382 M834 387L846 390" fill="none" stroke="#ecd396" stroke-width="3" stroke-linecap="round"/>
+  <path d="M873 387L868 395L843 397" fill="none" stroke="#dae1c2" stroke-width="2.8" stroke-linecap="round"/>
+</svg>

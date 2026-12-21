@@ -4051,6 +4051,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local milestone=milestone_kind and read_society_milestone(self.world,event)
     local disaster=ChronicleView.disaster(self.world,event)
     local project=ChronicleView.project_result(event,self.world.chronicle.entries,self.world)
+    local founders_work=project and project.technology_opening
+        and require("scripts.chronicle_founders_work").read(self.world,event,project)
     local discovery=event.kind=="scientific_discovery" and require("scripts.chronicle_discovery").read(self.world,event)
     local practice=event.kind=="technology" and require("scripts.chronicle_subsistence").read(self.world,event)
     local rebuilding=event.source=="lifecycle" and require("scripts.chronicle_rebuilding").read(self.world,event)
@@ -4145,6 +4147,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             {box=add_box,text=add_text,colors=COLORS})
     elseif event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
         draw_shaorn_history_plate(self,ix,heading-192,image_width,287,event)
+    elseif founders_work and require("scripts.chronicle_founders_work").draw(self,ix,heading-192,image_width,287,
+        founders_work,{box=add_box,text=add_text,button=add_button,colors=COLORS}) then
+        -- The portrait is a reconstruction of the paid participant, not the invention.
     elseif project_places then
         passage_sites.draw(self,project_places,ix,heading-192,image_width,287,
             {box=add_box,text=add_text,colors=COLORS},lesson_places~=nil)
@@ -4219,7 +4224,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     end
     local description=origin_scene or first and (ChronicleView.founding_body(event,self.world) or "До этой записи Хроника следила за видами. Теперь на планете есть первое поселение. Отсюда начинается история разумного общества.") or site and site.dispersal and K2History.description(site) or reserve_scene and reserve_scene.text or voice_body or observed and observed.body
         or disaster and disaster.body or milestone and milestone.body or milestone_kind and "Запись относится ко всему обществу. Подтверждённых подробностей нет."
-        or rebuilding and rebuilding.body or project and project.body or discovery and discovery.body or practice or ChronicleView.detail(event,self.world)
+        or rebuilding and rebuilding.body or founders_work and founders_work.body or project and project.body or discovery and discovery.body or practice or ChronicleView.detail(event,self.world)
     if not origin_scene and family and family.founder and family.family then
         description="Среди первых жителей — "..family.founder..". С этого имени начинается история рода «"..family.family.."»."
         local origin=ChronicleView.founding_body(event,self.world)
@@ -4710,14 +4715,16 @@ local function draw_figures_reader(self,g)
         -- A gallery link is navigation, not provenance. Keep the date next to
         -- the current portrait even when two earlier looks can be compared.
         local x,w=rx,211
-        if grazer and split then
+        -- Tall civic portraits and their navigation have separate columns.
+        local side_gallery=split and (grazer or body=="plant_mobile_frond")
+        if side_gallery then
             x,w=info_x,math.min(info_w-10,205)
             if epoch then add_text(self,info_x,heading-72,"РЕКОНСТРУКЦИЯ · "..epoch.year.." Г.",.46,COLORS.accent) end
         elseif epoch then
             x,w=rx-detail*.24,math.min(190,detail*.45)
             add_text(self,rx+detail*.23,heading-211,"РЕКОНСТРУКЦИЯ · "..epoch.year.." Г.",.46,COLORS.accent)
         end
-        add_button(self,x,heading-(grazer and split and 111 or 211),w,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
+        add_button(self,x,heading-(side_gallery and 111 or 211),w,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
     else
         add_text(self,info_x,heading-(split and 107 or 209),portrait and (nornik_detail=="face" and "ЛИЦО · РЕКОНСТРУКЦИЯ" or recipe.body and "ОБЛИК ПОСЕЛЕНЦА · РЕКОНСТРУКЦИЯ"
             or epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."

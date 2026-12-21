@@ -114,6 +114,6 @@ local function run(seed,last,file)
  assert(E.Save.boundary_stamp(w)==stamp)
  print("TREE PORTRAIT",seed,l.name,file,era.year,era.source,era.kit,#v.nodes)
 end
-run(3874973,128,"filter_a")
+run(3874973,128,"filter_a_risen")
 run(87867631,128,"plant_mobile_frond")
 run(104729,118,"grazer_upright")

@@ -142,7 +142,8 @@ function M.resolve(w,line,p,when)
         and when.year>=p.first_seen and when.year<=w.meta.year
         and (not p.death_year or when.year<=p.death_year)
         and (not line.untraced or when.year<line.untraced)) then return end
-    local swimmer=Portrait.reconstructed_body(line,p)=="filter_b_swimming"
+    local body=Portrait.reconstructed_body(line,p)
+    local swimmer=body=="filter_b_swimming" or body=="filter_a_risen"
     local milestones,mechanical,name,ids=evidence(w,society,facts,when,hump or swimmer)
     local look=outfit(form,when,society.origin_year,milestones,mechanical,name,water_family(line,p))
     if hump and (not look or ids[look.source]~=1 or not Portrait.civic_image(line,p,look)) then return end

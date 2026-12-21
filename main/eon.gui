@@ -38,6 +38,10 @@ textures {
   texture: "/hybrid/story_fauna.atlas"
 }
 textures {
+  name: "figure_filter_risen"
+  texture: "/hybrid/figure_filter_risen.atlas"
+}
+textures {
   name: "figure_swimming"
   texture: "/hybrid/figure_swimming.atlas"
 }

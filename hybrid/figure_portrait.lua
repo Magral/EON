@@ -48,9 +48,10 @@ local bodies={
     burrow_upright={source="burrow",species="burrower",pixels={640,720}},
     grazer_upright={source="grazer_a",species="grazer",pixels={620,840}},
     grazer_hump={source="grazer_b",species="grazer",pixels={704,880}},
+    filter_a_risen={source="filter_a",species="filter_feeder",pixels={896,540}},
     filter_b_swimming={source="filter_b",species="filter_feeder",flat_branches=true,pixels={1024,396}},
 }
-local ordinary_bodies={burrow="burrow_upright",filter_b="filter_b_swimming",plant="plant_mobile_frond",grazer_a="grazer_upright",grazer_b="grazer_hump"}
+local ordinary_bodies={filter_a="filter_a_risen",burrow="burrow_upright",filter_b="filter_b_swimming",plant="plant_mobile_frond",grazer_a="grazer_upright",grazer_b="grazer_hump"}
 -- A flat daughter grazer may look unlike the root. Preserve one matched
 -- split index with the family's own plate at founding; do not infer anatomy
 -- by parsing a taxon name, the parent's picture, or today's ecological state.
@@ -204,6 +205,7 @@ end
 -- lack an appropriate illustrated recipe; in that case preserve its old view.
 local civic_plates={
     -- native artwork extent, focus in body UV, and framing multipliers
+    filter_a_risen={form=1,sw=140,sh=100,left=756,top=326},
     filter_a={form=1,sw=600,sh=265,fx=.84,fy=.60,mw=1.64,mh=1.35},
     filter_b={form=1,sw=584,sh=242,fx=.77,fy=.606,mw=1.28,mh=1.51},
     filter_b_swimming={form=1,sw=1024,sh=396},
@@ -252,6 +254,15 @@ function M.civic_frame(l,p,era)
         return type(p.adult_year)=="number" and era.year>=p.adult_year
             and era.material=="worked_stock" and era.style==c.subsistence.pastoral.technology
     end
+    if l.portrait_base.body=="filter_a_risen" and f.file~="filter_a_risen" then return false end
+    if f.file=="filter_a_risen" then
+        local c=require "scripts.civic_technology_rules"
+        return type(p.adult_year)=="number" and p.adult_year%1==0
+            and p.adult_year>=p.first_seen and era.year>=p.adult_year
+            and (not p.death_year or p.death_year>p.adult_year)
+            and ((era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
+              or late_filter_image(era)~=nil)
+    end
     if f.file=="filter_a" and era.kit==3 then
         return type(p.adult_year)=="number" and era.year>=p.adult_year
             and l.portrait_base.kind==nil and l.portrait_base.parts==nil
@@ -287,6 +298,11 @@ end
 function M.civic_image(l,p,era)
     if not M.civic_frame(l,p,era) then return end
     local f=l.portrait_base.f
+    if M.reconstructed_body(l,p)=="filter_a_risen" then
+        if era.kit==1 then return "citizen_filter_risen_tools" end
+        local c=require "scripts.civic_technology_rules"
+        return era.style==c.list[3].name and "citizen_filter_risen_metal" or "citizen_filter_risen_city"
+    end
     if f=="filter_a" and era.kit==3 then return late_filter_image(era) end
     if M.reconstructed_body(l,p)=="plant_mobile_frond" then
         return era.kit==1 and "citizen_mobile_frond_tools" or "citizen_mobile_frond_cultivation"
@@ -318,6 +334,7 @@ local pairs_for_gallery={
     citizen_filter_swimming_bed="citizen_filter_swimming_metal",
     citizen_filter_swimming_metal="citizen_filter_swimming_sluice",
     citizen_filter_a_metal="citizen_filter_a_city",
+    citizen_filter_risen_metal="citizen_filter_risen_city",
 }
 function M.comparison_pair(l,p,first,second)
     local a,b=M.civic_image(l,p,first),M.civic_image(l,p,second)
@@ -404,6 +421,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
     if w>diameter*.99 then h=h*(diameter*.99/w);w=diameter*.99 end
     local root
     local texture=f.body=="filter_b_swimming" and "figure_swimming"
+        or f.body=="filter_a_risen" and "figure_filter_risen"
         or f.body=="plant_mobile_frond" and "figure_mobile_frond"
         or f.body=="grazer_upright" and "figure_grazer_upright"
         or f.body=="grazer_hump" and "figure_grazer_hump" or "story_fauna"
@@ -453,7 +471,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         gui.set(n,"family_ink",vmath.vector4(f.family[1],f.family[2],f.family[3],f.variation))
         -- Both swimming tools are fitted to the same contact points. Vary
         -- pigment, but don't warp an open grip out from under its handle.
-        local warp=(f.plan or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond"
+        local warp=(f.plan or f.body=="filter_a_risen" or f.body=="filter_b_swimming" or f.body=="plant_mobile_frond"
             or f.body=="grazer_upright" or f.body=="grazer_hump" or zoom) and 0 or f.flip
         -- Mark this exact portrait plate (not its atlas precursor or
         -- the settlement sprite). Its unwarped eye/claws are known UVs.
@@ -475,11 +493,14 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         local spec=civic_plates[f.file]
         local pixels=f.body and bodies[f.body].pixels or flat_pixels[f.file]
         local bw,bh=pixels[1],pixels[2]
-        local sw,sh,left=spec.sw,spec.sh,0
+        local sw,sh,left,top=spec.sw,spec.sh,spec.left or 0,spec.top or 0
         -- The source has no material left of x=384. Pack only the used span,
         -- retaining the same anatomical anchors as the full swimmer frame.
         if civic=="citizen_filter_swimming_sluice" then sw,left=640,384 end
-        local plate=gui.new_box_node(vmath.vector3((sw-bw+2*left)*w/(2*bw),(bh-sh)*h/(2*bh),0),
+        if civic=="citizen_filter_risen_metal" or civic=="citizen_filter_risen_city" then
+            sw,sh,left,top=476,294,420,126
+        end
+        local plate=gui.new_box_node(vmath.vector3((sw-bw+2*left)*w/(2*bw),(bh-sh-2*top)*h/(2*bh),0),
             vmath.vector3(w*sw/bw,h*sh/bh,0))
         gui.set_texture(plate,texture)
         gui.play_flipbook(plate,civic)

@@ -4,7 +4,7 @@ local T=require "scripts.civilization_turn"
 local F=require "scripts.figures_reader"
 local P=require "hybrid.figure_portrait"
 local function yes() return true end
-for _,args in ipairs{{1047290,77,87,"grazer_upright"},{1466206,93,81,"filter_b_swimming"},{1865790641,88,86}} do
+for _,args in ipairs{{1047290,77,87,"grazer_upright"},{1466206,93,81,"filter_b_swimming"},{1865790641,88,86,"filter_a_risen"}} do
     local seed,id,year,art=unpack(args)
     local w=assert(W.new_standard(seed,true,true))
     while not w.civilization.societies[1] and w.meta.year<180 do
@@ -26,6 +26,20 @@ for _,args in ipairs{{1047290,77,87,"grazer_upright"},{1466206,93,81,"filter_b_s
         end
         reject(p,"adult_year",year+1)
         reject(l.portrait_base,"body",nil)
+        if art=="filter_a_risen" then
+            local Fauna=require "hybrid.story_fauna"
+            local species
+            for _,sp in ipairs(w.planet.biosphere.species) do if sp.id==l.species_id then species=sp end end
+            assert(species and l.species_id=="filter_feeder" and Fauna.shape(species,seed)=="filter_a")
+            assert(p.name=="Вейис" and p.portrait.k==163376268)
+            reject(l.portrait_base,"body","filter_b_swimming")
+            reject(l.portrait_base,"f","filter_b")
+            reject(l.portrait_base,"kind","filter_morph")
+            local old=l.portrait_base.body
+            l.portrait_base.body=nil
+            assert(P.describe(l,p).file=="filter_a" and not F.founding_portrait(w,id))
+            l.portrait_base.body=old
+        end
         reject(p,"portrait",nil)
         reject(p.portrait,"k",p.portrait.k+1)
         reject(l.portrait_base.t,3,"corrupt")

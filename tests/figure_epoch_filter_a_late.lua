@@ -19,7 +19,7 @@ local function read(w,idx,person)
     local p,l=v.person,v.line
     local when=S.date(w,l,p)
     local era=assert(S.resolve(w,l,p,when))
-    assert(P.describe(l,p).file=="filter_a")
+    assert(l.portrait_base.f=="filter_a" and P.describe(l,p).file=="filter_a_risen")
     assert(stamp==E.Save.boundary_stamp(w))
     return l,p,era,v
 end
