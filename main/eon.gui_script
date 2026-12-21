@@ -3771,19 +3771,50 @@ local function draw_science_panel(self,g)
         integer(info.universities),.45,COLORS.text)
     add_text(self,left_x,bottom+15,"ОБМЕН ЗНАНИЯМИ "..number(info.exchange),.40,COLORS.muted)
 
-    for i,f in ipairs(info.fields) do
-        local yy=top-60-(i-1)*54
-        local focused=info.focus==f.id
-        local icon_x=right_x-right_w*.42
-        add_box(self,right_x,yy,right_w-20,48,focused and COLORS.accent_dark or COLORS.panel_alt)
-        science_field_icon(self,icon_x,yy,f.id)
-        local label_x=icon_x+28
-        local label=f.name..(focused and " · ПРИОРИТЕТ" or "")
-        local value=f.year and (f.discovery.." · год "..f.year) or ("Готовность · "..integer(f.progress*100).."%")
-        local heading=add_text(self,label_x,yy+9,label,.52,focused and COLORS.accent or COLORS.text)
-        gui.set_pivot(heading,gui.PIVOT_W)
-        local detail=add_text(self,label_x,yy-10,value,.42,f.year and COLORS.selected or COLORS.muted)
-        gui.set_pivot(detail,gui.PIVOT_W)
+    -- Only a unique, saved research focus becomes the lead card. With no
+    -- such focus the dossier retains the ordinary order and equal weights.
+    local focus,focus_count=nil,0
+    if type(info.focus)=="string" then
+        for _,field in ipairs(info.fields) do
+            if field.id==info.focus then
+                focus,focus_count=field,focus_count+1
+            end
+        end
+    end
+    local lead=focus_count==1 and #info.fields==4 and focus or nil
+    local icon_x=right_x-right_w*.42
+    local label_x=icon_x+28
+    local function field_text(text,yy,scale,tint)
+        local node=add_text(self,label_x,yy,text,scale,tint)
+        gui.set_pivot(node,gui.PIVOT_W)
+    end
+    local function field_status(field)
+        return field.year and (field.discovery.." · год "..field.year) or
+            ("Готовность · "..integer(field.progress*100).."%")
+    end
+    if lead then
+        local yy=top-74
+        add_box(self,right_x,yy,right_w-20,72,COLORS.border)
+        add_box(self,right_x,yy,right_w-22,70,COLORS.panel_alt)
+        add_box(self,right_x,yy+35,right_w-20,2,COLORS.selected)
+        science_field_icon(self,icon_x,yy,lead.id)
+        field_text("ПРИОРИТЕТ ОБЩЕСТВА",yy+21,.39,COLORS.selected)
+        field_text(lead.name,yy,.65,COLORS.text)
+        field_text(field_status(lead),yy-20,.49,lead.year and COLORS.selected or COLORS.muted)
+    end
+    local row=0
+    for _,field in ipairs(info.fields) do
+        if field~=lead then
+            local yy=lead and (top-134-row*44) or (top-60-row*54)
+            local confirmed=not lead and focus_count==1 and field==focus
+            add_box(self,right_x,yy,right_w-20,lead and 42 or 48,
+                confirmed and COLORS.accent_dark or COLORS.panel_alt)
+            science_field_icon(self,icon_x,yy,field.id)
+            field_text(field.name..(confirmed and " · ПРИОРИТЕТ" or ""),yy+8,.52,
+                confirmed and COLORS.accent or COLORS.text)
+            field_text(field_status(field),yy-10,.42,field.year and COLORS.selected or COLORS.muted)
+            row=row+1
+        end
     end
     add_box(self,right_x,bottom+82,right_w-20,1,COLORS.border)
     if (tonumber(info.energy_demand) or 0)>0 then
@@ -4020,13 +4051,16 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     local project=ChronicleView.project_result(event,self.world.chronicle.entries,self.world)
     local discovery=event.kind=="scientific_discovery" and require("scripts.chronicle_discovery").read(self.world,event)
     local practice=event.kind=="technology" and require("scripts.chronicle_subsistence").read(self.world,event)
-    local rebuilding=event.kind=="rebuilding" and require("scripts.chronicle_rebuilding").read(self.world,event)
+    local rebuilding=event.source=="lifecycle" and require("scripts.chronicle_rebuilding").read(self.world,event)
     local society_phase=event.source=="lifecycle" and event.region_id==0
         and type(event.society_id)=="string" and event.society_id~=""
-        and (event.kind=="decline" or event.kind=="rebuilding")
+        and (event.kind=="decline" or event.kind=="rebuilding" or rebuilding and event.kind=="flourishing")
     local present_site=society_phase and require("scripts.chronicle_rebuilding").present_site(self.world,event)
     local reading_only=society_phase and not present_site
-    if rebuilding and not cause then cause=rebuilding.previous end
+    if rebuilding then
+        cause=cause or rebuilding.previous
+        effect=effect or rebuilding.next
+    end
     local passage_sites=require "scripts.chronicle_passage_sites"
     local lesson_places=passage_sites.read_lesson(self.world,event)
     local project_places=lesson_places or passage_sites.read(self.world,event,project)
@@ -4259,7 +4293,8 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 or project and project.support_project==cause and "ПОДДЕРЖКА ОБМЕНА"
                 or previous_research and cause.id==previous_research.id and "ПРЕЖНЕЕ ИССЛЕДОВАНИЕ"
                 or project and project.prepared_by==cause and "ПЕРЕОСНАЩЕНИЕ"
-                or rebuilding and rebuilding.previous==cause and "НАЧАЛО УПАДКА"
+                or rebuilding and rebuilding.previous==cause
+                    and (rebuilding.kind=="rebuilding" and "НАЧАЛО УПАДКА" or "НАЧАЛО ВОССТАНОВЛЕНИЯ")
                 or hazard and "СВЯЗАННАЯ ЗАПИСЬ" or "ПРЕДЫСТОРИЯ"
             draw_link(society_phase and heading-248 or exchange and heading-313 or reserve_scene and heading-285 or heading-219,
                 label,cause)
@@ -4277,6 +4312,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 print(("EON CHRONICLE LESSON WORK lesson=%d work=%d field=%s"):format(
                     event.id,effect.id,completed_joint.field))
             end
+        elseif rebuilding and rebuilding.next==effect then
+            draw_link(cause and heading-301 or heading-248,"ПОЗДНЯЯ ЗАПИСЬ",effect,
+                effect.kind=="flourishing" and "Расцвет общества" or "Возвращение упадка")
         elseif project and project.execution==effect then
             draw_link(effect_y or ((cause or event.related_id) and heading-281 or heading-219),
                 effect.kind=="passage_traded" and "ПОСТАВКА" or "ЗАНЯТИЯ",effect)

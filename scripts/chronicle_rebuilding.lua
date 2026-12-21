@@ -31,39 +31,107 @@ local function occurrence(h,e)
     end
     return native
 end
-local lifecycle={decline=true,formation=true,rebuilding=true,flourishing=true,collapse_record=true}
-local function prior_decline(h,e)
-    local prior
-    for _,x in ipairs(h.entries) do
-        if type(x)=="table" and x.source=="lifecycle" and x.society_id==e.society_id and lifecycle[x.kind]
-            and natural(x.year) and natural(x.id) and x.id<e.id and x.year<=e.year
-            and (not prior or x.id>prior.id) then prior=x end
+-- Require adjacency in both journals. Missing older cards are fine for the
+-- initial chapter; a missing intermediate state must not invent a sequel.
+local function adjacent(h,e,direction)
+    local nearest,ties
+    for _,x in ipairs(h.lifecycle_events) do
+        if type(x)=="table" and x.civilization_id==e.society_id then
+            if not natural(x.year) or (x.year==e.year and x.kind~=e.kind) then return end
+            local gap=(x.year-e.year)*direction
+            if gap>0 then
+                if not nearest or gap<nearest then nearest,ties=gap,1
+                elseif gap==nearest then ties=ties+1 end
+            end
+        end
     end
-    if not prior or prior.kind~="decline" or prior.year>e.year-5 or not occurrence(h,prior)
-        or type(prior.detail)~="string" then return end
+    if not nearest or ties~=1 then return end
+    local match
+    for _,x in ipairs(h.entries) do
+        if type(x)=="table" and x.society_id==e.society_id and
+            (x.source=="lifecycle" or x.source=="civilization" and x.kind=="collapse") then
+            if not natural(x.year) or not natural(x.id) then return end
+            local gap=(x.year-e.year)*direction
+            if gap==0 and x~=e then return end
+            if gap>0 and gap<=nearest then
+                if gap<nearest or match or (x.id-e.id)*direction<=0 then return end
+                match=x
+            end
+        end
+    end
+    if match and occurrence(h,match) then return match end
+end
+
+local function describe_pressure(e)
+    if type(e.detail)~="string" then return end
     local ordered,seen,keys={},{},{}
-    for key in prior.detail:gmatch("[^,]+") do
+    for key in e.detail:gmatch("[^,]+") do
         key=key:gsub("^%s+",""):gsub("%s+$","")
         if not causes[key] or seen[key] then return end
         ordered[#ordered+1]=causes[key];seen[key]=true;keys[#keys+1]=key
     end
-    if #ordered==0 or table.concat(keys,", ")~=prior.detail then return end
-    return prior,ordered[1],#ordered
+    if #ordered==0 or table.concat(keys,", ")~=e.detail then return end
+    return ordered[1],#ordered
 end
+local function rebuilding_origin(h,e)
+    if e.kind~="rebuilding" or e.detail~=stable then return end
+    local prior=adjacent(h,e,-1)
+    if not prior or prior.kind~="decline" or prior.year>e.year-5
+        or e.related_id and e.related_id~=prior.id then return end
+    local why,count=describe_pressure(prior)
+    if why then return prior,why,count end
+end
+
+local function sequel(earlier,later)
+    if not (later and later~=earlier and later.year>earlier.year and later.id>earlier.id
+        and (not later.related_id or later.related_id==earlier.id)) then return end
+    local years=later.year-earlier.year
+    if later.kind=="flourishing" and later.detail==stable and years>=5 then return true end
+    if later.kind=="decline" and years>=3 and describe_pressure(later) then return true end
+end
+
+local function interval(n)
+    local small={[5]="пять",[6]="шесть",[7]="семь",[8]="восемь",[9]="девять",[10]="десять"}
+    local band=n%100
+    local last=n%10
+    local unit=(band<11 or band>14) and (last==1 and "год" or last>=2 and last<=4 and "года") or "лет"
+    return (small[n] or tostring(n)).." "..unit
+end
+
 function M.read(w,e)
     local h=w and w.chronicle
     if not (type(h)=="table" and type(h.entries)=="table" and type(h.lifecycle_events)=="table"
-        and type(e)=="table" and e.kind=="rebuilding" and e.detail==stable and w.meta
+        and type(e)=="table" and (e.kind=="rebuilding" or e.kind=="flourishing" or e.kind=="decline") and w.meta
         and natural(w.meta.year) and natural(e.year) and e.year<=w.meta.year and occurrence(h,e)) then return end
-    local prior,why,count=prior_decline(h,e)
-    local opening=""
-    if prior then
-        local line=count==1 and "В %d-м летопись отметила упадок: %s. "
-            or "В %d-м общество переживало упадок. Одна из отмеченных причин: %s. "
-        opening=line:format(prior.year,why)
+    if e.kind=="rebuilding" then
+        if e.detail~=stable then return end
+        local prior,why,count=rebuilding_origin(h,e)
+        local opening=""
+        if prior then
+            local line=count==1 and "В %d-м летопись отметила упадок: %s. "
+                or "В %d-м общество переживало упадок. Одна из отмеченных причин: %s. "
+            opening=line:format(prior.year,why)
+        end
+        local later=prior and adjacent(h,e,1)
+        if not (sequel(e,later) and later.year<=w.meta.year and adjacent(h,later,-1)==e) then later=nil end
+        return {kind=e.kind,title="Началось восстановление",previous=prior,next=later,
+            body=opening..("К %d-му году общество пять лет подряд сохраняло устойчивость, а снабжение держалось. Тогда началось восстановление."):format(e.year)}
     end
-    return {title="Началось восстановление",previous=prior,
-        body=opening..("К %d-му году общество пять лет подряд сохраняло устойчивость, а снабжение держалось. Тогда началось восстановление."):format(e.year)}
+
+    local earlier=adjacent(h,e,-1)
+    if not (earlier and rebuilding_origin(h,earlier) and sequel(earlier,e) and adjacent(h,earlier,1)==e) then return end
+    local opening=("В %d-м общество начало оправляться от упадка. "):format(earlier.year)
+    local elapsed=interval(e.year-earlier.year)
+    if e.kind=="flourishing" then
+        local endline=e.year-earlier.year<=10 and "Через %s, в %d-м, летопись уже отметила расцвет."
+            or "Лишь в %d-м летопись отметила расцвет. С начала восстановления прошло %s."
+        local body=e.year-earlier.year<=10 and endline:format(elapsed,e.year) or endline:format(e.year,elapsed)
+        return {kind=e.kind,title="От упадка к расцвету",previous=earlier,body=opening..body}
+    end
+    local why,count=describe_pressure(e)
+    local endline=count==1 and ("В %d-м упадок вернулся: %s."):format(e.year,why)
+        or ("В %d-м упадок вернулся. Одна из отмеченных причин: %s."):format(e.year,why)
+    return {kind=e.kind,title="Упадок вернулся",previous=earlier,body=opening..endline}
 end
 -- An illustration of the site today is not proof of where the civic crisis
 -- happened. Use only a retained founding and a living town of that exact

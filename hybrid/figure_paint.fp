@@ -8,6 +8,31 @@ float spot(vec2 p,vec2 c,vec2 radius){vec2 d=(p-c)/radius;return 1.0-smoothstep(
 void main(){
     vec2 p=(gl_FragCoord.xy-figure_frame.xy)/max(vec2(1.0),figure_frame.zw);
     p.x*=figure_mark.w;
+    if(figure_mark.z<-2.5){
+        // Pixel bounds measured on the registered 720x760 plant plate.
+        // Early shaft tucks under the near lower frond; a raised frond
+        // folds over the left side of the cultivation basket handle.
+        vec2 q=vec2(.5+p.x,.5-p.y)*vec2(720.,760.);
+        bool stone=figure_mark.z>-3.5;
+        bool behind=stone ? q.x>=57. && q.x<=90. && q.y>=510. && q.y<=558.
+                          : q.x>=604. && q.x<=646. && q.y>=301. && q.y<=347.;
+        if(behind!=(figure_mark.x>.5)) discard;
+        vec2 shift=vec2(0.);
+        // Only the two isolated props, never the mantle or face. At the
+        // small gallery size, preserve the fixed grip while giving the
+        // stone silhouette and the basket weave room to read.
+        if(stone && q.x<156. && q.y>422.){
+            vec2 grip=vec2(69.,532.);
+            shift=(grip-q)*.189;
+        }else if(!stone && q.x>536. && q.y>285.){
+            vec2 grip=vec2(633.,321.);
+            shift=(grip-q)*.074;
+        }
+        vec2 sample_uv=uv+dFdx(uv)*shift.x*figure_mark.w*figure_frame.z/720.
+                           -dFdy(uv)*shift.y*figure_frame.w/760.;
+        color_out=texture(texture_sampler,sample_uv)*paint_color;
+        return;
+    }
     // A slight, bounded silhouette deformation for single painted cutouts.
     // Always retain a margin inside the original atlas quad, even when rotated.
     vec2 delta=vec2(0.0);

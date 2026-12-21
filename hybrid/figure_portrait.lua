@@ -484,6 +484,32 @@ function M.draw(l,p,x,y,diameter,epoch,fit)
         gui.set_texture(plate,texture)
         gui.play_flipbook(plate,civic)
         gui.set_parent(plate,root,false)
+        local contact=f.body=="plant_mobile_frond" and (
+            civic=="citizen_mobile_frond_tools" and 3 or civic=="citizen_mobile_frond_cultivation" and 4)
+        if contact and sw==bw and sh==bh then
+            -- One defined span of the shaft/handle passes behind the
+            -- folded frond. The original sprite's alpha supplies the
+            -- occlusion instead of modifying fingers or inventing a tool.
+            local group=clip
+            if not group then
+                group=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3())
+                gui.set_parent(root,group,true)
+            end
+            local back=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(w,h,0))
+            gui.set_texture(back,texture)
+            gui.play_flipbook(back,civic)
+            gui.set_scale(back,vmath.vector3(f.flip,1,1))
+            gui.set_parent(back,group,true)
+            gui.move_below(back,root)
+            local function contact_plane(node,plane)
+                gui.set_material(node,"figure_paint")
+                gui.set(node,"figure_frame",bounds)
+                gui.set(node,"figure_mark",vmath.vector4(plane,0,-contact,f.flip))
+            end
+            contact_plane(back,1)
+            contact_plane(plate,0)
+            return group,f
+        end
         return clip or root,f
     end
     if kit_material then
