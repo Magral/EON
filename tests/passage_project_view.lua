@@ -91,7 +91,7 @@ local function run(kind)
     press(s,"projects_open")
     local opts,labels=draw(s)
     assert(opts.projects_pick_1 and opts.projects_pick_2 and labels:find("Поставка материалов",1,true)
-        and labels:find("Доступ к обучению",1,true))
+        and labels:find("Занятия: Энергетика · регион 59",1,true))
     local first
     for i,rec in ipairs(s.projects_sheet.visible) do if rec.quote.kind==kind then first=i;break end end
     press(s,"projects_pick_"..assert(first))
@@ -241,3 +241,59 @@ end
 run("materials")
 run("schools")
 print("PASS: real treaty alternatives, effect only after a turn, correct route, save rollback, read-only view")
+
+-- A real trade credential can present several subjects at the same host.
+-- Name the actual subject before the player uses up the shared signature.
+do
+    local function step(world)
+        local r=assert(T.start(world))
+        while r.phase=="seeking" do world,r=T.advance_detached(world,function()return true end);assert(world,r) end
+        if r.phase=="choice" and r.choice_kind=="creator" then
+            assert(E.Creator.choose(world,r.choice_id,"observe"));E.Chronicle.collect(world)
+        elseif r.phase=="choice" and r.choice_kind=="community" then
+            world=assert(T.resolve_community(world,r.choice_id,"delegate",function()return true end))
+        end
+        return world
+    end
+    local function at(world,year)
+        for _=1,800 do
+            if world.meta.year>=year then assert(world.meta.year==year);return world end
+            world=step(world)
+        end
+        error("ordinary turn did not reach trade comparison")
+    end
+    local initial=at(assert(W.new_standard(15050,true,true)),449)
+    local project
+    for _,q in ipairs(T.strategic_offers(initial,11)) do
+        if q.family=="partnership" and q.destination==12 and q.available then project=q;break end
+    end
+    local paid=at(assert(T.support_project(initial,assert(project),function()return true end)),452)
+    local control=at(initial,452)
+    assert(#T.passage_offers(control,11)==0 and #T.passage_actions(control,11)==0)
+    local before_paid=stamp(paid)
+    local s=host(paid,11)
+    assert(draw(s).projects_open)
+    press(s,"projects_open")
+    local visited,seen={},{}
+    local names={energy="Энергетика",biology="Биология",information="Информатика",engineering="Инженерия"}
+    while not visited[s.projects_sheet.page] do
+        local page=s.projects_sheet.page
+        visited[page]=true
+        local actions,labels=draw(s)
+        for _,item in ipairs(s.projects_sheet.visible) do
+            local q=item.quote
+            if item.flow=="passage_sign" and q.kind=="schools" and q.destination==12 then
+                local label="Занятия: "..names[q.field].." · регион 12"
+                assert(labels:find(label,1,true) and not seen[q.field],"missing distinct subject: "..label)
+                seen[q.field]=true
+                if q.field=="energy" then assert(not q.work_possible and q.work_reason=="guest_energy_grid")
+                else assert(q.work_possible and not q.work_reason) end
+            end
+        end
+        if not actions.projects_next then break end
+        press(s,"projects_next")
+    end
+    for f in pairs(names) do assert(seen[f],f) end
+    assert(stamp(paid)==before_paid)
+    print("SCHOOL TREATY SUBJECTS",paid.meta.seed,paid.meta.year,11,12,4)
+end

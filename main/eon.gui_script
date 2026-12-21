@@ -3541,7 +3541,7 @@ local function draw_technology_panel(self,g)
     add_text(self,x_left,407,compact_species_name(Story.names.society(self.world,v),scene_w-22,.61),.61,COLORS.selected)
     if region then
         local biome=EON.Biomes[region.biome]
-        add_text(self,x_left,95,"РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом")..
+        add_text(self,x_left,105,"РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом")..
             " · "..integer(leading.population).." ЖИТ.",.44,COLORS.text)
     end
 
@@ -3562,42 +3562,26 @@ local function draw_technology_panel(self,g)
     named(text_x,395,text_w,read.current.name,.71,COLORS.text)
     add_text(self,text_x,373,read.year and "ПЕРЕХОД ЗАПИСАН · ГОД "..read.year
         or (read.stage==1 and "ИСХОДНАЯ ЭПОХА" or "ГОД ПЕРЕХОДА НЕ ЗАПИСАН"),.37,COLORS.muted)
-    local gap=5
-    local rail_w=(info_w-gap*(#eras-1))/#eras
-    for index,era in ipairs(eras) do
-        local cx=left_edge+(index-.5)*rail_w+(index-1)*gap
-        local past=index<read.stage
-        local current=index==read.stage
-        local target=index==read.stage+1
-        local tint=current and COLORS.selected or (past and COLORS.accent or (target and COLORS.migration or COLORS.muted))
-        add_box(self,cx,325,rail_w,56,current and COLORS.accent_dark or COLORS.panel_alt)
-        add_box(self,cx,352,rail_w,current and 2 or 1,current and tint or COLORS.border)
-        ChronicleArt.topic(self,era.id,cx,338,rail_w-4,26,art,past or current)
-        add_text(self,cx-rail_w*.5+10,345,tostring(index),.38,tint)
-        named(cx,317,rail_w-5,era.name,.33,current and COLORS.text or COLORS.muted)
-        add_text(self,cx,303,current and "СЕЙЧАС" or (past and "РАНЬШЕ" or (target and "СЛЕДУЮЩАЯ" or "ВПЕРЕДИ")),.31,tint)
-    end
-
     -- Wide, stacked rows keep the completed discovery and the next goal
     -- visually distinct even when a native technology name wraps.
     local detail=provenance.target(self,v)
     local action_w=detail and 120 or 0
     local discovery_x=x_right-action_w*.5
-    add_box(self,x_right,259,info_w,56,COLORS.panel_alt)
-    add_box(self,x_right,287,info_w,1.5,COLORS.accent)
-    add_text(self,discovery_x,275,"ОСВОЕННАЯ ТЕХНОЛОГИЯ",.42,COLORS.accent)
-    named(discovery_x,251,info_w-action_w-14,read.mastered or "Подтверждённых записей нет",.53,
+    add_box(self,x_right,315,info_w,56,COLORS.panel_alt)
+    add_box(self,x_right,343,info_w,1.5,COLORS.accent)
+    add_text(self,discovery_x,331,"ОСВОЕННАЯ ТЕХНОЛОГИЯ",.42,COLORS.accent)
+    named(discovery_x,307,info_w-action_w-14,read.mastered or "Подтверждённых записей нет",.53,
         read.mastered and COLORS.text or COLORS.muted)
     if detail then
-        add_button(self,left_edge+info_w-70,253,120,26,"КАК ОТКРЫЛИ","technology_provenance_open",false)
+        add_button(self,left_edge+info_w-70,309,120,26,"КАК ОТКРЫЛИ","technology_provenance_open",false)
     end
 
     local target=read.target
-    add_box(self,x_right,156,info_w,138,COLORS.panel_alt)
-    add_box(self,x_right,225,info_w,1.5,COLORS.migration)
-    add_text(self,x_right,213,target and (target.kind=="tech" and "СЛЕДУЮЩАЯ ТЕХНОЛОГИЯ" or "УСЛОВИЯ СЛЕДУЮЩЕЙ ЭПОХИ")
+    add_box(self,x_right,212,info_w,138,COLORS.panel_alt)
+    add_box(self,x_right,281,info_w,1.5,COLORS.migration)
+    add_text(self,x_right,269,target and (target.kind=="tech" and "СЛЕДУЮЩАЯ ТЕХНОЛОГИЯ" or "УСЛОВИЯ СЛЕДУЮЩЕЙ ЭПОХИ")
         or "ПРЕДЕЛ ЭПОХ",.44,COLORS.migration)
-    named(x_right,194,info_w-18,target and target.name or "На этой шкале больше нет эпох",.60,COLORS.text)
+    named(x_right,250,info_w-18,target and target.name or "На этой шкале больше нет эпох",.60,COLORS.text)
     if target then
         local labels={civic="Освоено технологий",population="Жители поселений",industry="Индекс промышленности",
             energy_access="Индекс доступа к энергии",research="Исследования",literacy="Грамотность",
@@ -3616,15 +3600,15 @@ local function draw_technology_panel(self,g)
             if target.kind=="tech" or not row.met then open[#open+1]=row end
         end
         if #open==0 then
-            add_text(self,x_right,154,"УСЛОВИЯ ВЫПОЛНЕНЫ ПО ТЕКУЩИМ ДАННЫМ",.44,COLORS.accent)
-            add_text(self,x_right,129,"Переход проверяется на ходу.",.45,COLORS.muted)
+            add_text(self,x_right,210,"УСЛОВИЯ ВЫПОЛНЕНЫ ПО ТЕКУЩИМ ДАННЫМ",.44,COLORS.accent)
+            add_text(self,x_right,185,"Переход проверяется на ходу.",.45,COLORS.muted)
         end
         for index=1,math.min(3,#open) do
             local row=open[index]
             local line=index-1
             local cell_w=info_w
             local cx=x_right
-            local cy=168-line*22
+            local cy=224-line*22
             local tint=row.met and COLORS.accent or COLORS.selected
             add_box(self,cx,cy,cell_w-12,19,COLORS.panel)
             add_pie(self,cx-cell_w*.5+14,cy,6,6,tint)
@@ -3641,11 +3625,30 @@ local function draw_technology_panel(self,g)
                 summary=summary.."  ·  ВЫПОЛНЕНО "..met.." ИЗ "..#target.requirements
                 if #open>3 then summary=summary.."  ·  ЕЩЁ "..(#open-3).." НЕ ВЫПОЛНЕНО" end
             end
-            add_text(self,x_right,97,summary,.36,COLORS.muted)
+            add_text(self,x_right,153,summary,.36,COLORS.muted)
         end
     end
-    add_text(self,x_right,71,integer(v.population).." ЖИТ. В ОБЩЕСТВЕ  ·  ПОСЕЛЕНИЯ "..integer(town_count),
+    add_text(self,x_right,124,integer(v.population).." ЖИТ. В ОБЩЕСТВЕ  ·  ПОСЕЛЕНИЯ "..integer(town_count),
         .42,COLORS.muted)
+    -- Keep the progression in one uninterrupted row, outside the two
+    -- columns for the current settlement and evidence of the next advance.
+    local gap=7
+    local rail_left=g.margin
+    local rail_w=(w-gap*(#eras-1))/#eras
+    for index,era in ipairs(eras) do
+        local cx=rail_left+(index-.5)*rail_w+(index-1)*gap
+        local past=index<read.stage
+        local current=index==read.stage
+        local target_stage=index==read.stage+1
+        local tint=current and COLORS.selected or (past and COLORS.accent or (target_stage and COLORS.migration or COLORS.muted))
+        add_box(self,cx,63,rail_w,66,current and COLORS.selected or COLORS.border)
+        add_box(self,cx,63,rail_w-2,64,current and COLORS.accent_dark or COLORS.panel_alt)
+        ChronicleArt.topic(self,era.id,cx,79,rail_w-4,32,art,past or current)
+        add_box(self,cx-rail_w*.5+14,84,20,16,COLORS.panel)
+        add_text(self,cx-rail_w*.5+14,84,tostring(index),.43,tint)
+        named(cx,54,rail_w-10,era.name,.43,current and COLORS.text or COLORS.muted)
+        add_text(self,cx,37,current and "СЕЙЧАС" or (past and "РАНЬШЕ" or (target_stage and "СЛЕДУЮЩАЯ" or "ВПЕРЕДИ")),.36,tint)
+    end
     if self.android_probe then
         local key=v.id..":"..t.era
         if key~=self.technology_focus_probe then

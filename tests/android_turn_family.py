@@ -181,7 +181,40 @@ def self_test():
     assert len(ground_missing_chunks(inner))==16
     assert len(ground_missing_chunks(inner+outer[:-1]+[inner[0]]))==1
     assert not ground_missing_chunks(inner+outer)
-    print("Probe parser, fresh PID gate, screenshots, raster markers and launcher allowlist self-test passed.")
+    # Intra-window POST is real movement but does not acknowledge the target.
+    assert first_ground_window(["EON GROUND PROBE POST serial=126 seed=87867631 year=116 paused=true cx=0 cz=0"]) is None
+    target_window = "EON PATCH WINDOW cx=1 cz=0"
+    assert first_ground_window(["EON PATCH WINDOW cx=-1 cz=0",target_window]) != target_window
+    app.size = (2400,1080)
+    app.focus = lambda: True
+    app.process = lambda: app.pid
+    # The target may arrive only on a second real swipe. Once confirmed the
+    # driver must neither send another swipe nor accept a previous PID.
+    for expected in (2,4):
+        rows = []
+        class SwipeLog:
+            def fresh(self, owner, after):
+                assert owner == app.pid and after == 1
+                return iter(rows)
+        app.log = SwipeLog()
+        def bounded_pan_wait(read, seconds, message):
+            if read():
+                return True
+            raise TimeoutError(message)
+        app.until = bounded_pan_wait
+        def send(*args, **_kw):
+            assert args == ("shell","input","swipe","1190","590","520","590","900"),args
+            rows.append("EON GROUND PROBE POST within original window")
+            if expected==2 and len(rows)==2:
+                rows.append(target_window)
+        with patch(f"{__name__}.adb",side_effect=send) as commands:
+            try:
+                app.pan_until_crossed(1,("token","task"),lambda: ("token","task"))
+                assert expected == 2, "one-window redraw falsely accepted"
+            except TimeoutError:
+                assert expected==4, "genuine target window missed"
+            assert commands.call_count == expected,commands.call_count
+    print("Probe, screenshot, raster, bounded swipe and launcher self-tests passed.")
 
 def launcher_anr_package(focused):
     # This is the same narrow allowlist as the legacy API35 smoke. Match the
@@ -204,6 +237,12 @@ PATCH_CHUNK = re.compile(r"EON PATCH CHUNK key=(-?\d+):(-?\d+)")
 # pixel/stream.lua: a fresh 0:0 window reports ready after its first 3x3,
 # but can still upload the 16 known outer chunks for its 25 resident slots.
 GROUND_START_CHUNKS = frozenset((x,z) for z in range(-2,3) for x in range(-2,3))
+
+PAN_WINDOW = re.compile(r"EON PATCH WINDOW cx=-?\d+ cz=-?\d+")
+PAN_TARGET = "EON PATCH WINDOW cx=1 cz=0"
+
+def first_ground_window(events):
+    return next((event for event in events if PAN_WINDOW.fullmatch(event)),None)
 
 def ground_missing_chunks(events):
     installed = set()
@@ -386,6 +425,39 @@ class Game:
         return self.frame("figure_tree_previous",a,view="history",year=134,season=1,selected=CHILD).stamp
 
 
+    def pan_until_crossed(self, swipe, activity, top_activity):
+        # The calibrated 670 px drag moves inside the loaded window; a full
+        # neighbouring window may take several ordinary same-direction swipes.
+        limit = min(self.deadline,time.monotonic()+150)
+        w,h = self.size
+        x1,x2,y = round(w*1190/2400),round(w*520/2400),round(h*590/1080)
+
+        def crossed():
+            window = first_ground_window(self.log.fresh(self.pid,swipe))
+            if window:
+                assert window==PAN_TARGET, f"unexpected first pan window: {window}"
+            return window
+
+        for attempt in range(1,5):
+            if crossed():
+                return
+            assert self.process()==self.pid and self.focus() and top_activity()==activity, "pan lost original game"
+            if crossed():
+                return
+            if time.monotonic() >= limit:
+                break
+            print(f"EON GROUND SWIPE pid={self.pid} attempt={attempt}/4 "
+                  f"from={x1},{y} to={x2},{y} duration_ms=900",flush=True)
+            adb("shell","input","swipe",str(x1),str(y),str(x2),str(y),"900")
+            wait = min(15,max(0,limit-time.monotonic()))
+            print(f"EON GROUND SWIPE WAIT pid={self.pid} attempt={attempt}/4 until_window seconds={wait:.1f}",flush=True)
+            try:
+                self.until(crossed,wait,"no neighbour after this swipe")
+                return
+            except TimeoutError:
+                pass
+        self.until(crossed,max(0,limit-time.monotonic()),f"PID {self.pid}: no fresh {PAN_TARGET}")
+
     def ground_resume(self, approach):
         # Wait for the ordinary 5x5 prefetch to finish *before* establishing a
         # stationary baseline. Only accept completed installs after this input
@@ -463,10 +535,7 @@ class Game:
         assert d1==d2==0, "ground appeared different immediately or remained different after HOME"
 
         swipe = self.log.count()
-        w,h = self.size
-        adb("shell","input","swipe",str(round(w*1190/2400)),str(round(h*590/1080)),
-            str(round(w*520/2400)),str(round(h*590/1080)),"900")
-        self.marker(swipe,r"EON PATCH WINDOW cx=1 cz=0",150)
+        self.pan_until_crossed(swipe,activity,top_activity)
         post = probe(swipe,"POST",20,cx=1)
         assert int(GROUND.fullmatch(post)[2]) > int(GROUND.fullmatch(warm)[2])
         self.until(lambda: ground_change(a,capture("C-neighbor"),12)>.01,10,

@@ -42,6 +42,23 @@ end
 function M.pick(self,position)
  local paint=self.pixel_paint
  if not paint or not self.pixel_map_node or paint.cam.mode~="orbit" then return end
+ -- Hit the marker the player can see, not the nearest sector behind it.
+ -- A label is drawn over the pins; inspect targets in the same stacking
+ -- order. Overlays with no live badges never register mesh targets.
+ local targets=paint.settlement_targets
+ if targets then
+  for i=#targets,1,-1 do
+   local hit=targets[i]
+   local dx,dy=position.x-hit.x,position.y-hit.y
+   local inside
+   if hit.h then inside=math.abs(dx)<=hit.w*.5 and math.abs(dy)<=hit.h*.5
+   else inside=dx*dx+dy*dy<=hit.r*hit.r end
+   if inside then
+    paint.cam.return_site=nil
+    return hit.id
+   end
+  end
+ end
  local px,py=(position.x-paint.x)/paint.radius,(position.y-paint.y)/paint.radius
  if px*px+py*py>1.01 then return end
  if paint.theme then
@@ -440,6 +457,7 @@ function M.draw(self,g,a)
   end
  end
  local focus
+ paint.settlement_targets={}
  local idle=V(.51,.89,.82,1)
  for _,t in ipairs(towns) do
   local sx,sy=point(t.region_id)
@@ -452,6 +470,7 @@ function M.draw(self,g,a)
    local pin=a.box(self,sx,sy,d,d,chosen and gold or idle)
    gui.set_texture(pin,"eon_art")
    gui.play_flipbook(pin,"settlement_pin")
+   paint.settlement_targets[#paint.settlement_targets+1]={id=t.region_id,x=sx,y=sy,r=d*.5}
    if chosen and (not focus or t.population>focus.t.population) then
     focus={x=sx,y=sy,t=t}
    end
@@ -478,6 +497,7 @@ function M.draw(self,g,a)
   end
   a.box(self,bx,by,width,height,V(.54,.42,.25,.93))
   a.box(self,bx,by,width-2,height-2,V(.032,.077,.105,.95))
+  paint.settlement_targets[#paint.settlement_targets+1]={id=focus.t.region_id,x=bx,y=by,w=width,h=height}
   local function line(i,label,ink)
    local badge=gui.new_text_node(vmath.vector3(bx,by+count*8-i*16,0),label)
    local scale=count>0 and .63 or .528

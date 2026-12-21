@@ -81,6 +81,14 @@ function M.describe(q,flow,guest,host,field)
         elseif host.science and (host.science.institute==1 or host.science.institute==2) then
             local place=host.science.institute==2 and "университет" or "школа"
             v.site=("Ученики региона %d · %s региона %d"):format(q.region,place,q.destination)
+            if (flow=="passage_sign" or q.command=="use") and field
+                and guest.id==q.town and guest.region_id==q.region and guest.civilization_id==q.actor
+                and host.id==q.other and host.region_id==q.destination and host.civilization_id==q.partner
+                and guest~=host then
+                -- The ordinary list otherwise gives every subject the same
+                -- title; its issuing settlement is known before payment.
+                v.list_title=("Занятия: %s · регион %d"):format(field,q.destination)
+            end
         end
     end
     if flow=="passage_sign" then

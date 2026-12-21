@@ -79,3 +79,59 @@ assert(w2.line.founding.year==175 and w2.line.species_id=="spore_fern_s10")
 assert(w2.person.species_id==w2.line.species_id and w2.line.portrait_base.f=="plant")
 assert(P.describe(w2.line,w2.person).file==id and not P.describe(l,w2.person))
 print("EON MOBILE FROND DISTINCT VARIANT",variant.meta.seed,w2.line.name,w2.line.species_id,w2.person.id)
+
+-- The ordinary reader and tree may select the same young individual. Already
+-- completed society technology must not fit their adult artwork prematurely.
+local Turn=require "scripts.civilization_turn"
+local function ordinary_at(seed,year)
+    local world=assert(W.new_standard(seed,true,true))
+    while world.meta.year<year do
+        if world.creator.pending then
+            assert(E.Creator.choose(world,world.creator.pending.id,"observe")); E.Chronicle.collect(world)
+        end
+        assert(Turn.start(world)); world=assert(Turn.advance_detached(world,function() return true end))
+    end
+    assert(world.meta.year==year)
+    return world
+end
+local world=ordinary_at(87867631,128)
+local young=assert(R.select(world,1,2))
+local adult=assert(R.select(world,1,1))
+local function look(ctx,v)
+    return Q.resolve(ctx,v.line,v.person,Q.date(ctx,v.line,v.person))
+end
+local before=E.Save.boundary_stamp(world)
+assert(young.person.name=="Нарун" and young.person.birth_year==122 and young.person.adult_year==131
+    and young.person.id=="lineage.civilization_1.2" and young.person.portrait.k==1075512430
+    and T.index(young.line,128).parents[2]==1 and P.describe(young.line,young.person).body==id)
+local pre=assert(look(world,young))
+assert(pre.source==82 and pre.year==128 and not P.civic_image(young.line,young.person,pre))
+assert(P.civic_image(adult.line,adult.person,look(world,adult))=="citizen_mobile_frond_tools")
+assert(not P.civic_image(adult.line,adult.person,nil))
+local date_unknown={}
+for k,value in pairs(assert(look(world,adult))) do date_unknown[k]=value end
+date_unknown.year=nil
+assert(not P.civic_image(adult.line,adult.person,date_unknown))
+local years=adult.person.adult_year; adult.person.adult_year=nil
+assert(not P.civic_image(adult.line,adult.person,look(world,adult)))
+adult.person.adult_year=years
+assert(E.Save.boundary_stamp(world)==before)
+local older=ordinary_at(87867631,131)
+local same_person=assert(R.select(older,1,2))
+assert(same_person.person.portrait.k==young.person.portrait.k and same_person.person.id==young.person.id
+    and P.civic_image(same_person.line,same_person.person,look(older,same_person))=="citizen_mobile_frond_tools")
+-- Opening an 128 record after reaching 131 must never show the later adult kit.
+local older_historical=Q.resolve(older,same_person.line,same_person.person,Q.date(older,same_person.line,same_person.person,82))
+assert(older_historical and older_historical.year==128 and not P.civic_image(same_person.line,same_person.person,older_historical))
+print("EON FROND AGE DATING",world.meta.seed,world.meta.year,older.meta.year,young.person.name,pre.source,before,young.person.portrait.k)
+
+-- Early grazers had the same bypass; the later range kit already checked age.
+local plains=ordinary_at(1047290,99)
+local ila,ta=assert(R.select(plains,1,3)),assert(R.select(plains,1,2))
+local open=assert(look(plains,ila))
+assert(ila.person.name=="Илет" and ila.person.birth_year==95 and ila.person.adult_year==103
+    and ila.person.portrait.k==273151190 and P.describe(ila.line,ila.person).body=="grazer_upright"
+    and open.source==86 and open.year==99 and not P.civic_image(ila.line,ila.person,open))
+assert(ta.person.name=="Таиун" and ta.person.adult_year==99
+    and P.civic_image(ta.line,ta.person,look(plains,ta))=="citizen_grazer_upright_tools")
+print("EON GRAZER AGE DATING",plains.meta.seed,99,ila.person.name,ila.person.adult_year,open.source,ta.person.name)

@@ -110,7 +110,38 @@ local function archived_migration(entry,history,receipt)
     return f
 end
 
-local function expansion(entry,p)
+-- A native expansion can start in a town that was itself founded by an
+-- earlier group. The shared settlement ID proves continuity of the place,
+-- not kinship or the identity of travelers. No time-travel from later pages.
+local function settlement_origin(entry,p,history)
+    if type(history)~="table" or not ordinal(entry.year) then return end
+    local source,target=p.actors[1],p.actors[2]
+    local prior,prior_food,retained
+    for _,other in ipairs(history) do
+        if type(other)=="table" then
+            if other.id==entry.id then
+                if retained or other~=entry then return end
+                retained=true
+            elseif other.kind=="settlement" and other.society_id==entry.society_id
+                and other.region_id==source.region_id and ordinal(other.id) and other.id<entry.id
+                and ordinal(other.year) and other.year<entry.year then
+                local earlier=Rules.observation(other)
+                if earlier and earlier.rule_id=="settlement_expansion" and earlier.actors[2].id==source.id then
+                    if prior or earlier.actors[1].region_id==target.region_id
+                        or earlier.after.founded.food<=0 then return end
+                    prior,prior_food=other,earlier.after.founded.food
+                end
+            end
+        end
+    end
+    if not retained or not prior then return end
+    for _,other in ipairs(history) do
+        if type(other)=="table" and other.id==prior.id and other~=prior then return end
+    end
+    return prior,prior_food
+end
+
+local function expansion(entry,p,history)
     local source,founding=p.actors[1],p.actors[2]
     local f={id=entry.id,year=p.year,where=founding.region_id,subject=source.id,
         rule=p.rule_id,family=p.family,participants={{id=source.id,region=source.region_id},
@@ -122,6 +153,18 @@ local function expansion(entry,p)
         effects={}}
     if p.after.founded.food>0 then
         f.effects[1]=act("с собой они","взяли","часть запасов пищи",6)
+        local origin,prior_food=settlement_origin(entry,p,history)
+        if origin then
+            f.title="Теперь уходили отсюда"
+            f.conditions[1]=act(("в %d-м году сюда"):format(origin.year),"пришли","переселенцы с запасом еды",7)
+            f.acts={act("теперь часть жителей","ушла","отсюда и основала другой посёлок",8)}
+            -- Do not turn tiny differences into a richer/poorer expedition.
+            local ratio=p.after.founded.food/prior_food
+            if ratio>=1.25 or ratio<=.80 then
+                local scale=ratio>=1.25 and "больше" or "меньше"
+                f.effects[1]=act("в этот раз в дорогу","взяли","заметно "..scale.." еды, чем тогда",6)
+            end
+        end
     end
     return f
 end
@@ -184,7 +227,7 @@ function M.facts(record,history)
     if arrival then return migration(arrival) end
     local confirmed=Rules.observation(record)
     if confirmed and confirmed.rule_id=="settlement_expansion" and ordinal(record.id) then
-        return expansion(record,confirmed)
+        return expansion(record,confirmed,history)
     end
     return institution(record,history,confirmed)
 end

@@ -231,6 +231,13 @@ function M.civic_frame(l,p,era)
     local f=M.describe(l,p)
     local spec=f and not f.plan and civic_plates[f.file]
     if not spec or era.form~=spec.form then return false end
+    -- A society can already have working gear when a child is born. Apply
+    -- the dated adult gate in the renderer as well as in the family tree:
+    -- opening the same child in the reader must not dress them as a worker.
+    if (f.body=="plant_mobile_frond" or f.body=="grazer_upright")
+        and not (type(p.adult_year)=="number" and p.adult_year%1==0
+            and p.adult_year>=p.first_seen and p.adult_year<=era.year
+            and (not p.death_year or p.death_year>p.adult_year)) then return false end
     if l.portrait_base.body=="grazer_upright" and f.file~="grazer_upright" then return false end
     -- These two plates fit only the confirmed broad-bodied adult. Never
     -- transplant them to the ecological quad or a different working limb.
