@@ -5296,6 +5296,22 @@ local function draw_history(self, g)
                 {box=add_box,text=add_text,colors=COLORS})
         elseif event.source=="adaptation" and event.kind=="shaorn_wild_crossing_arrived" then
             draw_shaorn_history_plate(self,x,iy,card_width-12,image_height,event)
+        elseif event.source=="civilization" and event.kind=="founding" then
+            -- The same attested first member as the detailed founding page.
+            -- Do not use the current ruler or depict an unknown first person.
+            local line,person=FiguresReader.founding_portrait(self.world,event.id)
+            local portrait=line and require("hybrid.figure_portrait").draw(line,person,x,iy+8,image_height-20,nil,
+                {w=card_width-26,h=image_height-24},event.year)
+            if portrait then
+                self.nodes[#self.nodes+1]=portrait
+                add_box(self,x,iy-image_height*.5+17,card_width-12,34,COLORS.panel_alt)
+                add_text(self,x,iy-image_height*.5+24,person.name,.53,COLORS.text)
+                add_text(self,x,iy-image_height*.5+9,"ПЕРВЫЙ ЧЛЕН РОДА · РЕКОНСТР.",.34,COLORS.muted)
+            else
+                ChronicleArt.record(self,event,event.source,x,iy,card_width-12,image_height,
+                    {box=add_box,text=add_text,colors=COLORS},
+                    {site=ChronicleView.recorded_site(self.world,event.id)})
+            end
         elseif event.source=="speciation" or event.source=="biome" then
             local _,portrait=history_landscape(self,event,to,x,iy,card_width-12,image_height,from)
             subject=portrait

@@ -23,12 +23,20 @@ local env=setmetatable({hash=function(x)return x end,HISTORY_PAGE_SIZE=4,EON=E,T
   Story={names=Names,action=none},sync_audio=blank,SETTINGS_ACTIONS={},HISTORY_REGION_FOCUS="CHRONICLE REGION",
   add_button=function(s,x,y,w,h,t,a) s.buttons[#s.buttons+1]={node=a,action=a,label=t,x=x,y=y,w=w};end,
   draw_history_event=function(s,g,e) s.drawn=e.id end}, {__index=_G})
-env.require=function(k) if k=="pixel.scene" then return {enabled=none,input=none,terrain_ground=none} end
+local portraits={}
+env.require=function(k)
+  if k=="hybrid.figure_portrait" then
+    return setmetatable({draw=function(line,person,x,y,diameter,epoch,fit,year)
+      assert(line.people[1].id==person.id and year==line.origin_year and fit.w>0 and fit.h>0 and not epoch)
+      portraits[#portraits+1]={line=line.id,person=person.id,year=year}
+      return {} end},{__index=require(k)})
+  end
+  if k=="pixel.scene" then return {enabled=none,input=none,terrain_ground=none} end
   if k=="scripts.chronicle_situation_view" then return setmetatable({draw=blank},{__index=require(k)}) end
   return require(k) end
 local source=span("local function draw_history(self, g)","local ARCHIVE_PORTRAIT_SIZE")..span("local function apply_action(self, action)","function final(self)")..span("function on_input(self, action_id, action)").."\nreturn draw_history,on_input"
 local draw,tap=setfenv(assert(loadstring(source)),env)()
-local function screen(s,width) s.buttons={};s.nodes={};s.scene_dirty=false;s.drawn=nil;draw(s,{width=width,height=540,margin=18}) end
+local function screen(s,width) portraits={};s.buttons={};s.nodes={};s.scene_dirty=false;s.drawn=nil;draw(s,{width=width,height=540,margin=18}) end
 local function press(s,action)
  local button;for _,b in ipairs(s.buttons) do if b.action==action then button=b end end
  assert(button,action);assert(tap(s,"touch",{pressed=true,x=action,y=1}));assert(s.scene_dirty,action)
@@ -38,6 +46,15 @@ local function browse(w,width)
  local before=assert(E.Save.boundary_stamp(w))
  screen(s,width);press(s,"history_filter_prologue");screen(s,width)
  local found={};local entries,total=E.Chronicle.page(w,0,"prologue",4)
+ local expected={}
+ for _,e in ipairs(entries) do
+  if e.source=="civilization" and e.kind=="founding" then
+   local line,person=F.founding_portrait(w,e.id)
+   if line then expected[#expected+1]={line=line.id,person=person.id,year=e.year} end
+  end
+ end
+ assert(#portraits==#expected,"legend must not substitute a different person")
+ for i,p in ipairs(portraits) do assert(p.line==expected[i].line and p.person==expected[i].person and p.year==expected[i].year) end
  for _,e in ipairs(entries) do
   assert(not found[e.id]);found[e.id]=true
   press(s,"history_event_"..e.id);screen(s,width);assert(s.drawn==e.id);s.history_event=nil;screen(s,width)
