@@ -265,7 +265,7 @@ jobs:
           done
           tree=$(git write-tree)
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
-          if [[ "$tree" != 15aa4e185dd91148b690a1f676f0bf8817a41202 ]]; then
+          if [[ "$tree" != bbef299f1532ce5eddbbff9686016dbe1d1ad45d ]]; then
             echo "Earlier proof target is not present; ordinary CI still applies."
             exit 0
           fi

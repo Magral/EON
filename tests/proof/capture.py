@@ -103,19 +103,30 @@ def one(exe,out,tmp,seed,head,tree):
                 (out/f"{seed}-{scene}-manifest.json").write_text(json.dumps(meta,ensure_ascii=False,indent=2))
 
             # All captures are still real clicks from a cold restored native save.
-            until(lambda lines: any('EON PIXEL MAP BAKED' in t for t in lines),
-                  'cold map never reached ready state',100)
-            r=until(current,'no verified map after bake',100)
-            tap('view_history')
-            if r['record']:tap('history_list')
+            # A saved chapter may legitimately restore directly into history;
+            # only wait for the pixel bake while on the map. The exchange
+            # fixture must restore its exact paid chapter, not a generic map.
+            if seed==87867631 and r['view']=='history':
+                assert r['record']==372,r
+            else:
+                assert r['view']=='map',r
+                until(lambda lines: any('EON PIXEL MAP BAKED' in t for t in lines),
+                      'cold map never reached ready state',100)
+                r=until(current,'no verified map after bake',100)
+                tap('view_history')
             if seed==87867631:
-                tap('history_event_372')
+                if r['record']!=372:
+                    if r['record']:tap('history_list')
+                    tap('history_event_372')
                 assert (r['view'],r['record'])==('history',372),r
                 tap('history_contract_choices')
                 tap('projects_close')
                 assert (r['view'],r['record'])==('history',372),r
                 # Scoped contract list is not the ordinary regional projects list.
                 tap('view_map')
+                until(lambda lines: any('EON PIXEL MAP BAKED' in t for t in lines),
+                      'exchange map never reached ready state',100)
+                r=until(current,'no verified map after bake',100)
                 tap('projects_open')
                 tap('projects_choice_card')
                 assert (r['view'],r['extra'])==('map','choice:project_1:r60:372'),r
@@ -124,6 +135,7 @@ def one(exe,out,tmp,seed,head,tree):
                 tap('projects_close')
                 assert sha(saves[0])==before
                 return
+            if r['record']:tap('history_list')
             if seed==3874973:
                 tap('history_filter_prologue')
                 assert r['extra']=='prologue:19+55+98+118',r
@@ -197,7 +209,7 @@ def one(exe,out,tmp,seed,head,tree):
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("head");a.add_argument("tree");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='15aa4e185dd91148b690a1f676f0bf8817a41202'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='bbef299f1532ce5eddbbff9686016dbe1d1ad45d'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree)

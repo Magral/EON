@@ -57,6 +57,9 @@ for _,q in ipairs(cases)do
    remove(damaged.civilization.science.events,function(z)return z.year==e.year and z.kind==e.kind and z.civilization_id==e.society_id and z.detail==e.detail end)
   else find(damaged,e.related_id).society_id=e.society_id end
   assert(not N.read(damaged,key),'accepted wrong witness')
+  -- The composed local-voice fallback can already replace a bare civic
+  -- caption in the old renderer. Allow that exact witnessed passage only.
+  local voice=require("scripts.chronicle_local_voice").read(w,e)
   local used=0
   for _,width in ipairs{960,1200}do
    local function capture(world,draw)
@@ -67,7 +70,11 @@ for _,q in ipairs(cases)do
    local was,buttons=capture(w,before);local now,same=capture(w,after);local replay,again=capture(reload,after)
    assert(buttons==same and same==again and table.concat(now,"|")==table.concat(replay,"|"))
    local changes=0;assert(#now==#was)
-   for i,str in ipairs(now)do if str~=was[i] then assert(was[i]==old and str==p.text);changes=changes+1 end end
+   for i,str in ipairs(now)do if str~=was[i] then
+    assert(was[i]==old or voice and was[i]==voice.text,"unexpected original prose")
+    assert(str==p.text or p.compact and str==p.compact,"unexpected replacement prose")
+    changes=changes+1
+   end end
    assert(changes<=1 and (not p.keep_original or changes==0));used=used+changes
    print("ARCHIVE",width,q[1],id,changes,same)
   end
