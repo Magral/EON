@@ -63,12 +63,12 @@ local function caption(host,ui,x,y,w,value,scale,color)
 end
 function M.draw(host,record,o,x,y,w,h,ui,icon,available)
     local c=ui.colors
-    local foot=14
+    local foot=ui.roomy and 18 or 14
     local ah=h-foot
     local ay=y+foot*.5
-    local iw=math.min(w*.36,115)
+    local iw=math.min(w*.36,ui.roomy and 132 or 115)
     local ix=x+w*.5-iw*.5-5
-    local ih=math.min(42,ah-22)
+    local ih=math.min(ui.roomy and 48 or 42,ah-22)
     if o.id=="observe" then
         Art.habitat(host,record.region,x,ay,w,ah,
             {box=ui.box,text=ui.text,colors=c,panorama=true,local_climate=true,meadow_bank=true},false)
@@ -81,8 +81,9 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
             local ph=ah-20
             local node=Portrait.draw(a.line,a.person,cx,ay-6,ph,a.look,{w=cw-12,h=ph,citizen=true},a.event.year)
             if node then host.nodes[#host.nodes+1]=node end
-            ui.box(host,x,ay+ah*.5-6,w,12,vmath.vector4(.025,.055,.075,.94))
-            caption(host,ui,x,ay+ah*.5-6,w,a.event.detail,.40,c.text)
+            local strip=ui.roomy and 16 or 12
+            ui.box(host,x,ay+ah*.5-strip*.5,w,strip,vmath.vector4(.025,.055,.075,.94))
+            caption(host,ui,x,ay+ah*.5-strip*.5,w,a.event.detail,ui.roomy and .46 or .40,c.text)
         elseif o.id=="conserve" then
             Art.topic(host,"biosphere",cx,ay,cw,ah,ui,true)
             local dw,dh=Fauna.dossier_box(record.producer,host.world.meta.seed,cw-12,ah-9,1)
@@ -94,14 +95,14 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
         if icon then
             ui.box(host,ix,ay-3,iw+2,ih+18,vmath.vector4(.025,.055,.075,.94))
             local node=ui.box(host,ix,ay+3,iw,ih,vmath.vector4(1,1,1,1));gui.set_texture(node,icon)
-            ui.text(host,ix,ay-ih*.5-4,"УСЛОВНЫЙ ОБРАЗ",.30,c.text)
+            ui.text(host,ix,ay-ih*.5-4,"УСЛОВНЫЙ ОБРАЗ",ui.roomy and .37 or .30,c.text)
         end
     end
     ui.box(host,x,y-h*.5+foot*.5,w,foot,vmath.vector4(.025,.055,.075,.94))
     local value=o.id=="inspire" and ("ОСНАСТКА ОБЩЕСТВА · "..record.equipment.event.year.." Г. · РЕК.")
         or o.id=="conserve" and (Names.display(host.world.meta.seed,record.producer).." · МЕСТНЫЙ ПРОИЗВОДИТЕЛЬ · РЕК.")
         or ("СРЕДА ОБЩЕСТВА · РЕГИОН "..record.region.id.." · ИЛЛ.")
-    caption(host,ui,x,y-h*.5+foot*.5,w,value,.41,c.text)
+    caption(host,ui,x,y-h*.5+foot*.5,w,value,ui.roomy and .47 or .41,c.text)
     if not available then ui.box(host,x,ay,w,ah,vmath.vector4(.012,.026,.046,.34)) end
 end
 return M

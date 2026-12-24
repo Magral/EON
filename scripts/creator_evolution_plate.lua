@@ -59,21 +59,21 @@ local function caption(host,ui,x,y,w,text,scale,color)
 end
 local function emblem(host,ui,x,y,w,h,icon,available)
     local c=ui.colors
-    local ih=math.min(43,h-22)
+    local ih=math.min(ui.roomy and 48 or 43,h-22)
     ui.box(host,x,y,w,h,vmath.vector4(.025,.055,.075,1))
     if icon then
         local node=ui.box(host,x,y+6,w-4,ih,vmath.vector4(1,1,1,1))
         gui.set_texture(node,icon)
         if not available then ui.box(host,x,y+6,w-4,ih,vmath.vector4(.012,.026,.046,.54)) end
     end
-    caption(host,ui,x,y-ih*.5,w,"УСЛОВНЫЙ ОБРАЗ",.33,c.muted)
+    caption(host,ui,x,y-ih*.5,w,"УСЛОВНЫЙ ОБРАЗ",ui.roomy and .39 or .33,c.muted)
 end
 function M.draw(host,record,o,x,y,w,h,ui,icon,available)
     local c=ui.colors
-    local foot=14
+    local foot=ui.roomy and 18 or 14
     local ah=h-foot
     local ay=y+foot*.5
-    local iw=math.min(w*.38,124)
+    local iw=math.min(w*.38,ui.roomy and 138 or 124)
     local cw=w-iw-6
     local left=x-w*.5+cw*.5
     local right=x+w*.5-iw*.5
@@ -83,13 +83,14 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
         -- Existing natural body, at its existing proportions; the emblem
         -- denotes a possible rule, not newly grown armour or adaptation.
         Art.topic(host,"biosphere",left,ay,cw,ah,ui,true)
-        local dw,dh=Fauna.dossier_box(record.subject,host.world.meta.seed,cw-14,ah-18,1)
+        local dw,dh=Fauna.dossier_box(record.subject,host.world.meta.seed,cw-14,ah-(ui.roomy and 25 or 18),1)
         if dw>0 and dh>0 then
             local node=Fauna.draw(record.subject,host.world.meta.seed,left,ay-5,dh,{portrait=true,max_width=dw})
             if node then host.nodes[#host.nodes+1]=node end
         end
-        ui.box(host,left,ay+ah*.5-7,cw,14,vmath.vector4(.025,.055,.075,.94))
-        caption(host,ui,left,ay+ah*.5-7,cw,"ОБЛИК СЕЙЧАС · РЕКОНСТР.",.34,c.text)
+        local strip=ui.roomy and 18 or 14
+        ui.box(host,left,ay+ah*.5-strip*.5,cw,strip,vmath.vector4(.025,.055,.075,.94))
+        caption(host,ui,left,ay+ah*.5-strip*.5,cw,"ОБЛИК СЕЙЧАС · РЕКОНСТР.",ui.roomy and .42 or .34,c.text)
         emblem(host,ui,right,ay,iw,ah,icon,available)
         footer="СЕЙЧАС: УСТОЙЧИВОСТЬ (ИНДЕКС) · "..pct(record.resilience)
     elseif o.id=="diversify" then
@@ -97,8 +98,9 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
         -- not a second map location or a future phenotype.
         Art.habitat(host,record.region,left,ay,cw,ah,
             {box=ui.box,text=ui.text,colors=c,panorama=true,local_climate=true,meadow_bank=true},false)
-        ui.box(host,left,ay+ah*.5-7,cw,14,vmath.vector4(.025,.055,.075,.94))
-        caption(host,ui,left,ay+ah*.5-7,cw,"СРЕДА СЕЙЧАС · ИЛЛЮСТР.",.36,c.text)
+        local strip=ui.roomy and 18 or 14
+        ui.box(host,left,ay+ah*.5-strip*.5,cw,strip,vmath.vector4(.025,.055,.075,.94))
+        caption(host,ui,left,ay+ah*.5-strip*.5,cw,"СРЕДА СЕЙЧАС · ИЛЛЮСТР.",ui.roomy and .42 or .36,c.text)
         emblem(host,ui,right,ay,iw,ah,icon,available)
         footer="СЕЙЧАС: ТОЛЕРАНТНОСТЬ (ИНДЕКС) · "..pct(record.tolerance)
     else
@@ -109,12 +111,12 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
         emblem(host,ui,ix,ay,iw,ah,icon,available)
         Art.topic(host,"biosphere",fx,ay,cw,ah,ui,true)
         ui.box(host,fx,ay,cw-4,ah-4,vmath.vector4(.025,.055,.075,.80))
-        caption(host,ui,fx,ay+21,cw,"ПОПУЛЯЦИЯ В РЕГИОНЕ",.38,c.muted)
-        caption(host,ui,fx,ay,cw,num(record.population,2),.90,c.text)
-        caption(host,ui,fx,ay-23,cw,"ЕД. МОДЕЛИ · СЕЙЧАС",.35,c.muted)
+        caption(host,ui,fx,ay+(ui.roomy and 31 or 21),cw,"ПОПУЛЯЦИЯ В РЕГИОНЕ",ui.roomy and .46 or .38,c.muted)
+        caption(host,ui,fx,ay,cw,num(record.population,2),ui.roomy and 1.15 or .90,c.text)
+        caption(host,ui,fx,ay-(ui.roomy and 31 or 23),cw,"ЕД. МОДЕЛИ · СЕЙЧАС",ui.roomy and .43 or .35,c.muted)
         footer="СЕЙЧАС: ЭФФЕКТИВНОСТЬ (ИНДЕКС) · "..pct(record.efficiency)
     end
     ui.box(host,x,y-h*.5+foot*.5,w,foot,vmath.vector4(.025,.055,.075,.96))
-    caption(host,ui,x,y-h*.5+foot*.5,w,footer,.42,c.text)
+    caption(host,ui,x,y-h*.5+foot*.5,w,footer,ui.roomy and .48 or .42,c.text)
 end
 return M

@@ -12,3 +12,4 @@ experimental_material_field = 1
 experimental_relief_field = 1
 android_relief_probe = 1
 android_valley_schedule_probe = 1
+android_continuous_ground_probe = 1

@@ -186,11 +186,36 @@ local function portrait(self,v,x,y,d,epoch,frame)
     local recipe=renderer.describe(v.line,v.person)
     -- Use the clear width for a broad painted silhouette. The standard
     -- renderer caps physical pixels at the original 2D plate's dimensions;
-    -- leave narrower and multi-part likenesses at their existing scale.
-    local fit=recipe and not recipe.plan and recipe.ratio>=1.55 and frame or nil
+    -- leave narrower and multi-part likenesses at their existing scale
+    -- except for an explicitly verified full-body wardrobe aperture.
+    local fit=recipe and not recipe.plan and (recipe.ratio>=1.55 or frame.citizen) and frame or nil
     local node=renderer.draw(v.line,v.person,x,y,d,epoch,fit)
     if node then self.nodes[#self.nodes+1]=node end
     return node
+end
+
+-- Only the existing independently authored swimming bodies have a verified
+-- full-frame equipment plate here. The receipt is about responsibility,
+-- not evidence that the person used the illustrated tool. Resolve a unique
+-- chronological technology record at or before the paid work, never today.
+local function receipt_outfit(w,v,row,when,epoch)
+    if not (when and epoch and when.id==row.chapter_id and when.year==row.year
+        and epoch.year==row.year and epoch.source==epoch.material_source) then return end
+    local renderer=require "hybrid.figure_portrait"
+    local body=renderer.reconstructed_body(v.line,v.person)
+    if body~="filter_b_swimming" and body~="filter_branch_upright" then return end
+    if not renderer.civic_image(v.line,v.person,epoch) then return end
+    local source
+    for e in require("scripts.figure_evidence_archive").reader(w,v.line.society_id,true,false) do
+        if e.id==epoch.source then
+            if source or e.source~="civilization" or e.kind~="technology" or e.region_id~=0
+                or e.society_id~=v.line.society_id or e.detail~=epoch.style
+                or type(e.year)~="number" or e.year<1 or e.year%1~=0 or e.year>row.year
+                or e.year==row.year and e.id>row.chapter_id then return end
+            source=e
+        end
+    end
+    return source
 end
 
 -- Store navigation on the already selected receipt, not on the world. The
@@ -246,14 +271,29 @@ function M.draw(self,v,g,state,rows,ui)
     ui.text(self,cx,y-25,tostring(v.person.name).."  ·  РОД «"..v.line.name.."»  ·  "..row.year.."-Й ГОД",.59,C.accent)
     ui.box(self,px,cy,pw,h,C.border)
     ui.box(self,px,cy,pw-3,h-3,C.panel)
-    ui.text(self,px,top-23,labels[row.action],.49,C.accent)
-    ui.box(self,px,top-40,pw-34,1,C.border)
     local when=document and Epoch.date(self.world,v.line,v.person,row.chapter_id)
     local epoch=Epoch.resolve(self.world,v.line,v.person,when)
-    local has_portrait=(ui.portrait or portrait)(self,v,px,cy,math.min(264,h-67,pw-25),epoch,
-        {w=pw-32,h=h-90})
-    ui.text(self,px,floor+21,has_portrait and (epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ"
-        or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or "ЛИЧНЫЙ ПОРТРЕТ НЕ СОХРАНИЛСЯ",.43,C.muted)
+    local source=not row.compact_evidence and pw>=300 and h>=280 and receipt_outfit(self.world,v,row,when,epoch)
+    ui.text(self,px,top-23,source and "ЛИЧНАЯ ЗАПИСЬ · №"..row.chapter_id or labels[row.action],.49,C.accent)
+    ui.box(self,px,top-40,pw-34,1,C.border)
+    local has_portrait
+    if source then
+        local frame={w=pw-16,h=h-84,citizen=true}
+        local py=cy+1
+        ui.box(self,px,py,frame.w,frame.h,C.background)
+        has_portrait=(ui.portrait or portrait)(self,v,px,py,math.min(264,h-67,pw-25),epoch,frame)
+        if has_portrait then
+            ui.text(self,px,floor+33,"ОСНАСТКА ОБЩЕСТВА · НЕ ЛИЧНЫЕ ДЕЙСТВИЯ",.45,C.text)
+            ui.text(self,px,floor+16,"РЕКОНСТРУКЦИЯ · ХРОНИКА №"..source.id.." · "..source.year.." Г.",.47,C.accent)
+        end
+    else
+        has_portrait=(ui.portrait or portrait)(self,v,px,cy,math.min(264,h-67,pw-25),epoch,
+            {w=pw-32,h=h-90})
+    end
+    if not source or not has_portrait then
+        ui.text(self,px,floor+21,has_portrait and (epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ"
+            or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or "ЛИЧНЫЙ ПОРТРЕТ НЕ СОХРАНИЛСЯ",.43,C.muted)
+    end
 
     ui.box(self,dx,cy,dw,h,C.border)
     ui.box(self,dx,cy,dw-3,h-3,C.panel)

@@ -145,6 +145,10 @@ assert(not P.swimmer_stamp({file="filter_b"},cameo))
 assert(not P.swimmer_stamp({body="burrow_upright"},cameo))
 assert(not P.swimmer_stamp(b,{swimmer_thumb=true,citizen=true,w=52,h=52}))
 assert(not P.swimmer_stamp(b,{swimmer_thumb=true,w=99,h=52}))
+assert(not P.swimmer_stamp(b,{swimmer_thumb=true,w=92,h=92}))
+assert(not P.swimmer_stamp(b,{swimmer_thumb=true,tree_large=true,w=96,h=96}))
+assert(not P.swimmer_stamp(b,{swimmer_thumb=true,tree_large=true,citizen=true,w=92,h=92}))
+assert(P.swimmer_stamp(b,{swimmer_thumb=true,tree_large=true,w=92,h=92}))
 assert(not P.swimmer_stamp(b,{w=52,h=52}))
 local fw,fh=P.fit_frame(b,expanded,2.5,2)
 assert(fw*2.5<=1024.001 and fh*2<=396.001 and fw>cameo.w*2)
@@ -152,6 +156,23 @@ assert(fw*2.5<=1024.001 and fh*2<=396.001 and fw>cameo.w*2)
 local next_year=assert(W.new_standard(1466206,true,true))
 step(next_year,93)
 step(variant,245)
+-- Read the actual source-rendered GUI graph; the sparse family frame may be
+-- larger than 75px, but only its explicit tree_large flag identifies it.
+-- Keep the existing selected full portrait and the old small-crop guard.
+local old_gui,old_vmath=gui,vmath
+local function vec(x,y,z,w)return{x=x or 0,y=y or 0,z=z or 0,w=w or 0}end
+vmath={vector3=vec,vector4=vec}
+local allocated={}
+local function set(k)return function(n,a)n[k]=a end end
+gui=setmetatable({CLIPPING_MODE_STENCIL="stencil",new_box_node=function(pt,size)
+    local n={pt=pt,size=size,kids={}};allocated[n]=true;return n end,
+    get_screen_position=function(n)return n.pt end,set_position=set("pt"),set_size=set("size"),
+    set_texture=set("texture"),play_flipbook=set("file"),set_material=set("material"),set_scale=set("scale"),
+    set=function(n,k,a)n[k]=a end,set_clipping_mode=set("clipping"),set_clipping_visible=set("clipping_visible"),
+    set_parent=function(ch,root)ch.parent=root;root.kids[#root.kids+1]=ch end,
+    delete_node=function(n)assert(allocated[n]);allocated[n]=nil;for _,ch in ipairs(n.kids)do if allocated[ch]then gui.delete_node(ch)end end end
+},{__index=function()return function()end end})
+local function near(a,b)return math.abs(a-b)<.00001 end
 local function stamps(world,line,index,width,key,child,child_key)
     local prior=E.Save.boundary_stamp(world)
     local v=assert(T.view(line,index,world.meta.year))
@@ -160,28 +181,55 @@ local function stamps(world,line,index,width,key,child,child_key)
     local function noop() end
     local shell={nodes={},buttons={},world=world}
     local fake={colors={},text=noop,box=noop,button=noop}
-    fake.portrait=function(house,person,_,_,d,era,fit)
-        assert(house==line and P.describe(line,person).body==choose)
-        if d>75 then
+    fake.portrait=function(house,person,x,y,d,era,fit,year)
+        local identity=assert(P.describe(line,person))
+        assert(house==line and identity.body==choose and identity.file==choose)
+        local node,paint=assert(P.draw(house,person,x,y,d,era,fit,year))
+        assert(paint.body==identity.body and paint.file==identity.file and paint.flip==identity.flip
+            and paint.mark_x==identity.mark_x and paint.mark_y==identity.mark_y and paint.variation==identity.variation)
+        if d>75 and not fit.tree_large then
             rail=rail+1
             assert(person==expected and person.portrait.k==key and not fit.swimmer_thumb)
             assert(fit.citizen==P.civic_frame(line,person,era))
+            assert(not node.clipping and node.texture=="figure_swimming" and node.file==choose)
+            local gear=fit.citizen and P.civic_image(line,person,era)
+            if gear then assert(#node.kids==1 and node.kids[1].file==gear and node.kids[1].parent==node)
+            else assert(#node.kids==0) end
         else
             mini=mini+1
             assert(fit.swimmer_thumb and not fit.citizen)
-            assert(P.swimmer_stamp(assert(P.describe(line,person)),fit))
+            -- Both existing natural fixtures yield the same exact sparse
+            -- requested 92x92 aperture (94px card stamp), not an enlarged
+            -- full-body fallback or an arbitrary relaxation of <=56.
+            assert(fit.tree_large==true and d==94 and fit.w==92 and fit.h==92)
+            local u,vv,zoom,lim=P.swimmer_stamp(identity,fit)
+            assert(u and vv and zoom and lim)
+            local bw,bh=P.fit_frame(identity,zoom,1,1)
+            assert(node.clipping==gui.CLIPPING_MODE_STENCIL and node.clipping_visible==false and #node.kids==1)
+            local sprite=node.kids[1]
+            assert(sprite.parent==node and sprite.texture=="figure_swimming" and sprite.file==choose
+                and sprite.material=="figure_paint" and #sprite.kids==0)
+            assert(sprite.figure_ink.w==identity.pose and sprite.family_ink.w==identity.variation
+                and sprite.figure_mark.w==identity.flip and sprite.figure_mark.z==0 and sprite.scale.x==identity.flip)
+            assert(near(sprite.size.x,bw) and near(sprite.size.y,bh) and sprite.size.x<=1024 and sprite.size.y<=396)
+            assert(near(node.size.x,math.min(fit.w,bw*lim.w)) and near(node.size.y,math.min(fit.h,bh*lim.h)))
+            assert(near(node.pt.x,x) and near(node.pt.y,y)
+                and near(sprite.pt.x+(u-.5)*bw*identity.flip,node.pt.x)
+                and near(sprite.pt.y+(.5-vv)*bh,node.pt.y))
             callback[person.id]=person.portrait.k
-            if type(person.adult_year)=="number" and person.adult_year>world.meta.year then
-                assert(not era)
-            end
+            if type(person.adult_year)=="number" and person.adult_year>world.meta.year then assert(not era) end
         end
+        return node,paint
     end
     T.draw(shell,{width=width,height=540,margin=15},{line=line},v,fake)
     assert(rail==1 and mini>=2 and callback[line.people[child].id]==child_key)
+    for _,n in ipairs(shell.nodes)do gui.delete_node(n)end
+    assert(not next(allocated),"unowned portrait/stencil child")
     assert(P.describe(line,line.people[child]).body==choose
         and T.index(line,world.meta.year).parents[child] and E.Save.boundary_stamp(world)==prior)
     print("AQUATIC TREE STAMP",world.meta.seed,world.meta.year,line.name,expected.name,key,line.people[child].name,child_key,mini)
 end
 stamps(next_year,next_year.civilization.figures.lines[1],1,960,1677321956,2,821233195)
 stamps(variant,heir.line,1,1200,1477973644,2,621884883)
+gui,vmath=old_gui,old_vmath
 assert(P.civic_image(l,p,later)=="citizen_filter_swimming_metal" and E.Save.boundary_stamp(w)==stamp)

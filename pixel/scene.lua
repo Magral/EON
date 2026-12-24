@@ -8,6 +8,7 @@ local Towns=require "pixel.towns"
 local Flight=require "pixel.flight"
 local Surface=require "pixel.surface_climate"
 local Material=require "pixel.material_field"
+local Stream=require "pixel.stream"
 local socket=require "socket"
 local M={}
 local serial=0
@@ -129,8 +130,37 @@ local function request(self,cam,trace)
   stamp.wet,stamp.temp=cam.air_moisture,cam.air_temperature
  end
  cam.raster=stamp
+ local ground_probe
+ if full and stream.ctx and stream.ctx.android_ground_probe and self.android_probe and self.paused
+     and self.view=="map" and self.layer=="biome" and self.selected_region==59
+     and cam.tilt==1 and stream.site_world==w and stream.site_year==w.meta.year
+     and stream.town_world==w and stream.town_year==w.meta.year
+     and stream.town_revision==stream.revision and stream.bounds_ok then
+  local phase=stream.cx==0 and stream.cz==0 and cam.x==0 and cam.z==0 and "center"
+     or stream.cx==1 and stream.cz==0 and cam.x>50 and math.abs(cam.z)<5 and "pan"
+  local tile=phase and stream.grid[stream.cx..":"..stream.cz]
+  local g=tile and tile.facts.android_ground
+  local foot=stream.android_ground_foot
+  local bed=phase and Stream.height(stream,cam.x,cam.z)
+  if phase and g and foot and bed and foot.world==w and foot.year==w.meta.year
+     and foot.rooted and foot.modules>0 and foot.points==foot.modules*32 and foot.invalid==0
+     and g.corners>0 and g.removed>0 and g.vertices==tile.facts.vertices and g.land>0
+     and material and relief and cam.job.android_relief_stamp
+     and not (stream.android_ground_sent and stream.android_ground_sent[phase]) then
+   local world_stamp=assert(require("scripts.eon").Save.boundary_stamp(w))
+   assert(cam.job.android_relief_stamp==world_stamp,"Android ground proof lost paused owner")
+   stream.android_ground_sent=stream.android_ground_sent or {}
+   stream.android_ground_sent[phase]=true
+   ground_probe=phase
+   print(("EON ANDROID GROUND READY %s %d %d %d %s %d %d %d %d %d %d %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g"):format(
+      phase,w.meta.seed,w.meta.year,serial,world_stamp,stream.cx,stream.cz,g.corners,g.removed,g.vertices,g.land,
+      foot.modules,foot.points,foot.invalid,foot.max_gap,cam.x,cam.z,cam.lzoom,cam.yaw,cam.pitch,cam.aspect,
+      cam.surface_y,bed,material,relief))
+  end
+ end
  msg.post("@render:","eon_pixel_map_bake",{serial=serial,seed=w.meta.seed,year=w.meta.year,
   yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
+  ground_probe=ground_probe,
   safe_ground_bounds=cam.stream and cam.stream.bounds_ok==true or false,
   material=material,relief=relief,proof_layer=cam.job.android_relief_probe and self.layer or nil,aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace,theme=cam.theme})
 end

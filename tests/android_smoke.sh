@@ -320,6 +320,9 @@ PY
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((route_pauses + 1))"
         # The painter's marker follows actual stencil/art nodes.
         tap_and_wait "$rainforest_region_x" "$city_region_y" "EON ANDROID REGION index=74"
+        # Same selected live map card, before opening the exact panorama.
+        sleep .5
+        capture_landscape "$reports/$phase-rainforest-map-card.png"
         tap_and_wait "$region_open_x" "$region_open_y" "EON ANDROID PANORAMA region=74 biome=rainforest"
         wait_log "EON ANDROID RAINFOREST PAINTED region=74 year="
         python3 - "$reports/$phase.log" <<'PYRAINFOREST'

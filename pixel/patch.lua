@@ -289,6 +289,7 @@ function M.chunk(ctx,cx,cz)
  end
  -- Interior sides are now degenerate when both shared corner heights
  -- exist. Keep actual ledges and shoreline sides; do not emit empty triangles.
+ local proof_sides=ctx.android_ground_probe and sides
  if ctx.continuous_ground then
   for j=1,rows do for i=1,cols do
    local k=j*stride+i+1;local y=grid[k][1]
@@ -569,6 +570,12 @@ function M.chunk(ctx,cx,cz)
  -- float32 rounding, and leave the actual ground vertices untouched.
  local bounds=mesh_frustum and {x0+dt-3,-.50,z0+dt-3,
   x0+(cols+1)*dt+3,max_y+6,z0+(rows+1)*dt+3} or nil
- return data,{bounds=bounds,cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,outcrops=outcrops,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi}
+ local android_ground
+ if ctx.android_ground_probe then
+  local n=0
+  for _ in pairs(corners) do n=n+1 end
+  android_ground={corners=n,removed=proof_sides-sides,vertices=index,land=land}
+ end
+ return data,{bounds=bounds,cover=center[8],bed=bed,vertices=count,tile_count=cols*rows,land=land,trees=trees,pebbles=pebbles,tufts=tufts,outcrops=outcrops,h=center[3],lat=math.asin(d.y)*180/math.pi,lon=math.atan2(d.x,d.z)*180/math.pi,android_ground=android_ground}
 end
 return M

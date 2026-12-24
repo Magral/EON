@@ -103,6 +103,7 @@ function M.step(cam,world)
  end
  s.town_figures=figures
  s.town_ground_supported=false
+ if s.ctx.android_ground_probe then s.android_ground_foot=nil end
  local vertices={}
  local function tri(a,b,c,ink)
   for _,p in ipairs({a,b,c}) do vertices[#vertices+1]={p,ink} end
@@ -240,7 +241,7 @@ function M.step(cam,world)
    slab(wx,z+d+.055,y+h*.35,k,.043,profile==3 and .28 or .19,light,{.67,.43,.20})
   end
  end
- local function platform(p)
+ local function platform(p,proof)
   local _,_,_,ground=bed(p.x,p.z)
   ground=ground or {.52,.40,.25}
   local stone={ground[1]*.70+.14,ground[2]*.74+.10,ground[3]*.71+.078}
@@ -252,8 +253,14 @@ function M.step(cam,world)
     local function point(f)
      local x=p.x+(pt[1]+(nxt[1]-pt[1])*f)*p.w
      local z=p.z+(pt[2]+(nxt[2]-pt[2])*f)*p.d
-     local h=bed(x,z) or p.lo
-     return {x,math.min(y-.03,h-.09),z},{x,y,z}
+     local h=bed(x,z)
+     local bottom=math.min(y-.03,(h or p.lo)-.09)
+     if proof then
+      proof.points=proof.points+1
+      if not h or h<=0 or bottom>h+.00001 then proof.invalid=proof.invalid+1 end
+      if h then proof.max_gap=math.max(proof.max_gap,h-y) end
+     end
+     return {x,bottom,z},{x,y,z}
     end
     local a,b=point(i/4)
     local c,d=point((i+1)/4)
@@ -395,10 +402,12 @@ function M.step(cam,world)
    local court=region.biome=="grassland" and resident and resident.species_id=="burrower"
         and world.civilization.founding_families_version==1 and resident.technology and resident.technology.era==0
    local placed={}
+   local foot=s.ctx.android_ground_probe and t.region_id==59 and t.id=="settlement_7"
+      and {points=0,invalid=0,max_gap=0}
    local function build(i,p,compact)
      placed[#placed+1]=p
      local ink=rooted and paint({.67,.45,.245},.89+.08*(i%3)) or {.80,.68,.44}
-     local y,stone=platform(p)
+     local y,stone=platform(p,foot)
      local h=i==1 and 2.92 or 1.94+(i%4)*.26
      if compact then
       -- Reserve the front of this enclosed foundation for the entrance.
@@ -564,6 +573,10 @@ function M.step(cam,world)
      pending[#pending+1]={draw=draw_residents,distance=(x-(s.cx or 0)*Patch.SIZE)^2+
          (z-(s.cz or 0)*Patch.SIZE)^2,id=t.id}
     end
+   end
+   if foot then
+    foot.modules=#placed;foot.rooted=rooted;foot.world=world;foot.year=world.meta.year
+    s.android_ground_foot=foot
    end
    if s.town_logged_year~=world.meta.year then
     print(("EON PIXEL TOWN seed=%d year=%d sector=%d id=%s pop=%.3f modules=%d rooted=%s x=%.3f z=%.3f"):format(

@@ -10,6 +10,7 @@ on:
       - 'tests/android_pixel_map.settings'
       - 'tests/check_pixel_migration.py'
       - 'tests/check_pixel_relief.py'
+      - 'tests/check_pixel_ground.py'
 
 permissions:
   contents: read
@@ -44,7 +45,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/android_pixel_map.sh "$RUNNER_TEMP/eon-android-map/EON/EON.apk" build/android-pixel-map --expect-ground-cull --expect-relief
+          script: bash tests/android_pixel_map.sh "$RUNNER_TEMP/eon-android-map/EON/EON.apk" build/android-pixel-map --expect-ground-cull --expect-relief --expect-continuous-ground
       - name: Upload screenshots and logs only
         if: always()
         uses: actions/upload-artifact@v4

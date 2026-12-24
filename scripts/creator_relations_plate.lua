@@ -99,27 +99,27 @@ function M.banner(host,r,x,y,w,h,ui)
         local cx=x+(i==1 and -1 or 1)*(half+4)*.5
         Art.habitat(host,p.region,cx,y,half,h,
             {box=ui.box,text=ui.text,colors=c,panorama=true,local_climate=true,meadow_bank=true},false)
-        local foot=disclose and 34 or 18
+        local foot=disclose and (ui.roomy and 38 or 34) or (ui.roomy and 20 or 18)
         ui.box(host,cx,y-h*.5+foot*.5,half,foot,vmath.vector4(.025,.055,.075,.94))
-        caption(host,ui,cx,y-h*.5+foot-9,half,p.name.." · СРЕДА ПОСЕЛЕНИЯ СЕЙЧАС · РЕГИОН "..p.region.id,.41,c.text)
+        caption(host,ui,cx,y-h*.5+foot-9,half,p.name.." · СРЕДА ПОСЕЛЕНИЯ СЕЙЧАС · РЕГИОН "..p.region.id,ui.roomy and .47 or .41,c.text)
         if disclose then
             caption(host,ui,cx,y-h*.5+9,half,p.wild=="gone" and "ДИКАЯ ПОПУЛЯЦИЯ ИСЧЕЗЛА · ОБЩЕСТВО СУЩЕСТВУЕТ"
-                or "ДИКАЯ ПОПУЛЯЦИЯ ЕСТЬ · ОБЩЕСТВО СУЩЕСТВУЕТ",.39,p.wild=="gone" and c.selected or c.muted)
+                or "ДИКАЯ ПОПУЛЯЦИЯ ЕСТЬ · ОБЩЕСТВО СУЩЕСТВУЕТ",ui.roomy and .45 or .39,p.wild=="gone" and c.selected or c.muted)
         end
     end
 end
 local function emblem(host,ui,x,y,w,h,icon,available)
-    local ih=math.min(43,h-22)
+    local ih=math.min(ui.roomy and 48 or 43,h-22)
     ui.box(host,x,y,w,h,vmath.vector4(.025,.055,.075,1))
     if icon then
         local n=ui.box(host,x,y+6,w-4,ih,vmath.vector4(1,1,1,1));gui.set_texture(n,icon)
         if not available then ui.box(host,x,y+6,w-4,ih,vmath.vector4(.012,.026,.046,.54)) end
     end
-    caption(host,ui,x,y-ih*.5,w,"УСЛОВНЫЙ ОБРАЗ",.33,ui.colors.muted)
+    caption(host,ui,x,y-ih*.5,w,"УСЛОВНЫЙ ОБРАЗ",ui.roomy and .39 or .33,ui.colors.muted)
 end
 function M.draw(host,r,o,x,y,w,h,ui,icon,available)
     local c=ui.colors
-    local foot=14;local ah=h-foot;local ay=y+foot*.5
+    local foot=ui.roomy and 18 or 14;local ah=h-foot;local ay=y+foot*.5
     ui.box(host,x,ay,w,ah,vmath.vector4(.025,.055,.075,1))
     local footer
     if o.id=="shelter" then
@@ -134,20 +134,21 @@ function M.draw(host,r,o,x,y,w,h,ui,icon,available)
         for i,p in ipairs{r.first,r.second}do
             local cx=x+(i==1 and -1 or 1)*(half+4)*.5
             Civic.draw(viewport,p.region,p.town,p.society,cx,ay,half,ah,scene_ui)
-            ui.box(host,cx,ay+ah*.5-7,half,14,vmath.vector4(.025,.055,.075,.95))
-            caption(host,ui,cx,ay+ah*.5-7,half,p.name.." · Р"..p.region.id,.38,c.text)
+            local strip=ui.roomy and 18 or 14
+            ui.box(host,cx,ay+ah*.5-strip*.5,half,strip,vmath.vector4(.025,.055,.075,.95))
+            caption(host,ui,cx,ay+ah*.5-strip*.5,half,p.name.." · Р"..p.region.id,ui.roomy and .46 or .38,c.text)
         end
         footer="ТЕКУЩИЕ ПОСЕЛЕНИЯ · ИЛЛЮСТРАЦИЯ"
     else
-        local iw=math.min(w*.38,124);local cw=w-iw-6
+        local iw=math.min(w*.38,ui.roomy and 138 or 124);local cw=w-iw-6
         local left=x-w*.5+cw*.5;local right=x+w*.5-iw*.5
         if o.id=="mediate" then
             Art.topic(host,"society",left,ay,cw,ah,ui,true)
             ui.box(host,left,ay,cw-4,ah-4,vmath.vector4(.025,.055,.075,.82))
-            caption(host,ui,left,ay+24,cw,"НАПРЯЖЕНИЕ СЕЙЧАС (ИНДЕКС)",.34,c.muted)
-            caption(host,ui,left,ay+9,cw,pct(r.tension),.70,c.text)
-            caption(host,ui,left,ay-11,cw,"ОТНОШЕНИЕ СЕЙЧАС (ИНДЕКС)",.34,c.muted)
-            caption(host,ui,left,ay-27,cw,pct(r.attitude),.62,c.text)
+            caption(host,ui,left,ay+(ui.roomy and 40 or 24),cw,"НАПРЯЖЕНИЕ СЕЙЧАС (ИНДЕКС)",ui.roomy and .41 or .34,c.muted)
+            caption(host,ui,left,ay+(ui.roomy and 17 or 9),cw,pct(r.tension),ui.roomy and .90 or .70,c.text)
+            caption(host,ui,left,ay-(ui.roomy and 15 or 11),cw,"ОТНОШЕНИЕ СЕЙЧАС (ИНДЕКС)",ui.roomy and .41 or .34,c.muted)
+            caption(host,ui,left,ay-(ui.roomy and 37 or 27),cw,pct(r.attitude),ui.roomy and .82 or .62,c.text)
             emblem(host,ui,right,ay,iw,ah,icon,available)
             footer="МИР НЕ ГАРАНТИРОВАН"
         else
@@ -155,14 +156,14 @@ function M.draw(host,r,o,x,y,w,h,ui,icon,available)
             emblem(host,ui,ix,ay,iw,ah,icon,available)
             Art.topic(host,"society",fx,ay,cw,ah,ui,true)
             ui.box(host,fx,ay,cw-4,ah-4,vmath.vector4(.025,.055,.075,.82))
-            caption(host,ui,fx,ay+22,cw,"ДОГОВОР СЕЙЧАС",.38,c.muted)
-            caption(host,ui,fx,ay+5,cw,r.treaty,.60,c.text)
-            caption(host,ui,fx,ay-16,cw,"СРОК ЗНАКА · ДО ГОДА",.35,c.muted)
-            caption(host,ui,fx,ay-29,cw,tostring(r.deadline),.56,c.text)
+            caption(host,ui,fx,ay+(ui.roomy and 39 or 22),cw,"ДОГОВОР СЕЙЧАС",ui.roomy and .46 or .38,c.muted)
+            caption(host,ui,fx,ay+(ui.roomy and 14 or 5),cw,r.treaty,ui.roomy and .72 or .60,c.text)
+            caption(host,ui,fx,ay-(ui.roomy and 15 or 16),cw,"СРОК ЗНАКА · ДО ГОДА",ui.roomy and .43 or .35,c.muted)
+            caption(host,ui,fx,ay-(ui.roomy and 37 or 29),cw,tostring(r.deadline),ui.roomy and .76 or .56,c.text)
             footer="ТЕКУЩИЕ ОТНОШЕНИЯ · НЕ ПРОГНОЗ"
         end
     end
     ui.box(host,x,y-h*.5+foot*.5,w,foot,vmath.vector4(.025,.055,.075,.96))
-    caption(host,ui,x,y-h*.5+foot*.5,w,footer,.42,c.text)
+    caption(host,ui,x,y-h*.5+foot*.5,w,footer,ui.roomy and .48 or .42,c.text)
 end
 return M

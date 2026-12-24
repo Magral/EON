@@ -1545,6 +1545,7 @@ local function draw_region_landscape(self, region, x, y, width, height, panorama
         local meadow=region.biome=="grassland" and band==0
         local ok=ChronicleArt.habitat(self,region,x,y,width,height,{
             box=add_box,text=add_text,colors=COLORS,panorama=wide_land,
+            forest_card=habitat_card and not panorama and self.view=="map" and band==0,
             local_climate=meadow,meadow_bank=meadow},self.view~="tree")
         if self.android_probe then
             local key=self.view..":"..tostring(region.id)..":"..tostring(region.biome)
@@ -1760,6 +1761,9 @@ local function draw_region_panel(self, g)
 
     local local_city, local_society=EON.Civilization.region(self.world,self.selected_region)
     local inhabited=local_city and local_society and not local_society.extinct
+    local wild_status=require("scripts.species_wild_status")
+    local civic_only=inhabited and wild_status.civil_survival(self.world,local_society.species_id)
+    local selected_civic_only=species and wild_status.civil_survival(self.world,species.id)
     local community=require("pixel.observations").k2_habitat(local_city,local_society)
     local under_ice=community=="subglacial"
     local resident
@@ -2019,7 +2023,7 @@ local function draw_region_panel(self, g)
         highlight, event = COLORS.selected, "Восстановление биосферы"
     end
     local number_y=top-298
-    local life_label=under_ice and "Дикая жизнь на поверхности" or inhabited and "Численность · все виды" or "Жизнь региона"
+    local life_label=under_ice and "Дикая жизнь на поверхности" or civic_only and "Дикая численность" or inhabited and "Численность · все виды" or "Жизнь региона"
     local population_amount=HabitatReadout.model_population(summary.total_population)
     local value=population_amount
     if summary.disturbance>0 then value=HabitatReadout.level("disturbance",summary.disturbance)
@@ -2082,10 +2086,10 @@ local function draw_region_panel(self, g)
             add_species_portrait(self,species,portrait_x,card_y,43)
             local population,here=HabitatReadout.species_population(summary.species_population)
             local movement=self.layer=="migration" and HabitatReadout.species_migration(summary.migration_in,summary.migration_out)
-            local label=under_ice and "Вид на поверхности" or community and "Вид в дикой среде" or ((automatic or here) and "Местный вид" or "Выбранный вид")
+            local label=under_ice and "Вид на поверхности" or (community or selected_civic_only) and "Вид в дикой среде" or ((automatic or here) and "Местный вид" or "Выбранный вид")
             text_at(detail_x,card_y+17,label,.37,COLORS.accent)
             text_at(detail_x,card_y+2,compact_species_name(Story.names.display(self.world.meta.seed,species),scene_width-60,.49),.49,COLORS.text)
-            local stats=movement and compact_species_name(movement,right-detail_x-8,.41) or population
+            local stats=movement and compact_species_name(movement,right-detail_x-8,.41) or selected_civic_only and "Диких здесь нет" or population
             text_at(detail_x,card_y-16,stats,movement and .41 or readout_scale(stats,right-detail_x-8,.41),
                 movement and COLORS.migration or here and COLORS.text or COLORS.muted)
         else
@@ -2355,12 +2359,15 @@ end
 local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index_by_id, selected_root, graph)
     local board=require "scripts.lineage_board"
     local ui={portrait=add_species_portrait,box=add_box,pie=add_pie,colors=COLORS,fauna=StoryFauna}
-    local counts,last={},{}
+    local counts,last,civic_only={},{},{}
+    local wild_status=require("scripts.species_wild_status")
     for _, species in ipairs(all) do
         if not species.extinct then
             local root_id = graph.root(species.id)
             counts[root_id] = (counts[root_id] or 0) + 1
             last[root_id]=math.max(last[root_id] or 0,species.generation or 0)
+        elseif wild_status.civil_survival(self.world,species.id) then
+            civic_only[graph.root(species.id)]=true
         end
     end
     local columns = math.min(4, #roots)
@@ -2392,6 +2399,8 @@ local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index
             active and COLORS.selected or COLORS.text)
         if root.parent_species_id then
             add_text(self,x,label_y-14,"СВЯЗЬ НЕ ПОДТВ.",.34,COLORS.muted)
+        elseif civic_only[id] then
+            add_text(self,x,label_y-14,live==0 and "ДИКИХ НЕТ" or "ДИКИХ · "..tostring(live),.34,COLORS.muted)
         elseif live~=1 or (last[id] or 0)>0 then
             add_text(self,x,label_y-14,live==0 and "ВЫМЕРЛА" or "ВИДОВ · "..tostring(live),.34,COLORS.muted)
         end
@@ -2736,6 +2745,12 @@ local function draw_tree(self, g)
     -- Compact one-line status + role key. The portrait card already names
     -- the selected species; do not repeat it or steal board height.
     local note=(layout.outside+layout.unconfirmed)>0 and " · ? СВЯЗЬ ВНЕ ОКНА / НЕ ПОДТВ." or " · ТУСКЛЫЕ ВЫМЕРЛИ"
+    for _,item in ipairs(visible)do
+        if require("scripts.species_wild_status").civil_survival(self.world,item.id) then
+            note=(layout.outside+layout.unconfirmed)>0 and " · ? СВЯЗЬ НЕ ПОДТВ. · ТУСКЛЫЕ: НЕТ ДИКИХ" or " · ТУСКЛЫЕ: НЕТ ДИКИХ"
+            break
+        end
+    end
     add_text(self,left+width*.5,75,"СВЯЗЕЙ "..#layout.edges.." · ВИДОВ "..#visible.."/"..#all..note,.36,COLORS.muted)
     local roles={{"СОЗДАЮТ ПИЩУ","producer"},{"ТРАВОЯДНЫЕ","herbivore"},{"ХИЩНИКИ","predator"},{"ПРОЧИЕ","other"}}
     for i,role in ipairs(roles)do
@@ -2848,6 +2863,7 @@ local Prologue=require "scripts.prologue_pace"
 local FiguresReader=require "scripts.figures_reader"
 local function draw_species_panel(self, g)
     local species = selected_species(self)
+    local civic_only=species and require("scripts.species_wild_status").civil_survival(self.world,species.id)
     local center = g.side_left + g.side_width * 0.5
     life_frame(self,center,g.height*.462,g.side_width,g.height*.803,species and COLORS.selected or COLORS.accent)
     if self.species_details or not species then
@@ -2937,7 +2953,7 @@ local function draw_species_panel(self, g)
         end
         local caption_y=scene_bottom-14
         add_box(self,center,caption_y,w-2,26,COLORS.panel_alt)
-        local habitat = biome and biome.name or (species.extinct and "Вымерший вид" or "Среда пока не освоена")
+        local habitat = civic_only and "Общество существует сейчас" or biome and biome.name or (species.extinct and "Вымерший вид" or "Среда пока не освоена")
         -- One observation label, not a second taxonomy or physical
         -- measurement. Qualitative moisture is the actual model index.
         if region and region.biome~="ocean" then
@@ -2958,8 +2974,8 @@ local function draw_species_panel(self, g)
         local band_y=125
         add_box(self,center,band_y,w-2,16,vmath.vector4(.069,.139,.174,1))
         add_box(self,left+2,band_y,3,15,role_color)
-        local role=species.extinct and "ВЫМЕРШИЙ ВИД" or compact_species_name(Story.names.role(species),w-122,.43)
-        local badge=add_text(self,left+13,band_y,role,.43,role_color)
+        local role=civic_only and "ДИКАЯ ПОПУЛЯЦИЯ ИСЧЕЗЛА" or species.extinct and "ВЫМЕРШИЙ ВИД" or compact_species_name(Story.names.role(species),w-122,.43)
+        local badge=add_text(self,left+13,band_y,role,civic_only and .38 or .43,role_color)
         gui.set_pivot(badge,gui.PIVOT_W)
         local lineage=require("scripts.lineage_board").graph(self.world.planet.biosphere)
         local split=lineage.records[species.id]
@@ -2984,14 +3000,14 @@ local function draw_species_panel(self, g)
         local local_population=region and (species.populations or {})[region.id]
         local columns=local_population and 3 or 2
         local precursor=species.lineage_id=="kalduzh_precursor"
-        readout(center-w*(columns==3 and 1/3 or 1/4),precursor and "МАССА КОЛОНИЙ" or "ВСЕГО · УСЛ. ЕД.",
+        readout(center-w*(columns==3 and 1/3 or 1/4),precursor and "МАССА КОЛОНИЙ" or civic_only and "ДИКИЕ · УСЛ. ЕД." or "ВСЕГО · УСЛ. ЕД.",
             precursor and number(species.total_population) or integer(species.total_population),role_color,columns)
         if local_population then
             local amount=precursor and number(local_population) or
                 (local_population>0 and local_population<1 and "<1" or integer(local_population))
             readout(center,precursor and "В ЭТОЙ ОБЛАСТИ" or "ЗДЕСЬ · УСЛ. ЕД.",amount,COLORS.selected,columns)
         end
-        readout(center+w*(columns==3 and 1/3 or 1/4),"ЗАНЯТО ОБЛАСТЕЙ",tostring(occupied),COLORS.migration,columns)
+        readout(center+w*(columns==3 and 1/3 or 1/4),civic_only and "ДИКИЕ ОБЛАСТИ" or "ЗАНЯТО ОБЛАСТЕЙ",tostring(occupied),COLORS.migration,columns)
     elseif species then
         local inheritance=require("scripts.local_nornik_view").read(self.world,species.id)
         local seed=self.world.meta.seed
@@ -3000,7 +3016,7 @@ local function draw_species_panel(self, g)
         local left,right=center-width*.5,center+width*.5
         add_text(self,center,g.height-116,
             compact_species_name(Story.names.display(seed,species),width-12,.68),.68,COLORS.text)
-        add_text(self,center,g.height-135,Story.names.diet_label(species.role),.43,role_color)
+        add_text(self,center,g.height-135,civic_only and "Общество существует сейчас" or Story.names.diet_label(species.role),.43,role_color)
 
         -- The adaptation view is a study plate, not a second habitat scene.
         -- Reserve a wide rectangle for the same unaltered likeness and keep
@@ -3027,7 +3043,7 @@ local function draw_species_panel(self, g)
             add_box(self,left+portrait_width,cy,1,height-12,COLORS.border)
         end
         local facts={
-            {"ПОПУЛЯЦИЯ",integer(species.total_population),COLORS.text},
+            {civic_only and "ДИКАЯ ПОПУЛЯЦИЯ" or "ПОПУЛЯЦИЯ",integer(species.total_population),COLORS.text},
             {"ШАГ ВЕТВИ",tostring(species.generation or 0),COLORS.muted},
             {"МУТАЦИИ ВИДА",tostring(species.mutation_count or 0),COLORS.muted},
             {"ПРИСПОСОБЛЕННОСТЬ",number(species.mean_fitness),COLORS.text},
@@ -4441,7 +4457,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         add_box(self,ix,heading-192,image_width,287,COLORS.panel_alt)
         add_box(self,ix,heading-86,image_width-36,2,COLORS.accent_dark)
         add_text(self,ix,heading-148,"ИСТОРИЯ ОБЩЕСТВА",.62,COLORS.accent)
-        history_wrap(self,ix,heading-181,image_width-35,event.title,.72,COLORS.selected)
+        history_wrap(self,ix,heading-181,image_width-35,ChronicleView.title(event,self.world),.72,COLORS.selected)
         add_text(self,ix,heading-229,"ГОД "..event.year,.50,COLORS.muted)
     else
         ChronicleArt.record(self,event,event.source,ix,heading-192,image_width,287,
@@ -4511,7 +4527,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     history_wrap(self,tx,heading-83,tw,arc_open and house_arc.thread or origin_scene and "Первые жители" or founder and Story.names.display(self.world.meta.seed,founder)
         or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or voice_title
         or disaster and disaster.title or milestone and milestone.title or edit and edit.family and edit.title
-        or rebuilding and rebuilding.title or project and project.title or discovery and discovery.title or practice and event.detail or event.title,.74,COLORS.selected)
+        or rebuilding and rebuilding.title or project and project.title or discovery and discovery.title or practice and event.detail or ChronicleView.title(event,self.world),.74,COLORS.selected)
     if rebuilding then
         local subject=require("scripts.chronicle_rebuilding").subject(self.world,event)
         if subject~=event.title then history_wrap(self,tx,heading-111,tw,subject,.55,COLORS.accent) end
@@ -4745,7 +4761,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         for i=first_link,math.min(first_link+1,#others) do
             local e=others[i]
             add_button(self,start+span*(i-first_link+.5),row,span-8,26,
-                compact_species_name(e.title,span-26,.53),"history_event_"..e.id,false)
+                compact_species_name(ChronicleView.title(e,self.world),span-26,.53),"history_event_"..e.id,false)
         end
         if has_more then add_button(self,left+w-33,row,57,26,"ЕЩЁ","history_group_next",false) end
     end
@@ -5440,7 +5456,7 @@ local function draw_history(self, g)
         local title_y=top-image_height-42
         local project=ChronicleView.project_result(event,self.world.chronicle.entries)
         local first=edit and edit.title or pair and EON.Biomes[to].name or reserve_scene and reserve_scene.title
-            or disaster and disaster.title or milestone and milestone.title or project and project.title or event.title
+            or disaster and disaster.title or milestone and milestone.title or project and project.title or ChronicleView.title(event,self.world)
         history_wrap(self,x,title_y,card_width-20,first,.63,tint)
         if edit then
             local where=edit.region and ("РЕГИОН "..edit.region)
@@ -6559,8 +6575,11 @@ local function draw_creator_decision_modal(self,g)
     local blocker=add_box(self,g.width*.5,g.height*.5,g.width,g.height,vmath.vector4(1,1,1,0))
     self.buttons[#self.buttons+1]={node=blocker,action="creator_modal_block"}
 
-    local w=math.min(g.width*.88,1080)
-    local h=math.min(g.height*.84,700)
+    -- Landscape phone/tablet: the paused sheet may use the otherwise
+    -- wasted perimeter. Small/portrait geometry keeps its existing route.
+    local roomy=g.width>=900 and g.height>=510 and g.height<=620
+    local w=math.min(g.width*(roomy and .94 or .88),roomy and 1140 or 1080)
+    local h=math.min(g.height*(roomy and .94 or .84),700)
     local x,y=g.width*.5,g.height*.5
     local options=sheet.options(situation,EON.Creator.options(self.world))
     local recovery_plate=require "scripts.creator_recovery_plate"
@@ -6588,27 +6607,46 @@ local function draw_creator_decision_modal(self,g)
         end
     end
     local facts_h=goal and (goal.stocks and 64 or 39)
+    local padding=roomy and 18 or 24
+    local banner_w=w-padding*2
+    local banner_top=y+h*.5-(roomy and 70 or 87)
+    local banner_h=math.min(142,h*.29)-extra
+    local context_h=roomy and 28 or 31
+    if roomy then
+        -- Allocate by explicit bands, not overlapping fractions: heading,
+        -- current scene, facts, large choice art/terms, then the footer.
+        -- The larger knowledge facts panel receives its full existing height.
+        banner_h=math.min(138,h*.255)-(facts_h==64 and 20 or 0)
+        local bottom=y-h*.5+36
+        local top=banner_top-banner_h-(facts_h or context_h)-8
+        card_h=top-bottom
+        card_y=(top+bottom)*.5
+    end
     local facts_bottom=card_y+card_h*.5+5
+    local font=gui.get_font_resource(self.view=="map" and "planet" or "default")
+    local px=self.view=="map" and 1.20 or 1.30
+    local function fit(value,width,ceiling)
+        local m=resource.get_text_metrics(font,value)
+        return math.min(ceiling,width/(math.max(1,m.width)*px))
+    end
     local gold=vmath.vector4(.78,.56,.28,1)
     add_box(self,x,y,w+4,h+4,vmath.vector4(.14,.25,.32,1))
     add_box(self,x,y,w,h,vmath.vector4(.028,.062,.10,1))
     add_box(self,x,y+h*.5-2,w-14,2,gold)
-    add_box(self,x,y+h*.5-22,245,27,vmath.vector4(.38,.25,.12,1))
-    add_box(self,x,y+h*.5-22,241,23,vmath.vector4(.12,.083,.045,1))
-    add_text(self,x,y+h*.5-22,self.turn_clock and "ХОД ОСТАНОВЛЕН" or "СИМУЛЯЦИЯ НА ПАУЗЕ",.60,COLORS.selected)
+    add_box(self,x,y+h*.5-(roomy and 15 or 22),245,roomy and 23 or 27,vmath.vector4(.38,.25,.12,1))
+    add_box(self,x,y+h*.5-(roomy and 15 or 22),241,roomy and 19 or 23,vmath.vector4(.12,.083,.045,1))
+    add_text(self,x,y+h*.5-(roomy and 15 or 22),self.turn_clock and "ХОД ОСТАНОВЛЕН" or "СИМУЛЯЦИЯ НА ПАУЗЕ",.60,COLORS.selected)
     -- Show the balance without rounding a nearly affordable option up to its price.
     local balance=number(math.floor(self.world.creator.influence*10)/10):gsub("%.",",")
     if w>=760 then
-        local bx,by=x+w*.5-106,y+h*.5-22
+        local bx,by=x+w*.5-106,y+h*.5-(roomy and 15 or 22)
         add_box(self,bx,by,176,23,vmath.vector4(.045,.103,.15,1))
         add_text(self,bx,by,"В ЗАПАСЕ: "..balance.." ЭХО",.52,COLORS.text)
     end
-    add_text(self,x,y+h*.5-47,sheet.header(situation),.79,gold)
-    add_text(self,x,y+h*.5-72,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
+    add_text(self,x,y+h*.5-(roomy and 37 or 47),sheet.header(situation),.79,gold)
+    add_text(self,x,y+h*.5-(roomy and 57 or 72),event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
-    local banner_w, banner_h = w-48, math.min(142,h*.29)-extra
-    local banner_top=y+h*.5-87
-    if goal then
+    if goal and not roomy then
         local available=banner_top-facts_bottom-facts_h-6
         if available>=(insight and 60 or 72) then banner_h=math.min(banner_h,available)
         else goal=nil end
@@ -6617,7 +6655,7 @@ local function draw_creator_decision_modal(self,g)
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
     local region=ChronicleArt.creator_site(self.world,event)
     local biome=region and EON.Biomes[region.biome]
-    local art_ui={box=add_box,text=add_text,colors=COLORS}
+    local art_ui={box=add_box,text=add_text,colors=COLORS,roomy=roomy}
     local context_site,context_town
     if not region and owner and event.kind=="insight" and banner_w>=620 then
         context_site,context_town=ChronicleArt.science_site(self.world,owner)
@@ -6714,16 +6752,18 @@ local function draw_creator_decision_modal(self,g)
             end
         end
     else
-        add_box(self,x,y-13+extra,banner_w,31,vmath.vector4(.035,.075,.095,.98))
-        local context=add_text(self,x,y-13+extra,caption,.49,COLORS.muted)
-        gui.set_size(context,vmath.vector3((banner_w-30)/.49,58,0))
+        local context_y=roomy and (facts_bottom+context_h*.5) or y-13+extra
+        add_box(self,x,context_y,banner_w,context_h,vmath.vector4(.035,.075,.095,.98))
+        local sc=roomy and fit(caption,banner_w-20,.55) or .49
+        local context=add_text(self,x,context_y,caption,sc,COLORS.muted)
+        gui.set_size(context,vmath.vector3((banner_w-30)/sc,58,0))
         gui.set_line_break(context,true)
     end
 
     local count=math.max(1,#options)
     local gap=12
-    local card_w=(w-48-gap*(count-1))/count
-    local art_h=card_h*((recovery or insight or famine or evolution or relations) and .49 or .40)
+    local card_w=(banner_w-gap*(count-1))/count
+    local art_h=roomy and (card_h-94) or card_h*((recovery or insight or famine or evolution or relations) and .49 or .40)
     local accents={
         vmath.vector4(.12,.45,.40,1),
         vmath.vector4(.52,.32,.13,1),
@@ -6732,7 +6772,7 @@ local function draw_creator_decision_modal(self,g)
     -- Identical symbolic composition across worlds: images refer to actions,
     -- never a prediction or a reconstruction of the actual affected society.
     for i,o in ipairs(options) do
-        local cx=x-w*.5+24+card_w*.5+(i-1)*(card_w+gap)
+        local cx=x-w*.5+padding+card_w*.5+(i-1)*(card_w+gap)
         local accent=accents[i] or COLORS.accent_dark
         local affordable=o.cost==0 or self.world.creator.influence>=o.cost
         local available=affordable and o.available~=false
@@ -6746,7 +6786,9 @@ local function draw_creator_decision_modal(self,g)
         local rows=sheet.delta_rows(o)
         local art_y=top-art_h*.5-2
         local name="eon_creator_choice_"..i
-        local aspect=math.floor((card_w-4)/art_h*8+.5)/8
+        local card_icon_h=roomy and not (recovery or insight or famine or evolution or relations)
+            and math.min(art_h-16,(card_w-8)/2.75) or art_h
+        local aspect=math.floor((card_w-4)/card_icon_h*8+.5)/8
         local key=table.concat({CreatorCardArt.REVISION,o.id,aspect},":")
         local texture=self.dynamic_textures[name]
         if not texture or texture.revision~=key then
@@ -6760,26 +6802,27 @@ local function draw_creator_decision_modal(self,g)
         local tone=ready and (affordable and 1 or .57) or nil
         if recovery then
             recovery_plate.draw(self,recovery,o,cx,art_y,card_w-4,art_h,
-                {box=add_box,text=add_text,colors=COLORS},ready and name or nil,available)
+                {box=add_box,text=add_text,colors=COLORS,roomy=roomy},ready and name or nil,available)
         elseif insight then
             insight_plate.draw(self,insight,o,cx,art_y,card_w-4,art_h,
-                {box=add_box,text=add_text,colors=COLORS},ready and name or nil,available)
+                {box=add_box,text=add_text,colors=COLORS,roomy=roomy},ready and name or nil,available)
         elseif famine then
             famine_plate.draw(self,famine,o,cx,art_y,card_w-4,art_h,
-                {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS},ready and name or nil,available)
+                {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS,roomy=roomy},ready and name or nil,available)
         elseif evolution then
             evolution_plate.draw(self,evolution,o,cx,art_y,card_w-4,art_h,
-                {box=add_box,text=add_text,colors=COLORS},ready and name or nil,available)
+                {box=add_box,text=add_text,colors=COLORS,roomy=roomy},ready and name or nil,available)
         elseif relations then
             relations_plate.draw(self,relations,o,cx,art_y,card_w-4,art_h,
-                {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS},ready and name or nil,available)
+                {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS,roomy=roomy},ready and name or nil,available)
         else
-            local preview=add_box(self,cx,art_y,card_w-4,art_h,
+            if roomy then add_box(self,cx,art_y,card_w-4,art_h,vmath.vector4(.025,.055,.075,1)) end
+            local preview=add_box(self,cx,art_y+(roomy and 6 or 0),card_w-4,card_icon_h,
                 tone and vmath.vector4(tone,tone,tone,1) or accent)
             if ready then gui.set_texture(preview,name) end
             -- Explicitly separate the editorial motifs from the quantitative terms.
-            add_box(self,cx,top-art_h+4,card_w-4,12,vmath.vector4(.025,.055,.075,.92))
-            add_text(self,cx,top-art_h+4,"УСЛОВНЫЙ ОБРАЗ",.36,COLORS.muted)
+            add_box(self,cx,top-art_h+(roomy and 7 or 4),card_w-4,roomy and 16 or 12,vmath.vector4(.025,.055,.075,.92))
+            add_text(self,cx,top-art_h+(roomy and 7 or 4),"УСЛОВНЫЙ ОБРАЗ",roomy and .44 or .36,COLORS.muted)
         end
         add_box(self,cx,top-1,card_w-4,2,accent)
 
@@ -6790,40 +6833,45 @@ local function draw_creator_decision_modal(self,g)
         if span then amount=amount.." · "..span end
         if not affordable then amount=amount.." · МАЛО ЭХА"
         elseif not available then amount=amount.." · НЕДОСТУПНО" end
-        add_box(self,cx,bottom+11,card_w-4,18,vmath.vector4(.025,.055,.075,.98))
-        add_text(self,cx,bottom+11,amount,.47,available and (o.cost>0 and COLORS.selected or COLORS.text) or COLORS.disaster)
+        add_box(self,cx,bottom+(roomy and 13 or 11),card_w-4,roomy and 22 or 18,vmath.vector4(.025,.055,.075,.98))
+        add_text(self,cx,bottom+(roomy and 13 or 11),amount,roomy and fit(amount,card_w-14,.58) or .47,available and (o.cost>0 and COLORS.selected or COLORS.text) or COLORS.disaster)
 
+        local title_scale=roomy and fit(o.label,card_w-14,.62) or .51
         local label=add_text(self,cx,top-art_h-13,
-            compact_species_name(o.label,card_w-14,.51),.51,affordable and COLORS.text or COLORS.selected)
-        gui.set_size(label,vmath.vector3((card_w-12)/.51,24,0))
+            roomy and o.label or compact_species_name(o.label,card_w-14,.51),title_scale,affordable and COLORS.text or COLORS.selected)
+        gui.set_size(label,vmath.vector3((card_w-12)/title_scale,24,0))
         local detail=self.turn_clock and o.id=="observe" and "Без вмешательства. Время продолжится в следующем ходе."
             or sheet.delta_line(o) or o.description
         local ink=affordable and COLORS.text or COLORS.muted
         if famine and o.id=="relief" then
-            famine_plate.relief_terms(self,{text=add_text,colors=COLORS},cx,bottom,card_w-8,ink)
+            famine_plate.relief_terms(self,{text=add_text,colors=COLORS,roomy=roomy},cx,bottom,card_w-8,ink)
         elseif rows and #rows==2 and card_h>=146 then
             -- The exact same deltas and upper-bound wording as the former
             -- paragraph. Two aligned rows, not a forecast or progress meter.
-            add_text(self,cx,bottom+58,famine and o.id=="conserve" and "ЗА ГОД · ПИЩА НЕ СОЗДАЁТСЯ"
+            local heading=famine and o.id=="conserve" and "ЗА ГОД · ПИЩА НЕ СОЗДАЁТСЯ"
                 or evolution and "НАСЛЕДУЕМЫЕ ИЗМЕНЕНИЯ · ЗА ГОД"
-                or relations and o.id=="shelter" and "ОБА ОБЩЕСТВА · БЕЗ СМЕНЫ ДОГОВОРА" or "ЗА ГОД ДЕЙСТВИЯ",.34,COLORS.muted)
-            local font=gui.get_font_resource(self.view=="map" and "planet" or "default")
-            local px=self.view=="map" and 1.20 or 1.30
+                or relations and o.id=="shelter" and "ОБА ОБЩЕСТВА · БЕЗ СМЕНЫ ДОГОВОРА" or "ЗА ГОД ДЕЙСТВИЯ"
+            add_text(self,cx,bottom+(roomy and 64 or 58),heading,roomy and fit(heading,card_w-18,.42) or .34,COLORS.muted)
             for k,v in ipairs(rows) do
-                local m=resource.get_text_metrics(font,v)
-                local sc=math.min(.47,(card_w-18)/(math.max(1,m.width)*px))
-                add_text(self,cx,bottom+43-(k-1)*15,v,sc,ink)
+                local sc=fit(v,card_w-18,roomy and .55 or .47)
+                add_text(self,cx,bottom+(roomy and 49 or 43)-(k-1)*(roomy and 17 or 15),v,sc,ink)
             end
         else
-            add_text(self,cx,bottom+42,wrap_creator_description(detail,card_w-24,.40),.40,ink)
+            local sc=roomy and .49 or .40
+            local wrapped=wrap_creator_description(detail,card_w-24,sc)
+            if roomy then
+                local _,n=wrapped:gsub("\n","")
+                sc=math.min(sc,43/(math.max(1,n+1)*20*px))
+            end
+            add_text(self,cx,bottom+(roomy and 46 or 42),wrapped,sc,ink)
         end
     end
 
-    add_text(self,x,y-h*.5+29,
+    add_text(self,x,y-h*.5+(roomy and 21 or 29),
         "ВЫБЕРИТЕ ДЕЙСТВИЕ ИЛИ НАБЛЮДЕНИЕ, ЧТОБЫ ЗАКРЫТЬ МЕНЮ",
         .44,COLORS.selected)
     if self.creator_status then
-        add_text(self,x,y-h*.5+13,self.creator_status,.40,COLORS.disaster)
+        add_text(self,x,y-h*.5+(roomy and 7 or 13),self.creator_status,.40,COLORS.disaster)
     end
 end
 

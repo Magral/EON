@@ -164,6 +164,7 @@ local Theme=require "pixel.theme"
 local cull_probe=sys.get_engine_info and sys.get_engine_info().is_debug
     and sys.get_config_int("eon.android_probe",0)==1
 local material_probe=cull_probe and sys.get_config_int("eon.android_relief_probe",0)==1
+local ground_probe=cull_probe and sys.get_config_int("eon.android_continuous_ground_probe",0)==1
 local function bake_pixel(self)
     local q=self.pixel_request
     if not q or q.serial==self.pixel_baked then return end
@@ -260,6 +261,13 @@ local function bake_pixel(self)
     render.disable_state(graphics.STATE_DEPTH_TEST)
     render.set_render_target(render.RENDER_TARGET_DEFAULT)
     self.pixel_baked=q.serial
+    if ground_probe then
+        self.android_ground_bake=nil
+        if q.ground_probe and q.seed==87867631 and alpha==1 and q.tilt==1 and q.safe_ground_bounds then
+            self.android_ground_bake={serial=q.serial,phase=q.ground_probe,seed=q.seed,year=q.year}
+            print(("EON ANDROID GROUND BAKE %s %d %d %d"):format(q.ground_probe,q.seed,q.year,q.serial))
+        end
+    end
     local proof=self.android_relief_bake
     if proof and proof.serial==q.serial then
         print(("EON ANDROID RELIEF BAKE %d %d %d %s %.17g %.17g %.17g %.17g %.17g %d %.17g %.17g %d %d %d"):format(
@@ -357,6 +365,11 @@ function update(self)
         self.android_relief_presented=proof.serial
         print(("EON ANDROID RELIEF PRESENT %d %d %d %.17g %.17g %d"):format(
             proof.seed,proof.year,proof.serial,proof.material,proof.normal,proof.use))
+    end
+    local gp=self.android_ground_bake
+    if gp and self.pixel_baked==gp.serial and self.android_ground_presented~=gp.serial then
+        self.android_ground_presented=gp.serial
+        print(("EON ANDROID GROUND PRESENT %s %d %d %d"):format(gp.phase,gp.seed,gp.year,gp.serial))
     end
     if self.pixel_baked then render.disable_texture("baked_pixel") end
     render.draw(predicates.debug_text, camera_gui.options)

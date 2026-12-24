@@ -60,7 +60,7 @@ local function caption(host,ui,x,y,w,text,scale,color)
 end
 function M.draw(host,record,o,x,y,w,h,ui,icon,available)
     local c=ui.colors
-    local foot=14
+    local foot=ui.roomy and 18 or 14
     local ah=h-foot
     local ay=y+foot*.5
     if o.id=="relief" then
@@ -74,7 +74,7 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
             shadow=function(_,...) return ui.shadow(host,...) end}
         Civic.draw(viewport,record.region,record.town,record.society,x,ay,w,ah,scene_ui)
     elseif o.id=="conserve" then
-        local iw=math.min(w*.36,115)
+        local iw=math.min(w*.36,ui.roomy and 132 or 115)
         local cw=w-iw-12;local cx=x-(iw-4)*.5
         ui.box(host,x,ay,w,ah,vmath.vector4(.039,.081,.112,1))
         Art.topic(host,"society",cx,ay,cw,ah,ui,true)
@@ -82,11 +82,11 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
         if record.body=="grazer_upright" then Civic.paint_grazer(host,cx,ay,dh*record.ratio,dh,ui.box,false)
         else Civic.paint_grazer_hump(host,cx,ay,dh*record.ratio,dh,ui.box,false) end
         if icon then
-            local ix=x+w*.5-iw*.5-5;local ih=math.min(42,ah-22)
+            local ix=x+w*.5-iw*.5-5;local ih=math.min(ui.roomy and 48 or 42,ah-22)
             ui.box(host,ix,ay,iw+2,ih+18,vmath.vector4(.025,.055,.075,.94))
             local node=ui.box(host,ix,ay+6,iw,ih,vmath.vector4(1,1,1,1))
             gui.set_texture(node,icon)
-            ui.text(host,ix,ay-ih*.5-1,"УСЛОВНЫЙ ОБРАЗ",.30,c.text)
+            ui.text(host,ix,ay-ih*.5-1,"УСЛОВНЫЙ ОБРАЗ",ui.roomy and .37 or .30,c.text)
         end
     else
         Art.habitat(host,record.region,x,ay,w,ah,
@@ -96,14 +96,14 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
     local value=o.id=="relief" and "ПОСЕЛЕНИЕ СЕЙЧАС · ИЛЛЮСТРАЦИЯ"
         or o.id=="conserve" and (Names.display(host.world.meta.seed,record.species).." · МЕСТНЫЙ ВИД · РЕКОНСТРУКЦИЯ")
         or ("РЕГИОН "..record.region.id.." · СРЕДА СЕЙЧАС · ИЛЛЮСТРАЦИЯ")
-    caption(host,ui,x,y-h*.5+foot*.5,w,value,.41,c.text)
+    caption(host,ui,x,y-h*.5+foot*.5,w,value,ui.roomy and .47 or .41,c.text)
     if not available then ui.box(host,x,ay,w,ah,vmath.vector4(.012,.026,.046,.34)) end
 end
 function M.relief_terms(host,ui,x,bottom,w,color)
     -- The existing scale-population-capped rule, NOT a projected stock or
     -- recalculated consumption. The actual annual application can be capped.
-    caption(host,ui,x,bottom+58,w,"ЗАПАС, НЕ ПЕРЕСЧЁТ РАЦИОНА",.34,ui.colors.muted)
-    caption(host,ui,x,bottom+43,w,"Пища: 0,65 ед./100 жит. за год (лимит)",.47,color)
-    caption(host,ui,x,bottom+28,w,"Почитание до +2,5 п. п. за год",.47,color)
+    caption(host,ui,x,bottom+(ui.roomy and 64 or 58),w,"ЗАПАС, НЕ ПЕРЕСЧЁТ РАЦИОНА",ui.roomy and .42 or .34,ui.colors.muted)
+    caption(host,ui,x,bottom+(ui.roomy and 49 or 43),w,"Пища: 0,65 ед./100 жит. за год (лимит)",ui.roomy and .55 or .47,color)
+    caption(host,ui,x,bottom+(ui.roomy and 32 or 28),w,"Почитание до +2,5 п. п. за год",ui.roomy and .55 or .47,color)
 end
 return M

@@ -57,15 +57,16 @@ _G.gui={set_material=setter("material"),set_texture=setter("texture"),play_flipb
     set_scale=setter("scale"),set_clipping_mode=setter("clip"),set_clipping_visible=setter("clip_visible"),
     CLIPPING_MODE_STENCIL="stencil",set_parent=function(n,p,keep) assert(keep);n.parent=p.id end,
     set=function(n,k,v)n[k]=v end}
-local function trace(world,region,width,view,panorama,expect)
+local function trace(world,region,width,view,panorama,expect,height,forest_card)
     local nodes,labels={},{}
+    height=height or 298
     local function box(_,x,y,w,h,c)
         local n={id=#nodes+1,x=x,y=y,w=w,h=h,color=c};nodes[#nodes+1]=n;return n
     end
     local function text(_,_,_,s) labels[#labels+1]=s end
     local before=assert(E.Save.boundary_stamp(world))
-    assert(Art.habitat({world=world,view=view},region,0,0,width,298,
-        {box=box,text=text,colors={},panorama=panorama},true)==expect)
+    assert(Art.habitat({world=world,view=view},region,0,0,width,height,
+        {box=box,text=text,colors={},panorama=panorama,forest_card=forest_card},true)==expect)
     assert(before==E.Save.boundary_stamp(world))
     assert(labels[1]==(expect and "ИЛЛЮСТРАЦИЯ" or "СРЕДА НЕ ПОДТВЕРЖДЕНА"))
     local rows={}
@@ -115,11 +116,35 @@ local function verify(world,id,width,f)
     assert(nodes[#nodes].parent==nil and nodes[#nodes].w==85)
     return visible,names
 end
+local function normalized(nodes,h)
+    local out={}
+    for i=3,#nodes-1 do
+        local n=nodes[i];local key=string.format("%s/%.6f/%.6f/%.6f/%.6f/%s",n.asset or n.material,
+            n.x/h,n.y/h,n.w/h,n.h/h,n.scale and n.scale[1] or 1)
+        out[key]=true
+    end
+    return out
+end
+local function verify_card(world,region,card_w,panorama_w)
+    local p=trace(world,region,panorama_w,"region",true,true)
+    local c,first=trace(world,region,card_w,"map",false,true,173,true)
+    local _,again=trace(world,region,card_w,"map",false,true,173,true)
+    assert(first==again and c[1].plate_view[4]==-4 and p[1].plate_view[4]==-4)
+    for _,i in ipairs({1,2,4})do assert(c[1].plate_view[i]==p[1].plate_view[i]) end
+    for i=1,4 do assert(c[1].plate_land[i]==p[1].plate_land[i]) end
+    assert(c[1].plate_view[3]==card_w/173 and c[2].clip=="stencil" and c[2].w==card_w and c[2].h==173)
+    local wide=normalized(p,298);local narrow=normalized(c,173);local count=0
+    for k in pairs(narrow)do assert(wide[k],"card shifted/scaled a scene element relative to the panorama");count=count+1 end
+    assert(count>=6 and count<60)
+    local other=trace(world,region,card_w,"tree",false,true,173,true)
+    assert(other[1].plate_view[4]==0,"species dossier keeps its original route")
+end
 for _,f in ipairs(fixtures)do
     local w=E.WorldGen.generate(f[1]);local id=f[2];local region=w.planet.map.regions[id]
     assert(region.biome=="rainforest")
     local narrow,names=verify(w,id,926,f);local wide=verify(w,id,1166,f)
     for k in pairs(narrow)do assert(wide[k],"width changed the actual scene-coordinate crop") end
+    verify_card(w,region,260,926);verify_card(w,region,331,1166)
     compositions[#compositions+1]=names
     -- Fail closed on views/inputs insufficient for the current panorama.
     local c=trace(w,region,926,"map",true,true);assert(c[1].plate_view[4]==0)
@@ -127,6 +152,7 @@ for _,f in ipairs(fixtures)do
     local old_type,old_disturbance=region.disaster_type,region.disturbance
     region.disaster_type,region.disturbance="wildfire",.24
     c=trace(w,region,926,"region",true,true);assert(c[1].plate_view[4]==0)
+    c=trace(w,region,260,"map",false,true,173,true);assert(c[1].plate_view[4]==0)
     region.disaster_type,region.disturbance=old_type,old_disturbance
     local wet=region.moisture;region.moisture=nil
     c=trace(w,region,926,"region",true,true);assert(c[1].plate_view[4]==0)
@@ -142,6 +168,9 @@ for _,f in ipairs({{1466206,49,"savanna"},{8,14,"alpine"}})do
         local a,stamp=trace(w,r,width,"region",true,true)
         local b,legacy=trace(w,r,width,"map",true,true)
         assert(a[1].plate_view[4]==0 and stamp==legacy)
+        local c,ordinary=trace(w,r,260,"map",false,true,173)
+        local d,requested=trace(w,r,260,"map",false,true,173,true)
+        assert(c[1].plate_view[4]==0 and ordinary==requested)
     end
 end
 -- Debug-only native marker follows the actual forest draw; repeating the
@@ -162,8 +191,9 @@ assert(Art.habitat(markerHost,markerRegion,0,0,926,298,markerUI,false))
 assert(Art.habitat(markerHost,markerRegion,0,0,926,298,markerUI,false))
 assert(markerCount==1)
 markerHost.view="map";markerHost.rainforest_panorama_probe=nil
-assert(Art.habitat(markerHost,markerRegion,0,0,926,298,markerUI,false));assert(markerCount==1)
-markerHost.view="region";markerHost.android_probe=false
+markerUI.forest_card=true;markerUI.panorama=false
+assert(Art.habitat(markerHost,markerRegion,0,0,260,173,markerUI,false));assert(markerCount==1)
+markerHost.view="region";markerHost.android_probe=false;markerUI.panorama=true;markerUI.forest_card=false
 assert(Art.habitat(markerHost,markerRegion,0,0,926,298,markerUI,false));assert(markerCount==1)
 print=oldPrint
 print(("PASS rainforest panorama: three real sites/two widths, %d alpha-foot contacts, four legacy source controls, deterministic and read-only"):format(contacts))

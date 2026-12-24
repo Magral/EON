@@ -78,6 +78,7 @@ jobs:
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/orbit_settlement_pick.lua
           EON_NEW_SLOT_TEST_DIR="$(mktemp -d)" LUA_PATH="$visual_core_root/?.lua;;" luajit tests/situation_rule_catalog.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/species_marker_identity.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/species_wild_status.lua
           for test in colony_houses_natural colony_houses_civic chronicle_editorial_links colony_house_likeness \
             colony_epoch_gallery colony_house_duties revival_houses_natural figure_water_face_tree chronicle_everyday_card figure_mobile_frond_city figure_grazer_upright_city colony_paid_eviction house_interest_options chronicle_literary_draft chronicle_civic_scenes chronicle_evidence_art house_situation_board; do
             LUA_PATH="$visual_core_root/?.lua;;" luajit "tests/$test.lua"
@@ -291,7 +292,7 @@ jobs:
           done
           tree=$(git write-tree)
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
-          if [[ "$tree" != dcba6111ac2dcdc9f09ca9aad2a96972c0216893 ]]; then
+          if [[ "$tree" != 106ab4e0dd211a2c1106ecb46a431b362256675e ]]; then
             echo "Earlier proof target is not present; ordinary CI still applies."
             exit 0
           fi

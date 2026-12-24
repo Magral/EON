@@ -214,6 +214,13 @@ local function revival_detail(e,w)
     return ("В %d-м году прежняя община распалась. В %d-м в регионе %d появилось новое поселение того же вида."):format(lost,e.year,e.region_id)
 end
 
+function M.title(event,world)
+    if require("scripts.species_wild_status").extinction_record(world,event) then
+        return "Вымирание дикой популяции"
+    end
+    return event.title
+end
+
 function M.detail(event,world)
     if event.source=="politics" and event.kind=="government" then
         local prose=require("scripts.chronicle_government").read(world,event)
@@ -244,7 +251,11 @@ function M.detail(event,world)
     if world then
         local seed=world.meta.seed
         if event.source=="extinction" and event.species_id and event.species_id~="" then
-            return SpeciesNames.display(seed,event.species_id)
+            local name=SpeciesNames.display(seed,event.species_id)
+            if require("scripts.species_wild_status").extinction_record(world,event) then
+                return name..". Дикая популяция исчезла. Общество этого вида существует сейчас (год "..world.meta.year..")."
+            end
+            return name
         elseif event.source=="speciation" and event.species_id and event.species_id~="" then
             local child=SpeciesNames.find(world,event.species_id)
             local parent=child and child.parent_species_id or event.species_id:match("^(.-)_s%d+$")

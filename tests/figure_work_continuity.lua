@@ -129,8 +129,14 @@ local function test()
         local host={world=trade,world_index=1}
         P.draw(host,tv,{width=width,height=540,margin=30},{index=1},deeds,
             {colors={},text=text,wrap=function() end,box=function() end,button=function() end,
-                portrait=function()return true end,habitat=geography})
-        assert(texts["ЗА ЧТО ОТВЕЧАЛ"] and texts["ПИЩА"] and texts["ИЗ РЕГИОНА 12"] and texts["В РЕГИОН 11"]
+                portrait=function(_,who,x,y,d,epoch,fit)
+                    assert(who.person==tv.person and who.person.portrait.k==539596487
+                        and epoch.year==461 and epoch.source==389 and fit.citizen and fit.h==219
+                        and require("hybrid.figure_portrait").civic_image(who.line,who.person,epoch)=="citizen_filter_branch_bed")
+                    return true
+                end,habitat=geography})
+        assert(texts["ЛИЧНАЯ ЗАПИСЬ · №416"] and texts["ОСНАСТКА ОБЩЕСТВА · НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"]
+            and texts["РЕКОНСТРУКЦИЯ · ХРОНИКА №389 · 434 Г."] and texts["ЗА ЧТО ОТВЕЧАЛ"] and texts["ПИЩА"] and texts["ИЗ РЕГИОНА 12"] and texts["В РЕГИОН 11"]
             and texts["ПОСТАВКА · СХЕМА ПО ТЕКУЩЕЙ МЕСТНОСТИ"])
         assert(bands[#bands-1]==12 and bands[#bands]==11)
     end

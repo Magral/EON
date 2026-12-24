@@ -57,6 +57,14 @@ function M.toggle(a,world,region,snapshot)
    a.close_zoom=visit.close_zoom or a.close_zoom
   end
   local ctx=Patch.context(world.meta.seed,anchor,snapshot or a.job.snapshot)
+  -- Only the existing internal Pixel diagnostic visits this opt-in ground.
+  -- Ordinary config, other regions and the Linux proof remain independent.
+  if sys.get_config_int("eon.android_probe",0)==1
+     and sys.get_config_int("eon.android_continuous_ground_probe",0)==1
+     and sys.get_engine_info().is_debug and world.meta.seed==87867631 and region.id==59 then
+   ctx.continuous_ground=true
+   ctx.android_ground_probe=true
+  end
   local aim=(px~=0 or pz~=0) and Patch.direction(ctx,px,pz) or anchor
   x,y,z=aim.x,aim.y,aim.z
   set_direction(a,aim)
@@ -158,6 +166,13 @@ function M.step(a,dt,paused)
    if t>=3.32 then
     a.mode="orbit";a.mark_opacity=0;a.logged_up=nil
     print(("EON PIXEL ORBIT lat=%.3f lon=%.3f"):format(a.pitch*180/math.pi,a.yaw*180/math.pi))
+    if a.stream and a.stream.ctx and a.stream.ctx.android_ground_probe then
+     local w=a.job.world
+     assert(a.return_site and a.return_site.world==w and a.return_site.region==59)
+     print(("EON ANDROID GROUND RETURN %d %d %s %.17g %.17g %.17g %.17g %.17g %.17g"):format(
+      w.meta.seed,w.meta.year,require("scripts.eon").Save.boundary_stamp(w),a.return_site.x,a.return_site.z,
+      a.yaw,a.pitch,a.job.material_handle,a.job.relief_handle))
+    end
     return true,true
    end
   end

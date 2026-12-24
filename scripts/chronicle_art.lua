@@ -464,7 +464,7 @@ local function forest_vista(self,r,x,y,w,h,ui)
         gui.play_flipbook(n,q.name)
         if q.flip then gui.set_scale(n,vmath.vector3(-1,1,1)) end
     end
-    if self.android_probe then
+    if self.android_probe and self.view=="region" then
         local probe=table.concat({r.id,self.world.meta.year,w,h},":")
         if self.rainforest_panorama_probe~=probe then
             self.rainforest_panorama_probe=probe
@@ -487,7 +487,8 @@ function M.habitat(self,region,x,y,w,h,ui,caption)
         gui.set_material(n,"chronicle_plate")
         gui.set(n,"plate_view",vmath.vector4((key%179)/23,.30+key%71/220,w/h,ui.civic and 5.25 or 5))
         gui.set(n,"plate_land",vmath.vector4(p.coast or 0,p.ice,p.warmth,key%2))
-    elseif p.biome=="rainforest" and ui.panorama and self.view=="region"
+    elseif p.biome=="rainforest" and ((ui.panorama and self.view=="region")
+        or (ui.forest_card and self.view=="map"))
         and forest_vista(self,self.world.planet.map.regions[p.region_id],x,y,w,h,ui) then
         -- The live selected rainforest has its own grounded foliage depth.
     else

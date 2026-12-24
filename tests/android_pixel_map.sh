@@ -64,20 +64,31 @@ if [[ ${1:-} == --self-test-relief ]]; then
     python3 "$(dirname "$0")/check_pixel_relief.py" --self-test
     exit 0
 fi
+if [[ ${1:-} == --self-test-ground ]]; then
+    python3 -B "$(dirname "$0")/check_pixel_ground.py" --self-test
+    exit 0
+fi
+
 apk=$(realpath "$1")
 out=$(realpath -m "$2")
 package=com.magral.eon.smoke
 expect_ground_cull=false
 expect_relief=false
+expect_continuous_ground=false
 for opt in "${@:3}"; do
     case "$opt" in
         '') ;;
         --expect-ground-cull) expect_ground_cull=true ;;
         --expect-relief) expect_relief=true ;;
+        --expect-continuous-ground) expect_continuous_ground=true ;;
         *) echo "Unknown Pixel map test option: $opt" >&2; exit 2 ;;
     esac
 done
 if "$expect_relief"; then python3 "$(dirname "$0")/check_pixel_relief.py" --self-test; fi
+if "$expect_continuous_ground"; then
+    "$expect_relief" && "$expect_ground_cull" || { echo "Ground probe requires existing relief and cull proof"; exit 2; }
+    python3 -B "$(dirname "$0")/check_pixel_ground.py" --self-test
+fi
 mkdir -p "$out"
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
@@ -377,8 +388,31 @@ if "$expect_ground_cull"; then
         END { exit !found }
     ' "$out/runtime.log" || { echo "Missing marker: this descent did not submit guarded depth and color"; exit 1; }
 fi
+# The existing stage is already rendering. Wait only for this exact
+# serial's actual ground presentation, not any additional mesh/shot.
+wait_ground_probe() {
+    local phase=$1 after=$2 destination=$3 deadline=$((SECONDS + 12)) result rc
+    while true; do
+        if result=$(python3 -B "$(dirname "$0")/check_pixel_ground.py" "$phase" "$out/runtime.log" \
+            "$map_pid" "$ground_start" "$after" "$out/relief-theme-return-proof.json"); then
+            [[ "$(timeout 4s adb shell pidof "$package" | tr -d '\r')" == "$map_pid" ]] || return 1
+            printf '%s\n' "$result" > "$destination"; return 0
+        else
+            rc=$?
+            if ((rc!=1)); then return "$rc"; fi
+        fi
+        if (( SECONDS >= deadline )); then echo "Missing native opt-in ground proof: $phase"; return 1; fi
+        if ! kill -0 "$log_pid" 2>/dev/null || [[ "$(timeout 4s adb shell pidof "$package" | tr -d '\r')" != "$map_pid" ]]; then
+            echo "Map process or collector changed during ground proof"; return 1
+        fi
+        sleep 1
+    done
+}
 wait_log "sector=59 id=settlement_7 pop=" 30
 sleep 2
+if "$expect_continuous_ground"; then
+    wait_ground_probe center "$ground_start" "$out/continuous-ground-center-proof.json"
+fi
 adb exec-out screencap -p > "$out/ground.png"
 # Open the settlement from the resident portrait, not the existing bottom
 # button, then return to the same grounded map before exercising the swipe.
@@ -467,6 +501,10 @@ for attempt in 1 2 3 4; do
 done
 adb exec-out screencap -p > "$out/pan-progress.png"
 wait_for_cross_chunk "$swipe_start" "$swipe_pid"
+if "$expect_continuous_ground"; then
+    [[ "$swipe_pid" == "$map_pid" ]]
+    wait_ground_probe pan "$swipe_start" "$out/continuous-ground-pan-proof.json"
+fi
 adb exec-out screencap -p > "$out/panned.png"
 relief_return_start=$(wc -l < "$out/runtime.log")
 adb shell input tap "$zx" "$zy"
@@ -478,6 +516,12 @@ if "$expect_relief"; then
 fi
 sleep 2
 adb exec-out screencap -p > "$out/return.png"
+if "$expect_continuous_ground"; then
+    python3 -B "$(dirname "$0")/check_pixel_ground.py" pan "$out/runtime.log" \
+        "$map_pid" "$ground_start" "$swipe_start" "$out/relief-theme-return-proof.json" \
+        --return-and-images "$out/relief-panned-return-proof.json" "$out/ground.png" "$out/panned.png" \
+        > "$out/continuous-ground-native-proof.json"
+fi
 # Exercise the saved-world path of the same installed EON app.
 reload_start=$(wc -l < "$out/runtime.log")
 adb shell am force-stop "$package"

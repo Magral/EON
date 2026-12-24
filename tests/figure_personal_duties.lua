@@ -154,8 +154,15 @@ for _,g in ipairs({{width=960,height=540,margin=30},{width=1200,height=540,margi
         text=function(_,x,y,s)assert(x>=0 and x<=g.width and y>=0 and y<=g.height);visible[s]=true end,
         wrap=function(_,x,y,b,s)assert(x>=0 and y>90 and b<g.width);visible[s]=true end,
         button=function(_,x,y,b,h,s,action)assert(x>0 and y>0 and b<g.width and h>0);visible[s]=action end,
-        portrait=function(_,who,x,y,d)
-            assert(who.person.id==v.person.id and x-d*.5>0 and y-d*.5>90 and d>=220);return true
+        portrait=function(_,who,x,y,d,epoch,fit)
+            assert(who.person.id==v.person.id and x-d*.5>0 and y-d*.5>90 and d>=220)
+            if fit.citizen then
+                local R=require "hybrid.figure_portrait"
+                assert(who.person.portrait.k==2127151570 and epoch.year==121 and epoch.source==133
+                    and R.civic_image(who.line,who.person,epoch)=="citizen_filter_swimming_bed"
+                    and fit.h==219 and fit.w>=300)
+            end
+            return true
         end,
         habitat=function(_,region,x,y,ww,hh)
             error("a workshop diagram must not paint a generic place or a literal workshop")
@@ -164,7 +171,35 @@ for _,g in ipairs({{width=960,height=540,margin=30},{width=1200,height=540,margi
     assert(visible["ЛИЧНЫЕ ДЕЛА"] and visible["К ПЕРСОНАЖУ"]=="figure_personal_back" and visible[doc.title]
         and visible["ЗА ЧТО ОТВЕЧАЛ"] and visible["ЧТО ИЗМЕНИЛОСЬ"] and visible["РЕГИОН 75 · СХЕМА РАБОТЫ"]
         and visible["МЕСТНЫЕ ЗАПАСЫ"] and visible["ОСНАЩЕНИЕ МАСТЕРСКОЙ"] and not visible["ЧТО СДЕЛАЛ"]
-        and visible["КТО ПЕРЕДАЛ ДЕЛО: Ориэ"])
+        and visible["КТО ПЕРЕДАЛ ДЕЛО: Ориэ"]
+        and visible["ЛИЧНАЯ ЗАПИСЬ · №146"] and visible["ОСНАСТКА ОБЩЕСТВА · НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"]
+        and visible["РЕКОНСТРУКЦИЯ · ХРОНИКА №133 · 114 Г."])
+    -- A receipt without the canonical technology remains readable, but
+    -- cannot acquire an illustrated wardrobe or a newer appearance.
+    local source=assert(find(entries,"id",133))
+    entries[#entries+1]=dup(source)
+    visible={};Personal.draw(self,v,g,state,rows,ui)
+    assert(not visible["ЛИЧНАЯ ЗАПИСЬ · №146"] and not visible["ОСНАСТКА ОБЩЕСТВА · НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"]
+        and visible[doc.title] and visible["К ПЕРСОНАЖУ"]=="figure_personal_back")
+    table.remove(entries)
+    local missing={}
+    for _,e in ipairs(entries) do
+        if e.source=="civilization" and e.kind=="technology" and e.society_id==v.line.society_id then
+            missing[e]=e.detail;e.detail="unknown technology"
+        end
+    end
+    visible={};Personal.draw(self,v,g,state,rows,ui)
+    assert(not visible["ОСНАСТКА ОБЩЕСТВА · НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"] and visible[doc.title])
+    for e,detail in pairs(missing) do e.detail=detail end
+    -- A compact-only payment does not acquire a new detailed scene.
+    local compact_row=dup(rows[1]);compact_row.compact_evidence=true
+    visible={};Personal.draw(self,v,g,state,{compact_row},ui)
+    assert(not visible["ОСНАСТКА ОБЩЕСТВА · НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"] and visible[doc.title])
+    -- A renderer rejecting the exact likeness cannot leave a provenance claim.
+    local portrait=ui.portrait;ui.portrait=function()return nil end
+    visible={};Personal.draw(self,v,g,state,rows,ui)
+    assert(not visible["ОСНАСТКА ОБЩЕСТВА · НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"] and visible["ЛИЧНЫЙ ПОРТРЕТ НЕ СОХРАНИЛСЯ"])
+    ui.portrait=portrait
 end
 self.world_index=2;assert(not Personal.active(self,v));self.world_index=1
 assert(Personal.action(self,v,"figure_personal_back") and self.figure_person==8 and not self.figure_personal_duties)

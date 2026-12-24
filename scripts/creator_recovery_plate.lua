@@ -73,12 +73,12 @@ function M.read(world,event,situation,options)
 end
 function M.draw(host,record,o,x,y,w,h,ui,icon,available)
     local c=ui.colors
-    local footer=14
+    local footer=ui.roomy and 18 or 14
     local ah=h-footer
     local ay=y+footer*.5
-    local icon_w=math.min(w*.36,115)
+    local icon_w=math.min(w*.36,ui.roomy and 132 or 115)
     local ix=x+w*.5-icon_w*.5-5
-    local icon_h=math.min(42,ah-22)
+    local icon_h=math.min(ui.roomy and 48 or 42,ah-22)
     if o.id=="adapt" then
         -- A specimen plate, not an imaginary improved species or encounter.
         ui.box(host,x,ay,w,ah,vmath.vector4(.039,.081,.112,1))
@@ -105,7 +105,7 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
         ui.box(host,ix,ay,icon_w+2,icon_h+18,vmath.vector4(.025,.055,.075,.94))
         local node=ui.box(host,ix,ay+6,icon_w,icon_h,vmath.vector4(1,1,1,1))
         gui.set_texture(node,icon)
-        ui.text(host,ix,ay-icon_h*.5-1,"УСЛОВНЫЙ ОБРАЗ",.30,c.text)
+        ui.text(host,ix,ay-icon_h*.5-1,"УСЛОВНЫЙ ОБРАЗ",ui.roomy and .37 or .30,c.text)
     end
     ui.box(host,x,y-h*.5+footer*.5,w,footer,vmath.vector4(.025,.055,.075,.94))
     local value=o.id=="adapt" and (Names.display(host.world.meta.seed,record.subject)..
@@ -115,7 +115,7 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
     local font=gui.get_font_resource(host.view=="map" and "planet" or "default")
     local px=host.view=="map" and 1.20 or 1.30
     local m=resource.get_text_metrics(font,value)
-    ui.text(host,x,y-h*.5+footer*.5,value,math.min(.41,(w-12)/(math.max(1,m.width)*px)),c.text)
+    ui.text(host,x,y-h*.5+footer*.5,value,math.min(ui.roomy and .47 or .41,(w-12)/(math.max(1,m.width)*px)),c.text)
     if not available then ui.box(host,x,ay,w,ah,vmath.vector4(.012,.026,.046,.34)) end
 end
 return M

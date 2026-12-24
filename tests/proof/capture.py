@@ -524,7 +524,7 @@ if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("--continuous-ground-proof",action="store_true")
     a.add_argument("head");a.add_argument("tree");a.add_argument("--relief-proof",action="store_true");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='dcba6111ac2dcdc9f09ca9aad2a96972c0216893'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='106ab4e0dd211a2c1106ecb46a431b362256675e'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:
