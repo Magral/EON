@@ -2269,19 +2269,6 @@ local function draw_region_panorama(self, g)
     end
 end
 
-local function tree_root(item, species_by_id)
-    local current = item
-    local visited = {}
-    while current.parent_species_id and not visited[current.id] do
-        visited[current.id] = true
-        local parent = species_by_id[current.parent_species_id]
-        if not parent then break end
-        current = parent
-    end
-    return current
-end
-
-
 -- Shared chrome for the two halves of the living-species screen.
 local function life_frame(self,x,y,w,h,accent)
     add_box(self,x,y-3,w+5,h+5,vmath.vector4(.008,.025,.040,.76))
@@ -2365,11 +2352,13 @@ local function draw_life_legend(self,g)
         gui.set_pivot(label,gui.PIVOT_W)
     end
 end
-local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index_by_id, selected_root)
+local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index_by_id, selected_root, graph)
+    local board=require "scripts.lineage_board"
+    local ui={portrait=add_species_portrait,box=add_box,pie=add_pie,colors=COLORS,fauna=StoryFauna}
     local counts,last={},{}
     for _, species in ipairs(all) do
         if not species.extinct then
-            local root_id = tree_root(species, by_id).id
+            local root_id = graph.root(species.id)
             counts[root_id] = (counts[root_id] or 0) + 1
             last[root_id]=math.max(last[root_id] or 0,species.generation or 0)
         end
@@ -2379,14 +2368,10 @@ local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index
     local cell_w, cell_h = width / columns, (g.height - 310) / rows
     local origin_x,origin_y=left+width*.5,119
     life_frame(self,origin_x,g.height*.5-34,width+6,g.height-234,vmath.vector4(.33,.56,.63,.87))
-    local bm=vmath.vector4(.26,.55,.69,.08)
-    for i=1,7 do
-        add_box(self,origin_x,origin_y+21+i*35,width-24,1,bm)
-    end
     local diameter=math.max(19,math.min(74,cell_w*.60,cell_h*.57))
     -- A shared biosphere is not a recorded ancestor. Keep founder tiles
     -- independent; the branch view draws only documented parent IDs.
-    add_text(self,origin_x,origin_y-21,"ИСХОДНЫЕ ВИДЫ · ОБЩИЙ ПРЕДОК НЕ ЗАПИСАН",.46,COLORS.muted)
+    add_text(self,origin_x,origin_y-21,"КОРНИ ВЕТВЕЙ · ОБЩИЙ ПРЕДОК НЕ ЗАПИСАН",.46,COLORS.muted)
     for i,id in ipairs(roots) do
         local col,row=(i-1)%columns,math.floor((i-1)/columns)
         local x=left+(col+.5)*cell_w
@@ -2394,17 +2379,20 @@ local function draw_lineage_atlas(self, g, left, width, roots, all, by_id, index
         local root=by_id[id]
         local live,active=counts[id] or 0,id==selected_root
         local color=life_color(root,active)
-        add_pie(self,x,y,diameter+12,diameter+12,vmath.vector4(color.x,color.y,color.z,active and .27 or .10))
-        add_pie(self,x,y,diameter+3,diameter+3,color)
-        add_pie(self,x,y,diameter-2,diameter-2,vmath.vector4(.027,.073,.110,1))
-        add_pie(self,x-3,y+3,diameter*.76,diameter*.76,vmath.vector4(color.x*.21,color.y*.27,color.z*.30,1))
-        local portrait=organism_thumbnail(self,root,i,x,y,diameter*(active and 1.06 or .99))
+        -- Use the width of the founder cell for naturally broad forms;
+        -- a ring wastes the space and makes unlike silhouettes look alike.
+        local art_w=math.min(cell_w-18,126)
+        local art_h=diameter*.95
+        board.light(self,x,y,art_w+4,art_h+4,color,active,ui)
+        local portrait=board.portrait(self,root,x,y,art_w,art_h,live==0,ui)
         if live==0 then gui.set_color(portrait,vmath.vector4(.48,.52,.56,.63)) end
         local label_y=y-diameter*.5-12
         add_box(self,x,label_y-1,math.min(cell_w-14,142),16,vmath.vector4(.022,.055,.084,.96))
         add_text(self,x,label_y,compact_species_name(Story.names.display(self.world.meta.seed,root),cell_w-18,.43),.43,
             active and COLORS.selected or COLORS.text)
-        if live~=1 or (last[id] or 0)>0 then
+        if root.parent_species_id then
+            add_text(self,x,label_y-14,"СВЯЗЬ НЕ ПОДТВ.",.34,COLORS.muted)
+        elseif live~=1 or (last[id] or 0)>0 then
             add_text(self,x,label_y-14,live==0 and "ВЫМЕРЛА" or "ВИДОВ · "..tostring(live),.34,COLORS.muted)
         end
         local hit=add_box(self,x,y-4,cell_w-8,math.max(46,diameter+29),vmath.vector4(0,0,0,0))
@@ -2508,15 +2496,14 @@ local function draw_tree(self, g)
         all[#all + 1] = item
         by_id[item.id], index_by_id[item.id] = item, index
     end
+    local board=require "scripts.lineage_board"
+    local ui={portrait=add_species_portrait,box=add_box,pie=add_pie,colors=COLORS,fauna=StoryFauna}
+    local graph=board.graph(self.world.planet.biosphere)
     local root_slots = {}
     for _, item in ipairs(all) do
-        if not (item.parent_species_id and by_id[item.parent_species_id]) then
-            root_slots[#root_slots + 1] = item.id
-        end
+        if not graph.parents[item.id] then root_slots[#root_slots + 1] = item.id end
     end
     table.sort(root_slots)
-    local slot_by_root = {}
-    for slot, id in ipairs(root_slots) do slot_by_root[id] = slot end
     table.sort(all, function(a,b)
         local ay,by = a.origin_year or 0,b.origin_year or 0
         if ay ~= by then return ay < by end
@@ -2525,18 +2512,17 @@ local function draw_tree(self, g)
 
     local gallery = self.tree_gallery
     if gallery == nil then gallery = #root_slots == #all end
-    local root_species = tree_root(selected, by_id)
-    local selected_root = root_species.id
+    local selected_root = graph.root(selected.id)
     local title=add_text(self,left+12,g.height-83,"ЖИЗНЬ И ЭВОЛЮЦИЯ",.84,COLORS.text)
     gui.set_pivot(title,gui.PIVOT_W)
-    local subtitle=add_text(self,left+13,g.height-106,gallery and "ИСХОДНЫЕ ВИДЫ"
+    local subtitle=add_text(self,left+13,g.height-106,gallery and "КОРНИ ВЕТВЕЙ"
         or "ВЕТВЛЕНИЕ ВИДОВ",.42,COLORS.accent)
     gui.set_pivot(subtitle,gui.PIVOT_W)
     add_button(self,left+width-75,g.height-114,139,28,
         gallery and "К ВЕТВЯМ" or "АТЛАС ВИДОВ",gallery and "tree_show_branches" or "tree_show_atlas",gallery)
     draw_life_legend(self,g)
     if gallery then
-        draw_lineage_atlas(self,g,left,width,root_slots,all,by_id,index_by_id,selected_root)
+        draw_lineage_atlas(self,g,left,width,root_slots,all,by_id,index_by_id,selected_root,graph)
         draw_habitat_choices(self,g,selected,left,width,true)
         return
     end
@@ -2564,7 +2550,7 @@ local function draw_tree(self, g)
                 visible[#visible+1]=item
                 visible_by_id[item.id]=true
             end
-            item=by_id[item.parent_species_id]
+            item=by_id[graph.parents[item.id]]
         end
     end
     include_lineage(selected)
@@ -2575,14 +2561,14 @@ local function draw_tree(self, g)
         local candidates={}
         for _,item in ipairs(all) do
             local level=item.generation or 0
-            if level>=first_generation and level<=last_generation and tree_root(item,by_id).id==selected_root then
+            if level>=first_generation and level<=last_generation and graph.root(item.id)==selected_root then
                 candidates[#candidates+1]=item
             end
         end
         local function rank(item)
             local distance=math.abs((item.generation or 0)-generation)
-            if item.parent_species_id==selected.id then return 0 end
-            if selected.parent_species_id and item.parent_species_id==selected.parent_species_id then return 1 end
+            if graph.parents[item.id]==selected.id then return 0 end
+            if graph.parents[selected.id] and graph.parents[item.id]==graph.parents[selected.id] then return 1 end
             return 2+distance
         end
         table.sort(candidates,function(a,b)
@@ -2595,6 +2581,25 @@ local function draw_tree(self, g)
             include_lineage(item)
             if #visible>=node_limit then break end
         end
+        -- Mutation-window membership is retained. If space remains, add
+        -- true neighbours previously excluded merely by mutation count.
+        local function add_neighbour(item)
+            if item and #visible<node_limit and not visible_by_id[item.id] then
+                visible[#visible+1]=item
+                visible_by_id[item.id]=true
+            end
+        end
+        local parent=graph.parents[selected.id]
+        while parent and #visible<node_limit do
+            add_neighbour(by_id[parent])
+            parent=graph.parents[parent]
+        end
+        for _,item in ipairs(all) do
+            if graph.parents[item.id]==selected.id then add_neighbour(item) end
+        end
+        for _,item in ipairs(all) do
+            if graph.root(item.id)==selected_root then add_neighbour(item) end
+        end
     else
         for index=math.max(1,#all-7),#all do
             include_lineage(all[index])
@@ -2603,108 +2608,51 @@ local function draw_tree(self, g)
     end
     add_button(self, focus_x, g.height - 114, 220, 28,
         focused and "← ВСЕ ВЕТВИ" or "ПОКАЗАТЬ ВЕТВЬ", "tree_toggle_focus", focused)
-    table.sort(visible, function(a,b)
-        local ag,bg = a.generation or 0,b.generation or 0
-        if ag ~= bg then return ag < bg end
-        local ay,by = a.origin_year or 0,b.origin_year or 0
-        if ay ~= by then return ay < by end
-        return tostring(a.id) < tostring(b.id)
-    end)
-
-    local groups, generations = {}, {}
-    for _, item in ipairs(visible) do
-        local generation = math.max(0, item.generation or 0)
-        if not groups[generation] then
-            groups[generation] = {}
-            generations[#generations + 1] = generation
-        end
-        groups[generation][#groups[generation] + 1] = item
+    local top_y,bottom_y=g.height-154,120
+    local board_y=(top_y+bottom_y)*.5
+    life_frame(self,left+width*.5,board_y,width+2,top_y-bottom_y+12,vmath.vector4(.33,.56,.63,.87))
+    local layout=board.layout(visible,graph,left,width,bottom_y+5,top_y-5,selected.id,focused)
+    local positions,largest=layout.points,0
+    local sparse=focused and #visible<=3
+    if layout.split_y then
+        add_box(self,left+width*.5,layout.split_y,width-18,1,COLORS.border)
+        add_text(self,left+width*.5,layout.split_y-7,"ОТДЕЛЬНЫЕ ВИДЫ · НЕТ СВЯЗИ В ЭТОМ ОКНЕ",.35,COLORS.muted)
     end
-
-    -- Keep related branches together on each change level rather than interleaving
-    -- unrelated families by the year their branches appeared.
-    local family_slot = {}
-    for _, item in ipairs(visible) do
-        family_slot[item.id] = slot_by_root[tree_root(item, by_id).id] or 0
+    for id,p in pairs(positions) do
+        largest=math.max(largest,math.min(p.w,p.h))
+        p.label_h=p.h>38 and 15 or 12
+        p.art_h=math.max(8,p.h-p.label_h-5)
+        p.fit=board.art_fit(self,by_id[id],math.max(8,p.w-7),p.art_h,ui)
     end
-    for _, group in pairs(groups) do
-        table.sort(group, function(a, b)
-            if family_slot[a.id] ~= family_slot[b.id] then
-                return family_slot[a.id] < family_slot[b.id]
-            end
-            return tostring(a.id) < tostring(b.id)
-        end)
-    end
-
-    local top_y,bottom_y=g.height-178,156
-    local board_y=(top_y+bottom_y+7)*.5
-    life_frame(self,left+width*.5,board_y,width+2,top_y-bottom_y+88,vmath.vector4(.33,.56,.63,.87))
-    local rail=44
-    local inner_left,inner_w=left+rail,width-rail-12
-    local sparse=focused and #generations<=3
-    local inner_height=top_y-bottom_y-(focused and 30 or 0)
-    local step=math.min(sparse and 107 or 88,inner_height/math.max(1,#generations-1))
-    local first_y=board_y-step*(#generations-1)*.5+(focused and 8 or 0)
-    local positions,largest={},0
-    for row,generation in ipairs(generations) do
-        local group=groups[generation]
-        local node_y=first_y+(row-1)*step
-        local gap=math.min(inner_w/#group,sparse and 166 or 120)
-        local show_label=(#generations==1 or step>=43) and gap>=52
-        local rail_text=add_text(self,left+9,node_y,"ШАГ "..tostring(generation),.36,COLORS.muted)
-        gui.set_pivot(rail_text,gui.PIVOT_W)
-        for index,item in ipairs(group) do
-            local active=item.id==selected.id
-            local cap=sparse and (active and 104 or 92) or (active and 76 or 62)
-            local limit=#generations==1 and cap or (step-(show_label and 21 or 7))
-            local diameter=math.max(14,math.min(cap,gap-12,limit))
-            local node_x=inner_left+inner_w*.5+(index-(#group+1)*.5)*gap
-            positions[item.id]={x=node_x,y=node_y,diameter=diameter,
-                show_label=show_label,max_label=math.min(gap-7,146)}
-            largest=math.max(largest,diameter)
-        end
-    end
-
-    -- Rows with lower change depth sit below later rows. Only actual parent IDs
-    -- carry a connection; unrelated founders have no shared origin node.
+    -- Render only independently confirmed links, before silhouettes. The
+    -- forest layout separates disconnected components by their real roots.
     for pass=1,2 do
-        for _,item in ipairs(visible) do
-            local child=positions[item.id]
-            local parent=item.parent_species_id and positions[item.parent_species_id]
-            local highlighted=family_slot[item.id]==family_slot[selected.id]
-            if parent and child.y>parent.y and highlighted==(pass==2) then
+        for _,edge in ipairs(layout.edges) do
+            local child,parent=positions[edge.child],positions[edge.parent]
+            local item=by_id[edge.child]
+            local highlighted=graph.root(edge.child)==selected_root
+            if highlighted==(pass==2) then
                 local lit=highlighted and not item.extinct
                 local color=item.extinct and COLORS.muted or life_color(item,lit)
-                local distance=child.y-parent.y
-                local ay=parent.y+math.min(parent.diameter*.5+1,distance*.36)
-                local by=child.y-math.min(child.diameter*.5+1,distance*.36)
-                life_link(self,parent.x,ay,child.x,by,color,lit)
+                if layout.orient=="right" then
+                    local ax,ay=parent.x+math.min(parent.w*.5,parent.fit and parent.fit.visible_w*.5+3 or parent.w*.5),parent.y+parent.label_h*.5
+                    local bx,by=child.x-math.min(child.w*.5,child.fit and child.fit.visible_w*.5+3 or child.w*.5),child.y+child.label_h*.5
+                    local reach=(bx-ax)*.52
+                    life_link(self,ax,ay,bx,by,color,lit,ax+reach,ay,bx-reach,by)
+                else
+                    local ax,ay=parent.x,parent.y+math.min(parent.h*.5,parent.fit and parent.label_h*.5+parent.fit.visible_h*.5+3 or parent.h*.5)
+                    local bx,by=child.x,child.y-child.h*.5
+                    life_link(self,ax,ay,bx,by,color,lit)
+                end
             end
         end
     end
 
-    -- Give nearby branches real portraits rather than stamping every
-    -- descendant with its founder's face. Use at most the eight shared slots.
-    local portrait_slots,portrait_order={[selected.id]=8},{selected.id}
-    local next_slot,descendant_portraits=1,selected.parent_species_id and 1 or 0
-    local function portrait_for(item)
-        if not item or not visible_by_id[item.id] or portrait_slots[item.id] or next_slot>7 then return end
-        portrait_slots[item.id]=next_slot
+    local portrait_order,descendant_portraits={},0
+    for _,item in ipairs(visible) do
         portrait_order[#portrait_order+1]=item.id
-        if item.parent_species_id then descendant_portraits=descendant_portraits+1 end
-        next_slot=next_slot+1
+        if graph.parents[item.id] then descendant_portraits=descendant_portraits+1 end
     end
-    portrait_for(by_id[selected.parent_species_id])
-    for _,item in ipairs(visible) do
-        if item.parent_species_id==selected.id then portrait_for(item) end
-    end
-    for _,item in ipairs(visible) do
-        if family_slot[item.id]==family_slot[selected.id] and not item.extinct then portrait_for(item) end
-    end
-    for _,item in ipairs(visible) do
-        if item.parent_species_id and not item.extinct then portrait_for(item) end
-    end
-    for _,item in ipairs(visible) do portrait_for(item) end
     if self.android_probe then
         if focused then
             local mark=string.format("nodes=%d diameter=%d sparse=%s",#visible,math.floor(largest+.5),tostring(sparse))
@@ -2723,46 +2671,43 @@ local function draw_tree(self, g)
         end
     end
 
-    for _, item in ipairs(visible) do
-        local point = positions[item.id]
-        local role_color = item.extinct and COLORS.muted or life_color(item,false)
-        local show_label,diameter=point.show_label,point.diameter
+    for _,item in ipairs(visible) do
+        local point=positions[item.id]
+        local role_color=item.extinct and COLORS.muted or life_color(item,false)
         local active=item.id==selected.id
-        if active then
-            add_pie(self,point.x,point.y,diameter+11,diameter+11,vmath.vector4(.98,.78,.36,.19))
-            add_pie(self, point.x, point.y, diameter + 5, diameter + 5, COLORS.selected)
-            gui.set_inner_radius(self.nodes[#self.nodes], (diameter + 1) * 0.5)
+        local label_scale=point.w>105 and .48 or point.w>62 and .41 or .36
+        local label_h=point.label_h
+        local color=active and COLORS.selected or role_color
+        board.light(self,point.x,point.y+label_h*.5,point.w,point.art_h+4,color,active,ui)
+        board.portrait(self,item,point.x,point.y+label_h*.5,
+            math.max(8,point.w-7),point.art_h,item.extinct,ui,point.fit)
+        local form=Story.names.form(self.world.meta.seed,item)
+        local label=compact_species_name(form and form.label,point.w-6,label_scale)
+        if form and label~=form.label then label=compact_species_name(form.short,point.w-6,label_scale) end
+        local label_y=point.y-point.h*.5+label_h*.5+2
+        add_text(self,point.x,label_y,label,label_scale,active and COLORS.selected or
+            item.extinct and COLORS.muted or COLORS.text)
+        add_box(self,point.x,point.y-point.h*.5+1,math.min(point.w*.65,75),1.6,color)
+        if point.outside or point.unconfirmed then
+            local badge=add_text(self,point.x-point.w*.5+4,point.y+point.h*.5-5,"?",.44,COLORS.muted)
+            gui.set_pivot(badge,gui.PIVOT_W)
         end
-        add_pie(self, point.x, point.y, diameter, diameter, role_color)
-        gui.set_inner_radius(self.nodes[#self.nodes], diameter * .43)
-        add_pie(self, point.x, point.y, diameter*.79, diameter*.79, COLORS.panel_alt)
-        local portrait = organism_thumbnail(self,item,portrait_slots[item.id],point.x,point.y,
-            diameter*(active and 1.12 or .98),active or item.parent_species_id~=nil)
-        local hit = add_box(self, point.x, point.y, math.max(diameter,32), math.max(diameter,26),
-            vmath.vector4(0,0,0,0))
-        self.buttons[#self.buttons+1] = {node=hit, action="tree_species_"..index_by_id[item.id]}
-        if item.extinct then gui.set_color(portrait, vmath.vector4(.48, .52, .56, .55)) end
-        local label_scale=sparse and .44 or .39
-        local max_label=point.max_label
-        if show_label and max_label >= 36 then
-            local label_x = math.max(left + max_label * .5,
-                math.min(left + width - max_label * .5, point.x))
-            local form=Story.names.form(self.world.meta.seed,item)
-            local label=compact_species_name(form and form.label,max_label,label_scale)
-            if form and label~=form.label then label=compact_species_name(form.short,max_label,label_scale) end
-            local label_y=point.y-diameter*.5-8
-            -- Contour-sized shadow instead of an opaque plaque cutting the line.
-            add_text(self,label_x+.7,label_y-1,label,label_scale,vmath.vector4(.010,.027,.039,.92))
-            add_text(self,label_x,label_y,label,label_scale,
-                item.id == selected.id and COLORS.accent or
-                    (item.extinct and COLORS.muted or COLORS.text))
+        local hit=add_box(self,point.x,point.y,point.w,point.h,vmath.vector4(0,0,0,0))
+        self.buttons[#self.buttons+1]={node=hit,action="tree_species_"..index_by_id[item.id]}
+    end
+
+    if focused and #visible==1 and not selected.parent_species_id then
+        local connected=false
+        for _,parent in pairs(graph.parents) do if parent==selected.id then connected=true;break end end
+        if not connected then
+            add_text(self,left+width*.5,149,"НЕТ ПОДТВЕРЖДЁННЫХ ОТДЕЛЕНИЙ",.49,COLORS.muted)
         end
     end
 
     draw_habitat_choices(self,g,selected,habitat_left,habitat_width,false)
     add_text(self, left + width * 0.5, 110,
-        focused and "ШАГИ ВЕТВИ: МУТАЦИИ И ОТДЕЛЕНИЯ · ВЫБЕРИТЕ ВИД"
-            or "ШАГИ: МУТАЦИИ И ОТДЕЛЕНИЯ · ТУСКЛЫЕ ВЕТВИ ВЫМЕРЛИ",
+        "ПОДТВЕРЖДЁННЫХ СВЯЗЕЙ · "..#layout.edges..
+            ((layout.outside+layout.unconfirmed)>0 and "  ·  ? ПРЕДОК ВНЕ ОКНА / НЕ ПОДТВЕРЖДЁН" or "  ·  ТУСКЛЫЕ ВИДЫ ВЫМЕРЛИ"),
         .39, COLORS.muted)
     add_text(self, left + width * 0.5, 90,
         "ВИДОВ " .. tostring(#all) .. "   ·   В ДРЕВЕ " .. tostring(#visible) ..
@@ -2843,7 +2788,7 @@ local FiguresReader=require "scripts.figures_reader"
 local function draw_species_panel(self, g)
     local species = selected_species(self)
     local center = g.side_left + g.side_width * 0.5
-    life_frame(self,center,g.height*.462,g.side_width,g.height*.803,COLORS.accent)
+    life_frame(self,center,g.height*.462,g.side_width,g.height*.803,species and COLORS.selected or COLORS.accent)
     if self.species_details or not species then
         add_text(self,center,g.height-86,self.species_details and "АДАПТАЦИИ ВИДА" or "КАРТОЧКА ВИДА",
             .51,COLORS.accent)
@@ -2900,7 +2845,7 @@ local function draw_species_panel(self, g)
             end
         end
         add_text(self,center,g.height-86,
-            compact_species_name(Story.names.display(self.world.meta.seed,species),w-10,.71),.71,COLORS.text)
+            compact_species_name(Story.names.display(self.world.meta.seed,species),w-10,.71),.71,COLORS.selected)
         if region and file then
             -- The observed sector identifies the selected scene, not an origin.
             local art=add_text(self,center-w*.5+6,g.height-106,"РЕКОНСТРУКЦИЯ",.39,COLORS.accent)
@@ -2938,7 +2883,10 @@ local function draw_species_panel(self, g)
         local role=species.extinct and "ВЫМЕРШИЙ ВИД" or compact_species_name(Story.names.role(species),w-122,.43)
         local badge=add_text(self,left+13,band_y,role,.43,role_color)
         gui.set_pivot(badge,gui.PIVOT_W)
-        local generation="ШАГ ВЕТВИ "..tostring(species.generation or 0)
+        local lineage=require("scripts.lineage_board").graph(self.world.planet.biosphere)
+        local split=lineage.records[species.id]
+        local generation=split and ("ОТДЕЛЕНИЕ · Г. "..split.year) or
+            (species.parent_species_id and "СВЯЗЬ НЕ ПОДТВ." or "ИСХОДНЫЙ ВИД")
         local stage=add_text(self,left+w-10,band_y,generation,.35,COLORS.muted)
         gui.set_pivot(stage,gui.PIVOT_E)
         local occupied=0

@@ -372,9 +372,19 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     local valley=require "scripts.civic_valley"
     local layered=false
     if supported and ui.upload then
-        local profile=valley.profile(self.world,region,w/h,p.side,p.sun)
+        local profile,reason=valley.profile(self.world,region,w/h,p.side,p.sun)
         layered=valley.prepare(self,profile,ui.upload)
-        if not profile then valley.clear(self) end
+        if not profile then
+            if self.android_probe and p.biome=="temperate_forest" then
+                local key=table.concat({seed,region.id,self.world.meta.year,reason,tostring(w/h)},":")
+                if self.civic_valley_skip_probe~=key then
+                    self.civic_valley_skip_probe=key
+                    print(("EON ANDROID CIVIC VALLEY SKIP seed=%d region=%d year=%d reason=%s aspect=%.4f"):format(
+                        seed,region.id,self.world.meta.year,reason,w/h))
+                end
+            end
+            valley.clear(self)
+        end
     elseif ui.upload and self.view=="settlement" then valley.clear(self) end
     -- Continue the Pixel settlement's rooted fern vaults in this view.
     -- Use only a verified local mobile-fern recipe and the same rooted

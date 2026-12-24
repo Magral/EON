@@ -136,7 +136,17 @@ def one(exe,out,tmp,seed,head,tree):
                     active=until(lambda l:proof(l,'BAKE',active_serial),'no completed field orbit bake',30)
                     shown=until(lambda l:proof(l,'PRESENT',active_serial),'field orbit not presented',30)
                     assert active[1:3]==[handle,'1'] and shown[1:]==[handle,'1'] and active[3:]==baseline[3:],(active,baseline,shown)
-                    assert not any('EON MATERIAL SOURCE FALLBACK' in t or 'ERROR:GRAPHICS' in t or 'ERROR:RENDER' in t for t in rows())
+                    # Defold probes Vulkan at launch even when it successfully selects OpenGL.
+                    # Exclude only the two observed unsupported Vulkan extension messages
+                    # emitted BEFORE confirmation of the native OpenGL adapter.
+                    logs=rows()
+                    gl=next(i for i,t in enumerate(logs) if "Installed graphics device 'ADAPTER_FAMILY_OPENGL'" in t)
+                    expected_startup={"ERROR:GRAPHICS: Vulkan instance extension 'VK_KHR_surface' is not supported",
+                                      "ERROR:GRAPHICS: Vulkan instance extension 'VK_KHR_xcb_surface' is not supported"}
+                    unexpected=[t for i,t in enumerate(logs)
+                                if ('EON MATERIAL SOURCE FALLBACK' in t or 'ERROR:GRAPHICS' in t or 'ERROR:RENDER' in t)
+                                and not (i<gl and t in expected_startup)]
+                    assert not unexpected,unexpected
                     snapshot('orbit-material-field')
                     # Confirm actual changed planet pixels, not just a successful API call.
                     crops=[]
@@ -261,7 +271,7 @@ def one(exe,out,tmp,seed,head,tree):
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("head");a.add_argument("tree");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='a33ed3921cb30a3853f37551e110b0b423a0a700'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='f13041a70d32d2538699adcf86a2e7a02360243a'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree)
