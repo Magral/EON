@@ -5272,6 +5272,9 @@ local function draw_history(self, g)
                     {box=add_box,text=add_text,colors=COLORS},
                     {site=ChronicleView.recorded_site(self.world,event.id)})
             end
+        elseif filter~="prologue" and event.kind=="revival" and require("scripts.chronicle_succession_art").draw(
+            self,event,x,iy,card_width-12,image_height,{box=add_box,text=add_text,colors=COLORS}) then
+            -- Two archived sites and years; not a simulated migration.
         elseif filter~="prologue" and event.kind=="technology" and require("scripts.chronicle_equipment_art").draw(
             self,event,x,iy,card_width-12,image_height,{box=add_box,text=add_text,colors=COLORS}) then
             -- Same dated equipment reconstruction as in the detailed chapter.

@@ -20,14 +20,21 @@ local ink={};local actions={};local drawenv=setmetatable({},{__index=_G})
 local marks={}
 local blank=function()return {}end
 local function mark(s)marks[#marks+1]=s end
-if paint then
- local function v(a,b,c,d)return {x=a,y=b,z=c,w=d} end
- _G.vmath={vector3=v,vector4=v}
- for _,k in ipairs{"set_texture","set_scale","set_color","set_pivot","set_size","set","set_material","play_flipbook"}do
-  local code=k
-  _G.gui[k]=function(_,s)if code=="play_flipbook" then mark("sprite:"..s) end end
- end
+-- Required even in prose-only probes: equipment now calls the real Art and
+-- Portrait modules, which use global Defold primitives (not drawenv's stubs).
+-- Track the identity transform for Portrait's screen-space fit calculation.
+local function v(a,b,c,d)return {x=a or 0,y=b or 0,z=c or 0,w=d or 0} end
+_G.vmath={vector3=v,vector4=v}
+_G.gui.new_box_node=function(pos,size)return {pos=pos,size=size} end
+_G.gui.get_screen_position=function(node)return node.pos end
+_G.gui.set_position=function(node,pos)node.pos=pos end
+_G.gui.set_size=function(node,size)node.size=size end
+for _,k in ipairs{"set_texture","set_scale","set_color","set_pivot","set","set_material",
+ "set_size_mode","set_parent","set_clipping_mode","set_clipping_visible","move_below",
+ "set_inherit_alpha","set_rotation"}do
+ _G.gui[k]=blank
 end
+_G.gui.play_flipbook=function(_,s)if paint then mark("sprite:"..s) end end
 drawenv.gui={get_font_resource=gui.get_font_resource,set_pivot=blank}
 drawenv.COLORS=setmetatable({},{__index=function()return 1 end});drawenv.ChronicleView=V
 drawenv.vmath={vector3=blank,vector4=blank}
@@ -52,7 +59,14 @@ drawenv.require=function(k)
    u.button(self,x,y,0,0,"","history_event_"..story.founding.id,false);return true end},{__index=require(k)})
  end
  if k=="scripts.chronicle_evidence_art" then
-  return paint and require(k) or {draw=function()return false end}
+  if not paint then return {draw=function()return false end} end
+  local m=require(k)
+  return setmetatable({draw=function(s,e,x,y,w,h,u)
+    u.portrait=function(l,p,_,_,_,_,_,year)
+      mark("origin-portrait:"..l.id..":"..p.id..":"..year);return {}
+    end
+    return m.draw(s,e,x,y,w,h,u)
+  end},{__index=m})
  end
  if (branch=="local_voice" or branch=="deep") and k=="scripts.chronicle_situation_view" then return setmetatable({draw=blank},{__index=require(k)}) end
  if k=="pixel.scene" then return {enabled=function()return true end} end

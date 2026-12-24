@@ -201,8 +201,12 @@ local function bake_pixel(self)
         if field then
             field=pcall(render.enable_texture,"geographic_material",q.material)
         end
-        self.pixel_constants.material_field=vmath.vector4(field and 1 or 0,0,0,0)
+        local relief=field and q.relief
+        if relief then relief=pcall(render.enable_texture,"geographic_relief",q.relief) end
+        local use=field and (not q.relief or relief)
+        self.pixel_constants.material_field=vmath.vector4(use and 1 or 0,relief and 1 or 0,0,0)
         render.draw(self.pixel_pred,{constants=self.pixel_constants})
+        if relief then render.disable_texture("geographic_relief") end
         if field then render.disable_texture("geographic_material") end
     end
     if alpha>.001 then

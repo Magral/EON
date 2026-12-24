@@ -90,6 +90,7 @@ jobs:
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_valley.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_valley_android_route.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_material_field.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_relief_field.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_hazard_art.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/epoch_equipment.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/figure_grazer_upright_early_grip.lua
@@ -103,6 +104,7 @@ jobs:
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/lineage_board.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_equipment_art.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_equipment_detail.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_succession_art.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/outcome_first_layout.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_steppe_settlement.lua
       - run: luajit tests/narrator_evidence.lua > /tmp/prose.md && diff -u docs/evidence/narrator/PROSE.md /tmp/prose.md
@@ -277,7 +279,7 @@ jobs:
           done
           tree=$(git write-tree)
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
-          if [[ "$tree" != 9dcbabf15cee167f2696874cbfb2ed230b88cb0b ]]; then
+          if [[ "$tree" != 0a09b89b4d2b035593279b60412fd226d4f5d30d ]]; then
             echo "Earlier proof target is not present; ordinary CI still applies."
             exit 0
           fi
@@ -302,7 +304,7 @@ jobs:
           git archive "$TREE" | tar -xf - -C "$src"
           python3 -B "$proof/stage.py" "$src"
           (cd "$src"; java -jar "$bob" --platform x86_64-linux --variant debug --archive --bundle-output "$RUNNER_TEMP/eon-proof-bundle" resolve build bundle)
-          xvfb-run -a -s '-screen 0 1280x720x24' python3 -B "$proof/capture.py" "$RUNNER_TEMP/eon-proof-bundle/EON/EON.x86_64" "$RUNNER_TEMP/eon-proof-evidence" "$HEAD_SHA" "$TREE"
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 -B "$proof/capture.py" "$RUNNER_TEMP/eon-proof-bundle/EON/EON.x86_64" "$RUNNER_TEMP/eon-proof-evidence" "$HEAD_SHA" "$TREE" --relief-proof
       - name: Upload individually validated native images and matching manifests
         # Preserve already verified pairs even when a later scene fails.
         # The capture step still fails the job and a successful run requires files.

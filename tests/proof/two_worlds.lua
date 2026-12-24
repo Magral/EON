@@ -123,6 +123,24 @@ function M.play(seed,native)
             assert(reader.action(ui,"colony_epoch_back") and reader.action(ui,"colony_origin") and ui.figure_person==2)
             assert(E.Save.boundary_stamp(z)==expected[3])
         else
+            -- Same already approved 20:9 ordinary session; no new turns.
+            local e=assert(require("scripts.chronicle_view").links(z,199))
+            local d=assert(require("scripts.chronicle_succession_art").pick(z,e))
+            assert(e.kind=="revival" and e.year==222 and d.collapse==207 and d.old.place.year==119
+                and d.old.place.region_id==40 and d.new.place.year==222 and d.new.place.region_id==56
+                and d.old.place.biome=="grassland" and d.new.place.biome=="grassland" and d.new.place.headcount==60)
+            assert(d.old.person.name=="Саиай" and d.old.person.id=="lineage.civilization_1.1" and d.old.person.portrait.k==7887605
+                and d.old.person.first_seen==119 and d.old.entry.id==92 and not d.new.person)
+            local collapse=assert(require("scripts.chronicle_inheritance").read(z,e)).link.id
+            assert(collapse==180 and d.new.entry.id==198)
+            local page
+            for offset=0,48,4 do
+                local rows=E.Chronicle.page(z,offset,"civilization",4)
+                for _,row in ipairs(rows) do if row==e then assert(not page);page=offset end end
+            end
+            assert(page==8)
+            print(("SUCCESSION QA %d %d %s %d %d %d %d"):format(e.id,e.year,d.old.person.id,d.old.person.portrait.k,
+                d.old.entry.id,collapse,page))
             local reader=require "scripts.figures_reader"
             local v
             for li,l in ipairs(reader.lines(z)) do

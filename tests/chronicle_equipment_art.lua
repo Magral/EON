@@ -30,6 +30,7 @@ local env=setmetatable({hash=function(v)return v end,EON=E,FiguresReader=F,Chron
 env.require=function(k)
  if k=="scripts.chronicle_situation_view" then return setmetatable({draw=blank},{__index=require(k)})end
  if k=="pixel.scene" then return {enabled=function()return false end}end
+ if k=="scripts.chronicle_succession_art" then return {draw=function()return false end}end
  if k=="scripts.chronicle_equipment_art" then
   return {draw=function(s,e,x,y,w,h,u)
    local ok=A.draw(s,e,x,y,w,h,u)

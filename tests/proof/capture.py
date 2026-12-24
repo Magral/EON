@@ -15,7 +15,7 @@ def frame(line):
 def ready(r,seed):
     year,stamp,width=C[seed]
     assert (r['seed'],r['year'],r['season'],r['stamp'],r['w'],r['h'])==(seed,year,1,stamp,width,540),r
-def one(exe,out,tmp,seed,head,tree):
+def one(exe,out,tmp,seed,head,tree,relief_proof=False):
     year,stamp,width=C[seed]
     d=tmp/str(seed);d.mkdir();log=out/f"{seed}-ui.log";prep=out/f"{seed}-prepare.log"
     # Defold 1.14.1 GetApplicationSupportPath creates only the app child.
@@ -38,6 +38,8 @@ def one(exe,out,tmp,seed,head,tree):
     with log.open('w') as output:
         # Enable only within this disposable native verification, not the game default.
         ui_argv=argv+(['--config=eon.experimental_material_field=1','--config=eon.qa_material_probe=1'] if seed==3874973 else [])
+        if relief_proof and seed==3874973:
+            ui_argv+=['--config=eon.experimental_relief_field=1','--config=eon.qa_relief_probe=1']
         p=sp.Popen(ui_argv,env=env,cwd=exe.parent,stdout=output,stderr=sp.STDOUT)
         def until(fn,desc,seconds=40):
             limit=time.monotonic()+seconds
@@ -84,7 +86,7 @@ def one(exe,out,tmp,seed,head,tree):
                     assert len(hits)==1 and tail[hits[0]].endswith('PROOF HIT '+action),tail
                     return current(tail[hits[0]+1:])
                 r=until(changed,action);order.append(action)
-            def snapshot(scene):
+            def snapshot(scene,expected_duplicate=False,evidence=None):
                 time.sleep(.65); assert current(rows())==r and sh('xdotool','getwindowfocus')==wid
                 # A zero exit without a new PNG must not reuse a preceding scene.
                 png=tmp/f"{seed}-{scene}-screen.png"
@@ -94,13 +96,14 @@ def one(exe,out,tmp,seed,head,tree):
                 assert sh('identify','-format','%wx%h',str(png))==f'{width}x540'
                 assert sh('identify','-format','%k',str(png)).isdigit() and int(sh('identify','-format','%k',str(png)))>64,'uniform or empty game capture'
                 pixels=sh('identify','-format','%#',str(png))
-                assert re.fullmatch('[a-fA-F0-9]{64}',pixels) and pixels not in seen_pixels,'same pixels as preceding distinct UI scene'
+                assert re.fullmatch('[a-fA-F0-9]{64}',pixels) and (expected_duplicate or pixels not in seen_pixels),'same pixels as preceding distinct UI scene'
                 seen_pixels.add(pixels)
                 assert current(rows())==r and sha(saves[0])==before,'read changed UI or serialized world'
                 meta=dict(candidate_commit=head,candidate_tree=tree,seed=seed,year=year,season=1,
                           world_stamp=stamp,save_before=before,save_after=sha(saves[0]),actions=list(order),scene=scene,
                           view=r['view'],current_chapter=r['record'],person=r['person'],png_sha256=sha(png),scene_flags={k:r[k] for k in ("prose","gallery","archive","resident","colony","extra")},
                           proof=('Defold Linux Xvfb; ordinary Turn API staged simulation with explicit decisions, 75 saved stops, cold restored first outcome and real read-only UI actions' if seed==20841071 else 'Defold Linux Xvfb; normal Turn API bootstrap, fresh process and real UI clicks from saved stop' if seed!=87867631 else 'Defold Linux Xvfb; seeded ecological/paid-project fixture, normal project turn, cold restored and real read-only UI clicks'))
+                if evidence is not None:meta['material_native']=evidence
                 assert before==meta['save_after']
                 export=out/f"{seed}-{scene}.png";export.write_bytes(png.read_bytes())
                 (out/f"{seed}-{scene}-manifest.json").write_text(json.dumps(meta,ensure_ascii=False,indent=2))
@@ -171,6 +174,86 @@ def one(exe,out,tmp,seed,head,tree):
                     diff=sp.run(['compare','-metric','AE',str(crops[0]),str(crops[1]),'null:'],text=True,stdout=sp.PIPE,stderr=sp.PIPE,timeout=12)
                     metric=re.match(r'\s*([0-9]+(?:\.[0-9]+)?)',diff.stderr)
                     assert diff.returncode in (0,1) and metric and float(metric.group(1))>3000,('material did not materially change orbit pixels',diff.stderr)
+                    if relief_proof:
+                        # Keep the existing native base/field pair intact and
+                        # require the same exact paused orbit camera throughout.
+                        def relief_log(lines,kind,serial=None):
+                            marker='PROOF RELIEF '+kind+' '
+                            found=[t.split(marker,1)[1].split() for t in lines if marker in t]
+                            if serial is not None:found=[m for m in found if m[0]==str(serial)]
+                            return found[-1] if found else None
+                        def exact_camera(serial,theme):
+                            q=until(lambda l:relief_log(l,'CAMERA',serial),'no exact orbit camera evidence',30)
+                            assert len(q)==9 and q[1:3]==[str(seed),str(year)] and q[7]=='0' and q[8]==str(theme),q
+                            # %.17g yaw, pitch, zoom, aspect, ground; lossless
+                            # enough to compare the original Lua doubles.
+                            return q[3:8]
+                        cam=exact_camera(base_serial,0)
+                        assert exact_camera(active_serial,0)==cam
+                        assert not any('PROOF RELIEF UPLOAD ' in t for t in rows())
+                        tail=len(rows())
+                        tap('layer_temperature')
+                        themed_before=until(lambda lines:proof(lines[tail:],'BAKE'),'no field-only themed bake',30)
+                        assert themed_before[1:3]==[handle,'0'] and themed_before[3:6]==baseline[3:6] and themed_before[-1]=='1',themed_before
+                        theme_before_serial=int(themed_before[0])
+                        shown_theme=until(lambda l:proof(l,'PRESENT',theme_before_serial),'first themed bake not presented',30)
+                        assert shown_theme[1:]==[handle,'0'],shown_theme
+                        assert exact_camera(theme_before_serial,1)==cam
+                        snapshot('orbit-temperature-field',evidence=dict(serial=theme_before_serial,material_handle=handle,normal_handle=None,theme=1,camera=cam))
+                        assert not any('PROOF RELIEF ARM ' in t or 'PROOF RELIEF UPLOAD ' in t for t in rows())
+                        tap('layer_biome')
+                        arm=until(lambda l:relief_log(l,'ARM'),'no same-owner relief arm',30)
+                        assert arm==[str(seed),str(year)],arm
+                        dual=until(lambda l:relief_log(l,'UPLOAD'),'no native paired geographic texture upload',150)
+                        assert len(dual)==12 and dual[:2]==[str(seed),str(year)] and len({handle,dual[3],dual[4]})==3 and min(float(dual[3]),float(dual[4]))>0,dual
+                        assert dual[5:11]==['1024','512','1','1024','512','1'],dual
+                        dual_serial=int(dual[2]);dual_handle=dual[3];normal_handle=dual[4]
+                        baked=until(lambda l:relief_log(l,'BAKE',dual_serial),'no completed dual bake',30)
+                        assert baked[1:6]==[dual_handle,normal_handle,'1','1','1'] and baked[6:]==baseline[3:],(baked,baseline)
+                        shown=until(lambda l:relief_log(l,'PRESENT',dual_serial),'dual bake not presented',30)
+                        assert shown[1:]==[dual_handle,normal_handle,'1','1','1'],shown
+                        assert exact_camera(dual_serial,0)==cam
+                        snapshot('orbit-material-relief',evidence=dict(serial=dual_serial,material_handle=dual_handle,field_only_handle=handle,normal_handle=normal_handle,theme=0,camera=cam,upload_ms=float(dual[-1]),texture_size=[1024,512,1]))
+                        def crop_ae(scene_a,scene_b):
+                            # Exact same interior of the planet, no side
+                            # panel, header, lower buttons, or UI metrics.
+                            pair=[]
+                            for name in (scene_a,scene_b):
+                                dst=tmp/f'{name}-relief-crop.png';sp.run(['convert',str(out/f'{seed}-{name}.png'),'-crop','380x360+115+75','+repage',str(dst)],check=True,timeout=12);pair.append(dst)
+                                assert sh('identify','-format','%wx%h',str(dst))=='380x360'
+                            result=sp.run(['compare','-metric','AE',str(pair[0]),str(pair[1]),'null:'],text=True,stdout=sp.PIPE,stderr=sp.PIPE,timeout=12)
+                            val=re.match(r'\s*([0-9]+(?:\.[0-9]+)?)',result.stderr)
+                            assert result.returncode in (0,1) and val,(result.returncode,result.stderr)
+                            return int(float(val.group(1)))
+                        relief_ae=crop_ae('orbit-material-field','orbit-material-relief')
+                        assert relief_ae>3000,'dual normal did not change actual planet pixels'
+                        tail=len(rows())
+                        tap('layer_temperature')
+                        themed_after=until(lambda lines:relief_log(lines[tail:],'BAKE'),'no dual themed bake',30)
+                        assert themed_after[1:6]==[dual_handle,normal_handle,'0','0','0'] and themed_after[6:9]==baseline[3:6] and themed_after[-1]=='1',themed_after
+                        theme_after_serial=int(themed_after[0])
+                        themed_shown=until(lambda l:relief_log(l,'PRESENT',theme_after_serial),'dual themed bake not presented',30)
+                        assert themed_shown[1:]==[dual_handle,normal_handle,'0','0','0'],themed_shown
+                        assert exact_camera(theme_after_serial,1)==cam
+                        snapshot('orbit-temperature-relief',expected_duplicate=True,evidence=dict(serial=theme_after_serial,material_handle=dual_handle,field_only_handle=handle,normal_handle=normal_handle,theme=1,camera=cam,bindings=[0,0]))
+                        theme_ae=crop_ae('orbit-temperature-field','orbit-temperature-relief')
+                        assert theme_ae==0,'native themed crop differs'
+                        tap('layer_biome')
+                        logs=rows()
+                        gl=next(i for i,t in enumerate(logs) if "Installed graphics device 'ADAPTER_FAMILY_OPENGL'" in t)
+                        unexpected=[t for i,t in enumerate(logs)
+                                    if ('EON MATERIAL SOURCE FALLBACK' in t or 'ERROR:GRAPHICS' in t or 'ERROR:RENDER' in t)
+                                    and not (i<gl and t in expected_startup)]
+                        assert not unexpected and sha(saves[0])==before,unexpected
+                        # Only after the strict checks, add the comparative
+                        # evidence to the already freshly captured manifest.
+                        manifest=out/f"{seed}-orbit-material-relief-manifest.json"
+                        verified=json.loads(manifest.read_text())
+                        verified['material_native'].update(crop='380x360+115+75',relief_ae=relief_ae,temperature_ae=theme_ae,
+                            base_serial=base_serial,field_serial=active_serial,theme_before_serial=theme_before_serial,
+                            theme_after_serial=theme_after_serial,save_invariant=True,graphics_fallback=False)
+                        manifest.write_text(json.dumps(verified,ensure_ascii=False,indent=2))
+
                 tap('view_history')
             if seed==87867631:
                 if r['record']!=372:
@@ -290,15 +373,27 @@ def one(exe,out,tmp,seed,head,tree):
                     return k if k and k['view']=='map' and k['resident']=='r101:burrow_upright' and 'settlement_local' in k['actions'] else None
                 r=until(local_nornik,'no confirmed nornik buffer on true ground at r101',150)
                 snapshot('r101-nornik-resident')
-            else:snapshot('reian-gallery')
+            else:
+                # Preserve the accepted Reian route and frame first.
+                snapshot('reian-gallery')
+                tap('figure_epoch_gallery_back');tap('figure_close')
+                tap('history_filter_civilization')
+                for _ in range(4):
+                    if 'history_event_199' in r['actions']:break
+                    tap('history_older')
+                tap('history_event_199')
+                assert (r['view'],r['record'],r['extra'])==('history',199,
+                    'succession:199:92/119/r40:180/207:198/222/r56:7887605'),r
+                assert 'history_list' in r['actions'] and 'history_event_180' in r['actions'],r
+                snapshot('history-succession')
         finally:
             p.terminate()
             try:p.wait(7)
             except sp.TimeoutExpired:p.kill();p.wait()
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
-    a.add_argument("head");a.add_argument("tree");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='9dcbabf15cee167f2696874cbfb2ed230b88cb0b'
+    a.add_argument("head");a.add_argument("tree");a.add_argument("--relief-proof",action="store_true");o=a.parse_args()
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='0a09b89b4d2b035593279b60412fd226d4f5d30d'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
-        for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree)
+        for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree,o.relief_proof)

@@ -72,6 +72,9 @@ local function draw_transition(self,s,year,x,y,w,h,ui)
 end
 function M.draw(self,e,x,y,w,h,ui)
  local s=M.pick(self.world,e);if not s then return false end
+ -- For a verified revival, show both dated founding records and only
+ -- an attested first member. The chapter's prose and inheritance links stay.
+ if e.kind=="revival" and require("scripts.chronicle_succession_art").draw(self,e,x,y,w,h,ui) then return true end
  local p=s.place
  local band=s.transition and forms[s.transition.was] and forms[s.transition.now] and 108 or 0
  local py,ph=y+band*.5,h-band

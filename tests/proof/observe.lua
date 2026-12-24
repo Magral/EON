@@ -7,6 +7,7 @@ do (function()
         _G.eon_proof_plates={}
         _G.eon_proof_risen={}
         _G.eon_proof_colony={portraits={}}
+        _G.eon_proof_succession={places={},portraits={}}
         s.proof_resident=nil
         s.proof_outcome_founder=nil
         original(s)
@@ -290,6 +291,63 @@ do (function()
                 and count(words,"Поддержан обмен с регионом 59; списано 8 Эхо.")==1
                 and count(words,"Этапы: 2 из 2. Местные материалы: 0,08 ед.")==1 then
                 extra="choice:project_1:r60:372"
+            end
+        end
+        -- Exact 20:9 successor chapter after the previously accepted gallery.
+        -- Require the two actual paint uniforms and the actual founder sprite,
+        -- not just model data or text.
+        local succession=_G.eon_proof_succession;_G.eon_proof_succession=nil
+        if s.world.meta.seed==69651375 and s.view=="history" and s.history_event==199 and not s.figure_line
+            and not (s.creator_modal or s.legacy_modal or s.outcome_modal)
+            and found.history_list and found.history_event_180 and #succession.places==2 and #succession.portraits==1
+            and count(columns,"L:СРЕДА ДВУХ ОСНОВАНИЙ · ИЛЛЮСТРАЦИЯ")==1
+            and count(columns,"L:ОСНОВАНИЕ · 119")==1 and count(columns,"L:РЕГИОН 40 · СТЕПЬ")==1
+            and count(columns,"L:ОСНОВАНИЕ · 222")==1 and count(columns,"L:РЕГИОН 56 · СТЕПЬ")==1
+            and count(columns,"L:РАСПАД · 207  ·  ЧАСТЬ ЗНАНИЙ УНАСЛЕДОВАНА")==1
+            and count(columns,"L:Саиай · 119")==1 and count(columns,"L:ПЕРВЫЙ ЧЛЕН РОДА · РЕКОНСТР.")==1
+            and count(columns,"L:ЖИТЕЛЕЙ: 60")==1 and count(columns,"L:ПОРТРЕТ НЕ ПОДТВЕРЖДЁН")==1
+            and count(columns,"R:Знания пережили поселение")==1 then
+            local event=ChronicleView.links(s.world,199)
+            local d=event and require("scripts.chronicle_succession_art").pick(s.world,event)
+            local story=event and require("scripts.chronicle_inheritance").read(s.world,event)
+            local where=get_geometry(s)
+            local w=math.min(where.width-2*where.margin,1060)
+            local tw=w-w*.43-46
+            local prose=story and (require("scripts.chronicle_literary").fit(s.world,event,nil,tw,.59,68,
+                function(text,width)
+                    return resource.get_text_metrics(gui.get_font_resource("default"),text,
+                        {width=width,line_break=true,leading=1}).height
+                end) or story.body)
+            local function visible(n)
+                local at=gui.get_screen_position(n);local size=gui.get_size(n)
+                if gui.is_enabled(n,true) and gui.get_visible(n) and at.x>=0 and at.x<ww*.5
+                    and at.y>=0 and at.y<hh and size.x>0 and size.y>0 then return at end
+            end
+            local function near(a,b)return math.abs(a-b)<.0001 end
+            local function plate(record,side)
+                if not record or record.entry~=side.entry or record.place.region_id~=side.place.region_id
+                    or record.place.year~=side.place.year or record.place.biome~="grassland" then return end
+                local at=visible(record.node)
+                if not at then return end
+                local v=gui.get(record.node,"plate_view");local land=gui.get(record.node,"plate_land")
+                local key,_,sun=require("scripts.chronicle_art").land_light(s.world.meta.seed,side.place.region_id)
+                if near(v.x,(key%179)/23) and near(v.y,sun) and near(v.z,record.w/record.h) and near(v.w,0)
+                    and near(land.x,.92) and near(land.y,.66) and near(land.z,.2) and near(land.w,.02) then return at end
+            end
+            local p=succession.portraits[1]
+            if d and story and story.link.id==180 and d.old.entry.id==92 and d.new.entry.id==198
+                and d.old.place.year==119 and d.old.place.region_id==40 and d.new.place.year==222
+                and d.new.place.region_id==56 and d.new.place.headcount==60 and d.collapse==207 and not d.new.person
+                and p.entry==d.old.entry and p.line==d.old.line and p.person==d.old.person
+                and p.person.id=="lineage.civilization_1.1" and p.key==7887605 and p.year==119
+                and prose and count(columns,"R:"..prose)==1 then
+                local a,b=plate(succession.places[1],d.old),plate(succession.places[2],d.new)
+                local at=visible(p.node)
+                if a and b and at and a.x<b.x and near(a.y,b.y) and math.abs(at.x-a.x)<1 and at.y<a.y
+                    and gui.get_texture(p.node)==hash("figure_grazer_hump") and gui.get_flipbook(p.node)==hash("grazer_hump")
+                    and near(gui.get(p.node,"figure_mark").z,.25) then
+                    extra="succession:199:92/119/r40:180/207:198/222/r56:7887605"
+                end
             end
         end
         _G.eon_proof_risen=nil

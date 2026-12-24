@@ -9,6 +9,7 @@ uniform constants {
  highp vec4 sector_colors[32];
 };
 uniform sampler2D geographic_material;
+uniform sampler2D geographic_relief;
 out vec4 fragColor;
 vec2 kind(float a){return vec2(step(.1,a),step(.51,a));}
 void main(){
@@ -22,6 +23,7 @@ void main(){
  float ice=step(.51,v_color.a);
  float water=1.0-step(.1,v_color.a);
  vec3 ink=v_color.rgb;
+ float relief_diffuse=diffuse;
  if (material_field.x>.5 && sector_mode.x<.5) {
   vec2 uv=vec2(fract(atan(radial.x,radial.z)/6.28318530718+.5),
                asin(clamp(radial.y,-1.,1.))/3.14159265359+.5);
@@ -32,9 +34,21 @@ void main(){
   // both sampled masks agree. No shoreline or ice reclassification.
   if(all(equal(kind(raw.a),kind(v_color.a))) &&
      all(equal(kind(nearest.a),kind(v_color.a))) &&
-     abs(raw.a-v_color.a)<.048 && abs(raw.a-nearest.a)<.035) ink=raw.rgb;
+     abs(raw.a-v_color.a)<.048 && abs(raw.a-nearest.a)<.035) {
+     ink=raw.rgb;
+     if (material_field.y>.5 && water<.5) {
+      vec4 slope=texture(geographic_relief,uv);
+      if (slope.b>.996 && abs(slope.a-raw.a)<.014) {
+       vec2 gradient=(slope.rg*255.-128.)/127.;
+       vec3 east=normalize(vec3(radial.z+.00001,0.,-radial.x));
+       vec3 north=normalize(cross(radial,east));
+       vec3 surface=normalize(radial-east*gradient.x-north*gradient.y);
+       relief_diffuse=mix(diffuse,max(0.,dot(surface,sun)),.92);
+      }
+     }
+   }
  }
- vec3 col=ink*(.62+.72*diffuse)+ink*vec3(.075,.12,.17)*(1.0-diffuse);
+ vec3 col=ink*(.62+.72*relief_diffuse)+ink*vec3(.075,.12,.17)*(1.0-relief_diffuse);
  float gleam=pow(max(0.0,dot(reflect(-sun,n),eye)),24.0)*water;
  col+=gleam*vec3(.10,.19,.175);
  col=mix(col,vec3(.28,.50,.61),haze*(.475-water*.115-ice*.09));

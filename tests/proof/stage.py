@@ -108,6 +108,31 @@ t=repl(t,a,a+'''
   print(("PROOF MATERIAL DETAIL %d %d %d"):format(job.seed,job.world.meta.year,serial))
  end
 ''')
+# Optional triple, only in a staged copy that includes the separate dual
+# texture candidate. The same ordinary heat view and return arm phase two:
+# the earlier base and field-only photographs cannot race the next upload.
+relief_stage="s.relief_handle=handle,relief" in t
+if relief_stage:
+    a=' if not s or not s.done or s.failed or s.legacy or s.material_done'
+    t=repl(t,a,''' if s and s.world==self.world and self.paused and not self.scene_dirty
+       and self.view=="map" and s.cam and s.cam.mode=="orbit" and s.material_done
+       and s.material_handle and not s.proof_relief_started
+       and s.seed==3874973 and sys.get_config_int("eon.qa_relief_probe",0)==1 then
+  if s.cam.theme then s.proof_relief_seen_theme=true
+  elseif s.proof_relief_seen_theme then
+   s.proof_relief_started=true;s.material_done=false;s.material_work=nil
+   print(("PROOF RELIEF ARM %d %d"):format(s.seed,s.world.meta.year))
+  end
+ end
+'''+a)
+    a='if not work then work=Material.new(s,sys.get_config_int("eon.experimental_relief_field",0)==1);s.material_work=work end'
+    t=repl(t,a,'''if not work then
+  local use=sys.get_config_int("eon.experimental_relief_field",0)==1
+  if s.seed==3874973 and sys.get_config_int("eon.qa_relief_probe",0)==1 then
+   use=use and s.proof_relief_started==true
+  end
+  work=Material.new(s,use);s.material_work=work
+ end''')
 a=" local work=s.material_work"
 t=repl(t,a,''' if sys.get_config_int("eon.qa_material_probe",0)==1 and (not s.proof_material_after or socket.gettime()<s.proof_material_after) then return end
 '''+a)
@@ -120,16 +145,24 @@ t=repl(t,a,''' request(self,s.cam,true)
  end
 end
 function M.tick''')
+if relief_stage:
+    t=repl(t,'  local info=resource.get_texture_info(self.pixel_material_resource)',
+           '  local info=resource.get_texture_info(relief and self.pixel_dual_material_resource or self.pixel_material_resource)')
+    t=repl(t,'  print(("PROOF MATERIAL UPLOAD %d %d %d %.17g %d %d %d %.2f"):format(s.seed,s.world.meta.year,serial,\n      info.handle,info.width,info.height,info.mipmaps,(socket.gettime()-t)*1000))','  if relief then\n   local n=resource.get_texture_info(self.pixel_relief_resource)\n   local m_handle=resource.get_texture_info(info.handle)\n   local n_handle=resource.get_texture_info(n.handle)\n   assert(info.handle==s.material_handle and n.handle==s.relief_handle and info.handle~=n.handle)\n   assert(m_handle.handle==info.handle and n_handle.handle==n.handle)\n   print(("PROOF RELIEF UPLOAD %d %d %d %.17g %.17g %d %d %d %d %d %d %.2f"):format(\n      s.seed,s.world.meta.year,serial,info.handle,n.handle,info.width,info.height,info.mipmaps,\n      n.width,n.height,n.mipmaps,(socket.gettime()-t)*1000))\n  else\n  print(("PROOF MATERIAL UPLOAD %d %d %d %.17g %d %d %d %.2f"):format(s.seed,s.world.meta.year,serial,\n      info.handle,info.width,info.height,info.mipmaps,(socket.gettime()-t)*1000))\n  end')
 scene.write_text(t)
 renderer=src/"pixel/eon_map.render_script"
 t=renderer.read_text()
-a="        self.pixel_constants.material_field=vmath.vector4(field and 1 or 0,0,0,0)"
+a=("        self.pixel_constants.material_field=vmath.vector4(use and 1 or 0,relief and 1 or 0,0,0)"
+   if relief_stage else "        self.pixel_constants.material_field=vmath.vector4(field and 1 or 0,0,0,0)")
 t=repl(t,a,a+'''
         if sys.get_config_int("eon.qa_material_probe",0)==1 and q.seed==3874973 and alpha<.001 then
             self.proof_material_bake={serial=q.serial,handle=q.material or 0,bound=field and 1 or 0,
                 yaw=q.yaw,pitch=q.pitch,zoom=q.zoom,theme=q.theme and 1 or 0}
         else self.proof_material_bake=nil end
 ''')
+if relief_stage:
+    a='yaw=q.yaw,pitch=q.pitch,zoom=q.zoom,theme=q.theme and 1 or 0}'
+    t=repl(t,a,'yaw=q.yaw,pitch=q.pitch,zoom=q.zoom,theme=q.theme and 1 or 0,normal=q.relief or 0,normal_bound=relief and 1 or 0,use=use and 1 or 0,aspect=q.aspect or 1,ground=alpha,seed=q.seed,year=q.year}')
 a="    self.pixel_baked=q.serial"
 t=repl(t,a,a+'''
     local proof=self.proof_material_bake
@@ -146,4 +179,52 @@ t=repl(t,a,a+'''
         print(("PROOF MATERIAL PRESENT %d %.17g %d"):format(proof.serial,proof.handle,proof.bound))
     end
 ''')
+if relief_stage:
+    a='proof.serial,proof.handle,proof.bound,proof.yaw,proof.pitch,proof.zoom,proof.theme))'
+    t=repl(t,a,a+'''
+        if sys.get_config_int("eon.qa_relief_probe",0)==1 then
+            print(("PROOF RELIEF CAMERA %d %d %d %.17g %.17g %.17g %.17g %.17g %d"):format(
+                proof.serial,proof.seed,proof.year,proof.yaw,proof.pitch,proof.zoom,proof.aspect,proof.ground,proof.theme))
+        end
+        if proof.normal>0 then
+            print(("PROOF RELIEF BAKE %d %.17g %.17g %d %d %d %.12f %.12f %.12f %d"):format(
+                proof.serial,proof.handle,proof.normal,proof.bound,proof.normal_bound,proof.use,proof.yaw,proof.pitch,proof.zoom,proof.theme))
+        end
+''')
+    a='proof.serial,proof.handle,proof.bound))'
+    t=repl(t,a,a+'''
+        if proof.normal>0 then
+            print(("PROOF RELIEF PRESENT %d %.17g %.17g %d %d %d"):format(
+                proof.serial,proof.handle,proof.normal,proof.bound,proof.normal_bound,proof.use))
+        end
+''')
 renderer.write_text(t)
+
+# Only in the disposable native QA copy: record the actual two shader nodes
+# and the attested founding likeness. No scene selection or state write.
+succession=src/"scripts/chronicle_succession_art.lua"
+text=succession.read_text()
+a=""" return Art.draw(s,{source="archived_civic_biome",region_id=p.place.region_id},
+    p.place.biome,x,y,w,h,nil,ui)"""
+text=repl(text,a,""" local box,plate=ui.box,nil
+ ui.box=function(...)
+  local n=box(...)
+  if not plate then plate=n end
+  return n
+ end
+ local ok=Art.draw(s,{source="archived_civic_biome",region_id=p.place.region_id},
+    p.place.biome,x,y,w,h,nil,ui)
+ ui.box=box
+ if ok and _G.eon_proof_succession then
+  table.insert(_G.eon_proof_succession.places,{node=plate,entry=p.entry,place=p.place,w=w,h=h})
+ end
+ return ok""")
+a=""" if not n then return false end
+ s.nodes[#s.nodes+1]=n"""
+text=repl(text,a,a+"""
+ if _G.eon_proof_succession then
+  table.insert(_G.eon_proof_succession.portraits,{node=n,entry=side.entry,line=side.line,
+    person=side.person,key=side.person.portrait.k,year=side.place.year})
+ end
+""")
+succession.write_text(text)

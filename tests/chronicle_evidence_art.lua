@@ -47,7 +47,14 @@ for _,q in ipairs(cases)do
    local k,d,r=view(reload,assert(find(reload,id)),width,after)
    assert(paragraphs(i)==paragraphs(j) and paragraphs(j)==paragraphs(k) and b==c and c==d and n==r)
    if plate then
-    assert(n~=m and n:find(plate.caption,1,true) and n:find(plate.note,1,true) and n:find("РЕГИОН "..plate.place.id,1,true))
+    if id==292 then
+     assert(n~=m and n:find("СРЕДА ДВУХ ОСНОВАНИЙ · ИЛЛЮСТРАЦИЯ",1,true)
+       and n:find("РАСПАД · 239",1,true) and n:find("РЕГИОН 103 · СТЕПЬ",1,true)
+       and n:find("РЕГИОН 19 · СТЕПЬ",1,true) and n:find("origin-portrait:",1,true)
+       and n:find("ПОРТРЕТ НЕ ПОДТВЕРЖДЁН",1,true))
+    else
+     assert(n~=m and n:find(plate.caption,1,true) and n:find(plate.note,1,true) and n:find("РЕГИОН "..plate.place.id,1,true))
+    end
     local safe={a_grasses=true,grove=true,archwood=true,firs=true,slate=true,a_stones=true,d_stones=true,f_fern=true,d_succulent=true,lacefern=true}
     if id==228 then assert(n:find("СМЕНА УСТРОЯ · УСЛОВНЫЕ ЗНАКИ",1,true) and n:find("НАСЛЕДСТВЕННАЯ",1,true) and n:find("С 147",1,true) and n:find("С 177",1,true) and n:find("ИЛЛЮСТРАЦИЯ",1,true)) end
     for icon in n:gmatch("sprite:([^|]+)")do assert(safe[icon],"unrecorded portrait/kit: "..icon)end

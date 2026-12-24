@@ -51,8 +51,66 @@ function M.build(seed,snapshot)
  shade(h-1,row(h-2),row(h-1),row(h-1))
  return rgba
 end
-function M.new(owner)
- return {owner=owner,task=coroutine.create(function()return M.build(owner.seed,owner.snapshot)end)}
+-- Opt-in true-height relief. Same worker / source snapshot as the ordinary
+-- field; three nine-channel rows, two bounded RGBA textures, no new mesh.
+function M.build_relief(seed,snapshot)
+ local w,h=M.WIDTH,M.HEIGHT
+ local rgba=buffer.create(w*h,{{name=hash("rgba"),type=buffer.VALUE_TYPE_UINT8,count=4}})
+ local out=buffer.get_stream(rgba,hash("rgba"))
+ coroutine.yield() -- split allocations across scheduling units
+ local normals=buffer.create(w*h,{{name=hash("rgba"),type=buffer.VALUE_TYPE_UINT8,count=4}})
+ local normal=buffer.get_stream(normals,hash("rgba"))
+ coroutine.yield()
+ local sample,color=Tiles.relief_material_sampler(seed,snapshot)
+ local lx,lz,sy,cy={},{},{},{}
+ for i=0,w-1 do
+  local t=((i+.5)/w-.5)*2*pi
+  lx[i],lz[i]=sin(t),cos(t)
+  if i%128==127 then coroutine.yield() end
+ end
+ for j=0,h-1 do local t=((j+.5)/h-.5)*pi;sy[j],cy[j]=sin(t),cos(t) end
+ local rows={{},{},{}}
+ local function row(i)return rows[1+i%3]end
+ local function expose(j,before,center,after)
+  local east=w/(4*pi*math.max(.15,cy[j]));local north=h/(2*pi)
+  for i=0,w-1 do
+   local p=i*9
+   local k=(j*w+i)*4
+   local elevation=center[p]
+   local l,r,u,d=center[((i-1)%w)*9],center[((i+1)%w)*9],before[p],after[p]
+   local gx,gy=(r-l)*east,(d-u)*north
+   local valid=elevation>0 and math.min(l,r,u,d)>0
+   local slope=valid and sqrt(gx*gx+gy*gy)*.21 or 0
+   local grade=clamp(slope,0,1)
+   if valid then local c=1/math.max(1,slope);gx,gy=gx*.21*c,gy*.21*c
+   else gx,gy=0,0 end
+   local red,green,blue,a=color(elevation,center[p+1],center[p+2],center[p+3],center[p+4],center[p+5],
+    center[p+6],center[p+7],center[p+8],lx[i]*cy[j],sy[j],lz[i]*cy[j],grade)
+   local alpha=byte(a)
+   out[k+1],out[k+2],out[k+3],out[k+4]=byte(red),byte(green),byte(blue),alpha
+   normal[k+1],normal[k+2],normal[k+3],normal[k+4]=floor(clamp(gx,-1,1)*127+128+.5),
+    floor(clamp(gy,-1,1)*127+128+.5),valid and 255 or 0,alpha
+   if i%64==63 then coroutine.yield() end
+  end
+ end
+ for j=0,h-1 do
+  local center=row(j)
+  for i=0,w-1 do
+   local p=i*9
+   local a,b,c,d,e,f,g,ridge,frost=sample(lx[i]*cy[j],sy[j],lz[i]*cy[j])
+   center[p],center[p+1],center[p+2],center[p+3],center[p+4],center[p+5],center[p+6],center[p+7],center[p+8]=a,b,c,d,e,f,g,ridge,frost
+   if i%64==63 then coroutine.yield() end
+  end
+  if j>0 then expose(j-1,row(math.max(0,j-2)),row(j-1),center) end
+ end
+ expose(h-1,row(h-2),row(h-1),row(h-1))
+ return rgba,normals
+end
+function M.new(owner,relief)
+ return {owner=owner,task=coroutine.create(function()
+  if relief then return M.build_relief(owner.seed,owner.snapshot) end
+  return M.build(owner.seed,owner.snapshot)
+ end)}
 end
 -- Explicit wall-clock budget, bounded continuation units and owner token.
 -- No partial output is exposed, and replaced worlds are never uploaded.
@@ -61,10 +119,10 @@ function M.step(work,owner,clock)
  if work.done then return "done" end
  local deadline=clock()+M.SLICE
  repeat
-  local ok,data=coroutine.resume(work.task)
+  local ok,data,relief=coroutine.resume(work.task)
   if not ok then work.done=true;work.task=nil;return "failed",data end
   if coroutine.status(work.task)=="dead" then
-   work.done=true;work.task=nil;return "ready",data
+   work.done=true;work.task=nil;return "ready",data,relief
   end
  until clock()>=deadline
  return "pending"

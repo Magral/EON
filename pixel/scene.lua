@@ -104,10 +104,11 @@ end
 local function request(self,cam,trace)
  local old=cam.raster
  local material=cam.job.material_handle
+ local relief=cam.job.relief_handle
  -- During preload the zoom and aim stop moving. Reuse the already baked
  -- orbit: drawing the same 3D sphere needlessly competes with the chunk job.
  if not trace and cam.blend<.001 and old and old.blend<.001 and old.yaw==cam.yaw
-      and old.pitch==cam.pitch and old.zoom==cam.zoom and old.theme==cam.theme and old.material==material then return end
+      and old.pitch==cam.pitch and old.zoom==cam.zoom and old.theme==cam.theme and old.material==material and old.relief==relief then return end
  local w=self.world
  local stream=cam.stream
  local full=cam.mode=="ground" and cam.blend==1 and stream and stream.ready and not stream.dead
@@ -118,7 +119,7 @@ local function request(self,cam,trace)
   return
  end
  serial=serial+1
- local stamp={yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,blend=cam.blend,theme=cam.theme,material=material}
+ local stamp={yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,blend=cam.blend,theme=cam.theme,material=material,relief=relief}
  if full then
   stamp.serial,stamp.stream,stamp.world,stamp.year,stamp.layer=serial,stream,w,w.meta.year,self.layer
   stamp.revision,stamp.town_draw,stamp.bounds=stream.revision,stream.town_draw_revision,stream.bounds_ok
@@ -131,7 +132,7 @@ local function request(self,cam,trace)
  msg.post("@render:","eon_pixel_map_bake",{serial=serial,seed=w.meta.seed,year=w.meta.year,
   yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
   safe_ground_bounds=cam.stream and cam.stream.bounds_ok==true or false,
-  material=material,aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace,theme=cam.theme})
+  material=material,relief=relief,aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace,theme=cam.theme})
 end
 local function thematic(self)
  return Theme.supported(self.layer,self.world.planet and self.world.planet.map)
@@ -270,15 +271,26 @@ local function failed(s,why)
 end
 -- Keep a single dynamic texture for this collection. It is not published
 -- to the renderer until the full same-owner image upload has succeeded.
-local function material_upload(self,data)
+local function texture_upload(self,member,path,data)
  local format=graphics.TEXTURE_FORMAT_RGBA
  local params={width=Material.WIDTH,height=Material.HEIGHT,type=graphics.TEXTURE_TYPE_2D,format=format}
- if not self.pixel_material_resource then
-  self.pixel_material_resource=resource.create_texture("/eon_geographic_material.texturec",params)
- end
- resource.set_texture(self.pixel_material_resource,{width=params.width,height=params.height,
+ if not self[member] then self[member]=resource.create_texture(path,params) end
+ resource.set_texture(self[member],{width=params.width,height=params.height,
   x=0,y=0,type=params.type,format=format,mipmap=0},data)
- return assert(resource.get_texture_info(self.pixel_material_resource).handle)
+ return assert(resource.get_texture_info(self[member]).handle)
+end
+local function material_upload(self,data,normals)
+ if not normals then
+  return texture_upload(self,"pixel_material_resource","/eon_geographic_material.texturec",data)
+ end
+ -- The existing field-only texture may still be bound by this owner.
+ -- Never overwrite it while preparing the optional dual material. The
+ -- normal goes first; a failed or partially-written dual albedo remains
+ -- unpublished, leaving the previously baked field intact.
+ local relief=texture_upload(self,"pixel_relief_resource","/eon_geographic_relief.texturec",normals)
+ local handle=texture_upload(self,"pixel_dual_material_resource","/eon_geographic_relief_albedo.texturec",data)
+ assert(handle~=relief)
+ return handle,relief
 end
 local function material_tick(self,s)
  if sys.get_config_int("eon.experimental_material_field",0)~=1 then return end
@@ -287,17 +299,17 @@ local function material_tick(self,s)
        or self.view~="map" or not terrain_layer(self) or not s.cam
        or s.cam.mode~="orbit" or s.cam.drag then return end
  local work=s.material_work
- if not work then work=Material.new(s);s.material_work=work end
- local result,data=Material.step(work,s,socket.gettime)
+ if not work then work=Material.new(s,sys.get_config_int("eon.experimental_relief_field",0)==1);s.material_work=work end
+ local result,data,normals=Material.step(work,s,socket.gettime)
  if result=="pending" then return end
  s.material_work=nil;s.material_done=true
  if result~="ready" or self.pixel_job~=s or s.world~=self.world then return end
  local t=socket.gettime()
- local ok,handle=pcall(material_upload,self,data)
+ local ok,handle,relief=pcall(material_upload,self,data,normals)
  if not ok then
   print("EON MATERIAL SOURCE FALLBACK "..tostring(handle));return
  end
- s.material_handle=handle
+ s.material_handle,s.relief_handle=handle,relief
  if self.android_probe then
   print(("EON MATERIAL FIELD seed=%d upload_ms=%.2f"):format(s.seed,(socket.gettime()-t)*1000))
  end

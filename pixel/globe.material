@@ -71,3 +71,11 @@ samplers {
  filter_min: FILTER_MODE_MIN_LINEAR
  filter_mag: FILTER_MODE_MAG_LINEAR
 }
+
+samplers {
+ name: "geographic_relief"
+ wrap_u: WRAP_MODE_REPEAT
+ wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+ filter_min: FILTER_MODE_MIN_LINEAR
+ filter_mag: FILTER_MODE_MAG_LINEAR
+}

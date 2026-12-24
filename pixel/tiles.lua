@@ -166,7 +166,7 @@ local function look(seed,w,sample)
  end
  return yaw,pitch,land_score
 end
-local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost)
+local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost,grade)
  local p=palette
  if h<=0 then
   -- Keep the orbit-scale shelf close to land. Broad patches of turquoise
@@ -192,7 +192,13 @@ local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost)
  r,g,b=mix(r,p.canopy[1],forestPatch),mix(g,p.canopy[2],forestPatch),mix(b,p.canopy[3],forestPatch)
  local dr,dg,db=tri_blend(p.dune,p.ochre,clamp(n2*.82+n4*.25,0,1))
  r,g,b=mix(r,dr,desert),mix(g,dg,desert),mix(b,db,desert)
- local rock=clamp((h-.19)*1.74+(ridge-.32)*1.22+(n2-.49)*.27,0,.91)
+ local rock
+ if grade then
+  -- Optical exposure from the actual signed-height gradient; do not
+  -- paint the strike/ridge isocontour as a mountain ring on the surface.
+  local height=clamp((h-.065)/.24,0,1)
+  rock=clamp((h-.18)*1.55+grade*.51*height+(n2-.49)*.12,0,.90)
+ else rock=clamp((h-.19)*1.74+(ridge-.32)*1.22+(n2-.49)*.27,0,.91) end
  local rr,rg,rb=tri_blend(p.shale,p.stone,.25+.58*n4)
  r,g,b=mix(r,rr,rock),mix(g,rg,rock),mix(b,rb,rock)
  local snow=frost
@@ -212,6 +218,19 @@ function M.material_sampler(seed,snapshot)
   local frost=Surface.cover(h,wet,temp,annual,n2,ridge)
   local r,g,b,a=color(h,wet,temp,n1,n2,mix(.5,n3,.85),mix(.5,n4,.74),mix(.49,ridge,.65),x,y,z,seed,frost)
   return r,g,b,a,h
+ end
+end
+-- Return real sample fields, separate from the legacy orbit palette.
+-- The visual normal map uses h only, never the decorative ridge.
+function M.relief_material_sampler(seed,snapshot)
+ local _,sample=field(seed,snapshot)
+ return function(x,y,z)
+  local h,wet,temp,n1,n2,n3,n4,ridge,_,_,annual=sample(x,y,z)
+  local frost=Surface.cover(h,wet,temp,annual,n2,ridge)
+  return h,wet,temp,n1,n2,n3,n4,ridge,frost
+ end,
+ function(h,wet,temp,n1,n2,n3,n4,ridge,frost,x,y,z,grade)
+  return color(h,wet,temp,n1,n2,mix(.5,n3,.85),mix(.5,n4,.74),mix(.49,ridge,.65),x,y,z,seed,frost,grade)
  end
 end
 function M.generate(seed,world,quick,previous,legacy)
