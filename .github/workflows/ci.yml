@@ -346,7 +346,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: eon-late-proof-logs
-          path: ${{ runner.temp }}/eon-proof-evidence/*.log
+          path: |
+            ${{ runner.temp }}/eon-proof-evidence/*.log
+            ${{ runner.temp }}/eon-proof-evidence/rejected/**
           if-no-files-found: ignore
 
   android-runtime:

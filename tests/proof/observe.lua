@@ -112,31 +112,73 @@ do (function()
     -- checked against the ordinary saved town, independently of the material code.
     local function mature_housing(s,ww,hh,words,found,count)
         local w=s.world;local rows=s.proof_mature
+        if not rows then return end -- Only the actual r29 settlement visit.
+        local function failed(stage,...)
+            local data={...};for i=1,select("#",...) do data[i]=tostring(data[i]) end
+            local message=stage.." "..table.concat(data," | ")
+            if s.proof_mature_failure~=message then
+                s.proof_mature_failure=message
+                print("PROOF MATURE REJECT "..message)
+                -- Read everything the paint path actually registered (including
+                -- downstream checks) without ever synthesizing a success marker.
+                local ok,err=pcall(function()
+                    local t,c=EON.Civilization.region(w,29);local r=w.planet.map.regions[29]
+                    if t and c and r then print("PROOF MATURE WORLD",t.id,c.id,t.civilization_id,t.population,
+                        c.species_id,c.subsistence,r.biome,c.technology.era,c.technologies[4],c.science.discoveries.engineering) end
+                    if #rows>0 then
+                        local clip=gui.get_parent(rows[1].n)
+                        if clip then print("PROOF MATURE CLIP",gui.get_screen_position(clip),gui.get_size(clip),
+                            gui.get_clipping_mode(clip),gui.get_clipping_visible(clip),gui.get_clipping_inverted(clip),gui.get_parent(clip),gui.is_enabled(clip,true)) end
+                        for _,row in ipairs(rows) do
+                            local n=row.n
+                            print("PROOF MATURE NODE",row.lot,gui.get_texture(n),gui.get_flipbook(n),gui.get_material(n),
+                                gui.get(n,"home_frame"),gui.get_screen_position(n),gui.get_size(n),gui.get_scale(n),
+                                gui.get_color(n).w,gui.get_parent(n)==clip,gui.is_enabled(n,true),gui.get_visible(n))
+                        end
+                    end
+                end)
+                if not ok then print("PROOF MATURE DIAGNOSTIC ERROR",err) end
+            end
+        end
         if not (rows and #rows==9 and ww==1200 and hh==540 and not s.outcome_live and s.settlement_return_view=="civilization"
             and not (s.creator_modal or s.outcome_modal or s.legacy_modal) and found.settlement_back
             and count(words,"ПОСЕЛЕНИЕ  ·  РЕГИОН 29")==1 and count(words,"94 ЖИТ.")==1
-            and count(words,"ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ")==1) then return end
+            and count(words,"ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ")==1) then
+            return failed("route-or-labels",#rows,ww,hh,s.outcome_live,s.settlement_return_view,s.creator_modal,s.outcome_modal,s.legacy_modal,
+                found.settlement_back,count(words,"ПОСЕЛЕНИЕ  ·  РЕГИОН 29"),count(words,"94 ЖИТ."),
+                count(words,"ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ"),table.concat(words," / ")) end
         local t,c=EON.Civilization.region(w,29);local r=w.planet.map.regions[29]
         if not(t and c and t.id=="settlement_1" and c.id=="civilization_1" and t.civilization_id==c.id
             and c.species_id=="grazer" and c.subsistence=="pastoral" and r.biome=="grassland"
             and c.technology.era==4 and c.technologies[4]=="urbanism" and c.science.discoveries.engineering==259
-            and t.population>93.97 and t.population<94 and w.planetary.outcome.year==627 and not w.planetary.observing) then return end
+            and t.population>93.97 and t.population<94 and w.planetary.outcome.year==627 and not w.planetary.observing) then
+            return failed("world",t~=nil,c~=nil,w.planetary.outcome.year,w.planetary.observing) end
         local ids="cbababaaa"
-        local heights={a=145,b=137,c=205};local seen,live,values={},{},{}
-        for _,n in ipairs(s.nodes) do live[n]=true end
+        local heights={a=145,b=137,c=205};local seen,values={},{}
+        -- Defold 1.14.1 gui.get_parent returns a freshly allocated NodeProxy.
+        -- NodeProxy.__eq compares scene/handle; table keys compare identity.
+        -- Require exactly one retained matching engine node via __eq, not
+        -- lookup by the address of a different userdata wrapper.
+        local function kept(n)
+            local hits=0;for _,node in ipairs(s.nodes) do if node==n then hits=hits+1 end end
+            return hits==1
+        end
         -- All nine facades must lie inside one retained viewport stencil;
         -- the camera may move the composition, but never invent/move a lot.
         local clip=gui.get_parent(rows[1].n)
-        if not (clip and live[clip] and gui.is_enabled(clip,true) and not gui.get_parent(clip)
+        if not (clip and kept(clip) and gui.is_enabled(clip,true) and not gui.get_parent(clip)
             and gui.get_clipping_mode(clip)==gui.CLIPPING_MODE_STENCIL
-            and not gui.get_clipping_visible(clip) and not gui.get_clipping_inverted(clip)) then return end
+            and not gui.get_clipping_visible(clip) and not gui.get_clipping_inverted(clip)) then
+            return failed("clip-owner",clip~=nil,clip and kept(clip)) end
         local center,window=gui.get_screen_position(clip),gui.get_size(clip)
         if not(math.abs(center.x-600)<.5 and math.abs(center.y-272)<.5
-            and math.abs(window.x-1146.8)<.5 and math.abs(window.y-340)<.5) then return end
+            and math.abs(window.x-1146.8)<.5 and math.abs(window.y-340)<.5) then
+            return failed("clip-bounds",center,window) end
         for _,p in ipairs(rows) do
             local n,id=p.n,p.lot
-            if not (type(id)=="number" and id%1==0 and id>=1 and id<=9 and not seen[id] and live[n]
-                and gui.is_enabled(n,true) and gui.get_visible(n) and gui.get_parent(n)==clip) then return end
+            if not (type(id)=="number" and id%1==0 and id>=1 and id<=9 and not seen[id] and kept(n)
+                and gui.is_enabled(n,true) and gui.get_visible(n) and gui.get_parent(n)==clip) then
+                return failed("retained-node",id,seen[id],kept(n)) end
             local k=ids:sub(id,id);local at,sz,scale=gui.get_screen_position(n),gui.get_size(n),gui.get_scale(n)
             local frame=gui.get(n,"home_frame")
             if not (gui.get_material(n)==hash("civic_painted_home") and frame
@@ -146,7 +188,8 @@ do (function()
                 and math.abs(scale.x-1)<.01 and math.abs(scale.y-1)<.01 and gui.get_color(n).w>.95
                 and sz.x>0 and math.abs(sz.y/sz.x-heights[k]/256)<.002 and sz.x>=55
                 and at.x-sz.x/2>=center.x-window.x/2 and at.x+sz.x/2<=center.x+window.x/2
-                and at.y-sz.y/2>center.y-window.y/2 and at.y+sz.y/2<center.y+window.y/2) then return end
+                and at.y-sz.y/2>center.y-window.y/2 and at.y+sz.y/2<center.y+window.y/2) then
+                return failed("native-geometry-or-atlas",id,k,at,sz,scale,frame) end
             seen[id]=true;values[#values+1]=("%d,%s,%.3f,%.3f,%.3f,%.3f"):format(id,k,at.x,at.y,sz.x,sz.y)
         end
         return "mature:r29:pastoral:9:"..table.concat(values,";")

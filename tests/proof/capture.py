@@ -259,8 +259,20 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None,continuous
                 tap('view_civilization')
                 assert r['view']=='civilization' and 'settlement_region_29' in r['actions'],r
                 tap('settlement_region_29')
-                assert r['view']=='settlement' and r['extra'].startswith('mature:r29:pastoral:9:'),r
-                snapshot('mature-r29-dwellings')
+                try:
+                    assert r['view']=='settlement' and r['extra'].startswith('mature:r29:pastoral:9:'),r
+                    snapshot('mature-r29-dwellings')
+                except AssertionError:
+                    # A diagnostic PNG is never a successful native proof.
+                    # Keep it outside the accepted root PNG/manifest glob.
+                    if r['view']=='settlement' and sh('xdotool','getwindowfocus')==wid and sha(saves[0])==before:
+                        rejected=out/'rejected'/f'{seed}-mature-r29-rejected.png'
+                        rejected.parent.mkdir(exist_ok=True)
+                        assert not rejected.exists()
+                        sp.run(['import','-window',wid,str(rejected)],check=True,timeout=12)
+                        assert sh('identify','-format','%wx%h',str(rejected))==f'{width}x540'
+                        print('PROOF MATURE REJECTED PNG',sha(rejected),'save',before,flush=True)
+                    raise
                 tap('settlement_back')
                 assert r['view']=='civilization' and 'settlement_region_29' in r['actions'],r
                 tap('view_outcome')
