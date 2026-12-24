@@ -18,9 +18,17 @@ def ready(r,seed):
 def one(exe,out,tmp,seed,head,tree):
     year,stamp,width=C[seed]
     d=tmp/str(seed);d.mkdir();log=out/f"{seed}-ui.log";prep=out/f"{seed}-prepare.log"
-    env=dict(os.environ,DM_SAVE_HOME=str(d),HOME=str(d),XDG_DATA_HOME=str(d/'data'),LIBGL_ALWAYS_SOFTWARE='1')
+    # Defold 1.14.1 GetApplicationSupportPath creates only the app child.
+    # An explicit XDG_DATA_HOME must already exist, including for crash init.
+    for folder in (d/'data',d/'cache'):
+        folder.mkdir(mode=0o700)
+    env=dict(os.environ,DM_SAVE_HOME=str(d),HOME=str(d),XDG_DATA_HOME=str(d/'data'),XDG_CACHE_HOME=str(d/'cache'),LIBGL_ALWAYS_SOFTWARE='1')
     argv=[str(exe),f'--config=display.width={width}','--config=display.height=540','--config=display.high_dpi=0']
-    with prep.open('w') as f: sp.run(argv+['--config=eon.qa_make_save=1',f'--config=eon.qa_seed={seed}'],env=env,cwd=exe.parent,stdout=f,stderr=sp.STDOUT,timeout=270,check=True)
+    try:
+        with prep.open('w') as f: sp.run(argv+['--config=eon.qa_make_save=1',f'--config=eon.qa_seed={seed}'],env=env,cwd=exe.parent,stdout=f,stderr=sp.STDOUT,timeout=270,check=True)
+    except (sp.CalledProcessError,sp.TimeoutExpired):
+        print(prep.read_text(errors='replace')[-6000:],flush=True)
+        raise
     s=prep.read_text(errors='replace');assert f'TWO-WORLDS OK {seed} {year} ' in s and 'PROOF SAVE OK' in s and 'ERROR:SCRIPT' not in s,s[-2500:]
     saves=list(d.rglob('eon_world'));assert len(saves)==1,saves
     before=sha(saves[0])
