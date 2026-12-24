@@ -46,7 +46,7 @@ assert(not Dossier.local_life(first,b[2],o,Fauna.supported))
 assert(not Dossier.local_life(second,b[1],o,Fauna.supported))
 assert(not Dossier.local_life(second,b[2],o,function() return false end))
 local f=assert(io.open("main/eon.gui_script"));local body=f:read("*a");f:close()
-local i=assert(body:find("local function archive_outcome",1,true))
+local i=assert(body:find("local ArchivePaint={}",1,true))
 local j=assert(body:find("local function wrap_creator_description",i,true))
 local calls={}
 local function box(_,x,y,w,h,t)
@@ -55,7 +55,7 @@ end
 local function text(_,x,y,label,scale)
     calls[#calls+1]={kind="text",label=label,x=x,y=y,scale=scale};return {}
 end
-local env=setmetatable({COLORS={selected={},border={},text={},accent={},accent_dark={},muted={},panel={},panel_alt={},background={},producer={},disaster={}},
+local env=setmetatable({COLORS={selected={},border={},text={},accent={},accent_dark={},muted={},panel={},panel_alt={},background={},producer={},disaster={},migration={}},
     EON=E,OutcomeView=require "scripts.outcome_view",integer=tostring,
     Story={names=require "scripts.species_names"},ARCHIVE_DOSSIER_SLOT=4,
     StoryFauna=setmetatable({draw=function(species,seed,x,y,h,opts)
@@ -76,6 +76,21 @@ local function show(width,focus)
     local margin=math.max(14,width*.018);paint(state,{width=width,height=540,margin=margin})
     local hits={};for _,q in ipairs(state.buttons)do assert(not hits[q.action]);hits[q.action]=q.node end
     local target=assert(hits.world_focus_3);assert(target.h<180 and target.h>=140)
+    for i=1,2 do
+        local pick,replace=assert(hits["world_focus_"..i]),assert(hits["world_replace_"..i])
+        assert(math.abs(pick.y-(540*.84+540*.12+50+45)/2)<1e-7)
+        assert(pick.y-pick.h*.5>replace.y+replace.h*.5)
+        assert(replace.h>=31 and replace.y-replace.h*.5>0)
+    end
+    assert(not hits.world_replace_3)
+    local labels={}
+    for _,c in ipairs(calls) do if c.label then labels[c.label]=true end end
+    assert(labels["2/3  МИРОВ"] and labels["СЛОТ 3 · СВОБОДЕН"])
+    if focus==3 then assert(labels["СЛОТ 3 · СВОБОДЕН"] and labels["ВЫБРАННЫЙ СЛОТ"] and not labels["ПЛАНЕТА 3 · АРХИВ"]) end
+    if focus==1 then -- inactive viewed without borrowing the active world's site
+        local ocean=0;for _,r in ipairs(a[1].preview.regions) do if r.biome=="ocean" then ocean=ocean+1 end end
+        assert(labels["КАРТА МИРА"] and labels[ocean.."/128"] and labels[(128-ocean).."/128"])
+    end
     local legacy_y=(540*.84+540*.12+50+45)/2
     assert(math.abs(target.y-legacy_y)<target.h*.5,"empty slot tap centre displaced")
     assert(hits["world_open_"..focus] and not hits.world_open_99)

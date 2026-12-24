@@ -70,6 +70,10 @@ local function make_draw(src)
 end
 local a=branch=="civic" and assert(ui:find("    -- Civic past:",1,true)) or start
 local b=branch=="civic" and start or finish
+if branch=="equipment" then
+ a=assert(ui:find('    elseif event.kind=="technology" and require("scripts.chronicle_equipment_art").draw(',1,true))
+ b=assert(ui:find('    elseif grouped then',a,true))
+end
 if branch=="art" then a=assert(ui:find('    elseif (event.kind=="government" or event.kind=="scientific_discovery" or event.kind=="revival")',1,true));b=assert(ui:find('    elseif chapter_inheritance and require(',a,true))end
 if branch=="choices" then a=assert(ui:find("    -- Separate a paid result",1,true));b=assert(ui:find("    -- Civic past:",a,true))end
 if branch=="local_voice"then a=assert(ui:find("        -- Improve bare archive captions",1,true));b=assert(ui:find("        history_wrap(self,tx,society_phase",a,true))end

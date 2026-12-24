@@ -1,7 +1,7 @@
 """Read an actual EON window on a private Xvfb; no replay, drawing, or substitute PNG."""
 import argparse,hashlib,json,os,re,subprocess as sp,time,tempfile
 from pathlib import Path
-C={3874973:(182,'6a8da41c',960),69651375:(246,'47c75b3a',1200),87867631:(492,'00d8e75c',1200)}
+C={3874973:(182,'6a8da41c',960),69651375:(246,'47c75b3a',1200),87867631:(492,'00d8e75c',1200),20841071:(627,'046d14b7',1200)}
 def sh(*args):return sp.check_output(args,text=True,timeout=12).strip()
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def frame(line):
@@ -25,11 +25,12 @@ def one(exe,out,tmp,seed,head,tree):
     env=dict(os.environ,DM_SAVE_HOME=str(d),HOME=str(d),XDG_DATA_HOME=str(d/'data'),XDG_CACHE_HOME=str(d/'cache'),LIBGL_ALWAYS_SOFTWARE='1')
     argv=[str(exe),f'--config=display.width={width}','--config=display.height=540','--config=display.high_dpi=0']
     try:
-        with prep.open('w') as f: sp.run(argv+['--config=eon.qa_make_save=1',f'--config=eon.qa_seed={seed}'],env=env,cwd=exe.parent,stdout=f,stderr=sp.STDOUT,timeout=270,check=True)
+        with prep.open('w') as f: sp.run(argv+['--config=eon.qa_make_save=1',f'--config=eon.qa_seed={seed}'],env=env,cwd=exe.parent,stdout=f,stderr=sp.STDOUT,timeout=420 if seed==20841071 else 270,check=True)
     except (sp.CalledProcessError,sp.TimeoutExpired):
         print(prep.read_text(errors='replace')[-6000:],flush=True)
         raise
-    s=prep.read_text(errors='replace');assert f'TWO-WORLDS OK {seed} {year} ' in s and 'PROOF SAVE OK' in s and 'ERROR:SCRIPT' not in s,s[-2500:]
+    s=prep.read_text(errors='replace'); expected=f'OUTCOME NORMAL FIRST {seed} {year} sustainable 75 39 22 046d14b7' if seed==20841071 else f'TWO-WORLDS OK {seed} {year} '
+    assert expected in s and 'PROOF SAVE OK' in s and 'ERROR:SCRIPT' not in s,s[-2500:]
     saves=list(d.rglob('eon_world'));assert len(saves)==1,saves
     before=sha(saves[0])
     rows=lambda:log.read_text(errors='replace').splitlines()
@@ -99,10 +100,25 @@ def one(exe,out,tmp,seed,head,tree):
                 meta=dict(candidate_commit=head,candidate_tree=tree,seed=seed,year=year,season=1,
                           world_stamp=stamp,save_before=before,save_after=sha(saves[0]),actions=list(order),scene=scene,
                           view=r['view'],current_chapter=r['record'],person=r['person'],png_sha256=sha(png),scene_flags={k:r[k] for k in ("prose","gallery","archive","resident","colony","extra")},
-                          proof=('Defold Linux Xvfb; normal Turn API bootstrap, fresh process and real UI clicks from saved stop' if seed!=87867631 else 'Defold Linux Xvfb; seeded ecological/paid-project fixture, normal project turn, cold restored and real read-only UI clicks'))
+                          proof=('Defold Linux Xvfb; ordinary Turn API staged simulation with explicit decisions, 75 saved stops, cold restored first outcome and real read-only UI actions' if seed==20841071 else 'Defold Linux Xvfb; normal Turn API bootstrap, fresh process and real UI clicks from saved stop' if seed!=87867631 else 'Defold Linux Xvfb; seeded ecological/paid-project fixture, normal project turn, cold restored and real read-only UI clicks'))
                 assert before==meta['save_after']
                 export=out/f"{seed}-{scene}.png";export.write_bytes(png.read_bytes())
                 (out/f"{seed}-{scene}-manifest.json").write_text(json.dumps(meta,ensure_ascii=False,indent=2))
+
+            if seed==20841071:
+                # The staged ordinary world is already stopped at a genuine
+                # first outcome. No clock/action injection in the observer.
+                assert r['view']=='outcome' and r['extra']=='outcome:first:627:sustainable:overview:4',r
+                until(lambda lines:any('PROOF OUTCOME GLOBE 20841071 627 ' in t for t in lines),
+                      'native outcome globe never reached ready state',120)
+                r=until(current,'no verified outcome frame',40)
+                snapshot('first-outcome')
+                tap('outcome_achievements')
+                assert r['view']=='outcome' and r['extra']=='outcome:first:627:sustainable:details:7',r
+                snapshot('first-outcome-details')
+                tap('outcome_achievements')
+                assert r['extra']=='outcome:first:627:sustainable:overview:4' and sha(saves[0])==before,r
+                return
 
             # All captures are still real clicks from a cold restored native save.
             # A saved chapter may legitimately restore directly into history;
@@ -237,6 +253,17 @@ def one(exe,out,tmp,seed,head,tree):
                 tap('figure_tree_back')
                 tap('figure_close')
                 tap('history_filter_civilization')
+                # One of the existing society chapters en route to the
+                # founding. No alternate world, new project, or extra turn.
+                for _ in range(8):
+                    if 'history_event_142' in r['actions']:break
+                    tap('history_older')
+                tap('history_event_142')
+                assert (r['view'],r['record'],r['extra'])==('history',142,
+                    'history-equipment:142:119:lineage.civilization_1.2:1837343459'),r
+                assert 'history_list' in r['actions'],r
+                snapshot('history-filtration-equipment')
+                tap('history_list')
                 for _ in range(8):
                     if 'history_event_118' in r['actions']:break
                     tap('history_older')
@@ -271,7 +298,7 @@ def one(exe,out,tmp,seed,head,tree):
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("head");a.add_argument("tree");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='f13041a70d32d2538699adcf86a2e7a02360243a'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='9dcbabf15cee167f2696874cbfb2ed230b88cb0b'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree)

@@ -179,7 +179,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         skyline[i]={slopes=slopes,faces=faces,runnels=runnels}
         if i%64==0 then pause() end
     end
-    for j=0,height-1 do
+    -- In a civic foreground the old sky and distant ridges are transparent.
+    -- Composition.bank is bounded by its raised, drift and strata terms:
+    -- raised/base <= 1, |drift*bend| <= 1, |strata| <= .89. Thus rows
+    -- above this conservative ceiling are exactly transparent before the
+    -- same later sprite/vegetation passes, with no change in their ordering.
+    local civic_ceiling=civic and composition and
+        channel_top-.057+.090+.064*composition.lift+.026+.013
+    local paint_rows=civic_ceiling and math.min(height,math.ceil(civic_ceiling*height)) or height
+    for j=0,paint_rows-1 do
         local y=(j+.5)/height
         local open,w=course(y)
         local terrain_depth,terrain_bend,terrain_cut,terrain_shelf
@@ -525,6 +533,14 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             cloth[j*width+i+1]=civic and alpha_pixel(fr,fg,fb,land) or pixel(r*gain,g*gain,b*gain)
         end
         pause()
+    end
+    if paint_rows<height then
+        local empty=alpha_pixel(0,0,0,0)
+        for j=paint_rows,height-1 do
+            local base=j*width
+            for i=1,width do cloth[base+i]=empty end
+            pause()
+        end
     end
     local function blend(x,y,r,g,b,a)
         if x<0 or y<0 or x>=width or y>=height or a<=0 then return end

@@ -228,7 +228,8 @@ local function founded(seed,year,id)
     -- A placed 3D form makes appreciable extent in all axes; the upright
     -- anatomical profile has greater height than depth or footprint width.
     assert(hi[2]-lo[2]>2 and hi[1]-lo[1]>1.4 and hi[3]-lo[3]>.70)
-    assert(lo[2]>=2 and hi[2]<4.3)
+    local court=site.biome=="grassland" and s.technology and s.technology.era==0
+    assert(lo[2]>=2 and hi[2]<(court and 4.9 or 4.3))
     assert(E.Save.boundary_stamp(w)==f0)
     local sp
     for _,v in ipairs(w.planet.biosphere.species) do if v.id=="burrower" then sp=v;break end end

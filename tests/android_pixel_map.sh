@@ -329,12 +329,37 @@ sleep 2
 adb exec-out screencap -p > "$out/ground.png"
 # Open the settlement from the resident portrait, not the existing bottom
 # button, then return to the same grounded map before exercising the swipe.
+settlement_start=$(wc -l < "$out/runtime.log")
 adb shell input tap "$people_x" "$people_y"
 wait_log "EON ANDROID SETTLEMENT LOCAL region=59 from=map" 30
 wait_log "EON ANDROID VIEW settlement" 20
-# This naturally inhabited temperate forest is the existing r59 route.
-# Capture only the new actual composited foreground, not its temporary fallback.
-wait_log "EON ANDROID CIVIC VALLEY READY seed=87867631 region=59 year=" 130
+# The API35 software emulator rendered the paused settlement at ~2 frames/s:
+# 256 bounded worker slices consumed 127 seconds in 8058412. Wait for the
+# actual mask in the SAME process, world and year, not a stale READY marker.
+# No production CPU budget change or acceptance on a temporary fallback.
+civic_valley_ready() {
+    awk -v after="$settlement_start" -v pid="$map_pid" '
+        NR>after && $3==pid && $5=="D" && $6=="defold" && match($0, /DEBUG:SCRIPT: EON ANDROID /) {
+            line=substr($0,RSTART+length("DEBUG:SCRIPT: ")); sub(/\r$/, "", line)
+            if (line=="EON ANDROID VIEW settlement") opened=1
+            if (opened && line ~ /^EON ANDROID CIVIC VALLEY QUEUE seed=87867631 region=59 selected=59 year=[0-9]+ /) {
+                split(line,a,"year="); split(a[2],b," "); year=b[1]; stage=1
+            }
+            if (stage==1 && line=="EON ANDROID CIVIC VALLEY START seed=87867631 region=59") stage=2
+            if (stage==2 && line ~ /^EON ANDROID CIVIC VALLEY COMPLETE seed=87867631 region=59 .* bytes=786432 ok=true$/) stage=3
+            if (stage==3 && line=="EON ANDROID CIVIC VALLEY UPLOAD seed=87867631 region=59 result=true state_ready=true revision_match=true") stage=4
+            if (stage==4 && line=="EON ANDROID CIVIC VALLEY READY seed=87867631 region=59 year=" year) found=1
+            if (opened && line=="EON ANDROID VIEW map") found=0
+        }
+        END { exit !found }
+    ' "$out/runtime.log"
+}
+deadline=$((SECONDS + 360))
+until civic_valley_ready; do
+    if (( SECONDS >= deadline )); then echo "Missing marker: this process did not complete and present the r59 civic valley within 360s"; exit 1; fi
+    if [[ "$(adb shell pidof "$package" | tr -d '\r')" != "$map_pid" ]]; then echo "Game restarted while building the civic valley"; exit 1; fi
+    sleep 2
+done
 adb exec-out screencap -p > "$out/settlement.png"
 adb shell input tap "$back_x" "$back_y"
 deadline=$((SECONDS + 30))

@@ -8,6 +8,7 @@ do (function()
         _G.eon_proof_risen={}
         _G.eon_proof_colony={portraits={}}
         s.proof_resident=nil
+        s.proof_outcome_founder=nil
         original(s)
         local ww,hh=window.get_size()
         if not s.world or not ww or ww<1 or hh<1 then return end
@@ -166,6 +167,48 @@ do (function()
         local local_person=v and local_wardrobe()
         if local_person then colony="r81:138+147";who=local_person end
         local extra="-"
+        if s.world.meta.seed==20841071 and s.view=="outcome" and not s.outcome_live
+            and not (s.creator_modal or s.legacy_modal or s.outcome_modal) then
+            local info=EON.Planetary.summary(s.world)
+            local p=info.outcome
+            local expected={life=1,sapience=97,cities=143,science=176,clean=243,balance=618,prespace=618}
+            if p and p.kind=="sustainable" and p.year==627 and p.stats.year==627
+                and s.world.meta.year==627 and s.world.planet.climate.season_index==1 and not info.observing
+                and p.stats.best and p.stats.best.id=="civilization_1" and p.stats.best.passed==6
+                and p.stats.best.ready and s.world.planetary.streaks.civilization_1.ready==10
+                and count(words,p.title)==1 and count(words,"ПЕРВЫЙ ИТОГ  ·  627 г.")==1
+                and count(words,"ПЛАНЕТА СЕЙЧАС  ·  ГОД 627")==1 and found.outcome_achievements
+                and found.outcome_continue and found.outcome_live then
+                local valid,n=true,0
+                for id,year in pairs(p.achievements) do n=n+1;if expected[id]~=year then valid=false end end
+                if valid and n==7 then
+                    if s.outcome_achievements then
+                        if count(words,"УСЛОВИЯ ЗРЕЛОСТИ")==1 and count(words,"6 / 6 УСЛОВИЙ")==1 then
+                            local met=0
+                            for _,a in ipairs(info.achievements) do
+                                local y=expected[a.id]
+                                if y and count(words,y.." · "..a.name)==1 then met=met+1 end
+                            end
+                            if met==7 then extra="outcome:first:627:sustainable:details:7" end
+                        end
+                    else
+                        local f=s.proof_outcome_founder
+                        local person=s.world.civilization.figures.lines[1].people[1]
+                        if f and f.id=="lineage.civilization_1.1" and f.key==person.portrait.k and f.year==97
+                            and f.basis=="durable_origin" and gui.is_enabled(f.node,true) and gui.get_visible(f.node)
+                            and gui.get_texture(f.node)==hash("figure_grazer_upright")
+                            and gui.get_flipbook(f.node)==hash("grazer_upright")
+                            and count(words,"ИТОГОВАЯ ХРОНОЛОГИЯ  ·  4 ИЗ 7  ·  ВСЕ В ПОДРОБНОСТЯХ")==1
+                            and count(words,"ИСХОДНЫЕ ФОРМЫ · РЕК.")==1 and count(words,"РЕКОНСТРУКЦИЯ · РОД")==1
+                            and count(words,"ГОД 1")==1 and count(words,"ГОД 97")==1
+                            and count(words,"ГОД 243")==1 and count(words,"ГОД 618")==1 then
+                            extra="outcome:first:627:sustainable:overview:4"
+                        end
+                    end
+                end
+            end
+        end
+
         if s.world.meta.seed==3874973 and s.view=="technology" and s.epoch_equipment
             and s.epoch_equipment.world==s.world and s.epoch_equipment.society.id=="civilization_1"
             and count(words,"КАК МЕНЯЛАСЬ ОСНАСТКА")==1 and count(words,"ОБЛИК  ·  Кает")==1
@@ -178,6 +221,44 @@ do (function()
                 end
             end
             if m==1 and c==1 then extra="equipment:lineage.civilization_1.17:163+177" end
+        end
+        -- Technology detail must display the actual registered adult's
+        -- overlay, not just a generic label or a recomputed model recipe.
+        if s.world.meta.seed==3874973 and s.view=="history" and s.history_event==142 and not s.figure_line
+            and not (s.creator_modal or s.legacy_modal or s.outcome_modal)
+            and found.history_list and #local_plates==1
+            and count(columns,"L:ОСНАСТКА ОБЩЕСТВА")==1
+            and count(columns,"L:РЕКОНСТР. · АВТОР НЕИЗВЕСТЕН")==1
+            and count(columns,"R:Управляемые фильтрационные угодья")==1 then
+            local event=ChronicleView.links(s.world,142)
+            local p=local_plates[1]
+            local art=event and require("scripts.chronicle_equipment_art").pick(s.world,event)
+            local where=get_geometry(s)
+            local w=math.min(where.width-2*where.margin,1060)
+            local tw=w-w*.43-46
+            local original=event and require("scripts.chronicle_subsistence").read(s.world,event)
+            local prose=original and (require("scripts.chronicle_literary").fit(s.world,event,nil,tw,.59,76,
+                function(text,width)
+                    return resource.get_text_metrics(gui.get_font_resource("default"),text,
+                        {width=width,line_break=true,leading=1}).height
+                end) or original)
+            local function visible(n)
+                local at=gui.get_screen_position(n);local size=gui.get_size(n)
+                return gui.is_enabled(n,true) and gui.get_visible(n) and at.x>=0 and at.x<ww*.5
+                    and at.y>=0 and at.y<hh and size.x>0 and size.y>0
+            end
+            if art and art.event==event and art.when.id==142 and art.when.year==119
+                and art.look.source==142 and art.look.material_source==142 and art.image=="citizen_filter_risen_net"
+                and prose and count(columns,"R:"..prose)==1 and p.house==art.line
+                and p.person==art.person.id and p.person=="lineage.civilization_1.2"
+                and p.key==art.person.portrait.k and p.key==1837343459
+                and p.year==119 and p.source==142 and p.sprite==art.image
+                and visible(p.root) and visible(p.plate) and gui.get_parent(p.plate)==p.root
+                and gui.get_texture(p.root)==hash("figure_filter_risen") and gui.get_flipbook(p.root)==hash("filter_a_risen")
+                and gui.get_texture(p.plate)==hash("figure_filter_risen") and gui.get_flipbook(p.plate)==hash(p.sprite)
+                and math.abs(gui.get(p.root,"figure_mark").z-.12)<.0001 then
+                extra="history-equipment:142:119:lineage.civilization_1.2:1837343459"
+            end
         end
         if s.world.meta.seed==3874973 and s.view=="history" and s.history_filter=="prologue" and not s.history_event
             and found.history_event_19 and found.history_event_55 and found.history_event_98 and found.history_event_118

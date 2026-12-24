@@ -4301,6 +4301,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                     event.id,event.year,self.world.meta.year,region))
             end
         end
+    elseif event.kind=="technology" and require("scripts.chronicle_equipment_art").draw(
+        self,event,ix,heading-192,image_width,287,{box=add_box,text=add_text,colors=COLORS}) then
+        -- Attained society equipment, not the inventor or a work action.
     elseif grouped then
         add_box(self,ix,heading-192,image_width,287,COLORS.panel_alt)
         add_box(self,ix,heading-86,image_width-36,2,COLORS.accent_dark)
@@ -5269,6 +5272,9 @@ local function draw_history(self, g)
                     {box=add_box,text=add_text,colors=COLORS},
                     {site=ChronicleView.recorded_site(self.world,event.id)})
             end
+        elseif filter~="prologue" and event.kind=="technology" and require("scripts.chronicle_equipment_art").draw(
+            self,event,x,iy,card_width-12,image_height,{box=add_box,text=add_text,colors=COLORS}) then
+            -- Same dated equipment reconstruction as in the detailed chapter.
         elseif event.source=="speciation" or event.source=="biome" then
             local _,portrait=history_landscape(self,event,to,x,iy,card_width-12,image_height,from)
             subject=portrait
@@ -5512,13 +5518,15 @@ local function draw_outcome(self, g)
     local info = EON.Planetary.summary(self.world)
     local view = OutcomeView.present(info, self.outcome_live)
     local final, stats = view.outcome, view.stats
+    local rich_history=info.outcome~=nil and not self.outcome_achievements
+    local timeline=require "scripts.outcome_timeline_art"
     local center = g.width * .5
     local width = g.width - g.margin * 2
     local heading = g.height - 76
     local planet_width = width * .327
     local globe_x = g.margin + planet_width * .5
-    local globe_y = g.height - (info.outcome and 202 or 248)
-    local globe_diameter = math.min(info.outcome and 258 or 268, planet_width - 24)
+    local globe_y = rich_history and 352 or g.height - (info.outcome and 202 or 248)
+    local globe_diameter = math.min(rich_history and 222 or info.outcome and 258 or 268, planet_width - 24)
     local detail_width = width * .655
     local detail_x = g.width - g.margin - detail_width * .5
     local tint = final and COLORS.selected or COLORS.accent
@@ -5536,12 +5544,12 @@ local function draw_outcome(self, g)
     local world = self.world
     -- The generator has only today's map, not an archived panorama. Label
     -- the globe independently of whichever data snapshot is being read.
-    local globe_bottom = info.outcome and 174 or 172
+    local globe_bottom = rich_history and 224 or info.outcome and 174 or 172
     local globe_top = info.outcome and heading + 12 or 410
     life_frame(self,globe_x,(globe_top+globe_bottom)*.5,planet_width,globe_top-globe_bottom,COLORS.migration)
     draw_world_preview(self, { seed = world.meta.seed, year = math.floor(world.meta.year / 8),
         preview = { regions = world.planet.map.regions } }, 0, globe_x, globe_y, globe_diameter)
-    local globe_label = info.outcome and 187 or 177
+    local globe_label = rich_history and 237 or info.outcome and 187 or 177
     add_box(self,globe_x,globe_label,planet_width-10,32,COLORS.panel)
     add_text(self,globe_x,globe_label+5,"ПЛАНЕТА СЕЙЧАС  ·  ГОД "..integer(world.meta.year),.44,COLORS.text)
     add_text(self,globe_x,globe_label-7,"СИД "..tostring(world.meta.seed),.35,COLORS.muted)
@@ -5579,25 +5587,28 @@ local function draw_outcome(self, g)
         add_box(self, detail_x, (top + 186) * .5, detail_width, top - 184, COLORS.panel)
         add_box(self, detail_x, top, detail_width, 2, tint)
         local best = stats.best
-        local lx = detail_x - detail_width * .245
-        local rx = detail_x + detail_width * .245
+        local left_fraction=info.outcome and .55 or .5
+        local divider=detail_left+detail_width*left_fraction
+        local lx=info.outcome and (detail_left+divider)*.5 or detail_x-detail_width*.245
+        local rx=info.outcome and (divider+detail_right)*.5 or detail_x+detail_width*.245
         local label_y = top - (info.outcome and 12 or 20)
         add_text(self, lx, label_y, "УСЛОВИЯ ЗРЕЛОСТИ", .48, COLORS.selected)
         add_text(self, rx, label_y, "ДОСТИЖЕНИЯ", .48, COLORS.accent)
-        add_box(self, detail_x, info.outcome and (top+186)*.5 or 290, 1, top - 204, COLORS.border)
+        add_box(self, divider, info.outcome and (top+186)*.5 or 290, 1, top - 204, COLORS.border)
         local rows_y=info.outcome and top-35 or 363
         if best then
             add_text(self, lx, rows_y, best.passed .. " / " .. #best.checks .. " УСЛОВИЙ", .48, COLORS.text)
             for i, check in ipairs(best.checks) do
                 local y = rows_y - 26 - (i - 1) * (info.outcome and 20 or 24)
-                add_pie(self, lx - detail_width * .228, y, 7, 7, check.ok and COLORS.accent or COLORS.border)
-                history_wrap(self, lx + 5, y, detail_width * .45, check.name, .40,
+                add_pie(self, info.outcome and detail_left+13 or lx-detail_width*.228, y, 7, 7, check.ok and COLORS.accent or COLORS.border)
+                history_wrap(self, lx + (info.outcome and 10 or 5), y,
+                    info.outcome and detail_width*left_fraction-34 or detail_width*.45, check.name, .40,
                     check.ok and COLORS.text or COLORS.muted)
             end
         else
             history_wrap(self, lx, rows_y-21, detail_width * .44, "Зрелое общество ещё не сформировалось.", .47, COLORS.muted)
         end
-        for index, achievement in ipairs(view.achievements) do
+        for index, achievement in ipairs(info.outcome and timeline.full_list(view.achievements) or view.achievements) do
             local year = achievement.year
             add_text(self, rx, rows_y - (index - 1) * (info.outcome and 17 or 18),
                 (year and (year .. " · ") or "— · ") .. achievement.name,
@@ -5626,15 +5637,15 @@ local function draw_outcome(self, g)
             local cx=detail_x+(index-(#tiles+1)*.5)*(tile_width+7)
             local tone=tile[5] and tile[4] or COLORS.muted
             local raised=info.outcome~=nil
-            local tile_y,tile_height=raised and 279 or 261,raised and 144 or 112
+            local tile_y,tile_height=rich_history and 310 or raised and 279 or 261,rich_history and 116 or raised and 144 or 112
             add_box(self,cx,tile_y,tile_width,tile_height,COLORS.border)
             add_box(self,cx,tile_y,tile_width-2,tile_height-2,COLORS.panel_alt)
-            ChronicleArt.topic(self,tile[6],cx,raised and 321 or 294,tile_width-6,raised and 42 or 32,{box=add_box},tile[5])
-            add_text(self,cx,raised and 286 or 268,tile[1],.46,tone)
-            add_text(self,cx,raised and 259 or 244,tile[2],raised and .88 or .80,tone)
-            add_text(self,cx,raised and 225 or 220,tile[3],.34,COLORS.muted)
+            ChronicleArt.topic(self,tile[6],cx,rich_history and 344 or raised and 321 or 294,tile_width-6,rich_history and 30 or raised and 42 or 32,{box=add_box},tile[5])
+            add_text(self,cx,rich_history and 312 or raised and 286 or 268,tile[1],.46,tone)
+            add_text(self,cx,rich_history and 288 or raised and 259 or 244,tile[2],raised and .88 or .80,tone)
+            add_text(self,cx,rich_history and 264 or raised and 225 or 220,tile[3],.34,COLORS.muted)
         end
-        add_text(self,detail_x,188,stats.creator.style.."  ·  ЭХО ПОТРАЧЕНО "..
+        add_text(self,detail_x,rich_history and 235 or 188,stats.creator.style.."  ·  ЭХО ПОТРАЧЕНО "..
             integer(stats.creator.spent)..(stats.creator.partial and "  ·  ЧАСТИЧНЫЙ УЧЁТ" or ""),
             .44,COLORS.muted)
     end
@@ -5643,43 +5654,81 @@ local function draw_outcome(self, g)
     local band_width = width - facts_width - 10
     local band_x = g.margin + band_width * .5
     local facts_x = g.width - g.margin - facts_width * .5
-    add_box(self, band_x, 113, band_width, 108, COLORS.panel)
-    add_box(self, band_x, 167, band_width, 1, COLORS.accent)
-    add_text(self, band_x, 155, "ВЕХИ ПЛАНЕТЫ", .44, COLORS.accent)
-    add_box(self, facts_x, 113, facts_width, 108, COLORS.panel)
-    add_box(self, facts_x, 167, facts_width, 1, tint)
-    add_text(self, facts_x, 151, "СВОДКА МИРА", .46, COLORS.accent)
-    for i, fact in ipairs({
-        {"Поселений", stats.settlements},
-        {"Открытий", stats.discoveries},
-        {"Пик населения", stats.peak_population}
-    }) do
-        local y = 131 - i * 18
-        add_text(self, facts_x - facts_width * .20, y, fact[1], .43, COLORS.muted)
-        add_text(self, facts_x + facts_width * .29, y, integer(fact[2]), .48, COLORS.text)
-    end
-
-    local milestones = view.milestones
-    if #milestones > 0 then
-        local start = math.max(1, #milestones - 3)
-        local count = #milestones - start + 1
-        local card_width = math.min(249, (band_width - 14) / 4)
-        add_box(self, band_x, 76, (count - 1) * card_width + card_width * .78, 1, tint)
-        local art={box=add_box}
-        for index = start, #milestones do
-            local milestone = milestones[index]
-            local x = band_x + (index - start - (count - 1) * .5) * card_width
-            local inner = card_width - 8
-            add_box(self, x, 112, inner + 2, 73, COLORS.border)
-            add_box(self, x, 112, inner, 71, COLORS.panel)
-            ChronicleArt.milestone(self,milestone.id,x,124,inner-2,45,art)
-            add_box(self, x, 90, inner, 17, COLORS.panel_alt)
-            add_text(self, x, 90, milestone.name, .36, COLORS.text)
-            add_pie(self, x, 76, 5, 5, tint)
-            add_text(self, x, 68, "ГОД " .. integer(milestone.year), .35, tint)
+    if rich_history then
+        local shown=timeline.highlight(view.milestones)
+        add_box(self,band_x,140,band_width,166,COLORS.panel)
+        add_box(self,band_x,223,band_width,1,tint)
+        local caption=final and "ИТОГОВАЯ ХРОНОЛОГИЯ" or "ВЕХИ СЕЙЧАС"
+        add_text(self,band_x,210,caption.."  ·  "..#shown.." ИЗ "..#view.milestones..
+            (#shown<#view.milestones and "  ·  ВСЕ В ПОДРОБНОСТЯХ" or ""),.43,tint)
+        local card_width=math.min(244,(band_width-16)/math.max(1,#shown))
+        local count=#shown
+        if count>0 then
+            add_box(self,band_x,77,(count-1)*card_width+card_width*.75,1,tint)
+        end
+        for i,m in ipairs(shown) do
+            local x=band_x+(i-(count+1)*.5)*card_width
+            local inner=card_width-9
+            add_box(self,x,143,inner+2,112,COLORS.border)
+            add_box(self,x,143,inner,110,COLORS.panel_alt)
+            timeline.draw(self,m,x,153,inner-4,77,{box=add_box,text=add_text,portrait=add_species_portrait,colors=COLORS})
+            local label=add_text(self,x,104,m.name,.42,COLORS.text)
+            gui.set_line_break(label,true)
+            gui.set_size(label,vmath.vector3((inner-7)/(.42*1.3),35,0))
+            add_pie(self,x,77,6,6,tint)
+            add_text(self,x,66,"ГОД "..integer(m.year),.42,tint)
+        end
+        if count==0 then add_text(self,band_x,143,"ПОДТВЕРЖДЁННЫХ ВЕХ НЕТ",.50,COLORS.muted) end
+        add_box(self,facts_x,140,facts_width,166,COLORS.panel)
+        add_box(self,facts_x,223,facts_width,1,tint)
+        add_text(self,facts_x,210,"СВОДКА МИРА",.48,COLORS.accent)
+        for i,fact in ipairs({{"Поселений",stats.settlements},{"Открытий",stats.discoveries},{"Пик населения",stats.peak_population}}) do
+            local y=201-i*35
+            add_box(self,facts_x,y,facts_width-12,31,COLORS.panel_alt)
+            local label=add_text(self,facts_x-facts_width*.5+12,y+4,fact[1],.43,COLORS.muted)
+            gui.set_pivot(label,gui.PIVOT_W)
+            local num=add_text(self,facts_x+facts_width*.5-12,y-4,integer(fact[2]),.57,tint)
+            gui.set_pivot(num,gui.PIVOT_E)
         end
     else
-        add_text(self, band_x, 106, "Здесь появятся первые вехи развития планеты.", .46, COLORS.muted)
+        add_box(self, band_x, 113, band_width, 108, COLORS.panel)
+        add_box(self, band_x, 167, band_width, 1, COLORS.accent)
+        add_text(self, band_x, 155, "ВЕХИ ПЛАНЕТЫ", .44, COLORS.accent)
+        add_box(self, facts_x, 113, facts_width, 108, COLORS.panel)
+        add_box(self, facts_x, 167, facts_width, 1, tint)
+        add_text(self, facts_x, 151, "СВОДКА МИРА", .46, COLORS.accent)
+        for i, fact in ipairs({
+            {"Поселений", stats.settlements},
+            {"Открытий", stats.discoveries},
+            {"Пик населения", stats.peak_population}
+        }) do
+            local y = 131 - i * 18
+            add_text(self, facts_x - facts_width * .20, y, fact[1], .43, COLORS.muted)
+            add_text(self, facts_x + facts_width * .29, y, integer(fact[2]), .48, COLORS.text)
+        end
+
+        local milestones = info.outcome and timeline.highlight(view.milestones) or view.milestones
+        if #milestones > 0 then
+            local start = math.max(1, #milestones - 3)
+            local count = #milestones - start + 1
+            local card_width = math.min(249, (band_width - 14) / 4)
+            add_box(self, band_x, 76, (count - 1) * card_width + card_width * .78, 1, tint)
+            local art={box=add_box}
+            for index = start, #milestones do
+                local milestone = milestones[index]
+                local x = band_x + (index - start - (count - 1) * .5) * card_width
+                local inner = card_width - 8
+                add_box(self, x, 112, inner + 2, 73, COLORS.border)
+                add_box(self, x, 112, inner, 71, COLORS.panel)
+                ChronicleArt.milestone(self,milestone.id,x,124,inner-2,45,art)
+                add_box(self, x, 90, inner, 17, COLORS.panel_alt)
+                add_text(self, x, 90, milestone.name, .36, COLORS.text)
+                add_pie(self, x, 76, 5, 5, tint)
+                add_text(self, x, 68, "ГОД " .. integer(milestone.year), .35, tint)
+            end
+        else
+            add_text(self, band_x, 106, "Здесь появятся первые вехи развития планеты.", .46, COLORS.muted)
+        end
     end
     if info.outcome and not info.observing then
         add_button(self, center, 43, width * .70, 32, "ПРОДОЛЖИТЬ НАБЛЮДЕНИЕ", "outcome_continue", true)
@@ -5927,7 +5976,8 @@ local function draw_creator(self,g)
     if self.creator_status then add_text(self,x,45,self.creator_status,.5,COLORS.selected) end
 end
 
-local function archive_outcome(preview,current_year)
+local ArchivePaint={}
+function ArchivePaint.status(preview,current_year)
     if not preview then return "НЕТ ДАННЫХ", COLORS.muted end
     local current,first=OutcomeView.after_first(preview.outcome,preview.outcome_year,current_year,
         preview.living_societies)
@@ -5941,29 +5991,80 @@ local function archive_outcome(preview,current_year)
     return "ДОЦИВИЛЬНАЯ БИОСФЕРА", COLORS.muted
 end
 
-local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
+-- Read-only archive typesetting. Use the same proportional Cyrillic font
+-- as the planet UI; the archive's names are not shortened to fit a monospace grid.
+function ArchivePaint.text(self,x,y,value,scale,color,width,pivot)
+    local node=add_text(self,x,y,value,scale,color)
+    if gui.set_font and gui.set_scale then
+        local fit=scale
+        if width and resource and resource.get_text_metrics and gui.get_font_resource then
+            local font=gui.get_font_resource("planet")
+            local metrics=resource.get_text_metrics(font,value)
+            fit=math.min(fit,width/(math.max(1,metrics.width)*1.20))
+            -- Retain a readable minimum for long chapter names. Ellipsis
+            -- only at a UTF-8 glyph boundary; dossier gets the larger span.
+            local minimum=math.min(scale,.41)
+            if fit<minimum and gui.set_text then
+                local ends,total={},0
+                for glyph in value:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+                    total=total+#glyph;ends[#ends+1]=total
+                end
+                local lo,hi=0,#ends
+                while lo<hi do
+                    local mid=math.floor((lo+hi+1)/2)
+                    local candidate=value:sub(1,ends[mid]).."…"
+                    if resource.get_text_metrics(font,candidate).width*1.20*minimum<=width then lo=mid
+                    else hi=mid-1 end
+                end
+                gui.set_text(node,value:sub(1,ends[lo] or 0).."…")
+                fit=minimum
+            end
+        end
+        gui.set_font(node,"planet")
+        gui.set_scale(node,vmath.vector3(fit*1.20,fit*1.20,1))
+    end
+    if pivot then gui.set_pivot(node,pivot) end
+    return node
+end
+
+function ArchivePaint.water(preview)
+    local count=preview and preview.regions and #preview.regions or 0
+    local share=preview and preview.ocean_share
+    if count==128 and type(share)=="number" and share>=0 and share<=1 then
+        local n=0
+        for i,r in ipairs(preview.regions) do
+            if type(r)~="table" or r.id~=i or not EON.Biomes[r.biome] then return end
+            if r.biome=="ocean" then n=n+1 end
+        end
+        if math.abs(share*count-n)<1e-7 then return tostring(n).."/"..count end
+    end
+end
+
+function ArchivePaint.dossier(self,g,entry,index,x,bottom,width,height)
     local top=bottom+height
     local preview=entry.preview
     local inner=width-20
     life_frame(self,x,bottom+height*.5,width,height,COLORS.selected)
-    add_text(self,x,top-19,"СЛОТ "..index.." · "..(entry.active and "АКТИВНЫЙ" or "ПРОСМОТР"),.59,COLORS.selected)
+    local title=preview and "ПЛАНЕТА "..index.." · "..(entry.active and "АКТИВНА" or "АРХИВ")
+        or "СЛОТ "..index.." · "..(entry.failed and "НЕДОСТУПЕН" or "СВОБОДЕН")
+    ArchivePaint.text(self,x,top-19,title,.70,entry.failed and COLORS.disaster or COLORS.selected,inner-12)
     local art_y,art_h=top-149,188
     if not preview then
         local focused=art_y
         add_box(self,x,focused,inner,art_h,COLORS.background)
         draw_space(self,g,x,focused,inner,art_h,vmath.vector4(.76,.86,1,1))
         add_pie(self,x,focused,78,78,vmath.vector4(.08,.14,.20,1))
-        add_text(self,x,focused,entry.failed and "!" or "+",1.3,entry.failed and COLORS.disaster or COLORS.accent)
-        add_text(self,x,top-264,entry.failed and "Сохранение недоступно" or "Свободный слот",.52,COLORS.text)
+        ArchivePaint.text(self,x,focused,entry.failed and "!" or "+",1.3,entry.failed and COLORS.disaster or COLORS.accent)
+        ArchivePaint.text(self,x,top-264,entry.failed and "Сохранение недоступно" or "Свободный слот",.52,COLORS.text)
         if entry.active then
             add_button(self,x,bottom+25,inner,38,"К НАБЛЮДЕНИЮ","world_open_"..index,true)
         elseif not entry.failed then
-            add_text(self,x,top-290,"Мир ещё не создан",.44,COLORS.muted)
+            ArchivePaint.text(self,x,top-290,"Мир ещё не создан",.44,COLORS.muted)
             add_button(self,x,bottom+25,inner,38,"СОЗДАТЬ МИР","world_open_"..index,true)
         end
         return
     end
-    add_text(self,x,top-42,"ГОД "..integer(entry.year).."  ·  СИД "..entry.seed,.43,COLORS.muted)
+    ArchivePaint.text(self,x,top-42,"ГОД "..integer(entry.year).."  ·  СИД "..entry.seed,.49,COLORS.muted,inner-12)
     local archive_art=require("scripts.archive_dossier_art")
     local region=archive_art.selected_site(self.world,entry,self.selected_region)
     local biome=region and EON.Biomes[region.biome]
@@ -5984,7 +6085,7 @@ local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
             add_box(self,study_x,art_y,study_width,art_h,COLORS.border)
             add_box(self,study_x,art_y,study_width-2,art_h-2,COLORS.panel_alt)
             add_box(self,study_x,art_y+art_h*.5-17,study_width-4,30,COLORS.background)
-            add_text(self,study_x,art_y+art_h*.5-14,"МЕСТНЫЙ ВИД",.47,COLORS.accent)
+            ArchivePaint.text(self,study_x,art_y+art_h*.5-14,"МЕСТНЫЙ ВИД",.50,COLORS.accent,study_width-12)
             local dw,dh=StoryFauna.dossier_box(species,self.world.meta.seed,study_width-14,art_h-74,1)
             if dw>0 and dh>0 then
                 local portrait=StoryFauna.draw(species,self.world.meta.seed,study_x,art_y+1,dh,{portrait=true,max_width=dw})
@@ -5992,15 +6093,54 @@ local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
             end
             local name=Story.names.display(self.world.meta.seed,species)
             add_box(self,study_x,art_y-art_h*.5+22,study_width-4,40,COLORS.background)
-            add_text(self,study_x,art_y-art_h*.5+29,compact_species_name(name,study_width-12,.52),.52,COLORS.text)
-            add_text(self,study_x,art_y-art_h*.5+11,"РЕКОНСТРУКЦИЯ",.37,COLORS.muted)
+            ArchivePaint.text(self,study_x,art_y-art_h*.5+28,name,.64,COLORS.text,study_width-12)
+            ArchivePaint.text(self,study_x,art_y-art_h*.5+11,"РЕКОНСТРУКЦИЯ",.40,COLORS.muted,study_width-12)
         end
     else
-        draw_space(self,g,x,art_y,inner,art_h,vmath.vector4(.76,.86,1,1))
-        draw_world_preview(self,entry,ARCHIVE_DOSSIER_SLOT,x,art_y,art_h-27)
+        -- Inactive worlds have their own retained map but no live local
+        -- species or selected place. The right-hand plate lists only the
+        -- observed composition of that saved map.
+        local map=preview.regions
+        local counts,total={},type(map)=="table" and #map or 0
+        local kind,n
+        if total==128 then
+            for _,r in ipairs(map) do
+                local b=r.biome
+                if b and b~="ocean" and EON.Biomes[b] then
+                    counts[b]=(counts[b] or 0)+1
+                end
+            end
+            for b,c in pairs(counts) do
+                if not n or c>n or c==n and b<kind then kind,n=b,c end
+            end
+        end
+        local water=ArchivePaint.water(preview)
+        local panel_w=water and inner>=300 and math.min(172,inner*.39) or 0
+        local planet_w=inner-(panel_w>0 and panel_w+6 or 0)
+        local planet_x=x-(inner-planet_w)*.5
+        draw_space(self,g,planet_x,art_y,planet_w,art_h,vmath.vector4(.76,.86,1,1))
+        draw_world_preview(self,entry,ARCHIVE_DOSSIER_SLOT,planet_x,art_y,math.min(art_h-27,planet_w-18))
+        if panel_w>0 then
+            local px=x+inner*.5-panel_w*.5
+            add_box(self,px,art_y,panel_w,art_h,COLORS.border)
+            add_box(self,px,art_y,panel_w-2,art_h-2,COLORS.panel_alt)
+            add_box(self,px,art_y+art_h*.5-17,panel_w-4,30,COLORS.background)
+            ArchivePaint.text(self,px,art_y+art_h*.5-14,"КАРТА МИРА",.53,COLORS.accent,panel_w-12)
+            local ocean=math.floor(preview.ocean_share*total+.5)
+            ArchivePaint.text(self,px,art_y+39,"ОКЕАН",.45,COLORS.muted,panel_w-12)
+            ArchivePaint.text(self,px,art_y+21,water,.85,COLORS.migration,panel_w-12)
+            add_box(self,px,art_y+7,panel_w-18,1,COLORS.border)
+            ArchivePaint.text(self,px,art_y-6,"РЕГИОНЫ СУШИ",.43,COLORS.muted,panel_w-12)
+            ArchivePaint.text(self,px,art_y-22,(total-ocean).."/"..total,.72,COLORS.producer,panel_w-12)
+            if kind then
+                ArchivePaint.text(self,px,art_y-44,"ПРЕОБЛАДАЕТ НА СУШЕ",.41,COLORS.muted,panel_w-12)
+                ArchivePaint.text(self,px,art_y-60,EON.Biomes[kind].name,.55,COLORS.text,panel_w-12)
+                ArchivePaint.text(self,px,art_y-77,n.." РЕГ.",.42,COLORS.muted,panel_w-12)
+            end
+        end
         caption="ПЛАНЕТА ИЗ СОХРАНЕНИЯ"
     end
-    add_text(self,x,top-254,compact_species_name(caption,inner-12,.45),.45,COLORS.accent)
+    ArchivePaint.text(self,x,top-254,caption,.51,COLORS.accent,inner-12)
     if self.android_probe then
         local key=("%d/%d/%d/%d/%s"):format(index,entry.seed,entry.year,
             painted and region.id or 0,painted and region.biome or "planet")
@@ -6009,24 +6149,29 @@ local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
             print("EON ARCHIVE CURRENT ART "..key)
         end
     end
-    local status,tone=archive_outcome(preview,entry.year)
-    add_text(self,x,top-271,compact_species_name(status,inner-8,.41),.41,tone)
-    for i,r in ipairs({
+    local status,tone=ArchivePaint.status(preview,entry.year)
+    ArchivePaint.text(self,x,top-271,status,.46,tone,inner-8)
+    local stats={
         {"ЖИВЫХ ВИДОВ",integer(preview.living_species),COLORS.producer},
         {"ОБЩЕСТВ",integer(preview.living_societies),COLORS.selected},
-    }) do
-        local cx=x+(i%2==1 and -1 or 1)*inner*.25
-        add_box(self,cx,top-292,inner*.5-3,31,COLORS.panel_alt)
-        add_text(self,cx,top-286,r[2],.64,r[3])
-        add_text(self,cx,top-299,r[1],.37,COLORS.muted)
+    }
+    local water=ArchivePaint.water(preview)
+    if water then stats[#stats+1]={"РЕГИОНЫ ОКЕАНА",water,COLORS.migration} end
+    local cell=inner/#stats
+    for i,r in ipairs(stats) do
+        local cx=x-inner*.5+(i-.5)*cell
+        add_box(self,cx,top-292,cell-3,31,COLORS.panel_alt)
+        add_box(self,cx,top-279,cell-5,1.3,r[3])
+        ArchivePaint.text(self,cx,top-286,r[2],.72,r[3],cell-14)
+        ArchivePaint.text(self,cx,top-299,r[1],.42,COLORS.muted,cell-14)
     end
     local chapter=preview.chapter
     add_box(self,x,top-327,inner,33,COLORS.panel_alt)
     if chapter then
-        add_text(self,x,top-320,"ХРОНИКА · ГОД "..integer(chapter.year),.42,COLORS.accent)
-        add_text(self,x,top-334,compact_species_name(chapter.title,inner-10,.47),.47,COLORS.text)
+        ArchivePaint.text(self,x,top-320,"ХРОНИКА · ГОД "..integer(chapter.year),.42,COLORS.accent)
+        ArchivePaint.text(self,x,top-334,chapter.title,.53,COLORS.text,inner-10)
     else
-        add_text(self,x,top-327,"ХРОНИКА ПОКА ПУСТА",.44,COLORS.muted)
+        ArchivePaint.text(self,x,top-327,"ХРОНИКА ПОКА ПУСТА",.44,COLORS.muted)
     end
     add_button(self,x,bottom+24,inner,38,preview.stopped and "ОТКРЫТЬ ИТОГ" or
         (entry.active and "К НАБЛЮДЕНИЮ" or "ОТКРЫТЬ МИР"),"world_open_"..index,true)
@@ -6052,8 +6197,8 @@ local function draw_worlds(self, g)
     local center = g.width * .5
     local width = g.width - g.margin * 4
     local modal=self.seed_slot or self.confirm_slot
-    local heading=add_text(self,modal and center or g.margin*2,g.height-47,"АРХИВ МИРОВ",.85,COLORS.accent)
-    if not modal then gui.set_pivot(heading,gui.PIVOT_W) end
+    if modal then add_text(self,center,g.height-47,"АРХИВ МИРОВ",.85,COLORS.accent)
+    else ArchivePaint.text(self,g.margin*2,g.height-47,"АРХИВ МИРОВ",.91,COLORS.accent,nil,gui.PIVOT_W) end
     if self.seed_slot then
         local first=require "scripts.first_society_preview_view"
         local start=require "scripts.chronicle_start_view"
@@ -6121,7 +6266,7 @@ local function draw_worlds(self, g)
     end
 
     add_button(self, g.width - g.margin - 65, g.height - 47, 120, 34, "НАЗАД", "world_close", false)
-    add_text(self,center,g.height-48,"ВЫБЕРИ КАРТОЧКУ ДЛЯ ПРОСМОТРА · ВРЕМЯ СТОИТ",.45,COLORS.muted)
+    ArchivePaint.text(self,center,g.height-48,"ВЫБЕРИ КАРТОЧКУ ДЛЯ ПРОСМОТРА · ВРЕМЯ СТОИТ",.45,COLORS.muted)
     local focus=self.archive_focus or self.world_index
     local gap = g.width * .014
     local dossier_width=width*.435
@@ -6129,92 +6274,111 @@ local function draw_worlds(self, g)
     local card_height = g.height * .72
     local bottom = g.height * .12
     local card_top = bottom + card_height
-    -- The left gallery chooses a world. Only the matching dossier opens it.
-    -- Replacement keeps its own explicit tap target and confirmation.
-    local gallery_height=card_height-50
-    local gallery_bottom=card_top-gallery_height
-    local portrait_w = card_width - 12
-    local portrait_h = gallery_height * .46
-    local globe_size = math.min(portrait_w * .93, portrait_h - 18)
-    local globe_y = card_top - gallery_height * .325
-    local star_tint = vmath.vector4(.76, .86, 1, 1)
-    for index, entry in ipairs(self.world_slots) do
-        local x = center - width * .5 + card_width * .5 + (index - 1) * (card_width + gap)
-        local accent = index==focus and COLORS.selected or COLORS.border
+    local left=center-width*.5
+    local gallery_width=card_width*3+gap*2
+    local saved,unknown=0,0
+    for _,entry in ipairs(self.world_slots) do
+        if entry.failed then unknown=unknown+1
+        elseif entry.seed and entry.preview then saved=saved+1 end
+    end
+    ArchivePaint.text(self,left,card_top+13,"ХРАНИЛИЩЕ МИРОВ",.48,COLORS.accent,nil,gui.PIVOT_W)
+    ArchivePaint.text(self,left+gallery_width,card_top+13,
+        saved.."/"..#self.world_slots.."  МИРОВ"..(unknown>0 and "  ·  ЕСТЬ СБОИ" or ""),
+        .43,COLORS.muted,gallery_width*.60,gui.PIVOT_E)
+    local focused=self.world_slots[focus]
+    ArchivePaint.text(self,center+width*.5,card_top+13,focused and focused.preview and "ВЫБРАННАЯ ПЛАНЕТА" or "ВЫБРАННЫЙ СЛОТ",
+        .48,COLORS.accent,nil,gui.PIVOT_E)
+    local portrait_w=card_width-12
+    local portrait_h=math.min(168,card_height*.435)
+    local portrait_top=card_top-45
+    local portrait_bottom=portrait_top-portrait_h
+    local globe_y=(portrait_top+portrait_bottom)*.5
+    local globe_size=math.min(portrait_w-6,portrait_h-16)
+    local star_tint=vmath.vector4(.76,.86,1,1)
+    for index,entry in ipairs(self.world_slots) do
+        local x=left+card_width*.5+(index-1)*(card_width+gap)
+        local accent=index==focus and COLORS.selected or COLORS.border
         if not entry.seed and not entry.failed and not entry.active then
-            -- Empty capacity is not a planet. Keep a compact, clearly labeled
-            -- preview target at the same tap centre, not another tall dossier.
+            -- Empty capacity is not a planet. Keep its tested tap centre.
             local cy=card_top-146
             local h=156
             add_box(self,x,cy,card_width,h,accent)
             add_box(self,x,cy,card_width-2,h-2,COLORS.panel)
-            add_text(self,x,cy+60,"СЛОТ "..index,.50,COLORS.muted)
+            ArchivePaint.text(self,x,cy+60,"СЛОТ "..index.." · СВОБОДЕН",.51,COLORS.muted,card_width-12)
             local d=math.min(74,card_width-26)
             draw_space(self,g,x,cy+2,card_width-12,94,star_tint)
             local rim=add_pie(self,x,cy+2,d,d,index==focus and COLORS.selected or COLORS.accent_dark)
             gui.set_inner_radius(rim,d*.5-1.6)
             add_pie(self,x,cy+2,d-9,d-9,COLORS.panel_alt)
-            add_text(self,x,cy+2,"+",1.55,index==focus and COLORS.selected or COLORS.accent)
-            add_text(self,x,cy-59,"НОВЫЙ МИР",.53,index==focus and COLORS.selected or COLORS.text)
+            ArchivePaint.text(self,x,cy+2,"+",1.55,index==focus and COLORS.selected or COLORS.accent)
+            ArchivePaint.text(self,x,cy-59,"НОВЫЙ МИР",.62,index==focus and COLORS.selected or COLORS.text,card_width-14)
             local pick=add_box(self,x,cy,card_width-4,h-4,vmath.vector4(0,0,0,0))
             self.buttons[#self.buttons+1]={node=pick,action="world_focus_"..index}
         else
-        add_box(self, x, gallery_bottom + gallery_height * .5, card_width, gallery_height, accent)
-        add_box(self, x, gallery_bottom + gallery_height * .5, card_width - 3, gallery_height - 3, COLORS.panel)
-        if entry.active then
-            add_text(self,x-card_width*.20,card_top-17,"ПЛАНЕТА "..index,.49,COLORS.selected)
-            add_text(self,x+card_width*.25,card_top-17,"АКТИВНА",.41,COLORS.selected)
-        else
-            add_text(self,x,card_top-17,"ПЛАНЕТА "..index,.57,COLORS.accent)
-        end
-        add_box(self, x, globe_y, portrait_w + 2, portrait_h + 2, COLORS.border)
-        add_box(self, x, globe_y, portrait_w, portrait_h, COLORS.background)
-        draw_space(self, g, x, globe_y, portrait_w, portrait_h, star_tint)
-
-        if entry.seed and entry.preview then
-            draw_world_preview(self, entry, index, x, globe_y, globe_size)
-        else
-            add_pie(self, x, globe_y, globe_size * .78, globe_size * .78, vmath.vector4(.08, .14, .20, 1))
-            add_text(self, x, globe_y, entry.failed and "!" or "+", 1.6,
-                entry.failed and COLORS.disaster or COLORS.accent)
-        end
-
-        -- Choosing the preview is read-only and does not open or create a world.
-        local floor=gallery_bottom+((entry.seed or entry.failed) and 45 or 3)
-        local pick=add_box(self,x,(card_top+floor)*.5,card_width-4,card_top-floor,vmath.vector4(0,0,0,0))
-        self.buttons[#self.buttons+1]={node=pick,action="world_focus_"..index}
-        local detail_y = gallery_bottom + gallery_height*.41
-        if entry.preview then
-            local preview=entry.preview
-            local status,tone=archive_outcome(preview,entry.year)
-            add_text(self,x,detail_y,"ГОД "..integer(entry.year),.67,COLORS.text)
-            local origin=preview.kalduzh_origin
-            local seed_label="СИД "..entry.seed
-            if origin then seed_label=seed_label..(origin.kind=="tidal" and " · ПРИЛИВЫ" or " · ПОДО ЛЬДОМ") end
-            if preview.chronicle_start then seed_label="ХРОНИКА  ·  ДВА ДОМА" end
-            add_text(self,x,detail_y-21,compact_species_name(seed_label,card_width-15,.43),.43,
-                origin and COLORS.accent or COLORS.muted)
-            add_text(self,x,detail_y-42,compact_species_name(status,card_width-15,.46),.46,tone)
-            if preview.outcome_year then
-                add_text(self,x,detail_y-61,"ПЕРВЫЙ ИТОГ · "..integer(preview.outcome_year),.40,COLORS.muted)
+            -- Full-height, aligned information cards. A saved planet's exact
+            -- surface is the hero art, with no fabricated rings or names.
+            life_frame(self,x,(card_top+bottom)*.5,card_width,card_height,accent)
+            add_box(self,x,card_top-23,card_width-8,37,COLORS.panel_alt)
+            ArchivePaint.text(self,x,card_top-15,(entry.preview and "ПЛАНЕТА " or "СЛОТ ")..index,.77,index==focus and COLORS.selected or COLORS.text,card_width-14)
+            ArchivePaint.text(self,x,card_top-32,entry.failed and "СБОЙ СОХРАНЕНИЯ" or entry.active and "АКТИВНА" or "В АРХИВЕ",
+                .46,entry.failed and COLORS.disaster or entry.active and COLORS.selected or COLORS.accent,card_width-14)
+            add_box(self,x,globe_y,portrait_w+2,portrait_h+2,COLORS.border)
+            add_box(self,x,globe_y,portrait_w,portrait_h,COLORS.background)
+            draw_space(self,g,x,globe_y,portrait_w,portrait_h,star_tint)
+            if entry.seed and entry.preview then
+                draw_world_preview(self,entry,index,x,globe_y,globe_size)
+                local preview=entry.preview
+                local status,tone=ArchivePaint.status(preview,entry.year)
+                ArchivePaint.text(self,x,portrait_bottom-16,"ГОД "..integer(entry.year),.74,COLORS.text,card_width-14)
+                local origin=preview.kalduzh_origin
+                local seed_label="СИД "..entry.seed
+                if origin then seed_label=seed_label..(origin.kind=="tidal" and " · ПРИЛИВЫ" or " · ПОДО ЛЬДОМ") end
+                if preview.chronicle_start then seed_label="ХРОНИКА · ДВА ДОМА" end
+                ArchivePaint.text(self,x,portrait_bottom-34,seed_label,.48,origin and COLORS.accent or COLORS.muted,card_width-14)
+                ArchivePaint.text(self,x,portrait_bottom-52,status,.49,tone,card_width-14)
+                local inner=card_width-12
+                local cy=portrait_bottom-74
+                for i,r in ipairs({{"ВИДОВ",integer(preview.living_species),COLORS.producer},
+                    {"ОБЩЕСТВ",integer(preview.living_societies),COLORS.selected}}) do
+                    local cx=x+(i==1 and -1 or 1)*inner*.25
+                    add_box(self,cx,cy,inner*.5-2,29,COLORS.panel_alt)
+                    add_box(self,cx,cy+14,inner*.5-4,1.3,r[3])
+                    ArchivePaint.text(self,cx,cy+5,r[2],.71,r[3],inner*.5-8)
+                    ArchivePaint.text(self,cx,cy-8,r[1],.42,COLORS.muted,inner*.5-8)
+                end
+                local ocean=ArchivePaint.water(preview)
+                if preview.outcome_year then
+                    ArchivePaint.text(self,x,cy-22,"ПЕРВЫЙ ИТОГ · "..integer(preview.outcome_year),.43,COLORS.muted,inner-6)
+                elseif ocean then
+                    ArchivePaint.text(self,x,cy-22,"ОКЕАН · "..ocean.." РЕГ.",.46,COLORS.migration,inner-6)
+                end
+                local chapter=preview.chapter
+                add_box(self,x,bottom+57,inner,31,COLORS.panel_alt)
+                if chapter then
+                    ArchivePaint.text(self,x,bottom+62,"ХРОНИКА · "..integer(chapter.year).." Г.",.42,COLORS.accent,inner-8)
+                    ArchivePaint.text(self,x,bottom+49,chapter.title,.50,COLORS.text,inner-8)
+                else
+                    ArchivePaint.text(self,x,bottom+57,"ХРОНИКА ПУСТА",.46,COLORS.muted,inner-8)
+                end
             else
-                add_text(self,x,detail_y-61,"ВИДОВ "..integer(preview.living_species).."  ·  ОБЩЕСТВ "..
-                    integer(preview.living_societies),.40,COLORS.muted)
+                add_pie(self,x,globe_y,globe_size*.78,globe_size*.78,vmath.vector4(.08,.14,.20,1))
+                ArchivePaint.text(self,x,globe_y,entry.failed and "!" or "+",1.6,entry.failed and COLORS.disaster or COLORS.accent)
+                ArchivePaint.text(self,x,portrait_bottom-30,entry.failed and "Сохранение недоступно" or "Свободный слот",
+                    .56,entry.failed and COLORS.disaster or COLORS.text,card_width-14)
             end
-        else
-            add_text(self,x,detail_y,entry.failed and "Сохранение недоступно" or "Свободный слот",
-                .51,entry.failed and COLORS.disaster or COLORS.text)
-        end
-
-        if entry.seed or entry.failed then
-            add_button(self, x, gallery_bottom + 20, card_width * .87, 31,
-                "ЗАМЕНИТЬ", "world_replace_" .. index, false)
-        end
+            -- Preserve the exact historic preview target and its centre.
+            -- The replacement button remains separately touchable below it.
+            local floor=bottom+50+((entry.seed or entry.failed) and 45 or 3)
+            local pick=add_box(self,x,(card_top+floor)*.5,card_width-4,card_top-floor,vmath.vector4(0,0,0,0))
+            self.buttons[#self.buttons+1]={node=pick,action="world_focus_"..index}
+            if entry.seed or entry.failed then
+                add_button(self,x,bottom+20,card_width-14,32,"ЗАМЕНИТЬ","world_replace_"..index,false)
+            end
         end
     end
     local selected=self.world_slots[focus]
     if selected then
-        draw_archive_dossier(self,g,selected,focus,center+width*.5-dossier_width*.5,bottom,dossier_width,card_height)
+        ArchivePaint.dossier(self,g,selected,focus,center+width*.5-dossier_width*.5,bottom,dossier_width,card_height)
     end
     if self.world_status then
         add_text(self, center, 38, self.world_status, .55,

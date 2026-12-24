@@ -6,6 +6,7 @@ local Filter=require "pixel.resident_filter"
 local Reef=require "pixel.reef"
 local Civic=require "scripts.civic_illustration"
 local Placement=require "pixel.resident_placement"
+local Steppe=require "pixel.steppe_settlement"
 local Nornik=require "pixel.resident_nornik"
 local Grazer=require "pixel.resident_grazer"
 local GrazerHump=require "pixel.resident_grazer_hump"
@@ -389,6 +390,10 @@ function M.step(cam,world)
   elseif surface and x and bed(x,z) then
    local rooted=rooted_lineage(resident and species[resident.species_id],region)
    local count=math.min(24,math.max(1,floor(math.sqrt(t.population)*.93+.01)))
+   -- Retain the same illustrative steppe gables and lot count. Scale the
+   -- openings and common approach to the established standing silhouette.
+   local court=region.biome=="grassland" and resident and resident.species_id=="burrower"
+        and world.civilization.founding_families_version==1 and resident.technology and resident.technology.era==0
    local placed={}
    local function build(i,p,compact)
      placed[#placed+1]=p
@@ -407,6 +412,8 @@ function M.step(cam,world)
       local profile=i==1 and 1 or 2+(i+t.region_id+world.meta.seed)%2
       local rise=profile==2 and h*1.14 or profile==3 and h*.75 or h
       vault(p.x,p.z,y,p.w,p.d,rise,ink,profile)
+     elseif court and not compact then
+      Steppe.draw(p,y,h*1.28,i,quad,tri)
      else
       dwelling(p,y,stone,h,i)
      end
@@ -416,11 +423,13 @@ function M.step(cam,world)
     local radius=i==1 and 0 or 4.28*sqrt(i-1)
     local a=i*2.39996323+bias
     local px,pz=x+radius*cos(a),z+radius*sin(a)
+    if court then local dx,dz=Steppe.lot(i);px,pz=x+dx,z+dz end
     local best
     for j=0,24 do
      local rr=j==0 and 0 or .60*math.sqrt(j)
      local sx,sz=px+rr*cos(j*2.39996323),pz+rr*sin(j*2.39996323)
      local w,d=i==1 and 2.05 or 1.14+(i%3)*.14,i==1 and 1.88 or 1.27+(i%2)*.24
+     if court then w,d=w*1.34,d*1.22 end
      local lo,hi,trees=math.huge,-math.huge,0
      local surface_lo,surface_hi=math.huge,-math.huge
      for _,dx in ipairs({-w,0,w}) do for _,dz in ipairs({-d,0,d}) do
@@ -449,7 +458,7 @@ function M.step(cam,world)
     for _,p in ipairs(compact) do build(p.index,p,true) end
    end
    -- Decorative paths, not a record of trade or constructed roads.
-   for i=2,#placed do
+   if court then Steppe.court(bed,placed,x,z,quad) else for i=2,#placed do
     local best,d=placed[1],math.huge
     for j=1,i-1 do
      local a,b=placed[i],placed[j]
@@ -457,7 +466,7 @@ function M.step(cam,world)
      if v<d then best,d=b,v end
     end
     if d<125 then footway(best,placed[i]) end
-   end
+   end end
    local token=resident and not resident.extinct and species[resident.species_id]
    local shape=resident_shape(token,world.meta.seed,world,region,t,resident)
    local one=shape=="fern_branch" or shape=="fern_mobile" or shape=="burrow_upright" or shape=="grazer_upright" or shape=="grazer_hump"
@@ -472,7 +481,10 @@ function M.step(cam,world)
      if one then
       local form=shape=="fern_branch" and "fern_branch" or shape=="grazer_upright" and "grazer" or shape=="fern_mobile" and "fern"
         or shape=="grazer_hump" and "hump" or shape=="burrow_upright"
-      found=Placement.find(bed,placed,x,z,(world.meta.seed+t.region_id)%16,form,not near)
+      if court and shape=="burrow_upright" then
+       found=Placement.find(bed,placed,x,z,(world.meta.seed+t.region_id)%16,"nornik_court",not near,640)
+      end
+      if not found then found=Placement.find(bed,placed,x,z,(world.meta.seed+t.region_id)%16,form,not near,court and shape=="burrow_upright" and 384 or nil) end
      end
      -- Try distinct visible door approaches first, then open soil. Avoid
      -- placing a resident inside roofs, against trees or where the bed jumps.
@@ -529,6 +541,7 @@ function M.step(cam,world)
          or {.63+shade,.37+shade,.23+shade}
      local size=(shape=="fern_mobile" or shape=="fern_branch") and .94 or shape=="grazer" and (1.09-.085*((i-1)%3))
           or 1.02
+     if found.court then size=1.26 end
      footprint(shape,found,size)
      illustration(shape,found.x,found.z,found.y,size,(i%2==0 and -1 or 1),ink,found.facing)
      lo,hi=math.min(lo,found.r),math.max(hi,found.r)

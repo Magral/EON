@@ -18,6 +18,12 @@ local upright={rings={7.35,9.25,5.60,10.45,12.0,13.4,15.25,17.4,18.9},
 -- Taller neck and forward palm have separate sight rays. First reject
 -- hidden feet (the easiest ray to block); still require every ray.
 -- Dry contact probes cover the unequal toe spans, not floating gestures.
+-- A broad entrance is sized to the silhouette, not the other way
+-- around. Try the common forecourt first, with larger feet and sight rays.
+local court={rings={2.25,3.30,4.55,5.60,6.85,8.0,9.25,10.45},court=true,
+    probes={{-.50,-.40},{.54,-.38},{-.50,.45},{.54,.45}},
+    rays={{0,2.50},{-.49,1.66},{.49,1.62},{.05,.60}},
+    require=4,clear_x=1.96,clear_z=1.30,near=7.7}
 local grazer={rings={7.35,9.25,5.60,10.45,12.0,13.4,15.25,17.4,18.9},
     probes={{-.27,-.37},{.14,-.37},{-.27,-.114},{.14,-.114},
         {.125,.129},{.54,.129},{.125,.40},{.54,.40}},
@@ -97,12 +103,12 @@ local function clear(bed,x,y,z,plots,form)
  end
  return false
 end
-function M.find(bed,plots,x,z,phase,biped,local_plot)
+function M.find(bed,plots,x,z,phase,biped,local_plot,read_limit)
  if #plots==0 then return end
- local form=biped=="fern_branch" and branch or biped=="grazer" and grazer or biped=="fern" and fern or biped=="hump" and hump
+ local form=biped=="nornik_court" and court or biped=="fern_branch" and branch or biped=="grazer" and grazer or biped=="fern" and fern or biped=="hump" and hump
      or biped and upright or broad
  -- Bound the extra reads even if every candidate needs a long visibility test.
- local remaining=1024
+ local remaining=math.min(1024,read_limit or 1024)
  local function sample(a,b,crown)
   if remaining<=0 then return end
   remaining=remaining-1
@@ -112,14 +118,14 @@ function M.find(bed,plots,x,z,phase,biped,local_plot)
  for _,r in ipairs(form.rings) do
   for j=0,#directions-1 do
    if remaining<=0 then return end
-   local p=directions[(j+phase)%#directions+1]
+   local p=directions[(j+(form.court and 4 or phase))%#directions+1]
    local a,b=x+p[1]*r,z+p[2]*r
    -- For an already streamed, distant settlement anchor the scenic body
    -- to its plots, not the tangent origin left behind by a walking camera.
    local d2=local_plot and ((a-x)^2+(b-z)^2) or (a*a+b*b)
    if d2<=25*25 and room(a,b,plots,form) then
     local y=footing(sample,a,b,form)
-    if y and clear(sample,a,y,b,plots,form) then return {x=a,z=b,y=y,r=sqrt(d2),facing={1,0}} end
+    if y and clear(sample,a,y,b,plots,form) then return {x=a,z=b,y=y,r=sqrt(d2),facing={1,0},court=form.court} end
    end
   end
  end

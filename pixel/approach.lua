@@ -3,9 +3,24 @@ local Patch=require "pixel.patch"
 local Stream=require "pixel.stream"
 local Observe=require "pixel.observations"
 local Surface=require "pixel.surface_climate"
+local Civic=require "scripts.civic_illustration"
+local Civilization=require "scripts.civilization"
 local M={}
 local smooth,mix,optical=Flight.ease,Flight.mix,Flight.optical
 local MATCH_DOWN,MATCH_UP,CLOSE_ZOOM=9.80,13.80,1.52
+-- Only a small confirmed inhabited steppe site earns the closer visit.
+-- Keep ordinary empty-land and other habitat framing unchanged, together
+-- with the exact panned return site.
+local function close_zoom(world,region)
+ if region.biome=="grassland" and world.civilization and world.civilization.founding_families_version==1 then
+  local t,s=Civilization.region(world,region.id)
+  if t and s and t.population>0 and t.population<=45 and
+       s.technology and s.technology.era==0 and Civic.nornik_settlement_ratio(world,region,t,s) then
+    return 2.45
+  end
+ end
+ return CLOSE_ZOOM
+end
 local function wrap(delta)return (delta+math.pi)%(2*math.pi)-math.pi end
 local function set_direction(a,d)
  local target=math.atan2(d.x,d.z)
@@ -36,8 +51,10 @@ function M.toggle(a,world,region,snapshot)
   local visit=a.return_site
   a.return_site=nil
   local px,pz=0,0
+  a.close_zoom=close_zoom(world,region)
   if visit and visit.world==world and visit.region==region.id then
    anchor,px,pz=visit.anchor,visit.x,visit.z
+   a.close_zoom=visit.close_zoom or a.close_zoom
   end
   local ctx=Patch.context(world.meta.seed,anchor,snapshot or a.job.snapshot)
   local aim=(px~=0 or pz~=0) and Patch.direction(ctx,px,pz) or anchor
@@ -65,7 +82,7 @@ function M.toggle(a,world,region,snapshot)
   return true
  elseif a.mode=="ground" then
   local aim=Patch.direction(a.stream.ctx,a.x,a.z)
-  a.return_site={world=world,region=region.id,anchor=a.stream.ctx.dir,x=a.x,z=a.z}
+  a.return_site={world=world,region=region.id,anchor=a.stream.ctx.dir,x=a.x,z=a.z,close_zoom=a.close_zoom}
   set_direction(a,aim)
   a.yaw,a.pitch,a.zoom=a.target_yaw,a.target_pitch,MATCH_UP
   a.t=0;a.mode="up";a.drag=nil
@@ -109,7 +126,7 @@ function M.step(a,dt,paused)
    else
     a.blend=1
     a.tilt=smooth((f-1.58)/1.00)
-    a.lzoom=optical(Flight.local_zoom(MATCH_DOWN),CLOSE_ZOOM,(f-1.38)/1.20)
+    a.lzoom=optical(Flight.local_zoom(MATCH_DOWN),a.close_zoom or CLOSE_ZOOM,(f-1.38)/1.20)
     if f>=2.58 then
      a.mode="ground";a.logged_down=nil
      print(("EON PIXEL GROUND lift=%.3f"):format(a.surface_y or 0))
@@ -128,7 +145,7 @@ function M.step(a,dt,paused)
   local t=a.t
   if t<1.02 then
    a.tilt=1-smooth(t/1.02)
-   a.lzoom=optical(CLOSE_ZOOM,Flight.local_zoom(MATCH_UP),t/1.02)
+   a.lzoom=optical(a.close_zoom or CLOSE_ZOOM,Flight.local_zoom(MATCH_UP),t/1.02)
    a.blend=1
   elseif t<1.40 then
    a.tilt=0;a.blend=1-smooth((t-1.02)/.38)

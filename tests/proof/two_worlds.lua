@@ -2,6 +2,9 @@
 local M={}
 function M.play(seed,native)
     local E,W,T=require("scripts.eon"),require("scripts.world_slots"),require("scripts.civilization_turn")
+    if seed==20841071 then
+        return require("scripts.outcome_first_local").play(seed,native)
+    end
     -- The existing passage fixture's real exchange: ordinary seeded ecology,
     -- explicit observed signs, one actual support order, durable normal turns.
     -- This is a staged save fixture, not evidence that a player reached it by taps.
@@ -83,6 +86,23 @@ function M.play(seed,native)
             local rec,outfit,arch=require("scripts.figure_epoch_style").personal_look(z,v.line,v.person)
             assert(arch and rec.year==119 and outfit.source==142)
             assert(require("hybrid.figure_portrait").civic_image(v.line,v.person,outfit)=="citizen_filter_risen_net")
+            -- Same already approved ordinary boundary and adult archive.
+            local tech=assert(C.links(z,142))
+            local art=assert(require("scripts.chronicle_equipment_art").pick(z,tech))
+            assert(tech.source=="civilization" and tech.kind=="technology" and tech.year==119
+                and tech.society_id=="civilization_1" and tech.region_id==0
+                and tech.detail=="Управляемые фильтрационные угодья")
+            assert(art.event==tech and art.line==v.line and art.person==v.person and art.when.id==142
+                and art.when.year==119 and art.look.source==142 and art.look.material_source==142
+                and art.image=="citizen_filter_risen_net")
+            assert(require("scripts.chronicle_subsistence").read(z,tech))
+            local page
+            for offset=0,32,4 do
+                local rows=E.Chronicle.page(z,offset,"civilization",4)
+                for _,row in ipairs(rows) do if row==tech then assert(not page);page=offset end end
+            end
+            assert(page and page<=32)
+            print(("TECH EQUIPMENT QA %d %d %s %d %d"):format(tech.id,tech.year,art.person.id,art.person.portrait.k,page))
             local reader=require "scripts.colony_house_reader"
             local ui={view="history",world=z,world_index=1,figure_line=1,figure_person=2}
             assert(reader.action(ui,"colony_open") and reader.action(ui,"colony_tree"))

@@ -65,6 +65,24 @@ text=repl(text,a,"            local shown="+a.strip()+"""
 """)
 gui.write_text(text)
 (src/"scripts/two_worlds_local.lua").write_text((here/"two_worlds.lua").read_text())
+(src/"scripts/outcome_first_local.lua").write_text((here/"outcome_first.lua").read_text())
+# Instrument only the disposable proof build: verify the actual uploaded
+# present-day globe and the dated archival portrait node, not an image proxy.
+a='        if self.android_probe then\n            if job.slot==0 then print("EON ANDROID OUTCOME PORTRAIT seed="..target.seed)'
+text=gui.read_text()
+text=repl(text,a,'''        if job.slot==0 and target.seed==20841071 and target.world and target.world.meta.year==627 then
+            assert(gui.is_enabled(target.node,true) and gui.get_visible(target.node)
+                and gui.get_texture(target.node)==hash(target.texture) and self.archive_textures[0]==job.key)
+            print("PROOF OUTCOME GLOBE 20841071 627 "..job.key)
+        end
+'''+a)
+gui.write_text(text)
+art=src/"scripts/outcome_timeline_art.lua"
+a='            self.nodes[#self.nodes+1]=node'
+art.write_text(repl(art.read_text(),a,a+'''
+            self.proof_outcome_founder={node=node,id=f.person.id,key=f.person.portrait.k,year=m.year,basis=f.basis}
+'''))
+
 
 # Observe actual emitted nornik vertices in the already uploaded towns buffer.
 # Disposable instrumentation only, reset whenever the streamed mesh is rebuilt.

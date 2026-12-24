@@ -101,6 +101,10 @@ jobs:
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/figure_risen_personal_shield.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/planet_portrait_rail.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/lineage_board.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_equipment_art.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_equipment_detail.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/outcome_first_layout.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_steppe_settlement.lua
       - run: luajit tests/narrator_evidence.lua > /tmp/prose.md && diff -u docs/evidence/narrator/PROSE.md /tmp/prose.md
       - run: luajit tests/local_nornik_cohort.lua
       - name: Check turn transactions and actual outcome evidence
@@ -264,8 +268,8 @@ jobs:
           git fetch --no-tags --depth=1 origin "$HEAD_SHA" "$BASE"
           export GIT_INDEX_FILE="$RUNNER_TEMP/late-proof-index"
           git read-tree "$HEAD_SHA"
-          test "$(git ls-tree -r --name-only "$HEAD_SHA" tests/proof | sort)" = "$(printf '%s\n' tests/proof/{capture.py,observe.lua,stage.py,two_worlds.lua} | sort)"
-          git update-index --force-remove -- tests/proof/{capture.py,observe.lua,stage.py,two_worlds.lua}
+          test "$(git ls-tree -r --name-only "$HEAD_SHA" tests/proof | sort)" = "$(printf '%s\n' tests/proof/{capture.py,observe.lua,outcome_first.lua,stage.py,two_worlds.lua} | sort)"
+          git update-index --force-remove -- tests/proof/{capture.py,observe.lua,outcome_first.lua,stage.py,two_worlds.lua}
           # Only proof scripts, CI, PLANS.md and ROADMAP.md are excluded.
           # No game file or non-proof test is dropped from the audited tree.
           for f in .github/workflows/ci.yml PLANS.md docs/ROADMAP.md; do
@@ -273,7 +277,7 @@ jobs:
           done
           tree=$(git write-tree)
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
-          if [[ "$tree" != f13041a70d32d2538699adcf86a2e7a02360243a ]]; then
+          if [[ "$tree" != 9dcbabf15cee167f2696874cbfb2ed230b88cb0b ]]; then
             echo "Earlier proof target is not present; ordinary CI still applies."
             exit 0
           fi
