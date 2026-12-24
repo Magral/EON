@@ -58,7 +58,7 @@ tree.write_text(repl(tree.read_text(),a,"        local end_segment="+a.strip()+"
         end
 """))
 a="function on_input(self, action_id, action)\n"
-text=repl(text,a,a+"    if self.proof_prepare then return end\n")
+text=repl(text,a,a+"    if self.proof_prepare then return end\n"+"    if action_id==hash(\"touch\") and action.pressed then print(\"PROOF PRESS \"..tostring(action.screen_x)..\":\"..tostring(action.screen_y)..\" dirty=\"..tostring(self.scene_dirty)) end\n")
 a="            CivicIllustration.paint_local_plate(self,recorded,pos,hero_y,h*aspect,h,add_box)"
 text=repl(text,a,"            local shown="+a.strip()+"""
             self.proof_resident={node=shown,body=recorded,town=local_city.id,society=local_society.id,species=resident.id}

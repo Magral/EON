@@ -549,7 +549,10 @@ PY2
         habitat_uploads=$(grep -Fc "EON ANDROID HABITAT DETAIL region=56 pixels=384x192" "$reports/$phase.log" || true)
         tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((pauses + 1))"
         tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56" "$((forest_picks + 1))"
-        wait_log "EON ANDROID ORBITAL DETAIL pixels=544x544" "$((orbital_uploads + 1))" 60
+        # On SwiftShader this real 544x544 worker required 579 frame slices
+        # on a passing run. At ~9 FPS 60 seconds is less than that work.
+        # Keep the exact completion marker and image, allow a bounded slow-host wait.
+        wait_log "EON ANDROID ORBITAL DETAIL pixels=544x544" "$((orbital_uploads + 1))" 120
         # A currently disturbed region retains the legacy scene rather
         # than asking the peaceful landscape generator to mask the event.
         if [[ $(grep -Fc "EON ANDROID HABITAT QUEUED region=56" "$reports/$phase.log" || true) -gt "$habitat_queue" ]]; then

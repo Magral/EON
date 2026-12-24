@@ -72,7 +72,12 @@ function M.chunk(ctx,cx,cz)
  local cols,rows=M.N,M.N
  local ix,iz=cx*cols,cz*rows
  local x0,z0=(ix-cols*.5)*dt,(iz-rows*.5)*dt
- local function tick() if coroutine.running() then coroutine.yield() end end
+ -- LuaJIT builds with Lua 5.2 compatibility return (main_thread,true)
+ -- on the main thread; Lua 5.1 returns nil. Only suspend actual workers.
+ local function tick()
+  local thread,is_main=coroutine.running()
+  if thread and not is_main and (not coroutine.isyieldable or coroutine.isyieldable()) then coroutine.yield() end
+ end
  local function angular(x,z)
   local scale=M.SCALE
   return unit(d.x+(x*rx-z*nx)*scale,d.y-z*ny*scale,d.z+(x*rz-z*nz)*scale)

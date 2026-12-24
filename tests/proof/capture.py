@@ -62,7 +62,17 @@ def one(exe,out,tmp,seed,head,tree):
                 nonlocal r
                 assert sh('xdotool','getwindowfocus')==wid,(action,'lost focus')
                 x,y=r['actions'][action]; assert 0<=x<width and 0<y<=540
-                start=len(rows());sh('xdotool','mousemove','--window',wid,str(x),str(540-y),'click','1')
+                # A press/release in one slow software-rendered frame can
+                # disappear before Defold sees the pressed action. Hold a
+                # genuine X11 mouse button across frames, release even on failure.
+                sh('xdotool','mousemove','--sync','--window',wid,str(x),str(540-y))
+                time.sleep(.25)
+                start=len(rows())
+                sh('xdotool','mousedown','1')
+                try:
+                    time.sleep(.30)
+                finally:
+                    sh('xdotool','mouseup','1')
                 def changed(lines):
                     tail=lines[start:];hits=[i for i,t in enumerate(tail) if 'PROOF HIT ' in t]
                     if not hits:return None
@@ -91,6 +101,9 @@ def one(exe,out,tmp,seed,head,tree):
                 (out/f"{seed}-{scene}-manifest.json").write_text(json.dumps(meta,ensure_ascii=False,indent=2))
 
             # All captures are still real clicks from a cold restored native save.
+            until(lambda lines: any('EON PIXEL MAP BAKED' in t for t in lines),
+                  'cold map never reached ready state',100)
+            r=until(current,'no verified map after bake',100)
             tap('view_history')
             if r['record']:tap('history_list')
             if seed==87867631:
@@ -182,7 +195,7 @@ def one(exe,out,tmp,seed,head,tree):
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("head");a.add_argument("tree");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='399fdabd34320f272decb029e813032eb449a72a'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='15aa4e185dd91148b690a1f676f0bf8817a41202'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree)
