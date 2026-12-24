@@ -45,7 +45,7 @@ local function key(w,e,b)
         if p and p.wild_population_loss>0 then return "hazard",p.wild_population_loss end
     elseif e.source=="biome" and e.kind=="biome" and integer(e.region_id) and e.region_id>0 then
         local cl=w.planet.climate
-        local from,to=require("scripts.chronicle_view").biomes(e)
+        local from,to=require("scripts.chronicle_biome_record").biomes(e)
         if not (from and to and from~=to) then return end
         for _,r in ipairs(cl.biome_change_log or {}) do
             if r.year==e.year and r.region_id==e.region_id and type(r.from)=="string" and type(r.to)=="string"
@@ -56,7 +56,7 @@ end
 
 function M.read(w)
     local rows={}
-    if not require("scripts.civilization_turn_situations").enabled(w) then return rows end
+    if not require("scripts.normal_situation_marker").enabled(w) then return rows end
     local h=w.chronicle
     local founding,known=origin(w)
     if not known then return rows end

@@ -6,9 +6,10 @@ local Runtime=require "scripts.situation_runtime"
 local Detached=require "scripts.detached_season"
 local Civic=require "scripts.civic_founding"
 local SettlementNeeds=require "scripts.settlement_needs"
-local M={MODEL="eon:normal-situation-turn-v1"}
+local Marker=require "scripts.normal_situation_marker"
+local M={MODEL=Marker.MODEL}
 local PENDING="normal_situation_pending"
-local FRONTIER="normal_situations"
+local FRONTIER=Marker.FRONTIER
 local EXPANSION="settlement_expansion"
 local MAX_EXPANSION_PAIRS=64
 
@@ -25,15 +26,8 @@ local function equal(a,b)
     for k in pairs(b) do if a[k]==nil then return false end end
     return true
 end
-local function marker(w)
-    local h=type(w)=="table" and w.chronicle
-    local p=h and h[FRONTIER]
-    if type(p)=="table" and p.version==1 and p.model==M.MODEL
-        and (p.expansion==nil or p.expansion==true)
-        and (p.expansion_pairs==nil or (p.expansion and type(p.expansion_pairs)=="table"))
-        and not (h.book and h.book.active) then return p end
-end
-function M.enabled(w) return marker(w)~=nil end
+local marker=Marker.marker
+M.enabled=Marker.enabled
 function M.marked(w)
     local h=type(w)=="table" and w.chronicle
     return h and (h[FRONTIER]~=nil or h[PENDING]~=nil) or false

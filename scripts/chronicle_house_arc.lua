@@ -131,7 +131,7 @@ function M.reconcile(s)
  if not same_page(s,s.house_arc_read) then s.house_arc_read=nil end
 end
 function M.window_event(s,event)
- if event==window.WINDOW_EVENT_FOCUS_LOST and (s.deep_chapter or s.deep_offer) then require("scripts.chronicle_deep_reader").clear(s);s.scene_dirty=true end
+ if event==window.WINDOW_EVENT_FOCUS_LOST and (s.deep_chapter or s.deep_offer) then require("scripts.chronicle_reading_state").clear(s);s.scene_dirty=true end
  if event==window.WINDOW_EVENT_FOCUS_LOST and (s.house_arc_read or s.house_arc_offer) then
   M.clear(s);s.scene_dirty=true
  end

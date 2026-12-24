@@ -174,7 +174,7 @@ def one(exe,out,tmp,seed,head,tree):
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("head");a.add_argument("tree");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='6e8a949104885d9cad610e85d3e949764915a9df'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='399fdabd34320f272decb029e813032eb449a72a'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree)

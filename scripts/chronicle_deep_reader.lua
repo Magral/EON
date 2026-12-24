@@ -106,9 +106,7 @@ local function same(s,q)
  return q and q.world==s.world and q.slot==s.world_index and s.history_event==q.event.id and s.view=="history"
  and not(s.figure_line or s.story_open or s.creator_modal or s.projects_sheet or s.legacy_modal or s.history_paid_origin or s.story_wait)
 end
-function M.clear(s)
- s.deep_chapter,s.deep_offer,s.deep_hit,s.deep_gesture=nil,nil,nil,nil
-end
+M.clear=require("scripts.chronicle_reading_state").clear
 function M.frame(s)
  s.deep_offer,s.deep_hit=nil,nil
  if not same(s,s.deep_chapter)then M.clear(s)end
