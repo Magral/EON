@@ -114,11 +114,15 @@ function M.new(owner,relief)
 end
 -- Explicit wall-clock budget, bounded continuation units and owner token.
 -- No partial output is exposed, and replaced worlds are never uploaded.
-function M.step(work,owner,clock)
+function M.step(work,owner,clock,android_diagnostic)
  if not work or work.owner~=owner then return "stale" end
  if work.done then return "done" end
- local deadline=clock()+M.SLICE
+ -- The API35 SwiftShader diagnostic recorded only 5.93 updates/s. A
+ -- separate, explicitly armed proof may spend up to 32 wall-ms plus one
+ -- bounded continuation unit, while all ordinary and Linux callers keep 2ms.
+ local deadline=clock()+(android_diagnostic and .032 or M.SLICE)
  repeat
+  if android_diagnostic then work.probe_resumes=(work.probe_resumes or 0)+1 end
   local ok,data,relief=coroutine.resume(work.task)
   if not ok then work.done=true;work.task=nil;return "failed",data end
   if coroutine.status(work.task)=="dead" then

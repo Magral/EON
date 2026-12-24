@@ -2930,20 +2930,24 @@ local function draw_species_panel(self, g)
         local cy,height=g.height-193,102
         local portrait_width=width*.46
         local portrait_x=left+portrait_width*.5
-        add_box(self,center,cy,width,height,COLORS.panel_alt)
-        local matte=add_box(self,portrait_x,cy,portrait_width-2,height-2,COLORS.panel)
-        local origin=gui.get_screen_position(matte)
-        local probe=gui.new_box_node(vmath.vector3(portrait_x+16,cy,0),vmath.vector3(1,1,0))
-        local pixel_scale=math.abs(gui.get_screen_position(probe).x-origin.x)/16
-        gui.delete_node(probe)
-        local portrait_w,portrait_h=StoryFauna.dossier_box(species,seed,portrait_width-12,height-10,pixel_scale)
-        if portrait_w>0 then
-            add_species_portrait(self,species,portrait_x,cy,portrait_h/.92,true,nil,
-                {portrait=true,max_width=portrait_w})
-        else
-            add_species_portrait(self,species,portrait_x,cy,math.min(80,portrait_width-12))
+        local study=inheritance and require("hybrid.local_nornik_study").draw(
+            self,species.id,center,cy,width,height,{box=add_box,text=add_text,colors=COLORS})
+        if not study then
+            add_box(self,center,cy,width,height,COLORS.panel_alt)
+            local matte=add_box(self,portrait_x,cy,portrait_width-2,height-2,COLORS.panel)
+            local origin=gui.get_screen_position(matte)
+            local probe=gui.new_box_node(vmath.vector3(portrait_x+16,cy,0),vmath.vector3(1,1,0))
+            local pixel_scale=math.abs(gui.get_screen_position(probe).x-origin.x)/16
+            gui.delete_node(probe)
+            local portrait_w,portrait_h=StoryFauna.dossier_box(species,seed,portrait_width-12,height-10,pixel_scale)
+            if portrait_w>0 then
+                add_species_portrait(self,species,portrait_x,cy,portrait_h/.92,true,nil,
+                    {portrait=true,max_width=portrait_w})
+            else
+                add_species_portrait(self,species,portrait_x,cy,math.min(80,portrait_width-12))
+            end
+            add_box(self,left+portrait_width,cy,1,height-12,COLORS.border)
         end
-        add_box(self,left+portrait_width,cy,1,height-12,COLORS.border)
         local facts={
             {"ПОПУЛЯЦИЯ",integer(species.total_population),COLORS.text},
             {"ШАГ ВЕТВИ",tostring(species.generation or 0),COLORS.muted},
@@ -2951,25 +2955,43 @@ local function draw_species_panel(self, g)
             {"ПРИСПОСОБЛЕННОСТЬ",number(species.mean_fitness),COLORS.text},
             {"КОНКУРЕНЦИЯ",number(species.competition_index),COLORS.season},
         }
-        local facts_left=left+portrait_width+10
-        for index,fact in ipairs(facts) do
-            local y=cy+38-(index-1)*19
-            local label=add_text(self,facts_left,y,fact[1],.37,COLORS.muted)
-            gui.set_pivot(label,gui.PIVOT_W)
-            local value=add_text(self,right-9,y,fact[2],.47,fact[3])
-            gui.set_pivot(value,gui.PIVOT_E)
-        end
-
-        if inheritance then
+        if study then
+            -- Same five current metrics, in their own panel below the
+            -- historical picture. No date or statistic is inferred by art.
             local y,w=g.height-285,g.side_width-20
             add_box(self,center,y,w,61,COLORS.panel_alt)
-            add_box(self,center-w*.5+1,y,2,61,COLORS.selected)
-            add_text(self,center,y+20,("МЕСТНОЕ НАСЛЕДОВАНИЕ · СЕКТОР %d"):format(inheritance.site),
+            add_text(self,center,y+20,("Отделение: %d г. · Подтверждено: %d г."):format(inheritance.origin,inheritance.verified),
                 .39,COLORS.selected)
-            add_text(self,center,y+5,"Часть потомков унаследовала",.43,COLORS.text)
-            add_text(self,center,y-8,"короткие опорные передние лапы.",.43,COLORS.text)
-            add_text(self,center,y-23,("Отделение: %d г. · Подтверждено: %d г."):format(inheritance.origin,inheritance.verified),
-                .41,COLORS.muted)
+            for i,fact in ipairs(facts)do
+                local col=math.floor((i-1)/3);local row=(i-1)%3
+                local x=center-w*.5+col*w*.5
+                local label=add_text(self,x+7,y+5-row*15,fact[1],.36,COLORS.muted)
+                gui.set_pivot(label,gui.PIVOT_W)
+                local value=add_text(self,x+w*.5-7,y+5-row*15,fact[2],.45,fact[3])
+                gui.set_pivot(value,gui.PIVOT_E)
+            end
+        else
+            local facts_left=left+portrait_width+10
+            for index,fact in ipairs(facts) do
+                local y=cy+38-(index-1)*19
+                local label=add_text(self,facts_left,y,fact[1],.37,COLORS.muted)
+                gui.set_pivot(label,gui.PIVOT_W)
+                local value=add_text(self,right-9,y,fact[2],.47,fact[3])
+                gui.set_pivot(value,gui.PIVOT_E)
+            end
+
+            if inheritance then
+                local y,w=g.height-285,g.side_width-20
+                add_box(self,center,y,w,61,COLORS.panel_alt)
+                add_box(self,center-w*.5+1,y,2,61,COLORS.selected)
+                add_text(self,center,y+20,("МЕСТНОЕ НАСЛЕДОВАНИЕ · СЕКТОР %d"):format(inheritance.site),
+                    .39,COLORS.selected)
+                add_text(self,center,y+5,"Часть потомков унаследовала",.43,COLORS.text)
+                add_text(self,center,y-8,"короткие опорные передние лапы.",.43,COLORS.text)
+                add_text(self,center,y-23,("Отделение: %d г. · Подтверждено: %d г."):format(inheritance.origin,inheritance.verified),
+                    .41,COLORS.muted)
+            end
+
         end
 
         local profile = EON.Civilization.sapience_profile(self.world, species)
@@ -6422,7 +6444,9 @@ local function draw_creator_decision_modal(self,g)
     local options=sheet.options(situation,EON.Creator.options(self.world))
     local recovery_plate=require "scripts.creator_recovery_plate"
     local recovery=w>=760 and h>=440 and recovery_plate.read(self.world,event,situation,options)
-    local extra=recovery and 34 or 0
+    local insight_plate=require "scripts.creator_insight_plate"
+    local insight=not recovery and w>=760 and h>=448 and insight_plate.cached(self,event,situation,options)
+    local extra=recovery and 34 or insight and 30 or 0
     local card_h=math.min(154,h*.34)+extra
     local card_y=y-h*.238+extra*.5
     local goals=require "scripts.creator_civic_goal"
@@ -6457,7 +6481,7 @@ local function draw_creator_decision_modal(self,g)
     local banner_top=y+h*.5-87
     if goal then
         local available=banner_top-facts_bottom-facts_h-6
-        if available>=72 then banner_h=math.min(banner_h,available)
+        if available>=(insight and 60 or 72) then banner_h=math.min(banner_h,available)
         else goal=nil end
     end
     local banner_y = banner_top-banner_h*.5
@@ -6557,7 +6581,7 @@ local function draw_creator_decision_modal(self,g)
     local count=math.max(1,#options)
     local gap=12
     local card_w=(w-48-gap*(count-1))/count
-    local art_h=card_h*(recovery and .49 or .40)
+    local art_h=card_h*((recovery or insight) and .49 or .40)
     local accents={
         vmath.vector4(.12,.45,.40,1),
         vmath.vector4(.52,.32,.13,1),
@@ -6594,6 +6618,9 @@ local function draw_creator_decision_modal(self,g)
         local tone=ready and (affordable and 1 or .57) or nil
         if recovery then
             recovery_plate.draw(self,recovery,o,cx,art_y,card_w-4,art_h,
+                {box=add_box,text=add_text,colors=COLORS},ready and name or nil,available)
+        elseif insight then
+            insight_plate.draw(self,insight,o,cx,art_y,card_w-4,art_h,
                 {box=add_box,text=add_text,colors=COLORS},ready and name or nil,available)
         else
             local preview=add_box(self,cx,art_y,card_w-4,art_h,

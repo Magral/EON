@@ -109,6 +109,15 @@ local inspire=assert(by_key(q,"inspire"))
 local conserve=assert(by_key(q,"conserve"))
 assert(inspire.costs[1].amount==12 and inspire.effects[1].metric=="knowledge" and inspire.effects[1].amount==.22
     and conserve.costs[1].amount==9 and conserve.effects[1].metric=="conservation")
+-- An unresolved intelligent-producer portrait or an absent attained
+-- equipment record must not become an expanded knowledge scene.
+local InsightArt=require "scripts.creator_insight_plate"
+local SheetView=require "scripts.situation_panel_view"
+local function insight_art(w)
+    local p=w.creator.pending;local q=E.Creator.situation(w)
+    return InsightArt.read(w,p,q,SheetView.options(q,E.Creator.options(w)))
+end
+assert(not insight_art(forest.world))
 local forest_exact=assert(Slots.load(1))
 q.facts.knowledge=-99;q.actions[1].effects[1].amount=999
 assert(equal(forest_exact,forest.world))
@@ -132,6 +141,17 @@ assert(not E.Creator.situation(control.world))
 local valley=fresh(2,1466206)
 local q2=next_family(valley,"knowledge")
 assert(q2.rule_id==q.rule_id and q2.year==86 and q2.id==6 and valley.world.meta.year==86)
+settle_view(valley)
+-- The ordinary UI route can reach the same technology level without
+-- retaining enough portrait evidence to illustrate its attained equipment.
+-- This is intentionally a fail-closed case, not grounds for fake art.
+local q102=next_family(valley,"knowledge");assert(q102.year==102 and not insight_art(valley.world))
+settle_view(valley)
+local q118=next_family(valley,"knowledge");assert(q118.year==118 and q118.id==8)
+local context=valley.world
+local stamp_context=assert(E.Save.boundary_stamp(context))
+assert(context.creator.pending.region_id==nil and not insight_art(context))
+assert(E.Save.boundary_stamp(context)==stamp_context)
 settle_view(valley)
 local q3=next_family(valley,"environment")
 assert(q3.year==150 and q3.id==10 and q3.rule_id=="terrain_recovery")

@@ -30,15 +30,19 @@ local function find(rows,id)
     for _,r in ipairs(rows) do if r.id==id then return r end end
 end
 local C=require "scripts.civic_illustration"
+local Shell=require "scripts.civic_shell_art"
 local Art=require "scripts.chronicle_art"
 -- Record actual atlas/flipbook requests; no GPU, image or device claim.
 local function vector(x,y,z,w) return {x=x,y=y,z=z,w=w} end
 vmath={vector3=vector,vector4=vector}
 local seen={}
-gui={set_texture=function(n,t) n.tex=t end,play_flipbook=function(n,k) seen[#seen+1]={n.tex,k} end,
- set_material=function() end,set=function() end,set_scale=function() end,set_position=function(n,v) n.pos=v end,
+gui={set_texture=function(n,t) n.tex=t end,play_flipbook=function(n,k) seen[#seen+1]={n.tex,k,node=n} end,
+ set_material=function(n,v)n.material=v end,set=function(n,k,v)n.uniforms[k]=v end,
+ set_scale=function(n,v)n.scale=v end,set_position=function(n,v) n.pos=v end,
  get_screen_position=function(n)return n.pos end}
-local function box(_,x,y) return {pos=vector(x,y)} end
+local function box(_,x,y,width,height)
+ return {pos=vector(x,y),size=vector(width,height),scale=vector(1,1,1),uniforms={}}
+end
 local ui={box=box,text=function() end,colors={},shadow=function() end}
 local old_habitat=Art.habitat
 Art.habitat=function() end -- Only the unrelated ground painting is excluded.
@@ -76,8 +80,50 @@ for _,case in ipairs{{102606106,175,{69}},{69651375,217,{50,80}},{1865790641,119
   end
   check_poses(body)
   for _,width in ipairs{916,1148} do
-   seen={};C.draw({world=w,view="settlement",nodes={}},r,t,s,0,0,width,340,ui)
-   assert(#seen==1 and seen[1][1]==catalog[body] and seen[1][2]==body,table.concat({w.meta.seed,rid,width,#seen,body},":"))
+   local where=table.concat({w.meta.seed,rid,width,body},":")
+   local function capture()
+    seen={};C.draw({world=w,view="settlement",nodes={}},r,t,s,0,0,width,340,ui)
+    return seen
+   end
+   local eligible=not not Shell.eligible(assert(C.profile(w,r,t,s)),s,"settlement",width,340)
+   -- The former test counted all flipbooks, including the new building
+   -- and its reflection, as people. Distinguish only the two confirmed
+   -- material nodes, never ignore an unknown or duplicate resident.
+   local requests=capture()
+   local resident,modes
+   modes={}
+   for _,v in ipairs(requests) do
+    if v[1]==catalog[body] and v[2]==body then
+     assert(not resident,"duplicate resident "..where);resident=v.node
+    else
+     local n=v.node;local mode=n.uniforms.shell_mode
+     assert(eligible and v[1]=="civic_shell_canopy" and v[2]=="aquatic_shell_canopy"
+         and n.material=="civic_shell_contact" and mode and (mode.x==0 or mode.x==1)
+         and not modes[mode.x],"unexpected resident or illustration "..where)
+     modes[mode.x]=n
+    end
+   end
+   assert(resident and #requests==(eligible and 3 or 1) and (modes[0]~=nil)==eligible
+       and (modes[1]~=nil)==eligible,where)
+   if eligible then
+    assert(modes[0].scale.y>0 and modes[1].scale.y<0 and modes[0]~=modes[1],where)
+   end
+   -- Same scene with the optional artwork disabled: preserve the entire
+   -- confirmed resident request, its actual pose, mirror and material.
+   local old=Shell.eligible;Shell.eligible=function()return false end
+   local original=capture();Shell.eligible=old
+   assert(#original==1 and original[1][1]==catalog[body] and original[1][2]==body,where)
+   local prior=original[1].node
+   for _,part in ipairs({"pos","size","scale"}) do
+    for _,axis in ipairs({"x","y"}) do
+     assert(math.abs(resident[part][axis]-prior[part][axis])<.00001,
+        table.concat({where,part,axis,resident[part][axis],prior[part][axis]},":"))
+    end
+   end
+   assert(resident.material==prior.material and resident.size.x>0 and resident.size.y>0,where)
+   assert(resident.pos.x-resident.size.x*.5>=-width*.5 and resident.pos.x+resident.size.x*.5<=width*.5
+       and resident.pos.y-resident.size.y*.5>=-170 and resident.pos.y+resident.size.y*.5<=170,where)
+   print("CIVIC RESIDENT SAME",where,eligible,resident.pos.x,resident.pos.y,resident.size.x,resident.size.y)
   end
   local role=sp.role
   local function reject(obj,k,v)

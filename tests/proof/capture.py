@@ -460,7 +460,7 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False):
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("head");a.add_argument("tree");a.add_argument("--relief-proof",action="store_true");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='be6b1a91aed56056150a5de4f7fba44d90dabb00'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='1bba6beff2faf5e24431eafaa08ae968639fd6c4'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree,o.relief_proof)

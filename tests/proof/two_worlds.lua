@@ -17,6 +17,27 @@ function M.play(seed,native)
             while r.phase=="seeking" do w,r=T.advance_detached(w,save);assert(w,r) end
             if r.choice_kind=="creator" then
                 local p=assert(w.creator.pending)
+                if p.id==8 then
+                    -- Existing natural recovery stage passes the earlier
+                    -- insight without an extra world or screenshot.
+                    local q=assert(E.Creator.situation(w))
+                    local sheet=require("scripts.situation_panel_view")
+                    local Read=require("scripts.creator_insight_plate")
+                    local options=sheet.options(q,E.Creator.options(w))
+                    local before=assert(E.Save.boundary_stamp(w))
+                    local art=assert(Read.read(w,p,q,options))
+                    assert(w.meta.year==118 and before=="3b23974f" and p.kind=="insight"
+                        and p.region_id==nil and art.owner.id=="civilization_1"
+                        and art.goal.technology.name=="Металлургия"
+                        and art.equipment.event.id==133 and art.equipment.event.year==114
+                        and art.equipment.event.detail=="Управляемые фильтрационные угодья"
+                        and art.equipment.person.id=="lineage.civilization_1.2"
+                        and art.equipment.image=="citizen_filter_swimming_bed"
+                        and art.region.id==75 and art.region.biome=="ocean"
+                        and art.producer.id=="cyanobacteria" and art.producer.role=="producer"
+                        and art.producer.populations[75]>.5)
+                    assert(E.Save.boundary_stamp(w)==before)
+                end
                 if p.id==10 then break end
                 assert(E.Creator.choose(w,r.choice_id,"observe"));E.Chronicle.collect(w);creator=creator+1
             elseif r.choice_kind=="community" then w=assert(T.resolve_community(w,r.choice_id,"delegate",save));community=community+1

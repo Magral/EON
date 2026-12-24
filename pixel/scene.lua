@@ -320,12 +320,16 @@ local function material_tick(self,s)
  local work=s.material_work
  if not work then work=Material.new(s,sys.get_config_int("eon.experimental_relief_field",0)==1);s.material_work=work end
  local step_started=probe and socket.gettime()
- local result,data,normals=Material.step(work,s,socket.gettime)
+ local result,data,normals=Material.step(work,s,socket.gettime,probe and s.android_relief_armed)
  if probe then
   local dt=(socket.gettime()-step_started)*1000
   work.probe_steps=(work.probe_steps or 0)+1
   work.probe_total=(work.probe_total or 0)+dt
   work.probe_max=math.max(work.probe_max or 0,dt)
+  if result=="pending" and work.probe_steps%128==0 then
+   print(("EON ANDROID RELIEF PROGRESS %d %d %d %d %.3f %.3f"):format(
+    s.seed,self.world.meta.year,work.probe_steps,work.probe_resumes,work.probe_total,work.probe_max))
+  end
  end
  if result=="pending" then return end
  s.material_work=nil;s.material_done=true
@@ -579,63 +583,7 @@ function M.draw(self,g,a)
    end
   end
  end
- local focus
- paint.settlement_targets={}
- local idle=V(.51,.89,.82,1)
- for _,t in ipairs(towns) do
-  local sx,sy=point(t.region_id)
-  if sx then
-   local chosen=selected and selected.id==t.region_id
-   local size=math.min(15,8+math.sqrt(t.population)*.46)
-   -- Two GUI nodes per town as before; the cartographic sign is not a building count.
-   local d=size+4
-   a.pie(self,sx,sy,d,d,V(.035,.089,.115,.96))
-   local pin=a.box(self,sx,sy,d,d,chosen and gold or idle)
-   gui.set_texture(pin,"eon_art")
-   gui.play_flipbook(pin,"settlement_pin")
-   paint.settlement_targets[#paint.settlement_targets+1]={id=t.region_id,x=sx,y=sy,r=d*.5}
-   if chosen and (not focus or t.population>focus.t.population) then
-    focus={x=sx,y=sy,t=t}
-   end
-  end
- end
- if focus then
-  -- One short badge, only for the selected populated sector. Labels
-  -- elsewhere would conceal the live routes and the geography below.
-  local rows=Observations.deliveries(routes,focus.t.id)
-  local count=math.min(4,#rows)
-  local width,height=count>0 and 149 or 106,24+count*16
-  local left=g.margin+70
-  local right=g.map_end-10
-  local distance=count>0 and width*.5+63 or 70
-  local bx=focus.x+distance
-  if bx+width*.5>right or (count>0 and focus.x<x-1 and focus.x-distance-width*.5>left) then bx=focus.x-distance end
-  bx=math.max(left+width*.5,math.min(right-width*.5,bx))
-  local by=math.max(g.layer_y+32+height*.5,math.min(g.map_near_top-height*.5-6,focus.y+(count>0 and 33 or 20)))
-  local dx,dy=bx-focus.x,by-focus.y
-  local length=math.sqrt(dx*dx+dy*dy)
-  if length>6 then
-   local line=a.box(self,(bx+focus.x)*.5,(by+focus.y)*.5,length,1.3,V(.97,.77,.41,.8))
-   gui.set_rotation(line,vmath.vector3(0,0,math.atan2(dy,dx)*180/math.pi))
-  end
-  a.box(self,bx,by,width,height,V(.54,.42,.25,.93))
-  a.box(self,bx,by,width-2,height-2,V(.032,.077,.105,.95))
-  paint.settlement_targets[#paint.settlement_targets+1]={id=focus.t.region_id,x=bx,y=by,w=width,h=height}
-  local function line(i,label,ink)
-   local badge=gui.new_text_node(vmath.vector3(bx,by+count*8-i*16,0),label)
-   local scale=count>0 and .63 or .528
-   gui.set_font(badge,"planet")
-   gui.set_scale(badge,vmath.vector3(scale,scale,1))
-   gui.set_color(badge,ink)
-   self.nodes[#self.nodes+1]=badge
-  end
-  local title=count>0 and ("РЕГИОН %d"):format(focus.t.region_id) or "ПОСЕЛЕНИЕ"
-  line(0,("%s · %d ЖИТ."):format(title,math.floor(focus.t.population+.5)),V(.99,.88,.64,1))
-  for i=1,count do
-   if i==count and #rows>count then line(i,"Ещё поставок: "..(#rows-i+1),idle)
-   else line(i,rows[i].label,rows[i].resource=="food" and gold or cyan) end
-  end
- end
+ require("pixel.civic_overlay").draw(self,g,a,paint,towns,routes,point,selected)
  local legend
  if permit then
   legend=permit=="materials" and "ПУНКТИР: ПРАВО НА ПОСТАВКУ" or "ПУНКТИР: ДОСТУП К ШКОЛЕ"
