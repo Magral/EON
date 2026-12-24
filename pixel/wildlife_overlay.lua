@@ -1,10 +1,10 @@
--- Sparse read-only examples of documented wild populations. The full range
+-- Sparse read-only examples of documented wild animal populations. The full range
 -- of any selected taxon remains exclusively in the Species layer.
 local O=require "pixel.observations"
 local Fauna=require "hybrid.story_fauna"
 local M={}
-local ROLES={"herbivore","producer","predator","omnivore"}
-local PALETTE={herbivore={.34,.62,.88},producer={.28,.72,.43},predator={.96,.26,.18},omnivore={.98,.78,.36}}
+local ROLES={"herbivore","predator","omnivore"}
+local PALETTE={herbivore={.34,.62,.88},predator={.96,.26,.18},omnivore={.98,.78,.36}}
 local function rgb(c,a)return vmath.vector4(c[1],c[2],c[3],a or 1)end
 local function overlaps(x,y,r,t)
  if t.h then

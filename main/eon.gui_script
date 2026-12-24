@@ -1107,11 +1107,12 @@ local function draw_map(self, g)
     end
 
     local highlights = self.view == "map" and self.layer == "biome"
+    local fauna_only=require("scripts.planet_fauna_scope").only(self)
     local ranks = {}
     if highlights then
         local groups = {}
         for _, current in ipairs(self.world.planet.biosphere.species) do
-            if not current.extinct then
+            if not current.extinct and (not fauna_only or current.role~="producer") then
                 local bucket = groups[current.role]
                 if not bucket then
                     bucket = { total = {}, lead = {}, lead_population = {} }
@@ -1129,9 +1130,10 @@ local function draw_map(self, g)
                 end
             end
         end
-        -- Cap each role independently so abundant producers cannot hide fauna.
-        -- Reserve space for the strongest concentration of each surviving role.
-        for _, role in ipairs({"predator", "omnivore", "herbivore", "producer"}) do
+        -- Ordinary live planet cards show fauna, not wild producer icons.
+        -- Archived views retain their previously recorded scope.
+        local roles=fauna_only and {"predator","omnivore","herbivore"} or {"predator","omnivore","herbivore","producer"}
+        for _, role in ipairs(roles) do
             local bucket, candidates = groups[role], {}
             if bucket then
                 for index = 1, #map.regions do
@@ -1401,7 +1403,7 @@ local function draw_map(self, g)
             ("РЕГИОН " .. tostring(self.selected_region) .. (migration_routes_visible
                 and "   ·   ВСЕ ВИДЫ   ·   ГОЛУБЫЕ: ПРИТОК   ·   ЯНТАРНЫЕ: ОТТОК" or "   ·   НЕТ ПЕРЕМЕЩЕНИЙ В ЭТОМ СЕЗОНЕ"))
             or "ВСЯ ПЛАНЕТА   ·   НАПРАВЛЕНИЕ И ОБЪЁМ ПОТОКОВ")
-        or (highlights and "Жизнь региона  ·  Поселения" or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
+        or (highlights and (fauna_only and "Дикие животные  ·  Поселения" or "Жизнь региона  ·  Поселения") or "СЛОЙ: " .. (self.layer_label or "БИОМЫ") ..
             (species_layer and "   ·   ТОЧКИ: ВЫБРАННЫЙ ВИД" or "") .. "   ·   ПОСЕЛЕНИЯ: ЗОЛОТО")
     if self.view=="map" then
         if g.close_frame then
@@ -1672,13 +1674,13 @@ local function compact_species_name(value, width, scale)
     return name
 end
 
-local function region_species_index(self)
+local function region_species_index(self,fauna_only)
     local species = self.world.planet.biosphere.species
     local region = self.selected_region
     local best, largest, fauna, fauna_largest = nil, 0, nil, 0
     local present = false
     for index, current in ipairs(species) do
-        if not current.extinct then
+        if not current.extinct and (not fauna_only or current.role~="producer") then
             local population = (current.populations or {})[region] or 0
             if population > 0 then present = true end
             if population > largest and population > .5 then best, largest = index, population end
@@ -1692,10 +1694,11 @@ end
 
 local function nearby_species(self)
     local candidates = {}
-    local first = region_species_index(self)
+    local fauna_only=require("scripts.planet_fauna_scope").only(self)
+    local first = region_species_index(self,fauna_only)
     for index, species in ipairs(self.world.planet.biosphere.species) do
         local population = (species.populations or {})[self.selected_region] or 0
-        if not species.extinct and population > .5 then
+        if not species.extinct and population > .5 and (not fauna_only or species.role~="producer") then
             candidates[#candidates+1] = {index=index, species=species, population=population}
         end
     end
@@ -1751,9 +1754,12 @@ local function draw_region_panel(self, g)
                 {box=add_box,text=add_text,button=add_button,colors=COLORS})
         end
     end
+    local fauna_only=require("scripts.planet_fauna_scope").only(self)
+    local picked=self.world.planet.biosphere.species[self.selected_species or 1]
     local automatic = self.layer == "biome" and not self.region_species_pinned
+        or fauna_only and (not picked or picked.role=="producer")
     local local_index, present
-    if automatic then local_index, present = region_species_index(self) end
+    if automatic then local_index, present = region_species_index(self,fauna_only) end
     local species = local_index and self.world.planet.biosphere.species[local_index]
         or not automatic and selected_species(self) or nil
     local summary = Observatory.region_summary(self.world, self.selected_region, species and species.id)
@@ -2055,7 +2061,7 @@ local function draw_region_panel(self, g)
         local tile_width=(scene_width-10)/rail_count
         add_box(self,center,129.5,scene_width,86,well)
         add_box(self,center,172.5,scene_width,1,edge)
-        text_at(left+10,163,"ВИДЫ РЕГИОНА",.38,COLORS.accent)
+        text_at(left+10,163,fauna_only and "ЖИВОТНЫЕ РЕГИОНА" or "ВИДЫ РЕГИОНА",.38,COLORS.accent)
         for i=1,rail_count do
             local item=nearby[i]
             local x=center+(i-(rail_count+1)*.5)*tile_width
@@ -2096,7 +2102,10 @@ local function draw_region_panel(self, g)
             -- A missing portrait is not evidence that the sector is lifeless.
             local note = present and "Популяции ниже порога показа"
                 or inhabited and "Дикие виды пока не отмечены" or "Жизнь пока не обнаружена"
-            text_at(left+8,card_y+9,"Местные виды",.44,COLORS.accent)
+            if fauna_only then
+                note=present and "Популяции ниже порога показа" or "Животные не отмечены"
+            end
+            text_at(left+8,card_y+9,fauna_only and "Местные животные" or "Местные виды",.44,COLORS.accent)
             text_at(left+8,card_y-11,note,.43,COLORS.muted)
         end
     end
@@ -8447,6 +8456,7 @@ local function apply_action(self, action)
         local index=tonumber(string.sub(action,15))
         local species=index and self.world.planet.biosphere.species[index]
         if self.view=="map" and self.layer=="biome" and species and not species.extinct
+            and require("scripts.planet_fauna_scope").allows(self,species)
             and ((species.populations or {})[self.selected_region] or 0) > .5 then
             self.selected_species,self.region_species_pinned=index,true
             if self.android_probe then
@@ -8455,16 +8465,21 @@ local function apply_action(self, action)
         end
     elseif action == "species_prev" or action == "species_next" then
         local base = self.selected_species
+        local scope=require("scripts.planet_fauna_scope")
+        local fauna_only=scope.only(self)
         if self.view == "map" then
             if self.layer == "biome" and not self.region_species_pinned then
-                base = region_species_index(self) or base
+                base = region_species_index(self,fauna_only) or base
             end
             self.region_species_pinned = true
         end
-        local count = #self.world.planet.biosphere.species
+        local species=self.world.planet.biosphere.species
+        local count = #species
         if count > 0 then
             local step = action == "species_prev" and -1 or 1
-            self.selected_species = ((base or 1) - 1 + step) % count + 1
+            local index=fauna_only and scope.next_index(species,base,step)
+            if index then self.selected_species=index
+            elseif not fauna_only then self.selected_species=((base or 1)-1+step)%count+1 end
         end
     elseif action == "migration_toggle_focus" then
         self.migration_focus = not self.migration_focus

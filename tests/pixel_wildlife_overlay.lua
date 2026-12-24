@@ -118,14 +118,19 @@ local function check(w,s,b)
  local towns=O.live(w);for _,t in ipairs(towns)do known[t.region_id]=true end
  local marks=assert(p.wildlife_marks)
  local seen={}
- assert(#marks>0 and #marks<=(width>=1100 and 4 or 3))
+ -- Stable actual remaining fauna: no artificial replacement for the
+ -- removed plant icons, no change to the original animal positions.
+ local expected=w.meta.seed==3874973 and {[22]="filter_feeder",[24]="grazer"}
+    or {[27]="filter_feeder",[width==960 and 89 or 9]="grazer"}
+ assert(#marks==2)
  assert(snap(s)==snap(b),"existing civic targets changed")
- assert(s.legend:find("ДИКИЕ ВИДЫ",1,true))
+ assert(s.legend:find("ДИКИЕ ЖИВОТНЫЕ",1,true))
  for _,m in ipairs(marks)do
   local x,y,z=O.project(w.planet.map,w.planet.map.regions[m.region],p.cam.yaw,p.cam.pitch)
   assert(z>.20 and math.abs(m.x-(p.x+x*p.radius))<1e-8 and math.abs(m.y-(p.y+y*p.radius))<1e-8)
-  assert(not known[m.region] and not seen[m.region] and not seen[m.species.id] and m.amount==(m.species.populations or {})[m.region] and m.amount>.5)
+  assert(m.role~="producer" and m.species.role~="producer" and not known[m.region] and not seen[m.region] and not seen[m.species.id] and m.amount==(m.species.populations or {})[m.region] and m.amount>.5)
   seen[m.region]=true;seen[m.species.id]=true
+  assert(expected[m.region]==m.species.id);expected[m.region]=nil
   assert(Scene.pick(s,m)==m.region and Scene.pick(s,{x=m.x+m.r-1,y=m.y})==m.region,"medallion did not select actual region")
   for _,q in ipairs(p.settlement_targets)do
    local dx,dy=math.abs(m.x-q.x),math.abs(m.y-q.y)
@@ -135,6 +140,7 @@ local function check(w,s,b)
   end
   print("MARK",w.meta.seed,w.meta.year,width,m.region,m.species.id,m.role,m.amount,m.x,m.y,m.r)
  end
+ assert(next(expected)==nil)
  total=total+#marks
  return #marks
 end
@@ -180,5 +186,5 @@ for _,case in ipairs(worlds)do
   assert(E.Save.boundary_stamp(w)==stamp)
  end
 end
-assert(total>=8)
+assert(total==8)
 print("PASS: actual wild taxa, true region centers, original city hits, thematic and archive separation, both widths, same save. GUI mocked, not native.")

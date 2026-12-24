@@ -3,7 +3,8 @@
 local function vec(x,y,z,w)return{x=x or 0,y=y or 0,z=z or 0,w=w or 0}end
 vmath={vector3=vec,vector4=vec,quat_rotation_z=function(x)return x end};hash=function(x)return x end
 socket={gettime=os.clock};package.loaded.socket=socket
-sys={get_config=function(_,d)return d end,get_config_int=function(k,d)return k=="eon.pixel_globe" and 1 or d end}
+local pixel_enabled=1
+sys={get_config=function(_,d)return d end,get_config_int=function(k,d)return k=="eon.pixel_globe" and pixel_enabled or d end}
 local function read(p)local f=assert(io.open(p,'rb'));local s=f:read('*a');f:close();return s end
 local function new(pt,size)return{pt=pt,size=size}end
 local width=960
@@ -20,8 +21,8 @@ resource={get_text_metrics=function(_,s)return{width=glyphs(s)*12.05,height=24}e
 local slots=require"scripts.world_slots";local E=require"scripts.eon";local F=require"hybrid.story_fauna"
 local ui=require"scripts.ui_chrome";local Identity=require"scripts.procedural_identity";local Names=require"scripts.species_names"
 local Turn=require"scripts.civilization_turn"
-local rail,near,geom,fit=assert(loadstring(read("main/eon.gui_script")..
- "\nreturn draw_region_panel,nearby_species,get_geometry,local_portrait_rail_fit"))()
+local rail,near,geom,fit,index_at,act,draw_map=assert(loadstring(read("main/eon.gui_script")..
+ "\nreturn draw_region_panel,nearby_species,get_geometry,local_portrait_rail_fit,region_species_index,apply_action,draw_map"))()
 local marked={}
 local original=F.draw
 F.draw=function(sp,seed,x,y,h,opt)
@@ -61,6 +62,7 @@ local function orbit(w,region)
  for _,ww in ipairs({960,1200})do
   width=ww
   local s=host(w,region,"orbit");local rows=near(s);assert(#rows>=2)
+  for _,item in ipairs(rows)do assert(item.species.role~="producer")end
   local g=geom(s);marked={};rail(s,g)
   local buttons=scan(s)
   assert(#buttons==math.min(#rows,3))
@@ -114,6 +116,91 @@ end
 local region=valid_region(ocean,28) and 28
 if not region then for i,r in ipairs(ocean.planet.map.regions)do if r.biome=="ocean" and valid_region(ocean,i)then region=i;break end end end
 assert(region);orbit(ocean,region)
+-- The existing ordinary Android fallback fixture (same seed and route).
+-- r74 has abundant producers but no animal population above display threshold.
+local legacy=assert(slots.new_standard(1466206,false))
+local rng=E.RNG.for_biosphere(legacy)
+while legacy.meta.year<125 or legacy.planet.climate.season_index~=1 do
+ local pending=legacy.creator.pending
+ E.Biosphere.season_step(legacy,rng);legacy.rng_states.biosphere=rng:get_state()
+ if not pending and legacy.creator.pending then
+  for _,option in ipairs(E.Creator.options(legacy,legacy.creator.pending))do
+   if option.cost==0 or legacy.creator.influence>=option.cost then
+    assert(E.Creator.choose(legacy,legacy.creator.pending.id,option.id));E.Chronicle.collect(legacy);break
+   end
+  end
+ end
+end
+assert(legacy.meta.year==125 and legacy.planet.map.regions[74].biome=="rainforest")
+local checkpoint=E.Save.boundary_stamp(legacy)
+local producer,amount
+for i,sp in ipairs(legacy.planet.biosphere.species)do
+ local p=(sp.populations or {})[74] or 0
+ if not sp.extinct then
+  if sp.role=="producer" and (not amount or p>amount) then producer,amount=i,p
+  else if sp.role~="producer" then assert(p<=.5) end end
+ end
+end
+assert(producer and amount>.5)
+local function text_found(s,t)
+ for _,n in ipairs(s.nodes)do if n.text==t then return true end end
+end
+local function producer_card()
+ for _,m in ipairs(marked)do
+  if m.s and m.s.role=="producer" and (m.y==143 or m.y==136.5 or m.y==102) then return true end
+ end
+ return false
+end
+for _,ww in ipairs({960,1200})do
+ width=ww
+ local s=host(legacy,74,"orbit");s.pixel_paint=nil;pixel_enabled=0 -- actual fallback card
+ s.selected_species=producer;s.region_species_pinned=true
+ marked={};rail(s,geom(s))
+ assert(not producer_card() and #scan(s)==0 and #near(s)==0 and text_found(s,"Местные животные"))
+ assert(s.selected_species==producer and s.region_species_pinned==true)
+ assert(index_at(s,false)==producer, "full panorama keeps actual local dominant producer")
+ assert(index_at(s,true)==nil)
+ local same=s.selected_species
+ act(s,"local_species_"..producer)
+ assert(s.selected_species==same,"stale producer button did not stay inert")
+ act(s,"species_next")
+ assert(legacy.planet.biosphere.species[s.selected_species].role~="producer")
+ s.selected_species=producer;s.layer="species";s.nodes={};s.buttons={};marked={}
+ rail(s,geom(s));assert(producer_card() and s.selected_species==producer)
+ s.layer="migration";s.nodes={};s.buttons={};marked={}
+ rail(s,geom(s));assert(producer_card() and s.selected_species==producer)
+ s.layer="temperature";s.nodes={};s.buttons={};marked={}
+ rail(s,geom(s));assert(not producer_card() and s.selected_species==producer)
+ s.layer="biome";s.history_visit=true;s.nodes={};s.buttons={};marked={}
+ rail(s,geom(s));assert(producer_card() and s.selected_species==producer)
+ assert(E.Save.boundary_stamp(legacy)==checkpoint)
+ print("FAUNA-ONLY MAP CARD",legacy.meta.seed,legacy.meta.year,74,ww,amount,checkpoint)
+end
+pixel_enabled=1
+-- Real sapient plant society still has its separately labelled settlement
+-- resident and settlement action. Only the wild cards in the same scene
+-- are filtered; no invented body or claim of a confirmed portrait.
+local civic
+for _,town in ipairs(ocean.civilization.settlements or {})do
+ local t,s=E.Civilization.region(ocean,town.region_id)
+ if t and s and not s.extinct then
+  for _,sp in ipairs(ocean.planet.biosphere.species)do
+   if sp.id==s.species_id and sp.role=="producer" then civic=t.region_id;break end
+  end
+ end
+ if civic then break end
+end
+assert(civic,"existing mature fixture lacked an actual sapient producer community")
+for _,ww in ipairs({960,1200})do
+ width=ww;local s=host(ocean,civic,"ground");marked={}
+ rail(s,geom(s))
+ assert(text_found(s,"ЖИТЕЛИ ПОСЕЛЕНИЯ") and not producer_card())
+ local found=false
+ for _,b in ipairs(s.buttons)do if b.action=="settlement_local" then found=true;break end end
+ assert(found)
+ print("CIVIC PRODUCER RETAINED",ocean.meta.seed,ocean.meta.year,civic,ww)
+end
+
 -- Sizing-only negative controls (not purported in-world taxa): the known
 -- multipart branch and a missing shape are both left exactly at the old cap.
 -- No such composed body appeared in the two matching ordinary frames.

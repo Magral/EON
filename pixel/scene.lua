@@ -633,7 +633,7 @@ function M.draw(self,g,a)
   if visible then legend=legend.."   ·   СТРЕЛКА: ФАКТ ПОСТАВКИ" end
  else
   legend=visible and "ПОСТАВКИ ЗА ГОД  ·  ВЫБЕРИТЕ ПОСЕЛЕНИЕ"
-   or not job.done and "КАРТА УТОЧНЯЕТСЯ  ·  МОЖНО ВЫБРАТЬ ПОСЕЛЕНИЕ" or wildlife>0 and "ПОСЕЛЕНИЯ  ·  ИЛЛЮСТРАЦИИ: ДИКИЕ ВИДЫ" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА"
+   or not job.done and "КАРТА УТОЧНЯЕТСЯ  ·  МОЖНО ВЫБРАТЬ ПОСЕЛЕНИЕ" or wildlife>0 and "ПОСЕЛЕНИЯ  ·  ДИКИЕ ЖИВОТНЫЕ" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА"
  end
  a.modes(self,g,legend)
  return true
