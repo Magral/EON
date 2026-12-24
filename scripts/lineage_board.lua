@@ -115,9 +115,8 @@ end
 -- Keep all admitted visible nodes. Separate trees without connecting them
 -- to an invented universal ancestor. Detached or unconfirmed links remain
 -- selectable, and are explicitly counted as outside/unknown.
-function M.layout(visible,graph,left,width,bottom,top,selected,focused)
-    local points,edges,inside,child,roots,standalone={},{},{},{},{},{}
-    local min_x,max_x=left+8,left+width-8
+function M.layout(visible,graph,left,width,bottom,top,selected,focused,fit)
+    local inside,child,roots={},{},{}
     for _,s in ipairs(visible) do inside[s.id]=s;child[s.id]={} end
     for _,s in ipairs(visible) do
         local parent=graph.parents[s.id]
@@ -131,80 +130,160 @@ function M.layout(visible,graph,left,width,bottom,top,selected,focused)
     end
     table.sort(roots,root_order)
     for _,c in pairs(child) do table.sort(c,order) end
-    local groups={}
-    for _,s in ipairs(roots) do
-        if #child[s.id]>0 then groups[#groups+1]=s else standalone[#standalone+1]=s end
-    end
-    local max_depth,leaf_count=0,0
-    local function measure(s,depth)
-        max_depth=math.max(max_depth,depth)
-        if #child[s.id]==0 then return 1 end
-        local n=0
-        for _,c in ipairs(child[s.id]) do n=n+measure(c,depth+1) end
-        return n
-    end
-    for _,s in ipairs(groups) do leaf_count=leaf_count+measure(s,0) end
-    local isolated_h=0
-    if #standalone>0 and #groups>0 then isolated_h=math.min(82,top-bottom) end
-    local graph_bottom=bottom+isolated_h+(isolated_h>0 and 5 or 0)
-    local graph_h=top-graph_bottom
-    local block_y=isolated_h>0 and bottom+isolated_h or nil
-    local orient="up"
-    local g_w=max_x-min_x
-    if #groups>0 then
-        local v_w=g_w/math.max(1,leaf_count)
-        local v_h=graph_h/math.max(1,max_depth+1)
-        local h_w=g_w/math.max(1,max_depth+1)
-        local h_h=graph_h/math.max(1,leaf_count)
-        local function score(w,h) return math.min(w-8,(h-20)*1.6)*math.min(h-20,(w-8)/1.6) end
-        if focused and #visible<=2 or max_depth>=2 and score(h_w,h_h)>score(v_w,v_h)*1.12 then orient="right" end
-        local horizontal=orient=="right"
-        local lane=(horizontal and graph_h or g_w)/math.max(1,leaf_count)
-        local level=(horizontal and g_w or graph_h)/math.max(1,max_depth+1)
-        local next_lane=0
-        local function place(s,depth)
-            local first=next_lane
-            if #child[s.id]==0 then next_lane=next_lane+1
-            else for _,c in ipairs(child[s.id]) do place(c,depth+1) end end
-            local mid=(first+next_lane)*.5
-            local active=s.id==selected
-            local pw=horizontal and level-16 or lane-7
-            local ph=horizontal and lane-8 or level-14
-            -- The sparse family applies a visibly generous portrait fit.
-            pw=math.min(pw,focused and 218 or 130)
-            ph=math.min(ph,focused and 132 or 69)
-            local point={x=horizontal and min_x+(depth+.5)*level or min_x+mid*lane,
-                y=horizontal and graph_bottom+mid*lane or graph_bottom+(depth+.5)*level,
-                w=pw,h=ph,depth=depth,kind="linked"}
-            points[s.id]=point
-            for _,c in ipairs(child[s.id]) do edges[#edges+1]={parent=s.id,child=c.id} end
+    local components,standalone={},{}
+    local function component(root)
+        local c={root=root.id,nodes={},leaf=0,depth=0,kind="linked"}
+        local function collect(s,d)
+            c.nodes[#c.nodes+1]=s
+            c.depth=math.max(c.depth,d)
+            if #child[s.id]==0 then c.leaf=c.leaf+1 end
+            for _,q in ipairs(child[s.id])do collect(q,d+1)end
         end
-        for _,s in ipairs(groups) do place(s,0) end
+        collect(root,0)
+        return c
+    end
+    for _,s in ipairs(roots) do
+        if #child[s.id]>0 then components[#components+1]=component(s)
+        else standalone[#standalone+1]=s end
     end
     if #standalone>0 then
-        local isolated_top=block_y or top
-        local area_h=isolated_top-bottom-(block_y and 12 or 4)
-        local columns
-        if block_y then columns=#standalone
-        else columns=math.min(#standalone,math.max(1,math.ceil(#standalone/2))) end
-        if not block_y and #standalone<=4 then columns=#standalone end
-        local rows=math.ceil(#standalone/columns)
-        local cell_w,cell_h=g_w/columns,area_h/rows
-        for i,s in ipairs(standalone) do
-            local col,row=(i-1)%columns,math.floor((i-1)/columns)
-            local x=min_x+(col+.5)*cell_w
-            local y=bottom+(row+.5)*cell_h
-            points[s.id]={x=x,y=y,w=math.min(cell_w-7,focused and 218 or 128),
-                h=math.min(cell_h-6,focused and 132 or 94),kind="standalone"}
+        components[#components+1]={nodes=standalone,kind="standalone",leaf=#standalone,depth=0}
+    end
+    if #components==0 then return {points={},edges={},components={},orient="up",outside=0,unconfirmed=0,standalone=0,linked=0} end
+    local function art_score(item,p)
+        local aw,ah=math.max(1,p.w-7),math.max(1,p.h-(p.h>78 and 24 or 16)-3)
+        local f=fit and fit(item,aw,ah)
+        local vw,vh=f and f.visible_w or math.min(aw,ah*1.65),f and f.visible_h or math.min(ah,aw/1.65)
+        if p.w<=26 or p.h<=26 or vw<4 or vh<4 then return -100000+math.min(p.w,p.h) end
+        -- Geometric rather than arithmetic average penalizes unreadably
+        -- small real silhouettes while preserving every visible species.
+        return math.log(math.max(1,vw*vh))+.40*math.log(math.max(1,math.min(vw,vh)))
+            +.11*math.log(math.max(1,p.w*p.h))
+    end
+    local function make_layout(c,r,orient,columns)
+        local points,edges={},{}
+        local pad=5
+        local x0,x1,y0,y1=r.x+pad,r.x+r.w-pad,r.y+pad,r.y+r.h-pad-13
+        local W,H=x1-x0,y1-y0
+        local score=0
+        local function put(s,x,y,pw,ph,depth)
+            local p={x=x,y=y,w=pw,h=ph,depth=depth,kind=c.kind,component=c.index}
+            points[s.id]=p;score=score+art_score(s,p)
+        end
+        if c.kind=="linked" then
+            local horizontal=orient=="right"
+            local lane=(horizontal and H or W)/c.leaf
+            local level=(horizontal and W or H)/(c.depth+1)
+            local next_lane=0
+            local function place(s,depth)
+                local first=next_lane
+                if #child[s.id]==0 then next_lane=next_lane+1
+                else for _,q in ipairs(child[s.id])do place(q,depth+1)end end
+                local mid=(first+next_lane)*.5
+                local pw=horizontal and level-11 or lane-4
+                local ph=horizontal and lane-6 or level-11
+                pw=math.min(pw,focused and 218 or 192)
+                ph=math.min(ph,focused and 146 or 122)
+                put(s,horizontal and x0+(depth+.5)*level or x0+mid*lane,
+                    horizontal and y0+mid*lane or y0+(depth+.5)*level,pw,ph,depth)
+                for _,q in ipairs(child[s.id])do edges[#edges+1]={parent=s.id,child=q.id,orient=orient}end
+            end
+            place(inside[c.root],0)
+        else
+            local rows=math.ceil(#c.nodes/columns)
+            local cw,ch=W/columns,H/rows
+            for i,s in ipairs(c.nodes)do
+                local col,row=(i-1)%columns,math.floor((i-1)/columns)
+                put(s,x0+(col+.5)*cw,y1-(row+.5)*ch,math.min(cw-4,focused and 218 or 164),
+                    math.min(ch-4,focused and 146 or 110),0)
+            end
+        end
+        return {points=points,edges=edges,score=score,orient=orient}
+    end
+    local function best_component(c,r)
+        local best
+        if c.kind=="linked" then
+            for _,dir in ipairs({"up","right"})do
+                local candidate=make_layout(c,r,dir)
+                if not best or candidate.score>best.score then best=candidate end
+            end
+        else
+            for columns=1,#c.nodes do
+                local candidate=make_layout(c,r,"up",columns)
+                if not best or candidate.score>best.score then best=candidate end
+            end
+        end
+        return best
+    end
+    for i,c in ipairs(components)do c.index=i end
+    -- Pack connected components into independently allocated panels. The
+    -- shallow family no longer inherits the deepest family's tiny cells.
+    -- Evaluate row and column partitions deterministically; all original
+    -- selected/visible IDs and all confirmed in-window edges survive.
+    local area={x=left+5,y=bottom+3,w=width-10,h=top-bottom-6}
+    local best
+    local function partition(groups,transpose,weighted)
+        local out={points={},edges={},components={},score=0,orient=nil}
+        local outer=transpose and area.w or area.h
+        local inner=transpose and area.h or area.w
+        local weights,sum={},0
+        for ri,row in ipairs(groups)do
+            local largest=0
+            for _,c in ipairs(row)do largest=math.max(largest,#c.nodes)end
+            weights[ri]=weighted and math.sqrt(largest) or 1
+            sum=sum+weights[ri]
+        end
+        local outerpos=0
+        for ri,row in ipairs(groups)do
+            local extent=outer*weights[ri]/sum
+            local total=0;local innerweight={}
+            for ci,c in ipairs(row)do
+                innerweight[ci]=weighted and (#c.nodes)^.72 or 1
+                total=total+innerweight[ci]
+            end
+            local innerpos=0
+            for ci,c in ipairs(row)do
+                local span=inner*innerweight[ci]/total
+                local r=transpose and {x=area.x+outerpos+2,y=area.y+innerpos+2,w=extent-4,h=span-4}
+                    or {x=area.x+innerpos+2,y=area.y+area.h-outerpos-extent+2,w=span-4,h=extent-4}
+                local q=best_component(c,r)
+                out.score=out.score+q.score
+                for id,node in pairs(q.points)do out.points[id]=node end
+                for _,e in ipairs(q.edges)do out.edges[#out.edges+1]=e end
+                r.root,r.kind,r.active=c.root,c.kind,false
+                for _,s in ipairs(c.nodes)do if s.id==selected then r.active=true end end
+                out.components[#out.components+1]=r
+                if #q.edges>0 then
+                    if out.orient==nil then out.orient=q.orient elseif out.orient~=q.orient then out.orient="mixed" end
+                end
+                innerpos=innerpos+span
+            end
+            outerpos=outerpos+extent
+        end
+        out.orient=out.orient or "up"
+        if not best or out.score>best.score then best=out end
+    end
+    local n=#components
+    for mask=0,2^(n-1)-1 do
+        local rows={{}}
+        for i,c in ipairs(components)do
+            rows[#rows][#rows[#rows]+1]=c
+            if i<n and math.floor(mask/2^(i-1))%2==1 then rows[#rows+1]={} end
+        end
+        if #rows<=3 or n<=4 then
+            for _,transpose in ipairs({false,true})do
+                partition(rows,transpose,false);partition(rows,transpose,true)
+            end
         end
     end
     local outside,unconfirmed=0,0
-    for _,s in ipairs(visible) do
+    for _,s in ipairs(visible)do
         local p=graph.parents[s.id]
-        if p and not inside[p] then outside=outside+1;points[s.id].outside=true
-        elseif s.parent_species_id and not p then unconfirmed=unconfirmed+1;points[s.id].unconfirmed=true end
+        if p and not inside[p] then outside=outside+1;best.points[s.id].outside=true
+        elseif s.parent_species_id and not p then unconfirmed=unconfirmed+1;best.points[s.id].unconfirmed=true end
     end
-    return {points=points,edges=edges,orient=orient,split_y=block_y,
-        outside=outside,unconfirmed=unconfirmed,standalone=#standalone,linked=#visible-#standalone}
+    best.outside,best.unconfirmed=outside,unconfirmed
+    best.standalone,best.linked=#standalone,#visible-#standalone
+    return best
 end
 return M

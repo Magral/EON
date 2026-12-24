@@ -145,7 +145,7 @@ for _,r in ipairs(routes)do
       assert(b.node.position.x==p.x and b.node.position.y==p.y)
       assert(p.w>23 and p.h>23,("tiny card %dx%d in %s"):format(p.w,p.h,s.id))
       assert(p.x-p.w*.5>=g.margin and p.x+p.w*.5<g.side_left)
-      assert(p.y-p.h*.5>=119 and p.y+p.h*.5<=g.height-150)
+      assert(p.y-p.h*.5>=83 and p.y+p.h*.5<=g.height-98)
      end
     end
     for id in pairs(old)do assert(ids[id],"prior selectable species disappeared "..id);nevermiss=nevermiss+1 end
@@ -157,7 +157,7 @@ for _,r in ipairs(routes)do
     for _,e in ipairs(plan.edges)do
       assert(graph.parents[e.child]==e.parent and graph.records[e.child])
       local p,c=plan.points[e.parent],plan.points[e.child]
-      if plan.orient=="up" then assert(c.y-c.h*.5>p.y+p.h*.5)else assert(c.x-c.w*.5>p.x+p.w*.5)end
+      if (e.orient or plan.orient)=="up" then assert(c.y-c.h*.5>p.y+p.h*.5)else assert(c.x-c.w*.5>p.x+p.w*.5)end
     end
     -- Old geometry: diameter was limited by mutation step spacing and
     -- ring slot, even for naturally wide creatures. Compare recipe fits,
@@ -186,7 +186,7 @@ for _,r in ipairs(routes)do
       if ratio then
        local point=plan.points[species.id]
        local oldw=math.min(d*.97,d*.92*ratio)
-       local art_h=point.h-(point.h>38 and 15 or 12)-5
+       local art_h=point.h-(point.h>78 and 24 or 16)-3
        local fit=assert(Board.fit_art(ratio,recipe,point.w-7,art_h))
        assert(fit.visible_w<=point.w-7+1e-6 and fit.visible_h<=art_h+1e-6)
        local neww=fit.width
@@ -202,6 +202,24 @@ for _,r in ipairs(routes)do
     print("LAYOUT",r[1],w.meta.year,sel,bio.species[sel].id,size,tostring(focus),#hit,expected,plan.orient,plan.standalone,plan.outside)
    end
   end
+ end
+ -- Verify ordinary habitat controls with the new compact branch header.
+ for _,size in ipairs({960,1200})do
+   W=size;local self=host(w,1,false,false);self.species_details=false
+   local g=geometry(self);panel(self,g)
+   local hit,habitat,control={},{},{}
+   for _,b in ipairs(self.buttons)do
+      if b.action:match("^tree_species_")then hit[#hit+1]=b.node
+      elseif b.action:match("^species_habitat_pick_")then habitat[#habitat+1]=b.node
+      elseif b.action=="tree_toggle_focus" or b.action=="tree_show_atlas" then control[#control+1]=b.node end
+   end
+   for _,h in ipairs(habitat)do
+      for _,t in ipairs(hit)do assert(not overlap(h,t),"habitat overlaps tree hit")end
+      for _,t in ipairs(control)do assert(not overlap(h,t),"habitat overlaps header")end
+   end
+   for _,h in ipairs(control)do for _,t in ipairs(hit)do assert(not overlap(h,t),"header overlaps tree")end end
+   if #control==2 then assert(not overlap(control[1],control[2]),"header overlaps itself")end
+   print("HABITAT NAV",r[1],size,#habitat,#hit,#control)
  end
  -- Atlas keeps every founder's original selection action; panel supports both widths.
  for _,size in ipairs({960,1200})do

@@ -61,9 +61,9 @@ local env=setmetatable({COLORS={selected={},border={},text={},accent={},accent_d
     StoryFauna=setmetatable({draw=function(species,seed,x,y,h,opts)
         calls[#calls+1]={kind="species",id=species.id,x=x,y=y,h=h,w=opts.max_width,seed=seed};return {portrait=true}
     end},{__index=Fauna}),
-    ChronicleArt={habitat=function(self,region,x,y,w,h)
+    ChronicleArt=setmetatable({habitat=function(self,region,x,y,w,h)
         local p=Art.habitat_profile(self.world,region);assert(p and p.biome==region.biome)
-        calls[#calls+1]={kind="habitat",id=region.id,x=x,y=y,w=w,h=h};return true end},
+        calls[#calls+1]={kind="habitat",id=region.id,x=x,y=y,w=w,h=h};return true end},{__index=Art}),
     vmath={vector4=function(...)return {...}end},gui={set_pivot=function()end,set_inner_radius=function()end},
     add_text=text,add_box=box,add_pie=box,life_frame=box,draw_space=function()end,
     compact_species_name=function(v)return v end,draw_world_preview=function(_,entry,index,x,y,d)
@@ -71,36 +71,74 @@ local env=setmetatable({COLORS={selected={},border={},text={},accent={},accent_d
     add_button=function(self,x,y,w,h,label,action)
         self.buttons[#self.buttons+1]={node=box(self,x,y,w,h),action=action};return {} end}, {__index=_G})
 local paint=setfenv(assert(loadstring(body:sub(i,j-1).."\nreturn draw_worlds")),env)()
-local function show(width,focus)
-    calls={};local state={world=second,world_slots=b,world_index=2,archive_focus=focus,selected_region=o,nodes={},buttons={}}
+local function show(width,focus,slots,active)
+    calls={};local state={world=second,world_slots=slots,world_index=active,archive_focus=focus,selected_region=o,nodes={},buttons={}}
     local margin=math.max(14,width*.018);paint(state,{width=width,height=540,margin=margin})
+    assert(state.world==second and state.world_slots==slots and state.world_index==active and state.archive_focus==focus)
     local hits={};for _,q in ipairs(state.buttons)do assert(not hits[q.action]);hits[q.action]=q.node end
-    local target=assert(hits.world_focus_3);assert(target.h<180 and target.h>=140)
-    for i=1,2 do
-        local pick,replace=assert(hits["world_focus_"..i]),assert(hits["world_replace_"..i])
-        assert(math.abs(pick.y-(540*.84+540*.12+50+45)/2)<1e-7)
-        assert(pick.y-pick.h*.5>replace.y+replace.h*.5)
-        assert(replace.h>=31 and replace.y-replace.h*.5>0)
+    local gallery=width-4*margin;local gap=width*.014
+    local old_w=(gallery-gallery*.435-gap*3)/3
+    local old_left=2*margin
+    local legacy_y=(540*.84+540*.12+50+45)/2
+    local planets,empty=0,0
+    for i,entry in ipairs(slots)do
+        local pick=assert(hits["world_focus_"..i]);local replace=hits["world_replace_"..i]
+        local legacy_x=old_left+old_w*.5+(i-1)*(old_w+gap)
+        assert(math.abs(pick.x-legacy_x)<pick.w*.5-2 and math.abs(pick.y-legacy_y)<pick.h*.5-2,
+            "legacy archive tap outside its actual card")
+        if entry.preview then
+            planets=planets+1
+            assert(replace and math.abs(pick.y-legacy_y)<1e-7 and pick.y-pick.h*.5>replace.y+replace.h*.5
+                and math.abs(replace.x-legacy_x)<replace.w*.5-2 and replace.h>=31 and replace.y>16)
+        else
+            empty=empty+1;assert(not replace and pick.h<180 and pick.h>=140)
+        end
     end
-    assert(not hits.world_replace_3)
     local labels={}
-    for _,c in ipairs(calls) do if c.label then labels[c.label]=true end end
-    assert(labels["2/3  МИРОВ"] and labels["СЛОТ 3 · СВОБОДЕН"])
-    if focus==3 then assert(labels["СЛОТ 3 · СВОБОДЕН"] and labels["ВЫБРАННЫЙ СЛОТ"] and not labels["ПЛАНЕТА 3 · АРХИВ"]) end
-    if focus==1 then -- inactive viewed without borrowing the active world's site
-        local ocean=0;for _,r in ipairs(a[1].preview.regions) do if r.biome=="ocean" then ocean=ocean+1 end end
+    for _,c in ipairs(calls)do if c.label then labels[c.label]=true end end
+    assert(labels[planets.."/3  МИРОВ"])
+    if not slots[focus].preview then
+        assert(labels["СЛОТ "..focus.." · СВОБОДЕН"] and labels["ВЫБРАННЫЙ СЛОТ"] and not labels["ПЛАНЕТА "..focus.." · АРХИВ"])
+    elseif not slots[focus].active then
+        local ocean=0;for _,r in ipairs(slots[focus].preview.regions)do if r.biome=="ocean" then ocean=ocean+1 end end
         assert(labels["КАРТА МИРА"] and labels[ocean.."/128"] and labels[(128-ocean).."/128"])
     end
-    local legacy_y=(540*.84+540*.12+50+45)/2
-    assert(math.abs(target.y-legacy_y)<target.h*.5,"empty slot tap centre displaced")
     assert(hits["world_open_"..focus] and not hits.world_open_99)
-    local art,life;for _,c in ipairs(calls)do if c.kind=="species" then assert(not life);life=c elseif c.kind=="habitat" then art=c end end
-    if focus==2 then
+    for i=1,3 do if i~=focus then assert(not hits["world_open_"..i]) end end
+    local art,life;local art_count=0;local max_d=0
+    for _,c in ipairs(calls)do
+        if c.kind=="species" then assert(not life);life=c
+        elseif c.kind=="habitat" then art=c
+        elseif c.kind=="planet" and c.index~=4 then
+            art_count=art_count+1
+            assert(slots[c.index].preview and c.seed==slots[c.index].seed)
+            if planets<3 then assert(c.d>math.min(old_w-18,152),"occupied thumbnail did not grow") end
+        end
+    end
+    assert(art_count==planets)
+    if slots[focus].active then
         assert(life and art and life.id==valid.id and life.seed==second.meta.seed and art.id==o)
-        assert(art.x+art.w*.5<life.x-life.w*.5,"portrait overlaps habitat")
-        assert(life.h>0 and life.w>0 and life.h<=114)
+        assert(labels["МЕСТНЫЙ ВИД"] and labels["РЕКОНСТРУКЦИЯ"])
+        -- The specimen lies in a visually separate opaque study inset on
+        -- the wide scene, not an organism placed into the habitat.
+        local p=assert(Art.habitat_profile(second,ocean));local key=Art.land_light(second.meta.seed,o)
+        local expected=p.coast and key%2==1 and -1 or 1
+        assert((life.x-art.x)*expected>0 and life.x-life.w*.5>art.x-art.w*.5
+            and life.x+life.w*.5<art.x+art.w*.5 and life.h>0 and life.w>0 and life.h<=95)
     else assert(not life and not art,"inactive/empty card borrowed the live region") end
 end
-for _,width in ipairs{960,1200}do for focus=1,3 do show(width,focus) end end
+-- All single and double occupancy patterns, the same actual planet records,
+-- not generated additional worlds. The normal saved slot order is included.
+for _,width in ipairs{960,1200}do
+    for active=1,3 do
+        local slots={b[3],b[3],b[3]};slots[active]=b[2]
+        for focus=1,3 do show(width,focus,slots,active) end
+        for other=1,3 do if other~=active then
+            slots[other]=b[1]
+            for focus=1,3 do show(width,focus,slots,active) end
+            slots[other]=b[3]
+        end end
+    end
+end
 assert(before1==E.Save.boundary_stamp(first) and before2==E.Save.boundary_stamp(second))
 print("PASS archive cards: live local life, inactive/empty fail-closed, compact tap target and sole dossier action in both layouts")

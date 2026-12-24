@@ -77,6 +77,39 @@ void main(){
     float aa=max(.0005,fwidth(y)*.80);
     vec3 land=plate_land.rgb;
     float trees=plate_land.a;
+    if(plate_view.w>7.5){
+        // Enlarged editorial plates. Each uses the existing symbolic mark,
+        // not an illustration of a future machine or a claimed discovery.
+        vec2 q=(p-vec2(.5,sun))*vec2(a,1.);
+        vec2 z=q*(sun<.46 ? .65 : .51);
+        float r=length(q);
+        float paper=brush(q*vec2(21.,35.));
+        float halo=exp(-dot(q,q)*4.5);
+        float edge=min(min(p.x,1.-p.x)*a,min(y,1.-y));
+        float frame=stroke(edge,.023,.004,aa);
+        float sig=signal(z,k,aa*.8);
+        float ring=stroke(r,.365,.006,aa);
+        float ornament=0.;
+        if(k<5.5){
+            ornament=stroke(abs(q.y)+.24*abs(q.x),.38,.006,aa);
+        }else if(k<6.5){
+            float rays=abs(sin(atan(q.y,q.x)*8.));
+            ornament=stroke(r,.41,.010,aa)*smoothstep(.70,.94,rays);
+        }else if(k<7.5){
+            ornament=stroke(abs(q.x-.58*q.y),.46,.008,aa)*(1.-smoothstep(.37,.45,abs(q.y)));
+        }else if(k<8.5){
+            ornament=stroke(max(abs(q.x)*.78,abs(q.y)),.40,.007,aa);
+        }else{
+            ornament=stroke(length(vec2(q.x*.74,q.y+.075)),.42,.007,aa);
+        }
+        float strength=trees;
+        vec3 base=vec3(.039,.075,.101)+land*(.046+.19*halo*strength+.06*paper);
+        vec3 ink=land*(.52+.45*strength);
+        vec3 c=base+ink*(.18*frame+.25*ring+.19*ornament);
+        c+=ink*sig*.86+vec3(.13,.16,.17)*sig*strength;
+        out_fragColor=vec4(clamp(c,0.,1.),1.);
+        return;
+    }
     if(plate_view.w>6.5){
         // Civic archive emblems. These are editorial signs for verified
         // political forms, not invented artefacts or architectural evidence.

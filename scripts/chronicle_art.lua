@@ -93,6 +93,16 @@ function M.topic(self,key,x,y,w,h,ui,visible)
     gui.set(n,"plate_land",vmath.vector4(ink[2],ink[3],ink[4],visible and 1 or .57))
 end
 
+-- Large editorial signs on the read-only technology/science cards. Use the
+-- existing topic keys; do not make a picture of an unrecorded invention.
+function M.epoch_topic(self,key,x,y,w,h,ui,visible,compact)
+    local ink=topics[key] or topics.science_unlocated
+    local n=ui.box(self,x,y,w,h,vmath.vector4(1,1,1,1))
+    gui.set_material(n,"chronicle_plate")
+    gui.set(n,"plate_view",vmath.vector4(ink[1],compact and .39 or .5,w/h,8))
+    gui.set(n,"plate_land",vmath.vector4(ink[2],ink[3],ink[4],visible and 1 or .57))
+end
+
 -- Achievements store a name and a year, not a town, creature, or view.
 -- Consistent with the era panels, use a sign rather than an invented scene.
 local milestone_topics={

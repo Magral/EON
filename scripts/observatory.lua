@@ -206,6 +206,33 @@ function M.civilization_summary(world, region_index)
         diplomatic_events=#(c.politics and c.politics.events or {})}
 end
 
+-- Read-only current membership for the pictured society. No new map
+-- sites, inferred density or historical/empty colonies enter this list.
+function M.civilization_sites(world,society,region_id)
+    local rows={}
+    if not society or society.extinct or not (society.population and society.population>0) then return rows end
+    local c,regions=world.civilization,world.planet.map.regions
+    -- Match Civilization.region's current positive record/owner in one pass.
+    local owner
+    for _,v in ipairs(c.societies or {}) do if v.id==society.id then owner=v;break end end
+    if owner~=society then return rows end
+    local current={}
+    for _,town in ipairs(c.settlements or {}) do
+        if town.population>0 and regions[town.region_id] then current[town.region_id]=town end
+    end
+    for id,town in pairs(current) do
+        if town.civilization_id==society.id then
+            rows[#rows+1]={region=regions[id],town=town,selected=id==region_id}
+        end
+    end
+    table.sort(rows,function(a,b)
+        if a.selected~=b.selected then return a.selected end
+        if a.town.population~=b.town.population then return a.town.population>b.town.population end
+        return a.region.id<b.region.id
+    end)
+    return rows
+end
+
 function M.region_summary(world, region_index, species_id)
     if not world or not world.planet or not world.planet.map then return nil end
     local region = world.planet.map.regions[region_index]

@@ -128,26 +128,77 @@ function M.read(w,m)
             end
         end
         if producer and consumer then return {kind="initial",forms={producer,consumer}} end
+    else return require("scripts.outcome_maturity_art").read(w,m)
     end
+end
+-- Neutral art studies are not historical landscapes. The source forms
+-- remain separate, and no depth, climate or settlement is asserted.
+local function backdrop(self,x,y,w,h,water,ui)
+ if water then
+    local n=ui.box(self,x,y,w,h,vmath.vector4(1,1,1,1))
+    gui.set_material(n,"story_ocean_floor")
+    gui.set(n,"floor_parameters",vmath.vector4(2.4,0,w/h,.5))
+    gui.set(n,"floor_shape",vmath.vector4(.20,.04,.65,.92))
+    gui.set(n,"surface_optics",vmath.vector4(1,0,0,0))
+ else Chronicle.draw(self,{source="archived_equipment",region_id=0},"study",x,y,w,h,nil,ui) end
+end
+local function water_portrait(line,p)
+ local f=Portrait.describe(line,p)
+ return f and (f.body=="filter_a_risen" or f.body=="filter_b_swimming" or f.body=="filter_branch_upright")
 end
 function M.draw(self,m,x,y,w,h,ui)
     local proof=M.read(self.world,m)
     if proof and proof.kind=="initial" then
         ui.box(self,x,y,w,h,ui.colors.panel_alt)
         for i,s in ipairs(proof.forms) do
-            ui.portrait(self,s,x+(i-1.5)*w*.48,y+6,(h-20)/.92,nil,nil,{portrait=true,max_width=w*.44})
+            if h>=110 then
+                local _,_,_,swims=Fauna.shape(s,self.world.meta.seed)
+                if w<200 then
+                    local hh=(h-25)*.5;local yy=y+9+(1.5-i)*hh
+                    backdrop(self,x,yy,w-4,hh-3,swims,ui)
+                    ui.portrait(self,s,x,yy,(hh-5)/.92,nil,nil,{portrait=true,max_width=w-14})
+                else
+                    local xx=x+(i-1.5)*w*.48
+                    backdrop(self,xx,y+8,w*.47,h-23,swims,ui)
+                    ui.portrait(self,s,xx,y+8,(h-29)/.92,nil,nil,{portrait=true,max_width=w*.44})
+                end
+            else
+                ui.portrait(self,s,x+(i-1.5)*w*.48,y+6,(h-20)/.92,nil,nil,{portrait=true,max_width=w*.44})
+            end
         end
         ui.text(self,x,y-h*.5+7,"ИСХОДНЫЕ ФОРМЫ · РЕК.",.35,ui.colors.accent)
         return
     elseif proof and proof.kind=="person" then
         ui.box(self,x,y,w,h,ui.colors.panel_alt)
         local f=proof.fact
-        local node=Portrait.draw(f.line,f.person,x,y+7,h-14,nil,{w=w-8,h=h-19},m.year)
+        local tall=h>=110
+        if tall then backdrop(self,x,y+13,w-4,h-30,water_portrait(f.line,f.person),ui) end
+        local node=Portrait.draw(f.line,f.person,x,y+(tall and 10 or 7),h-(tall and 33 or 14),nil,
+            {w=w-8,h=h-(tall and 34 or 19)},m.year)
         if node then
             self.nodes[#self.nodes+1]=node
+            if tall then ui.text(self,x,y-h*.5+20,f.person.name,.40,ui.colors.text) end
             ui.text(self,x,y-h*.5+7,"РЕКОНСТРУКЦИЯ · РОД",.35,ui.colors.accent)
             return
         end
+    elseif proof and proof.kind=="balance_person" and h>=110 and w>=125 then
+        local f=proof.fact
+        ui.box(self,x,y,w,h,ui.colors.panel_alt)
+        backdrop(self,x,y+13,w-4,h-30,water_portrait(f.line,f.person),ui)
+        local n=Portrait.draw(f.line,f.person,x,y+10,h-33,nil,{w=w-8,h=h-34},m.year)
+        if n then
+            self.nodes[#self.nodes+1]=n
+            ui.text(self,x,y-h*.5+20,f.person.name.." · РОД",.40,ui.colors.text)
+            ui.text(self,x,y-h*.5+7,"СОВРЕМЕННИК · РЕК.",.34,ui.colors.muted)
+            return
+        end
+    elseif proof and proof.kind=="clean_award" and h>=110 and w>=125 then
+        ui.box(self,x,y,w,h,ui.colors.panel_alt)
+        Chronicle.milestone(self,m.id,x,y+22,w-8,h-48,{box=ui.box})
+        ui.text(self,x,y-h*.5+39,"ЧИСТАЯ ДОЛЯ ОТ 80%",.37,ui.colors.accent)
+        ui.text(self,x,y-h*.5+23,"ПОКРЫТИЕ ОТ 90%",.37,ui.colors.text)
+        ui.text(self,x,y-h*.5+7,"ПОРОГИ, НЕ ЗАМЕР",.34,ui.colors.muted)
+        return
     end
     Chronicle.milestone(self,m.id,x,y,w,h,{box=ui.box})
     ui.text(self,x,y-h*.5+7,"УСЛОВНЫЙ ЗНАК",.34,ui.colors.muted)

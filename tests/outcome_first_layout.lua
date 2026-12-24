@@ -86,6 +86,16 @@ local function check_read(w,seed,observing)
  local portrait=Timeline.read(w,shown[2])
  if seed==20841071 then
   assert(#shown==4 and shown[3].id=="clean" and shown[3].year==243 and shown[4].id=="balance" and shown[4].year==618)
+  local clean=assert(Timeline.read(w,shown[3]));assert(clean.kind=="clean_award")
+  local balance=Timeline.read(w,shown[4]);assert(balance and balance.kind=="balance_person", "No proven contemporary")
+  print("BALANCE PROOF",balance.era.id,balance.fact.record.id,balance.fact.person.id,balance.fact.person.name,balance.fact.person.portrait.k,balance.fact.art)
+  assert(balance.fact.person.adult_year<618 and balance.fact.record.year==balance.fact.person.birth_year)
+  local prior=balance.fact.record.parent_id;balance.fact.record.parent_id="missing";local other=Timeline.read(w,shown[4]);assert(not other or other.fact.person~=balance.fact.person);balance.fact.record.parent_id=prior
+  local era_id=balance.era.id;balance.era.id=0;assert(not Timeline.read(w,shown[4]));balance.era.id=era_id
+  local ring=w.civilization.figures.events;local damaged={} for _,r in ipairs(ring)do if r.kind~="birth" then damaged[#damaged+1]=r end end
+  w.civilization.figures.events=damaged;assert(not Timeline.read(w,shown[4]));w.civilization.figures.events=ring
+  local checks=w.planetary.outcome.stats.best.checks;local ident=checks[2].id;checks[2].id=checks[1].id
+  assert(not Timeline.read(w,shown[4]));checks[2].id=ident
   assert(portrait and portrait.kind=="person" and portrait.fact.basis=="durable_origin")
   assert(portrait.fact.person.id=="lineage.civilization_1.1" and portrait.fact.person.name=="Саиор"
      and portrait.fact.person.first_seen==97 and portrait.fact.kin==1)
@@ -114,8 +124,9 @@ local function check_read(w,seed,observing)
    assert(#captions(self,"ПЛАНЕТА СЕЙЧАС  ·  ГОД "..w.meta.year)==1)
    if not detail then
     assert(#seen==#shown)
+    assert(self.archive_portrait_targets[0].node.size.x>=278)
     for i,card in ipairs(seen)do
-     assert(card.m.id==shown[i].id and card.m.year==shown[i].year and card.h==77)
+     assert(card.m.id==shown[i].id and card.m.year==shown[i].year and card.h==124)
      assert(card.x-card.w/2>=g.margin and card.x+card.w/2<width-g.margin)
      if i>1 then assert(card.x-card.w/2>seen[i-1].x+seen[i-1].w/2)end
      assert(#captions(self,"ГОД "..card.m.year)==1)

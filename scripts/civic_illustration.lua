@@ -318,27 +318,36 @@ end
 -- Compose one representative in open water. Conservative bounds include
 -- the reflected hulls; no painting overlaps a roof, pier or border. These
 -- positions are illustration coordinates, not a location in the world.
-function M.swimmer_pose(p,x,bottom,w,h,hulls)
+function M.swimmer_pose(p,x,bottom,w,h,hulls,hero)
     local ratio=p.swimmer_ratio
     if not (p.marine and p.ice==0 and ratio and #hulls>0 and w>=482 and h>=205) then return end
     local width=math.min(w*.203,h*.54)
     -- Preserve the taller heads/working lobes inside the open-water slot.
     if p.local_plate then width=math.min(width,h*.23*ratio) end
-    local height=width/ratio
-    for _,band in ipairs({.134,.179,.095}) do
-        for _,offset in ipairs({.24,.32,-.24,-.32,.16,-.16}) do
-            local dx=p.side*offset
-            local xx,yy=x+w*dx,bottom+h*band
-            local l,r,b,t=xx-width*.5,xx+width*.5,yy-height*.5,yy+height*.5
-            if b>=bottom+9 then
-                local clear=true
-                for _,q in ipairs(hulls) do
-                    if l<q.right+5 and r>q.left-5 and b<q.top+4 and t>q.bottom-4 then clear=false;break end
+    local function fit(size,offsets)
+        local height=size/ratio
+        for _,band in ipairs({.134,.179,.095}) do
+            for _,offset in ipairs(offsets) do
+                local dx=p.side*offset
+                local xx,yy=x+w*dx,bottom+h*band
+                local l,r,b,t=xx-size*.5,xx+size*.5,yy-height*.5,yy+height*.5
+                if b>=bottom+9 and l>=x-w*.5+4 and r<=x+w*.5-4 then
+                    local clear=true
+                    for _,q in ipairs(hulls) do
+                        if l<q.right+5 and r>q.left-5 and b<q.top+4 and t>q.bottom-4 then clear=false;break end
+                    end
+                    if clear then return {x=xx,y=yy,width=size,height=height,ratio=ratio,mirror=dx>0} end
                 end
-                if clear then return {x=xx,y=yy,width=width,height=height,ratio=ratio,mirror=dx>0} end
             end
         end
     end
+    local pose=fit(width,{.24,.32,-.24,-.32,.16,-.16})
+    if pose or not hero then return pose end
+    -- The hero pane is narrower than the full settlement view. Use an
+    -- actual clear side margin before scaling a single representative;
+    -- never push it across a hull or past the edge of the picture.
+    return fit(width,{.39,-.39,.36,-.36})
+        or fit(math.min(width,w*.153,h*.195*ratio),{.39,-.39,.36,-.36})
 end
 
 local function paint_near_swimmer(self,q,ui,body)
@@ -390,7 +399,14 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         return
     end
     local seed=self.world.meta.seed
-    local supported=self.view=="settlement" and p.connected_ground
+    -- The Civilization hero is a larger view of the same confirmed site,
+    -- not another type of town. Use the already proven local resident art
+    -- only; unknown bodies and plant concepts retain their previous fallback.
+    local hero_close=ui.civic_hero and self.view=="civilization"
+        and w>=482 and h>=205 and (p.nornik_body_ratio or p.grazer_body_ratio
+        or p.grazer_hump_ratio or p.swimmer_ratio)
+    local close=self.view=="settlement" or hero_close
+    local supported=close and p.connected_ground
     local valley=require "scripts.civic_valley"
     local layered=false
     if supported and ui.upload then
@@ -415,9 +431,9 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     local rooted_home=supported and p.fern_body_ratio~=nil and not p.water
         and p.species.role=="producer" and lineage and lineage:match("^[^/]+")=="spore_fern"
         and (p.biome=="rainforest" or p.biome=="temperate_forest")
-    local water_close=self.view=="settlement" and p.swimmer_ratio~=nil
+    local water_close=close and p.swimmer_ratio~=nil
     local hulls=water_close and {} or nil
-    local shell_view=water_close and ShellArt.eligible(p,society,self.view,w,h)
+    local shell_view=water_close and ShellArt.eligible(p,society,"settlement",w,h)
     -- Use the three established shell cross-sections and the already planned
     -- high central lot in verified open-water scenes at an attained era.
     -- This is a material/architecture illustration, not a local building ledger.
@@ -444,7 +460,10 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     local bottom=y-h*.5
     -- A compact decision illustration enlarges only the existing lot projection.
     -- Default settlement views retain exactly their prior scale and label.
-    local span=ui.compact_preview and math.min(w*.72,h*2.30) or math.min(w*.64,h*1.36)
+    -- Uniform projection magnification of the existing lot plan, never
+    -- individual relocation. Reserve the viewer's open water/ground margins.
+    local span=ui.compact_preview and math.min(w*.72,h*2.30)
+        or math.min(w*(hero_close and .74 or .64),h*(hero_close and 1.50 or 1.36))
     local cx=x+p.side*w*.017
     local frozen=(p.ice or 0)>=.53
     local wet=p.marine and 1 or 0
@@ -627,7 +646,7 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             if node then self.nodes[#self.nodes+1]=node;drawn=drawn+1 end
         end
     elseif water_close then
-        local pose=M.swimmer_pose(p,x,bottom,w,h,hulls)
+        local pose=M.swimmer_pose(p,x,bottom,w,h,hulls,hero_close)
         if pose then
             paint_near_swimmer(self,pose,ui,p.local_plate)
             drawn,sprite=1,p.local_plate or "filter_b_swimming"
@@ -643,7 +662,7 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         if name then ui.text(self,label_x,label_y-7,name,.49,ui.colors.text) end
     end
     if drawn==0 and nearest and p.species and not p.species.extinct and not p.water
-        and (self.view~="settlement" or p.species.id~="burrower" and not M.is_grazer_a(p.species,seed)
+        and (not close or p.species.id~="burrower" and not M.is_grazer_a(p.species,seed)
             and not M.is_flat_fern(p.species,seed) and not M.is_grazer_b(p.species,seed))
         and not M.is_nested_fern(p.species) then
         local file,ratio,_,swims=Fauna.shape(p.species,seed)
