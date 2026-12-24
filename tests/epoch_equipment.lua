@@ -37,7 +37,9 @@ gui=setmetatable({
  set_position=setter("position"),set_size=setter("size"),set_color=setter("color"),set_scale=setter("scale"),
  set_enabled=setter("enabled"),set_texture=setter("texture"),set_layer=setter("layer"),
  set_material=setter("material"),set_text=setter("text"),set_font=setter("font"),set_line_break=setter("line_break"),
- set_pivot=setter("pivot")
+ set_pivot=setter("pivot"),play_flipbook=setter("asset"),set=function(n,k,v)n[k]=v end,
+ CLIPPING_MODE_STENCIL="stencil",set_clipping_mode=setter("clip"),set_clipping_visible=setter("clip_visible"),
+ set_parent=function(n,p,keep)n.parent=p;n.keep=keep end
 },{__index=function()return function()end end})
 local env=setmetatable({},{__index=_G})
 setfenv(assert(loadfile("main/eon.gui_script")),env)()
@@ -96,15 +98,45 @@ for _,r in ipairs(routes)do
   W=size;self.nodes,self.buttons={},{};local g=geometry(self)
   local original=Portrait.draw; local calls={}
   Portrait.draw=function(l,p,x,y,d,outfit,fit,...)
-      local node=original(l,p,x,y,d,outfit,fit,...)
-      if l==proof.line then assert(node and p==proof.person); calls[#calls+1]={x=x,y=y,fit=fit,art=outfit} end
-      return node
+      local node,f=original(l,p,x,y,d,outfit,fit,...)
+      if l==proof.line then assert(node and f and p==proof.person); calls[#calls+1]={x=x,y=y,fit=fit,art=outfit,node=node,body=f} end
+      return node,f
   end
   panel(self,g)
   Portrait.draw=original
-  assert(#calls==2 and calls[1].art==a.outfit and calls[2].art==b.outfit)
-  assert(calls[1].x+calls[1].fit.w/2<calls[2].x-calls[2].fit.w/2)
-  assert(calls[1].y+calls[1].fit.h/2<311 and calls[1].fit.h>=140)
+  local enhanced=Portrait.civic_image(proof.line,proof.person,a.outfit)=="citizen_filter_risen_metal"
+      and Portrait.civic_image(proof.line,proof.person,b.outfit)=="citizen_filter_risen_city"
+  if enhanced then
+      assert(#calls==4 and calls[1].art==a.outfit and calls[2].art==a.outfit
+          and calls[3].art==b.outfit and calls[4].art==b.outfit)
+      -- Both full bodies remain visible and on the same pair of columns;
+      -- both insets contain the complete exact alpha tool (not only a
+      -- guessed fragment), rendered from the identical body's recipe.
+      assert(calls[1].x+calls[1].fit.w/2<calls[3].x-calls[3].fit.w/2)
+      for i=1,3,2 do
+          local full,zoom=calls[i],calls[i+1]
+          local n,z=full.node,zoom.node
+          local clip=z.parent
+          assert(not n.parent and not n.clip and n.asset=="filter_a_risen" and z.asset==n.asset)
+          assert(full.fit.h>=90 and full.fit.w>0 and n.position.y+n.size.y/2<=336.001)
+          assert(clip and z.keep and clip.clip=="stencil" and clip.clip_visible==false)
+          assert(n.position.y-n.size.y/2>clip.position.y+clip.size.y/2)
+          assert(full.body.flip==zoom.body.flip and full.body.ratio==zoom.body.ratio
+              and full.body.variation==zoom.body.variation and full.body.pose==zoom.body.pose)
+          assert(z.size.x/n.size.x>2 and z.size.y/n.size.y>2)
+          local lx=z.position.x+(767/896-.5)*z.size.x*zoom.body.flip
+          local rx=z.position.x+(896/896-.5)*z.size.x*zoom.body.flip
+          local ly=z.position.y+(.5-420/540)*z.size.y
+          local hy=z.position.y+(.5-340/540)*z.size.y
+          assert(math.min(lx,rx)>=clip.position.x-clip.size.x/2+1-1e-5
+              and math.max(lx,rx)<=clip.position.x+clip.size.x/2-1+1e-5)
+          assert(ly>=clip.position.y-clip.size.y/2+1-1e-5 and hy<=clip.position.y+clip.size.y/2-1+1e-5)
+      end
+  else
+      assert(#calls==2 and calls[1].art==a.outfit and calls[2].art==b.outfit)
+      assert(calls[1].x+calls[1].fit.w/2<calls[2].x-calls[2].fit.w/2)
+      assert(calls[1].y+calls[1].fit.h/2<311 and calls[1].fit.h>=140)
+  end
   assert(get(self,"КАК МЕНЯЛАСЬ ОСНАСТКА"))
   assert(get(self,"РЕКОНСТРУКЦИЯ ОСНАСТКИ ОБЩЕСТВА  ·  НЕ ЛИЧНЫЕ ДЕЙСТВИЯ"))
   assert(not get(self,"ПОСЕЛЕНИЕ СЕЙЧАС  ·  ИЛЛЮСТРАЦИЯ"))

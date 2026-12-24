@@ -1,6 +1,112 @@
 -- Copied into the native GUI's local scope only inside a disposable archive.
 -- Observe the widgets the engine actually created. Never dispatch any actions.
 do (function()
+    -- Capture-only gate for the existing 3874973/182, 960x540 native route.
+    -- Refuse the old pair alone: the marker now proves each complete original
+    -- plate AND the same person's separately retained, clipped tool crop.
+    local function check_epoch_grip(s,plates,ww,hh)
+        local w=s.world;local c=s.epoch_equipment
+        if not(w and w.meta.seed==3874973 and w.meta.year==182 and w.planet.climate.season_index==1
+            and s.view=="technology" and ww==960 and hh==540 and not(s.creator_modal or s.legacy_modal or s.outcome_modal)
+            and c and c.world==w and c.society.id=="civilization_1" and c.result and #plates==4) then return end
+        local q=c.result;local l=w.civilization.figures.lines[1];local p=l and l.people[17]
+        local a,b=q.rows[1],q.rows[2]
+        if not(l and p and q.line==l and q.person==p and l.society_id==c.society.id and l.species_id==c.society.species_id
+            and p.id=="lineage.civilization_1.17" and p.name=="Кает" and p.portrait.k==873500867
+            and p.adult_year<=163 and #q.rows==2 and a.year==163 and a.kin_id==58 and not a.event_id
+            and b.year==177 and b.event_id==227 and not b.kin_id and a.outfit.source==178 and a.outfit.material_source==178
+            and b.outfit.source==227 and b.outfit.material_source==227) then return end
+        local function near(x,y,tol) return type(x)=="number" and type(y)=="number" and math.abs(x-y)<(tol or .6) end
+        local function kept(n)
+            local k=0;for _,r in ipairs(s.nodes) do if r==n then k=k+1 end end;return k
+        end
+        local function active(n) return n and gui.is_enabled(n,true) and gui.get_visible(n) end
+        local function bounds(n)
+            local xy,sz=gui.get_screen_position(n),gui.get_size(n)
+            return xy.x,xy.y,sz.x,sz.y
+        end
+        local function inside(x,y,bw,bh)
+            return bw>0 and bh>0 and x-bw*.5>=0 and x+bw*.5<ww and y-bh*.5>=0 and y+bh*.5<hh
+        end
+        local function text(label,x,y)
+            local k=0;for _,n in ipairs(s.proof_texts) do if active(n) and gui.get_text(n)==label then
+                local xy=gui.get_screen_position(n)
+                if near(xy.x,x,1) and near(xy.y,y,1) then k=k+1 end
+            end end;return k==1
+        end
+        local function paired_label(label,x1,x2,y)
+            local k1,k2=0,0;for _,n in ipairs(s.proof_texts) do if active(n) and gui.get_text(n)==label then
+                local xy=gui.get_screen_position(n)
+                if not near(xy.y,y,1) then return false end
+                if near(xy.x,x1,1) then k1=k1+1 elseif near(xy.x,x2,1) then k2=k2+1 else return false end
+            end end;return k1==1 and k2==1
+        end
+        -- These coordinates are the accepted source layout at this exact
+        -- existing capture resolution, not guesses about the inset's centre.
+        local cx1,cx2=138.66176,373.42528
+        if not(text("КАК МЕНЯЛАСЬ ОСНАСТКА",202.04352,385) and text("ОБЛИК  ·  Кает",360.04352,385)
+            and text("ГОД 163  ·  РОД",cx1,362) and text("ГОД 177  ·  ОБЩЕСТВО",cx2,362)
+            and text("Металлургия",cx1,345) and text("Городское хозяйство",cx2,345)
+            and text("РЕКОНСТРУКЦИЯ ОСНАСТКИ ОБЩЕСТВА  ·  НЕ ЛИЧНЫЕ ДЕЙСТВИЯ",256.04352,157)
+            and paired_label("ДЕТАЛЬ",196.151066,430.914586,213.155)
+            and paired_label("ОСНАСТКИ",196.151066,430.914586,198.155)) then return end
+        local expected={
+            [163]={source=178,sprite="citizen_filter_risen_metal",cx=cx1,clipx=88.769306},
+            [177]={source=227,sprite="citizen_filter_risen_city",cx=cx2,clipx=323.532826}}
+        local roots,overlays,owners={}, {}, {}
+        local matched={}
+        for _,k in ipairs(plates) do
+            local e=expected[k.year];local n,overlay=k.root,k.plate
+            if not(e and k.source==e.source and k.sprite==e.sprite and k.person==p.id and k.key==p.portrait.k and k.house==l
+                and active(n) and active(overlay) and n~=overlay and not roots[n] and not overlays[overlay]
+                and gui.get_parent(overlay)==n and kept(overlay)==0
+                and gui.get_texture(overlay)==hash("figure_filter_risen") and gui.get_flipbook(overlay)==hash(e.sprite)
+                and gui.get_texture(n)==hash("figure_filter_risen") and gui.get_flipbook(n)==hash("filter_a_risen")
+                and gui.get_material(n)==hash("figure_paint")) then return end
+            roots[n],overlays[overlay]=true,true
+            local x,y,bw,bh=bounds(n);local ox,oy,ow,oh=bounds(overlay)
+            local flip=gui.get_scale(n).x
+            local f=gui.get(n,"figure_frame");local mark=gui.get(n,"figure_mark")
+            if not(f and mark and near(flip,-1,.01) and near(mark.z,.12,.001) and near(mark.w,flip,.001)
+                and near(f.x,x) and near(f.y,y) and near(f.z,bw) and near(f.w,bh)
+                and near(ow,bw*476/896) and near(oh,bh*294/540)
+                and near(ox,x+flip*bw*(420+476/2-896/2)/896)
+                and near(oy,y+bh*(540/2-126-294/2)/540)) then return end
+            local at=gui.get_parent(n);local field=at and "grip" or "full"
+            local row=matched[k.year] or {};matched[k.year]=row
+            if row[field] then return end
+            if not at then
+                if not(kept(n)==1 and near(x,e.cx) and near(y,289.155) and near(bw,154.202678) and near(bh,93.69)
+                    and inside(x,y,bw,bh) and inside(ox,oy,ow,oh)) then return end
+            else
+                if not(gui.is_enabled(at,true) and not owners[at] and not roots[at] and not overlays[at] and not gui.get_parent(at)
+                    and kept(at)==1 and kept(n)==0 and gui.get_clipping_mode(at)==gui.CLIPPING_MODE_STENCIL
+                    and not gui.get_clipping_visible(at) and not gui.get_clipping_inverted(at)) then return end
+                owners[at]=true
+                local ax,ay,aw,ah=bounds(at)
+                if not(inside(ax,ay,aw,ah) and near(ax,e.clipx) and near(ay,205.155)
+                    and near(aw,114.978612) and near(ah,68.31) and near(bw,374.767315) and near(bh,227.7)
+                    and near(x+(817/896-.5)*bw*flip,ax) and near(y+(.5-377/540)*bh,ay)) then return end
+                -- Verify the independently measured entire tool extent, not
+                -- just an overlay count or the possibly offscreen root centre.
+                for _,uv in ipairs({{767/896,340/540},{767/896,420/540},{1,340/540},{1,420/540}}) do
+                    local u,v=x+(uv[1]-.5)*bw*flip,y+(.5-uv[2])*bh
+                    if math.abs(u-ax)>aw*.5-.5 or math.abs(v-ay)>ah*.5-.5 then return end
+                end
+            end
+            row[field]=n
+        end
+        local function same(a,b,key)
+            local x,y=gui.get(a,key),gui.get(b,key)
+            return x and y and near(x.x,y.x,.0001) and near(x.y,y.y,.0001) and near(x.z,y.z,.0001) and near(x.w,y.w,.0001)
+        end
+        for year in pairs(expected) do
+            local a=matched[year]
+            if not(a and a.full and a.grip and same(a.full,a.grip,"figure_ink")
+                and same(a.full,a.grip,"family_ink") and same(a.full,a.grip,"figure_mark")) then return end
+        end
+        return "equipment:lineage.civilization_1.17:163+177"
+    end
     local original=render
     render=function(s)
         s.proof_texts={}
@@ -280,19 +386,8 @@ do (function()
             end
         end
 
-        if s.world.meta.seed==3874973 and s.view=="technology" and s.epoch_equipment
-            and s.epoch_equipment.world==s.world and s.epoch_equipment.society.id=="civilization_1"
-            and count(words,"КАК МЕНЯЛАСЬ ОСНАСТКА")==1 and count(words,"ОБЛИК  ·  Кает")==1
-            and count(words,"ГОД 163  ·  РОД")==1 and count(words,"ГОД 177  ·  ОБЩЕСТВО")==1 then
-            local m,c=0,0
-            for _,p in ipairs(plates) do
-                if p.who=="lineage.civilization_1.17" and p.key==873500867 and p.atlas==hash("figure_filter_risen") then
-                    if p.year==163 and p.source==178 and p.sprite=="citizen_filter_risen_metal" and p.flip==hash(p.sprite) then m=m+1 end
-                    if p.year==177 and p.source==227 and p.sprite=="citizen_filter_risen_city" and p.flip==hash(p.sprite) then c=c+1 end
-                end
-            end
-            if m==1 and c==1 then extra="equipment:lineage.civilization_1.17:163+177" end
-        end
+        local equipment=check_epoch_grip(s,local_plates,ww,hh)
+        if equipment then extra=equipment end
         -- Technology detail must display the actual registered adult's
         -- overlay, not just a generic label or a recomputed model recipe.
         if s.world.meta.seed==3874973 and s.view=="history" and s.history_event==142 and not s.figure_line

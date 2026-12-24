@@ -112,6 +112,40 @@ for _,p in ipairs({
     end
     local plain,nothing=choose(w,q,"observe")
     assert(not nothing and plain.creator.accounting.spent==0 and equal(plain.civilization.politics.relations[q.relation_key],bound))
+    -- The archive displays both actually measured first-application fields,
+    -- not just one unchanged stability index. Reuse these ordinary worlds.
+    local ReceiptView=require "scripts.chronicle_situation_view"
+    local function archive_entry(world,kind)
+        E.Chronicle.collect(world)
+        local found
+        for _,entry in ipairs(world.chronicle.entries) do
+            if entry.source=="creator" and entry.kind==kind and entry.ref==tostring(q.id)
+                and entry.year==p[2] then
+                assert(not found);found=entry
+            end
+        end
+        return assert(found)
+    end
+    local mediate_entry=archive_entry(out,"chosen")
+    local shelter_entry=archive_entry(shel,"chosen")
+    local observe_entry=archive_entry(plain,"observed")
+    local mediate_receipt=assert(ReceiptView.read(mediate_entry,out).relations_receipt)
+    local shelter_receipt=assert(ReceiptView.read(shelter_entry,shel).relations_receipt)
+    assert(#mediate_receipt.rows==2 and #shelter_receipt.rows==2
+        and mediate_receipt.rows[1].label=="Напряжение" and mediate_receipt.rows[2].label=="Отношение"
+        and mediate_receipt.paid=="Потрачено: 12 Эха" and shelter_receipt.paid=="Потрачено: 10 Эха"
+        and mediate_receipt.treaty==shelter_receipt.treaty)
+    for i=1,2 do
+        assert(shelter_receipt.rows[i].label=="Общество "..s.actors[i].id:match("(%d+)$")
+            and shelter_receipt.rows[i].stability_before and shelter_receipt.rows[i].stability_after)
+    end
+    assert(not ReceiptView.read(observe_entry,plain))
+    local forged=copy(shel);local entry
+    for _,candidate in ipairs(forged.chronicle.entries)do if candidate.id==shelter_entry.id then entry=candidate end end
+    assert(entry)
+    forged.creator.log[#forged.creator.log].outcome.after.societies[1].cooperation=.05
+    local invalid=ReceiptView.read(entry,forged)
+    assert(not invalid or not invalid.relations_receipt)
     assert(E.Save.save(out,"creator-outcome"))
     local loaded=assert(E.Save.load("creator-outcome"))
     assert(equal(a,E.Creator.outcome(loaded,tostring(q.id),tostring(p[2]))))

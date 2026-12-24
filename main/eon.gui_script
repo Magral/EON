@@ -4348,7 +4348,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     if alliance and alliance.peace and not cause then cause=alliance.peace end
     local edit=ChronicleView.timeline_edit(self.world,event,observed,EON.Biomes)
     if observed then
-        local ui={box=add_box,text=add_text,colors=COLORS}
+        local ui={box=add_box,text=add_text,colors=COLORS,topic=ChronicleArt.topic}
         if not (move_story and require("scripts.chronicle_move_story").draw(self,move_story,ix,heading-192,image_width,287,observed,ui)) then
             observations.draw(self,ix,heading-192,image_width,287,observed,ui)
         end
@@ -5389,7 +5389,7 @@ local function draw_history(self, g)
         local disaster=ChronicleView.disaster(self.world,event)
         if observed then
             observations.draw(self,x,iy,card_width-12,image_height,observed,
-                {box=add_box,text=add_text,colors=COLORS})
+                {box=add_box,text=add_text,colors=COLORS,topic=ChronicleArt.topic})
         elseif disaster then
             draw_disaster_impact(self,x,iy,card_width-12,image_height,disaster)
         elseif milestone_kind then

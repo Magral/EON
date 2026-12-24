@@ -57,6 +57,8 @@ local function creator_read(world,entry)
             o.body="Зафиксирован первый эффект укрытий."
         end
         if o.body and context then o.body=o.body.." "..context end
+        o.relations_receipt=require("scripts.chronicle_creator_relations_receipt").read(world,entry,r)
+        if o.relations_receipt then o.body=o.relations_receipt.body end
     elseif r.kind=="famine" then
         local site=z.settlement
         if entry.region_id~=site.region_id then return end
@@ -243,6 +245,7 @@ end
 function M.draw(s,x,y,w,h,o,u)
     local C=u.colors
     local wide=w>310 and h>180
+    if o.relations_receipt and require("scripts.chronicle_creator_relations_receipt").draw(s,x,y,w,h,o.relations_receipt,u) then return end
     if o.expansion_entry and require("scripts.chronicle_aquatic_houses").draw(s,x,y,w,h,o,u) then return end
     if wide and o.alliance and require("scripts.chronicle_alliance").draw(s,x,y,w,h,o.alliance,u) then return end
     local places=wide and h>=250 and o.expansion_entry and M.expansion_landscapes(s.world,o.expansion_entry)
