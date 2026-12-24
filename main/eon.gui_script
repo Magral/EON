@@ -4216,8 +4216,10 @@ local function draw_disaster_impact(self,x,y,w,h,d)
     local big=h>180
     -- In the compact book an illustration replaces the unreadable miniature
     -- grid. Opening the chapter still exposes the complete recorded footprint.
-    if not big and require("hybrid.chronicle_hazard").draw(self,x,y,w,h,d,
-        {box=add_box,text=add_text,colors=COLORS}) then return end
+    local hazard=require "hybrid.chronicle_hazard"
+    local ui={box=add_box,text=add_text,colors=COLORS}
+    if (not big and hazard.draw(self,x,y,w,h,d,ui)) or
+        (big and hazard.draw_detail(self,x,y,w,h,d,ui)) then return end
     add_box(self,x,y,w,h,COLORS.panel_alt)
     add_box(self,x,y+h*.45,w*.90,1.5,COLORS.accent_dark)
     add_text(self,x,y+h*.34,"ПОСЛЕДСТВИЯ БЕДСТВИЯ",big and .56 or .44,COLORS.accent)
@@ -6616,7 +6618,7 @@ local function draw_creator_decision_modal(self,g)
         -- Allocate by explicit bands, not overlapping fractions: heading,
         -- current scene, facts, large choice art/terms, then the footer.
         -- The larger knowledge facts panel receives its full existing height.
-        banner_h=math.min(138,h*.255)-(facts_h==64 and 20 or 0)
+        banner_h=math.min(138,h*.255)-(facts_h==64 and 20 or 0)+(relations and 30 or 0)
         local bottom=y-h*.5+36
         local top=banner_top-banner_h-(facts_h or context_h)-8
         card_h=top-bottom
@@ -6655,7 +6657,7 @@ local function draw_creator_decision_modal(self,g)
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
     local region=ChronicleArt.creator_site(self.world,event)
     local biome=region and EON.Biomes[region.biome]
-    local art_ui={box=add_box,text=add_text,colors=COLORS,roomy=roomy}
+    local art_ui={box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS,roomy=roomy}
     local context_site,context_town
     if not region and owner and event.kind=="insight" and banner_w>=620 then
         context_site,context_town=ChronicleArt.science_site(self.world,owner)
@@ -6683,6 +6685,13 @@ local function draw_creator_decision_modal(self,g)
         -- location of the unassigned diplomatic sign.
         relations_plate.banner(self,relations,x,banner_y,banner_w,banner_h,art_ui)
         regional_art=false
+    elseif famine then
+        -- All three views of this confirmed local shortage use the same
+        -- present-day material inputs. An unchosen option cannot recolour it.
+        regional_art=ChronicleArt.habitat(self,region,x,banner_y,banner_w,banner_h,
+            {box=add_box,text=add_text,colors=COLORS,panorama=true,local_climate=true,meadow_bank=true},false)
+        add_box(self,x,banner_y-banner_h*.5+9,banner_w,18,vmath.vector4(.023,.055,.083,.92))
+        add_text(self,x,banner_y-banner_h*.5+9,"РЕГИОН "..region.id.."  ·  "..biome.name.."  ·  ИЛЛЮСТРАЦИЯ СРЕДЫ",.43,COLORS.text)
     elseif evolution then
         -- Render this verified current site's actual habitat profile. This
         -- is the same place as the second card, never a promised new niche.

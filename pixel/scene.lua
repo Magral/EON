@@ -83,6 +83,12 @@ function M.pick(self,position)
    end
   end
  end
+ for _,hit in ipairs(paint.wildlife_targets or {})do
+  if (position.x-hit.x)^2+(position.y-hit.y)^2<=hit.r*hit.r then
+   paint.cam.return_site=nil
+   return hit.id
+  end
+ end
  local px,py=(position.x-paint.x)/paint.radius,(position.y-paint.y)/paint.radius
  if px*px+py*py>1.01 then return end
  if paint.theme then
@@ -614,13 +620,20 @@ function M.draw(self,g,a)
   end
  end
  require("pixel.civic_overlay").draw(self,g,a,paint,towns,routes,point,selected)
+ -- Restore the actual living-world medallions lost when the authoritative
+ -- 3D globe replaced the older flat-map presentation. Keep today's wildlife
+ -- separate from historical receipts, thematic colours and visible routes.
+ local wildlife=0
+ if job.done and not self.history_visit and not a.archival_delivery and not permit and not visible then
+  wildlife=require("pixel.wildlife_overlay").draw(self,g,a,paint,towns,selected)
+ end
  local legend
  if permit then
   legend=permit=="materials" and "ПУНКТИР: ПРАВО НА ПОСТАВКУ" or "ПУНКТИР: ДОСТУП К ШКОЛЕ"
   if visible then legend=legend.."   ·   СТРЕЛКА: ФАКТ ПОСТАВКИ" end
  else
   legend=visible and "ПОСТАВКИ ЗА ГОД  ·  ВЫБЕРИТЕ ПОСЕЛЕНИЕ"
-   or not job.done and "КАРТА УТОЧНЯЕТСЯ  ·  МОЖНО ВЫБРАТЬ ПОСЕЛЕНИЕ" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА"
+   or not job.done and "КАРТА УТОЧНЯЕТСЯ  ·  МОЖНО ВЫБРАТЬ ПОСЕЛЕНИЕ" or wildlife>0 and "ПОСЕЛЕНИЯ  ·  ИЛЛЮСТРАЦИИ: ДИКИЕ ВИДЫ" or "ПОСЕЛЕНИЯ  ·  ЖИВАЯ КАРТА"
  end
  a.modes(self,g,legend)
  return true

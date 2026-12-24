@@ -443,7 +443,7 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     if p.biome~="alpine" or not require("scripts.alpine_panorama").draw(self,region,x,y,w,h,ui) then
         local land_ui=ui
         if supported then
-            land_ui={box=ui.box,text=ui.text,colors=ui.colors,civic=true,civic_ground=true,civic_layer=layered}
+            land_ui={box=ui.box,text=ui.text,colors=ui.colors,civic=true,civic_ground=true,civic_layer=layered,local_climate=ui.local_climate}
         end
         Art.habitat(self,region,x,y,w,h,land_ui,false)
         if layered then

@@ -95,13 +95,25 @@ function M.banner(host,r,x,y,w,h,ui)
     local c=ui.colors
     local half=(w-4)*.5
     local disclose=r.first.wild=="gone" or r.second.wild=="gone"
+    -- Large, separate present-day architectural views. The sign still
+    -- has no location; nothing depicts the two towns meeting or fighting.
+    local viewport={world=host.world,view="settlement",nodes=host.nodes}
+    local scene_ui={colors=c,compact_preview=true,sites_only=true,local_climate=true,
+        box=function(_,...)return ui.box(host,...)end,
+        text=function(_,...)return ui.text(host,...)end,
+        shadow=function(_,...)return ui.shadow(host,...)end}
     for i,p in ipairs{r.first,r.second}do
         local cx=x+(i==1 and -1 or 1)*(half+4)*.5
-        Art.habitat(host,p.region,cx,y,half,h,
-            {box=ui.box,text=ui.text,colors=c,panorama=true,local_climate=true,meadow_bank=true},false)
         local foot=disclose and (ui.roomy and 38 or 34) or (ui.roomy and 20 or 18)
+        if ui.roomy then
+            Civic.draw(viewport,p.region,p.town,p.society,cx,y+foot*.5,half,h-foot,scene_ui)
+        else
+            Art.habitat(host,p.region,cx,y,half,h,
+                {box=ui.box,text=ui.text,colors=c,panorama=true,local_climate=true,meadow_bank=true},false)
+        end
         ui.box(host,cx,y-h*.5+foot*.5,half,foot,vmath.vector4(.025,.055,.075,.94))
-        caption(host,ui,cx,y-h*.5+foot-9,half,p.name.." · СРЕДА ПОСЕЛЕНИЯ СЕЙЧАС · РЕГИОН "..p.region.id,ui.roomy and .47 or .41,c.text)
+        local place=ui.roomy and " · ПОСЕЛЕНИЕ СЕЙЧАС · ИЛЛ. · РЕГИОН " or " · СРЕДА ПОСЕЛЕНИЯ СЕЙЧАС · РЕГИОН "
+        caption(host,ui,cx,y-h*.5+foot-9,half,p.name..place..p.region.id,ui.roomy and .51 or .41,c.text)
         if disclose then
             caption(host,ui,cx,y-h*.5+9,half,p.wild=="gone" and "ДИКАЯ ПОПУЛЯЦИЯ ИСЧЕЗЛА · ОБЩЕСТВО СУЩЕСТВУЕТ"
                 or "ДИКАЯ ПОПУЛЯЦИЯ ЕСТЬ · ОБЩЕСТВО СУЩЕСТВУЕТ",ui.roomy and .45 or .39,p.wild=="gone" and c.selected or c.muted)
@@ -122,7 +134,43 @@ function M.draw(host,r,o,x,y,w,h,ui,icon,available)
     local foot=ui.roomy and 18 or 14;local ah=h-foot;local ay=y+foot*.5
     ui.box(host,x,ay,w,ah,vmath.vector4(.025,.055,.075,1))
     local footer
-    if o.id=="shelter" then
+    if ui.roomy then
+        -- Shared architectural context above; these are editorial emblems
+        -- surrounded by independent present facts, not scenes of the outcome.
+        local iw=math.min(w*.44,156);local side=(w-iw-6)*.5
+        local left=x-w*.5+side*.5;local right=x+w*.5-side*.5
+        local upper=ay+ah*.39
+        local function badge(cx,label,value,scale)
+            ui.box(host,cx,ay-3,side-3,ah-30,vmath.vector4(.039,.081,.112,.95))
+            caption(host,ui,cx,ay+11,side,label,.43,c.muted)
+            local first,last=value:match("^([^ ]+) (.+)$")
+            if last then
+                caption(host,ui,cx,ay-5,side,first,scale or .78,c.text)
+                caption(host,ui,cx,ay-19,side,last,scale or .78,c.text)
+            else caption(host,ui,cx,ay-12,side,value,scale or .78,c.text) end
+        end
+        emblem(host,ui,x,ay-5,iw,ah-18,icon,available)
+        if o.id=="mediate" then
+            caption(host,ui,x,upper,w,"СЕЙЧАС · ИНДЕКСЫ",.48,c.muted)
+            badge(left,"НАПРЯЖЕНИЕ",pct(r.tension))
+            badge(right,"ОТНОШЕНИЕ",pct(r.attitude))
+            footer="МИР НЕ ГАРАНТИРОВАН"
+        elseif o.id=="shelter" then
+            -- Both capped stability indices are a real decision condition.
+            -- In that case show the other affected index, not a useless pair
+            -- of identical maximums or an insinuation that the option is inert.
+            local capped=r.first.society.stability==1 and r.second.society.stability==1
+            caption(host,ui,x,upper,w,capped and "СОТРУДНИЧЕСТВО СЕЙЧАС · ИНДЕКС" or "УСТОЙЧИВОСТЬ СЕЙЧАС · ИНДЕКС",.46,c.muted)
+            badge(left,"СЛЕВА",pct(capped and r.first.society.culture.cooperation or r.first.society.stability))
+            badge(right,"СПРАВА",pct(capped and r.second.society.culture.cooperation or r.second.society.stability))
+            footer=capped and "УСТОЙЧИВОСТЬ ОБОИХ УЖЕ НА ПРЕДЕЛЕ" or "ОБА ОБЩЕСТВА · НЕ ПРОГНОЗ"
+        else
+            caption(host,ui,x,upper,w,"ТЕКУЩИЕ УСЛОВИЯ",.48,c.muted)
+            badge(left,"ДОГОВОР",r.treaty,.60)
+            badge(right,"ДО ГОДА",tostring(r.deadline))
+            footer="ТЕКУЩИЕ ОТНОШЕНИЯ · НЕ ПРОГНОЗ"
+        end
+    elseif o.id=="shelter" then
         -- Render only the existing current settlement forms, their site,
         -- era and lots. Never add a new shelter, resident, army or clash.
         local half=(w-4)*.5

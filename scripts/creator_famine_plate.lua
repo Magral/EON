@@ -68,7 +68,7 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
         -- population. A presentation-only view supplies the established
         -- grounded resident rather than a wild-fauna proxy.
         local viewport={world=host.world,view="settlement",nodes=host.nodes}
-        local scene_ui={colors=c,compact_preview=true,
+        local scene_ui={colors=c,compact_preview=true,local_climate=true,
             box=function(_,...) return ui.box(host,...) end,
             text=function(_,...) return ui.text(host,...) end,
             shadow=function(_,...) return ui.shadow(host,...) end}

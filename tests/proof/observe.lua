@@ -331,6 +331,74 @@ do (function()
                 extra="history-equipment:142:119:lineage.civilization_1.2:1837343459"
             end
         end
+        -- Same ordinary prologue route, opened to the exact recorded
+        -- heatwave. Verify the actual painted material/uniform and retained
+        -- 16x8 map geometry, not only a recomputed art recipe or title.
+        if s.world.meta.seed==3874973 and s.world.meta.year==182 and ww==960 and hh==540
+            and s.view=="history" and s.history_filter=="prologue" and s.history_event==98
+            and not (s.figure_line or s.creator_modal or s.legacy_modal or s.outcome_modal)
+            and found.history_list and found.history_site then
+            local event=ChronicleView.links(s.world,98)
+            local d=event and ChronicleView.disaster(s.world,event)
+            local site=event and ChronicleView.recorded_site(s.world,98)
+            if d and d.confirmed and d.native_id==3 and d.incident_year==77 and d.hazard_kind=="heatwave"
+                and math.abs(d.strength-.22887128772109)<1e-8 and d.region_count==1 and d.region_labels=="56"
+                and d.wild_loss=="4,01" and d.intensity=="0,229" and #d.extinctions==0
+                and site and site.region_id==56 and site.year==77
+                and d.grid and d.grid.width==16 and d.grid.height==8 and #d.grid.points==1
+                and d.grid.points[1].x==8 and d.grid.points[1].y==4
+                and count(columns,"L:РЕКОНСТРУКЦИЯ ЯВЛЕНИЯ · МЕСТНОСТЬ УСЛОВНА")==1
+                and count(columns,"L:ГЕОГРАФИЯ ЗАПИСИ")==1 and count(columns,"L:1")==1
+                and count(columns,"L:0,229")==1 and count(columns,"R:Волна жары")==1
+                and count(columns,"R:"..d.body)==1 and count(columns,"R:Регионы: 56")==1
+                and count(columns,"R:ДИКИЕ ПОПУЛЯЦИИ  ·  СОКРАЩЕНИЕ: 4,01 УСЛ. ЕД.")==1
+                and count(columns,"R:Ни одного вымирания в записи.")==1 then
+                local g=get_geometry(s)
+                local w=math.min(g.width-2*g.margin,1060)*.43
+                local x=(g.width-math.min(g.width-2*g.margin,1060))*.5+w*.5+12
+                local h=287;local bottom=g.height-78-192-h*.5;local band=119
+                local ah=147;local ay=bottom+band+3+18+ah*.5
+                local gx=x-w*.255;local cell=math.min(w*.45/16,(band-35)/8)
+                local rw,rh=cell*16,cell*8;local gy=bottom+16+rh*.5
+                local left,top=gx-rw*.5,gy+rh*.5
+                local function near(a,b)return math.abs(a-b)<.08 end
+                local function color(a,b)
+                    return math.abs(a.x-b.x)<.001 and math.abs(a.y-b.y)<.001
+                        and math.abs(a.z-b.z)<.001 and math.abs(a.w-b.w)<.001
+                end
+                local function shape(p,z,cx,cy,sw,sh)return near(p.x,cx) and near(p.y,cy) and near(z.x,sw) and near(z.y,sh) end
+                local painted,mapped,marked,wrong=0,0,0,0
+                local vertical,horizontal={},{}
+                local recipe=require("hybrid.chronicle_hazard").recipe(d,w/ah)
+                for _,n in ipairs(s.nodes) do
+                    if gui.is_enabled(n,true) and gui.get_visible(n) then
+                        local p,z=gui.get_screen_position(n),gui.get_size(n)
+                        if shape(p,z,x,ay,w,ah) and gui.get_material(n)==hash("chronicle_hazard") then
+                            local u=gui.get(n,"hazard_view")
+                            if math.abs(u.x-recipe[1])<1e-5 and math.abs(u.y-recipe[2])<1e-5
+                                and math.abs(u.z-recipe[3])<1e-5 and math.abs(u.w-recipe[4])<1e-5 then painted=painted+1 end
+                        elseif shape(p,z,gx,gy,rw,rh) and color(gui.get_color(n),COLORS.background) then mapped=mapped+1
+                        elseif p.x>=left-.08 and p.x<=left+rw+.08 and p.y>=top-rh-.08 and p.y<=top+.08 then
+                            local ink=gui.get_color(n)
+                            if color(ink,COLORS.season) then
+                                if shape(p,z,left+7.5*cell,top-3.5*cell,cell-1,cell-1) then marked=marked+1 else wrong=wrong+1 end
+                            elseif color(ink,COLORS.border) then
+                                local i=math.floor((p.x-left)/cell+.5)
+                                local j=math.floor((top-p.y)/cell+.5)
+                                if i>=0 and i<=16 and shape(p,z,left+i*cell,gy,1,rh) then vertical[i]=(vertical[i] or 0)+1
+                                elseif j>=0 and j<=8 and shape(p,z,gx,top-j*cell,rw,1) then horizontal[j]=(horizontal[j] or 0)+1 end
+                            end
+                        end
+                    end
+                end
+                local lines=true
+                for i=0,16 do if vertical[i]~=1 then lines=false end end
+                for i=0,8 do if horizontal[i]~=1 then lines=false end end
+                if painted==1 and mapped==1 and marked==1 and wrong==0 and lines then
+                    extra="hazard-detail:98:77:3:heatwave:r56:16x8"
+                end
+            end
+        end
         if s.world.meta.seed==3874973 and s.view=="history" and s.history_filter=="prologue" and not s.history_event
             and found.history_event_19 and found.history_event_55 and found.history_event_98 and found.history_event_118
             and found.history_filter_all and count(words,"ПРОЛОГ · ИЗБРАННОЕ")==1 then

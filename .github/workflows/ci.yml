@@ -75,6 +75,7 @@ jobs:
           # It checks shared resident selection, not rendered cards or panoramas.
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/local_resident_continuity.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_civic_overlay.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_wildlife_overlay.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/orbit_settlement_pick.lua
           EON_NEW_SLOT_TEST_DIR="$(mktemp -d)" LUA_PATH="$visual_core_root/?.lua;;" luajit tests/situation_rule_catalog.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/species_marker_identity.lua
@@ -125,6 +126,17 @@ jobs:
       - name: Check turn transactions and actual outcome evidence
         run: |
           set -e
+          # Actual regional Creator illustrations use the pinned visual core.
+          # The earlier family step has its own temporary checkout and cleanup.
+          visual_core="$(mktemp -d)"
+          trap 'rm -rf "$visual_core"' EXIT
+          visual_core_url="$(sed -n 's|^dependencies#0 = \(https://github.com/Magral/Defold-Visual-Core/archive/[0-9a-f]*\.zip\)$|\1|p' game.project)"
+          test -n "$visual_core_url"
+          curl -fsSL --retry 3 -o "$visual_core/core.zip" "$visual_core_url"
+          unzip -q "$visual_core/core.zip" -d "$visual_core"
+          visual_core_root="$(find "$visual_core" -mindepth 1 -maxdepth 1 -type d -name 'Defold-Visual-Core-*' -print -quit)"
+          test -f "$visual_core_root/visual_core/random.lua"
+          export LUA_PATH="$visual_core_root/?.lua;;"
           for test in civilization_turn_situations directed_trade_postings \
             civilization_turn_pacing civilization_turn_book creator_outcomes creator_civic_goal \
             settlement_expansion_receipts civilization_turn_expansion first_society_preview society_origin \
@@ -292,7 +304,7 @@ jobs:
           done
           tree=$(git write-tree)
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
-          if [[ "$tree" != 106ab4e0dd211a2c1106ecb46a431b362256675e ]]; then
+          if [[ "$tree" != 12a47d016c1cdd936789062a875825402229e6c5 ]]; then
             echo "Earlier proof target is not present; ordinary CI still applies."
             exit 0
           fi
@@ -317,7 +329,7 @@ jobs:
           git archive "$TREE" | tar -xf - -C "$src"
           python3 -B "$proof/stage.py" "$src" --continuous-ground-proof
           (cd "$src"; java -jar "$bob" --platform x86_64-linux --variant debug --archive --bundle-output "$RUNNER_TEMP/eon-proof-bundle" resolve build bundle)
-          xvfb-run -a -s '-screen 0 1280x720x24' python3 -B "$proof/capture.py" "$RUNNER_TEMP/eon-proof-bundle/EON/EON.x86_64" "$RUNNER_TEMP/eon-proof-evidence" "$HEAD_SHA" "$TREE" --relief-proof --continuous-ground-proof
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 -B "$proof/capture.py" "$RUNNER_TEMP/eon-proof-bundle/EON/EON.x86_64" "$RUNNER_TEMP/eon-proof-evidence" "$HEAD_SHA" "$TREE" --relief-proof --continuous-ground-proof --hazard-detail-proof
       - name: Upload individually validated native images and matching manifests
         # Preserve already verified pairs even when a later scene fails.
         # The capture step still fails the job and a successful run requires files.

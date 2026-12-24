@@ -66,7 +66,7 @@ def ground_ready(lines):
                 corners=corners,removed_sides=removed,vertices=vertices,land=land,resident_vertices=resident,
                 camera=dict(x=x,z=z,lzoom=lzoom,yaw=yaw,pitch=pitch,aspect=aspect,surface_y=surface,bed=bed))
 
-def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None,continuous_ground_proof=False):
+def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None,continuous_ground_proof=False,hazard_detail_proof=False):
     year,stamp,width=(150,'35f6f5c8',1200) if checkpoint else C[seed]
     label=f"{seed}-famine" if checkpoint else str(seed)
     d=tmp/label;d.mkdir();log=out/f"{label}-ui.log";prep=out/f"{label}-prepare.log"
@@ -382,6 +382,17 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None,continuous
                 tap('history_filter_prologue')
                 assert r['extra']=='prologue:19+55+98+118',r
                 snapshot('prologue')
+                if hazard_detail_proof:
+                    # No seed, event, or turn change. Read the actual #98
+                    # already present in the just-confirmed prologue and return.
+                    tap('history_event_98')
+                    assert (r['view'],r['record'],r['extra'])==('history',98,
+                        'hazard-detail:98:77:3:heatwave:r56:16x8'),r
+                    assert 'history_list' in r['actions'] and 'history_site' in r['actions'],r
+                    snapshot('history-heatwave-detail')
+                    assert sha(saves[0])==before
+                    tap('history_list')
+                    assert r['extra']=='prologue:19+55+98+118' and sha(saves[0])==before,r
                 # Actual attained equipment of one adult; no future-era card.
                 tap('view_technology')
                 assert r['extra']=='equipment:lineage.civilization_1.17:163+177',r
@@ -523,12 +534,13 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None,continuous
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("--continuous-ground-proof",action="store_true")
+    a.add_argument("--hazard-detail-proof",action="store_true")
     a.add_argument("head");a.add_argument("tree");a.add_argument("--relief-proof",action="store_true");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='106ab4e0dd211a2c1106ecb46a431b362256675e'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='12a47d016c1cdd936789062a875825402229e6c5'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:
-            one(o.game.resolve(),out,Path(t),seed,o.head,o.tree,o.relief_proof,continuous_ground_proof=o.continuous_ground_proof)
+            one(o.game.resolve(),out,Path(t),seed,o.head,o.tree,o.relief_proof,continuous_ground_proof=o.continuous_ground_proof,hazard_detail_proof=o.hazard_detail_proof)
             if seed==69651375:
                 original=Path(t)/str(seed)
                 checks=list(original.rglob('eon_proof_famine')); finals=list(original.rglob('eon_world'))

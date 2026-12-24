@@ -160,6 +160,11 @@ local function plate(self,event,biome,x,y,w,h,ui)
     if ui.local_climate and biome=="grassland" and event.meadow_moisture then
         local wet=math.max(0,math.min(1,(event.meadow_moisture-.24)/.28))
         p={.96-.47*wet,.56+.24*wet,.16+.15*wet,.02+.12*wet}
+        -- The compact town scene may use the same verified current meadow
+        -- material without replacing its own grounding/view geometry.
+        if (ui.civic_ground or ui.meadow_bank) and event.meadow_growth~=nil then
+            p[4]=math.min(.19,math.max(0,event.meadow_growth)*.62)
+        end
     end
     local mode=biome=="study" and 1 or biome=="ocean" and 2 or biome=="wetland" and 3 or (ui.civic_ground and -1 or 0)
     if mode==0 and ui.local_climate and event.meadow_relief then
@@ -238,8 +243,10 @@ local function plate(self,event,biome,x,y,w,h,ui)
             if not (ui.local_climate and event.meadow_relief and event.meadow_relief<.20) then
                 spr(cold and "a_stones" or dry and "d_stones" or "slate",.311,0,.203,.74)
             end
-            spr(tuft,-.412,0,.226,.88)
-            spr(tuft,.389,0,.193,.94,1,true)
+            if not (ui.local_climate and biome=="grassland" and event.meadow_growth and event.meadow_growth<=.035) then
+                spr(tuft,-.412,0,.226,.88)
+                spr(tuft,.389,0,.193,.94,1,true)
+            end
         end
         return
     end
