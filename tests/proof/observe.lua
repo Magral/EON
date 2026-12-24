@@ -192,12 +192,33 @@ do (function()
                 return failed("native-geometry-or-atlas",id,k,at,sz,scale,frame) end
             seen[id]=true;values[#values+1]=("%d,%s,%.3f,%.3f,%.3f,%.3f"):format(id,k,at.x,at.y,sz.x,sz.y)
         end
+        -- Real margin elements must retain the same viewport and match the
+        -- sparse-life composition of this previously witnessed region.
+        local tufts=0
+        for _,p in ipairs(s.proof_meadow or {}) do
+            local n=p.n
+            if p.asset=="steppe_clump" then
+                if not (kept(n) and gui.get_parent(n)==clip and gui.is_enabled(n,true) and gui.get_visible(n)
+                    and gui.get_texture(n)==hash("species_bank") and gui.get_flipbook(n)==hash("steppe_clump")
+                    and gui.get_material(n)==hash("civic_painted_home")) then
+                    return failed("meadow-art",p.asset) end
+                local pos,sz=gui.get_screen_position(n),gui.get_size(n)
+                if not (sz.x>0 and math.abs(sz.y/sz.x-123/300)<.002
+                    and pos.x>=center.x-window.x/2 and pos.x<=center.x+window.x/2
+                    and pos.y>=center.y-window.y/2 and pos.y<=center.y+window.y/2) then
+                    return failed("meadow-bounds",pos,sz) end
+                tufts=tufts+1
+            end
+        end
+        if tufts~=2 then return failed("meadow-count",tufts) end
+        print("PROOF MATURE MEADOW r29 steppe_clump",tufts)
         return "mature:r29:pastoral:9:"..table.concat(values,";")
     end
     local original=render
     render=function(s)
         s.proof_mature=s.world and s.world.meta.seed==20841071 and s.world.meta.year==627
             and s.view=="settlement" and s.settlement_region==29 and {} or nil
+        s.proof_meadow=s.proof_mature and {} or nil
         s.proof_texts={}
         _G.eon_proof_plates={}
         _G.eon_proof_risen={}
@@ -270,6 +291,9 @@ do (function()
             and only.who==who and only.sprite=="citizen_filter_risen_net" and only.flip==hash(only.sprite)
             and only.key==1837343459 and only.year==119 and only.source==142 and death==1
             and not s.figure_epoch_gallery and not s.figure_tree and count(columns,"R:Шелун")==1
+            and count(columns,"L:Ориель")==1 and count(columns,"L:Шелун")==1
+            and count(columns,"L:Первая запись: 88   ·   Смерть: 119")==1
+            and count(columns,"L:Рождение: 93   ·   Смерть: 125")==1
             and count(columns,"R:РЕКОНСТРУКЦИЯ · 119 Г.")==1) and 1 or 0
         local local_plates=_G.eon_proof_plates;_G.eon_proof_plates=nil
         if s.creator_modal or s.legacy_modal or s.outcome_modal then s1,s2,s3=0,0,0 end
@@ -455,7 +479,11 @@ do (function()
                                 local y=expected[a.id]
                                 if y and count(words,y.." · "..a.name)==1 then met=met+1 end
                             end
-                            if met==7 then extra="outcome:first:627:sustainable:details:7" end
+                            if met==7 and count(words,"РОД «Мейэ»  ·  521 Г. МЕЖДУ ЗАПИСЯМИ")==1
+                                and count(words,"Саиор")==1 and count(words,"Нарор")==1 and count(words,"Ориис")==1
+                                and count(words,"Ребёнок: Севан")==1
+                                and count(words,"Связей родитель → ребёнок: 19. Родство не означает вклад в зрелость. Портреты — реконструкции.")==1 then
+                                extra="outcome:first:627:sustainable:details:7" end
                         end
                     else
                         local f=s.proof_outcome_founder
@@ -692,6 +720,9 @@ do (function()
                 and r.record.incident.incident_year==149 and r.record.subject.id=="spore_fern"
                 and r.record.subject.role=="producer" and found.creator_choice_10_restore
                 and found.creator_choice_10_adapt and found.creator_choice_10_observe
+                and count(words,"КУДА НАПРАВИТЬ ПОМОЩЬ?")==1
+                and count(words,"СРЕДА  ·  РЕГИОН 110")==1 and count(words,"ВИДЫ В РЕГИОНЕ: 5")==1
+                and count(words,"Устойчивость ценой эффективности во всех популяциях.")==1
                 and count(words,"АРХИВ: Буря · 149 Г. · ИЛЛЮСТРАЦИЯ")==1
                 and count(words,"Аролевел · ПРОИЗВОДИТЕЛЬ · РЕКОНСТРУКЦИЯ")==1
                 and count(words,"СРЕДА СЕЙЧАС · ИЛЛЮСТРАЦИЯ")==1

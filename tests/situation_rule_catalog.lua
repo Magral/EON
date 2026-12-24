@@ -191,6 +191,23 @@ assert(not read_recovery(wrong))
 wrong=copy(live)
 for _,sp in ipairs(wrong.planet.biosphere.species) do sp.populations[110]=0 end
 assert(not read_recovery(wrong))
+-- Check both scopes against the first authoritative application on a copy
+-- of the ordinary pause. The illustrated fern is not the whole action.
+local opts=Sheet.options(q3,E.Creator.options(live))
+local n=assert(Recovery.scope(live,art,opts))
+local trial=copy(live);assert(E.Creator.choose(trial,trial.creator.pending.id,"adapt"))
+local affected=0
+for i,sp in ipairs(live.planet.biosphere.species) do
+    local actual=trial.planet.biosphere.species[i].traits
+    if not sp.extinct and (sp.populations[110] or 0)>0 then
+        affected=affected+1
+        assert(near(actual.resilience,math.min(1,sp.traits.resilience+.012)))
+        assert(near(actual.efficiency,math.max(0,sp.traits.efficiency-.004)))
+    else assert(equal(actual,sp.traits)) end
+end
+assert(affected==n and E.Save.boundary_stamp(live)==before_art)
+local altered=copy(opts);altered[2].effects[2].amount=.004
+assert(not Recovery.scope(live,art,altered))
 local pre=assert(Slots.load(2))
 confirm(valley,"restore")
 local terrain=valley.world.planet.map.regions[110]

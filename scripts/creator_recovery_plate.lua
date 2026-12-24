@@ -71,6 +71,56 @@ function M.read(world,event,situation,options)
     if not subject or not incident then return end
     return {region=r,subject=subject,incident=incident}
 end
+-- The illustrated specimen is one example. The actual adaptation changes
+-- species-wide traits for every surviving species with any local population;
+-- using the portrait threshold here would hide small but affected populations.
+function M.scope(world,record,options)
+    local function pair(o,a,sa,b,sb)
+        local d=o and o.effects
+        local function side(v,key,sign)
+            return v and v.metric==key and v.unit=="index" and v.operation=="add_per_application"
+                and type(v.amount)=="number" and v.amount*sign>0 and math.abs(v.amount)<math.huge
+        end
+        return d and #d==2 and side(d[1],a,sa) and side(d[2],b,sb)
+    end
+    if not (pair(options[1],"disturbance",-1,"fertility",1)
+        and pair(options[2],"resilience",1,"efficiency",-1)) then return end
+    local n,si=0,nil
+    for _,sp in ipairs(world.planet.biosphere.species) do
+        if not sp.extinct and (sp.populations[record.region.id] or 0)>0 then
+            n=n+1;if sp==record.subject then si=true end
+        end
+    end
+    if si then return n end
+end
+
+-- Reserve the scene and the reading column as independent viewports; no
+-- type over a bright landscape and no text attached to an action hit target.
+function M.banner(host,r,n,event,biome,x,y,w,h,ui)
+    local scene=math.floor(w*.46)
+    local left=x-w*.5
+    local note=left+scene+3
+    local nw=w-scene-3
+    local ok=Art.record(host,event,event.kind,left+scene*.5,y,scene,h,ui,
+        {creator=true,live=r.region,biome=biome.name})
+    ui.box(host,note+nw*.5,y,nw,h,vmath.vector4(.039,.081,.112,1))
+    local inset=16;local tx=note+inset
+    local font=gui.get_font_resource(host.view=="map" and "planet" or "default")
+    local factor=host.view=="map" and 1.20 or 1.30
+    local function field(d,value,scale,color)
+        local m=resource.get_text_metrics(font,value)
+        local sc=math.min(scale,(nw-2*inset)/(math.max(1,m.width)*factor))
+        gui.set_pivot(ui.text(host,tx,y+h*d,value,sc,color),gui.PIVOT_W)
+    end
+    field(.36,"КУДА НАПРАВИТЬ ПОМОЩЬ?",.65,ui.colors.text)
+    field(.12,"СРЕДА  ·  РЕГИОН "..r.region.id,.50,ui.colors.accent)
+    field(-.015,"Снизить разрушение и вернуть плодородие здесь.",.56,ui.colors.text)
+    ui.box(host,note+nw*.5,y-h*.13,nw-2*inset,1,vmath.vector4(.13,.22,.26,1))
+    field(-.24,"ВИДЫ В РЕГИОНЕ: "..n,.50,ui.colors.selected)
+    field(-.395,"Устойчивость ценой эффективности во всех популяциях.",.56,ui.colors.text)
+    return ok
+end
+
 function M.draw(host,record,o,x,y,w,h,ui,icon,available)
     local c=ui.colors
     local footer=ui.roomy and 18 or 14

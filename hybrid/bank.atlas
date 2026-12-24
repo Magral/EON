@@ -15,5 +15,7 @@ images { image: "/assets/landscape/riverbank/glassfern.png" }
 images { image: "/assets/landscape/trees/fernwood.png" }
 images { image: "/assets/landscape/trees/ridgewood.png" }
 images { image: "/assets/landscape/undergrowth/silverfrond.png" }
+images { image: "/hybrid/civic_art/steppe_clump.png" }
+images { image: "/assets/landscape/middle-ground/basalt-slope.png" }
 extrude_borders: 2
 inner_padding: 2

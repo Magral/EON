@@ -89,6 +89,15 @@ for _,w in ipairs({960,1200})do
  pose.zoom=1.44;Scene.tick(self,.016);assert(not p.backdrop.rim.enabled and not p.backdrop.sky.enabled)
  pose.zoom=13.8;pose.blend=1;Scene.tick(self,.016);assert(not p.backdrop.rim.enabled and not p.backdrop.sky.enabled)
  c.mode="ground";render();assert(not self.pixel_paint.backdrop)
+ local caption=self.pixel_paint.transit_legend
+ local g=geometry(self)
+ assert(caption and caption.text=="ПОВЕРХНОСТЬ  ·  СЕКТОР "..self.selected_region)
+ -- The planet font is 20px scaled to .49 * 1.20. Even the full 12px
+ -- text line must clear the actual ground model frame and button rail.
+ local label_top=caption.position.y+6
+ assert(label_top<=self.pixel_map_node.position.y-self.pixel_map_node.size.y/2+.001)
+ assert(label_top+4<=g.layer_y-35/2 and caption.position.y>=23)
+ assert(caption.color.x>.85 and near(caption.position.x,p.x))
  c.mode="up";render();p=self.pixel_paint;assert(p.backdrop and not p.backdrop.rim.enabled)
  pose.zoom=1.18;pose.blend=0;Scene.tick(self,.016);assert(not p.backdrop.rim.enabled and p.backdrop.sky.enabled)
  pose.zoom=1;Scene.tick(self,.016);assert(p.backdrop.rim.enabled and near(p.backdrop.rim.color.w,1))

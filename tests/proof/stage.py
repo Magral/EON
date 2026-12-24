@@ -380,3 +380,9 @@ a=' gui.play_flipbook(node,f.id)'
 mature.write_text(repl(mature.read_text(),a,a+'''
  if self.proof_mature then self.proof_mature[#self.proof_mature+1]={n=node,lot=place.q.id} end
 '''))
+# Keep margin nodes on the same real settlement route; never generate a
+# substitute image for the actual window or inject another action.
+a='  gui.set_texture(n,"species_bank");gui.play_flipbook(n,asset)'
+mature.write_text(repl(mature.read_text(),a,a+'''
+  if self.proof_meadow then self.proof_meadow[#self.proof_meadow+1]={n=n,asset=asset} end
+'''))

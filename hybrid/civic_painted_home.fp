@@ -7,6 +7,19 @@ uniform fs_uniforms { highp vec4 home_frame; highp vec4 home_grade; };
 void main(){
     vec2 p=(gl_FragCoord.xy-home_frame.xy)/max(vec2(1.),home_frame.zw)+.5;
     vec4 c=texture(texture_sampler,uv);
+    if(home_grade.z>.5){
+        // Locally matched chroma, atmospheric recession and a broken basal
+        // edge: the source cutout is embedded in the ground, not pasted on.
+        vec3 rgb=c.rgb/max(.001,c.a);
+        float lum=dot(rgb,vec3(.30,.58,.12)), depth=home_grade.y;
+        rgb=mix(rgb,vec3(lum)*vec3(1.04,1.,.92),.30+.24*depth);
+        rgb=mix(rgb*paint_color.rgb,vec3(.44,.411,.293),.11+.30*depth);
+        float grain=.5+.5*sin(p.x*62.+3.*sin(18.*p.x+home_grade.x*6.));
+        float bottom=.035+.071*grain+.034*sin(9.*p.x);
+        float alpha=c.a*paint_color.a*smoothstep(bottom,bottom+.085,p.y);
+        color_out=vec4(clamp(rgb,0.,1.)*alpha,alpha);
+        return;
+    }
     float rear=home_grade.y;
     vec3 base=c.rgb/max(.001,c.a);
     // Air perspective affects the image, never the number or projected

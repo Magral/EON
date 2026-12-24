@@ -52,6 +52,7 @@ end
 local panel=assert(lookup(env.init,"draw_outcome"))
 local geometry=assert(lookup(env.init,"get_geometry"))
 local Timeline=require "scripts.outcome_timeline_art"
+local Family=require "scripts.outcome_family_span"
 local Proof=require "tests.proof.outcome_first"
 local View=require "scripts.outcome_view"
 local function host(w,details,live)
@@ -86,6 +87,18 @@ local function check_read(w,seed,observing)
  local portrait=Timeline.read(w,shown[2])
  if seed==20841071 then
   assert(#shown==4 and shown[3].id=="clean" and shown[3].year==243 and shown[4].id=="balance" and shown[4].year==618)
+  local f=assert(Family.read(w))
+  assert(f.line.name=="Мейэ" and f.edges==19 and f.span==521)
+  assert(f.first.name=="Саиор" and f.first_year==97 and f.last.name=="Ориис" and f.last_year==618)
+  assert(f.middle.name=="Нарор" and f.child.name=="Севан" and f.middle_year==356)
+  -- A same-house member cannot substitute for a broken link. This old
+  -- grandparent is neither a visible panel nor the already checked endpoint.
+  local p=f.line.people[32]
+  local saved=p.parent_id;p.parent_id=p.id;assert(not Family.read(w));p.parent_id=saved
+  local biological=p.relation;p.relation="apprentice";assert(not Family.read(w));p.relation=biological
+  local real=p.birth_year;p.birth_year=real+1;assert(not Family.read(w));p.birth_year=real
+  local previous=p.id;p.id=f.line.people[17].id;assert(not Family.read(w));p.id=previous
+  print("FAMILY SPAN",f.line.name,f.edges,f.span,f.first.name,f.middle.name,f.child.name,f.middle_year,f.last.name)
   local clean=assert(Timeline.read(w,shown[3]));assert(clean.kind=="clean_award")
   local balance=Timeline.read(w,shown[4]);assert(balance and balance.kind=="balance_person", "No proven contemporary")
   print("BALANCE PROOF",balance.era.id,balance.fact.record.id,balance.fact.person.id,balance.fact.person.name,balance.fact.person.portrait.k,balance.fact.art)
@@ -105,7 +118,7 @@ local function check_read(w,seed,observing)
   local events=w.civilization.figures.events;local id=events[2].id;events[2].id=events[1].id
   assert(not Timeline.read(w,shown[2]));events[2].id=id
   assert(not Timeline.read(w,{id="sapience",year=98}))
- else assert(#shown==2 and shown[2].year==93) end
+ else assert(#shown==2 and shown[2].year==93 and not Family.read(w)) end
  for _,width in ipairs({960,1200})do
   W=width
   for _,detail in ipairs({false,true})do
@@ -135,6 +148,15 @@ local function check_read(w,seed,observing)
     if portrait then assert(#captions(self,"РЕКОНСТРУКЦИЯ · РОД")==1)end
    else
     assert(#seen==0)
+    if seed==20841071 then
+     for _,name in ipairs({"Саиор","Нарор","Ориис","Ребёнок: Севан","РОД «Мейэ»  ·  521 Г. МЕЖДУ ЗАПИСЯМИ",
+       "Связей родитель → ребёнок: 19. Родство не означает вклад в зрелость. Портреты — реконструкции."})do
+      local a=captions(self,name);assert(#a==1,name)
+      local extent=metrics(nil,name).width*(a[1].scale and a[1].scale.x or .55)
+      if name:find("Связей") then assert(extent<(width-2*g.margin)*.757-10)end
+     end
+     assert(#captions(self,"ВЕХИ ПЛАНЕТЫ")==0)
+    else assert(#captions(self,"ВЕХИ ПЛАНЕТЫ")==1)end
     local prior_y=math.huge
     for _,m in ipairs(full)do
      local label=(m.year and m.year.." · " or "— · ")..m.name

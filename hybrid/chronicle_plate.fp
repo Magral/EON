@@ -368,6 +368,16 @@ void main(){
         b=.306+(b-.306)*relief;
         distant=.245+(distant-.245)*relief;
     }
+    bool livedMeadow=plate_view.w< -1.30 && plate_view.w> -1.45;
+    float siteRelief=clamp((-1.32-plate_view.w)*10.,0.,1.);
+    if(livedMeadow){
+        // The neighbourhood range drives the open valley beyond the site;
+        // it does not identify a mountain or a particular compass heading.
+        float scale=.43+.97*siteRelief;
+        h=.44+(h-.44)*scale;
+        b=.38+(b-.38)*scale;
+        distant=.33+(distant-.33)*scale;
+    }
     float cover=trees*(.65+.35*edge);
     float tuft=noise(u*145.)*.58+noise(u*58.)*.42;
     float grass=noise(u*193.)*noise(u*76.);
@@ -381,7 +391,16 @@ void main(){
         // on the previous ridge curve instead of drawing a broad shelf.
         nearSite=1.-smoothstep(.56,.89,abs(x));
         float crest=.443+.041*ridge(u*6.4+3.)+.014*noise(u*11.);
-        hill=mix(hill,max(hill,crest),nearSite);
+        if(livedMeadow){
+            // A broad descending shoulder replaces an isolated tabletop.
+            // Far above the occupied footings, the sky line runs out into
+            // the rest of the same slope instead of dropping on both sides.
+            float dir=sun<.5?-1.:1.;
+            float shoulder=smoothstep(-1.32,.56,x*dir);
+            float roll=ridge(u*3.1+4.)-.47;
+            hill=.362+.097*shoulder+(.05+.064*siteRelief)*roll;
+            hill+=.022*ridge(u*7.1+1.6)+.026*nearSite;
+        }else hill=mix(hill,max(hill,crest),nearSite);
     }
     float nearbank=.10+.115*edge*edge+.055*ridge(u*5.7);
     vec3 slate=vec3(.065,.19,.25);
@@ -396,12 +415,27 @@ void main(){
         float frost=smoothstep(.74,.82,land.b);
         float cap=smoothstep(.588,.598,y+.058*loose-.083*facet+.066*paint)*frost;
         vec3 cliff=mix(air*.58,lit,.20+facet*.27+.30*haze+.27*cloud);
+        if(livedMeadow){
+            // Break the far range into broad lit spurs and receding gullies.
+            // Their tongues follow the visible fall of the ridge. No forests,
+            // snow, quarries or mapped units are asserted here.
+            float below=max(0.,h-y);
+            float run=u*7.8+below*(sun<.5?7.2:-7.2)+1.4*ridge(u*5.2);
+            float face=brush(vec2(run,y*4.8+1.1*ridge(u*2.7)));
+            float cleft=smoothstep(.35,.68,face+.21*(loose-.5));
+            vec3 cool=mix(vec3(.24,.337,.346),air,.34+.21*haze);
+            vec3 sunny=mix(vec3(.55,.465,.33),lit,.34+.25*haze);
+            vec3 outcrop=mix(cool,sunny,cleft*(.44+.56*facet));
+            cliff=mix(cliff,outcrop,.74);
+        }
         cliff=mix(cliff,vec3(.86,.95,.98),.88*cap);
         c=mix(c,cliff,smoothstep(-aa,aa,h-y));
     }
     float back=b+canopy*.56;
     vec3 range=mix(slate,air,.38+.32*smoothstep(.0,.11,.47-y)+.24*cloud);
     range+=vec3(.31,.23,.12)*haze;
+    if(livedMeadow) range=mix(range,mix(vec3(.195,.299,.299),vec3(.443,.437,.322),
+        smoothstep(.3,.72,brush(vec2(u*5.3+y*3.1,y*13.))))+.08*haze,.48);
     c=mix(c,range,smoothstep(-aa,aa,back-y));
     float woods=distant+canopy;
     vec3 bank=mix(slate,land,.29+.30*smoothstep(.0,.11,.41-y)+.24*loose);
@@ -424,7 +458,7 @@ void main(){
             meadow+=nearSite*land*(.15*(grade-.48)+.09*(folds-.42));
             soften=mix(aa,.011+.009*folds,nearSite);
         }
-        bool livedMeadow=plate_view.w< -1.30 && plate_view.w> -1.45;
+
         if(livedMeadow){
             // Open stepped ground, not buildings, fields or roads. Draw mineral
             // flecks and wind-worn shallow facets only on the present slope.
@@ -442,9 +476,13 @@ void main(){
             vec3 dry=mix(vec3(.58,.443,.277),vec3(.454,.405,.306),wet);
             vec3 grassTint=mix(vec3(.452,.418,.235),vec3(.314,.423,.244),wet);
             vec3 earth=mix(dry,grassTint,living*(.35+.55*shaft));
-            vec3 stone=earth*(.80+.19*plane+.16*shaft+.09*fracture);
-            stone+=vec3(.11,.081,.043)*crust*(.32+.68*dep);
-            stone+=vec3(.067,.041,.018)*smoothstep(.48,.51,stratum)*(1.-smoothstep(.51,.56,stratum));
+            // Group pigment into broad diagonal forms, not uniform salt-and-pepper noise.
+            float slab=brush(vec2(u*2.7+y*5.1,y*8.5-u*1.6));
+            float nose=smoothstep(.35,.68,slab+.19*(stratum-.5));
+            vec3 coolEarth=earth*vec3(.74,.84,.83), sunEarth=earth*vec3(1.14,1.055,.94);
+            vec3 stone=mix(coolEarth,sunEarth,nose)*(.93+.085*plane+.10*shaft+.055*fracture);
+            stone+=vec3(.050,.038,.023)*crust*(.32+.68*dep);
+            stone+=vec3(.025,.018,.009)*smoothstep(.48,.51,stratum)*(1.-smoothstep(.51,.56,stratum));
             stone=mix(stone,vec3(.61,.55,.42),.20*(1.-dep));
             meadow=mix(meadow,stone,.68+.23*nearSite);
             soften=aa; // keep the actual skyline, not an airbrushed ochre shelf
@@ -452,7 +490,7 @@ void main(){
         c=mix(c,meadow,smoothstep(-soften,soften,field-y));
         vec3 nearshade=mix(vec3(.018,.056,.095),land,.14*strokes+.09*tooth+y);
         if(livedMeadow) nearshade=mix(meadow*.68,vec3(.20,.24,.18),.22+.16*tooth);
-        c=mix(c,nearshade,smoothstep(-aa,aa,nearbank+.044*grass-y));
+        c=mix(c,nearshade,smoothstep(-aa,aa,nearbank+mix(.044,.014,livedMeadow?1.:0.)*grass-y));
     }
     if(plate_view.w>1.5){
         float waterline=plate_view.w<2.5?.437:.299+.029*ridge(u*5.2);

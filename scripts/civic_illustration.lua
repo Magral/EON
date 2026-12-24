@@ -541,6 +541,7 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         end)
     end
     if mature_homes then
+        MatureHomes.margin(self,Art.habitat_profile(self.world,region,true),p,vx,vy,vw,vh,projected,ui)
         for _,place in ipairs(projected) do MatureHomes.ground(self,place,p,ui) end
     end
     for _,place in ipairs(projected) do

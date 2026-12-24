@@ -1030,7 +1030,12 @@ local function draw_planet_modes(self,g,legend)
     elseif self.history_visit and self.history_visit_kind=="TIDAL SURVEY" then
         legend="ДВА БЕРЕГА  ·  МЕТКИ ЗАМЕРА, НЕ МАРШРУТ"
     end
-    local node=add_text(self,g.map_left+g.grid_width*.5,g.legend_y,legend,.49,COLORS.muted)
+    -- At full approach the ground fills the viewport down to y≈29. Keep
+    -- this caption in the dark gap below it, not half on bright terrain or
+    -- under the 35px layer switch. The orbit layout and hit boxes stay put.
+    local near=self.pixel_paint and self.pixel_paint.cam.mode~="orbit"
+    local y=near and math.min(g.legend_y,g.layer_y-28) or g.legend_y
+    local node=add_text(self,g.map_left+g.grid_width*.5,y,legend,.49,near and COLORS.text or COLORS.muted)
     if not modal then return node,self.planet_controls end
 end
 
@@ -5078,22 +5083,8 @@ local function draw_figures_reader(self,g)
     end
     local first=linked and v.person_index or v.page_first
     local last=linked and first or math.min(#line.people,first+FiguresReader.PAGE_SIZE-1)
-    for i=first,last do
-        local p=line.people[i]
-        local y=heading-89-(i-first)*(last_work and 35 or 49)
-        add_box(self,lx,y,col,1,COLORS.border)
-        local period=p.birth_year and (p.birth_year..(p.death_year and " — "..p.death_year or "")) or
-            ("С "..p.first_seen.."-ГО")
-        local who=add_text(self,lx-col*.46,y+6,p.name,.66,i==v.person_index and gold or COLORS.text)
-        gui.set_pivot(who,gui.PIVOT_W)
-        local when=add_text(self,lx+col*.46,y+6,period,.51,COLORS.muted)
-        gui.set_pivot(when,gui.PIVOT_E)
-        if not linked then
-            local hit=add_box(self,lx,y+6,col,last_work and 32 or 42,vmath.vector4(0,0,0,0))
-            self.buttons[#self.buttons+1]={node=hit,action="figure_member_"..i}
-        end
-        if i==v.person_index then add_box(self,lx-col*.49,y+7,2,34,gold) end
-    end
+    require("scripts.figure_register").draw(self,line,v.person_index,first,last,
+        self.world.meta.year,lx,heading,col,not not last_work,linked,{text=add_text,box=add_box,colors=COLORS})
     if last_work then
         local y=heading-273
         add_box(self,lx,y,col-10,63,COLORS.panel_alt)
@@ -5864,7 +5855,11 @@ local function draw_outcome(self, g)
     else
         add_box(self, band_x, 113, band_width, 108, COLORS.panel)
         add_box(self, band_x, 167, band_width, 1, COLORS.accent)
-        add_text(self, band_x, 155, "ВЕХИ ПЛАНЕТЫ", .44, COLORS.accent)
+        -- Details already lists every dated award. A fully traced family
+        -- offers a human-scale story; unproved worlds keep the original band.
+        local family=final and self.outcome_achievements and require("scripts.outcome_family_span").draw(
+            self,band_x,band_width,{box=add_box,text=add_text,colors=COLORS})
+        if not family then add_text(self, band_x, 155, "ВЕХИ ПЛАНЕТЫ", .44, COLORS.accent) end
         add_box(self, facts_x, 113, facts_width, 108, COLORS.panel)
         add_box(self, facts_x, 167, facts_width, 1, tint)
         add_text(self, facts_x, 151, "СВОДКА МИРА", .46, COLORS.accent)
@@ -5879,7 +5874,7 @@ local function draw_outcome(self, g)
         end
 
         local milestones = info.outcome and timeline.highlight(view.milestones) or view.milestones
-        if #milestones > 0 then
+        if not family and #milestones > 0 then
             local start = math.max(1, #milestones - 3)
             local count = #milestones - start + 1
             local card_width = math.min(249, (band_width - 14) / 4)
@@ -5897,7 +5892,7 @@ local function draw_outcome(self, g)
                 add_pie(self, x, 76, 5, 5, tint)
                 add_text(self, x, 68, "ГОД " .. integer(milestone.year), .35, tint)
             end
-        else
+        elseif not family then
             add_text(self, band_x, 106, "Здесь появятся первые вехи развития планеты.", .46, COLORS.muted)
         end
     end
@@ -6709,7 +6704,10 @@ local function draw_creator_decision_modal(self,g)
         end
     end
     local regional_art
-    if context_site then
+    local recovery_scope=recovery and roomy and biome and recovery_plate.scope(self.world,recovery,options)
+    if recovery_scope then
+        regional_art=recovery_plate.banner(self,recovery,recovery_scope,event,biome,x,banner_y,banner_w,banner_h,art_ui)
+    elseif context_site then
         -- The knowledge sign itself has no site. Retain the unlocated
         -- sign at left and put a clearly separate current habitat at right.
         local sign_w=math.floor(banner_w*.39)

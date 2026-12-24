@@ -66,7 +66,7 @@ function M.ground(self,place,p,ui)
      w*foot[3]*1.3,h*.10,rear and .54 or .73)
  end
 end
-local function material(n,w,h,key,rear)
+local function material(n,w,h,key,rear,ground)
  -- Use screen and local positions as a pair: n is parented to the clipping
  -- panel. Do not treat its parent-relative GUI position as a screen point.
  local p=gui.get_position(n)
@@ -76,7 +76,49 @@ local function material(n,w,h,key,rear)
  gui.set_position(n,p)
  gui.set_material(n,"civic_painted_home")
  gui.set(n,"home_frame",vmath.vector4(a.x,a.y,b.x-a.x,b.y-a.y))
- gui.set(n,"home_grade",vmath.vector4(key,rear and 1 or 0,0,0))
+ gui.set(n,"home_grade",vmath.vector4(key,type(rear)=="number" and rear or(rear and 1 or 0),ground and 1 or 0,0))
+end
+-- Stage only loose meadow material, not vegetation or mining inventory.
+-- Work in the *visible* crop: the wider camera otherwise buries the pieces.
+function M.margin(self,hab,p,x,y,w,h,lots,ui)
+ local function valid(n)return type(n)=="number" and n>=0 and n<=1 end
+ if not hab or hab.biome~="grassland" or not(valid(hab.meadow_moisture) and valid(hab.meadow_relief) and valid(hab.meadow_growth)) then return end
+ local rel,wet,life=hab.meadow_relief,hab.meadow_moisture,hab.meadow_growth
+ local side=p.key%3==0 and 1 or -1
+ local ratios={slate=330/134,["basalt-slope"]=256/121,steppe_clump=300/123,d_stones=330/118}
+ local function piece(asset,u,base,height,depth,mirror)
+  local ph=h*height;local pw=ph*ratios[asset]
+  local sx=x+u*w*side;local sy=y+(base-.5)*h+ph*.5
+  -- Keep the actual lot silhouettes, even edge lots on a narrow device.
+  for _,q in ipairs(lots) do
+   local _,hw,hh=geometry(q,p)
+   if math.abs(sx-q.x)<(pw+hw)*.5+3 and sy+ph*.5>q.y-3 and sy-ph*.5<q.y+hh+3 then return end
+  end
+  local tint=asset=="steppe_clump" and vmath.vector4(.77+.08*wet,.72+.17*wet,.58+.15*wet,1) or vmath.vector4(.80,.78,.70,1)
+  local n=ui.box(self,sx,sy,pw,ph,tint)
+  gui.set_texture(n,"species_bank");gui.play_flipbook(n,asset)
+  material(n,pw,ph,(p.key%31)/31,depth,true)
+  if mirror then gui.set_scale(n,vmath.vector3(-1,1,1)) end
+ end
+ local drift=(p.key%13-6)*.003
+ -- One near shoulder breaks the frame; a smaller separated bank turns back
+ -- towards the settlement. Exposed material stays low on flatter terrain.
+ -- A weathered shoulder separates the far contour from the front lots.
+ -- This is a painted rock form, not a local mineral or a resource marker.
+ if rel>.13 then
+  piece("basalt-slope",-.376+drift,.317,.055+.24*rel,.84,p.house_light<=0)
+ end
+ if rel>.24 then
+  piece("slate",.470+drift,-.075,.23+.17*rel,.05,p.house_light>0)
+  piece("d_stones",-.343-drift,.091,.058+.035*rel,.68,p.house_light>0)
+ elseif rel>.08 then
+  piece("d_stones",-.421+drift,.006,.105+.24*rel,.11,p.house_light>0)
+ end
+ if life>0 and wet>.15 then
+  local growth=math.sqrt(life)
+  piece("steppe_clump",-.385-drift,.015,.055+.39*growth,.11,p.house_light>0)
+  if life>.016 then piece("steppe_clump",.331+drift,.067,.024+.115*growth,.66,p.house_light<=0) end
+ end
 end
 function M.paint(self,place,p,ui)
  local f,w,h,mirror,cy=geometry(place,p)

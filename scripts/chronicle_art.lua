@@ -167,8 +167,8 @@ local function plate(self,event,biome,x,y,w,h,ui)
         end
     end
     local mode=biome=="study" and 1 or biome=="ocean" and 2 or biome=="wetland" and 3 or (ui.civic_ground and -1 or 0)
-    if ui.civic_mature_ground and biome=="grassland" and event.meadow_moisture and event.meadow_growth then
-        mode=-1.375 -- open, settled meadow; moisture in RGB, living cover in A
+    if ui.civic_mature_ground and biome=="grassland" and event.meadow_moisture and event.meadow_growth and event.meadow_relief then
+        mode=-1.32-.10*math.min(1,math.max(0,event.meadow_relief)) -- neighbouring relief; moisture in RGB, living cover in A
     end
     if mode==0 and ui.local_climate and event.meadow_relief then
         -- Fractional land mode scales the ridge relief from neighbouring
@@ -187,7 +187,7 @@ local function plate(self,event,biome,x,y,w,h,ui)
     gui.set_material(n,"chronicle_plate")
     gui.set(n,"plate_view",vmath.vector4((key%179)/23,sun,w/h,mode))
     gui.set(n,"plate_land",vmath.vector4(p[1],p[2],p[3],p[4]))
-    if ui.civic_layer then return end
+    if ui.civic_layer or (ui.civic_mature_ground and mode< -1.30 and mode> -1.45) then return end
     -- Local painted cutouts. Keep their native ratios and contain both
     -- edges without a stencil: no tree can trespass on the adjacent leaf.
     local function spr(name,u,base,size,light,alpha,flip)

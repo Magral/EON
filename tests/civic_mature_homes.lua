@@ -35,11 +35,19 @@ local function review(w,id,expected)
   local today=require("scripts.chronicle_everyday_issue").card(w,"town",t.id,id,sw)
   local bottom=102+(today and today.h+2 or 0);local h=442-bottom
   nodes={};C.draw(state,site,t,s,width*.5,(442+bottom)*.5,sw,h,ui)
+  local grounds,buildings={},{}
   local clips,homes,shadows,people,details,variants=0,0,0,0,0,{}
   for _,n in ipairs(nodes)do
    if n.clip then clips=clips+1;assert(n.visible==false and near(n.w,sw) and near(n.h,h))end
    if n.mat=="civic_home" and n.u.building[3]==-4 then shadows=shadows+1 end
+   if n.mat=="civic_painted_home" and n.u.home_grade.z==1 then
+    assert(n.tex=="species_bank" and n.parent and n.parent.clip and #buildings==0)
+    local ratios={slate=330/134,d_stones=330/118,steppe_clump=300/123,["basalt-slope"]=256/121}
+    assert(ratios[n.frame] and near(n.w/n.h,ratios[n.frame]))
+    grounds[#grounds+1]=n
+   end
    if n.tex=="civic_mature_homes" then
+    buildings[#buildings+1]=n
     homes=homes+1;assert(n.mat=="civic_painted_home" and n.parent and n.parent.clip and n.u.home_grade)
     local f=n.u.home_frame;local pt=screen(n)
     assert(near(f.x,pt.x) and near(f.y,pt.y) and near(f.z,n.w) and near(f.w,n.h))
@@ -53,6 +61,18 @@ local function review(w,id,expected)
    end
   end
   if expected then
+   assert(#grounds>=2 and #grounds<=5)
+   local plants,rocks=0,0
+   for _,g in ipairs(grounds) do
+    local a=screen(g)
+    if g.frame=="steppe_clump" then plants=plants+1 else rocks=rocks+1 end
+    for _,b in ipairs(buildings) do
+     local z=screen(b)
+     assert(math.abs(a.x-z.x)>=(g.w+b.w)*.5 or math.abs(a.y-z.y)>=(g.h+b.h)*.5)
+    end
+   end
+   assert(plants>0 and rocks>0)
+   if width==1200 then assert(plants==(id==29 and 2 or 1) and rocks==(id==29 and 3 or 2)) end
    assert(clips==1 and homes==#p.lots and shadows==homes and people==1 and details==1)
    local ids={};for _,q in ipairs(p.lots)do local f=H.form(q);ids[#ids+1]=f.id:sub(-1);assert(q.hub==(f.id=="mature_home_c"))end
    assert(table.concat(ids)==expected and variants.mature_home_c==1 and variants.mature_home_a and variants.mature_home_b)
@@ -62,11 +82,19 @@ local function review(w,id,expected)
    neg(p,"water",true);neg(p,"grazer_body_ratio",nil);neg(p,"biome","savanna");neg(s,"subsistence","general")
    neg(s.technology,"era",2);neg(s.technologies,4,nil);neg(s.science.discoveries,"engineering",nil)
    neg(s.science.discoveries,"engineering",w.meta.year+1)
-  else assert(clips==0 and homes==0 and shadows==0) end
+  else assert(clips==0 and homes==0 and shadows==0 and #grounds==0) end
  end
  assert(Nav.close_settlement(state) and state.view=="civilization" and E.Save.boundary_stamp(w)==stamp)
  print("PASS ordinary current town, both widths",w.meta.seed,w.meta.year,id,expected or "early fallback",stamp)
 end
+-- No illustration of living cover without moisture and a nonzero biomass.
+-- Unconfirmed/mismatched profiles do not reach the GUI.
+local payload={biome="grassland",meadow_moisture=.4,meadow_relief=0,meadow_growth=0}
+for _,k in ipairs({"meadow_moisture","meadow_growth","meadow_relief","biome"}) do
+ local old=payload[k];payload[k]=nil
+ H.margin({},payload,{},0,0,400,300,{},{});payload[k]=old
+end
+H.margin({},payload,{key=1},0,0,400,300,{}, {})
 for _,c in ipairs({{20841071,627,29,75,"046d14b7","cbababaaa"},{1047290,414,93,70,"31065b6f","cbabab"}})do
  local w=assert(W.new_standard(c[1],true,true));local early,turns=nil,0
  repeat

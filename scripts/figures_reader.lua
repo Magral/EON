@@ -192,7 +192,7 @@ function M.navigation(line,focus,year)
 end
 
 -- Dates already stored on the figure; aging_year is never a death date.
-function M.life_labels(v,year)
+function M.life_labels(v,year,brief)
     local p,line=v.person,v.line
     local labels={}
     if not positive_id(year) or not positive_id(p.first_seen) or p.first_seen>year then return labels end
@@ -203,12 +203,16 @@ function M.life_labels(v,year)
         and (not line.untraced or positive_id(line.untraced) and line.untraced>p.death_year)
     local stop=require("scripts.figure_observation_end").last(line,p)
     local lost=p.status=="untraced" and positive_id(stop) and stop>p.first_seen and stop<=year and not p.death_year
-    if born and positive_id(p.adult_year) and p.adult_year>p.birth_year and p.adult_year<=year
+    if not brief and born and positive_id(p.adult_year) and p.adult_year>p.birth_year and p.adult_year<=year
         and (p.status=="resident" or dead and p.death_year>p.adult_year or lost and stop>p.adult_year) then
         labels[#labels+1]="Зрелость: "..p.adult_year
     end
     if dead then labels[#labels+1]="Смерть: "..p.death_year
-    elseif lost then labels[#labels+1]=(p.end_reason=="sample_capacity" and type(p.sample_last_confirmed)=="number" and ("Последняя запись: "..p.sample_last_confirmed.." · учёт прерван: "..stop) or "След потерян: "..stop) end
+    elseif lost then
+        if p.end_reason=="sample_capacity" and type(p.sample_last_confirmed)=="number" then
+            labels[#labels+1]=(brief and "Учёт прерван: " or "Последняя запись: "..p.sample_last_confirmed.." · учёт прерван: ")..stop
+        else labels[#labels+1]="След потерян: "..stop end
+    end
     return labels
 end
 
