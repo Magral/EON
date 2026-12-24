@@ -23,6 +23,14 @@ local function run(seed,last,file)
  local era=Era.resolve(w,l,l.people[1],Era.date(w,l,l.people[1]))
  assert(era and era.source and era.kit)
  local function personal_era(p)
+  -- Shelun actually lived through the founding of the filtration beds.
+  -- His archive in year 128 must show the supported 119 look, not 125 (death).
+  if seed==3874973 and p.id=="lineage.civilization_1.2" and l.portrait_base.body=="filter_a_risen" then
+   assert(p.death_year==125 and p.adult_year==103)
+   local source=assert(Era.date(w,l,p,142))
+   assert(source.year==119)
+   return assert(Era.resolve(w,l,p,source))
+  end
   local when=Era.date(w,l,p)
   if when and p.adult_year and p.adult_year<=when.year then return Era.resolve(w,l,p,when) end
  end
@@ -39,7 +47,9 @@ local function run(seed,last,file)
   else
    assert(fit and fit.w>=38 and fit.h==fit.w and d<=56,"unframed wildlife thumbnail")
    local expected=personal_era(p)
-   assert(fit.citizen==F.civic_frame(l,p,expected) and (fit.citizen or F.reconstructed_body(l,p)))
+   local grazing=f.body=="grazer_upright" or f.body=="grazer_hump"
+   assert((not not fit.grazer_thumb)==grazing)
+   assert(fit.citizen==(not grazing and F.civic_frame(l,p,expected)) and (fit.citizen or F.reconstructed_body(l,p)))
    assert((look and look.source)==(expected and expected.source) and (look and look.year)==(expected and expected.year))
    members[p]=(members[p] or 0)+1
   end

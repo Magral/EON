@@ -607,6 +607,7 @@ local function draw_space(self, g, center_x, center_y, frame_width, frame_height
         local node = add_box(self, center_x, center_y, frame_width or g.grid_width + 26,
             frame_height or g.planet_diameter + 10, tint or vmath.vector4(1, 1, 1, 1))
         gui.set_texture(node, name)
+        return node
     end
 end
 
@@ -645,6 +646,7 @@ local function draw_atmospheric_rim(self, center_x, center_y, diameter)
     local extent=diameter*PlanetAtmosphere.RIM_SCALE
     local node=add_box(self,center_x,center_y,extent,extent,vmath.vector4(1,1,1,1))
     gui.set_texture(node,name)
+    return node
 end
 
 -- Hold at most one weather raster job. Keep existing same-world clouds
@@ -1025,12 +1027,22 @@ local function draw_planet_modes(self,g,legend)
     add_text(self,g.map_left+g.grid_width*.5,g.legend_y,legend,.49,COLORS.muted)
 end
 
+-- The original round globe already owns these two bounded textures. The
+-- authoritative Pixel mesh must not drop its optical surround when it takes
+-- over. These boxes are decorative (never region picks or hit targets).
+local function pixel_backdrop(self,g,x,y,radius)
+    local sky=draw_space(self,g,(g.margin+g.map_end)*.5,(g.map_near_top+g.map_near_bottom)*.5,
+        g.map_end-g.margin,g.map_near_top-g.map_near_bottom)
+    local rim=draw_atmospheric_rim(self,x,y,radius*2)
+    return {sky=sky,rim=rim,rim_scale=PlanetAtmosphere.RIM_SCALE}
+end
+
 local function draw_map(self, g)
     local species = selected_species(self)
     local map = self.world.planet.map
     self.map_geometry = g
     if require("pixel.scene").draw(self,g,{pie=add_pie,box=add_box,modes=draw_planet_modes,
-        archival_delivery=self.history_visit_delivery~=nil,species=species,portrait=add_species_portrait,
+        archival_delivery=self.history_visit_delivery~=nil,species=species,portrait=add_species_portrait,backdrop=pixel_backdrop,
         theme=function()
             return require("pixel.theme").pack(Observatory.layer_values(self.world,self.layer),
                 function(v) return layer_color(self.layer,v) end)
@@ -1718,6 +1730,17 @@ local function local_population(value)
     return value > 0 and value < 1 and "<1" or integer(value)
 end
 
+-- Only whole atlas paintings can occupy the spare width in the local
+-- orbit rail. Multipart poses and unreconstructed taxa retain their old
+-- square envelope. The height is owned by the existing picture row.
+local function local_portrait_rail_fit(diameter,tile_width,ratio,parts)
+    local width=diameter*.91
+    if ratio and not parts then
+        width=math.max(width,math.min(tile_width-14,diameter*.92*ratio))
+    end
+    return width,math.max(diameter+2,width+4)
+end
+
 local function draw_region_panel(self, g)
     if self.layer=="biome" and self.world.planet.shaorn_origin then
         local panel=require "scripts.shaorn_crossing_panel"
@@ -1801,7 +1824,19 @@ local function draw_region_panel(self, g)
         add_pie(self,pos,hero_y,disc,disc,shell)
         local filter=CivicIllustration.is_aquatic_filter(resident.id)
         local resident_label,ice_hides_homes
-        if filter then
+        local resident_site=self.world.planet.map.regions[self.selected_region]
+        local recorded,aspect=CivicIllustration.local_resident_plate(self.world,resident_site,local_city,local_society,resident)
+        if recorded then
+            -- Neutral registered population plate, fitted without cropping;
+            -- do not silently dress a village in the named founder's kit.
+            local h=math.min(disc*.93,disc*.98/aspect)
+            CivicIllustration.paint_local_plate(self,recorded,pos,hero_y,h*aspect,h,add_box)
+            resident_label="РЕКОНСТРУКЦИЯ"
+            if filter then ice_hides_homes=require("pixel.scene").ground_ice(self)==local_city.id end
+        elseif CivicIllustration.is_nested_fern(resident) then
+            self.nodes[#self.nodes+1]=StoryFauna.unrecorded(pos,hero_y,disc-4,{notice=true})
+            resident_label="ОБЛИК НЕ ПОДТВЕРЖДЁН"
+        elseif filter then
             local site=self.world.planet.map.regions[self.selected_region]
             local ratio,founded=CivicIllustration.filter_settlement_ratio(self.world,site,local_city,local_society,resident)
             if ratio then
@@ -2026,10 +2061,12 @@ local function draw_region_panel(self, g)
             self.buttons[#self.buttons+1]={node=tile,action="local_species_"..item.index}
             add_box(self,x,122,tile_width-7,64,active and vmath.vector4(.069,.129,.135,1) or shell)
             local diameter=math.min(35,tile_width-12)
-            local medallion=add_pie(self,x,136.5,diameter+2,diameter+2,tint)
-            gui.set_inner_radius(medallion,diameter*.5)
+            local _,ratio,_,_,parts=StoryFauna.shape(item.species,self.world.meta.seed)
+            local portrait_width,rim_width=local_portrait_rail_fit(diameter,tile_width,ratio,parts)
+            local medallion=add_pie(self,x,136.5,rim_width,diameter+2,tint)
+            gui.set_inner_radius(medallion,rim_width*.5-1)
             add_species_portrait(self,item.species,x,136.5,diameter,true,nil,
-                {portrait=true,max_width=diameter*.91})
+                {portrait=true,max_width=portrait_width})
             local name=Story.names.display(self.world.meta.seed,item.species)
             add_text(self,x,112,compact_species_name(name,tile_width-11,.44),.44,active and COLORS.selected or COLORS.text)
             local amount=HabitatReadout.model_population(item.population)
@@ -2075,7 +2112,8 @@ local function draw_region_panel(self, g)
             local tile=add_box(self,x,101,tile_width-5,28,active and COLORS.accent_dark or COLORS.panel_alt)
             self.buttons[#self.buttons+1]={node=tile,action="local_species_"..item.index}
             if active then add_box(self,x,88,tile_width-8,2,COLORS.selected) end
-            add_atlas_image(self,x-tile_width*.25,102,18,18,species_art_role(item.species.role),.25)
+            -- This button selects an individual taxon; diet is not its likeness.
+            add_species_portrait(self,item.species,x-tile_width*.25,102,18,true,nil,{portrait=true,max_width=18})
             local amount=HabitatReadout.model_population(item.population)
             text_at(x+tile_width*.5-5,106,amount,readout_scale(amount,tile_width*.75-16,.41),
                 active and COLORS.selected or COLORS.text,gui.PIVOT_E)
@@ -3134,6 +3172,9 @@ local function draw_civilization_hero(self,g,region,settlement,society)
     local x=(g.margin+g.side_left-18)*.5
     local w=g.side_left-18-g.margin
     local top,bottom=g.height-78,73
+    local journal=require "scripts.chronicle_everyday_issue"
+    local today=journal.card(self.world,"society",society.id,region.id,w)
+    if today then journal.draw(today,self,x,bottom,w,{box=add_box,text=add_text,colors=COLORS});bottom=bottom+today.h+2 end
     local y,h=(top+bottom)*.5,top-bottom
     add_box(self,x,y,w+2,h+2,COLORS.border)
     add_box(self,x,y,w,h,COLORS.panel_alt)
@@ -3174,6 +3215,16 @@ local CIVILIZATION_EMPTY={
     biosphere={"Жизнь есть\nОбществ пока нет","Пока известны только виды","Жизнь есть, обществ пока нет.","Наблюдения за видами не означают, что возникло общество.","НЕТ ЗАПИСЕЙ","НЕТ ЗАПИСЕЙ"},
     unobserved={"Обществ не\nобнаружено","Нет записей о живых видах","Обществ не обнаружено.","Нет записей о живых видах.","НЕТ ЗАПИСЕЙ","НЕТ ЗАПИСЕЙ"},
 }
+-- The era card has four fixed-height lines. Keep their true labels on
+-- one line, measuring the existing font rather than hoping that an automatic
+-- wrap will not run into the next row. Scale only the typography.
+local function civilization_era_line(self,x,y,label,width,height,preferred,color)
+    local metric=resource.get_text_metrics(gui.get_font_resource("default"),label)
+    local scale=math.min(preferred,(width-4)/(1.3*math.max(1,metric.width)),
+        height/(1.3*math.max(1,metric.height)))
+    return add_text(self,x,y,label,scale,color)
+end
+
 local function draw_civilization_panel(self,g,c,living,settlement,scene_region,show_map,scene_society)
     self.shore_survey_anchor=nil
     local community=require("pixel.observations").k2_habitat(settlement,scene_society)
@@ -3210,18 +3261,18 @@ local function draw_civilization_panel(self,g,c,living,settlement,scene_region,s
             local mark_w=48
             ChronicleArt.topic(self,stage.id,x-frame_w*.5+mark_w*.5+7,y-3,mark_w,36,{box=add_box},true)
             local tx=x+mark_w*.5
-            add_text(self,tx,y+10,"ТЕКУЩАЯ ЭПОХА",.39,color)
-            local title=add_text(self,tx,y-9,stage.name,.49,COLORS.text)
-            gui.set_size(title,vmath.vector3((frame_w-mark_w-15)/(.49*1.3),35,0))
-            gui.set_line_break(title,true)
+            local title_w=frame_w-mark_w-15
+            civilization_era_line(self,tx,y+10,"ТЕКУЩАЯ ЭПОХА",title_w,12,.46,color)
+            civilization_era_line(self,tx,y-9,stage.name,title_w,16,.60,COLORS.text)
         else
-            add_text(self,x,y+1,"ЭПОХА НЕ ЗАПИСАНА",.41,COLORS.muted)
+            civilization_era_line(self,x,y+1,"ЭПОХА НЕ ЗАПИСАНА",frame_w-12,14,.47,COLORS.muted)
         end
         local label=mastered or "Нет записей об изобретениях"
-        if mastered then add_text(self,x,y-28,"ОСВОЕННАЯ ТЕХНОЛОГИЯ",.34,COLORS.muted) end
-        local science=add_text(self,x,y-(mastered and 41 or 35),label,.43,mastered and COLORS.accent or COLORS.muted)
-        gui.set_size(science,vmath.vector3((frame_w-12)/(.43*1.3),31,0))
-        gui.set_line_break(science,true)
+        if mastered then
+            civilization_era_line(self,x,y-28,"ОСВОЕННАЯ ТЕХНОЛОГИЯ",frame_w-12,11,.43,COLORS.muted)
+        end
+        civilization_era_line(self,x,y-(mastered and 41 or 35),label,frame_w-12,13.5,.53,
+            mastered and COLORS.accent or COLORS.muted)
         local offer,receipt
         if community=="tidal" then
             offer,receipt=require("scripts.k2_tidal_survey_panel").read(self.world,scene_region.id,settlement.id)
@@ -3434,6 +3485,12 @@ local function draw_settlement_close(self, g)
 
     local scene_width = g.width - margin * 2
     local scene_top,scene_bottom = g.height - 98, 102
+    local journal=require "scripts.chronicle_everyday_issue"
+    -- Visiting an old chapter can leave the map for its settlement while the
+    -- return link is still active. Do not mix today's note into that visit.
+    local today=not (self.history_visit or self.story_map)
+        and journal.card(self.world,"town",settlement.id,region_id,scene_width)
+    if today then journal.draw(today,self,title_x,scene_bottom,scene_width,{box=add_box,text=add_text,colors=COLORS});scene_bottom=scene_bottom+today.h+2 end
     local scene_h = scene_top - scene_bottom
     local scene_y = (scene_top + scene_bottom)*.5
     add_box(self, title_x, scene_y, scene_width+2, scene_h+2,COLORS.border)
@@ -3548,7 +3605,8 @@ local function draw_technology_panel(self,g)
         for index=1,math.min(3,#species) do
             local item=species[index]
             local sx=x+(index-2)*w*.30
-            add_atlas_image(self,sx,y-310,44,44,species_art_role(item.role),.25)
+            -- Same resident recipe as the species dossier; unsupported taxa get its neutral plate.
+            add_species_portrait(self,item,sx,y-310,44,true,nil,{portrait=true,max_width=44})
             local node=add_text(self,sx,y-340,Story.names.display(self.world.meta.seed,item),.43,COLORS.text)
             gui.set_size(node,vmath.vector3(w*.28/.43,18,0))
             add_text(self,sx,y-360,Story.names.diet_label(item.role)..
@@ -4109,6 +4167,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         add_button(self,left+89,heading,162,29,"НАЗАД К ЗАПИСИ","deed_outcome_return",false)
     elseif require("scripts.technology_provenance").back_at(self,event) then
         add_button(self,left+79,heading,142,29,"К ЭПОХАМ","technology_provenance_back",false)
+    elseif event.kind=="founding" and self.turn_clock and not self.founding_read and not self.story_book
+        and not self.figure_origin and require("scripts.civilization_turn_situations").enabled(self.world)
+        and require("scripts.chronicle_prologue").is_first(self.world,event) then
+        add_button(self,left+79,heading,142,29,"К ПРОЛОГУ","history_filter_prologue",false)
     end
     add_box(self,cx,heading-192,w,315,COLORS.panel)
     add_box(self,cx,heading-35,w,2,ink)
@@ -4247,6 +4309,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     elseif founders_work and require("scripts.chronicle_founders_work").draw(self,ix,heading-192,image_width,287,
         founders_work,{box=add_box,text=add_text,button=add_button,colors=COLORS}) then
         -- The portrait is a reconstruction of the paid participant, not the invention.
+    elseif (event.kind=="government" or event.kind=="scientific_discovery" or event.kind=="revival")
+        and require("scripts.chronicle_evidence_art").draw(self,event,ix,heading-192,image_width,287,
+        {box=add_box,text=add_text,colors=COLORS}) then
+        -- The caption identifies the recorded time, region and role of this site.
     elseif chapter_inheritance and require("scripts.chronicle_inheritance").draw(self,chapter_inheritance,ix,heading-192,image_width,287,
         {box=add_box,text=add_text,colors=COLORS}) then
         -- Terrain depicts the archived locations today, never a migration.
@@ -4317,11 +4383,39 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         voice_title=move_story.title or voice_title
         voice_body=move_story.body or voice_body
     end
+    -- A second reading, never a replacement for the ordinary chapter.
+    self.house_arc_offer=nil
+    local house_arc,arc_open
+    if project and w>=890 then
+        local editor=require "scripts.chronicle_house_arc"
+        house_arc=editor.read(self.world,event,project,founders_work)
+        if house_arc then
+            local function fits(value,scale,limit)
+                return resource.get_text_metrics(gui.get_font_resource("default"),value,
+                    {width=(tw-22)/(scale*1.3),line_break=true,leading=1}).height*scale*1.3<=limit
+            end
+            if fits(house_arc.thread,.74,26) and fits(house_arc.text,.55,87) then
+                self.house_arc_offer={w=self.world,e=event,slot=self.world_index}
+                arc_open=editor.active(self,event)
+                add_button(self,left+w-82,heading,156,29,arc_open and "К СОБЫТИЮ" or "О РОДЕ","chronicle_house_arc",false)
+            end
+        end
+    end
+    local expanded=require("scripts.chronicle_deep_reader").panel(self,event,
+        {w=w,tw=tw,x=tx,top=heading,right=left+w},
+        {button=add_button,label=add_text,ink=COLORS.selected,
+         hit=function(s,x,y,width,height)return add_box(s,x,y,width,height,vmath.vector4(0,0,0,0))end,
+         line=function(s,x,y,width,text,scale,h)
+             local node=history_wrap(s,x,y,width,text,scale,COLORS.text)
+             gui.set_size(node,vmath.vector3(width/(scale*1.3),h/(scale*1.3)+2,0));gui.set_pivot(node,gui.PIVOT_NW)
+         end})
+    if not expanded then
     local stamp="ГОД "..event.year.."  ·  "..(discovery and discovery.society and compact_species_name(discovery.society,tw-100,.53) or place)
     if origin_scene then stamp=stamp.."  ·  ЖИТЕЛЕЙ: "..event.society_origin.headcount end
     if edit and edit.region and edit.family then stamp=stamp.."  ·  РЕГИОН "..edit.region end
+    if arc_open then stamp="РОД «"..house_arc.line.."»  ·  "..house_arc.span end
     add_text(self,tx,heading-62,stamp,.53,COLORS.accent)
-    history_wrap(self,tx,heading-83,tw,origin_scene and "Первые жители" or founder and Story.names.display(self.world.meta.seed,founder)
+    history_wrap(self,tx,heading-83,tw,arc_open and house_arc.thread or origin_scene and "Первые жители" or founder and Story.names.display(self.world.meta.seed,founder)
         or site and site.dispersal and K2History.title() or reserve_scene and reserve_scene.title or voice_title
         or disaster and disaster.title or milestone and milestone.title or edit and edit.family and edit.title
         or rebuilding and rebuilding.title or project and project.title or discovery and discovery.title or practice and event.detail or event.title,.74,COLORS.selected)
@@ -4344,6 +4438,55 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     if not (visible_cause and visible_effect) then
         exchange,exchange_kind=require("scripts.chronicle_exchange_scene").read(self,event,project)
     end
+    -- Separate a paid result from the promise that made it possible.
+    if not exchange and project and description==project.body and (event.kind=="passage_traded" or event.kind=="passage_trained"
+        or event.kind=="strategic_finished" and event.data and event.data.family=="dissemination") then
+        local text,note=require("scripts.chronicle_choice_consequences").read(self.world,event,project)
+        if text then
+            local function fits(value,width,scale,limit)
+                local m=resource.get_text_metrics(gui.get_font_resource("default"),value,
+                    {width=width/(scale*1.3),line_break=true,leading=1})
+                return m and m.height>0 and math.ceil(m.height*scale*1.3)<=limit
+            end
+            if fits(text,tw,.59,72) and (not note or fits(note,tw-24,.45,30)) then
+                description=text
+                if note then project.record_note=note end
+            end
+        end
+    end
+    -- Civic past: change the prose, not the title, archive links or game clock.
+    if not exchange and (event.kind=="government" or event.kind=="scientific_discovery" or event.kind=="revival") then
+        local civic=require "scripts.chronicle_civic_scenes"
+        if description==civic.original(self.world,event) then
+            description=require("scripts.chronicle_literary").fit(self.world,event,project,tw,.59,68,
+                function(text,width)
+                    return resource.get_text_metrics(gui.get_font_resource("default"),text,
+                        {width=width,line_break=true,leading=1}).height
+                end) or description
+        end
+    end
+    -- Retain documentary project prose/links. A named conclusion belongs only
+    -- to its closing record. Measurements without a Chronicle anchor stay out.
+    if practice and description==practice or project and project.paid_entry
+        and (event.kind=="strategic_finished" or event.kind=="strategic_failed")
+        and not project.record_note and not (visible_cause and visible_effect) then
+        local function measured(value,width)
+            return resource.get_text_metrics(gui.get_font_resource("default"),value,
+                {width=width,line_break=true,leading=1}).height
+        end
+        local editor=require "scripts.chronicle_literary"
+        if practice and description==practice then
+            description=editor.fit(self.world,event,nil,tw,.59,76,measured) or description
+        else
+            local prose=editor.fit(self.world,event,project,tw-28,.61,74,measured)
+            -- If the ordinary record below the scene would cover its first
+            -- link button, don't create an extra paragraph.
+            if prose and math.ceil(measured(description,(tw-28)/(.52*1.3))*.52*1.3)<=67 then
+                exchange,exchange_kind=prose,"house_outcome"
+            end
+        end
+    end
+    if arc_open then exchange=nil end
     if exchange then
         local function prose(y,body,scale,tint)
             local node=history_wrap(self,tx-tw*.5+14,y,tw-28,body,scale,tint)
@@ -4358,7 +4501,22 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             self.last_exchange_scene=event
             print(("EON CHRONICLE EXCHANGE SCENE id=%d kind=%s"):format(event.id,exchange_kind))
         end
+    elseif arc_open then
+        history_wrap(self,tx,heading-141,tw-22,house_arc.text,.55,COLORS.text)
     else
+        -- Improve bare archive captions only; keep composed scenes and receipts.
+        if not (project or milestone or practice or rebuilding or discovery or origin_scene or observed or disaster
+            or chapter_inheritance or reserve_scene or voice_body or edit and edit.family) then
+            local prose=require "scripts.chronicle_local_voice"
+            if prose.kind(event) and description==ChronicleView.detail(event,self.world)
+                and (description==event.subject_name or not description:find("[.!?]")) then
+                local scale=reading_only and .69 or .59
+                description=prose.fit(self.world,event,tw,scale,function(value,width)
+                    return resource.get_text_metrics(gui.get_font_resource("default"),value,
+                        {width=width,line_break=true,leading=1}).height
+                end) or description
+            end
+        end
         history_wrap(self,tx,society_phase and heading-149 or reserve_scene and heading-122 or heading-133,
             tw,description,reading_only and .69 or .59,COLORS.text)
         if project and project.record_note then
@@ -4394,8 +4552,18 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
         end
     end
 
-    local function draw_link(y,label,target,caption)
-        add_button(self,tx,y,tw,31,label.." · ГОД "..target.year,"history_event_"..target.id,false)
+    local function draw_link(y,label,target,caption,compact)
+        local title=label.." · ГОД "..target.year
+        local width=tw
+        if compact then
+            -- A lone terrain-memory link is a secondary action, not a banner.
+            -- Match add_button's archive text scale and keep its touch height.
+            local metrics=resource.get_text_metrics(gui.get_font_resource("default"),title)
+            if metrics and type(metrics.width)=="number" and metrics.width>0 then
+                width=math.min(tw,math.max(240,math.ceil(metrics.width*.58*1.3)+36))
+            end
+        end
+        add_button(self,tx,y,width,31,title,"history_event_"..target.id,false)
         local outcome=not caption and ChronicleView.project_result(target)
         history_wrap(self,tx,y-20,tw,caption or outcome and outcome.title or target.title,.48,COLORS.muted)
     end
@@ -4421,7 +4589,7 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     elseif event.related_id then
         add_text(self,tx,exchange and heading-313 or heading-219,"Ранняя запись больше не хранится.",.49,COLORS.muted)
     elseif terrain_memory and not visible_effect then
-        draw_link(heading-219,terrain_memory.label,terrain_memory.anchor,"Ранняя запись об этом месте")
+        draw_link(heading-219,terrain_memory.label,terrain_memory.anchor,"Ранняя запись об этом месте",true)
     end
     if effect and not (grouped and grouped.lookup[effect.id]) then
         local effect_y=exchange and heading-313
@@ -4453,9 +4621,17 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
             draw_link(effect_y or (disaster and heading-322 or heading-281),disaster and "СВЯЗАННАЯ ЗАПИСЬ" or "ПОСЛЕДСТВИЕ",effect)
         end
     end
+    -- This row is below the existing body; no title, turn action or relation is replaced.
+    if observed and (event.kind=="school" or event.kind=="university" or event.kind=="settlement")
+        and not (cause or effect or event.related_id or move_story or project or exchange
+            or terrain_memory or disaster or reserve_scene or first or site) and tw>=340 then
+        local prior,label,caption=ChronicleView.editorial_link(self.world,event)
+        if prior then draw_link(heading-292,label,prior,caption) end
+    end
     if move_story and move_story.origin and not visible_effect then
         draw_link(visible_cause and heading-281 or heading-219,"ОСНОВАНИЕ ПОСЁЛКА",move_story.origin,"Запись о переселенцах")
     end
+    end -- expanded prose replaces just the right page; footer actions stay in place
     if grouped then
         if self.history_group_anchor~=event.id then
             self.history_group_anchor,self.history_group_first=event.id,1
@@ -4801,8 +4977,7 @@ local function draw_figures_reader(self,g)
     local species,origin_year=ChronicleArt.origin(self.world,line.species_id,person.first_seen)
     local file=StoryFauna.shape(species,self.world.meta.seed)
     local epoch_style=require "scripts.figure_epoch_style"
-    local when=epoch_style.date(self.world,line,person,self.figure_actor_event or origin and origin.id)
-    local epoch=epoch_style.resolve(self.world,line,person,when)
+    local when,epoch,archived_look=epoch_style.personal_look(self.world,line,person,self.figure_actor_event or origin and origin.id)
     -- Use the clear space above the species line, without moving or
     -- reducing any name, era label, prose or navigation hit area.
     local fit=not linked and not origin and {w=detail-56,h=124} or nil
@@ -4852,7 +5027,7 @@ local function draw_figures_reader(self,g)
         end
         add_button(self,x,heading-(side_gallery and 111 or 211),w,25,"ОБЛИК ПО ЭПОХАМ","figure_epoch_gallery_open",false)
     else
-        add_text(self,info_x,heading-(split and 107 or 209),portrait and (recipe.young and "МОЛОДОЙ ОБЛИК · РЕКОНСТРУКЦИЯ" or nornik_detail=="face" and "ЛИЦО · РЕКОНСТРУКЦИЯ" or recipe.body and "ОБЛИК ПОСЕЛЕНЦА · РЕКОНСТРУКЦИЯ"
+        add_text(self,info_x,heading-(split and 107 or 209),portrait and (archived_look and "РЕКОНСТРУКЦИЯ · "..epoch.year.." Г." or recipe.young and "МОЛОДОЙ ОБЛИК · РЕКОНСТРУКЦИЯ" or nornik_detail=="face" and "ЛИЦО · РЕКОНСТРУКЦИЯ" or recipe.body and "ОБЛИК ПОСЕЛЕНЦА · РЕКОНСТРУКЦИЯ"
             or epoch and "ОБЛИК ЭПОХИ · РЕКОНСТРУКЦИЯ · "..epoch.year.." Г."
             or "ЛИЧНЫЙ ПОРТРЕТ · ПО ЗАПИСИ РОДА") or species and ("ОБЛИК ПРИ ВОЗНИКНОВЕНИИ ВИДА  ·  "..origin_year.."-Й ГОД")
             or "ИСТОРИЧЕСКИЙ ОБЛИК НЕ РЕКОНСТРУИРОВАН",.40,COLORS.muted)
@@ -4865,11 +5040,11 @@ local function draw_figures_reader(self,g)
         if portrait then print(("EON FIGURE EPOCH id=%s y=%d style=%d form=%d proof=%d"):format(
             person.id,when and when.year or 0,epoch and epoch.kit or 0,epoch and epoch.form or 0,epoch and epoch.source or 0)) end
     end
-    local note,place,later
+    local note,place,later,household
     if not linked then
         local biography=require "scripts.figure_biography"
         if origin then note,place,later=biography.from_founding(self,v)
-        else note,place=biography.read(self,v) end
+        else note,place,household=biography.read(self,v,true) end
     end
     note=note or (linked and FiguresReader.keeper_story(v) or FiguresReader.story(v))
     local dates=not linked and FiguresReader.life_labels(v,self.world.meta.year) or {}
@@ -4886,7 +5061,27 @@ local function draw_figures_reader(self,g)
         add_text(self,info_x,note_top+3,label,.43,COLORS.accent)
         note_top=note_top-12
     end
-    history_wrap(self,info_x,note_top,info_w,note,.53,COLORS.text)
+    if household then
+        -- Only this optional context uses the space above the kin buttons.
+        -- Never cut a sentence in half or let it cover a family navigation target.
+        local scale=.53
+        local room=note_top-(heading-312)-4
+        local font=gui.get_font_resource("default")
+        local function fits(value)
+            local m=resource.get_text_metrics(font,value,{width=info_w/(scale*1.3),line_break=true,leading=1})
+            return math.ceil(m.height*scale*1.3)<=room
+        end
+        local ok=fits(note)
+        if not ok then scale=.50;ok=fits(note) end
+        if not ok then note="О личных делах этого жителя записей нет.";ok=fits(note) end
+        if ok then
+            local node=history_wrap(self,info_x,note_top,info_w,note,scale,COLORS.text)
+            gui.set_size(node,vmath.vector3(info_w/(scale*1.3),room/(scale*1.3),0))
+            gui.set_leading(node,1)
+        end
+    else
+        history_wrap(self,info_x,note_top,info_w,note,.53,COLORS.text)
+    end
     if not linked and v.parent then
         add_button(self,rx-detail*.24,heading-327,detail*.44,30,
             "РОДИТЕЛЬ · "..line.people[v.parent].name,"figure_member_"..v.parent,false)
@@ -4904,11 +5099,13 @@ local function draw_figures_reader(self,g)
         and require("scripts.strategic_project_panel").house_target(self,line)
     local list_label,back_action=(linked or origin) and "К ГЛАВЕ" or "КО ВСЕЙ ХРОНИКЕ",
         linked and "history_keeper_back" or origin and "history_family_back" or "figure_close"
-    if target then
+    local colony_menu=not linked and not origin and require("scripts.colony_house_reader").available(self.world,line)
+    if target or colony_menu then
         local actions={}
+        if colony_menu then actions[#actions+1]={"МЕСТНЫЕ РОДЫ","colony_open"} end
         if v.line_count>1 then actions[#actions+1]={"ДРУГОЙ РОД  ·  "..v.line_index.."/"..v.line_count,"figure_next_line"} end
         if has_context then actions[#actions+1]={"ДЕЛА ПОСЕЛЕНИЯ","figure_context_open"} end
-        actions[#actions+1]={target.label,"figure_projects",true}
+        if target then actions[#actions+1]={target.label,"figure_projects",true} end
         actions[#actions+1]={list_label,back_action}
         local width=math.min(241,(span-12*(#actions-1))/#actions)
         for i,a in ipairs(actions) do add_button(self,cx+(width+12)*(i-(#actions+1)*.5),59,width,34,a[1],a[2],a[3]) end
@@ -4922,6 +5119,7 @@ local function draw_figures_reader(self,g)
 end
 
 local function draw_history(self, g)
+    if self.colony_page and require("scripts.colony_house_reader").draw(self,g,add_text,add_button,COLORS,add_box) then return end
     if self.history_paid_origin then
         local anchor=self.history_paid_origin
         local e=anchor.world==self.world and anchor.slot==self.world_index and self.history_event==anchor.id and ChronicleView.links(self.world,anchor.id)
@@ -5038,7 +5236,7 @@ local function draw_history(self, g)
     if has_figures then add_button(self,center+150,heading_y,116,29,"РОДЫ","figure_open",false) end
     if self.story_run or self.story_book then add_button(self,center+(has_figures and 290 or 150),heading_y,142,29,
         "НАБЛЮДЕНИЯ","story_notes",false) end
-    local title=add_text(self,g.margin+9,heading_y,"ПЛАНЕТАРНАЯ ХРОНИКА",.70,COLORS.accent)
+    local title=add_text(self,g.margin+9,heading_y,filter=="prologue" and "ПРОЛОГ · ИЗБРАННОЕ" or "ПЛАНЕТАРНАЯ ХРОНИКА",.70,COLORS.accent)
     gui.set_pivot(title,gui.PIVOT_W)
     local epoch=add_text(self,g.width-g.margin-9,heading_y,era,.51,COLORS.muted)
     gui.set_pivot(epoch,gui.PIVOT_E)
@@ -5164,7 +5362,12 @@ local function draw_history(self, g)
     end
 
     if total == 0 then
-        add_text(self, center, heading_y - 110, "Пока нет событий в этой категории.", .55, COLORS.muted)
+        add_text(self, center, heading_y - 110, filter=="prologue" and "Нет подтверждённых записей для пролога." or "Пока нет событий в этой категории.", .55, COLORS.muted)
+    end
+    if self.turn_clock and not self.story_book and require("scripts.civilization_turn_situations").enabled(self.world) then
+        local selected=filter=="prologue"
+        add_button(self,g.margin+73,59,146,30,selected and "ВСЯ ХРОНИКА" or "ПРОЛОГ",
+            selected and "history_filter_all" or "history_filter_prologue",selected)
     end
     if offset > 0 then
         add_button(self, center - 155, 59, 128, 30, "НОВЕЕ", "history_newer", false)
@@ -6209,9 +6412,11 @@ local function release_hidden_illustrations(self)
 end
 
 local function render(self)
+    if self.house_arc_read or self.house_arc_offer then require("scripts.chronicle_house_arc").reconcile(self) end
     local profile = self.profile
     local started = profile and socket.gettime()
     clear_scene(self)
+    if self.deep_offer or self.deep_chapter then require("scripts.chronicle_deep_reader").frame(self) end
     self.shaorn_card_offer,self.current_choice_preview=nil,nil
     self.pixel_map_node=nil;self.pixel_paint=nil
     if self.view~="map" or self.projects_sheet or self.legacy_modal or self.creator_modal and self.world.creator.pending then
@@ -6800,6 +7005,13 @@ local function install_creator_modal_probe(self)
 end
 
 local function apply_action(self, action)
+    if action:sub(1,13)=="deep_chapter_" then return require("scripts.chronicle_deep_reader").action(self,action) end
+    if self.deep_offer or self.deep_chapter then require("scripts.chronicle_deep_reader").clear(self) end
+    if action=="chronicle_house_arc" then return require("scripts.chronicle_house_arc").toggle(self) end
+    self.house_arc_read,self.house_arc_offer=nil,nil
+    if (self.colony_page or action=="colony_open") and require("scripts.colony_house_reader").action(self,action) then
+        self.scene_dirty=true;return
+    end
     if action=="projects_discovery_back" then
         if require("scripts.strategic_project_panel").discovery_return(self) then sync_audio(self) end
         return
@@ -7440,7 +7652,10 @@ local function apply_action(self, action)
             print("EON ANDROID CIVILIZATION MAP "..tostring(self.civ_map_open))
         end
     elseif self.view == "civilization" and action == "view_diplomacy" then
-        self.diplomacy_index = 1
+        -- The panorama can show a fallback town outside the cursor region.
+        local _,_,_,pictured=civilization_presentation(self)
+        self.diplomacy_index=Observatory.diplomacy_entry(Observatory.diplomacy_pairs(self.world),
+            pictured and pictured.id,self.world.meta.year)
         Navigation.show(self, "diplomacy")
     elseif self.view == "diplomacy" and (action == "diplomacy_next" or action == "diplomacy_prev") then
         local count = #Observatory.diplomacy_pairs(self.world)
@@ -7522,6 +7737,10 @@ local function apply_action(self, action)
     elseif string.sub(action,1,15)=="history_filter_" then
         self.history_filter=string.sub(action,16)
         self.history_offset=0
+        if self.history_filter=="prologue" then
+            self.history_event,self.history_reading_site=nil,nil
+            self.school_chapter_origin,self.school_project_link=nil,nil
+        end
     elseif action=="history_newer" then
         self.history_offset=math.max(0,(self.history_offset or 0) - HISTORY_PAGE_SIZE)
     elseif action=="history_older" then
@@ -7746,7 +7965,12 @@ local function apply_action(self, action)
     end
 end
 
+function final(self)
+    window.set_listener(nil)
+end
+
 function init(self)
+    window.set_listener(require("scripts.chronicle_house_arc").window_event)
     self.story_named=true
     self.android = sys.get_sys_info().system_name == "Android"
     msg.post(".", "acquire_input_focus")
@@ -8225,6 +8449,7 @@ function update(self, dt)
 end
 
 function on_input(self, action_id, action)
+    if self.deep_chapter and not self.scene_dirty and action_id==hash("touch") and require("scripts.chronicle_deep_reader").swipe(self,action) then return true end
     if not action.pressed and (self.legacy_modal or self.projects_sheet) then return true end
     if not action.pressed and require("pixel.scene").input(self,action_id,action) then return true end
     if action_id == hash("touch") and action.pressed then

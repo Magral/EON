@@ -1,3 +1,4 @@
+local inspect=...
 local E=require "scripts.eon"
 local W=require "scripts.world_slots"
 local T=require "scripts.civilization_turn"
@@ -78,18 +79,31 @@ end
 local function verify_project_entry(w,region,quote,origin)
     local Panel=require "scripts.strategic_project_panel"
     local old_gui,old_vmath=gui,vmath
-    gui={set_size=function()end,set_line_break=function()end}
+    gui={set_size=function(node,size)node.size=size end,set_line_break=function()end}
     vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
     local function draw(host,width)
         local g={width=width,height=540,margin=18,side_width=width==960 and 268 or 326}
         g.side_left=width-g.side_width-18
-        local buttons,words,active={},{},{}
+        local buttons,words,active,shapes,footer={},{},{},{},nil
         host.buttons={}
         Panel.draw(host,g,{
             box=function()return {}end,colors={},
-            text=function(_,_,_,v)words[#words+1]=v;return {}end,
-            button=function(_,_,_,_,_,label,id,primary)buttons[id],active[id]=label,primary==true end,
+            text=function(_,x,y,v,scale)
+                local node={y=y,scale=scale};shapes[#shapes+1]=node
+                words[#words+1]=v;return node end,
+            button=function(_,x,y,w,h,label,id,primary)
+                buttons[id],active[id]=label,primary==true
+                if id=="projects_list" then footer=y+h/2 end
+                if id:match("^projects_choice_next_") then shapes[#shapes+1]={y=y,height=h} end
+            end,
         })
+        if host.projects_sheet and host.projects_sheet.choice_card_open then
+            assert(footer)
+            for _,n in ipairs(shapes) do
+                local height=n.height or n.size and n.size[2]*n.scale or 12
+                assert(n.y-height/2-footer>=6)
+            end
+        end
         return buttons,table.concat(words," | "),active
     end
     local function host(world)
@@ -106,6 +120,19 @@ local function verify_project_entry(w,region,quote,origin)
         assert(active.projects_open and (nav.projects_open=="ПЕРЕДАЧА ЗНАНИЙ" or nav.projects_open=="ЗНАНИЯ  •"))
         press(h,"projects_open")
         draw(h,width)
+        assert(draw(h,width).projects_choice_card)
+        press(h,"projects_choice_card")
+        local nav,body=draw(h,width)
+        for i=1,3 do
+            if body:find("Исследование и передача знаний",1,true) then break end
+            assert(nav.projects_choice_other);press(h,"projects_choice_other");nav,body=draw(h,width)
+        end
+        assert(body:find("Исследование и передача знаний",1,true) and nav.projects_choice_next_1)
+        press(h,"projects_choice_next_1")
+        assert(h.projects_sheet.quote.family=="dissemination" and h.projects_sheet.quote.field==quote.field)
+        assert(h.projects_sheet.quote.stamp==quote.stamp and E.Save.boundary_stamp(w)==stamp)
+        press(h,"projects_list")
+        h.projects_sheet.page=1;draw(h,width)
         local picked
         for i,row in ipairs(h.projects_sheet.visible) do
             if row.funded and row.quote.key==quote.key then picked=i end
@@ -139,6 +166,14 @@ local function verify_project_entry(w,region,quote,origin)
     for _,row in ipairs(expired.projects_sheet.visible) do assert(not row.funded) end
     gui,vmath=old_gui,old_vmath
     print("FUNDED NEXT ACTION",w.meta.seed,w.meta.year,quote.region,quote.destination,quote.field,origin.year,quote.key,stamp)
+end
+local function choice_summary(w,r)
+    local C=require "scripts.project_choice_card"
+    local items={}
+    for _,q in ipairs(T.strategic_offers(w,r)) do items[#items+1]={flow="project",quote=q} end
+    for _,c in ipairs(C.cards(w,r,T.strategic_journal(w),T.passage_journal(w),items,T.running_projects(w,r))) do
+        if c.label=="Исследование и передача знаний" then return c end
+    end
 end
 local function project_projection(t)
     if type(t)~="table" then return t end
@@ -184,6 +219,8 @@ local function one(seed,first,train,src,dst,offer,done,field,source_id,child_id,
     local source=assert(P.for_transfer(E.Civilization.region(granted,src),field,offer))
     assert(source.ref==completed.ref and source.family=="research" and source.town==r.town)
     verify_project_entry(granted,src,r,source)
+    local summary=assert(choice_summary(granted,src));assert(summary.nexts[1])
+    print("STUDY CARD QUOTE",seed,granted.meta.year,summary.nexts[1].heading,summary.nexts[1].body)
     local prior=assert(E.Save.boundary_stamp(granted))
     local forbidden,error_reason=T.support_project(granted,r,function()return false end)
     assert(not forbidden and error_reason=="strategic_save_failed" and E.Save.boundary_stamp(granted)==prior)
@@ -209,6 +246,22 @@ local function one(seed,first,train,src,dst,offer,done,field,source_id,child_id,
     assert(read.from.town==r.town and read.from.actor==r.actor and read.from.region==src
         and read.to.town==r.other and read.to.actor==r.partner and read.to.region==dst
         and read.field==field and near(read.knowledge,knowledge) and near(read.materials,.05))
+    local result=assert(choice_summary(funded,src))
+    local words={}
+    for _,v in ipairs(result.rows) do words[#words+1]=v.heading.." | "..v.body end
+    local lines=table.concat(words,"\n")
+    assert(lines:find("ПЕРЕДАЧА СОСТОЯЛАСЬ",1,true) and lines:find("Регион "..dst,1,true))
+    print("STUDY CARD",seed,funded.meta.year,lines);io.flush()
+    local further=has(funded,src,"dissemination")
+    if result.nexts[1] and further then
+        local active_origin=assert(P.for_transfer(E.Civilization.region(funded,src),field,funded.meta.year))
+        verify_project_entry(funded,src,further,active_origin)
+    end
+    local corrupt=copy(funded)
+    local transfer_chapter=assert(chapter(corrupt,transfer.data.id))
+    transfer_chapter.data.measure.last.research_source=nil
+    local guarded=assert(choice_summary(corrupt,src))
+    for _,v in ipairs(guarded.rows) do assert(not v.heading:find("ПЕРЕДАЧА СОСТОЯЛАСЬ",1,true)) end
     local cut_raw=copy(funded)
     for i=#cut_raw.chronicle.strategic_projects.journal,1,-1 do
         if cut_raw.chronicle.strategic_projects.journal[i].data.id==author.data.id then
@@ -223,6 +276,7 @@ local function one(seed,first,train,src,dst,offer,done,field,source_id,child_id,
     print("FUNDED SOURCE",seed,a.id,a.ref,b.id,b.ref,learned.research_source.town,
         learned.research_source.actor,learned.research_source.field,learned.knowledge)
 
+    if type(inspect)=="function" then inspect(funded,b,"shared")end
     if not test_edges then return end
     local no_access=copy(a);no_access.data.measure.funded_access_opened=nil
     assert(not assert(View.read(no_access)).body:find("поделиться",1,true))

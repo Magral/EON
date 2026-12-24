@@ -93,6 +93,28 @@ void main(){
     vec3 coat_color=mix(base,vec3(lum),.38)*fig_ratio*mix(.81,1.22,figure_mark.y);
     vec3 ink=mix(base,mantle_color,mantle*.70*light);
     ink=mix(ink,coat_color,coat*.91*light);
+    // Risen swimmers have the same head plate, but the coat field is
+    // centred on the torso. At a face stamp almost none of that personal
+    // pattern is visible. Reuse its saved mark parameters on this particular
+    // painted shield; no change to anatomy, eyes, gills, alpha or grip.
+    // Coordinate path follows the arc behind the eye on the 896x540 plate.
+    if(abs(figure_mark.z-.12)<.025){
+        vec2 head=p-vec2(.130,.282);
+        float arc=head.y-.31*head.x-.006*sin(head.x*38.);
+        float offset=(figure_mark.y-.5)*.021;
+        float half_width=.019+.009*family_ink.w;
+        float split=smoothstep(.22,.62,figure_mark.x);
+        float field=spot(p,vec2(.130,.282),vec2(.083,.080));
+        float first=1.-smoothstep(half_width*.40,half_width,abs(arc-offset+.006*split));
+        float second=1.-smoothstep(half_width*.28,half_width*.80,abs(arc-offset-.040));
+        float pattern=field*max(first*(1.-.24*split),second*split);
+        // Shade the existing material instead of painting a flat insignia.
+        // Fine original pigment and facial features are preserved.
+        float eye_guard=1.-spot(p,vec2(.192,.296),vec2(.047,.056));
+        float signal=pattern*smoothstep(.07,.25,lum)*eye_guard*smoothstep(.239,.257,p.y);
+        ink=mix(ink,ink*.62,signal*(1.-split));
+        ink=mix(ink,ink*1.65,signal*split);
+    }
     // On the broad grazer, the heavy brow and rounded grasping pads
     // fall into the same midtone at portrait size. Keep the painted
     // glints, eyes and digits: grade only these fixed regions, never alpha,

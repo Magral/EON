@@ -1,3 +1,4 @@
+local inspect=...
 local E=require "scripts.eon"
 local W=require "scripts.world_slots"
 local T=require "scripts.civilization_turn"
@@ -358,6 +359,7 @@ for _,case in ipairs({{m,"passage_traded","Договор принёс мате�
     assert(not Scene.read({world=remembered,world_index=1},finish,Chronicle.project_result(finish,saved_entries)),
         "contract delivery and school visit are different narrative families")
     assert(not DeliveryMap.read(remembered,source),"do not mix a paired treaty chapter with the separate delivery")
+    if type(inspect)=="function" then inspect(remembered,finish,"pact")end
     if kind=="passage_traded" then
         local c=assert(DeliveryMap.read(remembered,finish))
         assert(c.entry==finish.id and c.year==493 and c.goods=="materials"
@@ -566,3 +568,70 @@ end
 expire_variant(dry_end,at_limit,zero)
 expire_variant(dry_end,function(w,j) at_limit(w,j);drop(j,"passage_signed") end)
 print("PASSAGE EXPIRY STORIES",used_up.meta.seed,ending(used_up).id,dry_end.meta.seed,ending(dry_end).id)
+
+local Choice=require "scripts.project_choice_card"
+local Panel=require "scripts.strategic_project_panel"
+local function card(world,region)
+    local before=assert(stamp(world))
+    local c=assert(Choice.read(world,region,T.strategic_journal(world),T.passage_journal(world),View.entries(world,region),T.running_projects(world,region)))
+    assert(stamp(world)==before)
+    local all={}
+    for _,row in ipairs(c.rows) do all[#all+1]=row.heading.." | "..row.body end
+    for _,q in ipairs(c.nexts) do all[#all+1]=q.heading.." | "..q.body end
+    all[#all+1]=c.note or ""
+    local fulltext=table.concat(all,"\n")
+    print("CHOICE CARD",world.meta.seed,world.meta.year,region,fulltext)
+    return c,fulltext
+end
+local _,available=card(w,60)
+assert(available:find("ИСПОЛНЕНО",1,true) and available:find("0,08",1,true)
+    and available:find("Материалы",1,true) and available:find("Обучение: энергетика",1,true))
+local mc,mt=card(m,60);local sc,st=card(s,60)
+assert(mt:find("Получено",1,true) and mt:find("казны",1,true) and not mt:find("Исследования +",1,true))
+assert(st:find("Исследования +",1,true) and not st:find("Получено",1,true))
+local _,ft=card(failed,12)
+assert(ft:find("НЕ ЗАВЕРШЕНО",1,true) and ft:find("1 из 2",1,true) and ft:find("0,04",1,true) and ft:find("Договор по этой поддержке не открыт",1,true))
+local _,dt=card(dry_end,92)
+assert(dt:find("ПРАВО УТРАЧЕНО",1,true) and not dt:find("ИСПОЛНЕНА РАБОТА",1,true))
+E.Chronicle.collect(r)
+local _,rf=card(r,60);assert(rf:find("ОТКАЗ",1,true) and rf:find("Право не получено",1,true))
+-- Malformed or evicted origin, corrupted raw receipt, duplicate signature:
+-- the card fails closed rather than inventing the player's choice.
+local function no_card(world,region)
+    assert(not Choice.read(world,region,T.strategic_journal(world),T.passage_journal(world),View.entries(world,region),T.running_projects(world,region)))
+end
+local corrupt=copy(m);local bad=assert(find(ledger(corrupt),"kind","passage_traded"));bad.data.measure.amount=bad.data.measure.amount+1
+no_card(corrupt,60)
+corrupt=copy(w);drop(corrupt.chronicle.strategic_projects.journal,"strategic_supported");no_card(corrupt,60)
+corrupt=copy(m);table.insert(ledger(corrupt),copy(assert(find(ledger(corrupt),"kind","passage_signed"))));no_card(corrupt,60)
+-- Controlled denial above changes attitude deliberately; it is NOT a natural denial.
+-- Check read-only opening and a concrete quote through the real ordinary list.
+local function ui_card(world,region,width)
+    local s={world=world,world_index=1,selected_region=region,view="map",layer="biome",turn_clock=true,buttons={}}
+    local before=stamp(world)
+    local texts,buttons={},{}
+    local function draw()
+        texts,buttons={},{};s.buttons={}
+        Panel.draw(s,{width=width,height=540,margin=17,side_left=654,side_width=280},{
+            colors={},box=function()return {}end,
+            text=function(_,x,y,line) assert(y>0 and y<540);texts[#texts+1]=line;return {}end,
+            button=function(_,x,y,ww,hh,line,action) assert(y-hh/2>=0 and y+hh/2<=540);buttons[action]=true;return {}end})
+    end
+    local function no_save() error("read only") end
+    draw();assert(buttons.projects_open);Panel.action(s,"projects_open",no_save);draw()
+    assert(buttons.projects_choice_card);Panel.action(s,"projects_choice_card",no_save);draw()
+    assert(buttons.projects_list and table.concat(texts,"|"):find("ПОСЛЕДСТВИЯ МОЕГО ВЫБОРА",1,true))
+    if buttons.projects_choice_next_1 then
+        Panel.action(s,"projects_choice_next_1",no_save)
+        assert(s.projects_sheet.quote and s.projects_sheet.quote.project==mc.id)
+    end
+    Panel.action(s,"projects_list",no_save);draw();assert(buttons.projects_choice_card)
+    assert(stamp(world)==before)
+end
+gui={set_size=function()end,set_line_break=function()end};vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
+for _,width in ipairs{960,1200} do
+    ui_card(w,60,width);ui_card(m,60,width);ui_card(s,60,width);ui_card(failed,12,width);ui_card(dry_end,92,width)
+end
+print("CHOICE CARD VERIFIED", "two ordinary widths, material/education branches, failure/expiry/refusal, read-only quote navigation")
+
+require("tests.project_choice_card_layout")(w,60,59)

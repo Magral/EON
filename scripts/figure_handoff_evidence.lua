@@ -6,7 +6,7 @@ local M={}
 local function key(s) return type(s)=="string" and #s>0 and #s<=256 end
 local function adult(p,y)
     return type(p.adult_year)=="number" and p.first_seen<=p.adult_year and p.adult_year<=y
-        and (not p.death_year or p.death_year>y)
+        and require("scripts.figure_observation_end").paid_by(p,y) and (not p.death_year or p.death_year>y)
 end
 function M.people(w,line)
     local known,parent_of=Kin.links(line,w.meta.year)

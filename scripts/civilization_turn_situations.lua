@@ -226,6 +226,9 @@ local function stage(w,known,command)
                     end
                     done.chronicle_id=archived.event.id
                     archived_proof=archived
+                    if next_world.civilization.colony_houses_version==1 then
+                        require("scripts.figures").at_civic_colony(next_world,archived)
+                    end
                 elseif done.event and done.event.action=="receive" then
                     local archived=E.Chronicle.commit_civic_arrival(next_world,known,command,run.explicit_action_key,run.explicit_event)
                     if not archived then return nil,"normal_situation_outcome_unconfirmed" end

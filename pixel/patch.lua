@@ -534,7 +534,7 @@ function M.chunk(ctx,cx,cz)
     tip=root+ht
    end
   end
-  return ground(k,heights[k],(x-x0)/dt-i,(z-z0)/dt-j),canopy[k] and true or nil,heights[k],grid[k][2],grid[k][8],tip
+  return ground(k,heights[k],(x-x0)/dt-i,(z-z0)/dt-j),canopy[k] and true or nil,heights[k],grid[k][2],grid[k][8],tip,grid[k][3]
  end
  -- The padded heights enclose all terrain and corner blends. Drawn detail
  -- extends less than three units past a tile edge and less than six

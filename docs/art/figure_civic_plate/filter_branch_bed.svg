@@ -1,16 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="132" height="246" viewBox="630 173 132 246">
- <title>Управляемые угодья · кассета с плетёным фильтром</title>
+ <title>Управляемые угодья · двуручная рамка со сменной плетёной сеткой</title>
  <defs>
-  <linearGradient id="edge" x2="90%" y2="100%"><stop stop-color="#f5d399"/><stop offset=".43" stop-color="#b68457"/><stop offset="1" stop-color="#795447"/></linearGradient>
-  <linearGradient id="cloth" x2="100%" y2="70%"><stop stop-color="#bacdaa"/><stop offset=".55" stop-color="#72a094"/><stop offset="1" stop-color="#3d6c6d"/></linearGradient>
+  <linearGradient id="wood" x1="0%" y1="0%" x2="95%" y2="100%"><stop stop-color="#f0d49c"/><stop offset=".35" stop-color="#bb8856"/><stop offset=".68" stop-color="#9d6847"/><stop offset="1" stop-color="#62473d"/></linearGradient>
+  <linearGradient id="cord" x1="0%" y1="0%" x2="80%" y2="100%"><stop stop-color="#efd6a8"/><stop offset=".45" stop-color="#a7b3a0"/><stop offset="1" stop-color="#718c81"/></linearGradient>
+  <clipPath id="web"><path d="M711 230L751 250L751 364L710 349Z"/></clipPath>
  </defs>
- <!-- The two openings of the bearer's limbs hold separate transverse grips. -->
- <path d="M668 210Q676 205 691 209L713 214L713 221L694 223L668 219Z M671 343Q679 339 691 342L714 343L716 352L696 354L671 351Z" fill="url(#edge)" stroke="#4f4540" stroke-width="2.5"/>
- <path d="M713 210L752 239L752 362L710 350L701 334L704 228Z" fill="#344e53" stroke="#40504c" stroke-width="2.7" stroke-linejoin="round"/>
- <path d="M713 224L743 244L743 349L716 341L710 333L710 244Z" fill="url(#cloth)" stroke="#58716b" stroke-width="2"/>
- <path d="M711 249L744 265M711 263L744 278M711 277L744 291M711 291L744 304M711 305L744 317M711 319L744 330M715 333L744 343" fill="none" stroke="#ced5a9" stroke-width="2.4" opacity=".91"/>
- <path d="M720 234L720 343M728 237L728 346M736 241L736 347" fill="none" stroke="#4e7b78" stroke-width="2.3" opacity=".91"/>
- <path d="M709 214L714 217L710 337L716 345L714 352L707 349L701 335L704 227Z M744 237L751 239L752 358L745 357Z" fill="url(#edge)" stroke="#564c43" stroke-width="1.8" stroke-linejoin="round"/>
- <path d="M704 223L715 228M704 232L714 237M700 332L713 336M702 342L715 346M744 248L752 251M745 344L753 347" fill="none" stroke="#e6d3ac" stroke-width="2.4" stroke-linecap="round"/>
- <path d="M676 213L695 216M677 346L695 348" fill="none" stroke="#ffdda6" stroke-width="1.8" stroke-linecap="round"/>
+ <!-- Grips occupy the same openings as the old image, never the outer fin.
+      A larger open frame is held between both appendages. -->
+ <g stroke-linecap="round" stroke-linejoin="round">
+  <path d="M669 204Q675 203 687 206L714 218L712 229L683 217L669 215Z M670 340Q678 337 688 339L714 342L714 352L687 352L671 349Z" fill="url(#wood)" stroke="#4e4138" stroke-width="2.8"/>
+  <path d="M674 208L697 216M674 343L698 347" fill="none" stroke="#f4d2a0" stroke-width="2.2"/>
+  <path d="M694 213l-4 8m8 -6-4 8m8-6-4 8M694 340v10m5-9v10m5-9v10" fill="none" stroke="#745947" stroke-width="2"/>
+  <!-- A pale rim encloses actual transparent cells rather than an opaque
+       slab. The rear cord is diagonally interlaced in the same frame. -->
+  <path d="M712 221L758 245L758 374L704 356Z M711 230L711 349L751 364L751 250Z" fill-rule="evenodd" fill="url(#wood)" stroke="#50483f" stroke-width="2.2"/>
+  <g clip-path="url(#web)" fill="none">
+   <path d="M711 234L752 254M711 249L752 269M711 265L752 285M711 281L752 301M711 297L752 317M711 313L752 333M711 329L752 349M711 345L752 365" stroke="#535d56" stroke-width="3.1"/>
+   <path d="M711 234L752 254M711 249L752 269M711 265L752 285M711 281L752 301M711 297L752 317M711 313L752 333M711 329L752 349M711 345L752 365" stroke="url(#cord)" stroke-width="1.7"/>
+   <path d="M722 229L722 361M735 236L735 365M747 239L747 371" stroke="#4f5c53" stroke-width="3.3"/>
+   <path d="M722 229L722 361M735 236L735 365M747 239L747 371" stroke="#e6c997" stroke-width="1.8"/>
+   <path d="M710 243L752 298M710 275L752 330M710 307L752 362M710 257L752 312M710 289L752 344" stroke="#a9baa1" stroke-width="1" opacity=".8"/>
+  </g>
+  <!-- Four attachment bands show how a woven panel seats in the rim, not
+       how an invented machine works. The loaded frame remains two-sided. -->
+  <path d="M705 231L714 235M705 240L714 244M703 343L712 347M703 351L712 355M750 253L759 257M750 262L759 266M750 350L759 353M750 359L759 362" fill="none" stroke="#eed5a6" stroke-width="2.5"/>
+  <path d="M714 224L755 246M707 357L755 372M756 249L756 370" fill="none" stroke="#dab17b" stroke-width="1.3"/>
+ </g>
 </svg>

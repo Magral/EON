@@ -1,6 +1,7 @@
 -- A role is attached only to a player-commissioned ordinary active project.
 -- No additional stock, eligibility of the underlying project, clock or task.
 local Kin=require "scripts.figure_kin_story"
+local Local=require "scripts.colony_house_identity"
 local M={VERSION=1}
 local families={workshop_retool="craft",partnership="pact"}
 local function key(s) return type(s)=="string" and #s>0 end
@@ -31,6 +32,16 @@ local function line_at(w,p,requested)
             match=line
         end
     end
+    local q=figures and figures.colonies
+    if q and q.version==1 then
+        for _,l in ipairs(q.lines or {}) do
+            if l.settlement_id==p.town and l.society_id==p.actor and (not requested or requested==l.id) then
+                local site=Local.site(w,l)
+                if match or not site or site.region_id~=p.region or l.untraced then return end
+                match=l
+            end
+        end
+    end
     return match
 end
 local function adult(p,line,y)
@@ -39,6 +50,7 @@ local function adult(p,line,y)
         and key(p.name) and key(p.id)
 end
 local function active_members(line,now)
+    local member=line.colony and Local.members(line,now)
     local indexes=line.archive and line.archive.active
     local i=0
     return function()
@@ -49,7 +61,7 @@ local function active_members(line,now)
             local j=i
             if indexes then j=indexes[i] end
             local person=line.people[j]
-            if adult(person,line,now) then return j,person end
+            if (not member or member(j)==person) and adult(person,line,now) then return j,person end
         end
     end
 end
@@ -101,7 +113,7 @@ end
 local function handoff_readout(w,p,line,index,known,parent_of,journal)
     local r=p.house_duty
     if not (type(journal)=="table" and key(p.id) and pos(r.revision) and r.revision>1 and pos(r.appointed)
-        and pos(line.founding.year) and r.appointed>=line.founding.year and r.appointed<=w.meta.year) then return end
+        and pos(line.origin_year) and r.appointed>=line.origin_year and r.appointed<=w.meta.year) then return end
     local prefix=p.id.."/strategic_duty_handoff/"
     local row
     for i=#journal,1,-1 do
@@ -136,7 +148,7 @@ local function handoff_readout(w,p,line,index,known,parent_of,journal)
         local from=known(i)
         if from and from.id==m.from then
             if key(from.name) and pos(from.adult_year) and from.first_seen<=from.adult_year and from.adult_year<=row.year
-                and (not from.death_year or from.death_year>row.year) then
+                and require("scripts.figure_observation_end").paid_by(from,row.year) and (not from.death_year or from.death_year>row.year) then
                 return {from=folk(from),to=folk(person),year=row.year}
             end
             return

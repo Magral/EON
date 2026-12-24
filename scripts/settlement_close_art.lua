@@ -20,11 +20,19 @@ local function style(b)
     if b=="rainforest" then return styles.canopy end
     return styles.grove
 end
+-- Already established silhouette recipes. The current panorama may reuse
+-- the two tested dry-land forms without reading any fictional building ledger.
+local roofs={gable={code=1,a=.96,b=0},terrace={code=2,a=.68,b=.59}}
+function M.story_roof_form(region)
+    if region.biome~="grassland" and region.biome~="desert" then return end
+    local r=roofs[style(region.biome)[3]]
+    if r then return {code=r.code,a=r.a,b=r.b} end
+end
 local function mount(u,kind)
     if kind=="shell" then return sqrt(max(0,1-u*u)) end
-    if kind=="terrace" then return abs(u)<.68 and 1 or .59 end
+    if kind=="terrace" then return abs(u)<roofs.terrace.a and 1 or roofs.terrace.b end
     if kind=="spine" then return (1-abs(u))^1.55 end
-    if kind=="gable" then return 1-abs(u)*.96 end
+    if kind=="gable" then return 1-abs(u)*roofs.gable.a end
     if kind=="fold" then return max(0,1-abs(u*.91+.22)^.67) end
     return max(0,1-abs(u+.12)*1.02)
 end

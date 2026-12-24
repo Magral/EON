@@ -35,6 +35,20 @@ function M.enable(line)
     return data
 end
 
+-- Only called on a newly created local house, after its first observation.
+-- This is NOT a founding of the society or a named migrant.
+function M.open_colony(l,registry,p)
+    local k=l.colony
+    local e=registry.events[#registry.events]
+    if not (k and not l.founding and not l.archive and not k.observer and #l.people==1 and p==l.people[1]
+        and p.id==l.id..".1" and p.species_id==l.species_id and p.lineage_id==l.id and not p.parent_id
+        and not p.birth_year and p.first_seen==k.year and l.origin_year==k.year and p.status=="resident"
+        and e and e.kind=="observed" and e.id==registry.sequence and e.figure_id==p.id and e.lineage_id==l.id
+        and e.society_id==l.society_id and e.settlement_id==l.settlement_id and e.region_id==k.region_id and e.year==k.year) then return end
+    k.observer={version=1,event_id=e.id,person_id=p.id}
+    l.archive={version=M.VERSION,next_ordinal=2,active={1}}
+end
+
 function M.loss_reason(town,line)
     if not town then return "settlement_missing" end
     if town.civilization_id~=line.society_id then return "affiliation_changed" end

@@ -6,6 +6,7 @@ out vec4 out_fragColor;
 uniform fs_uniforms {
     highp vec4 building; // variation, height of eaves, wet, depth
     highp vec4 pigment;  // baked roof pigment, wear/haze
+    highp vec4 site_light; // x: painted land sun; yzw: established roof recipe and parameters
 };
 float fleck(vec2 p) {
     vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
@@ -153,6 +154,9 @@ void main() {
         face=mix(face,vec3(.073,.073,.038),smoothstep(-aa,aa,gate));
         float join=smoothstep(-aa,aa,frontal);
         c=mix(c,face,join)*brush;
+        // A rooted vault has no rectangular facade. Keep its silhouette
+        // and grain, adding only a soft directional wash when supported.
+        c*=1.+.12*site_light.x*x;
         c=mix(c,vec3(.19,.272,.204),.26*rear+.14*pigment.a);
         out_fragColor=vec4(clamp(c,0.,1.)*alpha,alpha);
         return;
@@ -174,7 +178,20 @@ void main() {
     if(k<.29) shape=sqrt(max(0.,bell))*.82;
     if(k>.60 && k<.79) shape=min(1.,shape*1.45)*.86;
     shape=mix(shape,.38*bell+.62*smoothstep(-.05,.82,bell),step(.74,k)*(1.-water));
-    float roof=edge+(1.-edge)*(.025+.925*shape)+ink;
+    bool gable=site_light.y>.5 && site_light.y<1.5;
+    bool terrace=site_light.y>1.5;
+    if(gable || terrace){
+        // Reuse the established CloseArt.mount profiles inside the same
+        // lot quad. The art retains its footprint, eave, door and era height.
+        peak=0.;
+        v=x;
+        shape=gable ? max(0.,1.-a*site_light.z)
+            : mix(1.,site_light.w,smoothstep(site_light.z-ax,site_light.z+ax,a));
+    }
+    // Dry terraces use the same two-level profile but a low roof ribbon,
+    // not the full-height stepped block of the rejected source experiment.
+    float roof_rise=terrace ? .035+.40*shape : .025+.925*shape;
+    float roof=edge+(1.-edge)*roof_rise+ink;
     bool grounded=building.w>=2.;
     float depthGrade=grounded ? building.w-2. : building.w;
     float foundation=.035+.071*x*x+ink*.92;
@@ -187,20 +204,32 @@ void main() {
     }
     float plaster=.805+.035*sin(clamp(y,0.,.61)*5.)+ink;
     float coat=min(plaster-a,min(edge-y,y-foundation));
-    float cape=min(.962-a,min(roof-y,y-edge+.013));
+    // Retain the original wall and footing. The thin dry roof lip remains
+    // inside the existing house quad, projecting over the same wall.
+    float cape=min((terrace ? .98 : .962)-a,min(roof-y,y-edge+(terrace ? .023 : .013)));
     float base=min(.976-a,min(seam-y,y-foundation));
     float d=max(max(base,coat),cape);
     float alpha=smoothstep(-aa,aa,d);
     vec3 deep=vec3(.043,.106,.133),sun=vec3(1.,.809,.481);
     float brush=.76+.23*grain+.13*tooth;
     float side=1.-face;
+    // Geometry and orientation stay intact. The exposed face, however,
+    // faces a single light source shared with the painted landscape.
+    float shade_side=site_light.x*turn>0. ? face : side;
+    float sun_side=site_light.x==0. ? -1. : site_light.x;
     vec3 rock=vec3(.32,.23,.17);
     vec3 c=vec3(.77,.54,.32);
     float facade=mix((gx-corner)/(.91-corner)-.37,(gx+.63)/(.69+corner)*1.17-.59,face);
     float panel=fract(facade*3.5+y*.08);
-    c=mix(c,deep,.19+.48*side+.18*smoothstep(-.11,-.04,y-edge));
+    c=mix(c,deep,.19+.48*shade_side+.18*smoothstep(-.11,-.04,y-edge));
     c*=.93+.09*panel+.04*grain;
-    c+=sun*.17*(1.-smoothstep(.01,.035,panel))*(1.-side);
+    if(gable){
+        // The stepped plaster courses and lower plinth of the old
+        // grassland recipe, not an additional building or floor.
+        float course=fract(y*15.+.44*facade+k);
+        c*=.92+.10*smoothstep(.15,.43,course)*(1.-shade_side*.43);
+    }
+    c+=sun*.17*(1.-smoothstep(.01,.035,panel))*(1.-shade_side);
     float portal=abs(facade+.18-.28*structure);
     float gate=max(portal-.152,y-(edge*.61+.03-.13*(portal*portal*30.)));
     gate=max(gate,gx-corner+.061);
@@ -215,7 +244,7 @@ void main() {
     c=mix(c,deep,1.-smoothstep(.045,.045+aa,win));
     c=mix(c,mix(vec3(1.,.65,.21),vec3(1.,.91,.54),grain),
         (1.-smoothstep(-aa,aa,win))*smoothstep(.012,.014+ax,fen));
-    vec3 ledge=mix(rock,deep,.30+.32*side+.12*grain);
+    vec3 ledge=mix(rock,deep,.30+.32*shade_side+.12*grain);
     ledge+=sun*(.23+.07*grain)*smoothstep(seam-.018,seam-.010,y);
     ledge*=.74+.28*fract((x+y*.3)*4.+k);
     if(grounded){
@@ -226,14 +255,31 @@ void main() {
     c=mix(c,ledge,1.-smoothstep(seam-aa,seam+aa,y));
     // Irregular ribs converge on the ridge, rather than a repeating tile.
     float rib=fract((x-peak)*3.1/max(.29,1.33-.96*height)+k*.53);
-    vec3 glaze=pigment.rgb*(.82+.37*height-.27*x+.13*grain+.07*rib);
+    vec3 glaze=pigment.rgb*(.82+.37*height+.27*sun_side*x+.13*grain+.07*rib);
     glaze*=.85+.17*smoothstep(.15,.80,fract((y+.065*x)*9.));
     glaze=mix(glaze,deep,.40*smoothstep(.10,.15,v+.06*grain));
     glaze*=.80+.20*smoothstep(.018,.10,rib);
     glaze+=sun*.23*smoothstep(.90,.98,rib);
-    glaze+=sun*.39*(1.-smoothstep(.009,.030,roof-y))*(1.-.7*side);
+    glaze+=sun*.39*(1.-smoothstep(.009,.030,roof-y))*(1.-.7*shade_side);
     glaze=mix(deep,glaze,smoothstep(.0,.044,y-edge));
     glaze+=sun*.51*(1.-smoothstep(.003,.019,abs(y-edge-.038)));
+    if(terrace){
+        // The established dry palette describes a shallow earthen roof.
+        // The edge is an upper lit plane and a narrow shaded underside.
+        float shoulder=smoothstep(site_light.z-ax,site_light.z+ax,a);
+        float rel=y-edge;
+        float cap_depth=clamp(rel/max(.045,roof-edge),0.,1.);
+        vec3 clay=mix(vec3(.35,.20,.14),vec3(.89,.66,.42),
+            clamp(.44+.21*cap_depth+.09*grain+.12*sun_side*x-.14*shoulder,0.,1.));
+        clay*=.93+.09*tooth;
+        clay=mix(clay,deep,.21*shade_side);
+        float top=1.-smoothstep(.006,.023+aa,roof-y);
+        glaze=clay+sun*.16*top*(1.-.56*shade_side);
+        float lip_top=smoothstep(.015-aa,.028+aa,rel)*(1.-smoothstep(.045,.065+aa,rel));
+        glaze=mix(glaze,clay+sun*.29*(1.-.55*shade_side),lip_top);
+        float under=1.-smoothstep(.002,.021+aa,rel);
+        glaze=mix(glaze,deep*.73,under*.88);
+    }
     c=mix(c,glaze,smoothstep(-aa,aa,cape));
     c=mix(c*brush,vec3(.17,.28,.30),depthGrade*.33+pigment.a*.20);
     out_fragColor=vec4(clamp(c,0.,1.)*alpha,alpha);

@@ -36,6 +36,10 @@ function M.normalize(event,snapshot) return check(event,snapshot) end
 function M.read(event)
     return type(event)=="table" and check(event,event.society_origin) or nil
 end
+function M.place(event)
+    local f=M.read(event)
+    return f and places[f.biome]
+end
 local function resident(n)
     if n%100>=11 and n%100<=14 then return "жителей" end
     local last=n%10

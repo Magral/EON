@@ -66,6 +66,7 @@ isolated("boot",function()
     assert(Slots.active()==1);missing(1);missing(2);missing(3)
     local w,f=Slots.new_bootstrap(1466206,true,1,"save_not_found")
     assert(f and w.meta.year==0 and w.meta.seed==1466206 and Policy.enabled(w))
+    assert(w.civilization.figure_mortality_carry_version==1 and w.civilization.figure_birth_sampling_version==1 and w.civilization.figure_capacity_sampling_version==1) -- genuine committed first launch, not load-time migration
     local saved=assert(Slots.load(1));assert(stamp(w)==stamp(saved))
     -- The y0 startup writes once, before any attempt to display it.
     assert(not io.open(file("eon_world_backup"),"rb"))
@@ -110,16 +111,92 @@ isolated("old",function()
 end)
 
 isolated("preview",function()
-    local ticket=assert(Slots.preview_new_world(1466206,function() return true end))
+    local ticket,card=Slots.preview_new_world(1466206,function(_,map) return #map.regions==128 end)
+    assert(ticket and card.seed==1466206 and card.year==0)
+    local height=card.preview.regions[1].elevation
+    card.preview.regions[1].elevation=-99 -- the game's held planet is not a GUI view
     missing(2)
     local w=assert(Slots.create_from_preview(2,ticket,true))
-    assert(not Policy.enabled(w) and not Policy.enabled(assert(Slots.load(2))) and Slots.active()==1)
+    local control=assert(Slots.new_standard(1466206,true,true))
+    assert(w.planet.map.regions[1].elevation==height and Policy.enabled(w) and Slots.active()==1)
+    assert(stamp(w)==stamp(control) and stamp(w)==stamp(assert(Slots.load(2))))
+    w=assert(Slots.load(2))
+    local F=require "scripts.figures_reader"
+    local function founding(z)
+        while not z.civilization.societies[1] and z.meta.year<90 do
+            if z.creator.pending then assert(E.Creator.choose(z,z.creator.pending.id,"observe")); E.Chronicle.collect(z) end
+            assert(T.start(z)); z=assert(T.advance_detached(z,function() return true end))
+        end
+        local l,p,art=F.founding_portrait(z,93)
+        assert(z.meta.year==81 and l and p and p.id==l.id..".1" and p.name=="Каор" and l.founding.event_id==1 and l.founding.person_id==p.id and l.founding.region_id==75 and art=="filter_b_swimming")
+        return z,p.id
+    end
+    local id;w,id=founding(w)
+    control=founding(control)
+    assert(stamp(w)==stamp(control) and Slots.save(2,w) and stamp(assert(Slots.load(2)))==stamp(w))
+    print("Ordinary preview + direct start: same founding #93/81",id,stamp(w))
+    -- A real decline is a player choice, not a save failure. Both forks start at the same stop.
+    local forked=false
+    for _=1,80 do
+        local r=assert(T.start(w))
+        while r.phase=="seeking" do w,r=T.advance_detached(w,function() return true end);assert(w,r) end
+        if r.choice_kind=="creator" then assert(E.Creator.choose(w,r.choice_id,"observe"));E.Chronicle.collect(w)
+        elseif r.choice_kind=="community" then
+            local q=assert(T.community_quote(w))
+            if q.can_decline then
+                local basis=stamp(w)
+                local reject,why=T.resolve_community(w,q.id,"decline",function() return false end)
+                assert(not reject and why=="normal_situation_save_failed" and stamp(w)==basis)
+                local take,res=assert(T.resolve_community(w,q.id,"delegate",function() return true end))
+                local pass,rp=assert(T.resolve_community(w,q.id,"decline",function() return true end))
+                assert(res.receipt.status=="acted" and rp.receipt.status=="declined" and stamp(take)~=stamp(pass) and stamp(w)==basis)
+                assert(Slots.save(2,pass) and stamp(assert(Slots.load(2)))==stamp(pass))
+                print("Fresh preview branches",w.meta.year,q.id,res.receipt.command,rp.receipt.command)
+                forked=true;break
+            else w=assert(T.resolve_community(w,q.id,"delegate",function() return true end)) end
+        end
+    end
+    assert(forked)
     local first=assert(Slots.begin_first_society(3,1466206,"observe_new_evolution"))
     local step
     repeat step=assert(Slots.step_first_society(first)) until step.phase=="ready"
     local prior=assert(Slots.create_from_first_society(3,first))
     assert(prior.meta.year>0 and not Policy.enabled(prior) and Slots.active()==1)
 end)
+
+-- The optional normal sandbox and authored previews are not generic normal commits.
+isolated("preview_refusal",function()
+    local old=assert(Slots.new_standard(1047290,true));assert(Slots.save(1,old))
+    local prior=stamp(old)
+    local function ordinary() return assert(Slots.preview_new_world(1466206,function() return true end)) end
+    local t=ordinary();local init=T.enable_observations
+    T.enable_observations=function() return nil,"controlled_marker_refusal" end
+    local no,why=Slots.create_from_preview(2,t,true)
+    T.enable_observations=init
+    assert(not no and why=="controlled_marker_refusal")
+    assert(select(2,Slots.create_from_preview(2,t,true))=="new_world_preview_expired")
+    t=ordinary();local writer=E.Save.write_new
+    E.Save.write_new=function() return nil,"controlled_storage_refusal" end
+    no,why=Slots.create_from_preview(2,t,true);E.Save.write_new=writer
+    assert(not no and why=="controlled_storage_refusal" and Slots.active()==1)
+    missing(2);assert(stamp(assert(Slots.load(1)))==prior)
+    t=ordinary();assert(select(2,Slots.create_from_preview(1,t,true))=="new_world_slot_active")
+    local plain=assert(Slots.create_from_preview(2,t,false))
+    assert(stamp(plain)==stamp(E.WorldGen.generate(1466206)) and not Policy.enabled(plain))
+end)
+
+local function authored(mode,prepare)
+    isolated("preview_"..mode,function()
+        local t=assert(prepare());local no,why=Slots.create_from_preview(2,t,true)
+        assert(not no and why=="normal_situation_standard_required" and Slots.active()==1);missing(2)
+        local origin=assert(Slots.create_from_preview(2,assert(prepare()),false))
+        assert(origin.planet[mode.."_origin"] and not Policy.enabled(origin)
+            and not origin.civilization.founding_families_version and not origin.civilization.figure_mortality_carry_version)
+        assert(stamp(origin)==stamp(assert(Slots.load(2))) and Slots.active()==1)
+    end)
+end
+authored("shaorn",function() return Slots.preview_shaorn_world(47128050) end)
+authored("kalduzh",function() return Slots.preview_kalduzh_world(15050,"subglacial") end)
 
 isolated("no_fake_new",function()
     local old=Slots.new_standard(1047290,true)
@@ -157,5 +234,5 @@ isolated("boot_failure",function()
     assert(not w and not committed and why=="controlled_storage_refusal");missing(1)
 end)
 
-print("EON FRESH SLOT PASS: clean boot and real Archive ingress; 1466206 school #134 and era #282; old/pending, Replace, preview and blocked write unchanged")
+print("EON FRESH SLOT PASS: clean boot and real Archive ingress; 1466206 school #134 and era #282; old/pending, Replace and authored previews unchanged; fresh preview matches direct birth of house; refusal remains atomic")
 return true

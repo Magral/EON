@@ -201,14 +201,14 @@ function M.life_labels(v,year)
     local dead=p.status=="dead" and positive_id(p.death_year)
         and p.death_year>p.first_seen and p.death_year<=year
         and (not line.untraced or positive_id(line.untraced) and line.untraced>p.death_year)
-    local lost=p.status=="untraced" and positive_id(line.untraced)
-        and line.untraced>p.first_seen and line.untraced<=year and not p.death_year
+    local stop=require("scripts.figure_observation_end").last(line,p)
+    local lost=p.status=="untraced" and positive_id(stop) and stop>p.first_seen and stop<=year and not p.death_year
     if born and positive_id(p.adult_year) and p.adult_year>p.birth_year and p.adult_year<=year
-        and (p.status=="resident" or dead and p.death_year>p.adult_year or lost and line.untraced>p.adult_year) then
+        and (p.status=="resident" or dead and p.death_year>p.adult_year or lost and stop>p.adult_year) then
         labels[#labels+1]="Зрелость: "..p.adult_year
     end
     if dead then labels[#labels+1]="Смерть: "..p.death_year
-    elseif lost then labels[#labels+1]="След потерян: "..line.untraced end
+    elseif lost then labels[#labels+1]=(p.end_reason=="sample_capacity" and type(p.sample_last_confirmed)=="number" and ("Последняя запись: "..p.sample_last_confirmed.." · учёт прерван: "..stop) or "След потерян: "..stop) end
     return labels
 end
 
@@ -361,6 +361,7 @@ function M.story(v)
     if p.status=="dead" and p.death_year then
         return open.." Жизнь заканчивается в "..p.death_year.."-м году."
     elseif p.status=="untraced" then
+        if p.end_reason=="sample_capacity" then return open.." После сокращения посёлка этого жителя больше не удаётся проследить." end
         return open.." Позже связь с поселением потерялась. Что произошло дальше, Хроника не знает."
     end
     return open

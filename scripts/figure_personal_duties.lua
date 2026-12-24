@@ -53,7 +53,7 @@ function M.document(w,v,row)
         end
     end
     local work=House.evidence(e)
-    if not (work and e.ref==row.receipt_ref and e.year==row.year and e.region_id==row.region_id
+    if not (work and require("scripts.figure_observation_end").paid_by(v.person,e.year) and e.ref==row.receipt_ref and e.year==row.year and e.region_id==row.region_id
         and e.data.family==row.action and work.project==row.action_id
         and work.person==v.person.id and work.name==v.person.name and work.house==v.line.id
         and work.town==v.line.settlement_id and work.society==v.line.society_id) then return end

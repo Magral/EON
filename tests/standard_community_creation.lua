@@ -24,5 +24,29 @@ local ticket=assert(S.preview_new_world(16619,function(_,map) return #map.region
 local preview=assert(S.create_from_preview(3,ticket,true))
 assert(preview.meta.seed==16619 and N.enabled(preview) and S.active()==2)
 assert(N.enabled(S.load(3)) and not N.enabled(S.load(1)))
+-- Same fresh model and actual map, with or without the optional ordinary debug preview.
+assert(marked.civilization.figure_mortality_carry_version==1 and preview.civilization.founding_families_version==1 and preview.civilization.figure_mortality_carry_version==1)
+assert(E.Save.boundary_stamp(preview)==E.Save.boundary_stamp(assert(S.new_standard(16619,true,true))))
+-- Ordinary fresh entry points retain the same complete census. Authored/unmarked and older saves are not upgraded.
+local function has_sample(z,b,c)
+    assert(z.civilization.figure_birth_sampling_version==b and z.civilization.figure_capacity_sampling_version==c)
+end
+has_sample(marked,1,1);has_sample(preview,1,1);has_sample(assert(S.load(3)),1,1)
+has_sample(old,nil,nil);has_sample(E.WorldGen.generate(seed),nil,nil)
+local old_census=assert(S.new_standard(seed,true,true))
+old_census.civilization.figure_birth_sampling_version=nil;old_census.civilization.figure_capacity_sampling_version=nil
+local old_stamp=assert(E.Save.boundary_stamp(old_census));assert(S.save(1,old_census))
+local legacy=assert(S.open(1,{active=1,normal_turns=true}));has_sample(legacy,nil,nil)
+assert(legacy.civilization.figure_mortality_carry_version==1 and E.Save.boundary_stamp(legacy)==old_stamp)
+-- Loading or visiting a pre-version normal-world save is not migration.
+local previous=assert(S.new_standard(seed,true,true))
+previous.civilization.figure_birth_sampling_version=nil;previous.civilization.figure_capacity_sampling_version=nil
+previous.civilization.figure_mortality_carry_version=nil -- explicit previous-version fixture
+assert(S.save(1,previous))
+local before_stamp=assert(E.Save.boundary_stamp(previous))
+local retained=assert(S.open(1,{active=1,normal_turns=true}))
+assert(not retained.civilization.figure_mortality_carry_version and E.Save.boundary_stamp(retained)==before_stamp)
+assert(not old.civilization.figure_mortality_carry_version and not E.WorldGen.generate(seed).civilization.figure_mortality_carry_version)
+
 assert(not N.enabled(E.WorldGen.generate(seed)))
 print("EON STANDARD COMMUNITY CREATION PASS marked only new standard worlds; exact seeds, old slots, no startup conversion")

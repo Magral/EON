@@ -19,7 +19,8 @@ function M.links(line,year)
                 or (line.untraced and p.death_year>=line.untraced) then return end
         elseif p.death_year then return
         elseif p.status=="untraced" then
-            if not line.untraced or line.untraced<=p.first_seen or line.untraced>year then return end
+            local lost=require("scripts.figure_observation_end").last(line,p)
+            if not lost or lost<=p.first_seen or lost>year then return end
         elseif p.status~="resident" or line.untraced then return end
         return p
     end
@@ -29,7 +30,7 @@ function M.links(line,year)
         local j=by_id[p.parent_id]
         local parent=j and known(j)
         if parent and parent.first_seen<p.birth_year and parent.adult_year
-            and parent.adult_year<=p.birth_year and (not parent.death_year or parent.death_year>p.birth_year) then
+            and parent.adult_year<=p.birth_year and require("scripts.figure_observation_end").before(parent,p.birth_year) and (not parent.death_year or parent.death_year>p.birth_year) then
             return j
         end
     end
@@ -48,15 +49,15 @@ function M.trace(line,index,year)
     if grand then
         local born,ended=people[index].birth_year,people[grand].death_year
         if ended and ended<born then kin.gap=true
-        elseif not ended or ended>born then
+        elseif (not ended or ended>born) and require("scripts.figure_observation_end").before(people[grand],born) then
             kin.overlap=true
             -- At the next recorded birth in this branch, is the middle
             -- generation still alive? Compare only strictly separate years.
             local next_year=child and people[child].birth_year
             local middle_end=people[parent].death_year
-            if next_year and (not middle_end or middle_end>next_year) then
+            if next_year and (not middle_end or middle_end>next_year) and require("scripts.figure_observation_end").before(people[parent],next_year) then
                 if ended and ended<next_year then kin.turn=true
-                elseif not ended or ended>next_year then kin.four=true end
+                elseif (not ended or ended>next_year) and require("scripts.figure_observation_end").before(people[grand],next_year) then kin.four=true end
             end
         end
     end
@@ -98,7 +99,7 @@ function M.story(v)
     end
     if not body then return end
     if p.status=="dead" then return body.." В "..p.death_year.."-м "..p.name.." умирает." end
-    if p.status=="untraced" then return body.." В "..v.line.untraced.."-м след теряется." end
+    if p.status=="untraced" then local y=require("scripts.figure_observation_end").last(v.line,p);if y and y>0 then return body.." В "..y.."-м след теряется." end end
     return body
 end
 

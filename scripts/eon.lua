@@ -1925,15 +1925,30 @@ local function has_current_world(world)
         and world.planet.map and world.planet.biosphere and world.planetary
 end
 
+-- Revision 2 uses this exact ordered token stream (including separators).
+-- Only the traversal / number of modulo operations changes; nothing is memoized.
+local function save_key_less(a,b)
+    local ta,tb=type(a),type(b)
+    if ta~=tb then return ta<tb end
+    return a<b
+end
+
 local function hash_value(value)
     local hash_value = 1
     local seen = {}
     local function absorb(token)
         token = tostring(token)
-        for index = 1, #token do
-            hash_value = (hash_value * 131 + token:byte(index)) % 2147483647
+        local h, i, n = hash_value, 1, #token
+        -- Three Horner steps still fit in the exact integer range of binary64:
+        -- (2^31-1)*131^3 + 255*(131^2+131+1) < 2^53.
+        while i+2 <= n do
+            local a,b,c = token:byte(i,i+2)
+            h = (((h*131+a)*131+b)*131+c) % 2147483647
+            i = i+3
         end
-        hash_value = (hash_value * 131 + 255) % 2147483647
+        -- The separator is itself one byte, so this tail also fits in three steps.
+        while i <= n do h=h*131+token:byte(i); i=i+1 end
+        hash_value = (h*131+255) % 2147483647
     end
     local function visit(item)
         local kind = type(item)
@@ -1947,17 +1962,27 @@ local function hash_value(value)
         elseif kind == "table" then
             if seen[item] then error("cyclic_save_data") end
             seen[item] = true
-            local keys = {}
-            for key in pairs(item) do keys[#keys + 1] = key end
-            table.sort(keys, function(left, right)
-                local left_type, right_type = type(left), type(right)
-                if left_type ~= right_type then return left_type < right_type end
-                return left < right
-            end)
-            absorb(#keys)
-            for _, key in ipairs(keys) do
-                visit(key)
-                visit(item[key])
+            -- Do not use # as a density test: sparse and mixed tables are legal.
+            -- Check all actual keys before visiting 1..n without allocating / sorting.
+            local n, count, dense = #item, 0, true
+            for key in pairs(item) do
+                if type(key)~="number" or key<1 or key>n or key%1~=0 then
+                    dense=false;break
+                end
+                count=count+1
+            end
+            if dense and count==n then
+                absorb(n)
+                for key=1,n do visit(key); visit(item[key]) end
+            else
+                local keys,strings={},true
+                for key in pairs(item) do
+                    keys[#keys+1]=key
+                    if type(key)~="string" then strings=false end
+                end
+                if strings then table.sort(keys) else table.sort(keys,save_key_less) end
+                absorb(#keys)
+                for i=1,#keys do local key=keys[i];visit(key);visit(item[key]) end
             end
             seen[item] = nil
         else
@@ -2066,7 +2091,17 @@ function Save.save(world, slot)
     if not path_ok then return false, path end
     local previous = raw_save_load(slot)
     if previous then
-        local valid_previous = safe_validate_saved_world(clone(previous))
+        -- A current revision-2 validator reads payload tables and strips loader fields
+        -- only on the root metadata. Preserve the original backup while avoiding
+        -- a second deep copy of thousands of immutable-to-validation archive rows.
+        -- Old schemas may be migrated by the validator and still need full isolation.
+        local inspection
+        if has_current_world(previous) and tonumber(previous.meta.save_revision)==2 then
+            inspection={}
+            for key,value in pairs(previous) do inspection[key]=value end
+            inspection.meta=clone(previous.meta)
+        else inspection=clone(previous) end
+        local valid_previous = safe_validate_saved_world(inspection)
         if valid_previous then
             local backup_path_ok, backup_path = pcall(save_path, save_backup_slot(slot))
             if not backup_path_ok then return false, backup_path end

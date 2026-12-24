@@ -240,13 +240,16 @@ function M.offers(w,region)
     local function add(family,other,field,evidence,mentorship,through)
         if full(s,family,v.id) then return end
         local r=rules[family]
+        local have=number(t.materials)
+        local echo_ok=number(w.creator.influence)>=r.cost
+        local local_ok=have>=r.materials
+        local recipient_ok=not r.recipient_materials or other and number(other.materials)>=r.recipient_materials
+        local partner_ok=not r.partner_materials or other and number(other.materials)>=r.partner_materials
         local q={version=1,model=M.MODEL,family=family,title=r.title,actor=v.id,town=t.id,region=region,
             cost=r.cost,years=r.years,work=r.work,materials=r.materials,field=field,route=evidence,
             recipient_materials=r.recipient_materials,partner_materials=r.partner_materials,followup=r.followup,
             mentorship=mentorship and mentorship.lesson,
-            available=number(w.creator.influence)>=r.cost and number(t.materials)>=r.materials
-                and (not r.recipient_materials or other and number(other.materials)>=r.recipient_materials)
-                and (not r.partner_materials or other and number(other.materials)>=r.partner_materials)}
+            available=echo_ok and local_ok and recipient_ok and partner_ok}
         -- A newly supported job cannot work in its year of appointment
         -- (see ready). Keep an expiring right visible, but do not sell a
         -- job whose first possible working year is outside that right.
@@ -275,6 +278,14 @@ function M.offers(w,region)
             and adjacent(w,t.region_id,other.region_id) and adjacent(w,other.region_id,t.region_id)
             and Ready.outreach_gap_absorbed(number(t.science.knowledge),number(other.science.knowledge)) then
             q.available,q.unavailable=false,"outreach_gap_absorbed"
+        end
+        -- Ephemeral explanation of this quote only. Never infer a missing
+        -- stock from a defaulted/negative balance or a second failed gate.
+        if not local_ok and echo_ok and recipient_ok and partner_ok and not q.unavailable
+            and finite(t.materials) and t.materials>=0 and finite(w.creator.influence)
+            and (not r.recipient_materials or finite(other.materials))
+            and (not r.partner_materials or finite(other.materials)) then
+            q.local_material_shortfall=r.materials-have
         end
         if other then
             q.other,q.destination,q.partner=other.id,other.region_id,other.civilization_id
@@ -363,7 +374,7 @@ function M.start(w,q,duty)
     s.sequence=s.sequence+1
     local p=copy(q)
     p.id="project_"..s.sequence
-    p.stamp,p.available=nil,nil
+    p.stamp,p.available,p.local_material_shortfall=nil,nil,nil
     if duty then p.house_duty=copy(duty) end
     p.start_year,p.deadline,p.completed=w.meta.year,w.meta.year+p.years,0
     s.active[#s.active+1]=p
@@ -379,7 +390,10 @@ local function progress(w,s,p,year,data,person,line)
     p.completed=p.completed+1
     p.materials_used=number(p.materials_used)+data.materials
     p.knowledge_gain=number(p.knowledge_gain)+number(data.knowledge)
-    if person then data.house_work=House.work(p,person,line) end
+    if person then
+        data.house_work=House.work(p,person,line)
+        if data.house_work and w.civilization.figure_capacity_sampling_version==1 then person.sample_last_deed=year end
+    end
     p.last_effect=copy(data)
     record(w,s,p,"strategic_work",data)
 end

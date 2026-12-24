@@ -18,7 +18,7 @@ end
 local function adult(p,y)
     return p and name(p.name) and ordinal(p.first_seen) and ordinal(p.adult_year)
         and p.first_seen<=p.adult_year and p.adult_year<y
-        and (not p.death_year or p.death_year>y)
+        and require("scripts.figure_observation_end").before(p,y) and (not p.death_year or p.death_year>y)
 end
 
 function M.read(w,e)

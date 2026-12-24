@@ -1,4 +1,5 @@
 images { image: "/hybrid/story_fauna/citizen_grazer_upright_metal.png" }
+images { image: "/hybrid/story_fauna/citizen_grazer_upright_city.png" }
 margin: 2
 extrude_borders: 3
 inner_padding: 1

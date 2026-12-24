@@ -312,8 +312,9 @@ function M.found(world,species_id,region_id,year,predecessor)
         for _,k in ipairs({"energy","engineering","biology","information"}) do
             v.science.progress[k]=math.min(.65,(heritage.research[k] or 0)*.30)
         end
-        event(world,"revival",year,v,region_id,predecessor.id)
-        c.events[#c.events].predecessor_id=predecessor.id
+        local revived=event(world,"revival",year,v,region_id,predecessor.id)
+        revived.predecessor_id=predecessor.id
+        require("scripts.figures").at_revival(world,v,town,origin,revived,predecessor)
     end
     aggregate(c)
     return v
@@ -561,6 +562,7 @@ local function develop(world,v,year,choose_expansion,record_intake)
             source_after={population=parent.population,food=parent.food,materials=parent.materials},
             founded={population=child.population,food=child.food,materials=child.materials}})
         if civic then civic.destination_id=child.id;posted.civic=civic end
+        if c.colony_houses_version==1 then require("scripts.figures").at_colony(world,v,parent,child,posted) end
     end
 end
 -- Called only after the situation resolver rechecks the site and resources.

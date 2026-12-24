@@ -67,14 +67,26 @@ local function view(w,i,line_index)
     return node.person
 end
 
+local function pre_archive(seed)
+    local w=assert(S.new_standard(seed,true,true))
+    w.civilization.figure_birth_sampling_version=nil;w.civilization.figure_capacity_sampling_version=nil
+    assert(w.civilization.figure_mortality_carry_version==1)
+    return w
+end
+local function no_archive(fn)
+    local old_enable=A.enable;A.enable=function() end
+    local ok,a,b=pcall(fn);A.enable=old_enable -- another test must not inherit the temporary old implementation
+    if not ok then error(a,0) end
+    return a,b
+end
+local original_enable=A.enable
+assert(not pcall(no_archive,function()error("fixture callback failed")end) and A.enable==original_enable)
+
 local function verify(seed,line_idx,from,to)
-    local enable=A.enable
-    A.enable=function() end
-    local before=run(seed,from)
+    local before=no_archive(function() return run(seed,from,pre_archive(seed)) end)
     local old_line=before.civilization.figures.lines[line_idx]
     assert(not old_line.archive and #old_line.people==32)
-    local control=run(seed,to,copy(before))
-    A.enable=enable
+    local control=no_archive(function() return run(seed,to,copy(before)) end)
     -- Opens a valid old slot without conversion from looking at its card.
     local reference=copy(before);F.select(before,line_idx,1);assert(same(reference,before))
     local new=stored(run(seed,to,stored(before)))
@@ -142,27 +154,38 @@ end
 verify(3874973,1,159,208)
 verify(69651375,2,184,236)
 
+-- Prove the ordinary fresh census (not just the legacy experiment) retains real biological people after 32.
+for _,r in ipairs{{3874973,1,208,"Реиам",160,14,76},{69651375,2,236,"Шелан",185,17,83}} do
+    local seed,line_idx,year,name,born,parent,count=unpack(r);local world=stored(run(seed,year))
+    local c=world.civilization;assert(c.figure_birth_sampling_version==1 and c.figure_capacity_sampling_version==1 and world.meta.year==year)
+    local l=c.figures.lines[line_idx];local stamp=assert(E.Save.boundary_stamp(world));local p=view(world,33,line_idx)
+    assert(#l.people==count and #l.archive.active==31 and l.archive.next_ordinal==count+1)
+    assert(p.name==name and p.birth_year==born and p.relation=="biological" and p.id==l.id..".33" and p.parent_id==l.id.."."..parent)
+    local residents=0;local towns=0;for _,p in ipairs(l.people)do if p.status=="resident" then residents=residents+1 end end
+    for _,t in ipairs(c.settlements)do if t.id==l.settlement_id then assert(residents<=math.floor(t.population));towns=towns+1 end end
+    assert(towns==1 and residents==#l.archive.active and E.Save.boundary_stamp(world)==stamp)
+    print("EON FRESH ARCHIVE",seed,year,p.id,p.name,p.birth_year,p.parent_id,#l.people,residents)
+end
 local gone=stored(run(104729,155))
 local dead=gone.civilization.figures.lines[1]
 assert(dead.name=="Номам" and dead.untraced==139 and #dead.people==6 and #dead.archive.active==0)
-local found
-for _,p in ipairs(dead.people) do
-    if p.status=="untraced" then
-        assert(p.end_reason=="settlement_empty" and not p.death_year)
-        found=true
-    end
+-- The household lost its site in 139. Three members were already out of the census at 134/135;
+-- that earlier endpoint is not a recorded death, migration, or retroactive loss in 139.
+local sample_at={[2]=135,[4]=134,[5]=135}
+local empty=0
+for i,p in ipairs(dead.people) do
+    if sample_at[i] then assert(p.status=="untraced" and p.end_reason=="sample_capacity" and p.sample_end_year==sample_at[i] and not p.death_year)
+    elseif i==6 then assert(p.status=="untraced" and p.end_reason=="settlement_empty" and not p.death_year);empty=empty+1
+    else assert(p.status=="dead" and p.death_year==({[1]=117,[3]=132})[i]) end
 end
-assert(found)
+assert(empty==1)
 assert(not F.follow_generation(dead,gone.meta.year))
 assert(F.navigation(dead,2,gone.meta.year).first==1 and not F.navigation(dead,2,gone.meta.year).live)
 print("EON FAMILY ARCHIVE LOST CONTACT PASS",dead.name,dead.untraced,#dead.people)
 
 -- An open signed offer of an already-enrolled pre-archive world remains
 -- valid through read-only family views. Archive migration happens on step.
-local enable=A.enable
-A.enable=function() end
-local pending,id=run(3874973,220,nil,145)
-A.enable=enable
+local pending,id=no_archive(function()return run(3874973,220,pre_archive(3874973),145)end)
 assert(id,"no natural pending offer")
 assert(not pending.civilization.figures.lines[1].archive)
 local loaded=stored(pending)

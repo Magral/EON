@@ -42,10 +42,6 @@ textures {
   texture: "/hybrid/figure_filter_risen.atlas"
 }
 textures {
-  name: "figure_filter_branch"
-  texture: "/hybrid/figure_filter_branch.atlas"
-}
-textures {
   name: "figure_burrow_era"
   texture: "/hybrid/figure_burrow_era.atlas"
 }
@@ -54,16 +50,8 @@ textures {
   texture: "/hybrid/figure_swimming.atlas"
 }
 textures {
-  name: "figure_frond_young"
-  texture: "/hybrid/figure_frond_young.atlas"
-}
-textures {
   name: "figure_mobile_frond"
   texture: "/hybrid/figure_mobile_frond.atlas"
-}
-textures {
-  name: "figure_frond_metal"
-  texture: "/hybrid/figure_frond_metal.atlas"
 }
 textures {
   name: "figure_fern_branch"
@@ -84,6 +72,10 @@ textures {
 textures {
   name: "figure_grazer_hump_metal"
   texture: "/hybrid/figure_grazer_hump_metal.atlas"
+}
+textures {
+  name: "figure_hump_city"
+  texture: "/hybrid/figure_hump_city.atlas"
 }
 textures {
   name: "ocean_sprites"

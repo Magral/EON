@@ -62,7 +62,7 @@ function M.read(w,e,result)
         local p=known(i)
         if p and p.id==a.person and p.name==a.name and p.name~=founder.name
             and type(p.adult_year)=="number" and p.first_seen<=p.adult_year and p.adult_year<=paid.year
-            and (not p.death_year or p.death_year>=paid.year) then
+            and require("scripts.figure_observation_end").paid_by(p,paid.year) and (not p.death_year or p.death_year>=paid.year) then
             local parent,n=parent_of(i),1
             while parent and parent>1 and n<#line.people do parent,n=parent_of(parent),n+1 end
             if parent~=1 then return end

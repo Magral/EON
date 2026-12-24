@@ -8,6 +8,21 @@ on:
       - 'tests/android_turn_family.settings'
       - 'tests/android_turn_family_observe.lua'
       - 'tests/stage_android_turn_family.py'
+      # Keep the existing single native family job connected to the entry
+      # points that it certifies, not unrelated artwork or documentation.
+      - 'game.project'
+      - 'main/eon.gui'
+      - 'main/eon.gui_script'
+      - 'scripts/eon.lua'
+      - 'scripts/world_slots.lua'
+      - 'scripts/civilization_turn.lua'
+      - 'scripts/civilization_turn_ui.lua'
+      - 'scripts/civilization_turn_situations.lua'
+      - 'scripts/chronicle_prologue.lua'
+      - 'scripts/figure_archive.lua'
+      - 'scripts/figure_family_tree.lua'
+      - 'pixel/scene.lua'
+      - 'pixel/eon_map.render_script'
   # For later use when this workflow is available on the default branch.
   workflow_dispatch:
 

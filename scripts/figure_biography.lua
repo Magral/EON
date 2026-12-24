@@ -201,13 +201,21 @@ function M.from_founding(self,v)
     end
 end
 
-function M.read(self,v)
+function M.read(self,v,include_home)
     local p=v.person
     if not own_biography(v) then return end
-    local r=records(self,v.line).stories[p.id]
+    local archive=records(self,v.line)
+    local r=archive.stories[p.id]
     if r then return r.body,r.region end
     if p.status=="untraced" then
         return "Запись об этой жизни обрывается. Что было дальше, Хроника не знает."
+    end
+    if include_home then
+        archive.home=archive.home or {}
+        if archive.home[p.id]==nil then
+            archive.home[p.id]=require("scripts.figure_home_year").read(self.world,v) or false
+        end
+        if archive.home[p.id] then return archive.home[p.id],nil,true end
     end
     return "О делах этого жителя в Хронике нет подтверждённых записей."
 end

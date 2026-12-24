@@ -226,6 +226,10 @@ local function revival_detail(e,w)
 end
 
 function M.detail(event,world)
+    if event.source=="politics" and event.kind=="government" then
+        local prose=require("scripts.chronicle_government").read(world,event)
+        if prose then return prose end
+    end
     if event.source=="passage" and event.kind=="passage_ended" then
         local expiry=PassageResult.expiry_prose(world,event)
         if expiry then return expiry end
@@ -318,6 +322,67 @@ function M.links(world,id,index)
     return event,index.by_id[event.related_id],index.effect_by_cause[id]
 end
 
+
+-- One optional archival cross-reference, not a cause, a task or an invented scene.
+function M.editorial_link(world,e)
+    if type(e)~="table" or type(world)~="table" or type(world.chronicle)~="table" then return end
+    local id=e.id
+    local function pos(n) return type(n)=="number" and n>=1 and n%1==0 end
+    local function protected(r) return r.civic or r.decision or r.explicit_outcome end
+    local function anchor(r) return r.source=="civilization" and (r.kind=="school" or r.kind=="university" or r.kind=="settlement") end
+    if not pos(id) or not pos(e.year) or not anchor(e) or protected(e) or type(e.society_id)~="string"
+        or not e.society_id:match("^civilization_%d+$") then return end
+    local observe=require("scripts.situation_rule_catalog").observation
+    local function obs(r) local ok,v=pcall(observe,r);return ok and v end
+    local h=obs(e);if not h then return end
+    local first=math.max(1,id-64)
+    local ix={}
+    for _,r in pairs(world.chronicle.entries or {}) do
+        if type(r)=="table" and pos(r.id) and r.id>=first and r.id<=id then
+            if ix[r.id] then return end
+            ix[r.id]=r
+        end
+    end
+    if ix[id]~=e then return end
+    for i=first,id-1 do if not ix[i] then return end end
+    local function same(a,b) return a.kind=="settlement" and b.kind=="settlement" and a.id==b.id and a.region_id==b.region_id end
+    local function caption(p,q,n)
+        if p.rule_id=="settlement_expansion" and same(p.actors[2],q.actors[1]) then
+            return q.rule_id=="education_institution" and "Основание этого посёлка" or "Основание посёлка отправления"
+        elseif p.rule_id=="education_institution" and q.rule_id=="settlement_expansion" and same(p.actors[1],q.actors[1]) then
+            return n=="school" and "Школа в посёлке отправления" or "Университет в посёлке отправления"
+        elseif p.rule_id=="education_institution" and q.kind=="university" and n=="school" and same(p.actors[1],q.actors[1]) then
+            return "Школа в этом же посёлке"
+        end
+    end
+    local prior,polity={},nil
+    for i=id-1,first,-1 do
+        local r=ix[i]
+        if r.society_id==e.society_id then
+            if anchor(r) then
+                local p=obs(r)
+                if not p or not pos(r.year) or r.year>e.year then break end
+                if not protected(r) then
+                    local note=caption(p,h,r.kind)
+                    if note and r.year<e.year then
+                        for _,q in ipairs(prior) do if caption(p,q,r.kind) then note=nil;break end end
+                        if note then return r,"СВЯЗАНО С МЕСТОМ",note end
+                    end
+                end
+                prior[#prior+1]=p
+            elseif not polity and #prior==0 and not protected(r) and r.region_id==0 and pos(r.year)
+                and r.year<=e.year and e.year-r.year<=24 and type(r.detail)=="string" and r.detail~=""
+                and #r.detail<=180 and not r.detail:find("%c") and r.detail~="legacy" then
+                local note=r.source=="civilization" and (r.kind=="technology" and "Освоена технология"
+                    or r.kind=="scientific_discovery" and "Научное открытие")
+                    or r.source=="politics" and r.kind=="government" and r.ref==r.society_id.."|"
+                    and r.detail:find(" → ",1,true) and "Смена формы правления"
+                if note then polity={r,"В ЛЕТОПИСИ ОБЩЕСТВА",note} end
+            end
+        end
+    end
+    if polity then return unpack(polity) end
+end
 
 local society_milestones={
     era_transition="ТЕХНОЛОГИИ ОБЩЕСТВА",

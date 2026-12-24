@@ -16,7 +16,7 @@ local function clear(water,x,z,r)
  end
  return true
 end
-function M.draw(x,z,count,seed,sector,water,quad)
+function M.draw(x,z,count,seed,sector,water,quad,layout)
  local nodes={}
  local turn=((seed%97+sector*13)%31)/31*2*math.pi
  for i=1,math.min(12,count) do
@@ -114,6 +114,7 @@ function M.draw(x,z,count,seed,sector,water,quad)
    end
    if fits then
     links=links+1
+    if layout then layout.bridges[#layout.bridges+1]={a,b} end
     for j=0,steps-1 do
      local k,l=first+(last-first)*j/steps,first+(last-first)*(j+1)/steps
      quad(point(k,-.34,.23),point(l,-.34,.23),point(l,.34,.23),point(k,.34,.23),tint(light,.69+.05*(j%3)))
@@ -121,6 +122,7 @@ function M.draw(x,z,count,seed,sector,water,quad)
    end
   end
  end
+ if layout then layout.nodes=nodes end
  return #nodes,links
 end
 return M

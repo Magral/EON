@@ -1,0 +1,197 @@
+-- Copied into the native GUI's local scope only inside a disposable archive.
+-- Observe the widgets the engine actually created. Never dispatch any actions.
+do (function()
+    local original=render
+    render=function(s)
+        s.proof_texts={}
+        _G.eon_proof_plates={}
+        _G.eon_proof_risen={}
+        _G.eon_proof_colony={portraits={}}
+        s.proof_resident=nil
+        original(s)
+        local ww,hh=window.get_size()
+        if not s.world or not ww or ww<1 or hh<1 then return end
+        local buttons,found,words,columns={}, {}, {}, {}
+        for i=#s.buttons,1,-1 do
+            local b=s.buttons[i]
+            if not found[b.action] then
+                local p=gui.get_screen_position(b.node)
+                if p.x>=0 and p.x<ww and p.y>=0 and p.y<hh then
+                    buttons[#buttons+1]=("%s:%d:%d"):format(b.action,math.floor(p.x+.5),math.floor(p.y+.5))
+                    found[b.action]=true
+                end
+            end
+        end
+        -- Take only texts positioned inside the visible native window.
+        for _,n in ipairs(s.proof_texts) do
+            if gui.is_enabled(n,true) and gui.get_visible(n) then
+                local pt=gui.get_screen_position(n)
+                if pt.x>=0 and pt.x<ww and pt.y>=0 and pt.y<hh then
+                    local t=gui.get_text(n);words[#words+1]=t
+                    local side=pt.x<ww*.5 and "L" or "R";columns[#columns+1]=side..":"..t
+                end
+            end
+        end
+        table.sort(buttons)
+        local word=table.concat(words," "):gsub("%s+"," ")
+        local v=s.figure_line and FiguresReader.select(s.world,s.figure_line,s.figure_person or 1)
+        local who=v and v.person.id or "-"
+        local s1=word:find("право на престол стало наследственным",1,true) and 1 or 0
+        local plates={}
+        for _,k in ipairs(_G.eon_proof_plates) do
+            local pt=gui.get_screen_position(k.plate)
+            if gui.is_enabled(k.plate,true) and gui.get_visible(k.plate) and
+                pt.x>=0 and pt.x<ww and pt.y>=0 and pt.y<hh then
+                plates[#plates+1]={side=pt.x<ww*.5 and "L" or "R", who=k.person,
+                    sprite=k.sprite,atlas=gui.get_texture(k.plate),flip=gui.get_flipbook(k.plate),year=k.year,source=k.source,key=k.key}
+            end
+        end
+        local function count(t,key)
+            local n=0; for _,v in ipairs(t) do if v==key then n=n+1 end end;return n
+        end
+        local function exact(side,sprite,year,source)
+            local n=0; for _,p in ipairs(plates) do if p.side==side and p.who==who
+                and p.sprite==sprite and p.flip==hash(sprite) and p.atlas==hash("figure_filter_risen")
+                and p.key==1550483218 and p.year==year and p.source==source then n=n+1 end end;return n==1
+        end
+        local s2=(who=="lineage.civilization_3.5" and s.figure_epoch_gallery and #plates==2 and
+            exact("L","citizen_filter_branch_bed",227,188) and exact("R","citizen_filter_branch_metal",244,232) and
+            count(columns,"L:ГОД 227")==1 and count(columns,"R:ГОД 244")==1 and
+            count(columns,"L:ЗАПИСЬ РОДА")==1 and count(columns,"R:ЗАПИСЬ ОБЩЕСТВА")==1) and 1 or 0
+        local death=0
+        if v and v.person.id=="lineage.civilization_1.2" and v.person.death_year==125 then
+            local life=table.concat(FiguresReader.life_labels(v,s.world.meta.year),"  ·  ")
+            if life:match("Смерть: 125$") then death=count(columns,"R:"..life) end
+        end
+        local only=plates[1]
+        local s3=(who=="lineage.civilization_1.2" and #plates==1 and only.side=="R"
+            and only.who==who and only.sprite=="citizen_filter_risen_net" and only.flip==hash(only.sprite)
+            and only.key==1837343459 and only.year==119 and only.source==142 and death==1
+            and not s.figure_epoch_gallery and not s.figure_tree and count(columns,"R:Шелун")==1
+            and count(columns,"R:РЕКОНСТРУКЦИЯ · 119 Г.")==1) and 1 or 0
+        local local_plates=_G.eon_proof_plates;_G.eon_proof_plates=nil
+        if s.creator_modal or s.legacy_modal or s.outcome_modal then s1,s2,s3=0,0,0 end
+        local resident="-"
+        local k=s.proof_resident
+        if s.world.meta.seed==3874973 and s.selected_region==97 and s.history_visit==118
+            and s.view=="map" and require("pixel.scene").ground(s)
+            and not (s.creator_modal or s.legacy_modal or s.outcome_modal)
+            and k and k.node and k.town=="settlement_1" and k.society=="civilization_1" and k.species=="filter_feeder"
+            and k.body=="filter_a_risen" and found.settlement_local and count(words,"РЕКОНСТРУКЦИЯ")==1
+            and gui.is_enabled(k.node,true) and gui.get_visible(k.node)
+            and gui.get_texture(k.node)==hash("figure_filter_risen") and gui.get_flipbook(k.node)==hash("filter_a_risen") then
+            local pt=gui.get_screen_position(k.node)
+            if pt.x>=0 and pt.x<ww and pt.y>=0 and pt.y<hh then resident="r97:filter_a_risen" end
+        end
+        local colony="-"
+        local proof=_G.eon_proof_colony;_G.eon_proof_colony=nil
+        local state=s.colony_page;local ct=state and state.tree
+        if s.world.meta.seed==3874973 and s.view=="history" and not s.figure_tree and state and ct
+            and state.world==s.world and state.slot==s.world_index and who=="lineage.civilization_1.2"
+            and not (s.creator_modal or s.legacy_modal or s.outcome_modal)
+            and ct.focus==2 and ct.line.id=="colony.civilization_1.settlement_2" and ct.line.colony.region_id==81
+            and ct.line.name=="Нелорир" and proof.edge and proof.edge.line==ct.line
+            and proof.edge.selected==2 and proof.edge.size==4
+            and found.figure_tree_node_1 and found.figure_tree_node_2 and found.figure_tree_back
+            and count(words,"ДЕРЕВО РОДА «Нелорир»")==1
+            and count(columns,"L:ПОДТВЕРЖДЁННЫЙ РОДИТЕЛЬ")==1
+            and count(columns,"R:ВЫБРАННЫЙ ПЕРСОНАЖ")==1
+            and count(columns,"L:Реиош  ·  первая запись: 119 г.")==1
+            and count(columns,"R:Наран  ·  первая запись: 123 г.")==1 then
+            local function visible(n)
+                local at=gui.get_screen_position(n);local size=gui.get_size(n)
+                return gui.is_enabled(n,true) and gui.get_visible(n) and at.x>=0 and at.x<ww
+                    and at.y>=0 and at.y<hh and size.x>0 and size.y>0
+            end
+            local seen={}
+            for _,p in ipairs(proof.portraits) do
+                if p.line==ct.line and visible(p.node) and gui.get_texture(p.node)==hash("figure_filter_risen")
+                    and gui.get_flipbook(p.node)==hash("filter_a_risen") then seen[p.who]=p.key end
+            end
+            local parent,child=ct.line.people[1],ct.line.people[2]
+            if visible(proof.edge.node) and parent.id==ct.line.id..".1" and child.id==ct.line.id..".2"
+                and child.parent_id==parent.id and seen[parent.id]==487659331 and seen[child.id]==1779054217 then
+                colony="r81:1>2";who=child.id
+            end
+        end
+        -- Both *visible* local bodies and their mounted clothes must belong to
+        -- this repaint, this exact person and each side of the reconstruction.
+        local function local_wardrobe()
+            if s.world.meta.seed~=3874973 or s.view~="history" or s.figure_tree or not state or ct or not state.wardrobe
+                or state.world~=s.world or state.slot~=s.world_index or state.l~=1 or state.p~=2 or state.origin~=v.line
+                or who~="lineage.civilization_1.2" or s.creator_modal or s.legacy_modal or s.outcome_modal
+                or not found.colony_epoch_back or found.colony_tree or #proof.portraits~=2 or #local_plates~=2 then return end
+            local q=s.world.civilization.figures.colonies;local l=q and q.lines[1];local p=l and l.people[2]
+            if not (l and l.id=="colony.civilization_1.settlement_2" and l.colony.region_id==81 and l.name=="Нелорир"
+                and p and p.id==l.id..".2" and p.name=="Наран" and p.adult_year==134 and p.death_year==154
+                and p.portrait.k==1779054217 and count(words,"ОБЛИК ПО ЭПОХАМ")==1
+                and count(words,"Наран  ·  местный род «Нелорир»")==1
+                and count(columns,"L:ГОД 138")==1 and count(columns,"R:ГОД 147")==1
+                and count(columns,"L:В роду родился ребёнок")==1 and count(columns,"R:Открытие общества")==1
+                and count(columns,"L:Управляемые фильтрационные угодья")==1 and count(columns,"R:Металлургия")==1
+                and count(words,"Это реконструкция, а не свидетельство местного применения или личной работы.")==1) then return end
+            local function side(n)
+                local a=gui.get_screen_position(n);local size=gui.get_size(n)
+                if gui.is_enabled(n,true) and gui.get_visible(n) and a.x>=0 and a.x<ww and a.y>=0 and a.y<hh
+                    and size.x>0 and size.y>0 then return a.x<ww*.5 and "L" or "R" end
+            end
+            local expected={L={"citizen_filter_risen_net",138,142},R={"citizen_filter_risen_metal",147,178}}
+            local matched={}
+            for _,k in ipairs(local_plates) do
+                local at=side(k.plate);local e=expected[at];local root=k.root
+                if not(e and not matched[at] and side(root)==at and k.house==l and k.person==p.id and k.key==1779054217
+                    and gui.get_parent(k.plate)==root and k.sprite==e[1] and k.year==e[2] and k.source==e[3]
+                    and gui.get_texture(k.plate)==hash("figure_filter_risen") and gui.get_flipbook(k.plate)==hash(e[1])
+                    and gui.get_texture(root)==hash("figure_filter_risen") and gui.get_flipbook(root)==hash("filter_a_risen")) then return end
+                local roots=0
+                for _,b in ipairs(proof.portraits) do
+                    if b.node==root and b.line==l and b.who==p.id and b.key==1779054217 then roots=roots+1 end
+                end
+                if roots~=1 then return end
+                matched[at]=true
+            end
+            if matched.L and matched.R then return p.id end
+        end
+        local local_person=v and local_wardrobe()
+        if local_person then colony="r81:138+147";who=local_person end
+        local extra="-"
+        if s.world.meta.seed==3874973 and s.view=="history" and s.history_filter=="prologue" and not s.history_event
+            and found.history_event_19 and found.history_event_55 and found.history_event_98 and found.history_event_118
+            and found.history_filter_all and count(words,"ПРОЛОГ · ИЗБРАННОЕ")==1 then
+            extra="prologue:19+55+98+118"
+        end
+        if s.world.meta.seed==3874973 and s.view=="history" and s.figure_tree then
+            local t=s.figure_tree
+            local p=t.line.people[t.focus]
+            if p and p.id==t.line.id.."."..t.focus and found["figure_tree_node_"..t.focus] then
+                for _,q in ipairs(_G.eon_proof_risen) do
+                    local pt=gui.get_screen_position(q.node)
+                    if q.person==p.id and q.key==p.portrait.k and gui.is_enabled(q.node,true) and gui.get_visible(q.node)
+                        and pt.x>=0 and pt.x<ww and pt.y>=0 and pt.y<hh
+                        and gui.get_texture(q.node)==hash("figure_filter_risen") and gui.get_flipbook(q.node)==hash("filter_a_risen")
+                        and math.abs(gui.get(q.node,"figure_mark").z-.12)<.0001 then
+                        extra=("thumb:%s:%d"):format(p.id,q.key)
+                    end
+                end
+            end
+        elseif s.world.meta.seed==87867631 and s.view=="map" and s.selected_region==60 and s.projects_sheet then
+            local p=s.projects_sheet
+            local cards=s.projects_preview and s.projects_preview.choice_cards
+            local c=cards and cards[p.choice_card_index or 1]
+            if p.choice_card_open and c and c.id=="project_1" and #c.rows==2 and #c.nexts==2
+                and found.projects_choice_next_1 and found.projects_choice_next_2 and found.projects_list
+                and count(words,"ПОСЛЕДСТВИЯ МОЕГО ВЫБОРА   /   РЕГИОН 60")==1
+                and count(words,"ВЫБОР • 488 ГОД")==1 and count(words,"ИСПОЛНЕНО • 492 ГОД")==1
+                and count(words,"Поддержан обмен с регионом 59; списано 8 Эхо.")==1
+                and count(words,"Этапы: 2 из 2. Местные материалы: 0,08 ед.")==1 then
+                extra="choice:project_1:r60:372"
+            end
+        end
+        _G.eon_proof_risen=nil
+        local stamp=EON.Save.boundary_stamp(s.world) or "-"
+        assert(s.turn_clock and not s.turn_driving,"proof unexpectedly advanced clock")
+        local line=("%d|%d|%d|%s|%s|%s|%d|%d|%d|%s|%d|%d|%s|%s|%s|%s"):format(s.world.meta.seed,s.world.meta.year,
+            s.world.planet.climate.season_index,s.view,tostring(s.history_event or 0),who,s1,s2,s3,stamp,ww,hh,resident,colony,extra,table.concat(buttons,","))
+        if line~=s.proof_last then print("PROOF FRAME "..line);s.proof_last=line end
+    end
+end)() end

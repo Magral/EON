@@ -135,9 +135,15 @@ local palette={
 local ratio={a_grasses=330/138,a_stones=330/106,d_stones=330/118,d_succulent=330/137,
     f_fern=330/210,slate=330/134,grove=254/256,archwood=256/194,lacefern=256/215,firs=193/256}
 local source_width={grove=254,firs=193,archwood=256,lacefern=256}
+-- The painted land sun is a composition choice, not a compass heading
+-- or simulated time of day. Dwelling light uses the very same recipe.
+function M.land_light(seed,region_id)
+    local key=((seed%65521)*53+(region_id or 0)*7907)%65521
+    local side=key%2==0 and 1 or -1
+    return key,side,.5+side*(.10+key%11/100)
+end
 local function plate(self,event,biome,x,y,w,h,ui)
-    local key=((self.world.meta.seed%65521)*53+(event.region_id or 0)*7907)%65521
-    local side=(key%2==0 and 1 or -1)
+    local key,side,sun=M.land_light(self.world.meta.seed,event.region_id)
     local p=palette[biome]
     -- For two local meadow views, use current moisture to show dry
     -- yellow grass versus greener growth; the brushwork is still artistic.
@@ -161,7 +167,7 @@ local function plate(self,event,biome,x,y,w,h,ui)
     end
     local n=ui.box(self,x,y,w,h,vmath.vector4(1,1,1,1))
     gui.set_material(n,"chronicle_plate")
-    gui.set(n,"plate_view",vmath.vector4((key%179)/23,.5+side*(.10+key%11/100),w/h,mode))
+    gui.set(n,"plate_view",vmath.vector4((key%179)/23,sun,w/h,mode))
     gui.set(n,"plate_land",vmath.vector4(p[1],p[2],p[3],p[4]))
     -- Local painted cutouts. Keep their native ratios and contain both
     -- edges without a stencil: no tree can trespass on the adjacent leaf.

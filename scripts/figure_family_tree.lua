@@ -142,19 +142,19 @@ function M.draw(self,g,v,view,ui)
         if not looks or looks.world~=w or looks.year~=w.meta.year then
             looks={world=w,year=w.meta.year};view.node_looks=looks
         end
+        if ui.local_look then
+            if not looks[index] then looks[index]=ui.local_look(person,index) or {eligible=false} end
+            return looks[index]
+        end
         if not looks[index] then
             local style=require "scripts.figure_epoch_style"
             local art=require "hybrid.figure_portrait"
-            local when=style.date(w,v.line,person)
+            local when,era,archived=style.personal_look(w,v.line,person,nil,true)
             -- These cultural plates depict working equipment; a young member
             -- can retain their recorded face without an adult outfitting.
-            local era
-            if when and type(person.adult_year)=="number" and person.adult_year<=when.year then
-                era=style.resolve(w,v.line,person,when)
-            end
             local body=art.reconstructed_body(v.line,person)
             local civic=art.civic_frame(v.line,person,era)
-            looks[index]={era=era,body=body,civic=civic,eligible=body or civic,year=when and when.year}
+            looks[index]={era=era,body=body,civic=civic,eligible=body or civic,archived=archived,year=when and when.year}
         end
         return looks[index]
     end
@@ -163,7 +163,7 @@ function M.draw(self,g,v,view,ui)
     if rail>0 and not (stamp and stamp.eligible) then rail=0 end
     local graph_span,graph_cx=span-rail,cx+rail*.5
     if rail>0 then
-        local x=cx-span*.5+rail*.46
+        local x=cx-span*.5+rail*(ui.local_look and .50 or .46)
         local y=top-184
         ui.box(self,x,y,rail-12,166,C.border)
         ui.box(self,x,y,rail-15,163,C.panel)
@@ -171,7 +171,7 @@ function M.draw(self,g,v,view,ui)
             citizen=stamp.civic,frond_focus=stamp.body=="plant_mobile_frond" or stamp.body=="fern_branch_walker",nornik_focus=stamp.body=="burrow_upright" and "face"},stamp.year)
         if portrait then self.nodes[#self.nodes+1]=portrait end
         ui.text(self,x,y+62,current.name,.62,C.selected)
-        ui.text(self,x,y-(stamp.body and 49 or 46),portrait and (recipe and recipe.young and "Молодой облик" or stamp.civic and "Облик эпохи" or "Облик поселенца")
+        ui.text(self,x,y-(stamp.body and 49 or 46),portrait and (recipe and recipe.young and "Молодой облик" or stamp.archived and "Облик из архива" or stamp.civic and "Облик эпохи" or "Облик поселенца")
             or "Облик не установлен",.45,C.muted)
         if portrait and stamp.civic then
             ui.text(self,x,y-63,"Реконструкция · "..stamp.era.year.." г.",.40,C.accent)
@@ -222,11 +222,14 @@ function M.draw(self,g,v,view,ui)
             local px=x-nodew*.5+4+size*.5
             ui.box(self,px,y,size+2,size+2,on and C.selected or C.border)
             ui.box(self,px,y,size,size,C.panel_alt)
-            local swimming=look.body=="filter_b_swimming"
+            local confirmed=look.body=="filter_a_risen" or look.body=="filter_branch_upright"
+            local swimming=look.body=="filter_b_swimming" or confirmed and not look.civic and type(p.adult_year)=="number"
+                and p.adult_year<=(look.year or w.meta.year) and (not p.death_year or p.death_year>p.adult_year)
+            local grazing=look.body=="grazer_upright" or look.body=="grazer_hump"
             -- An identity stamp, not a second outfit. The selected figure's
             -- side plate and paired epochs still show its supported gear.
             local portrait=ui.portrait(v.line,p,px,y,size,look.era,{w=size-2,h=size-2,
-                citizen=not swimming and look.civic,swimmer_thumb=swimming,
+                citizen=not swimming and not grazing and look.civic,swimmer_thumb=swimming,grazer_thumb=grazing,
                 frond_focus=look.body=="plant_mobile_frond" or look.body=="fern_branch_walker",nornik_focus=look.body=="burrow_upright" and "face"},look.year)
             if portrait then self.nodes[#self.nodes+1]=portrait end
             tx=x+size*.5+1

@@ -193,7 +193,7 @@ end
 -- Restrict the founding chapter to the saved adult individual's illustrated
 -- society body. The ecological silhouette is not a fallback for this use.
 function M.founding_likeness(l,p,year)
-    if not (l and p and p==l.people[1] and p.first_seen==year and p.adult_year==year
+    if not (l and p and require("scripts.figure_observation_end").before(p,year) and p==l.people[1] and p.first_seen==year and p.adult_year==year
         and (p.status=="resident" or p.status=="dead" or p.status=="untraced")
         and (not p.death_year or type(p.death_year)=="number" and p.death_year>year)
         and (not l.untraced or type(l.untraced)=="number" and l.untraced>year)) then return end
@@ -214,7 +214,7 @@ local function natural(n)
     return type(n)=="number" and n%1==0 and n>=1 and n<math.huge
 end
 function M.frond_youth(l,p,year)
-    if M.reconstructed_body(l,p)~="plant_mobile_frond" or not natural(year)
+    if not require("scripts.figure_observation_end").before(p,year) or M.reconstructed_body(l,p)~="plant_mobile_frond" or not natural(year)
         or not natural(p.birth_year) or p.birth_year~=p.first_seen or year<p.birth_year
         or not natural(p.adult_year) or year>=p.adult_year
         or p.relation~="biological" or type(p.parent_id)~="string"
@@ -281,6 +281,55 @@ function M.describe(l,p)
     end
     return f
 end
+-- Match named observations to their own register; missing rows inside a
+-- live event ring are not equivalent to proved chronological eviction.
+local observation=require("scripts.colony_house_identity").observation
+local function only(rows,field,id)
+    local result
+    for _,e in ipairs(rows or {}) do if e[field]==id then if result then return end;result=e end end
+    return result
+end
+function M.colony_likeness(w,source,l,p,index)
+    local c=w and w.civilization;local h=c and c.figures;local q=h and h.colonies;local o=l and l.colony
+    local sf=source and source.founding;local b=l and l.portrait_base
+    if not (c and c.colony_houses_version==1 and h and q and q.version==1 and type(o)=="table" and type(sf)=="table" and source~=l
+        and w.meta and positive_integer(w.meta.year) and type(w.meta.seed)=="number"
+        and type(l.id)=="string" and type(l.settlement_id)=="string" and type(l.species_id)=="string" and type(l.people)=="table"
+        and type(source.id)=="string" and type(source.people)=="table" and type(source.people[1])=="table"
+        and positive_integer(sf.year) and positive_integer(o.year) and l.origin_year==o.year and positive_integer(o.region_id) and positive_integer(o.cohort)
+        and sf.year<=o.year and source.society_id==l.society_id and source.species_id==l.species_id and source.settlement_id~=l.settlement_id
+        and only(h.lines,"society_id",l.society_id)==source and only(q.lines,"id",l.id)==l and only(q.lines,"settlement_id",l.settlement_id)==l
+        and p and positive_integer(index) and l.people[index]==p and p.id==l.id.."."..index
+        and not l.founding and type(o.source_settlement)=="string" and o.source_settlement~=l.settlement_id
+        and positive_integer(o.source_region_id) and o.source_region_id~=o.region_id
+        and b and b.v==1 and b.s==l.species_id and b.k==mix(w.meta.seed,l.id..":"..l.species_id)
+        and p.portrait and p.portrait.v==1 and p.portrait.k==mix(b.k,p.id) and positive_integer(p.adult_year)
+        and positive_integer(p.first_seen) and p.first_seen<=p.adult_year and p.adult_year<=w.meta.year and (not p.death_year or positive_integer(p.death_year) and p.death_year>p.adult_year)
+        and require("scripts.figure_observation_end").before(p,p.adult_year) and (not l.untraced or p.adult_year<l.untraced)) then return end
+    local society=only(c.societies,"id",l.society_id);local sp=only(w.planet.biosphere.species,"id",l.species_id)
+    if not (society and society.species_id==l.species_id and sp and sf.society_id==society.id
+        and sf.settlement_id==source.settlement_id and positive_integer(sf.region_id) and positive_integer(sf.cohort)
+        and source.portrait_base and source.portrait_base.f==b.f and source.portrait_base.s==b.s
+        and source.portrait_base.k==mix(w.meta.seed,source.id..":"..source.species_id) and source.people[1].portrait
+        and source.people[1].portrait.k==mix(source.portrait_base.k,source.people[1].id)
+        and not b.kind and not b.parts and type(b.t)=="table" and type(b.t[1])=="number" and type(b.t[2])=="number" and type(b.t[3])=="number"
+        and observation(h,source,source.people[1],sf,sf.region_id)
+        and observation(q,l,l.people[1],o.observer,o.region_id)) then return end
+    local known,parent_of=require("scripts.figure_kin_story").links(l,w.meta.year)
+    local i=index
+    while i>1 do if not known(i) then return end;local j=parent_of(i);if not j or j>=i then return end;i=j end
+    if not known(1) then return end
+    local body=M.founding_population_body(source)
+    if not body then return end
+    -- Species body geometry only. All pose, colours, markings and variability
+    -- below come from the colony member's own recipe, never the society founder.
+    local f=M.describe(l,p);if not f or f.plan then return end
+    local size=bodies[body].pixels
+    f.file,f.body=body,body;f.ratio=size[1]/size[2]*(.94+.12*f.variation)
+    for k=1,3 do f.tint[k]=.55+f.tint[k]*.45 end
+    return f
+end
+
 -- Native sizes of the flat painted plates used by the ordinary reader.
 -- Large frames are opt-in: history, trees and unknown multipart pivots
 -- retain the old scale. Do not trade a larger box for a magnified atlas.
@@ -328,14 +377,14 @@ end
 function M.swimmer_adult_at(person,year)
     return person and positive_integer(person.first_seen) and positive_integer(person.adult_year)
         and positive_integer(year) and person.first_seen<=person.adult_year and person.adult_year<=year
-        and (not person.death_year or positive_integer(person.death_year) and person.death_year>person.adult_year)
+        and require("scripts.figure_observation_end").before(person,year) and (not person.death_year or positive_integer(person.death_year) and person.death_year>person.adult_year)
 end
-function M.civic_frame(l,p,era)
+local function civic_frame(l,p,era,resolved)
     if not (type(era)=="table"
         and type(era.source)=="number" and era.source>0 and era.material_source==era.source
-        and type(era.year)=="number" and p and p.first_seen and era.year>=p.first_seen
+        and type(era.year)=="number" and p and p.first_seen and require("scripts.figure_observation_end").before(p,era.year) and era.year>=p.first_seen
         and (not p.death_year or era.year<=p.death_year)) then return false end
-    local f=M.describe(l,p)
+    local f=resolved or M.describe(l,p)
     local spec=f and not f.plan and civic_plates[f.file]
     if not spec or era.form~=spec.form then return false end
     if l.portrait_base.body=="fern_branch_walker" and f.body~="fern_branch_walker" then return false end
@@ -348,23 +397,34 @@ function M.civic_frame(l,p,era)
             and (not p.death_year or p.death_year>p.adult_year)
             and ((era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
               or (era.kit==2 and era.material=="worked_stock" and era.style==c.list[2].name)
-              or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name))
+              or (era.kit==3 and era.material=="metal_available" and (era.style==c.list[3].name
+                or era.style==c.list[4].name and era.year>p.adult_year
+                    and (not p.death_year or era.year<p.death_year)
+                    and (not l.untraced or positive_integer(l.untraced) and era.year<l.untraced)
+                    and positive_integer(era.field_source) and positive_integer(era.frame_source)
+                    and era.field_source<era.frame_source and era.frame_source<era.source)))
     end
     if (f.body=="burrow_upright" or f.body=="plant_mobile_frond" or f.body=="grazer_upright")
         and not (type(p.adult_year)=="number" and p.adult_year%1==0
             and p.adult_year>=p.first_seen and p.adult_year<=era.year
             and (not p.death_year or p.death_year>p.adult_year)) then return false end
     if l.portrait_base.body=="grazer_upright" and f.file~="grazer_upright" then return false end
-    -- All three plates fit only this confirmed broad-bodied adult.
+    -- These plates fit only this confirmed broad-bodied adult.
     -- In particular, metal spacing will not fit the flat atlas quad.
-    if l.portrait_base.body=="grazer_hump" then
+    if l.portrait_base.body=="grazer_hump" or f.body=="grazer_hump" then
         local c=require "scripts.civic_technology_rules"
         return f.file=="grazer_hump" and type(p.adult_year)=="number"
             and p.adult_year%1==0 and p.adult_year>=p.first_seen and era.year>=p.adult_year
             and (not p.death_year or p.death_year>p.adult_year)
             and ((era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
               or (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.pastoral.technology)
-              or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name))
+              or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name)
+              or (era.kit==3 and era.material=="metal_available" and era.style==c.list[4].name
+                and era.year>p.adult_year and (not p.death_year or era.year<p.death_year)
+                and (not l.untraced or positive_integer(l.untraced) and era.year<l.untraced)
+                and type(l.portrait_base.k)=="number" and p.portrait.k==mix(l.portrait_base.k,p.id)
+                and positive_integer(era.pasture_source) and positive_integer(era.frame_source)
+                and era.pasture_source<era.frame_source and era.frame_source<era.source))
     end
     if (f.file=="grazer_a" or f.file=="grazer_upright") and era.kit==2 then
         local c=require "scripts.civic_technology_rules"
@@ -377,7 +437,15 @@ function M.civic_frame(l,p,era)
             and p.adult_year>=p.first_seen and era.year>=p.adult_year
             and (not p.death_year or p.death_year>p.adult_year)
             and ((era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
-              or (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.aquatic.technology))
+              or (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.aquatic.technology)
+              or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name
+                and era.year>p.adult_year and wet_city_evidence(era))
+              or (era.kit==3 and era.material=="metal_available" and era.style==c.list[4].name
+                and era.year>p.adult_year and (not p.death_year or era.year<p.death_year)
+                and (not l.untraced or positive_integer(l.untraced) and era.year<l.untraced)
+                and type(l.portrait_base.k)=="number" and p.portrait.k==mix(l.portrait_base.k,p.id)
+                and wet_city_evidence(era) and positive_integer(era.frame_source)
+                and era.filtration_source<era.frame_source and era.frame_source<era.source))
     end
     if l.portrait_base.body=="filter_a_risen" and f.file~="filter_a_risen" then return false end
     if f.file=="filter_a_risen" then
@@ -386,6 +454,10 @@ function M.civic_frame(l,p,era)
             and p.adult_year>=p.first_seen and era.year>=p.adult_year
             and (not p.death_year or p.death_year>p.adult_year)
             and ((era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
+              or (era.kit==2 and era.material=="worked_stock" and era.style==c.subsistence.aquatic.technology
+                    and era.year>p.adult_year and (not p.death_year or era.year<p.death_year)
+                    and (not l.untraced or type(l.untraced)=="number" and era.year<l.untraced)
+                    and p.portrait.k==mix(l.portrait_base.k,p.id))
               or late_filter_image(era)~=nil)
     end
     if f.file=="filter_a" and era.kit==3 then
@@ -396,6 +468,12 @@ function M.civic_frame(l,p,era)
     if f.file=="filter_b" or f.file=="filter_b_swimming" then
         if not M.swimmer_adult_at(p,era.year) then return false end
         local c=require "scripts.civic_technology_rules"
+        if f.file=="filter_b_swimming" and era.kit==1 then
+            return era.material=="local_stock" and era.style==c.list[1].name and era.tools_source==era.source
+                and type(l.portrait_base.k)=="number" and p.portrait.k==mix(l.portrait_base.k,p.id)
+                and era.year>p.adult_year and (not p.death_year or era.year<p.death_year)
+                and (not l.untraced or positive_integer(l.untraced) and era.year<l.untraced)
+        end
         if f.file=="filter_b_swimming" and era.style==c.list[4].name then
             return era.kit==3 and era.material=="metal_available" and wet_city_evidence(era) and type(p.adult_year)=="number"
                 and era.year>p.adult_year
@@ -414,13 +492,21 @@ function M.civic_frame(l,p,era)
         local c=require "scripts.civic_technology_rules"
         return (era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
             or (era.kit==2 and era.material=="worked_stock" and era.style==c.list[2].name)
-            or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name
-                and era.year>p.adult_year)
+            or (era.kit==3 and era.material=="metal_available" and era.year>p.adult_year
+                and (era.style==c.list[3].name or era.style==c.list[4].name
+                    and positive_integer(era.field_source) and positive_integer(era.frame_source)
+                    and era.field_source<era.frame_source and era.frame_source<era.source
+                    and (not p.death_year or era.year<p.death_year)
+                    and (not l.untraced or type(l.untraced)=="number" and era.year<l.untraced)))
     end
     if f.file=="grazer_upright" then
         local c=require "scripts.civic_technology_rules"
         return (era.kit==1 and era.material=="local_stock" and era.style==c.list[1].name)
-            or (era.kit==3 and era.material=="metal_available" and era.style==c.list[3].name)
+            or (era.kit==3 and era.material=="metal_available" and (era.style==c.list[3].name or era.style==c.list[4].name
+                and era.year>p.adult_year and (not p.death_year or era.year<p.death_year)
+                and (not l.untraced or type(l.untraced)=="number" and era.year<l.untraced)
+                and positive_integer(era.pasture_source) and positive_integer(era.frame_source)
+                and era.pasture_source<era.frame_source and era.frame_source<era.source))
     end
     if era.kit==1 then return era.material=="local_stock" end
     -- Worked stock is shared by farming, grazing and filtration. Match the
@@ -428,42 +514,49 @@ function M.civic_frame(l,p,era)
     return f.file=="plant" and era.kit==2 and era.material=="worked_stock"
         and era.style==require("scripts.civic_technology_rules").list[2].name
 end
+function M.civic_frame(l,p,era) return civic_frame(l,p,era) end
 -- Renderer-authoritative key: a style name alone never adds an appearance.
-function M.civic_image(l,p,era)
-    if not M.civic_frame(l,p,era) then return end
+local function civic_image(l,p,era,resolved)
+    if not civic_frame(l,p,era,resolved) then return end
     local f=l.portrait_base.f
-    local body=M.reconstructed_body(l,p)
+    local body=resolved and resolved.body or M.reconstructed_body(l,p)
     if body=="filter_branch_upright" then
-        return era.kit==1 and "citizen_filter_branch_tools" or "citizen_filter_branch_bed"
+        return era.kit==1 and "citizen_filter_branch_tools" or era.kit==2 and "citizen_filter_branch_bed"
+            or (era.style==require("scripts.civic_technology_rules").list[4].name and "citizen_filter_branch_divider" or "citizen_filter_branch_metal")
     end
     if body=="fern_branch_walker" then
         return era.kit==1 and "citizen_fern_branch_tools" or era.kit==2 and "citizen_fern_branch_field"
-            or "citizen_fern_branch_metal"
+            or (era.style==require("scripts.civic_technology_rules").list[4].name and "citizen_fern_branch_city" or "citizen_fern_branch_metal")
     end
     if body=="filter_a_risen" then
         if era.kit==1 then return "citizen_filter_risen_tools" end
+        if era.kit==2 then return "citizen_filter_risen_net" end
         local c=require "scripts.civic_technology_rules"
         return era.style==c.list[3].name and "citizen_filter_risen_metal" or "citizen_filter_risen_city"
     end
     if f=="filter_a" and era.kit==3 then return late_filter_image(era) end
-    if M.reconstructed_body(l,p)=="burrow_upright" then
+    if body=="burrow_upright" then
         return era.kit==1 and "citizen_burrow_upright_tools" or "citizen_burrow_upright_agriculture"
     end
-    if M.reconstructed_body(l,p)=="plant_mobile_frond" then
-        if era.kit==3 then return "citizen_mobile_frond_metal" end
+    if body=="plant_mobile_frond" then
+        if era.kit==3 then return era.style==require("scripts.civic_technology_rules").list[4].name
+            and "citizen_mobile_frond_city" or "citizen_mobile_frond_metal" end
         return era.kit==1 and "citizen_mobile_frond_tools" or "citizen_mobile_frond_cultivation"
     end
     if f=="plant" and era.kit==2 then return "citizen_plant_cultivation" end
-    if M.reconstructed_body(l,p)=="grazer_upright" then
-        if era.kit==3 then return "citizen_grazer_upright_metal" end
+    if body=="grazer_upright" then
+        if era.kit==3 then return era.style==require("scripts.civic_technology_rules").list[4].name
+            and "citizen_grazer_upright_city" or "citizen_grazer_upright_metal" end
         return era.kit==1 and "citizen_grazer_upright_tools" or "citizen_grazer_upright_ranges"
     end
-    if M.reconstructed_body(l,p)=="grazer_hump" then
-        if era.kit==3 then return "citizen_grazer_hump_metal" end
+    if body=="grazer_hump" then
+        if era.kit==3 then return era.style==require("scripts.civic_technology_rules").list[4].name
+            and "citizen_grazer_hump_city" or "citizen_grazer_hump_metal" end
         return era.kit==1 and "citizen_grazer_hump_tools" or "citizen_grazer_hump_ranges"
     end
     if f=="grazer_a" and era.kit==2 then return "citizen_grazer_ranges" end
-    if M.reconstructed_body(l,p)=="filter_b_swimming" then
+    if body=="filter_b_swimming" then
+        if era.kit==1 then return "citizen_filter_swimming_tools" end
         if era.kit==3 and era.style==require("scripts.civic_technology_rules").list[4].name then
             return "citizen_filter_swimming_sluice"
         end
@@ -477,20 +570,35 @@ local pairs_for_gallery={
     citizen_plant="citizen_plant_cultivation",
     citizen_mobile_frond_tools="citizen_mobile_frond_cultivation",
     citizen_mobile_frond_cultivation="citizen_mobile_frond_metal",
+    citizen_mobile_frond_metal="citizen_mobile_frond_city",
     citizen_fern_branch_tools="citizen_fern_branch_field",
+    citizen_fern_branch_metal="citizen_fern_branch_city",
+    citizen_filter_swimming_tools="citizen_filter_swimming_bed",
     citizen_fern_branch_field="citizen_fern_branch_metal",
     citizen_grazer_a="citizen_grazer_ranges",
     citizen_grazer_upright_tools="citizen_grazer_upright_ranges",
     citizen_grazer_upright_ranges="citizen_grazer_upright_metal",
+    citizen_grazer_upright_metal="citizen_grazer_upright_city",
     citizen_grazer_hump_tools="citizen_grazer_hump_ranges",
+    citizen_grazer_hump_metal="citizen_grazer_hump_city",
     citizen_grazer_hump_ranges="citizen_grazer_hump_metal",
     citizen_filter_b_bed="citizen_filter_b_frame",
     citizen_filter_swimming_bed="citizen_filter_swimming_metal",
     citizen_filter_swimming_metal="citizen_filter_swimming_sluice",
     citizen_filter_a_metal="citizen_filter_a_city",
+    citizen_filter_risen_tools="citizen_filter_risen_net",
+    citizen_filter_risen_net="citizen_filter_risen_metal",
     citizen_filter_risen_metal="citizen_filter_risen_city",
     citizen_filter_branch_tools="citizen_filter_branch_bed",
+    citizen_filter_branch_metal="citizen_filter_branch_divider",
+    citizen_filter_branch_bed="citizen_filter_branch_metal",
 }
+function M.civic_image(l,p,era) return civic_image(l,p,era) end
+-- This input may never supply another person's body or colour palette.
+function M.colony_wardrobe(w,source,l,p,index)
+    local f=M.colony_likeness(w,source,l,p,index)
+    if f then return f,function(era) return civic_image(l,p,era,f) end end
+end
 function M.comparison_pair(l,p,first,second)
     local a,b=M.civic_image(l,p,first),M.civic_image(l,p,second)
     return a~=nil and b~=nil and pairs_for_gallery[a]==b
@@ -526,15 +634,37 @@ end
 -- almost disappear. Keep the existing eyes, front shield and sensory fan
 -- together in the stamp, without changing the saved likeness or enlarging
 -- its pixels past native size.
+-- Native face/gill framing from each signed intelligent plate; no ecology
+-- cutout has a key here. These are small identity stamps, never a costume.
+local water_stamps={
+    filter_b_swimming={.704,.435,.302,.534},
+    filter_a_risen={.733,.276,.344,.492},
+    filter_branch_upright={.701,.283,.347,.505},
+}
 function M.swimmer_stamp(f,fit)
-    if not (f and f.body=="filter_b_swimming" and fit and fit.swimmer_thumb and not fit.citizen
+    local recipe=f and water_stamps[f.body]
+    if not (recipe and f.file==f.body and fit and fit.swimmer_thumb and not fit.citizen
         and fit.w>=24 and fit.w<=56 and fit.h>=24 and fit.h<=56) then return end
-    local limits={w=.302,h=.534}
-    return .704,.435,{w=fit.w/limits.w,h=fit.h/limits.h},limits
+    local limits={w=recipe[3],h=recipe[4]}
+    return recipe[1],recipe[2],{w=fit.w/limits.w,h=fit.h/limits.h},limits
 end
 
-function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
-    local f=M.describe(l,p)
+-- Same body, not a second portrait. Full-height grazing bodies have
+-- tiny eyes at 38–54 logical pixels. Frame their crest, muzzle and neck,
+-- only in the family-tree identity stamps; the side plate retains the era.
+local grazer_stamps={
+    grazer_upright={309/620,132/840,258/620,258/840},
+    grazer_hump={495/704,190/880,350/704,350/880},
+}
+function M.grazer_stamp(f,fit)
+    local recipe=f and grazer_stamps[f.body]
+    if not (recipe and f.file==f.body and fit and fit.grazer_thumb and not fit.citizen
+        and fit.w>=24 and fit.w<=56 and fit.h>=24 and fit.h<=56) then return end
+    local limits={w=recipe[3],h=recipe[4]}
+    return recipe[1],recipe[2],{w=fit.w/limits.w,h=fit.h/limits.h},limits
+end
+
+local function paint(f,l,p,x,y,diameter,epoch,fit,appearance_year,colony)
     if not f then return end
     if f.body=="plant_mobile_frond" and M.frond_youth(l,p,appearance_year) then
         f.young=true
@@ -543,7 +673,7 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
     -- Deliberate bust composition of the original individual, keeping pose,
     -- pigment and family shape; crop toward the working organ instead of
     -- shrinking the whole body into a natural-history silhouette.
-    local civic=not f.young and fit and fit.citizen and M.civic_image(l,p,epoch)
+    local civic=not f.young and fit and fit.citizen and civic_image(l,p,epoch,colony and f or nil)
     local crop
     -- The grasp framing is granted only for the confirmed adult's
     -- ordinary card. Pick a stable rest pose from its own likeness key:
@@ -554,10 +684,16 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
     if zoom then
         crop={x=x,y=y,w=aperture,h=fit.h,fx=fx,fy=fy}
         fit=zoom
-    elseif f.body=="filter_b_swimming" and fit and fit.swimmer_thumb then
+    elseif water_stamps[f.body] and fit and fit.swimmer_thumb then
         local sx,sy,expanded,stamp_limits=M.swimmer_stamp(f,fit)
         if expanded then
             crop={x=x,y=y,w=fit.w,h=fit.h,fx=sx,fy=sy}
+            fit,limits=expanded,stamp_limits
+        end
+    elseif grazer_stamps[f.body] and fit and fit.grazer_thumb then
+        local gx,gy,expanded,stamp_limits=M.grazer_stamp(f,fit)
+        if expanded then
+            crop={x=x,y=y,w=fit.w,h=fit.h,fx=gx,fy=gy}
             fit,limits=expanded,stamp_limits
         end
     elseif (f.body=="plant_mobile_frond" or f.body=="fern_branch_walker") and fit and fit.frond_focus then
@@ -580,10 +716,8 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
     local w=h*f.ratio
     if w>diameter*.99 then h=h*(diameter*.99/w);w=diameter*.99 end
     local root
-    local texture=f.young and "figure_frond_young"
-        or f.body=="filter_b_swimming" and "figure_swimming"
-        or f.body=="filter_a_risen" and "figure_filter_risen"
-        or f.body=="filter_branch_upright" and "figure_filter_branch"
+    local texture=f.body=="filter_b_swimming" and "figure_swimming"
+        or (f.body=="filter_a_risen" or f.body=="filter_branch_upright") and "figure_filter_risen"
         or f.body=="plant_mobile_frond" and "figure_mobile_frond"
         or f.body=="fern_branch_walker" and "figure_fern_branch"
         or f.body=="grazer_upright" and "figure_grazer_upright"
@@ -638,7 +772,10 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
             or f.body=="fern_branch_walker" or f.body=="grazer_upright" or f.body=="grazer_hump" or zoom) and 0 or f.flip
         -- Mark this exact portrait plate (not its atlas precursor or
         -- the settlement sprite). Its unwarped eye/claws are known UVs.
-        local body_tone=f.body=="grazer_hump" and .25 or folded_claw and .42 or warp
+        -- An unwarped risen swimmer already has individually seeded colour
+        -- and coat fields, but its face lies above that field. Reserve a
+        -- non-warp paint mode for the same key's shield pattern.
+        local body_tone=f.body=="filter_a_risen" and .12 or f.body=="grazer_hump" and .25 or folded_claw and .42 or warp
         gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,body_tone,f.flip))
     end
     if f.plan then
@@ -660,17 +797,29 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
         local sw,sh,left,top=spec.sw,spec.sh,spec.left or 0,spec.top or 0
         -- The source has no material left of x=384. Pack only the used span,
         -- retaining the same anatomical anchors as the full swimmer frame.
+        if civic=="citizen_filter_branch_divider" then sw,sh,left,top=510,330,258,101 end
+        if civic=="citizen_filter_branch_metal" then sw,sh,left,top=136,286,632,178 end
+        if civic=="citizen_filter_risen_net" then sw,sh,left,top=448,286,448,108 end
         if civic=="citizen_filter_swimming_sluice" then sw,left=640,384 end
+        if civic=="citizen_filter_swimming_tools" then sw,sh,left,top=152,88,624,302 end
+        if civic=="citizen_fern_branch_city" then sw,sh,left,top=146,190,574,296 end
         if civic=="citizen_fern_branch_field" then sw,sh,left,top=160,182,560,270 end
         if civic=="citizen_fern_branch_metal" then sw,sh,left,top=147,170,0,456 end
         local overlay_texture=spec.texture or texture
-        if civic=="citizen_mobile_frond_metal" then
+        if civic=="citizen_mobile_frond_metal" or civic=="citizen_mobile_frond_city" then
             sw,sh,left,top=630,330,25,275
-            overlay_texture="figure_frond_metal"
         end
         if civic=="citizen_grazer_upright_metal" then
             sw,sh,left,top=484,418,108,203
             overlay_texture="figure_grazer_tall_metal"
+        end
+        if civic=="citizen_grazer_upright_city" then
+            sw,sh,left,top=500,398,108,203
+            overlay_texture="figure_grazer_tall_metal"
+        end
+        if civic=="citizen_grazer_hump_city" then
+            sw,sh,left,top=236,244,333,271
+            overlay_texture="figure_hump_city"
         end
         if civic=="citizen_grazer_hump_metal" then
             sw,sh,left,top=506,420,177,198
@@ -722,6 +871,18 @@ function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
         if epoch.form==1 and epoch.kit>=3 and f.file=="filter_b" and not f.plan then anchor=2 end
         gui.set(kit,"epoch_kit",vmath.vector4(epoch.form,epoch.kit,f.variation,anchor))
     end
-    return root,f
+    -- Callers retain this node for cleanup. The stencil owns the face, not
+    -- the reverse; returning its child would strand an empty mask per redraw.
+    return clip or root,f
+end
+function M.draw(l,p,x,y,diameter,epoch,fit,appearance_year)
+    return paint(M.describe(l,p),l,p,x,y,diameter,epoch,fit,appearance_year)
+end
+function M.draw_colony(w,source,l,p,index,x,y,diameter,fit,era)
+    local f=M.colony_likeness(w,source,l,p,index)
+    if not f then return end
+    if era and (not positive_integer(era.year) or era.year>w.meta.year or era.year<p.adult_year
+        or p.death_year and era.year>=p.death_year or l.untraced and era.year>=l.untraced or not civic_image(l,p,era,f)) then return end
+    return paint(f,l,p,x,y,diameter,era,fit,nil,true)
 end
 return M

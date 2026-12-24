@@ -1,0 +1,180 @@
+"""Read an actual EON window on a private Xvfb; no replay, drawing, or substitute PNG."""
+import argparse,hashlib,json,os,re,subprocess as sp,time,tempfile
+from pathlib import Path
+C={3874973:(182,'6a8da41c',960),69651375:(246,'47c75b3a',1200),87867631:(492,'00d8e75c',1200)}
+def sh(*args):return sp.check_output(args,text=True,timeout=12).strip()
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def frame(line):
+    a=line.partition("PROOF FRAME ")[2].split("|",15)
+    assert len(a)==16,line
+    actions={}
+    for b in a[15].strip().split(","):
+        if b:
+            k,x,y=b.rsplit(":",2);actions[k]=(int(x),int(y))
+    return dict(seed=int(a[0]),year=int(a[1]),season=int(a[2]),view=a[3],record=int(a[4]),person=a[5],prose=a[6],gallery=a[7],archive=a[8],stamp=a[9],w=int(a[10]),h=int(a[11]),resident=a[12],colony=a[13],extra=a[14],actions=actions)
+def ready(r,seed):
+    year,stamp,width=C[seed]
+    assert (r['seed'],r['year'],r['season'],r['stamp'],r['w'],r['h'])==(seed,year,1,stamp,width,540),r
+def one(exe,out,tmp,seed,head,tree):
+    year,stamp,width=C[seed]
+    d=tmp/str(seed);d.mkdir();log=out/f"{seed}-ui.log";prep=out/f"{seed}-prepare.log"
+    env=dict(os.environ,DM_SAVE_HOME=str(d),HOME=str(d),XDG_DATA_HOME=str(d/'data'),LIBGL_ALWAYS_SOFTWARE='1')
+    argv=[str(exe),f'--config=display.width={width}','--config=display.height=540','--config=display.high_dpi=0']
+    with prep.open('w') as f: sp.run(argv+['--config=eon.qa_make_save=1',f'--config=eon.qa_seed={seed}'],env=env,cwd=exe.parent,stdout=f,stderr=sp.STDOUT,timeout=270,check=True)
+    s=prep.read_text(errors='replace');assert f'TWO-WORLDS OK {seed} {year} ' in s and 'PROOF SAVE OK' in s and 'ERROR:SCRIPT' not in s,s[-2500:]
+    saves=list(d.rglob('eon_world'));assert len(saves)==1,saves
+    before=sha(saves[0])
+    rows=lambda:log.read_text(errors='replace').splitlines()
+    order=[]; seen_pixels=set()
+    with log.open('w') as output:
+        p=sp.Popen(argv,env=env,cwd=exe.parent,stdout=output,stderr=sp.STDOUT)
+        def until(fn,desc,seconds=40):
+            limit=time.monotonic()+seconds
+            while time.monotonic()<limit:
+                lines=rows()
+                assert p.poll() is None and not any('ERROR:SCRIPT' in x or 'ERROR:GUI' in x for x in lines),lines[-15:]
+                result=fn(lines)
+                if result:return result
+                time.sleep(.15)
+            raise AssertionError((desc,rows()[-20:]))
+        def current(lines):
+            hit=next((x for x in reversed(lines) if 'PROOF FRAME ' in x),None)
+            if hit:
+                r=frame(hit);ready(r,seed);return r
+        try:
+            r=until(current,'no verified initial frame',100)
+            ids=sh('xdotool','search','--onlyvisible','--all','--pid',str(p.pid),'--name','^EON$').split()
+            # Cross-check both the PID and the actual window title, fail closed.
+            ids=[i for i in ids if sh('xdotool','getwindowpid',i)==str(p.pid) and sh('xdotool','getwindowname',i)=='EON']
+            assert len(ids)==1,ids
+            wid=ids[0];geom=sh('xdotool','getwindowgeometry','--shell',wid)
+            assert f'WIDTH={width}\n' in geom+'\n' and 'HEIGHT=540\n' in geom+'\n',geom
+            sh('xdotool','windowfocus','--sync',wid)
+            def tap(action):
+                nonlocal r
+                assert sh('xdotool','getwindowfocus')==wid,(action,'lost focus')
+                x,y=r['actions'][action]; assert 0<=x<width and 0<y<=540
+                start=len(rows());sh('xdotool','mousemove','--window',wid,str(x),str(540-y),'click','1')
+                def changed(lines):
+                    tail=lines[start:];hits=[i for i,t in enumerate(tail) if 'PROOF HIT ' in t]
+                    if not hits:return None
+                    assert len(hits)==1 and tail[hits[0]].endswith('PROOF HIT '+action),tail
+                    return current(tail[hits[0]+1:])
+                r=until(changed,action);order.append(action)
+            def snapshot(scene):
+                time.sleep(.65); assert current(rows())==r and sh('xdotool','getwindowfocus')==wid
+                # A zero exit without a new PNG must not reuse a preceding scene.
+                png=tmp/f"{seed}-{scene}-screen.png"
+                assert not png.exists(),png
+                sp.run(['import','-window',wid,str(png)],check=True,timeout=12)
+                assert png.is_file() and png.stat().st_size>0,('missing fresh frame',scene)
+                assert sh('identify','-format','%wx%h',str(png))==f'{width}x540'
+                assert sh('identify','-format','%k',str(png)).isdigit() and int(sh('identify','-format','%k',str(png)))>64,'uniform or empty game capture'
+                pixels=sh('identify','-format','%#',str(png))
+                assert re.fullmatch('[a-fA-F0-9]{64}',pixels) and pixels not in seen_pixels,'same pixels as preceding distinct UI scene'
+                seen_pixels.add(pixels)
+                assert current(rows())==r and sha(saves[0])==before,'read changed UI or serialized world'
+                meta=dict(candidate_commit=head,candidate_tree=tree,seed=seed,year=year,season=1,
+                          world_stamp=stamp,save_before=before,save_after=sha(saves[0]),actions=list(order),scene=scene,
+                          view=r['view'],current_chapter=r['record'],person=r['person'],png_sha256=sha(png),scene_flags={k:r[k] for k in ("prose","gallery","archive","resident","colony","extra")},
+                          proof=('Defold Linux Xvfb; normal Turn API bootstrap, fresh process and real UI clicks from saved stop' if seed!=87867631 else 'Defold Linux Xvfb; seeded ecological/paid-project fixture, normal project turn, cold restored and real read-only UI clicks'))
+                assert before==meta['save_after']
+                export=out/f"{seed}-{scene}.png";export.write_bytes(png.read_bytes())
+                (out/f"{seed}-{scene}-manifest.json").write_text(json.dumps(meta,ensure_ascii=False,indent=2))
+
+            # All captures are still real clicks from a cold restored native save.
+            tap('view_history')
+            if r['record']:tap('history_list')
+            if seed==87867631:
+                tap('history_event_372')
+                assert (r['view'],r['record'])==('history',372),r
+                tap('history_contract_choices')
+                tap('projects_close')
+                assert (r['view'],r['record'])==('history',372),r
+                # Scoped contract list is not the ordinary regional projects list.
+                tap('view_map')
+                tap('projects_open')
+                tap('projects_choice_card')
+                assert (r['view'],r['extra'])==('map','choice:project_1:r60:372'),r
+                snapshot('r60-my-choice')
+                tap('projects_list')
+                tap('projects_close')
+                assert sha(saves[0])==before
+                return
+            if seed==3874973:
+                tap('history_filter_prologue')
+                assert r['extra']=='prologue:19+55+98+118',r
+                snapshot('prologue')
+                tap('history_filter_all')
+                tap('history_filter_politics')
+                for _ in range(10):
+                    if 'history_event_228' in r['actions']:break
+                    tap('history_older')
+                tap('history_event_228')
+                assert (r['view'],r['record'],r['prose'])==('history',228,'1'),r
+            else:
+                tap('figure_open')
+                for _ in range(6):
+                    if r['person'].startswith('lineage.civilization_3.'):break
+                    tap('figure_next_line')
+                assert r['person'].startswith('lineage.civilization_3.')
+                tap('figure_member_5')
+                assert r['person']=='lineage.civilization_3.5'
+                tap('figure_epoch_gallery_open')
+                assert (r['view'],r['person'],r['gallery'])==('history','lineage.civilization_3.5','1')
+            if seed==3874973:
+                snapshot('government')
+                tap('history_list')
+                tap('figure_open')
+                for _ in range(6):
+                    if r['person'].startswith('lineage.civilization_1.'):break
+                    tap('figure_next_line')
+                assert r['person'].startswith('lineage.civilization_1.')
+                tap('figure_member_2')
+                assert (r['view'],r['person'],r['archive'])==('history','lineage.civilization_1.2','1'),r
+                snapshot('shelun-archive')
+                tap('colony_open');tap('colony_tree');tap('figure_tree_node_2')
+                assert (r['view'],r['person'],r['colony'])==('history','colony.civilization_1.settlement_2.2','r81:1>2'),r
+                snapshot('nelorir-local-tree')
+                tap('figure_tree_story');tap('colony_epoch')
+                assert (r['view'],r['person'],r['colony'])==('history','colony.civilization_1.settlement_2.2','r81:138+147'),r
+                snapshot('naran-local-gallery')
+                tap('colony_epoch_back');tap('colony_origin')
+                assert r['person']=='lineage.civilization_1.2' and r['archive']=='1' and r['colony']=='-',r
+                # Each actual miniature is tied to a visible node, recorded
+                # person/key and active shader mode. No atlas-image substitute.
+                for page in (6,11,16,21,26,31):
+                    tap(f'figure_member_{page}')
+                tap('figure_member_35');tap('figure_tree_open')
+                assert r['extra']=='thumb:lineage.civilization_1.35:1628722295',r
+                snapshot('taret-tree-miniature')
+                tap('figure_tree_back')
+                tap('figure_member_36');tap('figure_member_41');tap('figure_member_43');tap('figure_tree_open')
+                assert r['extra']=='thumb:lineage.civilization_1.43:714938123',r
+                snapshot('veiun-tree-miniature')
+                tap('figure_tree_back')
+                tap('figure_close')
+                tap('history_filter_civilization')
+                for _ in range(8):
+                    if 'history_event_118' in r['actions']:break
+                    tap('history_older')
+                tap('history_event_118');assert r['record']==118
+                tap('history_site');assert r['view']=='map'
+                tap('planet_framing')
+                def local_plate(lines):
+                    k=current(lines)
+                    return k if k and k['view']=='map' and k['resident']=='r97:filter_a_risen' and 'settlement_local' in k['actions'] else None
+                r=until(local_plate,'no confirmed resident on true ground at r97',150)
+                snapshot('r97-surface-resident')
+            else:snapshot('reian-gallery')
+        finally:
+            p.terminate()
+            try:p.wait(7)
+            except sp.TimeoutExpired:p.kill();p.wait()
+if __name__=='__main__':
+    a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
+    a.add_argument("head");a.add_argument("tree");o=a.parse_args()
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='6e8a949104885d9cad610e85d3e949764915a9df'
+    out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
+    with tempfile.TemporaryDirectory() as t:
+        for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree)

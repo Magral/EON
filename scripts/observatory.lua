@@ -161,6 +161,25 @@ function M.diplomacy_pairs(world)
     return out
 end
 
+-- Entry from a settlement panorama, not a claim that two polities met.
+-- Stay with the pictured polity. Among its existing pairs prefer the most
+-- recently recorded exchange/treaty event; stable pair order breaks ties.
+function M.diplomacy_entry(list, id, year)
+    if type(id)~="string" or id=="" then return 1 end
+    local best,recent=nil,-1
+    local function dated(n)
+        if type(n)=="number" and n%1==0 and n>=1 and type(year)=="number" and n<=year then return n end
+        return 0
+    end
+    for i,pair in ipairs(list) do
+        if pair.a.id==id or pair.b.id==id then
+            local date=math.max(dated(pair.trade_year),dated(pair.event and pair.event.year))
+            if date>recent then best,recent=i,date end
+        end
+    end
+    return best or 1 -- the existing planet-wide directory stays available
+end
+
 -- Use only recorded history and current life in an empty society view.
 -- Neither an extinct polity nor a legacy headcount can prove the fate of a species.
 function M.civilization_empty(world)

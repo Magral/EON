@@ -36,7 +36,7 @@ local function recorded_worker(world,source,entry,a)
         local p=known(i)
         if p and p.id==a.person and p.name==a.name and type(p.adult_year)=="number"
             and p.first_seen<=p.adult_year and p.adult_year<=entry.year
-            and (not p.death_year or p.death_year>=entry.year) then return p.name end
+            and require("scripts.figure_observation_end").paid_by(p,entry.year) and (not p.death_year or p.death_year>=entry.year) then return p.name end
     end
 end
 local function paid(world,source,summary,entries)

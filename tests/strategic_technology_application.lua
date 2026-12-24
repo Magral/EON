@@ -43,6 +43,66 @@ local function select_project(w,r,key)
  end
 end
 
+local function card(world,region,label)
+    local C=require "scripts.project_choice_card"
+    local Panel=require "scripts.strategic_project_panel"
+    local items={}
+    for _,q in ipairs(T.strategic_offers(world,region)) do items[#items+1]={flow="project",quote=q} end
+    local stamp=assert(E.Save.boundary_stamp(world))
+    local cards=C.cards(world,region,T.strategic_journal(world),T.passage_journal(world),items,T.running_projects(world,region))
+    local selected
+    for _,c in ipairs(cards) do if c.label==label then selected=c end end
+    assert(selected,label)
+    local lines={}
+    for _,r in ipairs(selected.rows) do lines[#lines+1]=r.heading.." | "..r.body end
+    for _,q in ipairs(selected.nexts) do lines[#lines+1]=q.heading.." | "..q.body end
+    local old_gui,old_vmath=gui,vmath
+    gui={set_size=function(node,size)node.size=size end,set_line_break=function()end}
+    vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
+    for _,width in ipairs{960,1200} do
+        local s={world=world,world_index=1,selected_region=region,view="map",layer="biome",turn_clock=true,buttons={}}
+        local buttons,words,shapes,footer
+        local function draw()
+            buttons,words,shapes,footer={},{},{},nil;s.buttons={}
+            Panel.draw(s,{width=width,height=540,margin=17,side_left=654,side_width=280},{
+                colors={},box=function()return {}end,text=function(_,x,y,line,scale)
+                    assert(y>0 and y<540);words[#words+1]=line
+                    local node={y=y,scale=scale};shapes[#shapes+1]=node;return node end,
+                button=function(_,x,y,w,h,caption,action)
+                    assert(y-h/2>=0 and y+h/2<=540);buttons[action]=true
+                    if action=="projects_list" then footer=y+h/2 end
+                    if action:match("^projects_choice_next_") then shapes[#shapes+1]={y=y,height=h} end
+                    return {} end})
+        end
+        local function press(a) assert(Panel.action(s,a,function()error("read only")end)) end
+        draw();press("projects_open");draw();assert(buttons.projects_choice_card);press("projects_choice_card");draw()
+        for i=1,#cards do
+            if table.concat(words,"|"):find(label,1,true) then break end
+            assert(buttons.projects_choice_other);press("projects_choice_other");draw()
+        end
+        assert(table.concat(words,"|"):find(label,1,true))
+        assert(footer)
+        local min=540
+        for _,n in ipairs(shapes) do
+            local height=n.height or n.size and n.size[2]*n.scale or 12
+            min=math.min(min,n.y-height/2-footer)
+        end
+        assert(min>=6,("choice card collides with footer (%g)"):format(min))
+        if selected.nexts[1] then
+            assert(buttons.projects_choice_next_1)
+            press("projects_choice_next_1")
+            assert(s.projects_sheet.quote and s.projects_sheet.quote.key==selected.nexts[1].key)
+            assert(s.projects_sheet.quote.stamp==selected.nexts[1].stamp)
+        end
+        press("projects_list");press("projects_close")
+        assert(s.world==world and E.Save.boundary_stamp(world)==stamp)
+    end
+    gui,vmath=old_gui,old_vmath
+    local result=table.concat(lines,"\n")
+    print("CHOICE CARD",world.meta.seed,world.meta.year,region,result);io.flush()
+    return selected,result
+end
+
 local function record(w,family,kind)
     for _,event in ipairs(T.strategic_journal(w)) do
         if event.kind==kind and event.data.family==family then return event end
@@ -79,6 +139,7 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
     w=stop(w)
     local before=E.Save.boundary_stamp(w)
     local q=assert(select_project(w,region,"workshop_retool"))
+    local summary=card(w,region,"Практическая мастерская");assert(summary.nexts[1] and summary.nexts[1].key==q.key)
     assert(q.technology_target and q.technology_target.id==CivicTech.next(v).id and q.technology_target.fee==.10)
     local bad,reason=T.support_project(w,q,function() return false end)
     assert(not bad and reason=="strategic_save_failed" and E.Save.boundary_stamp(w)==before
@@ -133,6 +194,16 @@ for _,item in ipairs(cases) do if not arg or not arg[1] or tonumber(arg[1])==ite
     local to=assert(View.project_result(applied,all))
     assert(from.applied_training==applied and from.body:find("Металлургия",1,true))
     assert(to.prepared_by==refu and to.technology_opening==native_view)
+    local done,desc=card(improved,region,"Практическая мастерская")
+    assert(#done.nexts==0 and desc:find("Металлургия",1,true) and desc:find("Не новый заказ",1,true))
+    local damaged=copy(improved)
+    for _,entry in ipairs(damaged.chronicle.entries) do
+        if entry.ref==refu.ref then entry.data.measure.last.school_program="project_999" end
+    end
+    local C=require "scripts.project_choice_card"
+    for _,c in ipairs(C.cards(damaged,region,T.strategic_journal(damaged),T.passage_journal(damaged),{},T.running_projects(damaged,region))) do
+        assert(c.label~="Практическая мастерская")
+    end
     local before,after=View.workshop_links(to,native_view)
     assert(before==refu and after==native_view)
     assert(select(2,View.workshop_links(from,nil))==applied)

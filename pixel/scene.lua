@@ -30,6 +30,28 @@ local function frame_aspect(cam,paint,radius)
  local max_aspect=math.max(1,math.min(1.46,paint.available_width/(radius*2.24)))
  return Flight.mix(1,max_aspect,Flight.ease(cam.blend))
 end
+-- Keep the surrounding space separate from the baked scene: no extra
+-- render target, material, ray/hit test or geographic change. Retain the
+-- previous approved ground image verbatim once the optical descent starts.
+local function sync_backdrop(paint)
+ local b=paint.backdrop;if not b then return end
+ local c=paint.cam
+ local z=c.zoom or 1
+ local sky=(1-Flight.ease((z-1.10)/.32))*(1-c.blend)
+ local rim=(1-Flight.ease((z-1.01)/.13))*(1-c.blend)
+ if b.sky and b.sky_on~=sky then
+  b.sky_on=sky;gui.set_enabled(b.sky,sky>.002)
+  if sky>.002 then gui.set_color(b.sky,vmath.vector4(1,1,1,.76*sky)) end
+ end
+ if b.rim and b.rim_on~=rim then
+  b.rim_on=rim;gui.set_enabled(b.rim,rim>.002)
+  if rim>.002 then gui.set_color(b.rim,vmath.vector4(1,1,1,rim)) end
+ end
+ if b.rim and rim>.002 then
+  local extent=paint.radius*2*z*b.rim_scale
+  if b.extent~=extent then b.extent=extent;gui.set_size(b.rim,vmath.vector3(extent,extent,0)) end
+ end
+end
 function M.enabled()
  return sys.get_config_int("eon.pixel_globe",0)==1
 end
@@ -275,6 +297,7 @@ function M.tick(self,dt)
    paint.cam.aspect=aspect
    gui.set_size(self.pixel_map_node,vmath.vector3(radius*2.24*aspect,radius*2.24,0))
   end
+  sync_backdrop(paint)
   request(self,paint.cam,false);show_marker(paint)
  end
  local ice=M.ground_ice(self)
@@ -322,6 +345,7 @@ function M.draw(self,g,a)
  local previous_aspect=cam.aspect or 1
  cam.aspect=frame_aspect(cam,{available_width=available},radius)
  if previous_aspect~=cam.aspect or previous_theme~=cam.theme then request(self,cam,previous_theme~=cam.theme) end
+ local backdrop=a.backdrop and cam.mode~="ground" and a.backdrop(self,g,x,y,radius)
  local node=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(radius*2.24*cam.aspect,radius*2.24,0))
  gui.set_material(node,"pixel_present")
  gui.set_color(node,vmath.vector4(1,1,1,1))
@@ -335,7 +359,8 @@ function M.draw(self,g,a)
   gui.set_enabled(edge,false);self.nodes[#self.nodes+1]=edge;paint.marker[i]=edge
  end
  paint.theme=overlay
- self.pixel_paint=paint
+ self.pixel_paint=paint;paint.backdrop=backdrop
+ sync_backdrop(paint)
  if cam.mode~="orbit" then
   local legend=cam.mode=="ground" and "ПОВЕРХНОСТЬ  ·  СЕКТОР "..self.selected_region or "ВЫБРАННЫЙ УЧАСТОК"
   if self.layer=="migration" then legend="ПОТОКИ ВИДНЫ С ОРБИТЫ" end

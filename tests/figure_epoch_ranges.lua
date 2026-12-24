@@ -153,8 +153,8 @@ end
 hump(128,116,34,128,149,125,144,232092343,157,176)
 hump(14,117,35,129,150,84,97,2122927564,156,196)
 
--- Older living confirmed broad grazer, not an adult inferred from a similar
--- face. Both comparison records actually fell within his own mature life.
+-- Tarís is documented in the range era. Later collective discoveries do
+-- not extend this named resident's life or create an archival portrait.
 local w=assert(W.new_standard(7,true,true))
 local function until_year(y)
     while w.meta.year<y do
@@ -170,44 +170,83 @@ assert(l.name=="Талай" and p.name=="Тарис" and p.portrait.k==205269760
     and p.first_seen==129 and not p.death_year and shape.file=="grazer_hump")
 local range=assert(S.resolve(w,l,p,S.date(w,l,p,135)))
 assert(range.year==163 and range.source==135 and P.civic_image(l,p,range)=="citizen_grazer_hump_ranges")
+-- The admitted-birth schedule changes who shares the integer loss budget.
+-- Match a real registered death, not sample-capacity exit or an assumed lifespan.
+until_year(179)
+local die
+for _,e in ipairs(w.civilization.figures.events) do
+    if e.kind=="death" and e.figure_id==p.id then assert(not die);die=e end
+end
+assert(die and die.year==179 and die.lineage_id==l.id and die.society_id==l.society_id and die.settlement_id==l.settlement_id)
 until_year(262)
 v=assert(Reader.select(w,1,4));l,p=v.line,v.person
-local gallery=G.rows({world=w,world_index=1},v)
-assert(#gallery==2 and gallery[1].event_id==135 and gallery[1].year==163
-    and gallery[2].event_id==221 and gallery[2].year==262)
-local metal=gallery[2].outfit
-assert(metal.source==221 and metal.material_source==221 and metal.material=="metal_available"
+assert(w.civilization.figure_mortality_carry_version==1 and p.portrait.k==2052697603
+    and w.civilization.figure_birth_sampling_version==1 and w.civilization.figure_capacity_sampling_version==1
+    and p.end_reason=="death" and not p.sample_end_year and p.death_year==die.year and p.status=="dead" and p.adult_year==139 and p.birth_year==129)
+local actual_record
+for _,e in ipairs(w.chronicle.entries)do if e.id==221 then actual_record=e end end
+assert(actual_record and actual_record.year==262 and actual_record.source=="civilization"
+    and actual_record.kind=="technology" and actual_record.detail==C.list[3].name
+    and actual_record.society_id==l.society_id and actual_record.region_id==0)
+assert(not S.date(w,l,p,221) and not S.resolve(w,l,p,{year=262,id=221}))
+assert(#G.rows({world=w,world_index=1},v)==0)
+local old=assert(S.resolve(w,l,p,S.date(w,l,p,135)))
+assert(old.year==163 and old.source==range.source and P.civic_image(l,p,old)=="citizen_grazer_hump_ranges")
+until_year(303)
+assert(p.death_year==die.year and #G.rows({world=w,world_index=1},assert(Reader.select(w,1,4)))==0)
+print("GRAZER RANGE AFTER DEATH REJECTED",w.meta.seed,l.name,p.name,p.birth_year,p.death_year,actual_record.year)
+
+-- A real member of a different register, not a surrogate witness in Talay.
+-- At the birth of their child (#18, not Chronicle #18), the range era was
+-- in force. The later public metal discovery did fall within this life.
+w=assert(W.new_standard(128,true,true));until_year(159)
+v=assert(Reader.select(w,1,8));l,p=v.line,v.person
+assert(l.name=="Сарир" and p.id=="lineage.civilization_1.8" and p.name=="Ульэ" and p.portrait.k==1538010718
+    and p.birth_year==144 and p.adult_year==152 and not p.death_year)
+local child=l.people[15];local birth
+for _,e in ipairs(w.civilization.figures.events)do if e.id==18 then assert(not birth);birth=e end end
+assert(child and child.parent_id==p.id and child.birth_year==159 and child.species_id==p.species_id
+    and birth and birth.kind=="birth" and birth.year==159 and birth.parent_id==p.id and birth.figure_id==child.id
+    and birth.lineage_id==l.id and birth.society_id==l.society_id and birth.settlement_id==l.settlement_id)
+range=assert(S.resolve(w,l,p,{year=birth.year,live=true}))
+assert(range.source==144 and range.year==159 and P.civic_image(l,p,range)=="citizen_grazer_hump_ranges")
+-- The actor was still a child at the actual origin of the range technology.
+assert(not S.resolve(w,l,p,S.date(w,l,p,144)))
+shape=assert(P.describe(l,p))
+until_year(176)
+local metal=assert(S.resolve(w,l,p,S.date(w,l,p,179)))
+assert(metal.source==179 and metal.year==176 and metal.material_source==179 and metal.material=="metal_available"
     and P.civic_image(l,p,metal)=="citizen_grazer_hump_metal" and P.comparison_pair(l,p,range,metal))
 local actual=assert(S.resolve(w,l,p,S.date(w,l,p)))
-assert(actual.year==262 and actual.source==221 and P.civic_image(l,p,actual)=="citizen_grazer_hump_metal")
+assert(actual.year==176 and actual.source==179 and P.civic_image(l,p,actual)=="citizen_grazer_hump_metal")
 local current=assert(P.describe(l,p))
 assert(current.file==shape.file and current.flip==shape.flip and current.variation==shape.variation
-    and p.portrait.k==2052697603 and not p.death_year)
+    and p.portrait.k==1538010718 and not p.death_year)
 local stamp=E.Save.boundary_stamp(w)
 local function rejected(owner,key,value)
     local orig=owner[key];owner[key]=value
     assert(not P.civic_frame(l,p,metal),key)
     owner[key]=orig
 end
-rejected(p,"adult_year",263)
+rejected(p,"adult_year",177)
 rejected(p,"adult_year",nil)
-rejected(p,"adult_year",138.5)
-rejected(p,"death_year",261)
-for _,mut in ipairs{{"style",C.list[4].name},{"material","worked_stock"},{"material_source",135},{"form",1},{"kit",4}} do
+rejected(p,"adult_year",151.5)
+rejected(p,"death_year",175)
+for _,mut in ipairs{{"style",C.list[4].name},{"material","worked_stock"},{"material_source",144},{"form",1},{"kit",4}} do
     rejected(metal,mut[1],mut[2])
 end
 rejected(l.portrait_base,"body",nil)
 rejected(l.portrait_base,"f","grazer_a")
 local record
-for _,e in ipairs(w.chronicle.entries) do if e.id==221 then record=e;break end end
+for _,e in ipairs(w.chronicle.entries)do if e.id==179 then assert(not record);record=e end end
 assert(record and record.society_id==l.society_id and record.region_id==0 and record.kind=="technology")
 local notes=w.chronicle.entries
 notes[#notes+1]=copy(record)
 assert(#G.rows({world=w,world_index=1},v)==0 and not S.resolve(w,l,p,S.date(w,l,p)))
 notes[#notes]=nil
-assert(Fauna.shape(Names.find(w,"grazer"),7)=="grazer_b" and E.Save.boundary_stamp(w)==stamp)
-print("GRAZER HUMP LATE GALLERY",w.meta.seed,l.name,p.name,p.id,p.portrait.k,gallery[1].year,gallery[1].event_id,gallery[2].year,gallery[2].event_id,stamp)
-until_year(303)
-assert(p.death_year==302 and p.status=="dead")
-local retained=G.rows({world=w,world_index=1},Reader.select(w,1,4))
-assert(#retained==2 and retained[2].event_id==221 and retained[2].year==262)
+assert(Fauna.shape(Names.find(w,"grazer"),128)=="grazer_b" and E.Save.boundary_stamp(w)==stamp)
+until_year(210)
+assert(p.status=="dead" and p.death_year==178)
+local remembered=assert(S.resolve(w,l,p,S.date(w,l,p,179)))
+assert(remembered.year==176 and P.civic_image(l,p,remembered)=="citizen_grazer_hump_metal" and not S.date(w,l,p,215))
+print("GRAZER RANGE TO METAL SOURCES",w.meta.seed,l.name,p.name,p.id,p.portrait.k,birth.id,birth.year,record.id,record.year,p.death_year)

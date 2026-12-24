@@ -582,6 +582,11 @@ function M.page(world,offset,filter,limit)
     local out,total={},0
     offset=math.max(0,math.floor(n(offset)))
     limit=math.max(1,math.min(30,math.floor(n(limit,8))))
+    if filter=="prologue" then
+        local rows=require("scripts.chronicle_prologue").read(world)
+        for i=offset+1,math.min(#rows,offset+limit) do out[#out+1]=rows[i] end
+        return out,#rows,eras[h.era]
+    end
     for i=#h.entries,1,-1 do
         local e=h.entries[i]
         if not filter or filter=="all" or e.source==filter or

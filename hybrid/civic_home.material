@@ -17,3 +17,9 @@ fragment_constants {
   type: CONSTANT_TYPE_USER
   value { x: .8 y: .43 z: .14 w: 1 }
 }
+
+fragment_constants {
+  name: "site_light"
+  type: CONSTANT_TYPE_USER
+  value { x: 0 y: 0 z: 0 w: 0 }
+}

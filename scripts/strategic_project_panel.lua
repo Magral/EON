@@ -15,6 +15,9 @@ local TurnUI=require "scripts.civilization_turn_ui"
 local Navigation=require "scripts.ui_navigation"
 local AllianceProjects=require "scripts.alliance_project_link"
 local KnowledgeProjects=require "scripts.knowledge_project_link"
+local PairView=require "scripts.house_situation_panel"
+local Strategic=require "scripts.strategic_projects"
+local ChoiceCard=require "scripts.project_choice_card"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН",
@@ -202,7 +205,8 @@ local function state(s)
         school=Turn.school_requirements(w,r)
     end
     -- Avoid hashing the whole world on repeated map redraws.
-    s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry,right=right,preparation=preparation,school=school}
+    s.projects_preview={world=w,region=r,year=y,season=z,echo=e,items=items,active=a,last=entry,right=right,preparation=preparation,school=school,
+        choice_cards=ChoiceCard.cards(w,r,rows,passage_records,items,a)}
     return items,a,entry,right,preparation,school
 end
 local function discovery(w,region,last)
@@ -633,6 +637,22 @@ local function scene(s,g,u,height)
     u.box(s,x,y+h*.5-2,w-16,2,u.colors.selected)
     return x,y+h*.5,y-h*.5,w
 end
+-- Keep the footer clear even if all four real knowledge fields can be
+-- offered alongside materials. A generated quote is not a fixed two-item list.
+local function choice_page(card,requested)
+    local height=444-115-#card.rows*50-(card.note and 31 or 0)
+    local limit=math.max(1,math.min(3,math.floor(height/52)))
+    local pages=math.max(1,math.ceil(#card.nexts/limit))
+    local page=math.max(1,math.min(pages,requested or 1))
+    return page,pages,(page-1)*limit+1,math.min(page*limit,#card.nexts)
+end
+local function current_choice_page(s,p,card)
+    local year,season=s.world.meta.year,s.world.planet.climate.season_index
+    if p.choice_card_year~=year or p.choice_card_season~=season then
+        p.choice_card_page,p.choice_card_year,p.choice_card_season=1,year,season
+    end
+    return choice_page(card,p.choice_card_page)
+end
 function M.draw(s,g,u)
     s.projects_entry,s.projects_locator,s.founding_course_entry=nil,nil,nil
     if not eligible(s) then
@@ -691,8 +711,47 @@ function M.draw(s,g,u)
         u.button(s,x,y,w,34,p.paid_return and "К ЛИЧНОМУ ДЕЛУ" or p.house_return and "К РОДУ"
             or (p.contract_origin or p.alliance_origin or p.knowledge_origin) and "К ЗАПИСИ" or "ЗАКРЫТЬ","projects_close",false)
     end
+    if PairView.draw(s,p,g,u,scene,text,number) then return end
     if DutyPanel.draw(s,p,g,u,Turn,scene,text,number,
         p.duty_mode=="appoint" and p.quote and quote_view(s.world,p.quote,p.flow) or nil) then return end
+    local cards=not (p.house_choices or p.contract_origin or p.alliance_origin or p.knowledge_origin or p.paid_return or p.house_return)
+        and s.projects_preview and s.projects_preview.choice_cards
+    local card=cards and cards[p.choice_card_index or 1]
+    if p.choice_card_open and card then
+        local page,pages,first,last=current_choice_page(s,p,card)
+        p.choice_card_page=page
+        local x,top,bottom,w=scene(s,g,u,math.min(444,115+#card.rows*50+math.max(0,last-first+1)*52+(card.note and 31 or 0)))
+        u.text(s,x,top-23,"ПОСЛЕДСТВИЯ МОЕГО ВЫБОРА   /   РЕГИОН "..p.region,.55,c.selected)
+        u.text(s,x,top-45,card.label.." · время стоит",.46,c.muted)
+        local y=top-76
+        for _,r in ipairs(card.rows) do
+            u.text(s,x,y,r.heading,.45,c.accent)
+            text(s,u,x,y-19,w-54,r.body,.50,c.text)
+            y=y-50
+        end
+        if card.note then text(s,u,x,y,w-52,card.note,.48,c.muted);y=y-31 end
+        for i=first,last do
+            local q=card.nexts[i]
+            u.button(s,x,y,math.min(w-48,474),29,q.heading,"projects_choice_next_"..i,false)
+            text(s,u,x,y-24,w-54,q.body,.43,c.muted)
+            y=y-52
+        end
+        if #cards>1 and pages>1 then
+            local wing=math.min(180,(w-54)/3)
+            u.button(s,x-wing-6,bottom+23,wing,32,"К СПИСКУ","projects_list",false)
+            u.button(s,x,bottom+23,wing,32,"ВАРИАНТЫ · "..page.."/"..pages,"projects_choice_page",false)
+            u.button(s,x+wing+6,bottom+23,wing,32,"ЕЩЁ ИТОГ · "..(p.choice_card_index or 1).."/"..#cards,"projects_choice_other",false)
+        elseif #cards>1 then
+            u.button(s,x-106,bottom+23,194,32,"К СПИСКУ","projects_list",false)
+            u.button(s,x+106,bottom+23,194,32,"ЕЩЁ ИТОГ · "..(p.choice_card_index or 1).."/"..#cards,"projects_choice_other",false)
+        elseif pages>1 then
+            u.button(s,x-108,bottom+23,204,32,"ВАРИАНТЫ · "..page.."/"..pages,"projects_choice_page",false)
+            u.button(s,x+108,bottom+23,204,32,"К СПИСКУ","projects_list",false)
+        else
+            u.button(s,x,bottom+23,204,32,"К СПИСКУ","projects_list",false)
+        end
+        return
+    elseif p.choice_card_open then p.choice_card_open,p.choice_card_page,p.choice_card_index=nil,nil,nil end
     if p.active_page then
         local pages=active and math.ceil(#active/3) or 1
         local page=math.min(p.active_page,pages)
@@ -800,12 +859,16 @@ function M.draw(s,g,u)
                 u.button(s,x+inner*.5-68,top-23,128,26,"К НАСТАВНИКУ","projects_mentor_map",false)
             end
         end
+        if named and PairView.allowed(p) then
+            u.button(s,x+inner*.5-70,top-22,140,26,"СРАВНИТЬ РОДЫ","projects_pair_open",false)
+        end
         if named then
             u.button(s,x,bottom+104,math.min(w-54,258),34,"НАЗНАЧИТЬ ИЗ РОДА","projects_duty_choose",false)
         end
         local note=can and (offer.note or "Расход Эха разовый. Успех не гарантирован.")
             or (q.plan and offer.note or (flow=="passage_act" and (Passage.work_limit(q) or "Пока нет нужных запасов или условий.")
-                or offer.unavailable or "Сейчас действие недоступно."))
+                or offer.unavailable or (flow=="project" and Passage.retool_supply_hint(s.world,live,items))
+                or "Сейчас действие недоступно."))
         text(s,u,x,bottom+60,w-48,p.error or note,.49,
             can and not (p.error or offer.warning) and c.muted or c.disaster)
         local back_w,close_w=math.min(112,(w-54)*.23),math.min(110,(w-54)*.23)
@@ -852,6 +915,9 @@ function M.draw(s,g,u)
     u.text(s,x,top-23,(p.house_course and "РОД И ПОСЕЛЕНИЕ" or p.house_choices and "ПОРУЧЕНИЯ РОДУ"
         or p.contract_origin and "ДОГОВОРЫ" or p.knowledge_origin and "ПЕРЕДАЧА ЗНАНИЙ" or "ПРОЕКТЫ").."   /   РЕГИОН "..p.region,.62,c.selected)
     u.text(s,x,top-49,echo,.44,c.muted)
+    if card and w>=490 then
+        u.button(s,x+w*.5-110,top-49,198,26,"МОЙ ВЫБОР • ИТОГ","projects_choice_card",false)
+    end
     local y=top-93
     if school then
         u.text(s,x,y,"УСЛОВИЯ ДЛЯ ПЕРВОЙ ШКОЛЫ",.54,c.accent)
@@ -1250,6 +1316,7 @@ function M.action(s,action,persist,focus,return_house,return_paid,open_discovery
             open(s)
         end
     elseif p then
+        if PairView.action(s,p,action,Turn,Strategic,focus) then s.scene_dirty=true;return true end
         if action=="projects_close" then
             probe(s,"CLOSE")
             s.projects_sheet=nil
@@ -1274,8 +1341,45 @@ function M.action(s,action,persist,focus,return_house,return_paid,open_discovery
                 local c,o=discovery(s.world,p.region,last)
                 if last and last.ref==a.raw_ref and c==a.chapter and o==a.opened then open_discovery(s,a) end
             end
+        elseif action=="projects_choice_card" and not (p.quote or p.result or p.duty_mode or p.active_page
+            or p.house_choices or p.contract_origin or p.alliance_origin or p.knowledge_origin or p.paid_return or p.house_return) then
+            state(s)
+            local cards=s.projects_preview and s.projects_preview.choice_cards
+            if cards and #cards>0 then p.choice_card_open,p.choice_card_page,p.choice_card_index=true,1,1 end
+        elseif action=="projects_choice_other" and p.choice_card_open then
+            state(s)
+            local cards=s.projects_preview and s.projects_preview.choice_cards
+            if cards and #cards>1 then
+                p.choice_card_index=(p.choice_card_index or 1)%#cards+1
+                p.choice_card_page=1
+            end
+        elseif action=="projects_choice_page" and p.choice_card_open then
+            state(s)
+            local cards=s.projects_preview and s.projects_preview.choice_cards
+            local card=cards and cards[p.choice_card_index or 1]
+            if card then
+                local page,pages=current_choice_page(s,p,card)
+                p.choice_card_page=page%pages+1
+            end
+        elseif action:match("^projects_choice_next_%d+$") and p.choice_card_open then
+            local items=state(s)
+            local cards=s.projects_preview and s.projects_preview.choice_cards
+            local card=cards and cards[p.choice_card_index or 1]
+            local index=tonumber(action:match("(%d+)$"))
+            local q
+            if card then
+                local _,_,first,last=current_choice_page(s,p,card)
+                if index>=first and index<=last then q=card.nexts[index] end
+            end
+            local item=q and items[q.index]
+            if item and item.quote.key==q.key and item.quote.stamp==q.stamp then
+                p.choice_card_open,p.choice_card_page,p.choice_card_index=nil,nil,nil
+                p.quote,p.flow,p.error=item.quote,item.flow,nil
+                p.page=math.ceil(q.index/2)
+            end
         elseif action=="projects_list" then
             DutyPanel.clear(p)
+            p.choice_card_open,p.choice_card_page,p.choice_card_index=nil,nil,nil
             p.active_page=nil
             p.quote,p.flow,p.error,p.result,p.result_title,p.result_note=nil,nil,nil,nil,nil,nil
         elseif p.active_page then

@@ -1,3 +1,4 @@
+local inspect=...
 local E=require "scripts.eon"
 local W=require "scripts.world_slots"
 local T=require "scripts.civilization_turn"
@@ -118,6 +119,7 @@ local function scene(c)
         local natural,raw=seek(copy(base),function(w)return native(w,q.actor)end,72)
         assert(raw.year>opening.year and native(natural,q.actor).year==tech_year+1)
         print("PRACTICE",seed,region,opening.id,opening.year,paired.prepared_by.id,paired.technology_opening.id,T.status(completed).event_id,paired.body)
+        if type(inspect)=="function" then inspect(completed,opening,"production")end
         show=completed
     end
     local before=stamp(show)

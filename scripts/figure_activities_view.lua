@@ -113,7 +113,7 @@ local function recorded_people(line)
 end
 local function witnessing(line,p,year,latest)
     return p and natural(year) and year<=latest and natural(p.first_seen) and natural(p.adult_year)
-        and year>=p.first_seen and year>=p.adult_year and (not p.death_year or year<=p.death_year)
+        and year>=p.first_seen and year>=p.adult_year and require("scripts.figure_observation_end").paid_by(p,year) and (not p.death_year or year<=p.death_year)
         and (not line.untraced or year<line.untraced)
 end
 -- Explicit future evidence hook, not enabled by read(). When there is no

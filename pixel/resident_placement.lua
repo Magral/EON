@@ -41,6 +41,10 @@ local fern={rings={4.5,5.25,6.0,6.75,7.50,3.0,8.25,9.0,10.50,12.0,13.50,15.0,17.
     probes={{-.64,.20},{-.44,.38},{.50,.38},{.37,.48},{.25,-.40},{.06,-.39}},
     rays={{.10,.51},{0,1.54},{-.90,2.25},{.73,2.30}},
     require=3,mandatory=2,clear_x=1.73,clear_z=1.00,near=10.2}
+local branch={rings=fern.rings,circle=fern.circle,
+    probes={{-.64,.20},{-.44,.32},{.59,.28},{.43,.38},{.22,-.35},{.13,-.30}},
+    rays={{0,.57},{0,1.53},{-.48,2.23},{.29,2.58}},require=3,mandatory=2,
+    clear_x=1.48,clear_z=.94,near=10.2}
 local broad={rings=rings,probes=probes,rays=rays,require=4,clear_x=1.38,clear_z=.84,near=8.4}
 local function footing(bed,x,z,form)
  local y,tree,_,_,ice=bed(x,z)
@@ -93,9 +97,9 @@ local function clear(bed,x,y,z,plots,form)
  end
  return false
 end
-function M.find(bed,plots,x,z,phase,biped)
+function M.find(bed,plots,x,z,phase,biped,local_plot)
  if #plots==0 then return end
- local form=biped=="grazer" and grazer or biped=="fern" and fern or biped=="hump" and hump
+ local form=biped=="fern_branch" and branch or biped=="grazer" and grazer or biped=="fern" and fern or biped=="hump" and hump
      or biped and upright or broad
  -- Bound the extra reads even if every candidate needs a long visibility test.
  local remaining=1024
@@ -110,9 +114,12 @@ function M.find(bed,plots,x,z,phase,biped)
    if remaining<=0 then return end
    local p=directions[(j+phase)%#directions+1]
    local a,b=x+p[1]*r,z+p[2]*r
-   if a*a+b*b<=25*25 and room(a,b,plots,form) then
+   -- For an already streamed, distant settlement anchor the scenic body
+   -- to its plots, not the tangent origin left behind by a walking camera.
+   local d2=local_plot and ((a-x)^2+(b-z)^2) or (a*a+b*b)
+   if d2<=25*25 and room(a,b,plots,form) then
     local y=footing(sample,a,b,form)
-    if y and clear(sample,a,y,b,plots,form) then return {x=a,z=b,y=y,r=sqrt(a*a+b*b),facing={1,0}} end
+    if y and clear(sample,a,y,b,plots,form) then return {x=a,z=b,y=y,r=sqrt(d2),facing={1,0}} end
    end
   end
  end

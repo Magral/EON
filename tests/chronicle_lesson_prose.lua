@@ -1,3 +1,4 @@
+local inspect=...
 local E=require "scripts.eon"
 local W=require "scripts.world_slots"
 local T=require "scripts.civilization_turn"
@@ -92,6 +93,7 @@ local function scene(case)
     local saved=stamp(f)
     local body=assert(V.project_result(e,f.chronicle.entries))
     print(seed,from,to,e.id,e.year,earlier.id,earlier.year,z.knowledge,saved)
+    if type(inspect)=="function" then inspect(f,e,"lesson")end
     print("PROSE",body.body)
     if baseline then return f,e end
     local lead=("Подготовку к уроку закончили в %d-м."):format(earlier.year)

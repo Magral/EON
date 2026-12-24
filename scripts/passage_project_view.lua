@@ -58,6 +58,45 @@ end
 local function finite(n)
     return type(n)=="number" and n==n and n>=0 and n<math.huge
 end
+-- A cargo quote describes today's limit, never a guaranteed delivery. Look
+-- only at the proposals already shown on this sheet: no scan, spend or order.
+function M.retool_supply_hint(w,job,items)
+    if not (job and job.family=="workshop_retool" and job.available==false and not job.unavailable
+        and finite(job.local_material_shortfall) and job.local_material_shortfall>0
+        and type(job.stamp)=="string" and job.stamp~="") then return end
+    local certs=w.chronicle.strategic_projects and w.chronicle.strategic_projects.certificates
+    local cert=certs and certs[job.town]
+    local now=w.meta.year
+    -- First possible delivery next year, earliest paid retool work a year later.
+    if not (cert and cert.family==job.family and cert.actor==job.actor and cert.region==job.region
+        and not cert.used and finite(cert.expires) and cert.expires>=now+2) then return end
+    local tech
+    for _,v in ipairs(w.civilization.societies) do
+        if v.id==job.actor and not v.extinct and finite(v.population) and v.population>0 then tech=v.technology;break end
+    end
+    if not (tech and finite(tech.industry) and tech.industry<1 and finite(tech.last_year) and tech.last_year<=now
+        and finite(w.civilization.technology_last_year) and w.civilization.technology_last_year<=now)
+        or require("scripts.industry_growth").no_room_after(tech.industry,2) then return end
+    local source,signed
+    for _,row in ipairs(items) do
+        local q=row.quote
+        local active=row.flow=="passage_act" and q.command=="use" and q.available==true and not q.plan
+        local offer=row.flow=="passage_sign" and not q.consent
+        local amount=active and q.amount or offer and q.current_amount
+        if (active or offer) and q.work_possible==true and not q.work_reason and q.kind=="materials"
+            and q.region==job.region and q.town==job.town and q.actor==job.actor and q.stamp==job.stamp
+            and finite(q.destination) and q.destination>0 and q.destination~=job.region
+            and finite(amount) and amount>=job.local_material_shortfall
+            and (not source or active and not signed or active==signed and q.destination<source) then
+            source,signed=q.destination,active
+        end
+    end
+    if source then
+        local phrase=signed and "Не хватает материалов. Можно заказать их из региона %d."
+            or "Не хватает материалов. Можно договориться о поставке из региона %d."
+        return phrase:format(source)
+    end
+end
 local material_limits={
     supplier_stock="У поставщика сейчас нет излишка материалов.",
     buyer_stock="У покупателя сейчас слишком много материалов для заказа.",

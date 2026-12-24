@@ -116,7 +116,9 @@ function M.draw(self,v,g,rows,ui)
         local fit
         if (i<=2 and rows[2] and Portrait.comparison_pair(v.line,v.person,rows[1].outfit,rows[2].outfit))
             or body=="grazer_hump" and Portrait.civic_image(v.line,v.person,r.outfit)=="citizen_grazer_hump_metal"
-            or body=="plant_mobile_frond" and Portrait.civic_image(v.line,v.person,r.outfit)=="citizen_mobile_frond_metal" then
+            or body=="grazer_upright" and Portrait.civic_image(v.line,v.person,r.outfit)=="citizen_grazer_upright_city"
+            or body=="plant_mobile_frond" and (Portrait.civic_image(v.line,v.person,r.outfit)=="citizen_mobile_frond_metal"
+                or Portrait.civic_image(v.line,v.person,r.outfit)=="citizen_mobile_frond_city") then
             fit={w=card-24,h=h-93,citizen=true,nornik_focus=body=="burrow_upright" and "grasp"}
         end
         if rows[1].kin_id then

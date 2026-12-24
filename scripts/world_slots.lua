@@ -52,24 +52,31 @@ function M.active()
     return SLOTS[index] and index or 1
 end
 
--- Only standard creation paths call this; loaded and authored worlds are not
--- migrated. Internal non-turn fixtures still use the ordinary generator.
+-- Shared by explicit fresh ordinary starts. Never call this on a loaded,
+-- authored or partly simulated planet. Preparing a preview does not enable it.
+local function initialize_standard(world,fresh_observations)
+    local ok,why=NormalTurns.enable(world,true)
+    if not ok then return nil,why end
+    world.civilization.founding_families_version=1 -- opt in only at standard creation; never migrate archived inhabitants
+    world.civilization.figure_mortality_carry_version=1 -- fresh normal worlds only; saved historical households keep their own rules
+    world.civilization.figure_birth_sampling_version=1 -- fresh standard local samples only
+    world.civilization.figure_capacity_sampling_version=1 -- fresh standard local samples only
+    world.civilization.colony_houses_version=1 -- fresh normal worlds only; no migration or backfill
+    if not Projects.enable(world) then return nil,"strategic_projects_fresh_required" end
+    if fresh_observations==true then
+        local marked,reason=Turn.enable_observations(world)
+        if not marked then return nil,reason end
+        if not SettlementNeeds.enable(world) then return nil,"settlement_needs_fresh_required" end
+        -- Missing optional evidence must not prevent a valid world from opening.
+        LocalNornik.arm(world)
+    end
+    return world
+end
+
 function M.new_standard(seed,normal_turns,fresh_observations)
     if fresh_observations==true and normal_turns~=true then return nil,"normal_situation_standard_required" end
     local world=EON.WorldGen.generate(seed)
-    if normal_turns==true then
-        local ok,why=NormalTurns.enable(world,true)
-        if not ok then return nil,why end
-        world.civilization.founding_families_version=1 -- opt in only at standard creation; never migrate archived inhabitants
-        if not Projects.enable(world) then return nil,"strategic_projects_fresh_required" end
-        if fresh_observations==true then
-            local marked,reason=Turn.enable_observations(world)
-            if not marked then return nil,reason end
-            if not SettlementNeeds.enable(world) then return nil,"settlement_needs_fresh_required" end
-            -- Missing optional evidence must not prevent a valid world from opening.
-            LocalNornik.arm(world)
-        end
-    end
+    if normal_turns==true then return initialize_standard(world,fresh_observations) end
     return world
 end
 
@@ -285,8 +292,8 @@ function M.create_from_preview(index,ticket,normal_turns)
     prepared[ticket]=nil -- single use, even on storage failure
     if normal_turns==true then
         if world.planet.kalduzh_origin or world.planet.shaorn_origin then return nil,"normal_situation_standard_required" end
-        local ok,why=NormalTurns.enable(world,true)
-        if not ok then return nil,why end
+        local marked,why=initialize_standard(world,true)
+        if not marked then return nil,why end
     end
     return EON.Save.write_new(world,SLOTS[index])
 end

@@ -48,7 +48,7 @@ local function owner(w,e,a)
             local p=n and l.people[n]
             if not (p and p.id==a.person and p.name==a.name and p.lineage_id==l.id
                 and natural(p.first_seen) and p.first_seen<=e.year and natural(p.adult_year) and p.adult_year<=e.year
-                and (not p.death_year or e.year<=p.death_year) and (not l.untraced or e.year<l.untraced)) then return end
+                and require("scripts.figure_observation_end").paid_by(p,e.year) and (not p.death_year or e.year<=p.death_year) and (not l.untraced or e.year<l.untraced)) then return end
             found=l
         end
     end
@@ -214,7 +214,51 @@ function M.handoff(w,line,e,entries,positions,people,parent_of)
     end
     if saved and saved.x then return Handoff.source(line,e,saved.x,people,parent_of) end
 end
-local function remember(w,e)
+-- One last certified paid receipt per locally observed person, stored only
+-- when the original leaves the live Chronicle. No new economy or journal.
+local Local=require "scripts.colony_house_identity"
+local function local_owner(w,e,a,l,p,i)
+    local reg=w.civilization.figures and w.civilization.figures.colonies
+    if not (a and reg and reg.version==1) then return end
+    -- Schema v1: support exchanges debit exactly .04 per posted cargo; a
+    -- workshop's partial use may debit less, never more than its .20 order.
+    -- This validates retained evidence only; it is not a new game price.
+    local spent=e.data.measure.materials
+    if a.family=="pact" and math.abs(spent-.04)>1e-8 or a.family=="craft" and spent>.20+1e-8 then return end
+    if not l then for _,line in ipairs(reg.lines or {}) do
+        if line.id==a.house then if l then return end;l=line end
+    end end
+    local site=l and Local.site(w,l)
+    if not (site and site.region_id==e.region_id and l.society_id==a.society and l.settlement_id==a.town
+        and l.id==a.house and natural(e.year) and site.year<=e.year and e.year<=w.meta.year
+        and (not l.untraced or e.year<l.untraced)) then return end
+    if not i then
+        for j,x in ipairs(l.people) do if x.id==a.person then if i then return end;i=j end end
+        p=i and l.people[i]
+    end
+    if not (p and p.id==a.person and p.name==a.name and l.people[i]==p and Local.members(l,w.meta.year)(i)==p
+        and natural(p.adult_year) and p.adult_year<=e.year and require("scripts.figure_observation_end").paid_by(p,e.year) and (not p.death_year or p.death_year>=e.year)) then return end
+    return p
+end
+local function local_row(w,p,e,a)
+    local doc=pack(e,a);if not doc or not unpack_paid(doc,e.society_id) then return end
+    local prior=p.last_paid_role
+    if prior and not (prior.version==1 and type(prior.receipt)=="table" and natural(prior.receipt.i)
+        and prior.receipt.i<doc.i and prior.receipt.ref~=doc.ref) then return end
+    p.last_paid_role={version=1,receipt=doc}
+end
+function M.local_personal(w,line,p,i)
+    if not (type(line)=="table" and type(p)=="table" and natural(i)) then return end
+    local ledger=p.last_paid_role
+    local d=type(ledger)=="table" and ledger.version==1 and ledger.receipt
+    local rows=w.chronicle.entries
+    if not(type(d)=="table" and natural(d.i) and #rows==M.WINDOW and rows[1] and natural(rows[1].id)
+        and natural(w.chronicle.sequence) and rows[1].id==w.chronicle.sequence-M.WINDOW+1 and d.i<rows[1].id) then return end
+    for _,r in ipairs(rows) do if r.id==d.i or r.ref==d.ref then return end end
+    local e=unpack_paid(d,line.society_id);local a=e and House.evidence(e)
+    if a and local_owner(w,e,a,line,p,i)==p then return e end
+end
+local function remember(w,e,incoming)
     if not (w.civilization.founding_families_version==1 and key(e.society_id)
         and natural(e.id) and natural(e.year) and e.year<=w.meta.year and e.id==w.chronicle.sequence-M.WINDOW) then return end
     local slot=epoch_slot(w,e)
@@ -222,7 +266,16 @@ local function remember(w,e)
     if not slot then
         work=House.evidence(e)
         local line=work and owner(w,e,work)
-        if not line then return end
+        if not line then
+            local member=work and local_owner(w,e,work)
+            if member and incoming and incoming.id~=e.id and incoming.ref~=e.ref then
+                for i=2,#w.chronicle.entries do
+                    local x=w.chronicle.entries[i];if x.id==e.id or x.ref==e.ref then return end
+                end
+                local_row(w,member,e,work)
+            end
+            return
+        end
         paid=pack(e,work)
         if not (paid and unpack_paid(paid,e.society_id)) then return end
         paid.x=bind(w,line,e,journal(w))
@@ -241,7 +294,7 @@ end
 function M.append(w,e)
     local h=w.chronicle
     local rows=h.entries
-    if #rows==M.WINDOW then remember(w,rows[1]) end
+    if #rows==M.WINDOW then remember(w,rows[1],e) end
     rows[#rows+1]=e
     if #rows>M.WINDOW then table.remove(rows,1) end
 end
@@ -264,7 +317,8 @@ function M.reader(w,sid,want_period,want_paid)
         if want_paid and type(g.paid)=="table" then for i=1,math.min(#g.paid,M.MAX_PAID) do
             local v=g.paid[i]
             if type(v)=="table" and natural(v.i) and v.i<first then
-                local e=unpack_paid(v,sid);if e then saved[#saved+1]=e end
+                local e=unpack_paid(v,sid)
+                if e and (w.civilization.figure_capacity_sampling_version~=1 or owner(w,e,House.evidence(e))) then saved[#saved+1]=e end
             end
         end end
     end

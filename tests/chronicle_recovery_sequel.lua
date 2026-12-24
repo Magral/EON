@@ -1,3 +1,4 @@
+local inspect=...
 -- EON focused local regression; not used by the app or mandatory CI.
 -- From the EON repository root:
 --     luajit tests/chronicle_recovery_sequel.lua
@@ -83,6 +84,7 @@ local function proof(q)
   local p=assert(R.read(bad,x))
   assert(not p.next and not R.read(bad,y),"unexpected fallback "..i)
  end
+ if type(inspect)=="function" then inspect(w,e,"decline")end
  print("EON RECOVERY SEQUEL PASS",q.seed,p.previous.id,early.id,e.id,e.year,e.kind,before,n.body)
 end
 proof{seed=15050,warm=198,prior=158,earlier=167,later=173,text="Через пять лет"}

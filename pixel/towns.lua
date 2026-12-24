@@ -1,11 +1,14 @@
 -- Only draws visible settlements. The module never changes the world or its RNG.
 local Patch=require "pixel.patch"
 local Observe=require "pixel.observations"
+local PlanetMap=require "scripts.planet_map"
+local Filter=require "pixel.resident_filter"
 local Reef=require "pixel.reef"
 local Civic=require "scripts.civic_illustration"
 local Placement=require "pixel.resident_placement"
 local Grazer=require "pixel.resident_grazer"
 local GrazerHump=require "pixel.resident_grazer_hump"
+local FernBranch=require "pixel.resident_fern_branch"
 local Fern=require "pixel.resident_fern"
 local open_bed={temperate_forest=true,boreal_forest=true,rainforest=true,grassland=true,savanna=true}
 -- Scenery only: a few anatomy cues for supported land residents, not agents.
@@ -34,6 +37,10 @@ local function resident_shape(species,seed,world,region,town,society)
   -- formation recipe is shared with the close panorama and the map card.
   if species.id=="burrower" and species.role=="herbivore" and open_bed[region.biome]
      and Civic.nornik_settlement_ratio(world,region,town,society) then return "burrow_upright" end
+  return
+ end
+ if root=="spore_fern" and Civic.is_nested_fern(species) then
+  if Civic.local_resident_plate(world,region,town,society,species)=="fern_branch_walker" then return "fern_branch" end
   return
  end
  if root=="spore_fern" and Civic.fern_settlement_ratio(world,region,town,society,species) then
@@ -142,6 +149,8 @@ function M.step(cam,world)
    quad(p(.88,.52,-.16),p(1.26,.64,-.14),p(1.26,.64,.14),p(.88,.52,.19),sun)
    quad(p(1.26,.64,-.14),p(1.26,.64,.14),p(1.44,.42,.14),p(1.44,.42,-.14),dark)
    tri(p(1.05,.61,.144),p(.94,.81,.19),p(1.23,.65,.15),paint(ink,1.21))
+  elseif kind=="fern_branch" then
+   FernBranch.draw(p,quad,tri)
   elseif kind=="fern_mobile" then
    Fern.draw(p,quad,tri)
   elseif kind=="grazer_upright" then
@@ -198,8 +207,8 @@ function M.step(cam,world)
   local x,z=mark.x,mark.z
   local _,_,_,ground=bed(x,z)
   if not ground then return end
-  local w,d=(shape=="fern_mobile" and .68 or shape=="grazer" and .85 or shape=="grazer_upright" and .61 or shape=="grazer_hump" and .63 or .75)*size,
-    (shape=="fern_mobile" and .51 or shape=="grazer" and .48 or shape=="grazer_upright" and .46 or shape=="grazer_hump" and .47 or .43)*size
+  local w,d=((shape=="fern_mobile" or shape=="fern_branch") and .68 or shape=="grazer" and .85 or shape=="grazer_upright" and .61 or shape=="grazer_hump" and .63 or .75)*size,
+    ((shape=="fern_mobile" or shape=="fern_branch") and .51 or shape=="grazer" and .48 or shape=="grazer_upright" and .46 or shape=="grazer_hump" and .47 or .43)*size
   local center={x,mark.y+.022,z}
   local ring={}
   for i=0,5 do
@@ -374,6 +383,9 @@ function M.step(cam,world)
  for _,v in ipairs(world.planet.biosphere.species or {}) do species[v.id]=v end
  local map=world.planet.map
  local illustrated,figure_vertices=0,0
+ local pending,swimmers={},{}
+ local sea_sites={}
+ for _,t in ipairs(towns) do sea_sites[t.region_id]=(sea_sites[t.region_id] or 0)+1 end
  local marine_ice,seen_sites={},{}
  for _,t in ipairs(towns) do
   local region=map.regions[t.region_id]
@@ -394,7 +406,20 @@ function M.step(cam,world)
     return y==0 and (ice or 0)<.35
    end
    local count=math.max(1,floor(math.sqrt(t.population)*.93+.01))
-   local modules,links=Reef.draw(x,z,count,world.meta.seed,t.region_id,water,quad)
+   local body
+   if resident and sea_sites[t.region_id]==1 and Civic.is_aquatic_filter(resident.species_id)
+      and PlanetMap.sea_ice_strength(region)<.53 then
+    body=Civic.local_resident_plate(world,region,t,resident,species[resident.species_id])
+   end
+   local layout=figures and body and {bridges={}} or nil
+   local modules,links=Reef.draw(x,z,count,world.meta.seed,t.region_id,water,quad,layout)
+   if body and modules>0 then
+    s.town_ground_supported=true
+    if layout then
+     swimmers[#swimmers+1]={body=body,nodes=layout.nodes,bridges=layout.bridges,id=t.id,
+      distance=(x-(s.cx or 0)*Patch.SIZE)^2+(z-(s.cz or 0)*Patch.SIZE)^2}
+    end
+   end
    if unique and modules==0 and ice_rejected and not other_rejected then
     marine_ice[t.region_id]={id=t.id,x=x,z=z}
    end
@@ -476,19 +501,19 @@ function M.step(cam,world)
    end
    local token=resident and not resident.extinct and species[resident.species_id]
    local shape=resident_shape(token,world.meta.seed,world,region,t,resident)
-   local one=shape=="fern_mobile" or shape=="burrow_upright" or shape=="grazer_upright" or shape=="grazer_hump"
+   local one=shape=="fern_branch" or shape=="fern_mobile" or shape=="burrow_upright" or shape=="grazer_upright" or shape=="grazer_hump"
    local shown={}
-   if shape and x*x+z*z<FIGURE_RANGE^2 and #placed>0 then
-    s.town_ground_supported=true
+   local near=x*x+z*z<FIGURE_RANGE^2
+   local function draw_residents()
     local want=figures and math.min(one and 1 or t.population>=40 and 3 or 2,FIGURE_LIMIT-illustrated) or 0
     local before=#vertices
     local lo,hi=math.huge,0
     for i=1,want do
      local found
      if one then
-      local form=shape=="grazer_upright" and "grazer" or shape=="fern_mobile" and "fern"
+      local form=shape=="fern_branch" and "fern_branch" or shape=="grazer_upright" and "grazer" or shape=="fern_mobile" and "fern"
         or shape=="grazer_hump" and "hump" or shape=="burrow_upright"
-      found=Placement.find(bed,placed,x,z,(world.meta.seed+t.region_id)%16,form)
+      found=Placement.find(bed,placed,x,z,(world.meta.seed+t.region_id)%16,form,not near)
      end
      -- Try distinct visible door approaches first, then open soil. Avoid
      -- placing a resident inside roofs, against trees or where the bed jumps.
@@ -543,7 +568,7 @@ function M.step(cam,world)
           or shape=="grazer_upright" and {.82+shade,.455+shade,.232+shade}
           or shape=="grazer_hump" and {.83+shade,.464+shade,.219+shade}
          or {.63+shade,.37+shade,.23+shade}
-     local size=shape=="fern_mobile" and .94 or shape=="grazer" and (1.09-.085*((i-1)%3))
+     local size=(shape=="fern_mobile" or shape=="fern_branch") and .94 or shape=="grazer" and (1.09-.085*((i-1)%3))
           or 1.02
      footprint(shape,found,size)
      illustration(shape,found.x,found.z,found.y,size,(i%2==0 and -1 or 1),ink,found.facing)
@@ -557,10 +582,36 @@ function M.step(cam,world)
       format(world.meta.seed,world.meta.year,t.region_id,t.id,token.id,t.population,shape,#shown,#vertices-before,lo,hi))
     end
    end
+   if shape and #placed>0 and (one or near) then
+    s.town_ground_supported=true
+    if near then draw_residents()
+    elseif figures then
+     -- Do not rebuild a town mesh when the camera moves. Pre-place only
+     -- confirmed founding forms in loaded settlements; direct-landing
+     -- residents retain priority and the original topology.
+     pending[#pending+1]={draw=draw_residents,distance=(x-(s.cx or 0)*Patch.SIZE)^2+
+         (z-(s.cz or 0)*Patch.SIZE)^2,id=t.id}
+    end
+   end
    if s.town_logged_year~=world.meta.year then
     print(("EON PIXEL TOWN seed=%d year=%d sector=%d id=%s pop=%.3f modules=%d rooted=%s x=%.3f z=%.3f"):format(
       world.meta.seed,world.meta.year,t.region_id,t.id,t.population,#placed,tostring(not not rooted),x,z))
    end
+  end
+ end
+ table.sort(pending,function(a,b) return a.distance<b.distance or (a.distance==b.distance and a.id<b.id) end)
+ for i=1,math.min(FIGURE_LIMIT,#pending) do
+  if illustrated>=FIGURE_LIMIT then break end
+  pending[i].draw()
+ end
+ -- Aquatic occupants never displace a previously supported land silhouette.
+ table.sort(swimmers,function(a,b)return a.distance<b.distance or a.distance==b.distance and a.id<b.id end)
+ for _,v in ipairs(swimmers) do
+  if illustrated>=FIGURE_LIMIT then break end
+  local px,pz=Filter.locate(v.nodes,v.bridges,bed)
+  if px then
+   local before=#vertices;Filter.draw(v.body,px,pz,tri)
+   illustrated=illustrated+1;figure_vertices=figure_vertices+#vertices-before
   end
  end
  s.town_logged_year=world.meta.year

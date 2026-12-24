@@ -80,7 +80,42 @@ local function local_founding(world,region,town,society,species,role)
         and year(f.year) and f.year==society.origin_year and f.year<=world.meta.year and year(f.event_id)
         and year(f.cohort) and f.cohort>=20 and f.cohort<=60) then return end
     local body,ratio=Portrait.founding_population_body(match)
-    return body,ratio,f.year
+    return body,ratio,f.year,match
+end
+
+-- The atlas shows the ecological lineage. A settlement panel or panorama
+-- needs the neutral body recorded at its own founding, never a named founder,
+-- a later costume, or the wild atlas as a proxy for a resident.
+local local_plates={
+    fern_branch_walker={atlas="figure_fern_branch",source="plant",role="producer",economy="general"},
+    filter_a_risen={atlas="figure_filter_risen",source="filter_a",role="herbivore",economy="aquatic"},
+    filter_branch_upright={atlas="figure_filter_risen",source="filter_a",role="herbivore",economy="aquatic"},
+}
+function M.is_nested_fern(s)
+    return type(s)=="table" and type(s.id)=="string" and s.id:match("^spore_fern_s%d+_s%d+$")~=nil
+end
+function M.local_resident_plate(world,region,town,society,species)
+    if not species or not society or not region then return end
+    local fern=M.is_nested_fern(species)
+    if fern then
+        if region.biome~="rainforest" and region.biome~="temperate_forest" then return end
+    elseif not M.is_aquatic_filter(species.id) or region.biome~="ocean" then return end
+    local body,ratio,founded,line=local_founding(world,region,town,society,species,fern and "producer" or "herbivore")
+    local plate=local_plates[body]
+    if not plate or species.role~=plate.role or society.subsistence~=plate.economy
+        or Portrait.founding_likeness(line,line.people[1],founded)~=body then return end
+    local shape,_,_,_,plan=Fauna.shape(species,world.meta.seed)
+    if plan or shape~=plate.source then return end
+    return body,ratio,founded
+end
+function M.paint_local_plate(self,body,x,y,w,h,box,mirror)
+    local plate=local_plates[body]
+    if not plate then return end
+    local n=box(self,x,y,w,h,vmath.vector4(1,1,1,1))
+    gui.set_texture(n,plate.atlas)
+    gui.play_flipbook(n,body)
+    if mirror then gui.set_scale(n,vmath.vector3(-1,1,1)) end
+    return n
 end
 
 function M.filter_settlement_ratio(world,region,town,society,species)
@@ -186,6 +221,9 @@ function M.profile(world,region,town,society)
     if not p then return end
     local era=society.technology and society.technology.era or 0
     p.lots=Homes.story_sites(world.meta.seed,region,era,town.population)
+    -- Same validated site and the same era-sized lots. No racial architecture
+    -- inferred from anatomy; these are the existing biome illustration forms.
+    p.roof_form=Homes.story_roof_form(region)
     p.species=planet.biosphere and Names.find(world,society.species_id)
     p.water=p.biome=="ocean" or p.biome=="wetland"
     p.connected_ground=continuous[p.biome]==true
@@ -198,6 +236,9 @@ function M.profile(world,region,town,society)
     elseif p.connected_ground and M.is_flat_fern(p.species,world.meta.seed) then
         p.fern_body_ratio=M.fern_settlement_ratio(world,region,town,society,p.species)
     end
+    if M.is_nested_fern(p.species) and p.connected_ground then
+        p.local_plate,p.local_ratio=M.local_resident_plate(world,region,town,society,p.species)
+    end
     -- A marine visual vocabulary is not evidence that a natural reef,
     -- a bridge, or rock below the platforms actually exists.
     p.marine=p.biome=="ocean" and (p.ice or 0)<.53
@@ -207,10 +248,13 @@ function M.profile(world,region,town,society)
     local temp=region.climate_mean_temperature or region.temperature
     if p.marine and p.ice==0 and type(temp)=="number" and temp>=0 and temp<=1
         and M.is_aquatic_filter(society.species_id) then
-        p.swimmer_ratio=M.filter_settlement_ratio(world,region,town,society,p.species)
+        p.local_plate,p.local_ratio=M.local_resident_plate(world,region,town,society,p.species)
+        p.swimmer_ratio=p.local_ratio or M.filter_settlement_ratio(world,region,town,society,p.species)
     end
-    p.key=((world.meta.seed%65521)*53+region.id*7907)%65521
-    p.side=p.key%2==0 and 1 or -1
+    p.key,p.side,p.sun=Art.land_light(world.meta.seed,region.id)
+    -- Ocean and wetland have separate reflection/light recipes; the special
+    -- alpine renderer also uses a different sun. Leave those pictures alone.
+    p.house_light=not p.water and p.biome~="alpine" and p.side or 0
     return p
 end
 
@@ -223,7 +267,8 @@ function M.resident_poses(p,seed,population,left,right,x,w,bottom,h,span)
         and left and right and population>0) then return {} end
     local is_nornik=p.species.id=="burrower"
     local is_grazer=M.is_grazer_a(p.species,seed)
-    local is_fern=M.is_flat_fern(p.species,seed)
+    local branch=M.is_nested_fern(p.species)
+    local is_fern=M.is_flat_fern(p.species,seed) or branch
     local is_hump=M.is_grazer_b(p.species,seed)
     local file,ratio,_,swims
     if is_nornik then
@@ -242,9 +287,13 @@ function M.resident_poses(p,seed,population,left,right,x,w,bottom,h,span)
         if not ratio then return {} end
         file="grazer_hump"
     elseif is_fern then
-        ratio=p.fern_body_ratio
+        if branch then
+            if p.local_plate~="fern_branch_walker" then return {} end
+            file,ratio=p.local_plate,p.local_ratio
+        else
+            file,ratio="plant_mobile_frond",p.fern_body_ratio
+        end
         if not ratio then return {} end
-        file="plant_mobile_frond"
     else
         file,ratio,_,swims=Fauna.shape(p.species,seed)
     end
@@ -272,6 +321,8 @@ function M.swimmer_pose(p,x,bottom,w,h,hulls)
     local ratio=p.swimmer_ratio
     if not (p.marine and p.ice==0 and ratio and #hulls>0 and w>=482 and h>=205) then return end
     local width=math.min(w*.203,h*.54)
+    -- Preserve the taller heads/working lobes inside the open-water slot.
+    if p.local_plate then width=math.min(width,h*.23*ratio) end
     local height=width/ratio
     for _,band in ipairs({.134,.179,.095}) do
         for _,offset in ipairs({.24,.32,-.24,-.32,.16,-.16}) do
@@ -289,8 +340,9 @@ function M.swimmer_pose(p,x,bottom,w,h,hulls)
     end
 end
 
-local function paint_near_swimmer(self,q,ui)
-    local n=M.paint_swimmer(self,q.x,q.y,q.width,q.ratio,ui.box)
+local function paint_near_swimmer(self,q,ui,body)
+    local n=body and M.paint_local_plate(self,body,q.x,q.y,q.width,q.height,ui.box)
+        or M.paint_swimmer(self,q.x,q.y,q.width,q.ratio,ui.box)
     local a=gui.get_screen_position(n)
     gui.set_position(n,vmath.vector3(q.x+q.width,q.y+q.height,0))
     local b=gui.get_screen_position(n)
@@ -368,10 +420,16 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                     nearest={dx=dx,x=xx,y=ground,w=width}
                 end
                 local back=row==1 and 1 or 0
+                -- Keep the footing covered by the same soft texture, but
+                -- shift its penumbra away from the actual painted sun.
+                -- No extra shadow node, texture or layout movement.
+                local shadow_side=p.house_light==0 and 1 or -p.house_light
                 if supported then
-                    ui.shadow(self,xx+width*.10,ground+height*.026,width*1.46,height*.24,back==1 and .45 or .58)
+                    ui.shadow(self,xx+shadow_side*width*(p.house_light==0 and .10 or .15),
+                        ground+height*.026,width*1.46,height*.24,back==1 and .45 or .58)
                 else
-                    ui.shadow(self,xx+width*.054,ground+height*.056,width*(wet>0 and 1.05 or 1.38),height*.25,wet>0 and .44 or .64)
+                    ui.shadow(self,xx+shadow_side*width*(p.house_light==0 and .054 or .11),
+                        ground+height*.056,width*(wet>0 and 1.05 or 1.38),height*.25,wet>0 and .44 or .64)
                 end
                 -- Draw the reflection inside the same quad, below its footing.
                 local reflection=.40*wet*height
@@ -390,6 +448,9 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                 elseif k<.27 then pigment=vmath.vector4(.25,.49,.43,poll)
                 else pigment=vmath.vector4(.68+.25*k,.22+.25*k,.08+.08*k,poll) end
                 gui.set(n,"pigment",pigment)
+                local form=p.roof_form
+                gui.set(n,"site_light",vmath.vector4(p.house_light,form and form.code or 0,
+                    form and form.a or 0,form and form.b or 0))
             end
         end
     end
@@ -417,6 +478,10 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                 ui.shadow(self,q.x-q.facing*q.width*.04,q.y+q.height*.024,q.width*.61,q.height*.14,.83)
                 M.paint_grazer_hump(self,q.x,q.y+q.height*.49,q.width,q.height,ui.box,q.facing<0,true)
                 drawn=drawn+1
+            elseif sprite=="fern_branch_walker" then
+                ui.shadow(self,q.x,q.y+q.height*.024,q.width*.61,q.height*.14,.83)
+                M.paint_local_plate(self,sprite,q.x,q.y+q.height*.50,q.width,q.height,ui.box,q.facing<0)
+                drawn=drawn+1
             elseif sprite=="plant_mobile_frond" then
                 -- Three rhizome supports contact the same foreground as the houses.
                 ui.shadow(self,q.x+q.facing*q.width*.04,q.y+q.height*.030,q.width*.68,q.height*.15,.83)
@@ -432,8 +497,8 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     elseif water_close then
         local pose=M.swimmer_pose(p,x,bottom,w,h,hulls)
         if pose then
-            paint_near_swimmer(self,pose,ui)
-            drawn,sprite=1,"filter_b_swimming"
+            paint_near_swimmer(self,pose,ui,p.local_plate)
+            drawn,sprite=1,p.local_plate or "filter_b_swimming"
         end
     end
     if drawn>0 then
@@ -441,13 +506,14 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         local label_x,label_y=x+w*.5-label_w*.5-8,y+h*.5-22
         local name=ui.compact and ui.compact(Names.display(seed,p.species),label_w-18,.49)
         ui.box(self,label_x,label_y,label_w,name and 34 or 24,vmath.vector4(.025,.055,.085,.90))
-        ui.text(self,label_x,label_y+(name and 8 or 0),(sprite=="burrow_upright" or sprite=="grazer_upright" or sprite=="grazer_hump" or sprite=="plant_mobile_frond" or sprite=="filter_b_swimming")
+        ui.text(self,label_x,label_y+(name and 8 or 0),(local_plates[sprite] or sprite=="burrow_upright" or sprite=="grazer_upright" or sprite=="grazer_hump" or sprite=="plant_mobile_frond" or sprite=="filter_b_swimming")
             and "ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ" or "ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ",.39,ui.colors.muted)
         if name then ui.text(self,label_x,label_y-7,name,.49,ui.colors.text) end
     end
     if drawn==0 and nearest and p.species and not p.species.extinct and not p.water
         and (self.view~="settlement" or p.species.id~="burrower" and not M.is_grazer_a(p.species,seed)
-            and not M.is_flat_fern(p.species,seed) and not M.is_grazer_b(p.species,seed)) then
+            and not M.is_flat_fern(p.species,seed) and not M.is_grazer_b(p.species,seed))
+        and not M.is_nested_fern(p.species) then
         local file,ratio,_,swims=Fauna.shape(p.species,seed)
         if file and not swims then
             local foot=nearest.y-h*.055
