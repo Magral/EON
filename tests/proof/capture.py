@@ -65,7 +65,9 @@ def one(exe,out,tmp,seed,head,tree):
                 # A press/release in one slow software-rendered frame can
                 # disappear before Defold sees the pressed action. Hold a
                 # genuine X11 mouse button across frames, release even on failure.
-                sh('xdotool','mousemove','--sync','--window',wid,str(x),str(540-y))
+                # Two successive filter buttons can share the same centre;
+                # xdotool --sync waits for motion that will never occur.
+                sh('xdotool','mousemove','--window',wid,str(x),str(540-y))
                 time.sleep(.25)
                 start=len(rows())
                 sh('xdotool','mousedown','1')

@@ -10,7 +10,9 @@ on:
 jobs:
   situations:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The expanded family/ordinary-turn suite exceeded ten minutes on CI.
+    # Keep every existing assertion and give slower shared runners time.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y lua5.1 luajit
@@ -289,8 +291,10 @@ jobs:
           python3 -B "$proof/stage.py" "$src"
           (cd "$src"; java -jar "$bob" --platform x86_64-linux --variant debug --archive --bundle-output "$RUNNER_TEMP/eon-proof-bundle" resolve build bundle)
           xvfb-run -a -s '-screen 0 1280x720x24' python3 -B "$proof/capture.py" "$RUNNER_TEMP/eon-proof-bundle/EON/EON.x86_64" "$RUNNER_TEMP/eon-proof-evidence" "$HEAD_SHA" "$TREE"
-      - name: Upload accepted native images and matching manifests
-        if: success() && steps.late.outputs.ready == 'true'
+      - name: Upload individually validated native images and matching manifests
+        # Preserve already verified pairs even when a later scene fails.
+        # The capture step still fails the job and a successful run requires files.
+        if: always() && steps.late.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: eon-late-proof-six
