@@ -51,9 +51,9 @@ local function tree(w,l,o)
    local i=tonumber(p.id:match("%.(%d+)$"))
    local f=o and A.colony_likeness(w,o,l,p,i) or A.describe(l,p)
    if not f then return end
-   if d>75 then assert(not fit.swimmer_thumb);return end
+   if d>75 and not fit.tree_large then assert(not fit.swimmer_thumb);return end
    if not fit.swimmer_thumb then assert(not profiles[f.body] or fit.citizen or p.adult_year>(year or w.meta.year));return end
-   assert(not fit.citizen and profiles[f.body]);assert(fit.w<=54)
+   assert(not fit.citizen and profiles[f.body]);assert(fit.w<=(fit.tree_large and 92 or 54))
    local clip=o and A.draw_colony(w,o,l,p,i,x,y,d,fit) or A.draw(l,p,x,y,d,era,fit,year)
    assert(clip.mask and #clip.kids==1 and clip.kids[1].file==f.body,'scene must retain outer stencil')
    local face=clip.kids[1];assert(face.figure_ink.w==f.pose and face.family_ink.w==f.variation)

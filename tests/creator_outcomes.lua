@@ -58,6 +58,41 @@ for _,p in ipairs({
     assert(not E.Creator.outcome(w,q.id,w.meta.year))
     local bound=w.civilization.politics.relations[q.relation_key]
     assert(bound.treaty==p[4] and near(bound.tension,p[5]) and near(bound.attitude,p[6]))
+    -- Keep these established unmarked legacy-direct natural fixtures as
+    -- regression controls. Modern detached normal-path source comparisons
+    -- use the same rule with their own actual participants/sites and facts.
+    local plate=require "scripts.creator_relations_plate"
+    local panel=require "scripts.situation_panel_view"
+    local actual=assert(E.Creator.situation(w));local opts=panel.options(actual,E.Creator.options(w))
+    local stamp=assert(E.Save.boundary_stamp(w))
+    local scene=plate.read(w,q,actual,opts)
+    if p[1]==87867631 then
+        assert(not scene,"unapproved intelligent-producer art must not be used")
+    else
+        assert(scene and scene.first.society.id==p[7] and scene.second.society.id==p[8]
+            and scene.first.region.id==scene.first.town.region_id and scene.second.region.id==scene.second.town.region_id
+            and scene.tension==bound.tension and scene.attitude==bound.attitude and scene.deadline==q.expires_year
+            and not q.region_id)
+        local bad=copy(actual);bad.facts.treaty="war"
+        assert(not plate.read(w,q,bad,opts))
+        bad=copy(actual);bad.actors[1].region_id=scene.first.region.id
+        assert(not plate.read(w,q,bad,opts))
+        local altered=copy(opts);altered[1].effects[1].amount=-.04
+        assert(not plate.read(w,q,actual,altered))
+        altered=copy(opts);altered[2].effects[3]=copy(altered[1].effects[1])
+        assert(not plate.read(w,q,actual,altered))
+        for _,v in ipairs{scene.first,scene.second} do
+            if v.wild=="gone" then
+                local z=copy(w);local source
+                for _,sp in ipairs(z.planet.biosphere.species)do if sp.id==v.society.species_id then source=sp end end
+                assert(source and source.extinct)
+                for _,n in ipairs(source.populations)do assert(n==0)end
+                source.populations[v.region.id]=.001
+                assert(not plate.read(z,z.creator.pending,E.Creator.situation(z),opts))
+            end
+        end
+    end
+    assert(E.Save.boundary_stamp(w)==stamp)
     local out,a=choose(w,q,"mediate")
     assert(a and a.phase=="initial" and a.channel=="creator" and a.family=="relations" and a.event_id==p[3])
     assert(a.actors[1].id==p[7] and a.actors[2].id==p[8])

@@ -181,7 +181,7 @@ print(f"Android GUI update average: {average_ms:.1f} ms")
 if average_ms > 60:
     raise SystemExit(f"planetary surface updates exceed the 60 ms smoke budget: {average_ms:.1f} ms")
 PY
-    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_preview_y dossier_x dossier_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y civ_settlement_x civ_settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_atlas_back_x tree_atlas_back_y tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y story_open_y story_return_y story_text_x story_text_y story_map_x story_map_y < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
+    read -r y pause_x worlds_x worlds_y slot1_x slot2_x slot_preview_y dossier_x dossier_y creator_x modal_x modal_y civilization_x founder_x founder_y species_details_x species_details_y technology_x history_x outcome_x species_layer_x species_layer_y migration_layer_x seed_center_x seed_digit_y seed_backspace_x seed_action_y seed_create_x audio_x audio_y audio_toggle_y settings_back_y history_card_x history_card_y history_back_x history_back_y outcome_detail_x outcome_detail_y civ_settlement_x civ_settlement_y settlement_back_x settlement_back_y release_check_y region_x region_y tree_focus_x tree_focus_y migration_focus_x migration_focus_y science_x science_y diplomacy_x diplomacy_y region_open_x region_open_y region_back_y city_region_back_x city_region_x city_region_y city_open_y tree_atlas_x tree_atlas_back_x tree_atlas_back_y tree_card_x tree_card_y civ_mode_x civ_mode_y overview_x overview_y polar_x polar_y civ_city_region_x civ_city_region_y story_open_y story_return_y story_text_x story_text_y story_map_x story_map_y rainforest_region_x < <(python3 - "$reports/$phase-map.png" "$logical_width" <<'PY'
 import struct
 import sys
 
@@ -275,7 +275,8 @@ print(y(28), x(right - 30), x(tabs - 61), y(28),
       x(map_left + map_width / 2 + 2.5 * civ_diameter / 16 * (1-(1/8)**2)**.5),
       gui_y(civ_planet_y - civ_diameter / 16), y(80), gui_y(94),
       x(logical_width/2 + min(logical_width - 2*margin, 1160)/2 - 66), gui_y(39),
-      x(logical_width/2 - min(logical_width - 2*margin, 1160)/2 + 76), gui_y(39))
+      x(logical_width/2 - min(logical_width - 2*margin, 1160)/2 + 76), gui_y(39),
+      x(map_left + map_width / 2 + 1.5 * planet_diameter / 16 * (1-(1/8)**2)**.5))
 PY
 )
     # Exercise the actual settings controls in both layouts and persistence across app restart.
@@ -311,6 +312,36 @@ PY
         capture_landscape "$reports/$phase-city-from-map.png"
         navigation=$(grep -Fc "EON ANDROID VIEW map" "$reports/$phase.log" || true)
         tap_and_wait "$settlement_back_x" "$settlement_back_y" "EON ANDROID VIEW map" "$((navigation + 1))"
+        # Pause through the ordinary control while reading the adjacent
+        # rainforest (row 5, column 10), so this extra capture advances no
+        # simulation. Restore live timing before the original r56 route.
+        local route_pauses route_resumes
+        route_pauses=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((route_pauses + 1))"
+        # The painter's marker follows actual stencil/art nodes.
+        tap_and_wait "$rainforest_region_x" "$city_region_y" "EON ANDROID REGION index=74"
+        tap_and_wait "$region_open_x" "$region_open_y" "EON ANDROID PANORAMA region=74 biome=rainforest"
+        wait_log "EON ANDROID RAINFOREST PAINTED region=74 year="
+        python3 - "$reports/$phase.log" <<'PYRAINFOREST'
+import math, re, sys
+from pathlib import Path
+rows = re.findall(r"EON ANDROID RAINFOREST PAINTED region=74 year=(\d+) wet=([\d.]+) life=([\d.]+) relief=([\d.]+) elements=(\d+)", Path(sys.argv[1]).read_text(errors="replace"))
+assert rows, "missing actual rainforest GUI construction"
+year, wet, life, relief, elements = rows[-1]
+year, elements = int(year), int(elements)
+wet, life, relief = map(float, (wet, life, relief))
+# The independently replayed ordinary fixture is rainforest throughout
+# 100–131; require actual lush ground and a nontrivial composed bank.
+assert 100 <= year <= 131 and elements >= 20, rows[-1]
+assert all(map(math.isfinite, (wet, life, relief))) and .80 <= wet <= .95 and .90 <= life <= 1 and 0 <= relief <= 1, rows[-1]
+PYRAINFOREST
+        # The marker follows construction, not the next GPU swap.
+        sleep .5
+        capture_landscape "$reports/$phase-rainforest-panorama.png"
+        navigation=$(grep -Fc "EON ANDROID VIEW map" "$reports/$phase.log" || true)
+        tap_and_wait "$seed_center_x" "$region_back_y" "EON ANDROID VIEW map" "$((navigation + 1))"
+        route_resumes=$(grep -Fc "EON ANDROID PAUSED false" "$reports/$phase.log" || true)
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false" "$((route_resumes + 1))"
     fi
     tap_and_wait "$region_x" "$region_y" "EON ANDROID REGION index=56"
     # The input marker precedes render/swap: capture the selected forest, not the preceding card.
@@ -438,11 +469,18 @@ PY2
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-outcome-details.png"
     tap_and_wait "$outcome_detail_x" "$outcome_detail_y" "EON ANDROID OUTCOME DETAILS false"
-    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true"
-    wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00"
-    wait_log "EON ANDROID FRAME mode=paused samples=60"
+    # Require fresh pause/profile/frame records, not an earlier read-only
+    # panorama pause in this same process.
+    local pause_seen resume_seen paused_perf_seen paused_frame_seen
+    pause_seen=$(grep -Fc "EON ANDROID PAUSED true" "$reports/$phase.log" || true)
+    paused_perf_seen=$(grep -Fc "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00" "$reports/$phase.log" || true)
+    paused_frame_seen=$(grep -Fc "EON ANDROID FRAME mode=paused samples=60" "$reports/$phase.log" || true)
+    tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED true" "$((pause_seen + 1))"
+    wait_log "EON ANDROID PERF paused=true gui_calls=0 gui_ms=0.00 sim_steps=0 sim_ms=0.00" "$((paused_perf_seen + 1))"
+    wait_log "EON ANDROID FRAME mode=paused samples=60" "$((paused_frame_seen + 1))"
     if [[ "$loaded" == "true" ]]; then
-        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
+        resume_seen=$(grep -Fc "EON ANDROID PAUSED false" "$reports/$phase.log" || true)
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false" "$((resume_seen + 1))"
     fi
     # Resuming a saved world can open a real pending decision before the
     # fixture tap. The illustration must match whichever decision opened.
@@ -472,7 +510,8 @@ PY2
         tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR RESUMED"
     else
         tap_and_wait "$modal_x" "$modal_y" "EON ANDROID CREATOR CLOSED PAUSED"
-        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false"
+        resume_seen=$(grep -Fc "EON ANDROID PAUSED false" "$reports/$phase.log" || true)
+        tap_and_wait "$pause_x" "$y" "EON ANDROID PAUSED false" "$((resume_seen + 1))"
     fi
     wait_log "EON ANDROID AUDIO EFFECT creator"
     if [[ "$loaded" != "true" ]]; then

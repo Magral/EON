@@ -39,7 +39,7 @@ for _,c in ipairs{
         local ui={colors={},button=yes,box=function()return {} end,
             text=function(_,_,_,label)labels[label]=true end,
             portrait=function(line,person,_,_,diam,era,fit,shown_year)
-                if diam>75 then
+                if diam>75 and not fit.tree_large then
                     assert(person==v.person and line==v.line and person.portrait.k==key)
                     assert(fit.citizen and era.year==year and era.source==source and shown_year==year)
                     assert(P.civic_image(line,person,era)=="citizen_filter_risen_net");main=main+1

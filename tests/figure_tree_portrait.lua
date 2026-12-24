@@ -38,18 +38,19 @@ local function run(seed,last,file)
  local ui={colors={},button=function()end,text=function(_,_,y,label)labels[label]=y; if label=="Облик не установлен" then unknown=unknown+1 end end,box=function()return {} end}
  local named="ВИД РОДА  ·  "..Names.display(w.meta.seed,assert(Names.find(w,l.species_id)))
  local legend="Золотые линии: родитель и дети выбранного. Под именем — год первой записи."
+ local legend_roomy="Золотые линии: родитель и дети выбранного. Рожд. — рождение; запись — первая фиксация. Облики — реконструкции."
  ui.portrait=function(line,p,x,y,d,look,fit)
   local f=assert(F.describe(line,p))
   assert(line==l and f.file==file)
-  if d>75 then
+  if d>75 and not fit.tree_large then
    assert(p==l.people[1] and look and look.source==era.source and look.year==era.year)
    rendered=rendered+1
   else
-   assert(fit and fit.w>=38 and fit.h==fit.w and d<=56,"unframed wildlife thumbnail")
+   assert(fit and fit.w>=38 and fit.h==fit.w and d<=(fit.tree_large and 94 or 56),"unframed wildlife thumbnail")
    local expected=personal_era(p)
    local grazing=f.body=="grazer_upright" or f.body=="grazer_hump"
    assert((not not fit.grazer_thumb)==grazing)
-   assert(fit.citizen==(not grazing and F.civic_frame(l,p,expected)) and (fit.citizen or F.reconstructed_body(l,p)))
+   assert(fit.citizen==(not grazing and not fit.swimmer_thumb and F.civic_frame(l,p,expected)) and (fit.citizen or F.reconstructed_body(l,p)))
    assert((look and look.source)==(expected and expected.source) and (look and look.year)==(expected and expected.year))
    members[p]=(members[p] or 0)+1
   end
@@ -66,7 +67,7 @@ local function run(seed,last,file)
   else assert(not members[p]) end
  end
  assert(n>0 and unknown==2*(#v.nodes-n))
- assert(rendered==2 and #s.buttons>0 and labels[named]==433 and labels[legend]==104)
+ assert(rendered==2 and #s.buttons>0 and labels[named]==433 and (labels[legend] or labels[legend_roomy])==104)
  -- Exact historical ID only: leave the relation legend in place if the
  -- register no longer contains this species. Never substitute another taxon.
  local registry=w.planet.biosphere.species
@@ -76,7 +77,7 @@ local function run(seed,last,file)
  for k in pairs(labels) do labels[k]=nil end
  Tree.draw(s,{width=960,height=540,margin=15},{line=l},v,ui)
  w.planet.biosphere.species=registry
- assert(labels[named]==nil and labels[legend]==433 and rendered==3)
+ assert(labels[named]==nil and (labels[legend] or labels[legend_roomy])==433 and rendered==3)
  for _,width in ipairs({640,800}) do
     Tree.draw(s,{width=width,height=540,margin=15},{line=l},v,ui)
     assert(rendered==3)
@@ -102,9 +103,9 @@ local function run(seed,last,file)
   end
   local old_focus=0
   local old_ui={colors={},button=ui.button,text=ui.text,box=ui.box,
-    portrait=function(line,m,_,_,d,look)
+    portrait=function(line,m,_,_,d,look,fit)
      assert(line==l and F.describe(line,m).file=="grazer_a")
-     if d>75 then
+     if d>75 and not fit.tree_large then
       assert(m==p and look and look.source==era.source and look.year==era.year)
       assert(F.civic_image(line,m,look)=="citizen_grazer_a")
       old_focus=old_focus+1
@@ -117,7 +118,7 @@ local function run(seed,last,file)
  end
  l.portrait_base=nil;local legacy=Tree.view(l,1,w.meta.year)
  local big=0;local legacy_ui={colors={},button=ui.button,text=ui.text,box=ui.box,
-   portrait=function(_,_,_,_,d)if d>75 then big=big+1 end end}
+   portrait=function(_,_,_,_,d,_,fit)if d>75 and not fit.tree_large then big=big+1 end end}
  Tree.draw(s,{width=960,height=540,margin=15},{line=l},legacy,legacy_ui)
  assert(big==0 and not legacy.focus_look.eligible)
  l.portrait_base=saved

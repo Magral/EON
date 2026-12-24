@@ -5692,7 +5692,7 @@ local function draw_outcome(self, g)
     life_frame(self,globe_x,(globe_top+globe_bottom)*.5,planet_width,globe_top-globe_bottom,COLORS.migration)
     draw_world_preview(self, { seed = world.meta.seed, year = math.floor(world.meta.year / 8),
         preview = { regions = world.planet.map.regions } }, 0, globe_x, globe_y, globe_diameter)
-    local globe_label = overview and overview.world_label or info.outcome and 187 or 177
+    local globe_label = overview and overview.world_label or info.outcome and 187 or 188
     add_box(self,globe_x,globe_label,planet_width-10,32,COLORS.panel)
     add_text(self,globe_x,globe_label+5,"ПЛАНЕТА СЕЙЧАС  ·  ГОД "..integer(world.meta.year),.44,COLORS.text)
     add_text(self,globe_x,globe_label-7,"СИД "..tostring(world.meta.seed),.35,COLORS.muted)
@@ -6572,7 +6572,10 @@ local function draw_creator_decision_modal(self,g)
     local evolution_plate=require "scripts.creator_evolution_plate"
     local evolution=not recovery and not insight and not famine and w>=760 and h>=440
         and evolution_plate.read(self.world,event,situation,options)
-    local extra=(recovery or famine or evolution) and 34 or insight and 30 or 0
+    local relations_plate=require "scripts.creator_relations_plate"
+    local relations=not recovery and not insight and not famine and not evolution and w>=760 and h>=440
+        and relations_plate.read(self.world,event,situation,options)
+    local extra=(recovery or famine or evolution or relations) and 34 or insight and 30 or 0
     local card_h=math.min(154,h*.34)+extra
     local card_y=y-h*.238+extra*.5
     local goals=require "scripts.creator_civic_goal"
@@ -6637,6 +6640,11 @@ local function draw_creator_decision_modal(self,g)
             {box=add_box,text=add_text,colors=COLORS,panorama=true,local_climate=true,meadow_bank=true},false)
         add_box(self,px,banner_y-banner_h*.5+9,place_w,18,vmath.vector4(.023,.055,.083,.92))
         add_text(self,px,banner_y-banner_h*.5+9,"СРЕДА ОБЩЕСТВА СЕЙЧАС · РЕГИОН "..context_site.id.." · ИЛЛЮСТРАЦИЯ",.40,COLORS.text)
+    elseif relations then
+        -- These are the participants' separate present-day sites, not the
+        -- location of the unassigned diplomatic sign.
+        relations_plate.banner(self,relations,x,banner_y,banner_w,banner_h,art_ui)
+        regional_art=false
     elseif evolution then
         -- Render this verified current site's actual habitat profile. This
         -- is the same place as the second card, never a promised new niche.
@@ -6661,7 +6669,7 @@ local function draw_creator_decision_modal(self,g)
     end
 
     local caption=famine and famine_plate.context(self,famine) or evolution and evolution_plate.context(self,evolution)
-        or sheet.context(situation,Story.names.context(self.world,event),self.world)
+        or relations and relations_plate.context(self,relations) or sheet.context(situation,Story.names.context(self.world,event),self.world)
     if goal then
         local top=facts_bottom+facts_h
         add_box(self,x,top-facts_h*.5,banner_w,facts_h,vmath.vector4(.035,.075,.095,.98))
@@ -6715,7 +6723,7 @@ local function draw_creator_decision_modal(self,g)
     local count=math.max(1,#options)
     local gap=12
     local card_w=(w-48-gap*(count-1))/count
-    local art_h=card_h*((recovery or insight or famine or evolution) and .49 or .40)
+    local art_h=card_h*((recovery or insight or famine or evolution or relations) and .49 or .40)
     local accents={
         vmath.vector4(.12,.45,.40,1),
         vmath.vector4(.52,.32,.13,1),
@@ -6762,6 +6770,9 @@ local function draw_creator_decision_modal(self,g)
         elseif evolution then
             evolution_plate.draw(self,evolution,o,cx,art_y,card_w-4,art_h,
                 {box=add_box,text=add_text,colors=COLORS},ready and name or nil,available)
+        elseif relations then
+            relations_plate.draw(self,relations,o,cx,art_y,card_w-4,art_h,
+                {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS},ready and name or nil,available)
         else
             local preview=add_box(self,cx,art_y,card_w-4,art_h,
                 tone and vmath.vector4(tone,tone,tone,1) or accent)
@@ -6794,7 +6805,8 @@ local function draw_creator_decision_modal(self,g)
             -- The exact same deltas and upper-bound wording as the former
             -- paragraph. Two aligned rows, not a forecast or progress meter.
             add_text(self,cx,bottom+58,famine and o.id=="conserve" and "ЗА ГОД · ПИЩА НЕ СОЗДАЁТСЯ"
-                or evolution and "НАСЛЕДУЕМЫЕ ИЗМЕНЕНИЯ · ЗА ГОД" or "ЗА ГОД ДЕЙСТВИЯ",.34,COLORS.muted)
+                or evolution and "НАСЛЕДУЕМЫЕ ИЗМЕНЕНИЯ · ЗА ГОД"
+                or relations and o.id=="shelter" and "ОБА ОБЩЕСТВА · БЕЗ СМЕНЫ ДОГОВОРА" or "ЗА ГОД ДЕЙСТВИЯ",.34,COLORS.muted)
             local font=gui.get_font_resource(self.view=="map" and "planet" or "default")
             local px=self.view=="map" and 1.20 or 1.30
             for k,v in ipairs(rows) do
@@ -6981,7 +6993,7 @@ local function render(self)
             "ПЕРВОЕ ОБЩЕСТВО · ОТКРЫТЬ ЗАПИСЬ","founding_open",true)
     end
     local declined=TurnUI.inline_decline(self)
-    local footer = add_text(self, g.margin + 6, self.view == "map" and 12 or self.story_open and 11 or 22,
+    local footer = add_text(self, g.margin + 6, (self.view == "map" or self.view == "technology") and 12 or self.story_open and 11 or 22,
         (declined or "EON GENESIS CORE 0.2  ·  " .. (self.turn_clock and TurnUI.status_text(self)
             or (self.paused or self.history_reading_site or self.story_open or self.story_map or self.founding_read or self.figure_line) and "ПАУЗА" or
             Story.slow(self) and "ВРЕМЯ ЗАМЕДЛЕНО" or

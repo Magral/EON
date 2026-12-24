@@ -47,7 +47,8 @@ function M.chunk_at(x)
 end
 function M.context(seed,d,snapshot)
  local _,sample=Tiles.field(seed,snapshot)
- return {seed=seed,kind=snapshot and "temperate" or Tiles.kind(seed),dir=d,sample=sample,cache={},cached=0}
+ local smooth_ground=sys and sys.get_config_int and sys.get_config_int("eon.experimental_continuous_ground",0)==1
+ return {continuous_ground=smooth_ground,seed=seed,kind=snapshot and "temperate" or Tiles.kind(seed),dir=d,sample=sample,cache={},cached=0}
 end
 function M.direction(ctx,x,z)
  local d=ctx.dir
@@ -177,7 +178,7 @@ function M.chunk(ctx,cx,cz)
     base=color(base,mineral,dry*(.23+exposure*.68))
     light=mix(light,.60+sun*.48+var*.023,dry)
    end
-   return {y,shade(base,light),h,m,t,var,crest,ice,peak}
+   return {y,shade(base,light),h,m,t,var,crest,ice,peak,ctx.continuous_ground and math.max(.45,relief+.1333333333) or nil}
   end
   -- Displace the *material* only: ledges, wet/dry topology and ice stay put.
   local width=.041+.027*(1-grade)
@@ -245,6 +246,7 @@ function M.chunk(ctx,cx,cz)
  -- Keep real ledges, wet meadows and the coastline terraced.
  local corners={}
  local function eligible(a)
+  if ctx.continuous_ground then return a[3]>.075 and a[8]<.60 end
   return a[3]>.075 and a[8]<.25 and a[4]<.36
  end
  local sides,details,trees,pebbles,tufts,outcrops=0,0,0,0,0,0
@@ -277,12 +279,24 @@ function M.chunk(ctx,cx,cz)
     if eligible(a) and eligible(b) and eligible(c) and eligible(d) then
      local A,B,C,D=a[1],b[1],c[1],d[1]
      if math.max(A,B,C,D)-math.min(A,B,C,D)<=1.35 then
-      corners[k]=(A+B+C+D)*.25
+      corners[k]=ctx.continuous_ground and (a[10]+b[10]+c[10]+d[10])*.25 or (A+B+C+D)*.25
+      if mesh_frustum and corners[k]>max_y then max_y=corners[k] end
      end
     end
    end
    if j%14==0 then tick() end
   end
+ end
+ -- Interior sides are now degenerate when both shared corner heights
+ -- exist. Keep actual ledges and shoreline sides; do not emit empty triangles.
+ if ctx.continuous_ground then
+  for j=1,rows do for i=1,cols do
+   local k=j*stride+i+1;local y=grid[k][1]
+   if y>grid[k-1][1] and corners[k+stride] and corners[k] then sides=sides-1 end
+   if y>grid[k+1][1] and corners[k+1] and corners[k+stride+1] then sides=sides-1 end
+   if y>grid[k-stride][1] and corners[k] and corners[k+1] then sides=sides-1 end
+   if y>grid[k+stride][1] and corners[k+stride+1] and corners[k+stride] then sides=sides-1 end
+  end;if j%14==0 then tick()end end
  end
  local function ground(k,y,u,v)
   local A,B,C,D=corners[k] or y,corners[k+1] or y,corners[k+stride+1] or y,corners[k+stride] or y
@@ -457,8 +471,16 @@ function M.chunk(ctx,cx,cz)
    if kind=="temperate" and y==0 then surface[4]=a[8] end
    local a0,a1,a2,a3=corners[k],corners[k+1],corners[k+stride+1],corners[k+stride]
    if a0 or a1 or a2 or a3 then
-    v(x,a0 or y,z,surface);v(xx,a1 or y,z,surface);v(xx,a2 or y,zz,surface)
-    v(x,a0 or y,z,surface);v(xx,a2 or y,zz,surface);v(x,a3 or y,zz,surface)
+    local A,B,C,D=surface,surface,surface,surface
+    if ctx.continuous_ground and y>2 and a[8]<.60 then
+     local function dapple(b)
+      local d=(canopy_shadow[b] or 0)*(1-a[8])
+      return {surface[1]*(1-d*.94),surface[2]*(1-d*.83),surface[3]*(1-d*.37)}
+     end
+     A,B,C,D=dapple(k),dapple(k+1),dapple(k+stride+1),dapple(k+stride)
+    end
+    v(x,a0 or y,z,A);v(xx,a1 or y,z,B);v(xx,a2 or y,zz,C)
+    v(x,a0 or y,z,A);v(xx,a2 or y,zz,C);v(x,a3 or y,zz,D)
    elseif kind=="temperate" and y>2 and a[8]<.60 and
        (canopy_shadow[k] or canopy_shadow[k+1] or canopy_shadow[k+stride] or canopy_shadow[k+stride+1]) then
     local function dapple(b)
@@ -472,10 +494,10 @@ function M.chunk(ctx,cx,cz)
     top(x,y,z,xx-x,zz-z,surface)
    end
    local soften=kind=="temperate" and a[3]>=.027 and a[8]<.70
-   if y>l then edge(x,zz,x,z,l,y,a3,a0,face(c,.82-.10*a[7],y-l,slope,soften,a,grid[k-1],snow_slope)) end
-   if y>ri then edge(xx,z,xx,zz,ri,y,a1,a2,face(c,.64-.10*a[7],y-ri,slope,soften,a,grid[k+1],snow_slope)) end
-   if y>lo then edge(x,z,xx,z,lo,y,a0,a1,face(c,.77-.10*a[7],y-lo,slope,soften,a,grid[k-stride],snow_slope)) end
-   if y>hi then edge(xx,zz,x,zz,hi,y,a2,a3,face(c,.73-.09*a[7],y-hi,slope,soften,a,grid[k+stride],snow_slope)) end
+   if y>l and not (ctx.continuous_ground and a3 and a0) then edge(x,zz,x,z,l,y,a3,a0,face(c,.82-.10*a[7],y-l,slope,soften,a,grid[k-1],snow_slope)) end
+   if y>ri and not (ctx.continuous_ground and a1 and a2) then edge(xx,z,xx,zz,ri,y,a1,a2,face(c,.64-.10*a[7],y-ri,slope,soften,a,grid[k+1],snow_slope)) end
+   if y>lo and not (ctx.continuous_ground and a0 and a1) then edge(x,z,xx,z,lo,y,a0,a1,face(c,.77-.10*a[7],y-lo,slope,soften,a,grid[k-stride],snow_slope)) end
+   if y>hi and not (ctx.continuous_ground and a2 and a3) then edge(xx,zz,x,zz,hi,y,a2,a3,face(c,.73-.09*a[7],y-hi,slope,soften,a,grid[k+stride],snow_slope)) end
    if foam[k] then
     local stripe=color(c,c_foam,.21+.16*a[7]);stripe[4]=a[8]
     top(x+dt*.12,.024,z+dt*(.20+.47*a[6]),dt*(.42+.35*a[6]),dt*.09,stripe)

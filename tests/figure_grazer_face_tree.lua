@@ -36,13 +36,13 @@ local function check(w,body)
   local ui={colors={},text=function()end,button=function()end,box=function()end}
   ui.portrait=function(line,p,x,y,d,era,fit,year)
    local f=assert(P.describe(line,p));assert(f.body==body)
-   if d>75 then
+   if d>75 and not fit.tree_large then
     assert(not fit.grazer_thumb and fit.citizen and era and P.civic_image(line,p,era))
     local n=P.draw(line,p,x,y,d,era,fit,year)
     assert(not n.mask and n.file==body and #n.kids==1 and n.kids[1].file==P.civic_image(line,p,era))
     return n
    end
-   assert(fit.grazer_thumb and not fit.citizen and fit.w<=54)
+   assert(fit.grazer_thumb and not fit.citizen and fit.w<=(fit.tree_large and 92 or 54))
    local n=P.draw(line,p,x,y,d,era,fit,year)
    assert(n.mask and #n.kids==1 and n.kids[1].file==body,'outer stencil or identity lost')
    local face=n.kids[1];assert(face.figure_ink.w==f.pose and face.family_ink.w==f.variation and face.flip==f.flip)

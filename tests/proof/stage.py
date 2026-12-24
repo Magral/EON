@@ -3,6 +3,8 @@ import sys,hashlib,struct,subprocess
 from pathlib import Path
 src=Path(sys.argv[1]).resolve(); here=Path(__file__).resolve().parent
 assert src.name=="eon-linux-two-proof-src" and not (src/".git").exists()
+assert sys.argv[2:] in ([],["--continuous-ground-proof"])
+continuous_ground_proof=sys.argv[2:]==["--continuous-ground-proof"]
 # The actual bundled source is a transparent pupil-tested shell, not a
 # substitute PNG. Verify its exact bytes and the three projected sample masks.
 shell_png=src/"hybrid/civic_art/aquatic_shell_canopy.png"
@@ -45,11 +47,17 @@ text=repl(text,a,a+"    if self.proof_prepare then return end\n")
 # Confirm the exact sprite assigned to a real Defold GUI node, not merely a recipe.
 p=src/"hybrid/figure_portrait.lua"
 portrait=p.read_text()
+# Record the requested identity frame before paint expands it to the atlas
+# crop. The larger tree is proved by the real stencil owner and its child,
+# never by loosening the old <=60 condition on the internal paint fit.
+a="local function paint(f,l,p,x,y,diameter,epoch,fit,appearance_year,colony)\n    if not f then return end"
+portrait=repl(portrait,a,a+"\n    local proof_fit=fit")
 a='        gui.set(n,"figure_mark",vmath.vector4(f.mark_x,f.mark_y,body_tone,f.flip))'
 portrait=repl(portrait,a,a+"""
-        if _G.eon_proof_risen and n==root and f.body=="filter_a_risen" and fit and (fit.w or 999)<=60 and (fit.h or 999)<=60
+        if _G.eon_proof_risen and n==root and f.body=="filter_a_risen" and proof_fit
+            and proof_fit.tree_large and proof_fit.swimmer_thumb and not proof_fit.citizen and clip
             and p and p.portrait and l.id=="lineage.civilization_1" then
-            table.insert(_G.eon_proof_risen,{node=n,person=p.id,key=p.portrait.k})
+            table.insert(_G.eon_proof_risen,{node=n,owner=clip,person=p.id,key=p.portrait.k,fit=proof_fit})
         end
 """)
 a="        gui.play_flipbook(plate,civic)"
@@ -58,11 +66,13 @@ portrait=repl(portrait,a,a+'''
             table.insert(_G.eon_proof_plates,{plate=plate,root=root,house=l,person=p and p.id or "-",year=epoch and epoch.year or 0,source=epoch and epoch.source,key=p and p.portrait and p.portrait.k,sprite=civic})
         end
 ''')
-a="        gui.set_texture(root,texture);gui.play_flipbook(root,f.file)"
+# Keep the original root references for the later gallery proof, adding
+# the actual clip owner (nil for an unmasked wardrobe portrait).
+a="    local bounds=vmath.vector4(a.x,a.y,pixel_w,pixel_h)"
 portrait=repl(portrait,a,a+"""
-        if _G.eon_proof_colony and l and l.id=="colony.civilization_1.settlement_2" then
-            table.insert(_G.eon_proof_colony.portraits,{node=root,who=p.id,key=p.portrait.k,line=l})
-        end
+    if _G.eon_proof_colony and l and l.id=="colony.civilization_1.settlement_2" then
+        table.insert(_G.eon_proof_colony.portraits,{node=root,owner=clip,fit=proof_fit,who=p.id,key=p.portrait.k,line=l})
+    end
 """)
 p.write_text(portrait)
 tree=src/"scripts/figure_family_tree.lua"
@@ -70,6 +80,9 @@ a="        ui.box(self,bx,(mid+b)*.5,size,mid-b,ink)"
 tree.write_text(repl(tree.read_text(),a,"        local end_segment="+a.strip()+"""
         if ui.local_look and _G.eon_proof_colony and link[1]==1 and link[2]==2 then
             _G.eon_proof_colony.edge={node=end_segment,line=v.line,selected=view.selected,size=size}
+        elseif not ui.local_look and _G.eon_proof_risen_edges and v.line.id=="lineage.civilization_1" and link[2]==view.selected then
+            table.insert(_G.eon_proof_risen_edges,{node=end_segment,line=v.line,selected=view.selected,
+                parent=link[1],child=link[2],size=size})
         end
 """))
 a="function on_input(self, action_id, action)\n"
@@ -168,6 +181,35 @@ t=repl(t,a,a+"""
     end
 """)
 towns.write_text(t)
+# Optional geometry proof: never turn on the production ground experiment
+# globally. Only the exact existing r101 visit gets the already present
+# Patch.context token; r97 and every other frame remain legacy.
+if continuous_ground_proof:
+    approach=src/"pixel/approach.lua"
+    t=approach.read_text()
+    a='  local ctx=Patch.context(world.meta.seed,anchor,snapshot or a.job.snapshot)'
+    t=repl(t,a,a+"""
+  if sys.get_config_int("eon.qa_continuous_ground_r101",0)==1 then
+   assert(not ctx.continuous_ground,"global continuous ground is not allowed in this proof")
+   ctx.continuous_ground=world.meta.seed==3874973 and world.meta.year==182 and region.id==101
+   print(("PROOF CONTINUOUS GROUND CONTEXT %d %d %d %d"):format(
+    world.meta.seed,world.meta.year,region.id,ctx.continuous_ground and 1 or 0))
+  end
+""")
+    approach.write_text(t)
+    patch=src/"pixel/patch.lua"
+    t=patch.read_text()
+    a=' -- Interior sides are now degenerate when both shared corner heights'
+    t=repl(t,a,' local proof_sides_before=sides\n'+a)
+    a=' return data,{bounds=bounds,cover=center[8]'
+    t=repl(t,a,'''
+ local proof_continuous=nil
+ if ctx.continuous_ground then
+  local n=0;for _ in pairs(corners)do n=n+1 end
+  proof_continuous={corners=n,removed_sides=proof_sides_before-sides,vertices=count,land=land}
+ end
+ return data,{proof_continuous_ground=proof_continuous,bounds=bounds,cover=center[8]''')
+    patch.write_text(t)
 # Optional, same-world material A/B: stage-only delay and actual engine
 # resource/render readbacks. No production enabling or separate app.
 scene=src/"pixel/scene.lua"

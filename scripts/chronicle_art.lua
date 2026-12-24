@@ -318,6 +318,163 @@ function M.habitat_profile(world,region,local_climate)
     return out
 end
 
+-- Layered living rainforest; confirmed current site only. The camera and
+-- visual canopy grouping are illustrative, not reported vegetation counts.
+local forest_art={
+    f_fern={1.57142857,0.50303030,0.98333333,0.95757576},
+    silverfrond={1.08936170,0.49218750,0.99787234,0.89843750},
+    grove={0.99218750,0.43897638,0.99804688,0.73622047},
+    archwood={1.31958763,0.29492188,0.99742268,0.58203125},
+    umbrella={1.53293413,0.49414062,0.99700599,0.33984375},
+    canopy={2.00000000,0.48242188,0.98046875,0.23046875},
+    glassfern={1.24271845,0.41210938,0.98300971,0.80859375},
+    lacefern={1.19069767,0.58984375,0.99767442,0.53906250},
+    fernwood={0.80357143,0.48055556,0.98883929,0.56111111},
+    ridgewood={0.78947368,0.42222222,0.98903509,0.76666667},
+}
+local function forest_profile(world,r)
+    local function valid(n) return type(n)=="number" and n==n and n>=0 and n<=1 end
+    if not valid(r.elevation) or not valid(r.moisture) or not valid(r.biomass) then return end
+    local kind,band=require("scripts.planet_map").landscape_impact(r)
+    if band~=0 then return end
+    local relief=meadow_relief(r,world.planet.map.regions)
+    if not relief then return end
+    return {e=r.elevation,wet=r.moisture,life=r.biomass,relief=relief}
+end
+local function forest_vista(self,r,x,y,w,h,ui)
+    local p=forest_profile(self.world,r)
+    if not p then return false end
+    local key,side=M.land_light(self.world.meta.seed,r.id)
+    local random=require("visual_core.random").new((self.world.meta.seed+7919*r.id)%2147483647):fork("eon.rainforest.vista.v1")
+    local sun=.5+side*.17
+    local plate=ui.box(self,x,y,w,h,vmath.vector4(1,1,1,1))
+    gui.set_material(plate,"chronicle_plate")
+    gui.set(plate,"plate_view",vmath.vector4((key%179)/23,sun,w/h,-4))
+    gui.set(plate,"plate_land",vmath.vector4(p.wet,p.life,p.relief,p.e))
+    local clip=ui.box(self,x,y,w,h,vmath.vector4(1,1,1,1))
+    gui.set_clipping_mode(clip,gui.CLIPPING_MODE_STENCIL)
+    gui.set_clipping_visible(clip,false)
+    local function add(px,py,pw,ph,c)
+        local n=ui.box(self,px,py,pw,ph,c)
+        gui.set_parent(n,clip,true)
+        return n
+    end
+    local a=w/h
+    local list={}
+    local function plot(name,u,b,size,d)
+        list[#list+1]={name=name,u=u*side,base=b,size=size,depth=d,flip=side>0}
+    end
+    local growth=math.sqrt(p.life)
+    local stretch=.80+.30*growth
+    local highland=p.e>.75 or p.relief>.35
+    local clearing=highland and .32 or -.16
+    -- Highland groves frame an ascending flank; lowland sites carry wider
+    -- overlapping crowns. Light side is still only the artistic camera.
+    if p.life>.08 then
+        local n=math.floor(5+11*p.life+.5)
+        for i=1,n do
+            local u=-1.62+(i-1)*3.24/math.max(1,n-1)+random:float(-.14,.14)
+            if math.abs(u-clearing)>(highland and .25 or .12) then
+                plot(i%3==0 and "canopy" or "grove",u,.322+random:float(-.034,.024),
+                    random:float(.16,.29)*stretch,3,false)
+            end
+        end
+        local flank=random:float(.04,.17)
+        if highland then
+            plot("grove",-.59+flank,.26,.45*stretch,2,false)
+            plot("grove",-1.42+flank,.23,.47*stretch,2,false)
+            plot("umbrella",.70+flank,.21,.51*stretch,2,false)
+            plot("grove",1.55+flank,.21,.49*stretch,2,false)
+            plot("fernwood",1.15+flank,.29,.49*stretch,2,false)
+            plot("canopy",-1.25+flank,.28,.40*stretch,2,false)
+        else
+            plot("grove",-.97+flank,.24,.42*stretch,2,false)
+            plot("fernwood",-.46+flank,.22,.52*stretch,2,false)
+            plot("grove",.30+flank,.27,.39*stretch,2,false)
+            plot("umbrella",1.11+flank,.17,.59*stretch,2,false)
+            plot("canopy",1.78+flank,.22,.39*stretch,2,false)
+        end
+    end
+    if p.life>.15 then
+        if highland then
+            plot(key%2==0 and "archwood" or "glassfern",-.96+random:float(-.11,.07),.085,.76*stretch,1,false)
+            plot("ridgewood",1.30+random:float(-.08,.12),.045,.91*stretch,1,false)
+            plot("lacefern",-.42+random:float(-.03,.12),.010,.31*stretch,0,false)
+            plot("f_fern",-.75,.071,.20*stretch,1,false)
+            plot("f_fern",-.96,.125,.12*stretch,1,false)
+            plot("silverfrond",-.81,.020,.20*stretch,0,false)
+            plot("lacefern",.70+random:float(-.08,.05),.015,.30*stretch,0,false)
+            plot("f_fern",.94,.035,.23*stretch,0,false)
+            plot("silverfrond",1.18,.054,.21*stretch,1,false)
+            plot("f_fern",-1.60,.045,.30*stretch,0,false)
+            plot("f_fern",1.46,.01,.245*stretch,0,false)
+        else
+            -- Broader crown geometry of the wetter lower habitat. Avoid the
+            -- same giant tree pair or simply flipping the highland scene.
+            plot("umbrella",-.94+random:float(-.12,.06),.035,.85*stretch,1,false)
+            plot("glassfern",.67+random:float(-.04,.12),.065,.77*stretch,1,false)
+            plot("canopy",1.53,.03,.69*stretch,1,false)
+            plot("f_fern",-1.32,.004,.32*stretch,0,false)
+            plot("lacefern",-.62,.018,.30*stretch,0,false)
+            plot("silverfrond",-.25,.048,.20*stretch,1,false)
+            plot("f_fern",.33,.012,.27*stretch,0,false)
+            plot("silverfrond",.93,.015,.25*stretch,0,false)
+            plot("lacefern",1.38,.043,.31*stretch,0,false)
+        end
+        plot("f_fern",.35+.10*growth,.17,.106*stretch,2,false)
+        plot("f_fern",-.38-.11*growth,.19,.111*stretch,2,false)
+    end
+    -- Conservative minimum of the shader's entire land crest; every
+    -- contact is beneath the continuous ground even at maximum relief.
+    local amp=.075+p.relief*.68+math.max(0,p.e-.62)*.40
+    local groundLimit=.348-amp*.045-.006
+    for _,q in ipairs(list)do q.base=math.min(q.base,groundLimit) end
+    table.sort(list,function(a,b)return a.base>b.base or (a.base==b.base and a.u<b.u)end)
+    local visible={}
+    for _,q in ipairs(list)do
+        local meta=forest_art[q.name]
+        local sh=q.size*h
+        local sw=sh*meta[1]
+        local sx=x+q.u*h
+        local py=y+(q.base-.5)*h
+        local foot=q.flip and 1-meta[2] or meta[2]
+        local cx=sx+sw*(.5-foot)
+        local cy=py+sh*(meta[3]-.5)
+        local shadowWidth=sw*(meta[4]+.27)
+        local shadowHeight=h*(.035+.066*(1-q.base))
+        if math.abs(cx-x)<w*.5+sw*.5 then
+            visible[#visible+1]={q=q,cx=cx,cy=cy,sw=sw,sh=sh,sx=sx,py=py,
+                shadowWidth=shadowWidth,shadowHeight=shadowHeight}
+        end
+    end
+    -- All contact shadows belong to the continuous ground. Batch them
+    -- before foliage so they never darken a foreground tree as a decal.
+    for _,v in ipairs(visible)do
+        local shadow=add(v.sx-side*v.shadowWidth*.10,v.py,v.shadowWidth,v.shadowHeight,vmath.vector4(1,1,1,1))
+        gui.set_material(shadow,"alpine_backdrop")
+        gui.set(shadow,"alpine_view",vmath.vector4(0,sun,1,2))
+    end
+    for _,v in ipairs(visible)do
+        local q=v.q
+        local light=(.69+growth*.13)+(3-q.depth)*.073
+        local tint=q.depth>=2 and vmath.vector4(light*.78,light*.98,light,1)
+            or vmath.vector4(light*.95,light,light*.85,1)
+        local n=add(v.cx,v.cy,v.sw,v.sh,tint)
+        gui.set_texture(n,"species_bank")
+        gui.play_flipbook(n,q.name)
+        if q.flip then gui.set_scale(n,vmath.vector3(-1,1,1)) end
+    end
+    if self.android_probe then
+        local probe=table.concat({r.id,self.world.meta.year,w,h},":")
+        if self.rainforest_panorama_probe~=probe then
+            self.rainforest_panorama_probe=probe
+            print(("EON ANDROID RAINFOREST PAINTED region=%d year=%d wet=%.6f life=%.6f relief=%.6f elements=%d"):
+                format(r.id,self.world.meta.year,p.wet,p.life,p.relief,#visible))
+        end
+    end
+    return true
+end
+
 function M.habitat(self,region,x,y,w,h,ui,caption)
     local p=M.habitat_profile(self.world,region,ui.local_climate)
     if not p then
@@ -330,6 +487,9 @@ function M.habitat(self,region,x,y,w,h,ui,caption)
         gui.set_material(n,"chronicle_plate")
         gui.set(n,"plate_view",vmath.vector4((key%179)/23,.30+key%71/220,w/h,ui.civic and 5.25 or 5))
         gui.set(n,"plate_land",vmath.vector4(p.coast or 0,p.ice,p.warmth,key%2))
+    elseif p.biome=="rainforest" and ui.panorama and self.view=="region"
+        and forest_vista(self,self.world.planet.map.regions[p.region_id],x,y,w,h,ui) then
+        -- The live selected rainforest has its own grounded foliage depth.
     else
         plate(self,p,p.biome,x,y,w,h,ui)
     end

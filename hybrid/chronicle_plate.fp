@@ -77,6 +77,66 @@ void main(){
     float aa=max(.0005,fwidth(y)*.80);
     vec3 land=plate_land.rgb;
     float trees=plate_land.a;
+    if(plate_view.w==-4.){
+        // Current rainforest only. Site relief modulates ridge profiles;
+        // moisture and biomass control pigment and canopy, not a new biome.
+        float wet=land.r, growth=land.g, relief=land.b, altitude=trees;
+        float z=(p.x-.5)*a, u=z+k;
+        float sunX=(sun-.5)*2.;
+        float beam=exp(-pow((z-sunX)*1.12,2.));
+        vec3 haz=vec3(.69,.78,.62);
+        vec3 sky=mix(vec3(.85,.89,.68),vec3(.16,.47,.59),smoothstep(.48,1.,y));
+        float veil=brush(vec2(u*2.9,y*15.1));
+        sky=mix(sky,haz,.29*smoothstep(.35,.68,veil));
+        float cloud=brush(vec2(u*3.7,y*27.+veil*.48))*.65+brush(vec2(u*8.6,y*59.))*.35;
+        sky=mix(sky,vec3(.94,.91,.75),.39*smoothstep(.61,.74,cloud)*smoothstep(.57,.72,y));
+        float brightness=exp(-length(vec2(z-sunX,y-.81))*3.9);
+        sky+=vec3(.42,.30,.10)*brightness;
+        float disk=length(vec2(z-sunX,y-.81));
+        sky=mix(sky,vec3(1.,.97,.79),1.-smoothstep(.045-aa,.045+aa,disk));
+        vec3 c=sky;
+        float amp=.075+relief*.68+max(0.,altitude-.62)*.40;
+        float h1=.56+amp*(ridge(u*1.35+.65)-.15);
+        float h2=.49+amp*.73*(ridge(u*2.7+5.)-.15);
+        for(int i=0;i<2;i++){
+            float f=float(i);float top=i==0?h1:h2;
+            float rock=smoothstep(.36,.64,brush(vec2(u*7.8+y*7.1+f*7.,y*16.)));
+            float scree=smoothstep(.45,.54,brush(vec2(u*16.+y*19.+f*17.,y*12.)));
+            vec3 tone=mix(vec3(.26,.46,.43),vec3(.61,.70,.53),.25+.28*rock+.30*beam);
+            tone=mix(tone,tone*.81,relief*scree*.67);
+            if(i==1) tone=mix(tone,vec3(.15,.38,.34),.47);
+            c=mix(c,tone,smoothstep(-aa,aa,top-y));
+        }
+        // Several broad, rounded canopy belts. The crowns share the same
+        // height-relative camera rather than scaling with panel width.
+        for(int i=0;i<3;i++){
+            float f=float(i), field=u*(10.+f*4.)+f*23.;
+            float crown=pow(max(0.,1.-pow(fract(field+.60*noise(field*.51))-.5,2.)*4.),.48);
+            float cap=crown*(.018+.010*f)*(.46+growth)+noise(field*.78)*.024;
+            float hill=.50-f*.056+amp*(.34+f*.08)*(ridge(u*(2.5+f*.6)+f*14.)-.38);
+            float crest=hill+cap;
+            float pigment=brush(vec2(u*23.+f*17.,y*(49.+f*18.)));
+            vec3 color=mix(vec3(.065,.30,.24),vec3(.28,.50,.30),.22+.35*pigment+.23*beam);
+            color=mix(color,haz,.38-.13*f);
+            c=mix(c,color,smoothstep(-aa,aa,crest-y));
+        }
+        // The entire lower frame is a dark, continuous forest floor. No
+        // river or cliff is synthesized just because a place is moist.
+        float bank=.348+amp*.18*(ridge(u*2.8+9.)-.25);
+        float dep=clamp((bank-y)/max(.10,bank),0.,1.);
+        float floorgrain=brush(vec2(u*(8.+dep*7.)+y*6.,dep*19.));
+        float litter=brush(vec2(u*80.+dep*14.,dep*95.));
+        float flecks=smoothstep(.55,.74,floorgrain)*smoothstep(.52,.77,litter);
+        vec3 soil=mix(vec3(.055,.15,.09),vec3(.30,.28,.13),.14+.42*floorgrain);
+        soil+=vec3(.09,.10,.045)*flecks;
+        float groundLight=smoothstep(.45,.72,brush(vec2(u*3.4+dep*.9,dep*4.5)));
+        soil*=.75+.43*groundLight;
+        soil=mix(soil,vec3(.08,.27,.15),wet*.36*growth);
+        soil=mix(soil,haz,(1.-dep)*.27);
+        soil+=vec3(.10,.09,.04)*beam*(.17+.27*floorgrain);
+        c=mix(c,soil*(1.-dep*.20),smoothstep(-aa,aa,bank-y));
+        out_fragColor=vec4(clamp(c,0.,1.),1.);return;
+    }
     if(plate_view.w>7.5){
         // Enlarged editorial plates. Each uses the existing symbolic mark,
         // not an illustration of a future machine or a claimed discovery.

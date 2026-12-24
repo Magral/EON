@@ -1,5 +1,5 @@
 """Read an actual EON window on a private Xvfb; no replay, drawing, or substitute PNG."""
-import argparse,hashlib,json,os,re,statistics,subprocess as sp,time,tempfile
+import argparse,hashlib,json,math,os,re,statistics,subprocess as sp,time,tempfile
 from pathlib import Path
 C={3874973:(182,'6a8da41c',960),69651375:(246,'47c75b3a',1200),87867631:(492,'00d8e75c',1200),20841071:(627,'046d14b7',1200),1466206:(150,'6095d7b7',1200)}
 def sh(*args):return sp.check_output(args,text=True,timeout=12).strip()
@@ -43,7 +43,30 @@ def shell_pixels(png,info,width,height):
                 source_resolution=[512,249],settlement="settlement_5",species="filter_feeder_s12",
                 body="filter_branch_upright",lots=9,primary_frame=list(info),feet=[left,right],open_water=gap)
 
-def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None):
+def ground_contexts(lines):
+    return [tuple(map(int,line.split("PROOF CONTINUOUS GROUND CONTEXT ",1)[1].split()))
+            for line in lines if "PROOF CONTINUOUS GROUND CONTEXT " in line]
+
+def ground_ready(lines):
+    ready=[line.split("PROOF CONTINUOUS GROUND READY ",1)[1].split()
+           for line in lines if "PROOF CONTINUOUS GROUND READY " in line]
+    if not ready:return None
+    assert len(ready)==1 and len(ready[0])==18,ready
+    a=ready[0]
+    assert list(map(int,a[:4]))==[3874973,182,101,147] and a[4]=='6a8da41c',a
+    corners,removed,vertices,land,resident=map(int,a[5:10])
+    assert (corners,removed,vertices,land)==(8131,5227,201462,18874) and resident>=1371,a
+    x,z,lzoom,yaw,pitch,aspect,surface,bed=map(float,a[10:])
+    assert all(map(math.isfinite,(x,z,lzoom,yaw,pitch,aspect,surface,bed))) and abs(x)<1e-8 and abs(z)<1e-8 and abs(lzoom-2.45)<1e-8,a
+    assert abs(pitch-math.radians(-56.25))<2e-6 and abs(math.sin(yaw-math.radians(-78.75)))<2e-6 and math.cos(yaw-math.radians(-78.75))>.999999,a
+    assert 1.0<=aspect<=1.460001 and bed>0 and abs(surface-bed)<1e-5,a
+    assert ground_contexts(lines)==[(3874973,182,97,0),(3874973,182,101,1)],ground_contexts(lines)
+    return dict(config="eon.qa_continuous_ground_r101=1",scope="disposable proof context r101 only",
+                seed=3874973,year=182,region=101,history=147,stamp=a[4],ctx_flag=1,r97_ctx_flag=0,
+                corners=corners,removed_sides=removed,vertices=vertices,land=land,resident_vertices=resident,
+                camera=dict(x=x,z=z,lzoom=lzoom,yaw=yaw,pitch=pitch,aspect=aspect,surface_y=surface,bed=bed))
+
+def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None,continuous_ground_proof=False):
     year,stamp,width=(150,'35f6f5c8',1200) if checkpoint else C[seed]
     label=f"{seed}-famine" if checkpoint else str(seed)
     d=tmp/label;d.mkdir();log=out/f"{label}-ui.log";prep=out/f"{label}-prepare.log"
@@ -82,6 +105,9 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None):
         ui_argv=argv+(['--config=eon.experimental_material_field=1','--config=eon.qa_material_probe=1'] if seed==3874973 else [])
         if relief_proof and seed==3874973:
             ui_argv+=['--config=eon.experimental_relief_field=1','--config=eon.qa_relief_probe=1']
+        if continuous_ground_proof and seed==3874973:
+            ui_argv+=['--config=eon.qa_continuous_ground_r101=1']
+
         p=sp.Popen(ui_argv,env=env,cwd=exe.parent,stdout=output,stderr=sp.STDOUT)
         def until(fn,desc,seconds=40):
             limit=time.monotonic()+seconds
@@ -128,7 +154,7 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None):
                     assert len(hits)==1 and tail[hits[0]].endswith('PROOF HIT '+action),tail
                     return current(tail[hits[0]+1:])
                 r=until(changed,action);order.append(action)
-            def snapshot(scene,expected_duplicate=False,evidence=None,shell=None):
+            def snapshot(scene,expected_duplicate=False,evidence=None,shell=None,ground=None):
                 time.sleep(.65); assert current(rows())==r and sh('xdotool','getwindowfocus')==wid
                 # A zero exit without a new PNG must not reuse a preceding scene.
                 png=tmp/f"{seed}-{scene}-screen.png"
@@ -152,6 +178,7 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None):
                     assert meta['checkpoint_source']['save_sha256']==before
                 if evidence is not None:meta['material_native']=evidence
                 if shell is not None:meta['shell_native']=shell_pixels(png,shell,width,540)
+                if ground is not None:meta['ground_native']=ground
                 assert before==meta['save_after']
                 export=out/f"{seed}-{scene}.png";export.write_bytes(png.read_bytes())
                 (out/f"{seed}-{scene}-manifest.json").write_text(json.dumps(meta,ensure_ascii=False,indent=2))
@@ -432,6 +459,9 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None):
                     return k if k and k['view']=='map' and k['resident']=='r97:filter_a_risen' and 'settlement_local' in k['actions'] else None
                 r=until(local_plate,'no confirmed resident on true ground at r97',150)
                 snapshot('r97-surface-resident')
+                if continuous_ground_proof:
+                    assert ground_contexts(rows())==[(3874973,182,97,0)] and ground_ready(rows()) is None
+
                 # Same ordinary world and saved stop, a second actual confirmed
                 # local species. No separately generated miniature or new seed.
                 tap('history_return');assert r['record']==118
@@ -446,7 +476,8 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None):
                     k=current(lines)
                     return k if k and k['view']=='map' and k['resident']=='r101:burrow_upright' and 'settlement_local' in k['actions'] else None
                 r=until(local_nornik,'no confirmed nornik buffer on true ground at r101',150)
-                snapshot('r101-nornik-resident')
+                ground=until(ground_ready,'no actual uploaded continuous r101 ground') if continuous_ground_proof else None
+                snapshot('r101-nornik-resident',ground=ground)
             else:
                 # Preserve the accepted Reian route and frame first.
                 snapshot('reian-gallery')
@@ -491,12 +522,13 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None):
             except sp.TimeoutExpired:p.kill();p.wait()
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
+    a.add_argument("--continuous-ground-proof",action="store_true")
     a.add_argument("head");a.add_argument("tree");a.add_argument("--relief-proof",action="store_true");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='b999d2e01b90ce7a4ac8e82052adf73f2a1c0a68'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='dcba6111ac2dcdc9f09ca9aad2a96972c0216893'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:
-            one(o.game.resolve(),out,Path(t),seed,o.head,o.tree,o.relief_proof)
+            one(o.game.resolve(),out,Path(t),seed,o.head,o.tree,o.relief_proof,continuous_ground_proof=o.continuous_ground_proof)
             if seed==69651375:
                 original=Path(t)/str(seed)
                 checks=list(original.rglob('eon_proof_famine')); finals=list(original.rglob('eon_world'))

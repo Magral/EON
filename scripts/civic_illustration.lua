@@ -606,7 +606,9 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                 end
     end
     local drawn,sprite=0,nil
-    if supported then
+    -- Some read-only comparisons depict the actual settlement forms only.
+    -- They have no evidence of an individual or an encounter at the site.
+    if supported and not ui.sites_only then
         local poses
         poses,sprite=M.resident_poses(p,seed,town.population,left,right,x,w,bottom,h,span)
         for i=#poses,1,-1 do
@@ -645,7 +647,7 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             end
             if node then self.nodes[#self.nodes+1]=node;drawn=drawn+1 end
         end
-    elseif water_close then
+    elseif water_close and not ui.sites_only then
         local pose=M.swimmer_pose(p,x,bottom,w,h,hulls,hero_close)
         if pose then
             paint_near_swimmer(self,pose,ui,p.local_plate)
@@ -661,7 +663,7 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             and "ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ" or "ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ",.39,ui.colors.muted)
         if name then ui.text(self,label_x,label_y-7,name,.49,ui.colors.text) end
     end
-    if drawn==0 and nearest and p.species and not p.species.extinct and not p.water
+    if not ui.sites_only and drawn==0 and nearest and p.species and not p.species.extinct and not p.water
         and (not close or p.species.id~="burrower" and not M.is_grazer_a(p.species,seed)
             and not M.is_flat_fern(p.species,seed) and not M.is_grazer_b(p.species,seed))
         and not M.is_nested_fern(p.species) then

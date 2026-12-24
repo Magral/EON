@@ -6,6 +6,7 @@ do (function()
         s.proof_texts={}
         _G.eon_proof_plates={}
         _G.eon_proof_risen={}
+        _G.eon_proof_risen_edges={}
         _G.eon_proof_colony={portraits={}}
         _G.eon_proof_succession={places={},portraits={}}
         s.proof_resident=nil
@@ -98,7 +99,23 @@ do (function()
             if n and n.town=="settlement_3" and n.draw_revision==stream.town_draw_revision and stream.town_revision==stream.revision
                 and stream.town_world==s.world and stream.town_year==s.world.meta.year
                 and stream.town_resident_vertices>=n.count and n.count>=1371
-                and (cam.x-n.x)^2+(cam.z-n.z)^2<28^2 then resident="r101:burrow_upright" end
+                and (cam.x-n.x)^2+(cam.z-n.z)^2<28^2 then
+                resident="r101:burrow_upright"
+                if sys.get_config_int("eon.qa_continuous_ground_r101",0)==1 then
+                    local tile=assert(stream.grid["0:0"])
+                    local g=assert(tile.facts.proof_continuous_ground)
+                    local actual=assert(require("pixel.stream").height(stream,cam.x,cam.z))
+                    assert(stream.ctx.continuous_ground and stream.ready and cam.mode=="ground"
+                        and math.abs(cam.x)<1e-8 and math.abs(cam.z)<1e-8 and math.abs(cam.lzoom-2.45)<1e-8
+                        and math.abs(cam.tilt-1)<1e-8 and math.abs(cam.surface_y-actual)<1e-5
+                        and g.corners>0 and g.removed_sides>0 and g.vertices==tile.facts.vertices)
+                    local mark=("PROOF CONTINUOUS GROUND READY %d %d %d %d %s %d %d %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g"):format(
+                        s.world.meta.seed,s.world.meta.year,s.selected_region,s.history_visit,
+                        require("scripts.eon").Save.boundary_stamp(s.world),g.corners,g.removed_sides,g.vertices,g.land,n.count,
+                        cam.x,cam.z,cam.lzoom,cam.yaw,cam.pitch,cam.aspect,cam.surface_y,actual)
+                    if not s.proof_continuous_ground_last then print(mark);s.proof_continuous_ground_last=true end
+                end
+            end
         end
         if s.world.meta.seed==69651375 and s.world.meta.year==246 and s.selected_region==80 and s.history_visit==159
             and s.view=="map" and require("pixel.scene").ground(s)
@@ -109,6 +126,41 @@ do (function()
             and gui.get_texture(k.node)==hash("figure_filter_risen") and gui.get_flipbook(k.node)==hash("filter_branch_upright") then
             local pt=gui.get_screen_position(k.node)
             if pt.x>=0 and pt.x<ww and pt.y>=0 and pt.y<hh then resident="r80:filter_branch_upright" end
+        end
+        -- Both routes use the 960x540 native surface. Verify the actual
+        -- retained stencil node, its own textured child, and the known face
+        -- landmarks in that stencil. No full-size side portrait can pass.
+        local function tree_face(q,action,width,height)
+            if not(q and q.node and q.owner and q.fit and q.fit.tree_large and q.fit.swimmer_thumb
+                and not q.fit.citizen and q.fit.w==width and q.fit.h==width) then return false end
+            local n,owner=q.node,q.owner
+            if not(gui.is_enabled(n,true) and gui.get_visible(n) and gui.is_enabled(owner,true)
+                and gui.get_parent(n)==owner and gui.get_texture(n)==hash("figure_filter_risen")
+                and gui.get_flipbook(n)==hash("filter_a_risen") and gui.get_material(n)==hash("figure_paint")
+                and math.abs(gui.get(n,"figure_mark").z-.12)<.0001
+                and gui.get_clipping_mode(owner)==gui.CLIPPING_MODE_STENCIL
+                and not gui.get_clipping_visible(owner) and not gui.get_clipping_inverted(owner)) then return false end
+            local keep=0
+            for _,p in ipairs(s.nodes) do if p==owner then keep=keep+1 elseif p==n then return false end end
+            if keep~=1 then return false end
+            local hit
+            for _,b in ipairs(s.buttons) do if b.action==action then if hit then return false end;hit=b.node end end
+            if not hit then return false end
+            local at,sz=gui.get_screen_position(owner),gui.get_size(owner)
+            local pt,body=gui.get_screen_position(n),gui.get_size(n)
+            local hx,hs=gui.get_screen_position(hit),gui.get_size(hit)
+            local flip=gui.get_scale(n).x
+            if not(math.abs(sz.x-width)<.2 and math.abs(sz.y-height)<.2
+                and at.x-sz.x*.5>=0 and at.x+sz.x*.5<ww and at.y-sz.y*.5>=0 and at.y+sz.y*.5<hh
+                and math.abs(at.x-hx.x)+sz.x*.5<=hs.x*.5+.5 and math.abs(at.y-hx.y)+sz.y*.5<=hs.y*.5+.5
+                and pt.x>=0 and pt.x<ww and pt.y>=0 and pt.y<hh
+                and body.x>sz.x*1.5 and body.y>sz.y*1.5 and math.abs(math.abs(flip)-1)<.01) then return false end
+            for _,uv in ipairs({{.696,.201},{.792,.172},{.835,.225},{.751,.346}}) do
+                local x=pt.x+(uv[1]-.5)*body.x*flip
+                local y=pt.y+(.5-uv[2])*body.y
+                if math.abs(x-at.x)>sz.x*.5+.5 or math.abs(y-at.y)>sz.y*.5+.5 then return false end
+            end
+            return true
         end
         local colony="-"
         local proof=_G.eon_proof_colony;_G.eon_proof_colony=nil
@@ -131,13 +183,17 @@ do (function()
                     and at.y>=0 and at.y<hh and size.x>0 and size.y>0
             end
             local seen={}
+            local expected={ [ct.line.id..".1"]={487659331,56.836235393497,1},
+                [ct.line.id..".2"]={1779054217,55.099558235319,2} }
             for _,p in ipairs(proof.portraits) do
-                if p.line==ct.line and visible(p.node) and gui.get_texture(p.node)==hash("figure_filter_risen")
-                    and gui.get_flipbook(p.node)==hash("filter_a_risen") then seen[p.who]=p.key end
+                local e=expected[p.who]
+                if e and p.line==ct.line and p.key==e[1]
+                    and tree_face(p,"figure_tree_node_"..e[3],66,e[2]) then seen[p.who]=(seen[p.who] or 0)+1 end
             end
             local parent,child=ct.line.people[1],ct.line.people[2]
-            if visible(proof.edge.node) and parent.id==ct.line.id..".1" and child.id==ct.line.id..".2"
-                and child.parent_id==parent.id and seen[parent.id]==487659331 and seen[child.id]==1779054217 then
+            local _,parent_of=require("scripts.figure_kin_story").links(ct.line,s.world.meta.year)
+            if visible(proof.edge.node) and math.abs(gui.get_size(proof.edge.node).x-4)<.01 and parent.id==ct.line.id..".1" and child.id==ct.line.id..".2"
+                and child.parent_id==parent.id and parent_of(2)==1 and seen[parent.id]==1 and seen[child.id]==1 then
                 colony="r81:1>2";who=child.id
             end
         end
@@ -283,16 +339,22 @@ do (function()
         if s.world.meta.seed==3874973 and s.view=="history" and s.figure_tree then
             local t=s.figure_tree
             local p=t.line.people[t.focus]
-            if p and p.id==t.line.id.."."..t.focus and found["figure_tree_node_"..t.focus] then
-                for _,q in ipairs(_G.eon_proof_risen) do
-                    local pt=gui.get_screen_position(q.node)
-                    if q.person==p.id and q.key==p.portrait.k and gui.is_enabled(q.node,true) and gui.get_visible(q.node)
-                        and pt.x>=0 and pt.x<ww and pt.y>=0 and pt.y<hh
-                        and gui.get_texture(q.node)==hash("figure_filter_risen") and gui.get_flipbook(q.node)==hash("filter_a_risen")
-                        and math.abs(gui.get(q.node,"figure_mark").z-.12)<.0001 then
-                        extra=("thumb:%s:%d"):format(p.id,q.key)
-                    end
+            local e=({[35]={1628722295,20,76.648473615623},[43]={714938123,19,77.412607645978}})[t.focus]
+            if e and p and t.line.id=="lineage.civilization_1" and p.id==t.line.id.."."..t.focus and p.portrait.k==e[1]
+                and found["figure_tree_node_"..t.focus] and found["figure_tree_node_"..e[2]] then
+                local _,parent_of=require("scripts.figure_kin_story").links(t.line,s.world.meta.year)
+                local ties=0
+                for _,a in ipairs(_G.eon_proof_risen_edges) do
+                    local pt=gui.get_screen_position(a.node);local size=gui.get_size(a.node)
+                    if a.line==t.line and a.selected==t.focus and a.parent==e[2] and a.child==t.focus and a.size==4
+                        and parent_of(t.focus)==e[2] and gui.is_enabled(a.node,true) and gui.get_visible(a.node)
+                        and pt.x>=0 and pt.x<ww and pt.y>=0 and pt.y<hh and math.abs(size.x-4)<.01 and size.y>0 then ties=ties+1 end
                 end
+                local matches=0
+                for _,q in ipairs(_G.eon_proof_risen) do
+                    if q.person==p.id and q.key==e[1] and tree_face(q,"figure_tree_node_"..t.focus,92,e[3]) then matches=matches+1 end
+                end
+                if ties==1 and matches==1 then extra=("thumb:%s:%d"):format(p.id,e[1]) end
             end
         elseif s.world.meta.seed==87867631 and s.view=="map" and s.selected_region==60 and s.projects_sheet then
             local p=s.projects_sheet
@@ -501,6 +563,7 @@ do (function()
             end
         end
         _G.eon_proof_risen=nil
+        _G.eon_proof_risen_edges=nil
         local stamp=EON.Save.boundary_stamp(s.world) or "-"
         assert(s.turn_clock and not s.turn_driving,"proof unexpectedly advanced clock")
         local line=("%d|%d|%d|%s|%s|%s|%d|%d|%d|%s|%d|%d|%s|%s|%s|%s"):format(s.world.meta.seed,s.world.meta.year,

@@ -643,8 +643,9 @@ local water_stamps={
 }
 function M.swimmer_stamp(f,fit)
     local recipe=f and water_stamps[f.body]
+    local max_size=fit and fit.tree_large==true and 94 or 56
     if not (recipe and f.file==f.body and fit and fit.swimmer_thumb and not fit.citizen
-        and fit.w>=24 and fit.w<=56 and fit.h>=24 and fit.h<=56) then return end
+        and fit.w>=24 and fit.w<=max_size and fit.h>=24 and fit.h<=max_size) then return end
     local limits={w=recipe[3],h=recipe[4]}
     return recipe[1],recipe[2],{w=fit.w/limits.w,h=fit.h/limits.h},limits
 end
@@ -658,8 +659,9 @@ local grazer_stamps={
 }
 function M.grazer_stamp(f,fit)
     local recipe=f and grazer_stamps[f.body]
+    local max_size=fit and fit.tree_large==true and 94 or 56
     if not (recipe and f.file==f.body and fit and fit.grazer_thumb and not fit.citizen
-        and fit.w>=24 and fit.w<=56 and fit.h>=24 and fit.h<=56) then return end
+        and fit.w>=24 and fit.w<=max_size and fit.h>=24 and fit.h<=max_size) then return end
     local limits={w=recipe[3],h=recipe[4]}
     return recipe[1],recipe[2],{w=fit.w/limits.w,h=fit.h/limits.h},limits
 end
