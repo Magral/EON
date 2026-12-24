@@ -2,6 +2,7 @@
 -- These are illustrative silhouettes, not an inventory of constructed buildings.
 local Art=require "scripts.chronicle_art"
 local Homes=require "scripts.settlement_close_art"
+local ShellArt=require "scripts.civic_shell_art"
 local Fauna=require "hybrid.story_fauna"
 local Names=require "scripts.species_names"
 local Portrait=require "hybrid.figure_portrait"
@@ -360,6 +361,27 @@ function M.paint_nornik(self,x,y,w,h,box,mirror,light)
     if mirror then gui.set_scale(n,vmath.vector3(-1,1,1)) end
 end
 
+-- Sample the already available, premultiplied Valley foreground at the
+-- projected foot of a lot. This is a material colour, not a local land survey.
+-- No additional image, terrain generation or simulation RNG is involved.
+local function valley_ground(self,valley,x,bottom,w,h,xx,foot,ww,hh)
+    local raw=self.civic_valley_cache and self.civic_valley_cache.pixels
+    if type(raw)~="string" or #raw~=valley.WIDTH*valley.HEIGHT*4 then return end
+    local r,g,b,count=0,0,0,0
+    for _,dx in ipairs({-.40,0,.40}) do
+        for _,dy in ipairs({-.075,-.025}) do
+            local u=(xx+ww*dx-(x-w*.5))/w
+            local v=(foot+hh*dy-bottom)/h
+            local i,j=math.floor(u*valley.WIDTH),math.floor(v*valley.HEIGHT)
+            if i>=0 and i<valley.WIDTH and j>=0 and j<valley.HEIGHT then
+                local a,c,d,alpha=raw:byte((j*valley.WIDTH+i)*4+1,(j*valley.WIDTH+i)*4+4)
+                if alpha>=245 then r,g,b,count=r+a/alpha,g+c/alpha,b+d/alpha,count+1 end
+            end
+        end
+    end
+    if count>=4 then return {r/count,g/count,b/count} end
+end
+
 function M.draw(self,region,town,society,x,y,w,h,ui)
     local p=M.profile(self.world,region,town,society)
     if not p then
@@ -395,6 +417,7 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         and (p.biome=="rainforest" or p.biome=="temperate_forest")
     local water_close=self.view=="settlement" and p.swimmer_ratio~=nil
     local hulls=water_close and {} or nil
+    local shell_view=water_close and ShellArt.eligible(p,society,self.view,w,h)
     if p.biome~="alpine" or not require("scripts.alpine_panorama").draw(self,region,x,y,w,h,ui) then
         local land_ui=ui
         if supported then
@@ -426,6 +449,9 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         gui.set(bed,"pigment",vmath.vector4(.55,.41,.24,poll))
     end
     local nearest,left,right
+    -- One projection plan: the same existing lots determine the visible
+    -- foundations and the subdued ground they occupy, not two arrangements.
+    local projected={}
     for row=1,2 do
         for _,q in ipairs(p.lots) do
             if q.row==row then
@@ -438,6 +464,54 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                     ground=ground+h*(.016*math.sin(18*dx+p.key)-.01)
                 end
                 local height=math.min(.425*h,span*(q.roof+q.h)*(row==1 and .0072 or .0092))
+                local soil=layered and not rooted_home and valley_ground(self,valley,x,bottom,w,h,xx,ground,width,height)
+                projected[#projected+1]={q=q,dx=dx,x=xx,y=ground,w=width,h=height,soil=soil}
+            end
+        end
+    end
+    -- A single low clearing in perspective, bounded by the occupied lots.
+    -- It is an illustrative material wash (no roads or new site inventory).
+    -- Preserve the background's painted texture and let the existing dirt
+    -- and vegetation show through its ragged edges.
+    if layered and #projected>1 and not rooted_home then
+        local rows={{left=math.huge,right=-math.huge},{left=math.huge,right=-math.huge}}
+        local lo,hi,rl,rr=math.huge,-math.huge,math.huge,-math.huge
+        local sr,sg,sb,count=0,0,0,0
+        for _,place in ipairs(projected) do
+            local soil,rrr=place.soil,rows[place.q.row]
+            if soil then
+                local pad=place.w*(place.q.row==1 and .70 or .85)
+                rrr.left=math.min(rrr.left,place.x-pad);rrr.right=math.max(rrr.right,place.x+pad)
+                lo=math.min(lo,place.y-place.h*.31);hi=math.max(hi,place.y+place.h*.23)
+                rl=math.min(rl,rrr.left);rr=math.max(rr,rrr.right)
+                sr,sg,sb,count=sr+soil[1],sg+soil[2],sb+soil[3],count+1
+            end
+        end
+        -- Both depth bands must be supported by opaque, sampled foreground.
+        if count==#projected and rows[1].left<rows[1].right and rows[2].left<rows[2].right
+            and rl>=x-w*.5 and rr<=x+w*.5 and lo>=bottom and hi<=bottom+h then
+            local center=(rl+rr)*.5
+            local function u(at)return 2*(at-center)/(rr-rl) end
+            local n=ui.box(self,center,(lo+hi)*.5,rr-rl,hi-lo,vmath.vector4(1,1,1,1))
+            gui.set_material(n,"civic_home")
+            gui.set(n,"building",vmath.vector4(p.key%113/113,0,-3,u(rows[1].left)))
+            gui.set(n,"pigment",vmath.vector4(sr/count,sg/count,sb/count,poll))
+            gui.set(n,"site_light",vmath.vector4(p.house_light,u(rows[1].right),u(rows[2].left),u(rows[2].right)))
+        end
+    end
+    if shell_view then
+        -- Reorder drawing only, never the existing aquatic lot geometry.
+        -- The land projection and its sampled soil keep their own order.
+        table.sort(projected,function(a,b)
+            if a.q.row~=b.q.row then return a.q.row<b.q.row end
+            return a.y>b.y or a.y==b.y and a.q.id<b.q.id
+        end)
+    end
+    for _,place in ipairs(projected) do
+                local q,dx,xx,ground,width,height,soil=place.q,place.dx,place.x,place.y,place.w,place.h,place.soil
+                local row=q.row
+                local use_shell=shell_view and q.id==1
+                if use_shell then height=ShellArt.height(width) end
                 local k=((p.key+q.id*47)%113)/113
                 if supported then
                     left=math.min(left or math.huge,xx-width*.5)
@@ -447,11 +521,26 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                     nearest={dx=dx,x=xx,y=ground,w=width}
                 end
                 local back=row==1 and 1 or 0
+                if use_shell then
+                    local _,reflection=ShellArt.paint(self,xx,ground,width,height,p,ui)
+                    hulls[#hulls+1]={left=xx-width*.5,right=xx+width*.5,
+                        bottom=ground-reflection,top=ground+height}
+                else
                 -- Keep the footing covered by the same soft texture, but
                 -- shift its penumbra away from the actual painted sun.
                 -- No extra shadow node, texture or layout movement.
                 local shadow_side=p.house_light==0 and 1 or -p.house_light
-                if supported then
+                -- The real loaded Valley supplies the ground tone. Reuse
+                -- this lot's projected footing for its matte contact patch;
+                -- if the foreground is absent or not opaque, retain the old
+                -- shadow. Rooted homes have a separate tested contact shape.
+                if soil then
+                    local patch=ui.box(self,xx,ground+height*.05,width*1.72,height*.36,vmath.vector4(1,1,1,1))
+                    gui.set_material(patch,"civic_home")
+                    gui.set(patch,"building",vmath.vector4(k,0,-2,back))
+                    gui.set(patch,"pigment",vmath.vector4(soil[1],soil[2],soil[3],poll))
+                    gui.set(patch,"site_light",vmath.vector4(p.house_light,0,0,0))
+                elseif supported then
                     ui.shadow(self,xx+shadow_side*width*(p.house_light==0 and .10 or .15),
                         ground+height*.026,width*1.46,height*.24,back==1 and .45 or .58)
                 else
@@ -464,22 +553,25 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                     bottom=ground-reflection,top=ground+height} end
                 local n=ui.box(self,xx,ground+(height-reflection)*.5,width,height+reflection,vmath.vector4(1,1,1,1))
                 gui.set_material(n,"civic_home")
-                local view_grade=rooted_home and 4 or supported and 2 or 0
+                local view_grade=rooted_home and 4 or soil and 6 or supported and 2 or 0
                 gui.set(n,"building",vmath.vector4(k,q.h/(q.h+q.roof),wet,back+view_grade))
                 local pigment
                 if cold then pigment=vmath.vector4(.49,.69,.78,poll)
                 elseif p.marine then
-                    if k<.25 then pigment=vmath.vector4(.50,.62,.47,poll)
+                    if shell_view then
+                        if k<.25 then pigment=vmath.vector4(.40,.55,.44,poll)
+                        elseif k>.83 then pigment=vmath.vector4(.57,.44,.32,poll)
+                        else pigment=vmath.vector4(.42+.13*k,.55+.06*k,.53+.07*k,poll) end
+                    elseif k<.25 then pigment=vmath.vector4(.50,.62,.47,poll)
                     elseif k>.83 then pigment=vmath.vector4(.51,.43,.27,poll)
                     else pigment=vmath.vector4(.29+.15*k,.59,.63+.10*k,poll) end
                 elseif k<.27 then pigment=vmath.vector4(.25,.49,.43,poll)
                 else pigment=vmath.vector4(.68+.25*k,.22+.25*k,.08+.08*k,poll) end
                 gui.set(n,"pigment",pigment)
                 local form=p.roof_form
-                gui.set(n,"site_light",vmath.vector4(p.house_light,form and form.code or 0,
-                    form and form.a or 0,form and form.b or 0))
-            end
-        end
+                gui.set(n,"site_light",vmath.vector4(p.house_light,soil and soil[1] or shell_view and 3 or form and form.code or 0,
+                    soil and soil[2] or form and form.a or 0,soil and soil[3] or form and form.b or 0))
+                end
     end
     local drawn,sprite=0,nil
     if supported then

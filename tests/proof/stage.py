@@ -1,8 +1,23 @@
 """Instrument only a disposable copy of the exact candidate (never production)."""
-import sys
+import sys,hashlib,struct,subprocess
 from pathlib import Path
 src=Path(sys.argv[1]).resolve(); here=Path(__file__).resolve().parent
 assert src.name=="eon-linux-two-proof-src" and not (src/".git").exists()
+# The actual bundled source is a transparent pupil-tested shell, not a
+# substitute PNG. Verify its exact bytes and the three projected sample masks.
+shell_png=src/"hybrid/civic_art/aquatic_shell_canopy.png"
+shell_bytes=shell_png.read_bytes()
+assert hashlib.sha256(shell_bytes).hexdigest()=="3be1e09bb750424ab1be482fe9266da6c2fd6ae1b4ba4f70462ff3c13c9c8ae7"
+assert struct.unpack(">II",shell_bytes[16:24])==(512,249) and shell_bytes[25]==6
+alpha=subprocess.check_output(["convert",str(shell_png),"-alpha","extract","-depth","8","gray:-"],timeout=12)
+assert len(alpha)==512*249 and hashlib.sha256(alpha).hexdigest()=="a53c4e664814021c30892013a3b412e6f2118faebbade93b6fdd58f5e4309dc7"
+# Sample both opaque feet and the clear central aperture, away from antialiased edges.
+def alpha_area(rect):
+    x0,y0,x1,y1=rect
+    return [alpha[y*512+x] for y in range(round(249*y0),round(249*y1)) for x in range(round(512*x0),round(512*x1))]
+assert min(alpha_area((.15,.80,.24,.87)))>245 and min(alpha_area((.76,.80,.84,.87)))>245
+assert max(alpha_area((.39,.80,.61,.90)))<8
+print("PROOF SHELL SOURCE 512x249 3be1e09b a53c4e66 two opaque feet and open passage")
 gui=src/"main/eon.gui_script"
 text=gui.read_text()
 def repl(s,old,new):
@@ -66,6 +81,34 @@ text=repl(text,a,"            local shown="+a.strip()+"""
 gui.write_text(text)
 (src/"scripts/two_worlds_local.lua").write_text((here/"two_worlds.lua").read_text())
 (src/"scripts/outcome_first_local.lua").write_text((here/"outcome_first.lua").read_text())
+# Observe the actual native nodes in the new, strictly witnessed recovery
+# composition. These are capture-only references; no world or choice is made.
+recovery=src/"scripts/creator_recovery_plate.lua"
+t=recovery.read_text()
+a="    local c=ui.colors\n"
+t=repl(t,a,a+"""
+    if o.id=="restore" then host.proof_recovery={record=record,world=host.world,icons={}} end
+""")
+a='        gui.set_material(node,"chronicle_hazard")'
+t=repl(t,a,a+"""
+        if host.proof_recovery then host.proof_recovery.hazard=node end
+""")
+a="            if node then host.nodes[#host.nodes+1]=node end"
+t=repl(t,a,a+"""
+            if host.proof_recovery then host.proof_recovery.specimen=node end
+""")
+a="        Art.habitat(host,record.region,x,ay,w,ah,\n"
+t=repl(t,a,"        local before=#host.nodes\n"+a)
+a="            {box=ui.box,text=ui.text,colors=c,panorama=true,local_climate=true,meadow_bank=true},false)"
+t=repl(t,a,a+"""
+        if host.proof_recovery then host.proof_recovery.habitat=host.nodes[before+1] end
+""")
+a="        gui.set_texture(node,icon)"
+t=repl(t,a,a+"""
+        if host.proof_recovery then host.proof_recovery.icons[o.id]=node end
+""")
+recovery.write_text(t)
+
 # Instrument only the disposable proof build: verify the actual uploaded
 # present-day globe and the dated archival portrait node, not an image proxy.
 a='        if self.android_probe then\n            if job.slot==0 then print("EON ANDROID OUTCOME PORTRAIT seed="..target.seed)'
@@ -228,3 +271,34 @@ text=repl(text,a,a+"""
  end
 """)
 succession.write_text(text)
+
+# Read back the static atlas, contact material, actual lot and representative
+# nodes. Stage-only instrumentation never changes layout or world.
+shell=src/"scripts/civic_shell_art.lua"
+t=shell.read_text()
+a=" return node,reflection"
+t=repl(t,a,'''
+ if _G.eon_proof_shell_homes then
+  self.proof_shell={node=node,reflected=reflected,profile=profile,ground=ground,width=width,height=height}
+ end
+'''+a)
+shell.write_text(t)
+civic=src/"scripts/civic_illustration.lua"
+t=civic.read_text()
+a='    if q.mirror then gui.set_scale(n,vmath.vector3(-1,1,1)) end'
+t=repl(t,a,a+'''
+    if _G.eon_proof_shell_homes then self.proof_civic_swimmer={node=n,body=body} end
+''')
+a='                    soil and soil[2] or form and form.a or 0,soil and soil[3] or form and form.b or 0))'
+t=repl(t,a,a+'''
+                if _G.eon_proof_shell_homes and shell_view then
+                    table.insert(_G.eon_proof_shell_homes,{node=n,lot=q.id})
+                end
+''')
+a="    if self.android_probe then"
+t=repl(t,a,'''
+    if _G.eon_proof_shell_homes and shell_view then
+        self.proof_civic={profile=p,town=town,society=society,hulls=hulls,drawn=drawn,sprite=sprite}
+    end
+'''+a)
+civic.write_text(t)

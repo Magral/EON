@@ -132,7 +132,7 @@ local function request(self,cam,trace)
  msg.post("@render:","eon_pixel_map_bake",{serial=serial,seed=w.meta.seed,year=w.meta.year,
   yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
   safe_ground_bounds=cam.stream and cam.stream.bounds_ok==true or false,
-  material=material,relief=relief,aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace,theme=cam.theme})
+  material=material,relief=relief,proof_layer=cam.job.android_relief_probe and self.layer or nil,aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace,theme=cam.theme})
 end
 local function thematic(self)
  return Theme.supported(self.layer,self.world.planet and self.world.planet.map)
@@ -298,12 +298,45 @@ local function material_tick(self,s)
        or s.world~=self.world or self.scene_dirty or not self.paused
        or self.view~="map" or not terrain_layer(self) or not s.cam
        or s.cam.mode~="orbit" or s.cam.drag then return end
+ -- Android Pixel CI only: the existing ordinary r59 selection captures
+ -- the mesh first, then its Migration tap arms the same paused owner.
+ -- Ordinary runs and the Linux triple never execute this diagnostic gate.
+ local probe=self.android_probe and s.seed==87867631 and sys.get_config_int("eon.android_relief_probe",0)==1
+ if probe then
+  if not s.android_relief_probe then
+   if self.layer~="biome" or self.selected_region~=59 or s.cam.theme or s.cam.blend~=0 then return end
+   s.android_relief_probe=true;s.android_relief_layer=self.layer
+   s.android_relief_stamp=assert(require("scripts.eon").Save.boundary_stamp(self.world))
+   request(self,s.cam,true)
+   print(("EON ANDROID RELIEF BASE %d %d %d %s"):format(s.seed,self.world.meta.year,serial,s.android_relief_stamp))
+   return
+  end
+  if not s.android_relief_armed then
+   if self.layer~="migration" then return end
+   s.android_relief_armed=true
+   print(("EON ANDROID RELIEF ARM %d %d %s"):format(s.seed,self.world.meta.year,s.android_relief_stamp))
+  end
+ end
  local work=s.material_work
  if not work then work=Material.new(s,sys.get_config_int("eon.experimental_relief_field",0)==1);s.material_work=work end
+ local step_started=probe and socket.gettime()
  local result,data,normals=Material.step(work,s,socket.gettime)
+ if probe then
+  local dt=(socket.gettime()-step_started)*1000
+  work.probe_steps=(work.probe_steps or 0)+1
+  work.probe_total=(work.probe_total or 0)+dt
+  work.probe_max=math.max(work.probe_max or 0,dt)
+ end
  if result=="pending" then return end
  s.material_work=nil;s.material_done=true
- if result~="ready" or self.pixel_job~=s or s.world~=self.world then return end
+ if result~="ready" or self.pixel_job~=s or s.world~=self.world then
+  if probe then print("EON ANDROID RELIEF FAIL "..tostring(result)) end
+  return
+ end
+ if probe then
+  assert(normals and require("scripts.eon").Save.boundary_stamp(self.world)==s.android_relief_stamp,
+   "Android material proof lost its exact paused owner")
+ end
  local t=socket.gettime()
  local ok,handle,relief=pcall(material_upload,self,data,normals)
  if not ok then
@@ -312,6 +345,17 @@ local function material_tick(self,s)
  s.material_handle,s.relief_handle=handle,relief
  if self.android_probe then
   print(("EON MATERIAL FIELD seed=%d upload_ms=%.2f"):format(s.seed,(socket.gettime()-t)*1000))
+ end
+ if probe then
+  local m=resource.get_texture_info(self.pixel_dual_material_resource)
+  local n=resource.get_texture_info(self.pixel_relief_resource)
+  local mh,nh=resource.get_texture_info(m.handle),resource.get_texture_info(n.handle)
+  assert(m.handle==handle and n.handle==relief and handle~=relief and mh.handle==handle and nh.handle==relief)
+  -- request(trace=true) immediately below reserves the next serial. The
+  -- verifier accepts it only after that actual render and presentation.
+  print(("EON ANDROID RELIEF UPLOAD %d %d %d %s %.17g %.17g %d %d %d %d %d %d %d %.3f %.3f %.3f"):format(
+   s.seed,self.world.meta.year,serial+1,s.android_relief_stamp,handle,relief,m.width,m.height,m.mipmaps,n.width,n.height,n.mipmaps,
+   work.probe_steps,work.probe_total,work.probe_max,(socket.gettime()-t)*1000))
  end
  request(self,s.cam,true)
 end
@@ -394,7 +438,11 @@ function M.draw(self,g,a)
  local available=2*math.min(x-g.margin-17,g.map_end+12-x)
  local previous_aspect=cam.aspect or 1
  cam.aspect=frame_aspect(cam,{available_width=available},radius)
- if previous_aspect~=cam.aspect or previous_theme~=cam.theme then request(self,cam,previous_theme~=cam.theme) end
+ local proof_layer_changed=job.android_relief_probe and job.android_relief_layer~=self.layer
+ if proof_layer_changed then job.android_relief_layer=self.layer end
+ if previous_aspect~=cam.aspect or previous_theme~=cam.theme or proof_layer_changed then
+  request(self,cam,previous_theme~=cam.theme or proof_layer_changed)
+ end
  local backdrop=a.backdrop and cam.mode~="ground" and a.backdrop(self,g,x,y,radius)
  local node=gui.new_box_node(vmath.vector3(x,y,0),vmath.vector3(radius*2.24*cam.aspect,radius*2.24,0))
  gui.set_material(node,"pixel_present")

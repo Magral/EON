@@ -38,6 +38,10 @@ textures {
   texture: "/hybrid/story_fauna.atlas"
 }
 textures {
+  name: "civic_shell_canopy"
+  texture: "/hybrid/civic_shell_canopy.atlas"
+}
+textures {
   name: "figure_filter_risen"
   texture: "/hybrid/figure_filter_risen.atlas"
 }
@@ -115,6 +119,7 @@ materials {
 
 materials { name: "figure_paint" material: "/hybrid/figure_paint.material" }
 materials { name: "civic_swimmer" material: "/hybrid/civic_swimmer.material" }
+materials { name: "civic_shell_contact" material: "/hybrid/civic_shell_contact.material" }
 
 materials { name: "figure_epoch_kit" material: "/hybrid/figure_epoch_kit.material" }
 materials { name: "figure_epoch_plant" material: "/hybrid/figure_epoch_plant.material" }

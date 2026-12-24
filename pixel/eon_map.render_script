@@ -163,6 +163,7 @@ local PIXEL_WIDTH,PIXEL_HEIGHT=1536,1024
 local Theme=require "pixel.theme"
 local cull_probe=sys.get_engine_info and sys.get_engine_info().is_debug
     and sys.get_config_int("eon.android_probe",0)==1
+local material_probe=cull_probe and sys.get_config_int("eon.android_relief_probe",0)==1
 local function bake_pixel(self)
     local q=self.pixel_request
     if not q or q.serial==self.pixel_baked then return end
@@ -182,6 +183,7 @@ local function bake_pixel(self)
     render.disable_state(graphics.STATE_CULL_FACE)
     render.enable_state(graphics.STATE_DEPTH_TEST)
     local alpha=q.ground or 0
+    if material_probe then self.android_relief_bake=nil end
     if cull_probe and alpha<=.001 then self.cull_probe_logged=nil end
     local aspect=q.aspect or 1
     if alpha<.999 then
@@ -206,6 +208,11 @@ local function bake_pixel(self)
         local use=field and (not q.relief or relief)
         self.pixel_constants.material_field=vmath.vector4(use and 1 or 0,relief and 1 or 0,0,0)
         render.draw(self.pixel_pred,{constants=self.pixel_constants})
+        if material_probe and q.proof_layer and q.seed==87867631 and alpha==0 then
+            self.android_relief_bake={serial=q.serial,seed=q.seed,year=q.year,layer=q.proof_layer,yaw=q.yaw,pitch=q.pitch,
+                zoom=q.zoom,aspect=aspect,ground=alpha,theme=q.theme and 1 or 0,material=q.material or 0,normal=q.relief or 0,
+                field=field and 1 or 0,relief=relief and 1 or 0,use=use and 1 or 0}
+        end
         if relief then render.disable_texture("geographic_relief") end
         if field then render.disable_texture("geographic_material") end
     end
@@ -253,6 +260,12 @@ local function bake_pixel(self)
     render.disable_state(graphics.STATE_DEPTH_TEST)
     render.set_render_target(render.RENDER_TARGET_DEFAULT)
     self.pixel_baked=q.serial
+    local proof=self.android_relief_bake
+    if proof and proof.serial==q.serial then
+        print(("EON ANDROID RELIEF BAKE %d %d %d %s %.17g %.17g %.17g %.17g %.17g %d %.17g %.17g %d %d %d"):format(
+            proof.seed,proof.year,proof.serial,proof.layer,proof.yaw,proof.pitch,proof.zoom,proof.aspect,proof.ground,proof.theme,
+            proof.material,proof.normal,proof.field,proof.relief,proof.use))
+    end
     if q.trace then print(("EON PIXEL MAP BAKED seed=%d year=%d"):format(q.seed,q.year)) end
 end
 
@@ -339,6 +352,12 @@ function update(self)
     render.enable_state(graphics.STATE_STENCIL_TEST)
     if self.pixel_baked then render.enable_texture("baked_pixel",self.pixel_target,PIXEL_COLOR) end
     render.draw(predicates.gui,camera_gui.options)
+    local proof=self.android_relief_bake
+    if proof and self.pixel_baked==proof.serial and self.android_relief_presented~=proof.serial then
+        self.android_relief_presented=proof.serial
+        print(("EON ANDROID RELIEF PRESENT %d %d %d %.17g %.17g %d"):format(
+            proof.seed,proof.year,proof.serial,proof.material,proof.normal,proof.use))
+    end
     if self.pixel_baked then render.disable_texture("baked_pixel") end
     render.draw(predicates.debug_text, camera_gui.options)
     render.disable_state(graphics.STATE_STENCIL_TEST)

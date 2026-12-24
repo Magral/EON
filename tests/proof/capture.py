@@ -1,7 +1,7 @@
 """Read an actual EON window on a private Xvfb; no replay, drawing, or substitute PNG."""
-import argparse,hashlib,json,os,re,subprocess as sp,time,tempfile
+import argparse,hashlib,json,os,re,statistics,subprocess as sp,time,tempfile
 from pathlib import Path
-C={3874973:(182,'6a8da41c',960),69651375:(246,'47c75b3a',1200),87867631:(492,'00d8e75c',1200),20841071:(627,'046d14b7',1200)}
+C={3874973:(182,'6a8da41c',960),69651375:(246,'47c75b3a',1200),87867631:(492,'00d8e75c',1200),20841071:(627,'046d14b7',1200),1466206:(150,'6095d7b7',1200)}
 def sh(*args):return sp.check_output(args,text=True,timeout=12).strip()
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def frame(line):
@@ -15,6 +15,34 @@ def frame(line):
 def ready(r,seed):
     year,stamp,width=C[seed]
     assert (r['seed'],r['year'],r['season'],r['stamp'],r['w'],r['h'])==(seed,year,1,stamp,width,540),r
+def shell_pixels(png,info,width,height):
+    # A real screenshot must contain both coloured feet and the water
+    # visible in the measured transparent passage. Sample well inside the
+    # corresponding source-alpha rectangles, not the antialiased outline.
+    cx,cy,w,h,mirror=info
+    assert 130<w<210 and 60<h<105 and mirror in (-1,1),info
+    raw=sp.check_output(["convert",str(png),"-colorspace","sRGB","-depth","8","rgb:-"],timeout=12)
+    assert len(raw)==width*height*3
+    def sample(rect):
+        x0,y0,x1,y1=rect
+        if mirror<0:x0,x1=1-x1,1-x0
+        left,right=round(cx-w*.5+x0*w),round(cx-w*.5+x1*w)
+        top,bottom=round(height-cy-h*.5+y0*h),round(height-cy-h*.5+y1*h)
+        assert 0<=left<right<=width and 0<=top<bottom<=height and (right-left)*(bottom-top)>=25
+        pix=[raw[(y*width+x)*3:(y*width+x)*3+3] for y in range(top,bottom) for x in range(left,right)]
+        return dict(crop=[left,top,right,bottom],pixels=len(pix),
+                    median_rgb=[statistics.median([p[k] for p in pix]) for k in range(3)],
+                    median_red_blue=statistics.median([p[0]-p[2] for p in pix]),
+                    median_red_green=statistics.median([p[0]-p[1] for p in pix]))
+    left=sample((.15,.80,.24,.87));right=sample((.76,.80,.84,.87));gap=sample((.39,.80,.61,.90))
+    assert gap["median_red_blue"]<-8 and all(p["median_red_blue"]>25 and p["median_red_green"]>4 and
+        p["median_red_blue"]-gap["median_red_blue"]>25 for p in (left,right)),(left,right,gap)
+    return dict(atlas="civic_shell_canopy",flipbook="aquatic_shell_canopy",material="civic_shell_contact",
+                source_sha256="3be1e09bb750424ab1be482fe9266da6c2fd6ae1b4ba4f70462ff3c13c9c8ae7",
+                alpha_raw_sha256="a53c4e664814021c30892013a3b412e6f2118faebbade93b6fdd58f5e4309dc7",
+                source_resolution=[512,249],settlement="settlement_5",species="filter_feeder_s12",
+                body="filter_branch_upright",lots=9,primary_frame=list(info),feet=[left,right],open_water=gap)
+
 def one(exe,out,tmp,seed,head,tree,relief_proof=False):
     year,stamp,width=C[seed]
     d=tmp/str(seed);d.mkdir();log=out/f"{seed}-ui.log";prep=out/f"{seed}-prepare.log"
@@ -86,7 +114,7 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False):
                     assert len(hits)==1 and tail[hits[0]].endswith('PROOF HIT '+action),tail
                     return current(tail[hits[0]+1:])
                 r=until(changed,action);order.append(action)
-            def snapshot(scene,expected_duplicate=False,evidence=None):
+            def snapshot(scene,expected_duplicate=False,evidence=None,shell=None):
                 time.sleep(.65); assert current(rows())==r and sh('xdotool','getwindowfocus')==wid
                 # A zero exit without a new PNG must not reuse a preceding scene.
                 png=tmp/f"{seed}-{scene}-screen.png"
@@ -102,11 +130,25 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False):
                 meta=dict(candidate_commit=head,candidate_tree=tree,seed=seed,year=year,season=1,
                           world_stamp=stamp,save_before=before,save_after=sha(saves[0]),actions=list(order),scene=scene,
                           view=r['view'],current_chapter=r['record'],person=r['person'],png_sha256=sha(png),scene_flags={k:r[k] for k in ("prose","gallery","archive","resident","colony","extra")},
-                          proof=('Defold Linux Xvfb; ordinary Turn API staged simulation with explicit decisions, 75 saved stops, cold restored first outcome and real read-only UI actions' if seed==20841071 else 'Defold Linux Xvfb; normal Turn API bootstrap, fresh process and real UI clicks from saved stop' if seed!=87867631 else 'Defold Linux Xvfb; seeded ecological/paid-project fixture, normal project turn, cold restored and real read-only UI clicks'))
+                          proof=('Defold Linux Xvfb; 16 ordinary Turn API stops, 9 explicit earlier observe choices, cold restored pending natural recovery; no decision or clock action during capture' if seed==1466206 else 'Defold Linux Xvfb; ordinary Turn API staged simulation with explicit decisions, 75 saved stops, cold restored first outcome and real read-only UI actions' if seed==20841071 else 'Defold Linux Xvfb; normal Turn API bootstrap, fresh process and real UI clicks from saved stop' if seed!=87867631 else 'Defold Linux Xvfb; seeded ecological/paid-project fixture, normal project turn, cold restored and real read-only UI clicks'))
                 if evidence is not None:meta['material_native']=evidence
+                if shell is not None:meta['shell_native']=shell_pixels(png,shell,width,540)
                 assert before==meta['save_after']
                 export=out/f"{seed}-{scene}.png";export.write_bytes(png.read_bytes())
                 (out/f"{seed}-{scene}-manifest.json").write_text(json.dumps(meta,ensure_ascii=False,indent=2))
+
+            if seed==1466206:
+                # Restore the actual pending tenth sign. The observer checks
+                # native storm/plant/habitat nodes and all three action prices.
+                def rich(lines):
+                    k=current(lines)
+                    return k if k and k['view']=='map' and k['extra']=='creator-recovery:10:r110:storm4/149:spore_fern:producer' else None
+                r=until(rich,'no witnessed natural recovery composition',120)
+                assert all('creator_choice_10_'+v in r['actions'] for v in ('restore','adapt','observe'))
+                assert not order and sha(saves[0])==before
+                snapshot('creator-natural-recovery')
+                assert not order and sha(saves[0])==before
+                return
 
             if seed==20841071:
                 # The staged ordinary world is already stopped at a genuine
@@ -386,6 +428,31 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False):
                     'succession:199:92/119/r40:180/207:198/222/r56:7887605'),r
                 assert 'history_list' in r['actions'] and 'history_event_180' in r['actions'],r
                 snapshot('history-succession')
+                # Existing history route, no extra simulation turns. The
+                # gallery and succession captures above are still first.
+                tap('history_list')
+                for _ in range(12):
+                    if 'history_event_159' in r['actions']:break
+                    tap('history_older')
+                tap('history_event_159')
+                assert (r['view'],r['record'])==('history',159),r
+                tap('history_site');assert r['view']=='map'
+                tap('planet_framing')
+                def local_shell_resident(lines):
+                    k=current(lines)
+                    return k if k and k['view']=='map' and k['resident']=='r80:filter_branch_upright' and 'settlement_local' in k['actions'] else None
+                r=until(local_shell_resident,'no confirmed ground at archived r80',150)
+                tap('settlement_local')
+                def shell_frame(lines):
+                    k=current(lines)
+                    return k if k and k['view']=='settlement' and k['extra'].startswith('aquatic-shell:r80:filter_branch_upright:9:3be1e09b:') else None
+                r=until(shell_frame,'no real civic shell/static atlas readback',60)
+                xyz=r['extra'].rsplit(':',1)[1].split(',')
+                assert len(xyz)==5
+                shell=tuple(map(float,xyz[:4]))+(int(xyz[4]),)
+                snapshot('r80-aquatic-shell',shell=shell)
+                assert sha(saves[0])==before
+
         finally:
             p.terminate()
             try:p.wait(7)
@@ -393,7 +460,7 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False):
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("head");a.add_argument("tree");a.add_argument("--relief-proof",action="store_true");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='0a09b89b4d2b035593279b60412fd226d4f5d30d'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='be6b1a91aed56056150a5de4f7fba44d90dabb00'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree,o.relief_proof)

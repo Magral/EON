@@ -6419,8 +6419,12 @@ local function draw_creator_decision_modal(self,g)
     local w=math.min(g.width*.88,1080)
     local h=math.min(g.height*.84,700)
     local x,y=g.width*.5,g.height*.5
-    local card_h=math.min(154,h*.34)
-    local card_y=y-h*.238
+    local options=sheet.options(situation,EON.Creator.options(self.world))
+    local recovery_plate=require "scripts.creator_recovery_plate"
+    local recovery=w>=760 and h>=440 and recovery_plate.read(self.world,event,situation,options)
+    local extra=recovery and 34 or 0
+    local card_h=math.min(154,h*.34)+extra
+    local card_y=y-h*.238+extra*.5
     local goals=require "scripts.creator_civic_goal"
     local recorded_goal=w>=700 and goals.read(self.world,situation)
     local goal=goals.lines(recorded_goal)
@@ -6449,7 +6453,7 @@ local function draw_creator_decision_modal(self,g)
     add_text(self,x,y+h*.5-47,sheet.header(situation),.79,gold)
     add_text(self,x,y+h*.5-72,event.title.."  ·  ГОД "..integer(event.year),.64,COLORS.text)
 
-    local banner_w, banner_h = w-48, math.min(142,h*.29)
+    local banner_w, banner_h = w-48, math.min(142,h*.29)-extra
     local banner_top=y+h*.5-87
     if goal then
         local available=banner_top-facts_bottom-facts_h-6
@@ -6544,17 +6548,16 @@ local function draw_creator_decision_modal(self,g)
             end
         end
     else
-        add_box(self,x,y-13,banner_w,31,vmath.vector4(.035,.075,.095,.98))
-        local context=add_text(self,x,y-13,caption,.49,COLORS.muted)
+        add_box(self,x,y-13+extra,banner_w,31,vmath.vector4(.035,.075,.095,.98))
+        local context=add_text(self,x,y-13+extra,caption,.49,COLORS.muted)
         gui.set_size(context,vmath.vector3((banner_w-30)/.49,58,0))
         gui.set_line_break(context,true)
     end
 
-    local options=sheet.options(situation,EON.Creator.options(self.world))
     local count=math.max(1,#options)
     local gap=12
     local card_w=(w-48-gap*(count-1))/count
-    local art_h=card_h*.40
+    local art_h=card_h*(recovery and .49 or .40)
     local accents={
         vmath.vector4(.12,.45,.40,1),
         vmath.vector4(.52,.32,.13,1),
@@ -6589,12 +6592,17 @@ local function draw_creator_decision_modal(self,g)
         end
         local ready=texture and texture.revision==key
         local tone=ready and (affordable and 1 or .57) or nil
-        local preview=add_box(self,cx,art_y,card_w-4,art_h,
-            tone and vmath.vector4(tone,tone,tone,1) or accent)
-        if ready then gui.set_texture(preview,name) end
-        -- Explicitly separate the editorial motifs from the quantitative terms.
-        add_box(self,cx,top-art_h+4,card_w-4,12,vmath.vector4(.025,.055,.075,.92))
-        add_text(self,cx,top-art_h+4,"УСЛОВНЫЙ ОБРАЗ",.36,COLORS.muted)
+        if recovery then
+            recovery_plate.draw(self,recovery,o,cx,art_y,card_w-4,art_h,
+                {box=add_box,text=add_text,colors=COLORS},ready and name or nil,available)
+        else
+            local preview=add_box(self,cx,art_y,card_w-4,art_h,
+                tone and vmath.vector4(tone,tone,tone,1) or accent)
+            if ready then gui.set_texture(preview,name) end
+            -- Explicitly separate the editorial motifs from the quantitative terms.
+            add_box(self,cx,top-art_h+4,card_w-4,12,vmath.vector4(.025,.055,.075,.92))
+            add_text(self,cx,top-art_h+4,"УСЛОВНЫЙ ОБРАЗ",.36,COLORS.muted)
+        end
         add_box(self,cx,top-1,card_w-4,2,accent)
 
         -- Keep the emblem unobstructed. All three cards use a quiet comparison

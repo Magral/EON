@@ -34,6 +34,55 @@ void main() {
     float grain=wash(vec2(x*12.+k*10.,y*16.));
     float tooth=wash(vec2(x*34.+y*4.,y*63.+k*77.));
     float ink=.010*(grain-.5)+.004*(tooth-.5);
+    if(water< -2.5) {
+        // Broad planted-to-bare soil transition in the same projected space.
+        // Left/right front/rear bounds come from the already drawn lot plan.
+        float recession=smoothstep(.15,.83,y);
+        float left=mix(site_light.z,building.w,recession);
+        float right=mix(site_light.w,site_light.y,recession);
+        float ridge=wash(vec2(x*7.+k,y*4.+k*8.));
+        float ragged=.05*(grain-.5)+.07*(ridge-.5);
+        float front=.09+.10*(sin(4.5*x+k*6.)*.5+.5)+.05*grain;
+        float back=.90+.055*cos(7.*x+k*10.)+.05*(grain-.5);
+        float edge=min(min(x-left,right-x)*.72,min(y-front,back-y))+ragged;
+        float cover=smoothstep(.0,.13,edge);
+        float wear=smoothstep(.25,.68,.44+.29*ridge+.15*grain+.14*tooth);
+        vec3 sod=pigment.rgb;
+        vec3 loam=mix(sod,vec3(.33,.257,.153),.49+.17*wear);
+        // The gentle warm exposed earth is broken up by retained vegetation;
+        // no smooth artificial plinth, outline or traced paths.
+        vec3 earth=mix(loam,sod*.96,smoothstep(.55,.79,ridge)*.62);
+        earth*=.88+.20*grain+.10*tooth+.08*site_light.x*x+.06*(1.-y);
+        float opacity=cover*(.45+.32*wear);
+        out_fragColor=vec4(clamp(earth,0.,1.)*opacity,opacity);
+        return;
+    }
+    if(water< -1.5) {
+        // A low irregular footprint on the actual painted valley. Coordinates
+        // correspond to the same house quad (width*1.72, height*.36, centre
+        // foot+.05*height). The cut/rim follows the projected foundation:
+        // house y=.018+.070*x*x at its lower edge, no detached platform.
+        float vx=x*1.72;
+        float foot=.411+.194*vx*vx;
+        float middle=foot-.037;
+        float sideWidth=.87+.11*(1.-y)+.08*(grain-.5);
+        float lip=.12+.08*x*x+.063*(grain-.5)+.03*(tooth-.5);
+        float ramp=min((sideWidth-abs(x))*.90,min(y-lip,.85-y-.08*x*x));
+        float cover=smoothstep(.0,.15,ramp);
+        float contact=(1.-smoothstep(.028,.128,abs(y-foot+.025)))
+            *(1.-smoothstep(.84,1.10,abs(vx)));
+        float away=x*site_light.x;
+        float penumbra=(1.-smoothstep(.12,.42,abs(y-middle-.012)))
+            *(1.-smoothstep(.26,.94,abs(x+site_light.x*.15)));
+        vec3 sod=pigment.rgb;
+        vec3 loam=mix(sod,vec3(.34,.253,.14),.42+.20*grain);
+        // Broad, matte soil colour; edge grain is inherited from the sample.
+        vec3 earth=loam*(.87+.22*grain+.10*tooth+.08*away);
+        earth=mix(earth,sod*.49,max(.66*contact,.47*penumbra));
+        float opacity=cover*(.48+.30*contact+.09*penumbra);
+        out_fragColor=vec4(clamp(earth,0.,1.)*opacity,opacity);
+        return;
+    }
     if(water<0.) {
         // Atmospheric landing shadow and the wedge of light where the
         // houses meet the ground; not a new road or a simulation record.
@@ -48,6 +97,7 @@ void main() {
     if(water>.5) {
         // Open ring, ridged outer lip, asymmetric partial canopy and pylons.
         // Echo the established pixel reef-platform art without claiming reefs.
+        bool shell_group=site_light.y>2.9 && site_light.y<3.1;
         float angle=k<.5 ? -1. : 1.;
         float gx=x*angle;
         vec3 deep=vec3(.039,.114,.145), sun=vec3(1.,.817,.535);
@@ -72,7 +122,7 @@ void main() {
         float braze=smoothstep(.72,.93,rib);
         float limber=mix(.76,1.14,grain)+.12*tooth;
         vec3 patina=mix(pigment.rgb,deep,.27+.21*smoothstep(.26,.65,gx));
-        vec3 glaze=patina*limber+sun*.15*braze+sun*.22*(1.-smoothstep(.008,.025,ridge-y));
+        vec3 glaze=patina*limber+sun*(shell_group?.11:.15)*braze+sun*(shell_group?.15:.22)*(1.-smoothstep(.008,.025,ridge-y));
         float rail=abs(y-eave-.012);
         glaze=mix(glaze,deep,.65*(1.-smoothstep(.022,.035,rail)));
         float inner=min(span-rx,min(eave-y,y-(.254+.064*curve)));
@@ -85,11 +135,12 @@ void main() {
         float supports=(1.-smoothstep(.038,.054+ax,post))*smoothstep(.051,.077,y)*(1.-smoothstep(.158,.219,y));
         vec3 footing=mix(deep,vec3(.306,.323,.264),.42+.38*grain);
         vec3 apron=mix(vec3(.22,.279,.263),vec3(.56,.47,.29),.34+.42*grain+.18*tooth);
-        apron+=sun*(.14+.24*braze)*(1.-smoothstep(.03,.24,abs(yy)));
+        if(shell_group) apron=mix(apron,vec3(.31,.43,.41),.45);
+        apron+=sun*(shell_group?.07+.12*braze:.14+.24*braze)*(1.-smoothstep(.03,.24,abs(yy)));
         vec3 basin=mix(vec3(.06,.262,.312),vec3(.21,.49,.476),grain*.82+.10*tooth);
         vec3 plate=mix(apron,basin,hole);
         float centerline=abs(rim-.95);
-        plate+=sun*.21*(1.-smoothstep(.04,.087+aa,centerline))*smoothstep(-.4,.15,yy);
+        plate+=sun*(shell_group?.11:.21)*(1.-smoothstep(.04,.087+aa,centerline))*smoothstep(-.4,.15,yy);
         vec4 paint=vec4(0.);
         paint=mix(paint,vec4(footing,1.),supports);
         paint=mix(paint,vec4(footing*(.96+.12*tooth),1.),bulwark);
@@ -106,7 +157,7 @@ void main() {
         out_fragColor=vec4(clamp(c,0.,1.)*alpha,alpha);
         return;
     }
-    if(building.w>=4.) {
+    if(building.w>=4. && building.w<6.) {
         // A matte bark front and a curved, vegetated barrel, as on Pixel.
         // The side and front are projected together into the same lot.
         float rear=building.w-4.;
@@ -178,8 +229,9 @@ void main() {
     if(k<.29) shape=sqrt(max(0.,bell))*.82;
     if(k>.60 && k<.79) shape=min(1.,shape*1.45)*.86;
     shape=mix(shape,.38*bell+.62*smoothstep(-.05,.82,bell),step(.74,k)*(1.-water));
-    bool gable=site_light.y>.5 && site_light.y<1.5;
-    bool terrace=site_light.y>1.5;
+    bool valleyGround=building.w>=6.;
+    bool gable=!valleyGround && site_light.y>.5 && site_light.y<1.5;
+    bool terrace=!valleyGround && site_light.y>1.5;
     if(gable || terrace){
         // Reuse the established CloseArt.mount profiles inside the same
         // lot quad. The art retains its footprint, eave, door and era height.
@@ -193,7 +245,7 @@ void main() {
     float roof_rise=terrace ? .035+.40*shape : .025+.925*shape;
     float roof=edge+(1.-edge)*roof_rise+ink;
     bool grounded=building.w>=2.;
-    float depthGrade=grounded ? building.w-2. : building.w;
+    float depthGrade=valleyGround ? building.w-6. : grounded ? building.w-2. : building.w;
     float foundation=.035+.071*x*x+ink*.92;
     float seam=.123+.080*x*x+skewY;
     if(grounded){
@@ -242,8 +294,9 @@ void main() {
     if(k<.34) win=length(vec2(fen,(band-.52)*.58))-.105;
     if(k>.64) win=fen+abs(band-.52)*.43-.123;
     c=mix(c,deep,1.-smoothstep(.045,.045+aa,win));
-    c=mix(c,mix(vec3(1.,.65,.21),vec3(1.,.91,.54),grain),
-        (1.-smoothstep(-aa,aa,win))*smoothstep(.012,.014+ax,fen));
+    vec3 pane=mix(vec3(1.,.65,.21),vec3(1.,.91,.54),grain);
+    if(valleyGround) pane=mix(pane,c*.87+site_light.yzw*.15,.68+.13*depthGrade);
+    c=mix(c,pane,(1.-smoothstep(-aa,aa,win))*smoothstep(.012,.014+ax,fen));
     vec3 ledge=mix(rock,deep,.30+.32*shade_side+.12*grain);
     ledge+=sun*(.23+.07*grain)*smoothstep(seam-.018,seam-.010,y);
     ledge*=.74+.28*fract((x+y*.3)*4.+k);
@@ -251,6 +304,19 @@ void main() {
         float damp=smoothstep(.32,.68,grain+.25*tooth)*(1.-smoothstep(.029,.17,y));
         ledge=mix(ledge,vec3(.24,.24,.14)*(.64+.36*tooth),.22+.35*damp);
         alpha*=smoothstep(foundation-aa,foundation+.013+aa,y);
+        if(valleyGround){
+            // Embed the lowest stones in neighbouring sod rather than a black
+            // border. The same sampled colour paints the support below them.
+            float embedded=1.-smoothstep(foundation+.005,foundation+.071,y);
+            vec3 soil=site_light.yzw*(.71+.28*grain+.10*tooth);
+            ledge=mix(ledge,soil,.42+.45*embedded);
+            // Grass/soil already exists behind the quad. Reveal it at
+            // irregular places along the lower edge instead of painting a
+            // rectangular outline or adding plants detached from the scene.
+            float erosion=foundation+.020+.026*wash(vec2(x*18.+k*39.,k*2.7))
+                +.013*tooth+.017*smoothstep(.70,.96,a);
+            alpha*=smoothstep(erosion-aa,erosion+.014+aa,y);
+        }
     }
     c=mix(c,ledge,1.-smoothstep(seam-aa,seam+aa,y));
     // Irregular ribs converge on the ridge, rather than a repeating tile.
@@ -263,6 +329,17 @@ void main() {
     glaze+=sun*.39*(1.-smoothstep(.009,.030,roof-y))*(1.-.7*shade_side);
     glaze=mix(deep,glaze,smoothstep(.0,.044,y-edge));
     glaze+=sun*.51*(1.-smoothstep(.003,.019,abs(y-edge-.038)));
+    if(valleyGround){
+        // Matte pigments and broad directional light like the Valley canopy.
+        // The geometric roofs and their colour families are unchanged; remove
+        // enamel glare on the foreground and gold reflections in the distance.
+        vec3 matte=pigment.rgb*(.83+.24*height+.14*sun_side*x+.17*grain+.045*rib);
+        matte=mix(matte,deep,.24*smoothstep(.04,.18,v+.06*grain));
+        matte*=.95+.10*tooth;
+        matte=mix(deep,matte,smoothstep(.0,.026,y-edge));
+        matte+=sun*.072*(1.-smoothstep(.01,.04,roof-y))*(1.-.6*shade_side);
+        glaze=mix(glaze,matte,.76);
+    }
     if(terrace){
         // The established dry palette describes a shallow earthen roof.
         // The edge is an upper lit plane and a narrow shaded underside.
@@ -282,5 +359,11 @@ void main() {
     }
     c=mix(c,glaze,smoothstep(-aa,aa,cape));
     c=mix(c*brush,vec3(.17,.28,.30),depthGrade*.33+pigment.a*.20);
+    if(valleyGround){
+        // The distant roofs belong to the same soft lit scene; retain their
+        // original hue and architecture but avoid enamel-like ridge glare.
+        vec3 air=mix(site_light.yzw,vec3(.29,.40,.34),.48);
+        c=mix(c,air,.13+.14*depthGrade);
+    }
     out_fragColor=vec4(clamp(c,0.,1.)*alpha,alpha);
 }

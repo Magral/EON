@@ -70,6 +70,7 @@ jobs:
           visual_core_root="$(find "$visual_core" -mindepth 1 -maxdepth 1 -type d -name 'Defold-Visual-Core-*' -print -quit)"
           test -f "$visual_core_root/visual_core/random.lua"
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_illustration.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_shell_art.lua
           # Ninth ordinary-turn check needs the pinned visual_core.random.
           # It checks shared resident selection, not rendered cards or panoramas.
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/local_resident_continuity.lua
@@ -91,6 +92,7 @@ jobs:
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_valley_android_route.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_material_field.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_relief_field.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_android_relief_probe.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_hazard_art.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/epoch_equipment.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/figure_grazer_upright_early_grip.lua
@@ -279,7 +281,7 @@ jobs:
           done
           tree=$(git write-tree)
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
-          if [[ "$tree" != 0a09b89b4d2b035593279b60412fd226d4f5d30d ]]; then
+          if [[ "$tree" != be6b1a91aed56056150a5de4f7fba44d90dabb00 ]]; then
             echo "Earlier proof target is not present; ordinary CI still applies."
             exit 0
           fi

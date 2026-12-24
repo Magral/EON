@@ -2,6 +2,56 @@
 local M={}
 function M.play(seed,native)
     local E,W,T=require("scripts.eon"),require("scripts.world_slots"),require("scripts.civilization_turn")
+    if seed==1466206 then
+        local w
+        if native then
+            local old,why=W.load(1);assert(not old and why=="save_not_found",tostring(why))
+            local world,committed=W.new_bootstrap(seed,true,1,why);assert(world and committed);w=world
+        else w=assert(W.new_standard(seed,true,true)) end
+        local save=function() return true end
+        local turns,creator,community=0,0,0
+        -- Only normal Turns. Earlier choices are explicitly observed;
+        -- stop at the tenth sign BEFORE answering it.
+        repeat
+            local r=assert(T.start(w));turns=turns+1;assert(turns<=16)
+            while r.phase=="seeking" do w,r=T.advance_detached(w,save);assert(w,r) end
+            if r.choice_kind=="creator" then
+                local p=assert(w.creator.pending)
+                if p.id==10 then break end
+                assert(E.Creator.choose(w,r.choice_id,"observe"));E.Chronicle.collect(w);creator=creator+1
+            elseif r.choice_kind=="community" then w=assert(T.resolve_community(w,r.choice_id,"delegate",save));community=community+1
+            else assert(r.phase=="chapter" or r.phase=="limit" or r.phase=="quiet") end
+        until false
+        assert(turns==16 and creator==9 and community==0)
+        local function check(z)
+            local p=assert(z.creator.pending);local q=assert(E.Creator.situation(z));local t=assert(T.status(z))
+            local sheet=require("scripts.situation_panel_view")
+            local options=sheet.options(q,E.Creator.options(z))
+            local art=assert(require("scripts.creator_recovery_plate").read(z,p,q,options))
+            assert(z.meta.seed==seed and z.meta.year==150 and z.planet.climate.season_index==1
+                and E.Save.boundary_stamp(z)=="6095d7b7" and t.phase=="choice" and t.choice_kind=="creator"
+                and t.choice_id==10 and p.kind=="recovery" and p.id==10 and p.region_id==110)
+            local e=assert(require("scripts.chronicle_view").links(z,186))
+            local record=assert(require("scripts.chronicle").disaster_impact(e))
+            assert(record.id==4 and record.kind=="storm" and record.year==149 and art.incident.native_id==4
+                and art.incident.incident_year==149 and art.incident.hazard_kind=="storm"
+                and math.abs(record.intensity-.23073628414491)<1e-8)
+            assert(art.subject.id=="spore_fern" and art.subject.role=="producer"
+                and math.abs(art.subject.populations[110]-49.933075079485)<1e-7
+                and art.region.id==110 and art.region.biome=="temperate_forest"
+                and math.abs(art.region.disturbance-.18273628414491)<1e-8
+                and math.abs(art.region.fertility-.74821324244637)<1e-8)
+            for _,society in ipairs(z.civilization.societies) do
+                assert(society.species_id~=art.subject.id,"representative producer must not be a society")
+            end
+            assert(options[1].id=="restore" and options[1].cost==12 and options[1].duration==5 and options[1].available
+                and options[2].id=="adapt" and options[2].cost==8 and options[2].duration==4 and options[2].available
+                and options[3].id=="observe" and options[3].cost==0 and options[3].duration==0 and options[3].available)
+        end
+        check(w);if native then assert(W.save(1,w));check(assert(W.load(1))) end
+        print("TWO-WORLDS OK 1466206 150 natural-recovery 16/9/0 6095d7b7")
+        return w
+    end
     if seed==20841071 then
         return require("scripts.outcome_first_local").play(seed,native)
     end
@@ -123,6 +173,24 @@ function M.play(seed,native)
             assert(reader.action(ui,"colony_epoch_back") and reader.action(ui,"colony_origin") and ui.figure_person==2)
             assert(E.Save.boundary_stamp(z)==expected[3])
         else
+            -- Same ordinary world and current aquatic town at its own archived founding.
+            local CV=require "scripts.chronicle_view"
+            local origin=assert(CV.links(z,159));local recorded=assert(CV.recorded_site(z,159))
+            assert(origin.kind=="founding" and origin.year==185 and origin.region_id==80
+                and origin.society_id=="civilization_3" and recorded.event_id==159 and recorded.region_id==80 and recorded.year==185)
+            local target=z.planet.map.regions[80];local town,soc=E.Civilization.region(z,80)
+            assert(town and soc and town.id=="settlement_5" and soc.id=="civilization_3"
+                and soc.species_id=="filter_feeder_s12" and soc.technology.era==0 and math.floor(town.population)==105)
+            local body=assert(require("scripts.civic_illustration").profile(z,target,town,soc))
+            assert(body.local_plate=="filter_branch_upright" and #body.lots==9
+                and require("scripts.civic_shell_art").eligible(body,soc,"settlement",1148,340))
+            local shell_page
+            for offset=0,72,4 do
+                for _,row in ipairs(E.Chronicle.page(z,offset,"civilization",4)) do
+                    if row==origin then assert(not shell_page);shell_page=offset end
+                end
+            end
+            assert(shell_page);print("SHELL QA",origin.id,origin.year,recorded.region_id,shell_page,town.population,body.local_plate,#body.lots)
             -- Same already approved 20:9 ordinary session; no new turns.
             local e=assert(require("scripts.chronicle_view").links(z,199))
             local d=assert(require("scripts.chronicle_succession_art").pick(z,e))

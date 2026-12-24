@@ -60,14 +60,24 @@ if [[ ${1:-} == --self-test-reload ]]; then
     exit 0
 fi
 
+if [[ ${1:-} == --self-test-relief ]]; then
+    python3 "$(dirname "$0")/check_pixel_relief.py" --self-test
+    exit 0
+fi
 apk=$(realpath "$1")
 out=$(realpath -m "$2")
 package=com.magral.eon.smoke
-case "${3:-}" in
-    '') expect_ground_cull=false ;;
-    --expect-ground-cull) expect_ground_cull=true ;;
-    *) echo "Unknown Pixel map test option: $3" >&2; exit 2 ;;
-esac
+expect_ground_cull=false
+expect_relief=false
+for opt in "${@:3}"; do
+    case "$opt" in
+        '') ;;
+        --expect-ground-cull) expect_ground_cull=true ;;
+        --expect-relief) expect_relief=true ;;
+        *) echo "Unknown Pixel map test option: $opt" >&2; exit 2 ;;
+    esac
+done
+if "$expect_relief"; then python3 "$(dirname "$0")/check_pixel_relief.py" --self-test; fi
 mkdir -p "$out"
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
@@ -114,6 +124,27 @@ wait_log() {
     until=$((SECONDS + timeout))
     until grep -Fq "$marker" "$out/runtime.log"; do
         if (( SECONDS >= until )); then echo "Missing marker: $marker"; return 1; fi
+        sleep 1
+    done
+}
+# Missing proof is pending (exit 1), a contradictory or failed proof
+# aborts immediately (exit 2). Never accept the previous activity/PID.
+wait_relief() {
+    local phase=$1 seconds=$2 phase_after=$3 destination=$4
+    local deadline=$((SECONDS + seconds)) result rc
+    while true; do
+        if result=$(python3 "$(dirname "$0")/check_pixel_relief.py" "$phase" "$out/runtime.log" \
+            "$capture_pid" "$relief_base_start" "$phase_after"); then
+            printf '%s\n' "$result" > "$destination"
+            return 0
+        else
+            rc=$?
+            if ((rc!=1)); then return "$rc"; fi
+        fi
+        if (( SECONDS >= deadline )); then echo "Missing native relief evidence: $phase"; return 1; fi
+        if ! kill -0 "$log_pid" 2>/dev/null || [[ "$(timeout 4s adb shell pidof "$package" | tr -d '\r')" != "$capture_pid" ]]; then
+            echo "Map process or log collector changed while waiting for relief"; return 1
+        fi
         sleep 1
     done
 }
@@ -173,6 +204,7 @@ if grep -F 'EON ANDROID CREATOR' "$out/runtime.log" | tail -n 1 | grep -Eq 'MODA
     adb shell input tap "$px" "$py"
     sleep 2
 fi
+relief_base_start=$(wc -l < "$out/runtime.log")
 for attempt in 1 2 3; do
     wait_for_game_focus
     adb shell input tap "$rx" "$ry"
@@ -180,7 +212,15 @@ for attempt in 1 2 3; do
     if grep -Fq "EON ANDROID REGION index=59" "$out/runtime.log"; then break; fi
 done
 wait_log "EON ANDROID REGION index=59" 10
+if "$expect_relief"; then
+    wait_relief base 30 "$relief_base_start" "$out/relief-base-proof.json"
+    wait_for_game_focus
+fi
 adb exec-out screencap -p > "$out/selected.png"
+if "$expect_relief"; then
+    python3 "$(dirname "$0")/check_pixel_relief.py" base "$out/runtime.log" "$capture_pid" \
+        "$relief_base_start" "$relief_base_start" > "$out/relief-base-proof.json"
+fi
 # Only markers emitted after this command, from the same game process, can
 # acknowledge a layer switch. A bake from the previous layer is not proof.
 map_layer_after() {
@@ -293,18 +333,31 @@ biome_start=$(wc -l < "$out/runtime.log")
 adb shell input tap "$bx" "$by"
 wait_for_map_layer "$biome_start" "$map_pid" biome 'EON ANDROID PLANET CONTROLS rebuilt layer=biome ' 25 ||
     { echo "Biomes controls did not rebuild after leaving Migration"; exit 1; }
+if "$expect_relief"; then
+    # The same bounded 2-ms worker has already started in Migration. It
+    # must finish on this paused owner; no extra seed or geometry rebuild.
+    wait_relief ready 300 "$biome_start" "$out/relief-ready-proof.json"
+    ensure_map_process "$map_pid"
+fi
 adb exec-out screencap -p > "$out/temperature-entry.png"
+if "$expect_relief"; then
+    python3 "$(dirname "$0")/check_pixel_relief.py" ready "$out/runtime.log" "$map_pid" \
+        "$relief_base_start" "$biome_start" --images "$out/selected.png" "$out/temperature-entry.png" \
+        > "$out/relief-orbit-proof.json"
+fi
 
 # The same orbit, on a visible themed control with no old CPU raster.
 heat_start=$(wc -l < "$out/runtime.log")
 tap_map_temperature "$biome_start" "$map_pid" "$heat_start"
 wait_for_map_layer "$heat_start" "$map_pid" temperature 'EON PIXEL MAP BAKED seed=87867631 ' 25 ||
     { echo "Heat did not bake on the native globe"; exit 1; }
+if "$expect_relief"; then wait_relief theme 25 "$heat_start" "$out/relief-theme-proof.json"; fi
 adb exec-out screencap -p > "$out/temperature.png"
 biome_return_start=$(wc -l < "$out/runtime.log")
 adb shell input tap "$bx" "$by"
 wait_for_map_layer "$biome_return_start" "$map_pid" biome 'EON PIXEL MAP BAKED seed=87867631 ' 25 ||
     { echo "Themed globe did not return to native Biomes"; exit 1; }
+if "$expect_relief"; then wait_relief ready 25 "$biome_return_start" "$out/relief-theme-return-proof.json"; fi
 adb exec-out screencap -p > "$out/temperature-return.png"
 ground_start=$(wc -l < "$out/runtime.log")
 adb shell input tap "$zx" "$zy"
@@ -415,9 +468,14 @@ done
 adb exec-out screencap -p > "$out/pan-progress.png"
 wait_for_cross_chunk "$swipe_start" "$swipe_pid"
 adb exec-out screencap -p > "$out/panned.png"
+relief_return_start=$(wc -l < "$out/runtime.log")
 adb shell input tap "$zx" "$zy"
 wait_log "EON PIXEL RETURN OUTLINE"
 wait_log "EON PIXEL ORBIT lat="
+if "$expect_relief"; then
+    wait_relief return 30 "$relief_return_start" "$out/relief-panned-return-proof.json"
+    ensure_map_process "$map_pid"
+fi
 sleep 2
 adb exec-out screencap -p > "$out/return.png"
 # Exercise the saved-world path of the same installed EON app.

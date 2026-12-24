@@ -9,7 +9,11 @@ do (function()
         _G.eon_proof_colony={portraits={}}
         _G.eon_proof_succession={places={},portraits={}}
         s.proof_resident=nil
+        s.proof_shell=nil;s.proof_civic=nil;s.proof_civic_swimmer=nil
+        _G.eon_proof_shell_homes={}
+
         s.proof_outcome_founder=nil
+        s.proof_recovery=nil
         original(s)
         local ww,hh=window.get_size()
         if not s.world or not ww or ww<1 or hh<1 then return end
@@ -95,6 +99,16 @@ do (function()
                 and stream.town_world==s.world and stream.town_year==s.world.meta.year
                 and stream.town_resident_vertices>=n.count and n.count>=1371
                 and (cam.x-n.x)^2+(cam.z-n.z)^2<28^2 then resident="r101:burrow_upright" end
+        end
+        if s.world.meta.seed==69651375 and s.world.meta.year==246 and s.selected_region==80 and s.history_visit==159
+            and s.view=="map" and require("pixel.scene").ground(s)
+            and not (s.creator_modal or s.legacy_modal or s.outcome_modal)
+            and k and k.node and k.town=="settlement_5" and k.society=="civilization_3" and k.species=="filter_feeder_s12"
+            and k.body=="filter_branch_upright" and found.settlement_local and count(words,"РЕКОНСТРУКЦИЯ")==1
+            and gui.is_enabled(k.node,true) and gui.get_visible(k.node)
+            and gui.get_texture(k.node)==hash("figure_filter_risen") and gui.get_flipbook(k.node)==hash("filter_branch_upright") then
+            local pt=gui.get_screen_position(k.node)
+            if pt.x>=0 and pt.x<ww and pt.y>=0 and pt.y<hh then resident="r80:filter_branch_upright" end
         end
         local colony="-"
         local proof=_G.eon_proof_colony;_G.eon_proof_colony=nil
@@ -347,6 +361,95 @@ do (function()
                     and gui.get_texture(p.node)==hash("figure_grazer_hump") and gui.get_flipbook(p.node)==hash("grazer_hump")
                     and near(gui.get(p.node,"figure_mark").z,.25) then
                     extra="succession:199:92/119/r40:180/207:198/222/r56:7887605"
+                end
+            end
+        end
+        do
+            local r=s.proof_recovery;local p=s.world.creator.pending
+            local function visible(n)
+                if not n or not gui.is_enabled(n,true) or not gui.get_visible(n) then return end
+                local at,size=gui.get_screen_position(n),gui.get_size(n)
+                if at.x>=0 and at.x<ww and at.y>=0 and at.y<hh and size.x>0 and size.y>0 then return at end
+            end
+            local function near(a,b)return math.abs(a-b)<.0001 end
+            if s.world.meta.seed==1466206 and s.world.meta.year==150 and s.creator_modal and s.paused
+                and p and p.id==10 and p.kind=="recovery" and p.region_id==110 and r and r.world==s.world
+                and r.record.region==s.world.planet.map.regions[110] and r.record.incident.native_id==4
+                and r.record.incident.incident_year==149 and r.record.subject.id=="spore_fern"
+                and r.record.subject.role=="producer" and found.creator_choice_10_restore
+                and found.creator_choice_10_adapt and found.creator_choice_10_observe
+                and count(words,"АРХИВ: Буря · 149 Г. · ИЛЛЮСТРАЦИЯ")==1
+                and count(words,"Аролевел · ПРОИЗВОДИТЕЛЬ · РЕКОНСТРУКЦИЯ")==1
+                and count(words,"СРЕДА СЕЙЧАС · ИЛЛЮСТРАЦИЯ")==1
+                and count(words,"УСЛОВНЫЙ ОБРАЗ")==2
+                and count(words,"12 ЭХО СРАЗУ · 5 ЛЕТ")==1
+                and count(words,"8 ЭХО СРАЗУ · 4 ГОДА")==1
+                and count(words,"БЕЗ ЗАТРАТ")==1 then
+                local a,b,c=visible(r.hazard),visible(r.specimen),visible(r.habitat)
+                local i,j=visible(r.icons.restore),visible(r.icons.adapt)
+                if a and b and c and i and j and a.x<b.x and b.x<c.x
+                    and i.x>a.x and j.x>b.x
+                    and gui.get_texture(r.specimen)==hash("story_fauna")
+                    and gui.get_flipbook(r.specimen)==hash("plant")
+                    and gui.get_texture(r.icons.restore)==hash("eon_creator_choice_1")
+                    and gui.get_texture(r.icons.adapt)==hash("eon_creator_choice_2") then
+                    local hazard=gui.get(r.hazard,"hazard_view")
+                    local size=gui.get_size(r.hazard)
+                    local expected=require("hybrid.chronicle_hazard").recipe(r.record.incident,size.x/size.y)
+                    local view=gui.get(r.habitat,"plate_view")
+                    local land=gui.get(r.habitat,"plate_land")
+                    local key,_,sun=require("scripts.chronicle_art").land_light(s.world.meta.seed,110)
+                    if near(hazard.x,expected[1]) and near(hazard.y,expected[2])
+                        and near(hazard.z,expected[3]) and near(hazard.w,expected[4])
+                        and near(view.x,(key%179)/23) and near(view.y,sun) and near(view.w,0)
+                        and near(land.x,.52) and near(land.y,.73) and near(land.z,.27) and near(land.w,.87) then
+                        extra="creator-recovery:10:r110:storm4/149:spore_fern:producer"
+                    end
+                end
+            end
+        end
+        local homes=_G.eon_proof_shell_homes;_G.eon_proof_shell_homes=nil
+        if s.world.meta.seed==69651375 and s.world.meta.year==246 and s.view=="settlement"
+            and s.settlement_region==80 and s.selected_region==80 and s.settlement_return_view=="map"
+            and s.history_visit==159 and found.settlement_back
+            and not (s.creator_modal or s.legacy_modal or s.outcome_modal) then
+            local p,c,sw=s.proof_shell,s.proof_civic,s.proof_civic_swimmer
+            local t,soc=EON.Civilization.region(s.world,80)
+            local function visible(n)
+                if not n or not gui.is_enabled(n,true) or not gui.get_visible(n) then return end
+                local at,size=gui.get_screen_position(n),gui.get_size(n)
+                if at.x>=0 and at.x<ww and at.y>=0 and at.y<hh and size.x>0 and size.y>0 then return at end
+            end
+            local function near(a,b)return math.abs(a-b)<.05 end
+            local function shell(n,mode)
+                local at=visible(n)
+                if not at or gui.get_texture(n)~=hash("civic_shell_canopy") or gui.get_flipbook(n)~=hash("aquatic_shell_canopy")
+                    or gui.get_material(n)~=hash("civic_shell_contact") then return end
+                local frame=gui.get(n,"shell_frame");local kind=gui.get(n,"shell_mode");local scale=gui.get_scale(n)
+                if near(kind.x,mode) and near(frame.x,at.x) and near(frame.y,at.y)
+                    and frame.z>0 and frame.w>0 and scale.y*(mode==0 and 1 or -1)>.9 then return frame,scale end
+            end
+            if p and c and sw and t and soc and t.id=="settlement_5" and soc.id=="civilization_3"
+                and soc.species_id=="filter_feeder_s12" and soc.technology.era==0 and math.floor(t.population)==105
+                and c.town==t and c.society==soc and p.profile==c.profile and c.profile.local_plate=="filter_branch_upright"
+                and #c.profile.lots==9 and #c.hulls==9 and #homes==8 and c.drawn==1 and c.sprite=="filter_branch_upright"
+                and sw.body==c.sprite and visible(sw.node) and gui.get_texture(sw.node)==hash("figure_filter_risen")
+                and gui.get_flipbook(sw.node)==hash("filter_branch_upright") and gui.get_material(sw.node)==hash("civic_swimmer")
+                and count(words,"ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ")==1 then
+                local unique={}
+                for _,h in ipairs(homes) do
+                    if visible(h.node) and h.lot>=2 and h.lot<=9 and not unique[h.lot]
+                        and gui.get_material(h.node)==hash("civic_home") and near(gui.get(h.node,"site_light").y,3) then unique[h.lot]=true end
+                end
+                local n=0;for _ in pairs(unique) do n=n+1 end
+                local f,scale=shell(p.node,0);local reflection,mirror=shell(p.reflected,1)
+                if n==8 and f and reflection and near(f.x,reflection.x)
+                    and near(f.z,reflection.z) and near(reflection.w,f.w*.24)
+                    and near(f.y-f.w*.5+f.w*.022,reflection.y+reflection.w*.5)
+                    and math.abs(f.z/f.w-512/249)<.025 and math.abs(scale.x)> .9 and near(scale.x,mirror.x)
+                    and math.abs(p.height/p.width-249/512)<.0001 then
+                    extra=("aquatic-shell:r80:filter_branch_upright:9:3be1e09b:%.3f,%.3f,%.3f,%.3f,%d"):format(
+                        f.x,f.y,f.z,f.w,scale.x<0 and -1 or 1)
                 end
             end
         end

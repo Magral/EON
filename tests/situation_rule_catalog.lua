@@ -139,6 +139,38 @@ assert(valley.creator_modal and q3.actors[1].kind=="region" and q3.actors[1].reg
 assert(q3.facts.disturbance>.18)
 local restore=assert(by_key(q3,"restore"))
 assert(restore.costs[1].amount==12 and restore.effects[1].amount==-.045)
+-- Recovery art: source record, current region and current representative
+-- species must agree. Neither the archived storm nor the specimen claims a
+-- predicted effect. The significant surviving producer is not a civilization.
+local Recovery=require "scripts.creator_recovery_plate"
+local Sheet=require "scripts.situation_panel_view"
+local live=valley.world
+local function read_recovery(w)
+    local p=w.creator.pending
+    local q=E.Creator.situation(w)
+    return Recovery.read(w,p,q,Sheet.options(q,E.Creator.options(w)))
+end
+local before_art=assert(E.Save.boundary_stamp(live))
+local art=assert(read_recovery(live))
+assert(art.region.id==110 and art.incident.hazard_kind=="storm" and art.incident.native_id==4
+    and art.incident.incident_year==149 and art.subject.id=="spore_fern" and art.subject.role=="producer"
+    and art.subject.populations[110]>49)
+assert(E.Save.boundary_stamp(live)==before_art)
+local wrong=copy(live)
+for _,h in ipairs(wrong.planet.climate.disaster_log) do if h.id==4 then h.severity=h.severity+.02 end end
+assert(not read_recovery(wrong))
+wrong=copy(live)
+for i=#wrong.chronicle.entries,1,-1 do
+    local e=wrong.chronicle.entries[i]
+    if e.id==186 then table.remove(wrong.chronicle.entries,i) end
+end
+assert(not read_recovery(wrong))
+wrong=copy(live)
+wrong.planet.map.regions[110].disaster_type="flood"
+assert(not read_recovery(wrong))
+wrong=copy(live)
+for _,sp in ipairs(wrong.planet.biosphere.species) do sp.populations[110]=0 end
+assert(not read_recovery(wrong))
 local pre=assert(Slots.load(2))
 confirm(valley,"restore")
 local terrain=valley.world.planet.map.regions[110]
