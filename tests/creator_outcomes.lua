@@ -324,4 +324,58 @@ for _,p in ipairs({{1047290,134,9,93,.33918097288873},{16619,166,11,46,.06162488
     end
     print("CREATOR FAMINE RECEIPTS",seed,year,region,quantity,"first measured effect, no false change of rations, old or forged absent")
 end
+-- The second sign already occurs on the existing normal routes of these
+-- two proof worlds. The first is unaffordable, not a test-granted budget.
+for _,fixture in ipairs({{1466206,20,"stalker","stalker","41fac8a3"},{3874973,82,"filter_feeder","filter_a","5d2062e9"}}) do
+    local seed,region,species,file,stamp=unpack(fixture)
+    local w=assert(Slots.new_standard(seed,true,true))
+    local plate=require "scripts.creator_evolution_plate"
+    local panel=require "scripts.situation_panel_view"
+    local function step()
+        local r=assert(T.start(w))
+        while r.phase=="seeking" do w,r=T.advance_detached(w,function()return true end);assert(w,r) end
+        assert(r.phase=="choice" and r.choice_kind=="creator")
+        return assert(w.creator.pending)
+    end
+    local p=step();assert(w.meta.year==6 and p.kind=="evolution" and p.id==1)
+    local q=assert(E.Creator.situation(w));local opts=panel.options(q,E.Creator.options(w))
+    local before=assert(E.Save.boundary_stamp(w))
+    assert(w.creator.influence==4.5 and not opts[1].available and not opts[2].available and opts[3].available
+        and plate.read(w,p,q,opts) and E.Save.boundary_stamp(w)==before)
+    assert(E.Creator.choose(w,p.id,"observe"));E.Chronicle.collect(w)
+    p=step();q=assert(E.Creator.situation(w));opts=panel.options(q,E.Creator.options(w))
+    local record=assert(plate.read(w,p,q,opts))
+    assert(w.meta.year==22 and p.kind=="evolution" and p.id==2 and p.region_id==region
+        and record.region==w.planet.map.regions[region] and record.subject.id==species and not record.subject.sapient
+        and record.file==file and record.population==record.subject.populations[region] and record.population>0
+        and record.resilience==q.facts.resilience and record.tolerance==q.facts.tolerance
+        and record.efficiency==q.facts.efficiency and record.fitness==q.facts.fitness
+        and E.Save.boundary_stamp(w)==stamp and w.creator.influence==16.5)
+    assert(opts[1].id=="adapt" and opts[1].cost==8 and opts[1].duration==4 and opts[1].available
+        and opts[2].id=="diversify" and opts[2].cost==10 and opts[2].duration==5 and opts[2].available
+        and opts[3].id=="observe" and opts[3].cost==0 and opts[3].duration==0 and opts[3].available)
+    local bad=copy(q);bad.actors[1].region_id=region-1
+    assert(not plate.read(w,p,bad,opts))
+    bad=copy(q);bad.facts.tolerance=.99
+    assert(not plate.read(w,p,bad,opts))
+    local altered=copy(opts);altered[1].effects[1].amount=.026
+    assert(not plate.read(w,p,q,altered))
+    altered=copy(opts);altered[2].effects[2].amount=0
+    assert(not plate.read(w,p,q,altered))
+    altered=copy(opts);altered[3].effects[1]=copy(altered[1].effects[1])
+    assert(not plate.read(w,p,q,altered))
+    local z=copy(w);local s=assert(SpeciesNames.find(z,species));s.sapient=true
+    assert(not plate.read(z,z.creator.pending,E.Creator.situation(z),opts))
+    z=copy(w);s=assert(SpeciesNames.find(z,species));s.populations[region]=0
+    assert(not plate.read(z,z.creator.pending,q,opts))
+    for i,action in ipairs({"adapt","diversify","observe"}) do
+        local out=choose(w,p,action);local after=assert(SpeciesNames.find(out,species))
+        assert(out.creator.influence==w.creator.influence-opts[i].cost and after.populations[region]==record.population)
+        assert(near(after.traits.resilience,record.resilience+(i==1 and .025 or 0))
+            and near(after.traits.tolerance,record.tolerance+(i==2 and .025 or 0))
+            and near(after.traits.efficiency,record.efficiency-(i<3 and .008 or 0)))
+    end
+    assert(E.Save.boundary_stamp(w)==stamp)
+    print("CREATOR EVOLUTION PLATE",seed,region,file,stamp,"model indices, actual local body, unchanged terms")
+end
 return true

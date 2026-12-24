@@ -7,6 +7,7 @@ local renderer={};setmetatable(renderer,{__index=_G})
 local textnodes,scenes,hits={},{},{}
 renderer.vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
 renderer.gui={set_pivot=function()end}
+renderer.Observatory=require "scripts.observatory"
 renderer.COLORS={};renderer.EON=E;renderer.Story={names={society=function()return 'Общество' end,display=function()return 'Вид' end}}
 renderer.compact_species_name=function(x)return x end;renderer.integer=tostring
 renderer.add_box=function()return {}end
