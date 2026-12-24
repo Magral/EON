@@ -72,6 +72,18 @@ function M.clear(s)
  for i=1,M.SLOTS do resource.set_buffer(slotname(i),empty) end
  if s then s.dead=true end
 end
+-- Before the surface is visible, release only the buffers actually installed
+-- by this visit. A suspended chunk coroutine has not acquired a slot.
+function M.abandon_preload(s)
+ if not s or s.dead or s.ready then return false end
+ local empty
+ for i in pairs(s.slots) do
+  empty=empty or empty_buffer()
+  resource.set_buffer(slotname(i),empty)
+ end
+ s.grid,s.slots,s.queue,s.work,s.dead={},{},{},nil,true
+ return true
+end
 function M.new(ctx,x,z)
  local enabled=bounds_enabled() and true or false
  x,z=x or 0,z or 0
@@ -113,6 +125,9 @@ function M.step(s)
     s.grid[w.p.key]={slot=i,facts=facts,mesh=data};s.revision=(s.revision or 0)+1
     print(("EON PATCH CHUNK key=%s"):format(w.p.key))
     s.work=nil
+    if not s.ready and math.abs(w.p.x-s.cx)<=1 and math.abs(w.p.z-s.cz)<=1 then
+     s.prepared=(s.prepared or 0)+1
+    end
     if not s.ready and ring(s,s.cx,s.cz) then
      s.ready=true;retarget(s)
      print(("EON PATCH WINDOW cx=%d cz=%d"):format(s.cx,s.cz))

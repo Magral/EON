@@ -98,3 +98,101 @@ for _,w in ipairs({960,1200})do
 end
 local n=#textures.eon_starfield.p+#textures.eon_atmospheric_rim.p;assert(n==233472)
 print("Same original fallback textures: 233472 RGBA bytes; no additional named slot when re-entering.")
+
+-- Interactive visit through the usual scene/button, actual camera, queue,
+-- tile commit and nine-neighbour readiness. Only the mesh payload and engine
+-- uploads are stand-ins here; no Android time or native frame is inferred.
+local Patch=require "pixel.patch"
+local Stream=require "pixel.stream"
+local true_chunk=Patch.chunk
+local commits,clears,bakes=0,0,0
+buffer={VALUE_TYPE_FLOAT32=1,create=function(n) return {n=n,position={},color={}} end,
+ get_stream=function(b,k)return b[k]end}
+resource={set_buffer=function(k,b)
+ if k:match("/pixel/chunk") then
+  if b.n==3 then clears=clears+1 else commits=commits+1 end
+ end
+end}
+Patch.chunk=function(ctx,i,j)
+ for _=1,5 do coroutine.yield() end
+ return {n=12},{bed=function(x,z)
+  local d=Patch.direction(ctx,x,z)
+  return math.max(0,ctx.sample(d.x,d.y,d.z)*79)
+ end}
+end
+-- One coroutine resume per source frame, regardless of host CPU speed.
+local timer=0
+package.loaded.socket.gettime=function()timer=timer+1;return timer end
+msg.post=function(_,m)if m=="eon_pixel_map_bake" then bakes=bakes+1 end end
+vmath.dot=function(a,b)return a.x*b.x+a.y*b.y+a.z*b.z end
+vmath.cross=function(a,b)return vec(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x)end
+vmath.normalize=function(a)local q=math.sqrt(vmath.dot(a,a));return vec(a.x/q,a.y/q,a.z/q)end
+gui.pick_node=function(n,x,y)
+ return n.enabled and not n.deleted and math.abs(n.position.x-x)<=n.size.x*.5
+    and math.abs(n.position.y-y)<=n.size.y*.5
+end
+local function press()
+ local g=geometry(self)
+ assert(env.on_input(self,hash("touch"),{pressed=true,x=g.map_end-55,y=g.layer_y}))
+ assert(self.scene_dirty);self.scene_dirty=false;return render()
+end
+local function tick()
+ Scene.tick(self,.06)
+ if self.scene_dirty then self.scene_dirty=false;render() end
+end
+for _,w in ipairs({960,1200})do
+ width=w;job.cam=Camera.new(job);frame()
+ local c=job.cam;local old_yaw,old_pitch,old_zoom=c.yaw,c.pitch,c.zoom
+ local p=press()
+ assert(c.mode=="down" and Camera.prepared(c)==0 and p.transit_legend.text:find("0/9",1,true))
+ assert(self.planet_controls.framing_node.text=="ОТМЕНИТЬ")
+ local old_nodes,old_stream=#nodes,c.stream
+ local at_start,cleared=commits,clears
+ for i=1,100 do
+  tick()
+  assert(c.blend==0 and self.pixel_paint==p and #nodes==old_nodes)
+  assert(p.transit_legend.text:find((commits-at_start).."/9",1,true))
+  if Camera.prepared(c)==4 then break end
+ end
+ assert(Camera.prepared(c)==4)
+ local prebakes,prewrites=bakes,writes
+ for i=1,3 do tick()end
+ assert(c.stream.work and c.zoom==1.64 and bakes==prebakes and writes==prewrites,
+     "waiting must not rebake the stopped orbit or rebuild GUI")
+ p=press()
+ assert(c.mode=="cancel" and old_stream.dead and not old_stream.work and not c.stream)
+ assert(clears==cleared+4 and not next(old_stream.slots) and not next(old_stream.grid))
+ assert(p.transit_legend.text=="ВОЗВРАТ НА ОРБИТУ")
+ local last_zoom=c.zoom
+ for i=1,10 do tick();assert(c.zoom<=last_zoom and c.blend==0);last_zoom=c.zoom end
+ assert(c.mode=="orbit" and c.yaw==old_yaw and c.pitch==old_pitch and c.zoom==old_zoom)
+ assert(self.planet_controls.framing_node.text=="ПРИБЛИЗИТЬ" and E.Save.boundary_stamp(world)==stamp)
+ -- A true completed visit and panned return; cancellation cannot erase
+ -- its bookmark or reuse a partial grid, nor close a committed descent.
+ p=press();local valid=c.stream;at_start=commits
+ local count=0
+ while not valid.ready do
+  tick();count=count+1;assert(count<100)
+  if not valid.ready then assert(Camera.prepared(c)==commits-at_start)end
+ end
+ assert(valid.prepared==9 and commits-at_start==9 and c.fly~=nil and not Camera.prepared(c))
+ assert(self.planet_controls.framing_node.text=="СПУСК…")
+ press();assert(c.mode=="down" and c.stream==valid and not valid.dead)
+ for i=1,55 do tick();if c.mode=="ground" then break end end
+ assert(c.mode=="ground" and self.planet_controls.framing_node.text=="НА ОРБИТУ")
+ c.wantx,c.wantz=7,-3
+ for i=1,25 do tick()end
+ assert(c.x>6.9 and c.z< -2.9)
+ press();for i=1,56 do tick()end
+ local prior=c.return_site;assert(prior and prior.x==c.x and prior.z==c.z and c.mode=="orbit")
+ local from_yaw,from_pitch=c.yaw,c.pitch
+ p=press();local aborted=c.stream;assert(c.x==prior.x and c.z==prior.z and c.preload_bookmark==prior)
+ cleared=clears;press();for i=1,10 do tick()end
+ assert(c.return_site==prior and not c.preload_bookmark and aborted.dead and clears==cleared)
+ assert(c.yaw==from_yaw and c.pitch==from_pitch and not c.stream)
+ press();assert(c.stream~=aborted and c.x==prior.x and c.z==prior.z)
+ press();for i=1,10 do tick()end
+ assert(c.mode=="orbit" and E.Save.boundary_stamp(world)==stamp)
+ print("PASS PRELOAD HUD/CANCEL",w,"0-4/9, no stalled rebakes; 9 commits before descent; panned retry",prior.x,prior.z)
+end
+Patch.chunk=true_chunk

@@ -167,6 +167,9 @@ local function plate(self,event,biome,x,y,w,h,ui)
         end
     end
     local mode=biome=="study" and 1 or biome=="ocean" and 2 or biome=="wetland" and 3 or (ui.civic_ground and -1 or 0)
+    if ui.civic_mature_ground and biome=="grassland" and event.meadow_moisture and event.meadow_growth then
+        mode=-1.375 -- open, settled meadow; moisture in RGB, living cover in A
+    end
     if mode==0 and ui.local_climate and event.meadow_relief then
         -- Fractional land mode scales the ridge relief from neighbouring
         -- elevations. It does not claim a camera heading or precise profile.

@@ -3,6 +3,7 @@
 local Art=require "scripts.chronicle_art"
 local Homes=require "scripts.settlement_close_art"
 local ShellArt=require "scripts.civic_shell_art"
+local MatureHomes=require "scripts.civic_mature_homes"
 local Fauna=require "hybrid.story_fauna"
 local Names=require "scripts.species_names"
 local Portrait=require "hybrid.figure_portrait"
@@ -433,6 +434,11 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         and (p.biome=="rainforest" or p.biome=="temperate_forest")
     local water_close=close and p.swimmer_ratio~=nil
     local hulls=water_close and {} or nil
+    local mature_homes=close and not ui.compact_preview and not ui.sites_only
+        and MatureHomes.eligible(p,society,self.view,w,h,self.world.meta.year)
+    local entrance
+    local vx,vy,vw,vh,outer_ui=x,y,w,h,ui
+    if mature_homes then x,y,w,h,ui=MatureHomes.camera(self,x,y,w,h,ui) end
     local shell_view=water_close and ShellArt.eligible(p,society,"settlement",w,h)
     -- Use the three established shell cross-sections and the already planned
     -- high central lot in verified open-water scenes at an attained era.
@@ -443,7 +449,7 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     if p.biome~="alpine" or not require("scripts.alpine_panorama").draw(self,region,x,y,w,h,ui) then
         local land_ui=ui
         if supported then
-            land_ui={box=ui.box,text=ui.text,colors=ui.colors,civic=true,civic_ground=true,civic_layer=layered,local_climate=ui.local_climate}
+            land_ui={box=ui.box,text=ui.text,colors=ui.colors,civic=true,civic_ground=true,civic_layer=layered,civic_mature_ground=mature_homes,local_climate=mature_homes or ui.local_climate}
         end
         Art.habitat(self,region,x,y,w,h,land_ui,false)
         if layered then
@@ -526,13 +532,16 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             gui.set(n,"site_light",vmath.vector4(p.house_light,u(rows[1].right),u(rows[2].left),u(rows[2].right)))
         end
     end
-    if shell_view then
+    if shell_view or mature_homes then
         -- Reorder drawing only, never the existing aquatic lot geometry.
         -- The land projection and its sampled soil keep their own order.
         table.sort(projected,function(a,b)
             if a.q.row~=b.q.row then return a.q.row<b.q.row end
             return a.y>b.y or a.y==b.y and a.q.id<b.q.id
         end)
+    end
+    if mature_homes then
+        for _,place in ipairs(projected) do MatureHomes.ground(self,place,p,ui) end
     end
     for _,place in ipairs(projected) do
                 local q,dx,xx,ground,width,height,soil=place.q,place.dx,place.x,place.y,place.w,place.h,place.soil
@@ -548,7 +557,10 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                     nearest={dx=dx,x=xx,y=ground,w=width}
                 end
                 local back=row==1 and 1 or 0
-                if use_shell then
+                if mature_homes then
+                    local door=MatureHomes.paint(self,place,p,ui)
+                    if row==2 and (not entrance or q.hub) then entrance=door end
+                elseif use_shell then
                     local _,reflection=ShellArt.paint(self,xx,ground,width,height,p,ui)
                     hulls[#hulls+1]={left=xx-width*.5,right=xx+width*.5,
                         bottom=ground-reflection,top=ground+height}
@@ -624,6 +636,14 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             elseif sprite=="grazer_upright" then
                 -- Right-facing art; its two feet sit left of the original
                 -- picture centre. Shade the feet, not the reaching forelimb.
+                if entrance then
+                    -- The resident stands closer to the camera than the front
+                    -- row. Scale from the actual height of its central doorway,
+                    -- allowing headroom; leave all older town depictions alone.
+                    local h1=math.min(q.height,entrance*.95)
+                    q.width=q.width*h1/q.height
+                    q.height=h1
+                end
                 ui.shadow(self,q.x-q.facing*q.width*.17,q.y+q.height*.035,q.width*.61,q.height*.14,.83)
                 M.paint_grazer(self,q.x,q.y+q.height*.49,q.width,q.height,ui.box,q.facing<0,true)
                 drawn=drawn+1
@@ -654,11 +674,20 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             drawn,sprite=1,p.local_plate or "filter_b_swimming"
         end
     end
+    if mature_homes then x,y,w,h,ui=vx,vy,vw,vh,outer_ui end
     if drawn>0 and not ui.compact_preview then
         local label_w=212
         local label_x,label_y=x+w*.5-label_w*.5-8,y+h*.5-22
-        local name=ui.compact and ui.compact(Names.display(seed,p.species),label_w-18,.49)
+        local portrait=entrance and sprite=="grazer_upright" and drawn==1
+        local name=ui.compact and ui.compact(Names.display(seed,p.species),label_w-(portrait and 48 or 18),.49)
         ui.box(self,label_x,label_y,label_w,name and 34 or 24,vmath.vector4(.025,.055,.085,.90))
+        if portrait then
+            -- Detail in the existing labelled reconstruction card, not a
+            -- second figure on the ground, or a new resident/person record.
+            local ph=name and 30 or 20
+            M.paint_grazer(self,label_x-label_w*.5+17,label_y,ph*p.grazer_body_ratio,ph,ui.box,false,true)
+            label_x=label_x+12
+        end
         ui.text(self,label_x,label_y+(name and 8 or 0),(local_plates[sprite] or sprite=="burrow_upright" or sprite=="grazer_upright" or sprite=="grazer_hump" or sprite=="plant_mobile_frond" or sprite=="filter_b_swimming")
             and "ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ" or "ОБЛИК ЖИТЕЛЕЙ  ·  ИЛЛЮСТРАЦИЯ",.39,ui.colors.muted)
         if name then ui.text(self,label_x,label_y-7,name,.49,ui.colors.text) end

@@ -266,7 +266,7 @@ local durations={
     materials={"По договору пришла одна поставка.","По договору пришли две поставки.",
         "По договору пришли три поставки."}
 }
-local function expiry_account(w,e,d,entries)
+local function expiry_account(w,e,d,entries,visits)
     if not (w.meta and int(w.meta.year,e.year) and kept(entries,e) and durations[d.mode]
         and (d.mode=="schools" and fields[d.field] or d.mode=="materials" and d.field==nil)) then return end
     local prefix=d.id.."/"
@@ -320,6 +320,12 @@ local function expiry_account(w,e,d,entries)
                 elseif fulfilled(canon,a,m) and (d.mode=="materials" and equal(m.price,active.price) and m.amount<=active.amount+1e-8
                     or d.mode=="schools" and equal(m.guest_paid,active.price)) then
                     paid_count,last=paid_count+1,x.year
+                    if visits then
+                        visits.first=visits.first or x.year
+                        visits.work=visits.work+m.work
+                        visits.guest=visits.guest+m.guest_paid
+                        visits.host=visits.host+m.host_paid
+                    end
                 else return end
                 active=nil
             end
@@ -327,6 +333,21 @@ local function expiry_account(w,e,d,entries)
     end
     if not ended or next(public) then return end
     return plan_count,paid_count,last
+end
+
+-- Measure the complete series, not the most recent visit repeated N times.
+-- Use these totals only if both endpoints and every order and receipt
+-- between them survived in the two bounded journals.
+function M.expired_visit_totals(w,e)
+    local d,m=data(e)
+    local entries=type(w)=="table" and type(w.chronicle)=="table" and w.chronicle.entries
+    if not (entries and d and e.kind=="passage_ended" and m.reason=="expired" and d.mode=="schools") then return end
+    local v={work=0,guest=0,host=0}
+    local _,paid,last=expiry_account(w,e,d,entries,v)
+    if paid and paid>=2 and positive(v.work) and positive(v.guest) and positive(v.host) then
+        v.count,v.last=paid,last
+        return v
+    end
 end
 
 function M.expiry_prose(w,e)

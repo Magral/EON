@@ -977,15 +977,17 @@ local function create_planet_controls(self,g)
         label(rail_x,y-10,item,.31,ink)
         if active then title=item.title end
     end
+    local framing_node,framing_default
     local ground=require("pixel.scene").terrain_ground(self)
     if self.layer=="biome" or ground then
         local x=g.map_end-55
         on_layer(add_button(self,x,g.layer_y,102,32,nil,"planet_framing",not g.close_frame),"planet_controls")
-        on_layer(add_text(self,x,g.layer_y,ground and "НА ОРБИТУ" or g.close_frame and "ВЕСЬ ГЛОБУС" or "ПРИБЛИЗИТЬ",
+        framing_default=ground and "НА ОРБИТУ" or g.close_frame and "ВЕСЬ ГЛОБУС" or "ПРИБЛИЗИТЬ"
+        framing_node=on_layer(add_text(self,x,g.layer_y,framing_default,
             .46,g.close_frame and COLORS.migration or COLORS.selected),"planet_controls_text")
     end
     local cached={nodes={},buttons={},layer=self.layer,width=g.width,height=g.height,title=title,
-        close_frame=g.close_frame,pixel_ground=ground}
+        close_frame=g.close_frame,pixel_ground=ground,framing_node=framing_node,framing_default=framing_default}
     for i=button_start+1,#self.buttons do
         cached.buttons[#cached.buttons+1]=self.buttons[i]
     end
@@ -1011,6 +1013,10 @@ local function draw_planet_modes(self,g,legend)
             end
         end
         local paint=self.pixel_paint
+        if cached.transit_caption and (not paint or paint.cam.mode=="orbit" or paint.cam.mode=="ground") then
+            gui.set_text(cached.framing_node,cached.framing_default)
+            cached.transit_caption=nil
+        end
         if cached.title and (not paint or paint.cam.mode=="orbit") then
             legend="СЛОЙ: "..cached.title.."   ·   ПОСЕЛЕНИЯ: ЗОЛОТО"
         end
@@ -1024,7 +1030,8 @@ local function draw_planet_modes(self,g,legend)
     elseif self.history_visit and self.history_visit_kind=="TIDAL SURVEY" then
         legend="ДВА БЕРЕГА  ·  МЕТКИ ЗАМЕРА, НЕ МАРШРУТ"
     end
-    add_text(self,g.map_left+g.grid_width*.5,g.legend_y,legend,.49,COLORS.muted)
+    local node=add_text(self,g.map_left+g.grid_width*.5,g.legend_y,legend,.49,COLORS.muted)
+    if not modal then return node,self.planet_controls end
 end
 
 -- The original round globe already owns these two bounded textures. The
@@ -4376,7 +4383,10 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
                 tostring(disaster.wild_loss),tostring(disaster.extinctions and #disaster.extinctions)))
         end
     elseif milestone_kind then
-        draw_society_milestone(self,ix,heading-192,image_width,287,milestone_kind,milestone)
+        if not (event.kind=="era_transition" and require("scripts.chronicle_era_sites").draw(
+            self,event,milestone,ix,heading-192,image_width,287,{box=add_box,text=add_text,colors=COLORS})) then
+            draw_society_milestone(self,ix,heading-192,image_width,287,milestone_kind,milestone)
+        end
         if self.android_probe and self.last_society_milestone~=event then
             self.last_society_milestone=event
             print(("EON CHRONICLE SOCIETY MILESTONE id=%d kind=%s year=%d society=%s confirmed=%s archived=%s"):format(
@@ -5543,7 +5553,7 @@ local function rasterize_world_preview(regions, seed, biome_colors, size, row_ch
         biome_colors.ocean, true, nil, nil, nil, nil, row_checkpoint)
 end
 
-local function draw_world_preview(self, entry, slot, x, y, diameter)
+local function draw_world_preview(self, entry, slot, x, y, diameter, source_slot)
     local regions = entry.preview.regions
     local color_set = ProceduralIdentity.planet({
         meta = { seed = entry.seed },
@@ -5564,6 +5574,20 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
     self.archive_textures = self.archive_textures or {}
     self.archive_quick_textures=self.archive_quick_textures or {}
     self.archive_quick_failed=self.archive_quick_failed or {}
+    -- The archive draws every card before its dossier. The same full map
+    -- already exists (or is being prepared) in the selected card. Never
+    -- borrow by seed/year alone: require its exact slot, entry and surface.
+    local linked
+    if slot==ARCHIVE_DOSSIER_SLOT and type(source_slot)=="number" and source_slot>=1 and source_slot<ARCHIVE_DOSSIER_SLOT
+        and #regions==128 and self.world_slots and self.world_slots[source_slot]==entry then
+        local pending=self.archive_portrait_targets and self.archive_portrait_targets[source_slot]
+        if self.archive_textures[source_slot]==key or (pending and pending.entry==entry and pending.key==key) then
+            slot=source_slot
+            name="eon_archive_surface_"..slot
+            quick_name="eon_archive_quick_"..slot
+            linked=pending
+        end
+    end
     local outcome_world = slot == 0 and self.world or nil
     local previous = outcome_world and self.outcome_portrait_world == outcome_world
     local dossier = slot == ARCHIVE_DOSSIER_SLOT and entry or nil
@@ -5584,6 +5608,12 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
         if ready or previous or quick_ready then gui.set_texture(node,(ready or previous) and name or quick_name)
         else gui.set_enabled(node, false) end
         if not ready and #regions == 128 then
+            if linked then
+                -- Redrawing the scene discards its targets. Only this
+                -- current card's worker may update this companion node.
+                linked.companion={node=node,placeholder=placeholder}
+                return
+            end
             self.archive_portrait_targets = self.archive_portrait_targets or {}
             local snapshot=regions
             if slot>0 then
@@ -5597,7 +5627,7 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
                 quick_ready and "ДЕТАЛИЗАЦИЯ" or "ЗАГРУЗКА ОБЛИКА",.32,COLORS.text)
             self.archive_portrait_targets[slot] = {node=node, placeholder=placeholder, seed=entry.seed,year=entry.year,
                 loading=loading,quick_name=quick_name,key=key,texture=name,size=size,regions=snapshot,
-                biome_colors=biome_colors,world=outcome_world,dossier=dossier}
+                biome_colors=biome_colors,world=outcome_world,dossier=dossier,entry=entry}
         end
     end
 end
@@ -5641,12 +5671,16 @@ local function advance_archive_portrait(self)
     local ok,pixels=coroutine.resume(job.worker)
     if ok and coroutine.status(job.worker)~="dead" then return end
     self.archive_portrait_job=nil
+    local function present(view,texture)
+        gui.set_texture(view.node,texture)
+        gui.set_enabled(view.node,true)
+        if view.placeholder then gui.set_enabled(view.placeholder,false) end
+    end
     if job.quick then
         if ok and upload_texture(self,target.quick_name,ARCHIVE_QUICK_SIZE,ARCHIVE_QUICK_SIZE,pixels,job.key) then
             self.archive_quick_textures[job.slot]=job.key
-            gui.set_texture(target.node,target.quick_name)
-            gui.set_enabled(target.node,true)
-            if target.placeholder then gui.set_enabled(target.placeholder,false) end
+            present(target,target.quick_name)
+            if target.companion then present(target.companion,target.quick_name) end
             if target.loading then gui.set_text(target.loading,"ДЕТАЛИЗАЦИЯ") end
         else
             -- Keep the original bounded full job available after a failed quick upload.
@@ -5663,9 +5697,8 @@ local function advance_archive_portrait(self)
         self.archive_textures[job.slot]=job.key
         if job.slot==0 then self.outcome_portrait_world=target.world end
         if job.dossier then self.archive_dossier_texture_entry=job.dossier end
-        gui.set_texture(target.node,target.texture)
-        gui.set_enabled(target.node,true)
-        if target.placeholder then gui.set_enabled(target.placeholder,false) end
+        present(target,target.texture)
+        if target.companion then present(target.companion,target.texture) end
         if target.loading then gui.set_enabled(target.loading,false) end
         -- Only after the visible node switched to the sharp version is the
         -- temporary texture safe to release; no extra texture stays resident.
@@ -6288,7 +6321,7 @@ function ArchivePaint.dossier(self,g,entry,index,x,bottom,width,height)
         local planet_w=inner-(panel_w>0 and panel_w+6 or 0)
         local planet_x=x-(inner-planet_w)*.5
         draw_space(self,g,x,art_y,inner,art_h,vmath.vector4(.76,.86,1,1))
-        draw_world_preview(self,entry,ARCHIVE_DOSSIER_SLOT,planet_x,art_y,math.min(art_h-15,planet_w-18))
+        draw_world_preview(self,entry,ARCHIVE_DOSSIER_SLOT,planet_x,art_y,math.min(art_h-15,planet_w-18),index)
         if panel_w>0 then
             local px=x+inner*.5-panel_w*.5
             add_box(self,px,art_y,panel_w,art_h,COLORS.border)

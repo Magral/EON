@@ -15,6 +15,38 @@ def frame(line):
 def ready(r,seed,checkpoint=False):
     year,stamp,width=(150,'35f6f5c8',1200) if checkpoint else C[seed]
     assert (r['seed'],r['year'],r['season'],r['stamp'],r['w'],r['h'])==(seed,year,1,stamp,width,540),r
+def mature_pixels(png,marker,width,height,source):
+    # Match the user's actual painted facades against the real window, not a
+    # substitute composition. Ignore transparent padding and nearer house
+    # quads. A/B have several examples; C occurs only on the unique central lot.
+    prefix='mature:r29:pastoral:9:';assert marker.startswith(prefix),marker
+    rows=[];assets={};raw=sp.check_output(['convert',str(png),'-depth','8','rgb:-'],timeout=12)
+    assert len(raw)==width*height*3
+    for k,h,signature in [('a',145,'1cda595dfd3f178d2d2aad482cf053799b60749bb05e57041642b71e6c17298c'),('b',137,'3ccc0515d79371e4c777da88fc2aa007cf74dd4b8b9dd048d660ede271e2d5c3'),('c',205,'ff67e3284fca44b3a06f7ae6ccebe2320d113ad2224dc6e6b95b095f89a55b14')]:
+        f=source/f'mature_home_{k}.png';assert sha(f)==signature,(k,f)
+        pixels=sp.check_output(['convert',str(f),'-depth','8','rgba:-'],timeout=12)
+        assert len(pixels)==256*h*4;assets[k]=(pixels,h)
+    for spec in marker[len(prefix):].split(';'):
+        idx,k,x,y,w,h=spec.split(',');x,y,w,h=map(float,(x,y,w,h))
+        rows.append((int(idx),k,x-w/2,height-y-h/2,w,h))
+    assert sorted((i,k) for i,k,*_ in rows)==list(enumerate('cbababaaa',1))
+    best={}
+    for j,(idx,k,x,y,w,h) in enumerate(rows):
+        pix,sh=assets[k];pairs=[]
+        for iy in range(math.ceil(y+.08*h),math.floor(y+.88*h)):
+            for ix in range(math.ceil(x+.06*w),math.floor(x+.94*w)):
+                if any(xx<=ix+.5<xx+ww and yy<=iy+.5<yy+hh for _,_,xx,yy,ww,hh in rows[j+1:]):continue
+                off=4*(int((iy+.5-y)*sh/h)*256+int((ix+.5-x)*256/w))
+                if pix[off+3]<230:continue
+                t=(iy*width+ix)*3
+                pairs.append((sum(pix[off:off+3])/3,sum(raw[t:t+3])/3))
+        if len(pairs)<45:continue
+        av,bv=map(statistics.mean,zip(*pairs));aa=sum((u-av)**2 for u,v in pairs);bb=sum((v-bv)**2 for u,v in pairs)
+        if min(aa,bb)<25*len(pairs):continue
+        corr=sum((u-av)*(v-bv) for u,v in pairs)/math.sqrt(aa*bb)
+        if k not in best or corr>best[k]['correlation']:best[k]={'lot':idx,'pixels':len(pairs),'correlation':round(corr,4)}
+    assert set(best)==set('abc') and all(v['correlation']>.55 for v in best.values()),best
+    return {'atlas':'civic_mature_homes','matched_visible_plates':best,'lot_draw_order':[r[0] for r in rows]}
 def shell_pixels(png,info,width,height):
     # A real screenshot must contain both coloured feet and the water
     # visible in the measured transparent passage. Sample well inside the
@@ -176,6 +208,8 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None,continuous
                     meta['checkpoint_source']={'seed':69651375,'turn':12,'event':10,'region':40,'save_sha256':sha(checkpoint),
                             'final_fixture_year':246,'final_fixture_stamp':'47c75b3a'}
                     assert meta['checkpoint_source']['save_sha256']==before
+                if scene=='mature-r29-dwellings':
+                    meta['housing_native']=mature_pixels(png,r['extra'],width,540,out.parent/'eon-linux-two-proof-src/hybrid/civic_art')
                 if evidence is not None:meta['material_native']=evidence
                 if shell is not None:meta['shell_native']=shell_pixels(png,shell,width,540)
                 if ground is not None:meta['ground_native']=ground
@@ -222,6 +256,15 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None,continuous
                 snapshot('first-outcome-details')
                 tap('outcome_achievements')
                 assert r['extra']=='outcome:first:627:sustainable:overview:4' and sha(saves[0])==before,r
+                tap('view_civilization')
+                assert r['view']=='civilization' and 'settlement_region_29' in r['actions'],r
+                tap('settlement_region_29')
+                assert r['view']=='settlement' and r['extra'].startswith('mature:r29:pastoral:9:'),r
+                snapshot('mature-r29-dwellings')
+                tap('settlement_back')
+                assert r['view']=='civilization' and 'settlement_region_29' in r['actions'],r
+                tap('view_outcome')
+                assert r['view']=='outcome' and r['extra']=='outcome:first:627:sustainable:overview:4' and sha(saves[0])==before,r
                 return
 
             # All captures are still real clicks from a cold restored native save.
@@ -536,7 +579,7 @@ if __name__=='__main__':
     a.add_argument("--continuous-ground-proof",action="store_true")
     a.add_argument("--hazard-detail-proof",action="store_true")
     a.add_argument("head");a.add_argument("tree");a.add_argument("--relief-proof",action="store_true");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='f1f0b3d86aa320c5c8d783ae2fb6ba549431af4d'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='815a7e6f3307004b1717e1f7405404fe65ed1c34'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:

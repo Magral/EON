@@ -372,3 +372,11 @@ t=repl(t,a,'''
     end
 '''+a)
 civic.write_text(t)
+
+# Observe only actual new house nodes in the existing outcome-world visit.
+# The capture is after both old outcome PNGs. No control is injected.
+mature=src/"scripts/civic_mature_homes.lua"
+a=' gui.play_flipbook(node,f.id)'
+mature.write_text(repl(mature.read_text(),a,a+'''
+ if self.proof_mature then self.proof_mature[#self.proof_mature+1]={n=node,lot=place.q.id} end
+'''))

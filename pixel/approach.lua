@@ -35,7 +35,7 @@ end
 -- An explicit link from a historical chapter is a new destination,
 -- unlike an ordinary ascent, which must keep the panned coordinates.
 function M.focus(a,world,region)
- a.return_site=nil
+ a.return_site,a.preload_bookmark=nil,nil
  local x,y,z=Observe.xyz(world.planet.map,region)
  set_direction(a,vmath.vector3(x,y,z))
  if a.stream then Stream.clear(a.stream) end
@@ -44,15 +44,22 @@ function M.focus(a,world,region)
  a.x,a.z,a.wantx,a.wantz,a.surface_y=0,0,0,0,0
  a.mark_opacity=0
 end
+-- UI progress counts committed centre-ring tiles, never estimates wall time.
+-- Once the ring is ready or blending has started this is no longer a cancel.
+function M.prepared(a)
+ if a and a.mode=="down" and not a.fly and a.blend==0 and a.stream
+    and not a.stream.ready and not a.stream.dead then return a.stream.prepared or 0 end
+end
 function M.toggle(a,world,region,snapshot)
  if a.mode=="orbit" then
   local x,y,z=Observe.xyz(world.planet.map,region)
   local anchor=vmath.vector3(x,y,z)
   local visit=a.return_site
-  a.return_site=nil
+  a.return_site,a.preload_bookmark=nil,nil
   local px,pz=0,0
   a.close_zoom=close_zoom(world,region)
   if visit and visit.world==world and visit.region==region.id then
+   a.preload_bookmark=visit
    anchor,px,pz=visit.anchor,visit.x,visit.z
    a.close_zoom=visit.close_zoom or a.close_zoom
   end
@@ -88,6 +95,14 @@ function M.toggle(a,world,region,snapshot)
   print(("EON PIXEL APPROACH seed=%d year=%d sector=%d lat=%.3f lon=%.3f"):format(
       world.meta.seed,world.meta.year,region.id,a.target_pitch*180/math.pi,a.target_yaw*180/math.pi))
   return true
+ elseif M.prepared(a)~=nil then
+  if not Stream.abandon_preload(a.stream) then return false end
+  -- A second visit may have started from a genuinely panned bookmark.
+  -- Cancel to the *original* pose and retain that bookmark for retry.
+  a.stream,a.return_site,a.preload_bookmark=nil,a.preload_bookmark,nil
+  a.cancel_yaw,a.cancel_pitch,a.cancel_zoom=a.yaw,a.pitch,a.zoom
+  a.t,a.fly,a.mark_opacity,a.mode=0,nil,0,"cancel"
+  return true
  elseif a.mode=="ground" then
   local aim=Patch.direction(a.stream.ctx,a.x,a.z)
   a.return_site={world=world,region=region.id,anchor=a.stream.ctx.dir,x=a.x,z=a.z,close_zoom=a.close_zoom}
@@ -117,7 +132,7 @@ function M.step(a,dt,paused)
      print(("EON PIXEL CLIMATE GROUND h=%.3f cover=%.3f"):format(f.h,f.cover))
     end
     a.surface_y=Stream.height(a.stream,a.x,a.z) or 0
-    a.fly=0
+    a.fly,a.preload_bookmark=0,nil
    end
   else
    a.fly=a.fly+dt
@@ -148,6 +163,16 @@ function M.step(a,dt,paused)
   local height=Stream.height(a.stream,a.x,a.z)
   if height then a.surface_y=mix(a.surface_y or height,height,1-math.exp(-7*dt)) end
   a.zoom=MATCH_UP
+ elseif a.mode=="cancel" then
+  a.t=a.t+dt
+  local t=a.t/.56
+  if t>=1 then
+   a.yaw,a.pitch,a.zoom,a.mode=a.from_yaw,a.from_pitch,a.from_zoom,"orbit"
+   return true,true
+  end
+  a.yaw=mix(a.cancel_yaw,a.from_yaw,smooth(t))
+  a.pitch=mix(a.cancel_pitch,a.from_pitch,smooth(t))
+  a.zoom=optical(a.cancel_zoom,a.from_zoom,t)
  elseif a.mode=="up" then
   a.t=a.t+dt
   local t=a.t

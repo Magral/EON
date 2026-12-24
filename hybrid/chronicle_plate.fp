@@ -424,8 +424,34 @@ void main(){
             meadow+=nearSite*land*(.15*(grade-.48)+.09*(folds-.42));
             soften=mix(aa,.011+.009*folds,nearSite);
         }
+        bool livedMeadow=plate_view.w< -1.30 && plate_view.w> -1.45;
+        if(livedMeadow){
+            // Open stepped ground, not buildings, fields or roads. Draw mineral
+            // flecks and wind-worn shallow facets only on the present slope.
+            // Moisture changes the earth colour. Actual sparse biomass here
+            // must not turn a damp place into a dense lawn.
+            float wet=clamp((.96-land.r)/.47,0.,1.);
+            float living=clamp(trees/.19,0.,1.);
+            float dep=clamp((hill-y)*2.8,0.,1.);
+            vec2 along=vec2(u*7.4+y*4.9,y*21.-u*1.9);
+            float stratum=brush(along);
+            float fracture=brush(along*3.1+vec2(stratum*.55,cloud*.65));
+            float plane=smoothstep(.375,.51,stratum+.25*(fracture-.5));
+            float crust=smoothstep(.55,.75,brush(vec2(u*112.-y*22.,y*176.)));
+            float shaft=smoothstep(.48,.78,brush(vec2(u*3.1+y*1.5,y*6.6+k)));
+            vec3 dry=mix(vec3(.58,.443,.277),vec3(.454,.405,.306),wet);
+            vec3 grassTint=mix(vec3(.452,.418,.235),vec3(.314,.423,.244),wet);
+            vec3 earth=mix(dry,grassTint,living*(.35+.55*shaft));
+            vec3 stone=earth*(.80+.19*plane+.16*shaft+.09*fracture);
+            stone+=vec3(.11,.081,.043)*crust*(.32+.68*dep);
+            stone+=vec3(.067,.041,.018)*smoothstep(.48,.51,stratum)*(1.-smoothstep(.51,.56,stratum));
+            stone=mix(stone,vec3(.61,.55,.42),.20*(1.-dep));
+            meadow=mix(meadow,stone,.68+.23*nearSite);
+            soften=aa; // keep the actual skyline, not an airbrushed ochre shelf
+        }
         c=mix(c,meadow,smoothstep(-soften,soften,field-y));
         vec3 nearshade=mix(vec3(.018,.056,.095),land,.14*strokes+.09*tooth+y);
+        if(livedMeadow) nearshade=mix(meadow*.68,vec3(.20,.24,.18),.22+.16*tooth);
         c=mix(c,nearshade,smoothstep(-aa,aa,nearbank+.044*grass-y));
     }
     if(plate_view.w>1.5){

@@ -34,6 +34,28 @@ void main() {
     float grain=wash(vec2(x*12.+k*10.,y*16.));
     float tooth=wash(vec2(x*34.+y*4.,y*63.+k*77.));
     float ink=.010*(grain-.5)+.004*(tooth-.5);
+    if(water< -3.5) {
+        // Contact of one measured occupied lot. Coordinates in house
+        // width/height, relative to its actual ground anchor. The soft
+        // shadow falls towards the viewer and away from the meadow sun.
+        float xx=x*.825, yy=(y-.5)*.33-.038;
+        float fall=clamp(-yy/.15,0.,1.);
+        float castX=xx+site_light.x*(.030+.19*fall);
+        float bevel=.017*(grain-.5)+.011*(tooth-.5);
+        float side=1.-smoothstep(.40,.56+bevel,abs(castX));
+        float nearFoot=1.-smoothstep(.055,.218,min(abs(xx-site_light.y),abs(xx-site_light.z)));
+        float penumbra=side*(1.-smoothstep(-.018,.068,yy))*
+            smoothstep(-.166+bevel,-.091+bevel,yy)*(.48+.25*grain);
+        float base=nearFoot*(1.-smoothstep(.008,.047,abs(yy)))*.44;
+        float wear=(1.-smoothstep(.48,.66,abs(xx)))*
+            (1.-smoothstep(.040,.116+bevel,abs(yy)))*(.14+.19*grain);
+        vec3 clay=pigment.rgb+vec3(.11,.085,.057)*(tooth-.35);
+        float shadow=clamp(penumbra+base,0.,.86)*(1.-building.w*.19);
+        vec3 dirt=mix(clay,vec3(.093,.093,.083),shadow*.90);
+        float opacity=clamp(wear+shadow*.67,0.,.82);
+        out_fragColor=vec4(dirt*opacity,opacity);
+        return;
+    }
     if(water< -2.5) {
         // Broad planted-to-bare soil transition in the same projected space.
         // Left/right front/rear bounds come from the already drawn lot plan.

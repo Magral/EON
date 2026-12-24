@@ -27,6 +27,26 @@ local function fitted_radius(full, orbit, zoom)
  -- presentation size before the world/ground overlap to keep the close-up.
  return Flight.mix(orbit,full,Flight.ease(((zoom or 1)-1)/.64))
 end
+-- Reuse the two existing text nodes. No GUI rebuild, new texture, or
+-- unchanged orbit bake just to advance one committed tile in the readout.
+local function sync_transit(p)
+ if not p.transit_legend then return end
+ local c=p.cam
+ local count=Camera.prepared(c)
+ local status=count or c.mode
+ local controls=p.transit_controls
+ if status==p.transit_status then return end
+ p.transit_status=status
+ local action,legend
+ if count~=nil then action,legend="ОТМЕНИТЬ","ГОТОВИМ ПОВЕРХНОСТЬ  ·  "..count.."/9"
+ elseif c.mode=="down" then action,legend="СПУСК…","СПУСК К ПОВЕРХНОСТИ"
+ elseif c.mode=="up" or c.mode=="cancel" then action,legend="ВОЗВРАТ…","ВОЗВРАТ НА ОРБИТУ"
+ else return end
+ gui.set_text(p.transit_legend,legend)
+ if controls and controls.framing_node and controls.transit_caption~=action then
+  controls.transit_caption=action;gui.set_text(controls.framing_node,action)
+ end
+end
 local function frame_aspect(cam,paint,radius)
  -- Match the available left panel: leave the controls and sidebar intact.
  local max_aspect=math.max(1,math.min(1.46,paint.available_width/(radius*2.24)))
@@ -431,7 +451,7 @@ function M.tick(self,dt)
    paint.cam.aspect=aspect
    gui.set_size(self.pixel_map_node,vmath.vector3(radius*2.24*aspect,radius*2.24,0))
   end
-  sync_backdrop(paint)
+  sync_backdrop(paint);sync_transit(paint)
   request(self,paint.cam,false);show_marker(paint)
  end
  local ice=M.ground_ice(self)
@@ -504,7 +524,8 @@ function M.draw(self,g,a)
   if self.layer=="migration" then legend="ПОТОКИ ВИДНЫ С ОРБИТЫ" end
   if self.layer=="species" then legend="АРЕАЛ ВИДЕН С ОРБИТЫ" end
   if overlay then legend="ВЫБРАННЫЙ СЛОЙ ВИДЕН С ОРБИТЫ" end
-  a.modes(self,g,legend)
+  paint.transit_legend,paint.transit_controls=a.modes(self,g,legend)
+  sync_transit(paint)
   show_marker(paint);return true
  end
  local function point(id)

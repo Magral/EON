@@ -93,7 +93,7 @@ local function exchange(w,region,projects,passages,items,active)
         return {id=d.id,region=region,rows=rows,nexts=nexts,
             note="Договор по этой поддержке не открыт."}
     end
-    local sig,last,last_use,raw_seen=nil,nil,nil,{}
+    local sig,last,last_use,previous_use,raw_seen=nil,nil,nil,nil,{}
     for _,p in ipairs(passages) do
         local a=p.data
         if a and a.project==d.id then
@@ -103,7 +103,7 @@ local function exchange(w,region,projects,passages,items,active)
             if last and p.year<last.year then return end
             raw_seen[p.ref]=true
             if p.kind=="passage_signed" then if sig then return end;sig=p end
-            if p.kind=="passage_traded" or p.kind=="passage_trained" then last_use=p end
+            if p.kind=="passage_traded" or p.kind=="passage_trained" then previous_use,last_use=last_use,p end
             last=p
         end
     end
@@ -146,6 +146,17 @@ local function exchange(w,region,projects,passages,items,active)
         if last.kind=="passage_ended" or last.kind=="passage_refused" or last.kind=="passage_unused" then
             local retained=archive(w,last,"passage")
             if not (retained and retained.data.measure.reason==a.measure.reason) then return end
+            if last.kind=="passage_ended" and a.measure.reason=="expired" and previous_use and last_use
+                and last_use.kind=="passage_trained" then
+                local visits=Contract.expired_visit_totals(w,retained)
+                if visits and visits.last==last_use.year then
+                    -- Replace the one-visit receipt in place: the layout, controls,
+                    -- offer status and timing cannot change as the count grows.
+                    rows[#rows]={heading=("ЗАНЯТИЙ: %d • %d–%d ГГ."):format(visits.count,visits.first,visits.last),
+                        body="Исследования +"..num(visits.work)..". Материалы: гости −"..num(visits.guest)
+                            .."; хозяева −"..num(visits.host).."."}
+                end
+            end
         end
         rows[#rows+1]={heading=stage.." • "..last.year.." ГОД",body=body}
     end

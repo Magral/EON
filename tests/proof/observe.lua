@@ -107,8 +107,54 @@ do (function()
         end
         return "equipment:lineage.civilization_1.17:163+177"
     end
+    -- Read the real retained buildings, not a reconstruction rendered by the observer.
+    -- Place ids are from the draw entry point. The expected identities below were
+    -- checked against the ordinary saved town, independently of the material code.
+    local function mature_housing(s,ww,hh,words,found,count)
+        local w=s.world;local rows=s.proof_mature
+        if not (rows and #rows==9 and ww==1200 and hh==540 and not s.outcome_live and s.settlement_return_view=="civilization"
+            and not (s.creator_modal or s.outcome_modal or s.legacy_modal) and found.settlement_back
+            and count(words,"ПОСЕЛЕНИЕ  ·  РЕГИОН 29")==1 and count(words,"94 ЖИТ.")==1
+            and count(words,"ЖИТЕЛИ  ·  РЕКОНСТРУКЦИЯ")==1) then return end
+        local t,c=EON.Civilization.region(w,29);local r=w.planet.map.regions[29]
+        if not(t and c and t.id=="settlement_1" and c.id=="civilization_1" and t.civilization_id==c.id
+            and c.species_id=="grazer" and c.subsistence=="pastoral" and r.biome=="grassland"
+            and c.technology.era==4 and c.technologies[4]=="urbanism" and c.science.discoveries.engineering==259
+            and t.population>93.97 and t.population<94 and w.planetary.outcome.year==627 and not w.planetary.observing) then return end
+        local ids="cbababaaa"
+        local heights={a=145,b=137,c=205};local seen,live,values={},{},{}
+        for _,n in ipairs(s.nodes) do live[n]=true end
+        -- All nine facades must lie inside one retained viewport stencil;
+        -- the camera may move the composition, but never invent/move a lot.
+        local clip=gui.get_parent(rows[1].n)
+        if not (clip and live[clip] and gui.is_enabled(clip,true) and not gui.get_parent(clip)
+            and gui.get_clipping_mode(clip)==gui.CLIPPING_MODE_STENCIL
+            and not gui.get_clipping_visible(clip) and not gui.get_clipping_inverted(clip)) then return end
+        local center,window=gui.get_screen_position(clip),gui.get_size(clip)
+        if not(math.abs(center.x-600)<.5 and math.abs(center.y-272)<.5
+            and math.abs(window.x-1146.8)<.5 and math.abs(window.y-340)<.5) then return end
+        for _,p in ipairs(rows) do
+            local n,id=p.n,p.lot
+            if not (type(id)=="number" and id%1==0 and id>=1 and id<=9 and not seen[id] and live[n]
+                and gui.is_enabled(n,true) and gui.get_visible(n) and gui.get_parent(n)==clip) then return end
+            local k=ids:sub(id,id);local at,sz,scale=gui.get_screen_position(n),gui.get_size(n),gui.get_scale(n)
+            local frame=gui.get(n,"home_frame")
+            if not (gui.get_material(n)==hash("civic_painted_home") and frame
+                and math.abs(frame.x-at.x)<.5 and math.abs(frame.y-at.y)<.5
+                and math.abs(frame.z-sz.x)<.5 and math.abs(frame.w-sz.y)<.5
+                and gui.get_texture(n)==hash("civic_mature_homes") and gui.get_flipbook(n)==hash("mature_home_"..k)
+                and math.abs(scale.x-1)<.01 and math.abs(scale.y-1)<.01 and gui.get_color(n).w>.95
+                and sz.x>0 and math.abs(sz.y/sz.x-heights[k]/256)<.002 and sz.x>=55
+                and at.x-sz.x/2>=center.x-window.x/2 and at.x+sz.x/2<=center.x+window.x/2
+                and at.y-sz.y/2>center.y-window.y/2 and at.y+sz.y/2<center.y+window.y/2) then return end
+            seen[id]=true;values[#values+1]=("%d,%s,%.3f,%.3f,%.3f,%.3f"):format(id,k,at.x,at.y,sz.x,sz.y)
+        end
+        return "mature:r29:pastoral:9:"..table.concat(values,";")
+    end
     local original=render
     render=function(s)
+        s.proof_mature=s.world and s.world.meta.seed==20841071 and s.world.meta.year==627
+            and s.view=="settlement" and s.settlement_region==29 and {} or nil
         s.proof_texts={}
         _G.eon_proof_plates={}
         _G.eon_proof_risen={}
@@ -343,7 +389,7 @@ do (function()
         end
         local local_person=v and local_wardrobe()
         if local_person then colony="r81:138+147";who=local_person end
-        local extra="-"
+        local extra=mature_housing(s,ww,hh,words,found,count) or "-"
         if s.world.meta.seed==20841071 and s.view=="outcome" and not s.outcome_live
             and not (s.creator_modal or s.legacy_modal or s.outcome_modal) then
             local info=EON.Planetary.summary(s.world)

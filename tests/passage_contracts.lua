@@ -591,6 +591,14 @@ assert(mt:find("Получено",1,true) and mt:find("казны",1,true) and n
 assert(st:find("Исследования +",1,true) and not st:find("Получено",1,true))
 local _,ft=card(failed,12)
 assert(ft:find("НЕ ЗАВЕРШЕНО",1,true) and ft:find("1 из 2",1,true) and ft:find("0,04",1,true) and ft:find("Договор по этой поддержке не открыт",1,true))
+local visited,summary=card(used_up,60)
+local total="Исследования +0,4278. Материалы: гости −0,24; хозяева −0,12."
+assert(#visited.rows==5 and visited.rows[4].heading=="ЗАНЯТИЙ: 3 • 493–495 ГГ."
+    and visited.rows[4].body==total and not summary:find("Исследования +0,1426",1,true))
+local partial_log=copy(used_up)
+find(ledger(partial_log),"kind","passage_trained").data.measure.work=.5
+local _,partial_text=card(partial_log,60)
+assert(not partial_text:find("ЗАНЯТИЙ:",1,true) and partial_text:find("ИСПОЛНЕНА РАБОТА • 495 ГОД",1,true))
 local _,dt=card(dry_end,92)
 assert(dt:find("ПРАВО УТРАЧЕНО",1,true) and not dt:find("ИСПОЛНЕНА РАБОТА",1,true))
 E.Chronicle.collect(r)
@@ -621,6 +629,10 @@ local function ui_card(world,region,width)
     draw();assert(buttons.projects_open);Panel.action(s,"projects_open",no_save);draw()
     assert(buttons.projects_choice_card);Panel.action(s,"projects_choice_card",no_save);draw()
     assert(buttons.projects_list and table.concat(texts,"|"):find("ПОСЛЕДСТВИЯ МОЕГО ВЫБОРА",1,true))
+    if world==used_up then
+        local shown=table.concat(texts,"|")
+        assert(shown:find("ЗАНЯТИЙ: 3 • 493–495 ГГ.",1,true) and shown:find(total,1,true))
+    end
     if buttons.projects_choice_next_1 then
         Panel.action(s,"projects_choice_next_1",no_save)
         assert(s.projects_sheet.quote and s.projects_sheet.quote.project==mc.id)
@@ -630,7 +642,7 @@ local function ui_card(world,region,width)
 end
 gui={set_size=function()end,set_line_break=function()end};vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
 for _,width in ipairs{960,1200} do
-    ui_card(w,60,width);ui_card(m,60,width);ui_card(s,60,width);ui_card(failed,12,width);ui_card(dry_end,92,width)
+    ui_card(w,60,width);ui_card(m,60,width);ui_card(s,60,width);ui_card(failed,12,width);ui_card(dry_end,92,width);ui_card(used_up,60,width)
 end
 print("CHOICE CARD VERIFIED", "two ordinary widths, material/education branches, failure/expiry/refusal, read-only quote navigation")
 
