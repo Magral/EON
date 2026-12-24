@@ -83,6 +83,17 @@ do (function()
             local pt=gui.get_screen_position(k.node)
             if pt.x>=0 and pt.x<ww and pt.y>=0 and pt.y<hh then resident="r97:filter_a_risen" end
         end
+        if s.world.meta.seed==3874973 and s.selected_region==101 and s.history_visit==147 and s.view=="map"
+            and require("pixel.scene").ground(s) and found.settlement_local
+            and not (s.creator_modal or s.legacy_modal or s.outcome_modal) then
+            local cam=s.pixel_paint and s.pixel_paint.cam
+            local stream=cam and cam.stream
+            local n=stream and stream.proof_nornik
+            if n and n.town=="settlement_3" and n.draw_revision==stream.town_draw_revision and stream.town_revision==stream.revision
+                and stream.town_world==s.world and stream.town_year==s.world.meta.year
+                and stream.town_resident_vertices>=n.count and n.count>=1371
+                and (cam.x-n.x)^2+(cam.z-n.z)^2<28^2 then resident="r101:burrow_upright" end
+        end
         local colony="-"
         local proof=_G.eon_proof_colony;_G.eon_proof_colony=nil
         local state=s.colony_page;local ct=state and state.tree
@@ -155,6 +166,19 @@ do (function()
         local local_person=v and local_wardrobe()
         if local_person then colony="r81:138+147";who=local_person end
         local extra="-"
+        if s.world.meta.seed==3874973 and s.view=="technology" and s.epoch_equipment
+            and s.epoch_equipment.world==s.world and s.epoch_equipment.society.id=="civilization_1"
+            and count(words,"КАК МЕНЯЛАСЬ ОСНАСТКА")==1 and count(words,"ОБЛИК  ·  Кает")==1
+            and count(words,"ГОД 163  ·  РОД")==1 and count(words,"ГОД 177  ·  ОБЩЕСТВО")==1 then
+            local m,c=0,0
+            for _,p in ipairs(plates) do
+                if p.who=="lineage.civilization_1.17" and p.key==873500867 and p.atlas==hash("figure_filter_risen") then
+                    if p.year==163 and p.source==178 and p.sprite=="citizen_filter_risen_metal" and p.flip==hash(p.sprite) then m=m+1 end
+                    if p.year==177 and p.source==227 and p.sprite=="citizen_filter_risen_city" and p.flip==hash(p.sprite) then c=c+1 end
+                end
+            end
+            if m==1 and c==1 then extra="equipment:lineage.civilization_1.17:163+177" end
+        end
         if s.world.meta.seed==3874973 and s.view=="history" and s.history_filter=="prologue" and not s.history_event
             and found.history_event_19 and found.history_event_55 and found.history_event_98 and found.history_event_118
             and found.history_filter_all and count(words,"ПРОЛОГ · ИЗБРАННОЕ")==1 then

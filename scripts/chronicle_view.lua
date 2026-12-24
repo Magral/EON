@@ -593,7 +593,7 @@ function M.disaster(world,e)
     for _,id in ipairs(row.extinctions) do names[#names+1]=SpeciesNames.display(world.meta.seed,id) end
     local loss=row.wild_population_loss
     return {
-        title=title,confirmed=true,native_id=row.id,region_count=#row.region_ids,region_labels=range_label(row.region_ids),grid=grid,
+        title=title,confirmed=true,hazard_kind=row.kind,incident_year=row.year,strength=row.intensity,native_id=row.id,region_count=#row.region_ids,region_labels=range_label(row.region_ids),grid=grid,
         intensity=row.intensity>0 and row.intensity<.0005 and "< 0,001" or number_label(row.intensity,3),
         wild_loss=loss>0 and loss<.005 and "< 0,01" or number_label(loss,2),
         extinctions=names,

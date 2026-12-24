@@ -18,6 +18,7 @@ local KnowledgeProjects=require "scripts.knowledge_project_link"
 local PairView=require "scripts.house_situation_panel"
 local Strategic=require "scripts.strategic_projects"
 local ChoiceCard=require "scripts.project_choice_card"
+local ChoiceSheet=require "scripts.project_choice_sheet"
 local M={}
 local stages={strategic_supported="ПОДДЕРЖАН",strategic_work="РАБОТЫ ИДУТ",
     strategic_finished="ЗАВЕРШЁН",strategic_failed="НЕ ЗАВЕРШЁН",
@@ -640,8 +641,7 @@ end
 -- Keep the footer clear even if all four real knowledge fields can be
 -- offered alongside materials. A generated quote is not a fixed two-item list.
 local function choice_page(card,requested)
-    local height=444-115-#card.rows*50-(card.note and 31 or 0)
-    local limit=math.max(1,math.min(3,math.floor(height/52)))
+    local limit=ChoiceSheet.page_size(card)
     local pages=math.max(1,math.ceil(#card.nexts/limit))
     local page=math.max(1,math.min(pages,requested or 1))
     return page,pages,(page-1)*limit+1,math.min(page*limit,#card.nexts)
@@ -720,22 +720,7 @@ function M.draw(s,g,u)
     if p.choice_card_open and card then
         local page,pages,first,last=current_choice_page(s,p,card)
         p.choice_card_page=page
-        local x,top,bottom,w=scene(s,g,u,math.min(444,115+#card.rows*50+math.max(0,last-first+1)*52+(card.note and 31 or 0)))
-        u.text(s,x,top-23,"ПОСЛЕДСТВИЯ МОЕГО ВЫБОРА   /   РЕГИОН "..p.region,.55,c.selected)
-        u.text(s,x,top-45,card.label.." · время стоит",.46,c.muted)
-        local y=top-76
-        for _,r in ipairs(card.rows) do
-            u.text(s,x,y,r.heading,.45,c.accent)
-            text(s,u,x,y-19,w-54,r.body,.50,c.text)
-            y=y-50
-        end
-        if card.note then text(s,u,x,y,w-52,card.note,.48,c.muted);y=y-31 end
-        for i=first,last do
-            local q=card.nexts[i]
-            u.button(s,x,y,math.min(w-48,474),29,q.heading,"projects_choice_next_"..i,false)
-            text(s,u,x,y-24,w-54,q.body,.43,c.muted)
-            y=y-52
-        end
+        local x,bottom,w=ChoiceSheet.draw(s,g,u,scene,p,card,items,first,last)
         if #cards>1 and pages>1 then
             local wing=math.min(180,(w-54)/3)
             u.button(s,x-wing-6,bottom+23,wing,32,"К СПИСКУ","projects_list",false)

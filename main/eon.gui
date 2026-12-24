@@ -95,6 +95,11 @@ materials {
   material: "/hybrid/chronicle_plate.material"
 }
 
+materials {
+  name: "chronicle_hazard"
+  material: "/hybrid/chronicle_hazard.material"
+}
+
 textures {
   name: "alpine_kit"
   texture: "/hybrid/alpine_kit.atlas"

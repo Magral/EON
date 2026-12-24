@@ -65,3 +65,17 @@ text=repl(text,a,"            local shown="+a.strip()+"""
 """)
 gui.write_text(text)
 (src/"scripts/two_worlds_local.lua").write_text((here/"two_worlds.lua").read_text())
+
+# Observe actual emitted nornik vertices in the already uploaded towns buffer.
+# Disposable instrumentation only, reset whenever the streamed mesh is rebuilt.
+towns=src/"pixel/towns.lua"
+t=towns.read_text()
+t=repl(t," s.town_ground_supported=false"," s.town_ground_supported=false\n s.proof_nornik=nil")
+a="    illustrated=illustrated+#shown"
+t=repl(t,a,a+"""
+    if world.meta.seed==3874973 and world.meta.year==182 and t.region_id==101 and t.id=="settlement_3"
+        and token.id=="burrower" and shape=="burrow_upright" and #shown==1 and #vertices-before>=1371 then
+      s.proof_nornik={town=t.id,count=#vertices-before,x=shown[1].x,z=shown[1].z,draw_revision=(s.town_draw_revision or 0)+1}
+    end
+""")
+towns.write_text(t)

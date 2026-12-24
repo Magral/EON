@@ -77,6 +77,55 @@ void main(){
     float aa=max(.0005,fwidth(y)*.80);
     vec3 land=plate_land.rgb;
     float trees=plate_land.a;
+    if(plate_view.w>6.5){
+        // Civic archive emblems. These are editorial signs for verified
+        // political forms, not invented artefacts or architectural evidence.
+        vec2 q=(p-.5)*vec2(a,1.);
+        float paper=brush(q*vec2(23.,31.));
+        float r=length(q);
+        vec3 base=vec3(.034,.064,.082)+land*(.046+.05*paper);
+        float edge=min(min(p.x,1.-p.x)*a,min(y,1.-y));
+        float frame=stroke(edge,.025,.004,aa);
+        float ring=stroke(r,.346,.016,aa)+stroke(r,.302,.008,aa);
+        float inner=1.-smoothstep(.338,.349,r);
+        float groove=stroke(abs(q.y),.24,.006,aa)*(1.-smoothstep(.31,.36,abs(q.x)));
+        float sig=0.;
+        if(k<1.5){
+            sig=stroke(r,.158,.008,aa);
+            for(int i=0;i<6;i++){
+                float angle=float(i)*1.0472;
+                vec2 d=q-vec2(cos(angle),sin(angle))*.195;
+                sig=max(sig,1.-smoothstep(.034,.047,length(d)));
+            }
+        }else if(k<2.5){
+            vec2 b=abs(q);
+            sig=stroke(max(b.x,b.y),.165,.014,aa);
+            sig=max(sig,stroke(b.x+.6*b.y,.135,.009,aa)*(1.-smoothstep(.11,.14,b.y)));
+            sig=max(sig,stroke(max(b.x,b.y),.054,.013,aa));
+        }else if(k<3.5){
+            for(int i=0;i<3;i++){
+                float angle=1.5708+float(i)*2.0944;
+                vec2 d=q-vec2(cos(angle),sin(angle))*.126;
+                sig=max(sig,stroke(length(d),.086,.015,aa));
+            }
+        }else{
+            float stem=stroke(q.x,0.,.012,aa)*smoothstep(-.17,-.09,q.y)*(1.-smoothstep(.10,.18,q.y));
+            float bars=stroke(q.y,-.067,.01,aa)*(1.-smoothstep(.14,.155,abs(q.x)));
+            float linked=stroke(abs(q.x),.135,.011,aa)*smoothstep(-.165,-.126,q.y)*(1.-smoothstep(-.066,-.05,q.y));
+            float crown=stroke(abs(q.x)+abs(q.y-.13),.082,.013,aa);
+            float points=stroke(length(vec2(abs(q.x)-.135,q.y+.16)),.039,.012,aa);
+            sig=max(max(stem,bars),max(max(linked,crown),points));
+        }
+        float flourish=stroke(abs(q.y)+.22*abs(q.x),.24,.008,aa)*smoothstep(.37,.45,abs(q.x))*(1.-smoothstep(.77,1.05,abs(q.x)));
+        float tooth=brush(q*vec2(98.,51.));
+        vec3 patina=mix(land*.36,land*(.72+.24*tooth),smoothstep(.26,.65,paper));
+        vec3 ink=clamp(base+land*(.25*frame+.14*groove+.17*flourish),0.,1.);
+        ink=mix(ink,base+patina*.27,inner*.78);
+        ink+=patina*(.51*ring+.91*sig);
+        ink+=vec3(.12,.14,.12)*sig;
+        out_fragColor=vec4(clamp(ink,0.,1.),1.);
+        return;
+    }
     if(plate_view.w>5.5){
         // Editorial ink: crisp ornament and a symbolic mark, no depiction.
         vec2 q=(p-vec2(.5,.5))*vec2(a,1.);

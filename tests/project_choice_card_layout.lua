@@ -11,7 +11,9 @@ local function copy(t)
 end
 return function(world,region,partner)
     local previous_gui,previous_vmath=gui,vmath
-    gui={set_size=function()end,set_line_break=function()end}
+    gui={PIVOT_W="W",PIVOT_E="E",set_size=function()end,set_line_break=function()end,
+        set_pivot=function(n,v)n.pivot=v end,set_material=function(n,v)n.material=v end,
+        set=function(n,k,v)n[k]=v end,set_texture=function()end,play_flipbook=function()end,set_scale=function()end}
     vmath={vector3=function(...)return {...}end,vector4=function(...)return {...}end}
     local function no_save() error("read-only choice navigation attempted a save") end
     local before=assert(E.Save.boundary_stamp(world))
@@ -27,11 +29,11 @@ return function(world,region,partner)
             View.entries(source,region),T.running_projects(source,region)))
         assert(#card.nexts==n)
         local s={world=source,world_index=1,selected_region=region,turn_clock=true,view="map",layer="biome",buttons={}}
-        local texts,buttons
+        local texts,buttons,boxes
         local function draw()
-            texts,buttons={},{};s.buttons={}
+            texts,buttons,boxes={},{},{};s.buttons={}
             Panel.draw(s,{width=width,height=540,margin=17,side_left=654,side_width=280},{
-                colors={},box=function()return {}end,
+                colors={},box=function(_,x,y,w,h)local b={x=x,y=y,w=w,h=h};boxes[#boxes+1]=b;return b end,
                 text=function(_,x,y,v,scale)local t={x=x,y=y,value=v,scale=scale};texts[#texts+1]=t;return t end,
                 button=function(_,x,y,ww,hh,v,key)local b={x=x,y=y,w=ww,h=hh,v=v};buttons[key]=b;return b end})
         end
@@ -43,9 +45,29 @@ return function(world,region,partner)
         local function clean()
             local back=assert(buttons.projects_list)
             local top=back.y+back.h*.5
+            local by_text={};for _,t in ipairs(texts) do by_text[t.value]=t end
+            assert(by_text[card.label] and by_text[card.label].scale>=.70)
+            assert(by_text["ВРЕМЯ СТОИТ"] and by_text["СРЕДА РЕГИОНА · "..s.world.meta.year.." Г."])
+            local arts=0
+            for _,b in ipairs(boxes) do if b.material=="chronicle_plate" then
+                assert(b.plate_view and b.plate_land and b.w/b.h==b.plate_view[3]);arts=arts+1
+            end end
+            assert(arts==1)
+            assert(by_text["ДОСТУПНО СЕЙЧАС"] and by_text["ОТКРЫТЬ УСЛОВИЯ"])
+            for i,r in ipairs(card.rows) do
+                local h,b=assert(by_text[r.heading]),assert(by_text[r.body])
+                assert(h.x==b.x and h.pivot=="W" and b.pivot=="W" and h.y>b.y and b.scale>=.54)
+                if i>1 then assert(by_text[card.rows[i-1].body].y>h.y) end
+            end
             for key,button in pairs(buttons) do
                 if key:match("^projects_choice_next_%d+$") then
-                    assert(button.y-button.h*.5>top+12)
+                    assert(button.y-button.h*.5>top+12 and button.w>=474 and button.h>=44)
+                    local i=tonumber(key:match("(%d+)$"))
+                    local title=assert(by_text[card.nexts[i].heading])
+                    if n==2 and i==1 then assert(by_text["До 0,3 ед. из региона 59. Поставка по отдельному заказу."]) end
+                    if n==2 and i==2 then assert(by_text["Обучение в регионе 59. Занятия назначаются отдельно."]) end
+                    assert(title.x>=button.x-button.w/2 and title.y<button.y+button.h/2
+                        and title.y>button.y and title.scale>=.60)
                 end
             end
             for _,label in ipairs(texts) do assert(label.y>top+12,"content reaches footer") end

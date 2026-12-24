@@ -213,7 +213,11 @@ local function founded(seed,year,id)
     local foundations=last_buffer
     live.mode="ground";Towns.step(live,w)
     local combined=last_buffer
-    assert(live.stream.town_resident_vertices==321 and combined.n-foundations.n==321)
+    local resident_vertices=18+3*(287+119+62) -- footprint, colored front/back, pigment landmarks
+    assert(live.stream.town_resident_vertices==resident_vertices and combined.n-foundations.n==resident_vertices)
+    local writes_before=writes
+    Towns.step(live,w)
+    assert(writes==writes_before,"a static relief must not rebuild when its source is unchanged")
     for i,v in ipairs(foundations.position) do assert(combined.position[i]==v) end
     for i,v in ipairs(foundations.color) do assert(combined.color[i]==v) end
     local lo,hi,d={math.huge,math.huge,math.huge},{-math.huge,-math.huge,-math.huge},{}
@@ -247,7 +251,7 @@ local function founded(seed,year,id)
     invalid(s,"predecessor_id","older")
     invalid(sp,"extinct",true)
     assert(E.Save.boundary_stamp(w)==f0)
-    print("EON NOR NATIVE ANATOMY BUFFER",seed,year,id,t.id,line.founding.event_id,321,f0)
+    print("EON NOR SOURCE ANATOMY BUFFER",seed,year,id,t.id,line.founding.event_id,resident_vertices,f0)
 end
 founded(1780393,203,103)
 founded(3874973,139,101)

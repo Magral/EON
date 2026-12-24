@@ -6,6 +6,7 @@ local Filter=require "pixel.resident_filter"
 local Reef=require "pixel.reef"
 local Civic=require "scripts.civic_illustration"
 local Placement=require "pixel.resident_placement"
+local Nornik=require "pixel.resident_nornik"
 local Grazer=require "pixel.resident_grazer"
 local GrazerHump=require "pixel.resident_grazer_hump"
 local FernBranch=require "pixel.resident_fern_branch"
@@ -158,49 +159,7 @@ function M.step(cam,world)
   elseif kind=="grazer_hump" then
    GrazerHump.draw(p,quad,tri,ink,paint)
   elseif kind=="burrow_upright" then
-   -- Standing reconstruction of the local founding form: compact legs,
-   -- broad digging claws, long muzzle and three overlapping dorsal plates.
-   -- Tapered closed-depth cells, not upright planes; fixed resting pose.
-   local shell={.84,.53,.27}
-   local rim={.99,.74,.44}
-   local claw={.94,.83,.57}
-   local shade={.20,.135,.108}
-   local function cell(a0,a1,w0,w1,y0,y1,b0,b1,k0,k1,c)
-    local A,B,C,D=p(a0,y0,w0),p(a1,y0,w0),p(a1,y0,w1),p(a0,y0,w1)
-    local E,F,G,H=p(b0,y1,k0),p(b1,y1,k0),p(b1,y1,k1),p(b0,y1,k1)
-    quad(E,F,G,H,paint(c,1.17))
-    quad(A,B,F,E,paint(c,.61));quad(B,C,G,F,paint(c,.75))
-    quad(C,D,H,G,c);quad(D,A,E,H,paint(c,.84))
-   end
-   -- Both rear supports meet the bed. The nearer foot is offset forward
-   -- so legs read as a pair even in the orthographic slope view.
-   cell(-.36,.06,-.31,-.055,.019,.77,-.34,.04,-.27,-.054,dark)
-   cell(-.13,.37,.036,.34,.019,.80,-.25,.13,.025,.27,paint(ink,.79))
-   cell(-.42,.19,-.29,.29,.69,1.67,-.31,.27,-.31,.31,ink)
-   -- The pelvis and tail stay behind the two small upright front arms.
-   cell(-.97,-.39,-.115,.11,.14,.78,-.60,-.28,-.18,.19,paint(ink,.76))
-   cell(.13,.41,-.43,-.24,.94,1.55,-.03,.22,-.41,-.23,paint(ink,.72))
-   cell(.15,.43,.22,.46,.91,1.59,-.02,.23,.22,.43,paint(ink,1.01))
-   -- Flat digging muzzle projects forwards; brow and black tip are
-   -- visible without human-like eye whites or clothing.
-   cell(-.18,.37,-.25,.25,1.60,2.14,-.27,.39,-.21,.21,shell)
-   cell(.25,.68,-.18,.18,1.64,1.91,.25,.59,-.20,.20,paint(ink,1.15))
-   quad(p(.679,1.66,-.13),p(.679,1.66,.13),p(.652,1.77,.13),p(.652,1.77,-.13),shade)
-   tri(p(.30,1.92,.221),p(.42,1.89,.221),p(.34,1.82,.239),shade)
-   -- Three stepped plate faces wrap over the spine. No extra physics or
-   -- character bones; folds are already visible below a full house's roof.
-   local steps={{-.58,.85,.27},{-.56,1.13,.30},{-.52,1.38,.33},{-.39,1.62,.29}}
-   for i=1,3 do
-    local h,k=steps[i],steps[i+1]
-    quad(p(h[1],h[2],-h[3]),p(k[1],k[2],-k[3]),p(k[1],k[2],k[3]),p(h[1],h[2],h[3]),
-        paint(shell,i%2==0 and .91 or 1.07))
-    quad(p(h[1],h[2],h[3]),p(k[1],k[2],k[3]),p(k[1]+.20,k[2]-.07,k[3]+.025),
-        p(h[1]+.18,h[2]-.12,h[3]+.035),paint(rim,.82+i*.045))
-   end
-   for _,w in ipairs({-.34,.32,.412}) do
-    tri(p(.23,.99,w),p(.40,.98,w),p(.49,.81,w),claw)
-    tri(p(.30,.99,w+.025),p(.40,.98,w+.025),p(.53,.87,w+.025),paint(claw,.78))
-   end
+   Nornik.draw(p,function(point,color) vertices[#vertices+1]={point,color} end,ink)
   end
  end
  local function footprint(shape,mark,size)

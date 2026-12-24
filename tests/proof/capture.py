@@ -140,6 +140,11 @@ def one(exe,out,tmp,seed,head,tree):
                 tap('history_filter_prologue')
                 assert r['extra']=='prologue:19+55+98+118',r
                 snapshot('prologue')
+                # Actual attained equipment of one adult; no future-era card.
+                tap('view_technology')
+                assert r['extra']=='equipment:lineage.civilization_1.17:163+177',r
+                snapshot('attained-epoch-equipment')
+                tap('view_history')
                 tap('history_filter_all')
                 tap('history_filter_politics')
                 for _ in range(10):
@@ -201,6 +206,21 @@ def one(exe,out,tmp,seed,head,tree):
                     return k if k and k['view']=='map' and k['resident']=='r97:filter_a_risen' and 'settlement_local' in k['actions'] else None
                 r=until(local_plate,'no confirmed resident on true ground at r97',150)
                 snapshot('r97-surface-resident')
+                # Same ordinary world and saved stop, a second actual confirmed
+                # local species. No separately generated miniature or new seed.
+                tap('history_return');assert r['record']==118
+                tap('history_list');tap('history_filter_civilization')
+                for _ in range(8):
+                    if 'history_event_147' in r['actions']:break
+                    tap('history_older')
+                tap('history_event_147');assert r['record']==147
+                tap('history_site');assert r['view']=='map'
+                tap('planet_framing')
+                def local_nornik(lines):
+                    k=current(lines)
+                    return k if k and k['view']=='map' and k['resident']=='r101:burrow_upright' and 'settlement_local' in k['actions'] else None
+                r=until(local_nornik,'no confirmed nornik buffer on true ground at r101',150)
+                snapshot('r101-nornik-resident')
             else:snapshot('reian-gallery')
         finally:
             p.terminate()
@@ -209,7 +229,7 @@ def one(exe,out,tmp,seed,head,tree):
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("head");a.add_argument("tree");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='022771578ccc9afcccd199f6013f89f3d709de14'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='95922654c39042c7e617c5597c027fc66ab23bca'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree)

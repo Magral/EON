@@ -3642,7 +3642,12 @@ local function draw_technology_panel(self,g)
     local region=leading and self.world.planet.map.regions[leading.region_id]
     local scene_y,scene_h=267,306
     add_box(self,x_left,scene_y,scene_w,scene_h+2,COLORS.border)
-    if region then
+    local equipment=require "scripts.epoch_equipment"
+    local attained=equipment.cached(self,v)
+    if attained then
+        equipment.draw(self,attained,x_left,scene_y,scene_w-2,scene_h,
+            {box=add_box,text=add_text,colors=COLORS})
+    elseif region then
         draw_settlement_scene(self,region,leading,v,x_left,scene_y,scene_w-2,scene_h)
         add_box(self,x_left,scene_y-scene_h*.5+10,201,19,COLORS.panel)
         add_text(self,x_left,scene_y-scene_h*.5+10,"ПОСЕЛЕНИЕ СЕЙЧАС  ·  ИЛЛЮСТРАЦИЯ",.34,COLORS.text)
@@ -3654,7 +3659,7 @@ local function draw_technology_panel(self,g)
     add_text(self,x_left,407,compact_species_name(Story.names.society(self.world,v),scene_w-22,.61),.61,COLORS.selected)
     if region then
         local biome=EON.Biomes[region.biome]
-        add_text(self,x_left,105,"РЕГИОН "..region.id.." · "..(biome and biome.name or "Неизвестный биом")..
+        add_text(self,x_left,105,(attained and "СЕЙЧАС · РЕГИОН " or "РЕГИОН ")..region.id.." · "..(biome and biome.name or "Неизвестный биом")..
             " · "..integer(leading.population).." ЖИТ.",.44,COLORS.text)
     end
 
@@ -4115,6 +4120,10 @@ end
 
 local function draw_disaster_impact(self,x,y,w,h,d)
     local big=h>180
+    -- In the compact book an illustration replaces the unreadable miniature
+    -- grid. Opening the chapter still exposes the complete recorded footprint.
+    if not big and require("hybrid.chronicle_hazard").draw(self,x,y,w,h,d,
+        {box=add_box,text=add_text,colors=COLORS}) then return end
     add_box(self,x,y,w,h,COLORS.panel_alt)
     add_box(self,x,y+h*.45,w*.90,1.5,COLORS.accent_dark)
     add_text(self,x,y+h*.34,"ПОСЛЕДСТВИЯ БЕДСТВИЯ",big and .56 or .44,COLORS.accent)
@@ -5341,6 +5350,10 @@ local function draw_history(self, g)
             local where=edit.region and ("РЕГИОН "..edit.region)
             if edit.recap then history_wrap(self,x,title_y-35,card_width-26,edit.recap,.49,COLORS.text) end
             if where then add_text(self,x,title_y-61,where,.44,COLORS.muted) end
+        elseif disaster and disaster.confirmed then
+            local where=disaster.region_count==1 and ("РЕГИОН "..disaster.region_labels)
+                or ("РЕГИОНОВ В ЗАПИСИ: "..disaster.region_count)
+            add_text(self,x,title_y-50,where,.49,COLORS.muted)
         elseif project and project.recipient then
             add_text(self,x,title_y-50,"ПОЛУЧАТЕЛЬ · РЕГИОН "..project.recipient,.49,COLORS.muted)
         elseif subject then
@@ -5395,7 +5408,7 @@ local function draw_history(self, g)
     end
 end
 
-local ARCHIVE_PORTRAIT_SIZE, OUTCOME_PORTRAIT_SIZE = 96, 288
+local ARCHIVE_PORTRAIT_SIZE, OUTCOME_PORTRAIT_SIZE = 160, 288
 local ARCHIVE_DOSSIER_SLOT, ARCHIVE_DOSSIER_SIZE = 4, 160
 local function rasterize_world_preview(regions, seed, biome_colors, size, row_checkpoint)
     local colors = {}
@@ -5457,7 +5470,9 @@ local function advance_archive_portrait(self)
                 local seed, regions, biome_colors, size = target.seed, target.regions, target.biome_colors, target.size
                 job = {slot=slot, key=target.key, world=target.world, dossier=target.dossier, worker=coroutine.create(function()
                     return rasterize_world_preview(regions, seed, biome_colors, size, function(row, height)
-                        if row < height and row % (slot == 0 and 4 or 16) == 0 then coroutine.yield() end
+                        -- Sharper archive miniatures keep almost the former per-slice pixel budget.
+                        local rows=slot==0 and 4 or (slot<ARCHIVE_DOSSIER_SLOT and 9 or 16)
+                        if row < height and row % rows == 0 then coroutine.yield() end
                     end)
                 end)}
                 break
@@ -5944,16 +5959,37 @@ local function draw_archive_dossier(self,g,entry,index,x,bottom,width,height)
         return
     end
     add_text(self,x,top-42,"ГОД "..integer(entry.year).."  ·  СИД "..entry.seed,.43,COLORS.muted)
-    local region=require("scripts.archive_dossier_art").selected_site(self.world,entry,self.selected_region)
+    local archive_art=require("scripts.archive_dossier_art")
+    local region=archive_art.selected_site(self.world,entry,self.selected_region)
     local biome=region and EON.Biomes[region.biome]
+    local species=region and archive_art.local_life(self.world,entry,region.id,StoryFauna.supported)
+    local study_width=species and math.min(172,inner*.39) or 0
+    local landscape_width=inner-(species and study_width+6 or 0)
+    local landscape_x=x-(inner-landscape_width)*.5
     -- Give the selected world a real scene rather than a fourth equal tile.
     -- The inactive slot still uses its saved globe: never reuse the live region.
     add_box(self,x,art_y,inner,art_h,COLORS.background)
-    local painted=entry.active and ChronicleArt.habitat(self,biome and region or nil,x,art_y,inner,art_h,
+    local painted=entry.active and ChronicleArt.habitat(self,biome and region or nil,landscape_x,art_y,landscape_width,art_h,
         {box=add_box,text=add_text,colors=COLORS},true)
     local caption
     if painted then
         caption=biome.name.." · регион "..region.id
+        if species then
+            local study_x=x+inner*.5-study_width*.5
+            add_box(self,study_x,art_y,study_width,art_h,COLORS.border)
+            add_box(self,study_x,art_y,study_width-2,art_h-2,COLORS.panel_alt)
+            add_box(self,study_x,art_y+art_h*.5-17,study_width-4,30,COLORS.background)
+            add_text(self,study_x,art_y+art_h*.5-14,"МЕСТНЫЙ ВИД",.47,COLORS.accent)
+            local dw,dh=StoryFauna.dossier_box(species,self.world.meta.seed,study_width-14,art_h-74,1)
+            if dw>0 and dh>0 then
+                local portrait=StoryFauna.draw(species,self.world.meta.seed,study_x,art_y+1,dh,{portrait=true,max_width=dw})
+                if portrait then self.nodes[#self.nodes+1]=portrait end
+            end
+            local name=Story.names.display(self.world.meta.seed,species)
+            add_box(self,study_x,art_y-art_h*.5+22,study_width-4,40,COLORS.background)
+            add_text(self,study_x,art_y-art_h*.5+29,compact_species_name(name,study_width-12,.52),.52,COLORS.text)
+            add_text(self,study_x,art_y-art_h*.5+11,"РЕКОНСТРУКЦИЯ",.37,COLORS.muted)
+        end
     else
         draw_space(self,g,x,art_y,inner,art_h,vmath.vector4(.76,.86,1,1))
         draw_world_preview(self,entry,ARCHIVE_DOSSIER_SLOT,x,art_y,art_h-27)
@@ -6094,12 +6130,30 @@ local function draw_worlds(self, g)
     local gallery_bottom=card_top-gallery_height
     local portrait_w = card_width - 12
     local portrait_h = gallery_height * .46
-    local globe_size = math.min(portrait_w * .87, portrait_h - 18)
+    local globe_size = math.min(portrait_w * .93, portrait_h - 18)
     local globe_y = card_top - gallery_height * .325
     local star_tint = vmath.vector4(.76, .86, 1, 1)
     for index, entry in ipairs(self.world_slots) do
         local x = center - width * .5 + card_width * .5 + (index - 1) * (card_width + gap)
         local accent = index==focus and COLORS.selected or COLORS.border
+        if not entry.seed and not entry.failed and not entry.active then
+            -- Empty capacity is not a planet. Keep a compact, clearly labeled
+            -- preview target at the same tap centre, not another tall dossier.
+            local cy=card_top-146
+            local h=156
+            add_box(self,x,cy,card_width,h,accent)
+            add_box(self,x,cy,card_width-2,h-2,COLORS.panel)
+            add_text(self,x,cy+60,"СЛОТ "..index,.50,COLORS.muted)
+            local d=math.min(74,card_width-26)
+            draw_space(self,g,x,cy+2,card_width-12,94,star_tint)
+            local rim=add_pie(self,x,cy+2,d,d,index==focus and COLORS.selected or COLORS.accent_dark)
+            gui.set_inner_radius(rim,d*.5-1.6)
+            add_pie(self,x,cy+2,d-9,d-9,COLORS.panel_alt)
+            add_text(self,x,cy+2,"+",1.55,index==focus and COLORS.selected or COLORS.accent)
+            add_text(self,x,cy-59,"НОВЫЙ МИР",.53,index==focus and COLORS.selected or COLORS.text)
+            local pick=add_box(self,x,cy,card_width-4,h-4,vmath.vector4(0,0,0,0))
+            self.buttons[#self.buttons+1]={node=pick,action="world_focus_"..index}
+        else
         add_box(self, x, gallery_bottom + gallery_height * .5, card_width, gallery_height, accent)
         add_box(self, x, gallery_bottom + gallery_height * .5, card_width - 3, gallery_height - 3, COLORS.panel)
         if entry.active then
@@ -6150,6 +6204,7 @@ local function draw_worlds(self, g)
         if entry.seed or entry.failed then
             add_button(self, x, gallery_bottom + 20, card_width * .87, 31,
                 "ЗАМЕНИТЬ", "world_replace_" .. index, false)
+        end
         end
     end
     local selected=self.world_slots[focus]

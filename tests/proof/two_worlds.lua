@@ -66,6 +66,16 @@ function M.play(seed,native)
         if seed==3874973 then
             local C=require "scripts.chronicle_view";local e=assert(C.links(z,228))
             assert(e.source=="politics" and e.kind=="government" and e.year==177 and e.society_id=="civilization_1")
+            local f=assert(C.links(z,147));local site=assert(C.recorded_site(z,147))
+            assert(f.kind=="founding" and f.year==121 and site.region_id==101 and f.society_id=="civilization_2")
+            local town,soc;for _,a in ipairs(z.civilization.settlements) do if a.id=="settlement_3" then town=a end end
+            for _,a in ipairs(z.civilization.societies) do if a.id=="civilization_2" then soc=a end end
+            assert(town and town.region_id==101 and town.population>0 and soc and soc.species_id=="burrower")
+            assert(require("scripts.civic_illustration").nornik_settlement_ratio(z,z.planet.map.regions[101],town,soc))
+            local society=require("scripts.technology_provenance").societies(z)[1]
+            local eq=assert(require("scripts.epoch_equipment").find(z,society))
+            assert(society.id=="civilization_1" and eq.person.id=="lineage.civilization_1.17" and eq.person.portrait.k==873500867)
+            assert(eq.rows[1].year==163 and eq.rows[1].outfit.source==178 and eq.rows[2].year==177 and eq.rows[2].outfit.source==227)
             local s=C.detail(e,z);assert(s:find("через 30 лет право на престол стало наследственным",1,true))
             local v=assert(require("scripts.figures_reader").select(z,1,2))
             assert(v.person.id=="lineage.civilization_1.2" and v.person.name=="Шелун" and v.person.portrait.k==1837343459)
