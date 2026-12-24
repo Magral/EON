@@ -332,6 +332,9 @@ adb exec-out screencap -p > "$out/ground.png"
 adb shell input tap "$people_x" "$people_y"
 wait_log "EON ANDROID SETTLEMENT LOCAL region=59 from=map" 30
 wait_log "EON ANDROID VIEW settlement" 20
+# This naturally inhabited temperate forest is the existing r59 route.
+# Capture only the new actual composited foreground, not its temporary fallback.
+wait_log "EON ANDROID CIVIC VALLEY READY seed=87867631 region=59 year=" 130
 adb exec-out screencap -p > "$out/settlement.png"
 adb shell input tap "$back_x" "$back_y"
 deadline=$((SECONDS + 30))

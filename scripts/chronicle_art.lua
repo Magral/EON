@@ -169,6 +169,7 @@ local function plate(self,event,biome,x,y,w,h,ui)
     gui.set_material(n,"chronicle_plate")
     gui.set(n,"plate_view",vmath.vector4((key%179)/23,sun,w/h,mode))
     gui.set(n,"plate_land",vmath.vector4(p[1],p[2],p[3],p[4]))
+    if ui.civic_layer then return end
     -- Local painted cutouts. Keep their native ratios and contain both
     -- edges without a stencil: no tree can trespass on the adjacent leaf.
     local function spr(name,u,base,size,light,alpha,flip)

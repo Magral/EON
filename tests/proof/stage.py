@@ -79,3 +79,53 @@ t=repl(t,a,a+"""
     end
 """)
 towns.write_text(t)
+# Optional, same-world material A/B: stage-only delay and actual engine
+# resource/render readbacks. No production enabling or separate app.
+scene=src/"pixel/scene.lua"
+t=scene.read_text()
+a=" request(self,job.cam,not preview)"
+t=repl(t,a,a+'''
+ if sys.get_config_int("eon.qa_material_probe",0)==1 and not preview then
+  job.proof_material_after=socket.gettime()+8
+  print(("PROOF MATERIAL DETAIL %d %d %d"):format(job.seed,job.world.meta.year,serial))
+ end
+''')
+a=" local work=s.material_work"
+t=repl(t,a,''' if sys.get_config_int("eon.qa_material_probe",0)==1 and (not s.proof_material_after or socket.gettime()<s.proof_material_after) then return end
+'''+a)
+a=" request(self,s.cam,true)\nend\nfunction M.tick"
+t=repl(t,a,''' request(self,s.cam,true)
+ if sys.get_config_int("eon.qa_material_probe",0)==1 then
+  local info=resource.get_texture_info(self.pixel_material_resource)
+  print(("PROOF MATERIAL UPLOAD %d %d %d %.17g %d %d %d %.2f"):format(s.seed,s.world.meta.year,serial,
+      info.handle,info.width,info.height,info.mipmaps,(socket.gettime()-t)*1000))
+ end
+end
+function M.tick''')
+scene.write_text(t)
+renderer=src/"pixel/eon_map.render_script"
+t=renderer.read_text()
+a="        self.pixel_constants.material_field=vmath.vector4(field and 1 or 0,0,0,0)"
+t=repl(t,a,a+'''
+        if sys.get_config_int("eon.qa_material_probe",0)==1 and q.seed==3874973 and alpha<.001 then
+            self.proof_material_bake={serial=q.serial,handle=q.material or 0,bound=field and 1 or 0,
+                yaw=q.yaw,pitch=q.pitch,zoom=q.zoom,theme=q.theme and 1 or 0}
+        else self.proof_material_bake=nil end
+''')
+a="    self.pixel_baked=q.serial"
+t=repl(t,a,a+'''
+    local proof=self.proof_material_bake
+    if proof and proof.serial==q.serial then
+        print(("PROOF MATERIAL BAKE %d %.17g %d %.12f %.12f %.12f %d"):format(
+            proof.serial,proof.handle,proof.bound,proof.yaw,proof.pitch,proof.zoom,proof.theme))
+    end
+''')
+a="    render.draw(predicates.gui,camera_gui.options)"
+t=repl(t,a,a+'''
+    local proof=self.proof_material_bake
+    if proof and self.pixel_baked==proof.serial and self.proof_material_presented~=proof.serial then
+        self.proof_material_presented=proof.serial
+        print(("PROOF MATERIAL PRESENT %d %.17g %d"):format(proof.serial,proof.handle,proof.bound))
+    end
+''')
+renderer.write_text(t)

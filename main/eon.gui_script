@@ -3132,7 +3132,7 @@ local function draw_settlement_scene(self, region, settlement, society, x, y, wi
         return community -- no generic buildings or a second animation pass over the readout
     end
     CivicIllustration.draw(self,region,settlement,society,x,y,width,height,
-        {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS,civic=true,compact=compact_species_name})
+        {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS,civic=true,compact=compact_species_name,upload=upload_texture})
 end
 
 local function civilization_presentation(self)
@@ -5409,6 +5409,7 @@ local function draw_history(self, g)
 end
 
 local ARCHIVE_PORTRAIT_SIZE, OUTCOME_PORTRAIT_SIZE = 160, 288
+local ARCHIVE_QUICK_SIZE = 64
 local ARCHIVE_DOSSIER_SLOT, ARCHIVE_DOSSIER_SIZE = 4, 160
 local function rasterize_world_preview(regions, seed, biome_colors, size, row_checkpoint)
     local colors = {}
@@ -5427,29 +5428,53 @@ local function draw_world_preview(self, entry, slot, x, y, diameter)
     })
     local biome_colors = color_set.biome_colors
     local name = "eon_archive_surface_" .. slot
+    local quick_name=slot>0 and slot<ARCHIVE_DOSSIER_SLOT and ("eon_archive_quick_"..slot) or nil
     local key = table.concat({ entry.seed, entry.year or 0, color_set.signature }, ":")
+    if slot>0 and #regions==128 then
+        local colors={}
+        for i,r in ipairs(regions) do colors[i]=biome_colors[r.biome] or biome_colors.ocean end
+        -- Same seed/year may contain a different biome or climate snapshot.
+        -- Both resolutions share the exact renderer input identity, not only
+        -- the coarse palette signature. Outcome's existing cadence stays intact.
+        key=key..":"..PlanetMap.surface_signature(regions,colors,biome_colors.ocean,true)
+    end
     self.archive_textures = self.archive_textures or {}
+    self.archive_quick_textures=self.archive_quick_textures or {}
+    self.archive_quick_failed=self.archive_quick_failed or {}
     local outcome_world = slot == 0 and self.world or nil
     local previous = outcome_world and self.outcome_portrait_world == outcome_world
     local dossier = slot == ARCHIVE_DOSSIER_SLOT and entry or nil
     local ready = self.archive_textures[slot] == key and (slot > 0 or previous)
         and (not dossier or self.archive_dossier_texture_entry==dossier)
     local size = slot == 0 and OUTCOME_PORTRAIT_SIZE or (dossier and ARCHIVE_DOSSIER_SIZE or ARCHIVE_PORTRAIT_SIZE)
+    local quick_ready=not ready and quick_name and self.archive_quick_textures[slot]==key
     -- Keep the previous frame visible during refreshes of this world only.
     add_pie(self, x, y, diameter + 12, diameter + 12, vmath.vector4(.06, .16, .23, .42))
     add_pie(self, x, y, diameter + 4, diameter + 4, vmath.vector4(.12, .29, .38, .82))
     local placeholder
-    if not (ready or previous) then
+    if not (ready or previous or quick_ready) then
         local ocean = biome_colors.ocean
         placeholder = add_pie(self, x, y, diameter, diameter, vmath.vector4(ocean.r, ocean.g, ocean.b, 1))
     end
-    if ready or previous or #regions == 128 then
+    if ready or previous or quick_ready or #regions == 128 then
         local node = add_box(self, x, y, diameter, diameter, vmath.vector4(1, 1, 1, 1))
-        if ready or previous then gui.set_texture(node, name) else gui.set_enabled(node, false) end
+        if ready or previous or quick_ready then gui.set_texture(node,(ready or previous) and name or quick_name)
+        else gui.set_enabled(node, false) end
         if not ready and #regions == 128 then
             self.archive_portrait_targets = self.archive_portrait_targets or {}
-            self.archive_portrait_targets[slot] = {node=node, placeholder=placeholder, seed=entry.seed,
-                key=key, texture=name, size=size, regions=regions, biome_colors=biome_colors, world=outcome_world, dossier=dossier}
+            local snapshot=regions
+            if slot>0 then
+                snapshot={}
+                for i,r in ipairs(regions) do
+                    snapshot[i]={biome=r.biome,elevation=r.elevation,temperature=r.temperature,
+                        moisture=r.moisture,biomass=r.biomass,climate_mean_temperature=r.climate_mean_temperature}
+                end
+            end
+            local loading=quick_name and add_text(self,x,y-diameter*.5+9,
+                quick_ready and "ДЕТАЛИЗАЦИЯ" or "ЗАГРУЗКА ОБЛИКА",.32,COLORS.text)
+            self.archive_portrait_targets[slot] = {node=node, placeholder=placeholder, seed=entry.seed,year=entry.year,
+                loading=loading,quick_name=quick_name,key=key,texture=name,size=size,regions=snapshot,
+                biome_colors=biome_colors,world=outcome_world,dossier=dossier}
         end
     end
 end
@@ -5458,48 +5483,80 @@ local function advance_archive_portrait(self)
     local targets = self.archive_portrait_targets
     local job = self.archive_portrait_job
     local target = job and targets and targets[job.slot]
-    -- Redraws can replace the GUI node and change the climate key faster
-    -- than the slices can finish. Complete the old snapshot on the new node
-    -- for the same live world; a different world still cancels it.
+    -- Redraws can replace GUI nodes. For an archive slot only the exact
+    -- seed/year/palette is eligible; a different world cancels the worker.
     if not target or target.world ~= job.world or target.dossier ~= job.dossier
         or (job.slot ~= 0 and target.key ~= job.key) then
         job = nil
-        for slot=0,ARCHIVE_DOSSIER_SLOT do
-            target = targets and targets[slot]
-            if target then
-                local seed, regions, biome_colors, size = target.seed, target.regions, target.biome_colors, target.size
-                job = {slot=slot, key=target.key, world=target.world, dossier=target.dossier, worker=coroutine.create(function()
-                    return rasterize_world_preview(regions, seed, biome_colors, size, function(row, height)
-                        -- Sharper archive miniatures keep almost the former per-slice pixel budget.
-                        local rows=slot==0 and 4 or (slot<ARCHIVE_DOSSIER_SLOT and 9 or 16)
-                        if row < height and row % rows == 0 then coroutine.yield() end
-                    end)
-                end)}
-                break
+        local chosen,quick
+        -- Give every visible saved world its own quick *current* portrait
+        -- before spending further slices on a single detailed one.
+        for slot=1,ARCHIVE_DOSSIER_SLOT-1 do
+            target=targets and targets[slot]
+            if target and target.quick_name and self.archive_quick_textures[slot]~=target.key
+                and self.archive_quick_failed[slot]~=target.key then chosen,quick=slot,true;break end
+        end
+        if not chosen then
+            for slot=0,ARCHIVE_DOSSIER_SLOT do
+                if targets and targets[slot] then chosen=slot;break end
             end
         end
-        self.archive_portrait_job = job
+        if chosen then
+            local slot=chosen;target=targets[slot]
+            local seed,regions,biome_colors,size=target.seed,target.regions,target.biome_colors,quick and ARCHIVE_QUICK_SIZE or target.size
+            local rows=quick and 16 or (slot==0 and 4 or (slot<ARCHIVE_DOSSIER_SLOT and 9 or 16))
+            job={slot=slot,key=target.key,world=target.world,dossier=target.dossier,quick=quick,
+                worker=coroutine.create(function()
+                    return rasterize_world_preview(regions,seed,biome_colors,size,function(row,height)
+                        if row<height and row%rows==0 then coroutine.yield() end
+                    end)
+                end)}
+        end
+        self.archive_portrait_job=job
     end
     if not job then return end
-    local ok, pixels = coroutine.resume(job.worker)
-    if ok and coroutine.status(job.worker) ~= "dead" then return end
-    self.archive_portrait_job = nil
-    targets[job.slot] = nil
+    local ok,pixels=coroutine.resume(job.worker)
+    if ok and coroutine.status(job.worker)~="dead" then return end
+    self.archive_portrait_job=nil
+    if job.quick then
+        if ok and upload_texture(self,target.quick_name,ARCHIVE_QUICK_SIZE,ARCHIVE_QUICK_SIZE,pixels,job.key) then
+            self.archive_quick_textures[job.slot]=job.key
+            gui.set_texture(target.node,target.quick_name)
+            gui.set_enabled(target.node,true)
+            if target.placeholder then gui.set_enabled(target.placeholder,false) end
+            if target.loading then gui.set_text(target.loading,"ДЕТАЛИЗАЦИЯ") end
+        else
+            -- Keep the original bounded full job available after a failed quick upload.
+            self.archive_quick_failed[job.slot]=job.key
+            print("EON ARCHIVE QUICK PREVIEW FAILED: "..tostring(ok and "upload" or pixels))
+        end
+        return
+    end
+    targets[job.slot]=nil
     if not ok then
-        print("EON ARCHIVE PORTRAIT ERROR: " .. tostring(pixels))
-    elseif upload_texture(self, target.texture, target.size, target.size, pixels, job.key) then
-        self.archive_textures[job.slot] = job.key
-        if job.slot == 0 then self.outcome_portrait_world = target.world end
-        if job.dossier then self.archive_dossier_texture_entry = job.dossier end
-        gui.set_texture(target.node, target.texture)
-        gui.set_enabled(target.node, true)
-        if target.placeholder then gui.set_enabled(target.placeholder, false) end
-        if job.slot == 0 and job.key ~= target.key then
-            targets[0] = target
+        print("EON ARCHIVE PORTRAIT ERROR: "..tostring(pixels))
+        if target.loading then gui.set_text(target.loading,self.archive_quick_textures[job.slot]==target.key and "ПРЕДПРОСМОТР" or "НЕТ ОБЛИКА") end
+    elseif upload_texture(self,target.texture,target.size,target.size,pixels,job.key) then
+        self.archive_textures[job.slot]=job.key
+        if job.slot==0 then self.outcome_portrait_world=target.world end
+        if job.dossier then self.archive_dossier_texture_entry=job.dossier end
+        gui.set_texture(target.node,target.texture)
+        gui.set_enabled(target.node,true)
+        if target.placeholder then gui.set_enabled(target.placeholder,false) end
+        if target.loading then gui.set_enabled(target.loading,false) end
+        -- Only after the visible node switched to the sharp version is the
+        -- temporary texture safe to release; no extra texture stays resident.
+        if target.quick_name and self.archive_quick_textures[job.slot] then
+            release_texture(self,target.quick_name)
+            self.archive_quick_textures[job.slot]=nil
         end
+        if job.slot==0 and job.key~=target.key then targets[0]=target end
         if self.android_probe then
-            print((job.slot == 0 and "EON ANDROID OUTCOME PORTRAIT" or "EON ANDROID ARCHIVE PORTRAIT slot=" .. job.slot) .. " seed=" .. target.seed)
+            if job.slot==0 then print("EON ANDROID OUTCOME PORTRAIT seed="..target.seed)
+            else print("EON ANDROID ARCHIVE PORTRAIT slot="..job.slot.." seed="..target.seed.." year="..tostring(target.year)) end
         end
+    elseif target.loading then
+        gui.set_text(target.loading,self.archive_quick_textures[job.slot]==target.key and "ПРЕДПРОСМОТР" or "НЕТ ОБЛИКА")
     end
 end
 
@@ -6288,8 +6345,33 @@ local function draw_creator_decision_modal(self,g)
     add_box(self,x,banner_y,banner_w+6,banner_h+6,vmath.vector4(.04,.12,.19,1))
     local region=ChronicleArt.creator_site(self.world,event)
     local biome=region and EON.Biomes[region.biome]
-    local regional_art=ChronicleArt.record(self,event,event.kind,x,banner_y,banner_w,banner_h,
-        {box=add_box,text=add_text,colors=COLORS},{creator=true,live=biome and region,biome=biome and biome.name})
+    local art_ui={box=add_box,text=add_text,colors=COLORS}
+    local context_site,context_town
+    if not region and owner and event.kind=="insight" and banner_w>=620 then
+        context_site,context_town=ChronicleArt.science_site(self.world,owner)
+        if not (context_site and context_town and context_town.region_id==context_site.id
+            and context_town.civilization_id==owner.id and context_site==ChronicleArt.habitat_region(self.world,context_site)) then
+            context_site=nil
+        end
+    end
+    local regional_art
+    if context_site then
+        -- The knowledge sign itself has no site. Retain the unlocated
+        -- sign at left and put a clearly separate current habitat at right.
+        local sign_w=math.floor(banner_w*.39)
+        local place_w=banner_w-sign_w-4
+        local left=x-banner_w*.5
+        regional_art=ChronicleArt.record(self,event,event.kind,left+sign_w*.5,banner_y,sign_w,banner_h,
+            art_ui,{creator=true})
+        local px=left+sign_w+4+place_w*.5
+        ChronicleArt.habitat(self,context_site,px,banner_y,place_w,banner_h,
+            {box=add_box,text=add_text,colors=COLORS,panorama=true,local_climate=true,meadow_bank=true},false)
+        add_box(self,px,banner_y-banner_h*.5+9,place_w,18,vmath.vector4(.023,.055,.083,.92))
+        add_text(self,px,banner_y-banner_h*.5+9,"СРЕДА ОБЩЕСТВА СЕЙЧАС · РЕГИОН "..context_site.id.." · ИЛЛЮСТРАЦИЯ",.40,COLORS.text)
+    else
+        regional_art=ChronicleArt.record(self,event,event.kind,x,banner_y,banner_w,banner_h,
+            art_ui,{creator=true,live=biome and region,biome=biome and biome.name})
+    end
     if self.android_probe and self.creator_banner_probe~=event then
         self.creator_banner_probe=event
         print("EON ANDROID CREATOR EXPECTED id="..event.id.." region="..(regional_art and region.id or "none")
@@ -6354,9 +6436,6 @@ local function draw_creator_decision_modal(self,g)
     end
 
     local options=sheet.options(situation,EON.Creator.options(self.world))
-    local seed=self.world.meta.seed
-    local climate=self.world.planet.climate
-    local light=math.floor(((climate and climate.insolation) or .80)*12+.5)
     local count=math.max(1,#options)
     local gap=12
     local card_w=(w-48-gap*(count-1))/count
@@ -6366,6 +6445,8 @@ local function draw_creator_decision_modal(self,g)
         vmath.vector4(.52,.32,.13,1),
         vmath.vector4(.34,.25,.54,1)
     }
+    -- Identical symbolic composition across worlds: images refer to actions,
+    -- never a prediction or a reconstruction of the actual affected society.
     for i,o in ipairs(options) do
         local cx=x-w*.5+24+card_w*.5+(i-1)*(card_w+gap)
         local accent=accents[i] or COLORS.accent_dark
@@ -6378,13 +6459,15 @@ local function draw_creator_decision_modal(self,g)
         }
         local body=affordable and COLORS.panel_alt or vmath.vector4(.14,.08,.102,1)
         add_box(self,cx,(top-art_h+bottom)*.5,card_w-4,card_h-art_h-2,body)
+        local rows=sheet.delta_rows(o)
         local art_y=top-art_h*.5-2
         local name="eon_creator_choice_"..i
-        local key=table.concat({CreatorCardArt.REVISION,seed,event.region_id or 0,event.year or 0,o.id,light},":")
+        local aspect=math.floor((card_w-4)/art_h*8+.5)/8
+        local key=table.concat({CreatorCardArt.REVISION,o.id,aspect},":")
         local texture=self.dynamic_textures[name]
         if not texture or texture.revision~=key then
             local pixels=cached_pixels(self,"creator-choice",key,function()
-                return CreatorCardArt.raster(seed,event.region_id or 0,event.year or 0,o.id,light)
+                return CreatorCardArt.raster(nil,nil,nil,o.id,nil,aspect)
             end)
             upload_texture(self,name,CreatorCardArt.WIDTH,CreatorCardArt.HEIGHT,pixels,key)
             texture=self.dynamic_textures[name]
@@ -6394,6 +6477,9 @@ local function draw_creator_decision_modal(self,g)
         local preview=add_box(self,cx,art_y,card_w-4,art_h,
             tone and vmath.vector4(tone,tone,tone,1) or accent)
         if ready then gui.set_texture(preview,name) end
+        -- Explicitly separate the editorial motifs from the quantitative terms.
+        add_box(self,cx,top-art_h+4,card_w-4,12,vmath.vector4(.025,.055,.075,.92))
+        add_text(self,cx,top-art_h+4,"УСЛОВНЫЙ ОБРАЗ",.36,COLORS.muted)
         add_box(self,cx,top-1,card_w-4,2,accent)
 
         -- Keep the emblem unobstructed. All three cards use a quiet comparison
@@ -6406,13 +6492,26 @@ local function draw_creator_decision_modal(self,g)
         add_box(self,cx,bottom+11,card_w-4,18,vmath.vector4(.025,.055,.075,.98))
         add_text(self,cx,bottom+11,amount,.47,available and (o.cost>0 and COLORS.selected or COLORS.text) or COLORS.disaster)
 
-        local label=add_text(self,cx,top-art_h-14,
+        local label=add_text(self,cx,top-art_h-13,
             compact_species_name(o.label,card_w-14,.51),.51,affordable and COLORS.text or COLORS.selected)
         gui.set_size(label,vmath.vector3((card_w-12)/.51,24,0))
         local detail=self.turn_clock and o.id=="observe" and "Без вмешательства. Время продолжится в следующем ходе."
             or sheet.delta_line(o) or o.description
-        add_text(self,cx,bottom+43,wrap_creator_description(detail,card_w-24,.40),
-            .40,affordable and COLORS.text or COLORS.muted)
+        local ink=affordable and COLORS.text or COLORS.muted
+        if rows and #rows==2 and card_h>=146 then
+            -- The exact same deltas and upper-bound wording as the former
+            -- paragraph. Two aligned rows, not a forecast or progress meter.
+            add_text(self,cx,bottom+58,"ЗА ГОД ДЕЙСТВИЯ",.34,COLORS.muted)
+            local font=gui.get_font_resource(self.view=="map" and "planet" or "default")
+            local px=self.view=="map" and 1.20 or 1.30
+            for k,v in ipairs(rows) do
+                local m=resource.get_text_metrics(font,v)
+                local sc=math.min(.47,(card_w-18)/(math.max(1,m.width)*px))
+                add_text(self,cx,bottom+43-(k-1)*15,v,sc,ink)
+            end
+        else
+            add_text(self,cx,bottom+42,wrap_creator_description(detail,card_w-24,.40),.40,ink)
+        end
     end
 
     add_text(self,x,y-h*.5+29,
@@ -6451,6 +6550,10 @@ local function draw_audio_settings(self, g)
 end
 
 local function release_hidden_illustrations(self)
+    if self.view~="settlement" then
+        release_texture(self,"eon_civic_valley")
+        require("scripts.civic_valley").clear(self)
+    end
     if self.view~="tree" or self.species_details then
         for j=1,6 do release_texture(self,"eon_habitat_choice_"..j) end
     end
@@ -8515,6 +8618,7 @@ function update(self, dt)
     if self.live_habitat or self.live_habitat_job then require("scripts.live_habitat").tick(self,socket.gettime) end
     -- Avoid running the two heavy map illustrations in the same frame.
     Story.tick_art(self,socket.gettime)
+    if self.civic_valley_target then require("scripts.civic_valley").tick(self,socket.gettime) end
     if self.orbital_job then advance_orbital_detail(self,dt)
     else advance_forest_detail(self) end
 end

@@ -197,7 +197,13 @@ local function bake_pixel(self)
             self.pixel_constants.sector_mode=vmath.vector4(q.theme and 1 or 0,0,0,0)
             if q.theme then self.pixel_constants.sector_colors=Theme.decode(q.theme,vmath.vector4) end
         end
+        local field=q.material and not q.theme
+        if field then
+            field=pcall(render.enable_texture,"geographic_material",q.material)
+        end
+        self.pixel_constants.material_field=vmath.vector4(field and 1 or 0,0,0,0)
         render.draw(self.pixel_pred,{constants=self.pixel_constants})
+        if field then render.disable_texture("geographic_material") end
     end
     if alpha>.001 then
         local t=q.tilt

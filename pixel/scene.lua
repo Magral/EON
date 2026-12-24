@@ -7,6 +7,7 @@ local Camera=require "pixel.approach"
 local Towns=require "pixel.towns"
 local Flight=require "pixel.flight"
 local Surface=require "pixel.surface_climate"
+local Material=require "pixel.material_field"
 local socket=require "socket"
 local M={}
 local serial=0
@@ -102,10 +103,11 @@ function M.pick(self,position)
 end
 local function request(self,cam,trace)
  local old=cam.raster
+ local material=cam.job.material_handle
  -- During preload the zoom and aim stop moving. Reuse the already baked
  -- orbit: drawing the same 3D sphere needlessly competes with the chunk job.
  if not trace and cam.blend<.001 and old and old.blend<.001 and old.yaw==cam.yaw
-      and old.pitch==cam.pitch and old.zoom==cam.zoom and old.theme==cam.theme then return end
+      and old.pitch==cam.pitch and old.zoom==cam.zoom and old.theme==cam.theme and old.material==material then return end
  local w=self.world
  local stream=cam.stream
  local full=cam.mode=="ground" and cam.blend==1 and stream and stream.ready and not stream.dead
@@ -116,7 +118,7 @@ local function request(self,cam,trace)
   return
  end
  serial=serial+1
- local stamp={yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,blend=cam.blend,theme=cam.theme}
+ local stamp={yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,blend=cam.blend,theme=cam.theme,material=material}
  if full then
   stamp.serial,stamp.stream,stamp.world,stamp.year,stamp.layer=serial,stream,w,w.meta.year,self.layer
   stamp.revision,stamp.town_draw,stamp.bounds=stream.revision,stream.town_draw_revision,stream.bounds_ok
@@ -129,7 +131,7 @@ local function request(self,cam,trace)
  msg.post("@render:","eon_pixel_map_bake",{serial=serial,seed=w.meta.seed,year=w.meta.year,
   yaw=cam.yaw,pitch=cam.pitch,zoom=cam.zoom,x=cam.x,z=cam.z,ground=cam.blend,
   safe_ground_bounds=cam.stream and cam.stream.bounds_ok==true or false,
-  aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace,theme=cam.theme})
+  material=material,aspect=cam.aspect or 1,lzoom=cam.lzoom,tilt=cam.tilt,surface_y=cam.surface_y or 0,clock=cam.clock,wet=cam.air_moisture,temp=cam.air_temperature,trace=trace,theme=cam.theme})
 end
 local function thematic(self)
  return Theme.supported(self.layer,self.world.planet and self.world.planet.map)
@@ -266,6 +268,41 @@ local function failed(s,why)
   s.failed=true;print("EON PIXEL MAP FALLBACK "..tostring(why))
  end
 end
+-- Keep a single dynamic texture for this collection. It is not published
+-- to the renderer until the full same-owner image upload has succeeded.
+local function material_upload(self,data)
+ local format=graphics.TEXTURE_FORMAT_RGBA
+ local params={width=Material.WIDTH,height=Material.HEIGHT,type=graphics.TEXTURE_TYPE_2D,format=format}
+ if not self.pixel_material_resource then
+  self.pixel_material_resource=resource.create_texture("/eon_geographic_material.texturec",params)
+ end
+ resource.set_texture(self.pixel_material_resource,{width=params.width,height=params.height,
+  x=0,y=0,type=params.type,format=format,mipmap=0},data)
+ return assert(resource.get_texture_info(self.pixel_material_resource).handle)
+end
+local function material_tick(self,s)
+ if sys.get_config_int("eon.experimental_material_field",0)~=1 then return end
+ if not s or not s.done or s.failed or s.legacy or s.material_done
+       or s.world~=self.world or self.scene_dirty or not self.paused
+       or self.view~="map" or not terrain_layer(self) or not s.cam
+       or s.cam.mode~="orbit" or s.cam.drag then return end
+ local work=s.material_work
+ if not work then work=Material.new(s);s.material_work=work end
+ local result,data=Material.step(work,s,socket.gettime)
+ if result=="pending" then return end
+ s.material_work=nil;s.material_done=true
+ if result~="ready" or self.pixel_job~=s or s.world~=self.world then return end
+ local t=socket.gettime()
+ local ok,handle=pcall(material_upload,self,data)
+ if not ok then
+  print("EON MATERIAL SOURCE FALLBACK "..tostring(handle));return
+ end
+ s.material_handle=handle
+ if self.android_probe then
+  print(("EON MATERIAL FIELD seed=%d upload_ms=%.2f"):format(s.seed,(socket.gettime()-t)*1000))
+ end
+ request(self,s.cam,true)
+end
 function M.tick(self,dt)
  local s=self.pixel_job
  if s and s.world==self.world and not s.failed and not s.done then
@@ -285,6 +322,7 @@ function M.tick(self,dt)
    end
   until s.done or socket.gettime()>=deadline
  end
+ material_tick(self,s)
  local paint=self.pixel_paint
  if not paint or self.scene_dirty or self.view~="map" or not terrain_layer(self) or paint.cam.job.world~=self.world then return end
  local moved,changed=Camera.step(paint.cam,dt,self.paused)

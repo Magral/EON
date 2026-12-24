@@ -486,6 +486,12 @@ PY2
     local base_archive_year alternate_archive_year views writes switches editors
     base_archive_year=$(sed -nE 's|.*EON ARCHIVE CURRENT ART 1/1466206/([0-9]+)/.*|\1|p' "$reports/$phase.log" | tail -n 1)
     [[ "$base_archive_year" =~ ^[0-9]+$ ]]
+    # The archive UI renders before its bounded preview workers finish. A
+    # visual artifact must show the exact completed surface, not a placeholder.
+    wait_log "EON ANDROID ARCHIVE PORTRAIT slot=1 seed=1466206 year=$base_archive_year"
+    if [[ "$loaded" == "true" ]]; then
+        wait_log "EON ANDROID ARCHIVE PORTRAIT slot=2 seed=77 year="
+    fi
     capture_landscape "$reports/$phase-worlds.png"
     views=$(grep -Fc "EON ANDROID VIEW worlds" "$reports/$phase.log" || true)
     writes=$(grep -Fc "EON ANDROID SAVED " "$reports/$phase.log" || true)

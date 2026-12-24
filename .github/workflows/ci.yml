@@ -86,6 +86,9 @@ jobs:
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_work_lives.lua heir
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_prologue.lua 1466206
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/archive_dossier_art.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/archive_progressive_preview.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_valley.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_material_field.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_hazard_art.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/epoch_equipment.lua
           LUA_PATH="$visual_core_root/?.lua;;" luajit tests/figure_grazer_upright_early_grip.lua
@@ -268,7 +271,7 @@ jobs:
           done
           tree=$(git write-tree)
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
-          if [[ "$tree" != 95922654c39042c7e617c5597c027fc66ab23bca ]]; then
+          if [[ "$tree" != a33ed3921cb30a3853f37551e110b0b423a0a700 ]]; then
             echo "Earlier proof target is not present; ordinary CI still applies."
             exit 0
           fi

@@ -35,7 +35,9 @@ def one(exe,out,tmp,seed,head,tree):
     rows=lambda:log.read_text(errors='replace').splitlines()
     order=[]; seen_pixels=set()
     with log.open('w') as output:
-        p=sp.Popen(argv,env=env,cwd=exe.parent,stdout=output,stderr=sp.STDOUT)
+        # Enable only within this disposable native verification, not the game default.
+        ui_argv=argv+(['--config=eon.experimental_material_field=1','--config=eon.qa_material_probe=1'] if seed==3874973 else [])
+        p=sp.Popen(ui_argv,env=env,cwd=exe.parent,stdout=output,stderr=sp.STDOUT)
         def until(fn,desc,seconds=40):
             limit=time.monotonic()+seconds
             while time.monotonic()<limit:
@@ -113,6 +115,36 @@ def one(exe,out,tmp,seed,head,tree):
                 until(lambda lines: any('EON PIXEL MAP BAKED' in t for t in lines),
                       'cold map never reached ready state',100)
                 r=until(current,'no verified map after bake',100)
+                if seed==3874973:
+                    assert r['view']=='map'
+                    def proof(lines,kind,serial=None):
+                        matches=[t.split('PROOF MATERIAL '+kind+' ',1)[1].split() for t in lines if 'PROOF MATERIAL '+kind+' ' in t]
+                        if serial is not None:matches=[m for m in matches if m[0]==str(serial)]
+                        return matches[-1] if matches else None
+                    detail=until(lambda l:proof(l,'DETAIL'),'no detailed orbit material baseline',120)
+                    assert detail[:2]==[str(seed),str(year)],detail
+                    base_serial=int(detail[2])
+                    baseline=until(lambda l:proof(l,'BAKE',base_serial),'no completed base orbit bake',20)
+                    presented=until(lambda l:proof(l,'PRESENT',base_serial),'base orbit not presented',20)
+                    assert baseline[1:3]==['0','0'] and baseline[-1]=='0' and presented[1:]==['0','0'],(baseline,presented)
+                    assert not proof(rows(),'UPLOAD'),'experimental texture arrived before base snapshot'
+                    snapshot('orbit-material-base')
+                    assert not proof(rows(),'UPLOAD'),'base snapshot raced experimental material'
+                    upload=until(lambda l:proof(l,'UPLOAD'),'no native geographic texture upload',150)
+                    assert upload[:2]==[str(seed),str(year)] and upload[4:7]==['1024','512','1'] and float(upload[3])>0,upload
+                    active_serial=int(upload[2]);handle=upload[3]
+                    active=until(lambda l:proof(l,'BAKE',active_serial),'no completed field orbit bake',30)
+                    shown=until(lambda l:proof(l,'PRESENT',active_serial),'field orbit not presented',30)
+                    assert active[1:3]==[handle,'1'] and shown[1:]==[handle,'1'] and active[3:]==baseline[3:],(active,baseline,shown)
+                    assert not any('EON MATERIAL SOURCE FALLBACK' in t or 'ERROR:GRAPHICS' in t or 'ERROR:RENDER' in t for t in rows())
+                    snapshot('orbit-material-field')
+                    # Confirm actual changed planet pixels, not just a successful API call.
+                    crops=[]
+                    for scene in ('orbit-material-base','orbit-material-field'):
+                        crop=tmp/f'{scene}-crop.png';sp.run(['convert',str(out/f'{seed}-{scene}.png'),'-crop','380x360+115+75','+repage',str(crop)],check=True,timeout=12);crops.append(crop)
+                    diff=sp.run(['compare','-metric','AE',str(crops[0]),str(crops[1]),'null:'],text=True,stdout=sp.PIPE,stderr=sp.PIPE,timeout=12)
+                    metric=re.match(r'\s*([0-9]+(?:\.[0-9]+)?)',diff.stderr)
+                    assert diff.returncode in (0,1) and metric and float(metric.group(1))>3000,('material did not materially change orbit pixels',diff.stderr)
                 tap('view_history')
             if seed==87867631:
                 if r['record']!=372:
@@ -229,7 +261,7 @@ def one(exe,out,tmp,seed,head,tree):
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("head");a.add_argument("tree");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='95922654c39042c7e617c5597c027fc66ab23bca'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='a33ed3921cb30a3853f37551e110b0b423a0a700'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree)

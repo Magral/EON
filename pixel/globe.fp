@@ -5,9 +5,12 @@ in vec4 v_color;
 uniform constants {
  vec4 focus;
  vec4 sector_mode;
+ vec4 material_field;
  highp vec4 sector_colors[32];
 };
+uniform sampler2D geographic_material;
 out vec4 fragColor;
+vec2 kind(float a){return vec2(step(.1,a),step(.51,a));}
 void main(){
  vec3 n=normalize(v_normal);
  vec3 radial=normalize(v_world);
@@ -18,7 +21,20 @@ void main(){
  float haze=pow(1.0-max(0.0,dot(radial,eye)),4.2);
  float ice=step(.51,v_color.a);
  float water=1.0-step(.1,v_color.a);
- vec3 col=v_color.rgb*(.62+.72*diffuse)+v_color.rgb*vec3(.075,.12,.17)*(1.0-diffuse);
+ vec3 ink=v_color.rgb;
+ if (material_field.x>.5 && sector_mode.x<.5) {
+  vec2 uv=vec2(fract(atan(radial.x,radial.z)/6.28318530718+.5),
+               asin(clamp(radial.y,-1.,1.))/3.14159265359+.5);
+  vec4 raw=texture(geographic_material,uv);
+  ivec2 size=textureSize(geographic_material,0);
+  vec4 nearest=texelFetch(geographic_material,clamp(ivec2(uv*vec2(size)),ivec2(0),size-ivec2(1)),0);
+  // Geographic RGB can replace the existing mesh material only when
+  // both sampled masks agree. No shoreline or ice reclassification.
+  if(all(equal(kind(raw.a),kind(v_color.a))) &&
+     all(equal(kind(nearest.a),kind(v_color.a))) &&
+     abs(raw.a-v_color.a)<.048 && abs(raw.a-nearest.a)<.035) ink=raw.rgb;
+ }
+ vec3 col=ink*(.62+.72*diffuse)+ink*vec3(.075,.12,.17)*(1.0-diffuse);
  float gleam=pow(max(0.0,dot(reflect(-sun,n),eye)),24.0)*water;
  col+=gleam*vec3(.10,.19,.175);
  col=mix(col,vec3(.28,.50,.61),haze*(.475-water*.115-ice*.09));

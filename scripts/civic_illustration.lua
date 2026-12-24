@@ -369,6 +369,13 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     end
     local seed=self.world.meta.seed
     local supported=self.view=="settlement" and p.connected_ground
+    local valley=require "scripts.civic_valley"
+    local layered=false
+    if supported and ui.upload then
+        local profile=valley.profile(self.world,region,w/h,p.side,p.sun)
+        layered=valley.prepare(self,profile,ui.upload)
+        if not profile then valley.clear(self) end
+    elseif ui.upload and self.view=="settlement" then valley.clear(self) end
     -- Continue the Pixel settlement's rooted fern vaults in this view.
     -- Use only a verified local mobile-fern recipe and the same rooted
     -- lineage/forest condition as pixel/towns.lua, never the atlas alone.
@@ -381,9 +388,19 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     if p.biome~="alpine" or not require("scripts.alpine_panorama").draw(self,region,x,y,w,h,ui) then
         local land_ui=ui
         if supported then
-            land_ui={box=ui.box,text=ui.text,colors=ui.colors,civic=true,civic_ground=true}
+            land_ui={box=ui.box,text=ui.text,colors=ui.colors,civic=true,civic_ground=true,civic_layer=layered}
         end
         Art.habitat(self,region,x,y,w,h,land_ui,false)
+        if layered then
+            gui.set_texture(ui.box(self,x,y,w,h,vmath.vector4(1,1,1,1)),valley.NAME)
+            if self.android_probe and self.civic_valley_target then
+                local key=self.civic_valley_target.profile.key
+                if self.civic_valley_probe~=key then
+                    self.civic_valley_probe=key
+                    print(("EON ANDROID CIVIC VALLEY READY seed=%d region=%d year=%d"):format(seed,region.id,self.world.meta.year))
+                end
+            end
+        end
     end
     local bottom=y-h*.5
     local span=math.min(w*.64,h*1.36)

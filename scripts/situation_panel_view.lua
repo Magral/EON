@@ -51,7 +51,7 @@ function M.options(q,fallback)
     end
     return out
 end
-function M.delta_line(o)
+function M.delta_rows(o)
     local out={}
     for _,e in ipairs(o.effects or {}) do
         local caption=labels[e.metric]
@@ -60,7 +60,7 @@ function M.delta_line(o)
         if e.operation=="multiply_per_application" then
             value="×"..number(e.amount)
         elseif e.operation=="add_per_application" then
-            local sign=e.amount>=0 and "+" or "−"
+            local sign=e.amount>=0 and "+" or "-"
             if e.unit=="index" then
                 value="до "..sign..number(math.abs(e.amount)*100).." п. п."
             elseif e.unit=="game_knowledge" or e.metric=="knowledge" then
@@ -70,7 +70,11 @@ function M.delta_line(o)
         if not value then return end
         out[#out+1]=caption.." "..value
     end
-    if #out>0 then return table.concat(out," · ").." за год действия." end
+    if #out>0 then return out end
+end
+function M.delta_line(o)
+    local out=M.delta_rows(o)
+    return out and table.concat(out," · ").." за год действия." or nil
 end
 function M.span(n)
     if not finite(n) or n<1 then return end

@@ -203,6 +203,17 @@ local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost)
  local val=.87+.23*n4+.07*(n2-.5)
  return r*val,g*val,b*val,.23+snow*.54
 end
+-- Annual material samples use the same height/climate source and palette
+-- as the mesh. Material relief must not alter signed coastline geometry.
+function M.material_sampler(seed,snapshot)
+ local _,sample=field(seed,snapshot)
+ return function(x,y,z)
+  local h,wet,temp,n1,n2,n3,n4,ridge,_,_,annual=sample(x,y,z)
+  local frost=Surface.cover(h,wet,temp,annual,n2,ridge)
+  local r,g,b,a=color(h,wet,temp,n1,n2,mix(.5,n3,.85),mix(.5,n4,.74),mix(.49,ridge,.65),x,y,z,seed,frost)
+  return r,g,b,a,h
+ end
+end
 function M.generate(seed,world,quick,previous,legacy)
  local w,measure=field(seed,world)
  local n=quick and 40 or M.RES

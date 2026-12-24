@@ -81,6 +81,23 @@ local function fresh(slot,seed)
     return show(w,slot)
 end
 
+-- Editorial action plates must remain stable illustrations of the rule,
+-- not seed-specific invented places. The content is unique by action.
+local Visual=require "scripts.creator_card_art"
+local Sheet=require "scripts.situation_panel_view"
+local distinct={}
+for _,key in ipairs{"restore","adapt","mediate","shelter","relief","conserve","heal","immunity","inspire","diversify","observe"} do
+    local rgba=Visual.raster(1,1,1,key,5)
+    assert(#rgba==Visual.WIDTH*Visual.HEIGHT*4)
+    assert(rgba==Visual.raster(1466206,110,150,key,12))
+    assert(not distinct[rgba])
+    distinct[rgba]=key
+end
+local negative={effects={{metric="disturbance",unit="index",operation="add_per_application",amount=-.045},
+    {metric="fertility",unit="index",operation="add_per_application",amount=.018}}}
+local rows=assert(Sheet.delta_rows(negative))
+assert(rows[1]=="Разрушение до -4,5 п. п." and rows[2]=="Плодородие до +1,8 п. п.")
+assert(Sheet.delta_line(negative)==table.concat(rows," · ").." за год действия.")
 -- Actual normal world route and controller, not an injected aged save.
 local forest=fresh(1,87867631)
 local q=next_family(forest,"knowledge")
