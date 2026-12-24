@@ -244,6 +244,29 @@ for _,p in ipairs({{1047290,134,9,93,.33918097288873},{16619,166,11,46,.06162488
     for _,v in ipairs(w.civilization.settlements) do if v.id==q.settlement_id then town=v end end
     society=assert(find_society(w,q.society_id))
     assert(town and town.region_id==region and not E.Creator.outcome(w,event_id,year))
+    -- The optional illustration reads this existing natural stop only.
+    -- The same rule, quotes, decision order, and saved boundary remain.
+    local plate=require "scripts.creator_famine_plate"
+    local panel=require "scripts.situation_panel_view"
+    local before_stamp=E.Save.boundary_stamp(w)
+    local situation=assert(E.Creator.situation(w))
+    local choices=panel.options(situation,E.Creator.options(w))
+    local scene=assert(plate.read(w,q,situation,choices))
+    assert(scene.town==town and scene.society==society and scene.region.id==region
+        and scene.species.id==society.species_id and scene.body=="grazer_upright"
+        and scene.ratio>0 and E.Save.boundary_stamp(w)==before_stamp)
+    local wrong=copy(situation);wrong.facts.ration_coverage=.99
+    assert(not plate.read(w,q,wrong,choices))
+    wrong=copy(situation);wrong.actors[1].region_id=region-1
+    assert(not plate.read(w,q,wrong,choices))
+    local bad=copy(choices);bad[1].effects[1].amount=.66
+    assert(not plate.read(w,q,situation,bad))
+    bad=copy(choices);bad[2].effects[1].amount=.019
+    assert(not plate.read(w,q,situation,bad))
+    bad=copy(choices);bad[2].effects[3]=copy(bad[1].effects[1])
+    assert(not plate.read(w,q,situation,bad))
+    bad=copy(choices);bad[2].effects[2]=copy(bad[1].effects[1])
+    assert(not plate.read(w,q,situation,bad) and E.Save.boundary_stamp(w)==before_stamp)
     local ignored,none=choose(w,q,"observe")
     assert(not none and ignored.creator.influence==w.creator.influence)
     if seed==1047290 then

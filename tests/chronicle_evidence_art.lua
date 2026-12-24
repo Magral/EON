@@ -58,6 +58,9 @@ for _,q in ipairs(cases)do
     local safe={a_grasses=true,grove=true,archwood=true,firs=true,slate=true,a_stones=true,d_stones=true,f_fern=true,d_succulent=true,lacefern=true}
     if id==228 then assert(n:find("СМЕНА УСТРОЯ · УСЛОВНЫЕ ЗНАКИ",1,true) and n:find("НАСЛЕДСТВЕННАЯ",1,true) and n:find("С 147",1,true) and n:find("С 177",1,true) and n:find("ИЛЛЮСТРАЦИЯ",1,true)) end
     for icon in n:gmatch("sprite:([^|]+)")do assert(safe[icon],"unrecorded portrait/kit: "..icon)end
+   elseif require("scripts.chronicle_engineering_art").pick(w,e) then
+    assert(n~=m and n:find("ДО ОТКРЫТИЯ",1,true) and n:find("ДЕТАЛЬ ОСНАСТКИ · РЕК.",1,true))
+    assert(n:find("МЕСТО И АВТОР ОТКРЫТИЯ НЕ ЗАПИСАНЫ",1,true))
    else assert(n==m and n:find("generic:"..id,1,true)) end
    print("ARCHIVE",q[1],id,e.year,width,art(plate));print("BEFORE",m);print("AFTER",n);io.flush()
    totals.placements=totals.placements+1

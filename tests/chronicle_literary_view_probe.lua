@@ -27,6 +27,8 @@ local function v(a,b,c,d)return {x=a or 0,y=b or 0,z=c or 0,w=d or 0} end
 _G.vmath={vector3=v,vector4=v}
 _G.gui.new_box_node=function(pos,size)return {pos=pos,size=size} end
 _G.gui.get_screen_position=function(node)return node.pos end
+_G.gui.get_size=function(node)return node.size end
+_G.gui.delete_node=blank
 _G.gui.set_position=function(node,pos)node.pos=pos end
 _G.gui.set_size=function(node,size)node.size=size end
 for _,k in ipairs{"set_texture","set_scale","set_color","set_pivot","set","set_material",

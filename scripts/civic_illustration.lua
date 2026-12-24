@@ -418,6 +418,12 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
     local water_close=self.view=="settlement" and p.swimmer_ratio~=nil
     local hulls=water_close and {} or nil
     local shell_view=water_close and ShellArt.eligible(p,society,self.view,w,h)
+    -- Use the three established shell cross-sections and the already planned
+    -- high central lot in verified open-water scenes at an attained era.
+    -- This is a material/architecture illustration, not a local building ledger.
+    local era=society.technology and society.technology.era or 0
+    local mature_shell=water_close and p.marine and p.ice==0 and society.subsistence=="aquatic"
+        and (era==1 or era==2) and w>=482 and h>=205
     if p.biome~="alpine" or not require("scripts.alpine_panorama").draw(self,region,x,y,w,h,ui) then
         local land_ui=ui
         if supported then
@@ -436,7 +442,9 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
         end
     end
     local bottom=y-h*.5
-    local span=math.min(w*.64,h*1.36)
+    -- A compact decision illustration enlarges only the existing lot projection.
+    -- Default settlement views retain exactly their prior scale and label.
+    local span=ui.compact_preview and math.min(w*.72,h*2.30) or math.min(w*.64,h*1.36)
     local cx=x+p.side*w*.017
     local frozen=(p.ice or 0)>=.53
     local wet=p.marine and 1 or 0
@@ -569,8 +577,13 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
                 else pigment=vmath.vector4(.68+.25*k,.22+.25*k,.08+.08*k,poll) end
                 gui.set(n,"pigment",pigment)
                 local form=p.roof_form
-                gui.set(n,"site_light",vmath.vector4(p.house_light,soil and soil[1] or shell_view and 3 or form and form.code or 0,
+                if mature_shell then
+                    gui.set(n,"site_light",vmath.vector4(.30+(p.key%71)/220>.5 and 1 or -1,
+                        4+era,q.hull,q.hub and 1 or 0))
+                else
+                gui.set(n,"site_light",vmath.vector4(shell_view and (.30+(p.key%71)/220>.5 and 1 or -1) or p.house_light,soil and soil[1] or shell_view and 3 or form and form.code or 0,
                     soil and soil[2] or form and form.a or 0,soil and soil[3] or form and form.b or 0))
+                end
                 end
     end
     local drawn,sprite=0,nil
@@ -620,7 +633,7 @@ function M.draw(self,region,town,society,x,y,w,h,ui)
             drawn,sprite=1,p.local_plate or "filter_b_swimming"
         end
     end
-    if drawn>0 then
+    if drawn>0 and not ui.compact_preview then
         local label_w=212
         local label_x,label_y=x+w*.5-label_w*.5-8,y+h*.5-22
         local name=ui.compact and ui.compact(Names.display(seed,p.species),label_w-18,.49)

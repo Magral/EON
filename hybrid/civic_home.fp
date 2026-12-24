@@ -141,6 +141,133 @@ void main() {
         vec3 plate=mix(apron,basin,hole);
         float centerline=abs(rim-.95);
         plate+=sun*(shell_group?.11:.21)*(1.-smoothstep(.04,.087+aa,centerline))*smoothstep(-.4,.15,yy);
+        if(site_light.y>4.9 && site_light.y<6.1) {
+            // The three cross sections and central lot already exist in
+            // settlement_close_art.shell_profile/shell_turn. Derive their
+            // rise from this lot's h:roof, not a new random architectural plan.
+            // The old ring, supports, waterline and reflection math remain.
+            float era=site_light.y-4.;
+            float kind=site_light.z;
+            bool hub=site_light.w>.5;
+            float v=gx/(hub?.82:kind<.5?.80:kind<1.5?.75:.78);
+            float arc=max(0.,1.-v*v);
+            float shape,carve;
+            if(hub){shape=pow(arc,1.55);carve=0.;}
+            else if(kind<.5){shape=pow(arc,.59)*(1.-.46*v);carve=pow(clamp(abs(v)*1.18,0.,1.),1.57)*.61;}
+            else if(kind<1.5){shape=pow(arc,.83)*pow(max(0.,1.-v*.45),1.75);carve=pow(clamp(.43+v*.81,0.,1.),2.)*.83;}
+            else {shape=pow(arc,.61)*(.62+.38*clamp(1.-abs(v-.38)*2.65,0.,1.));carve=pow(clamp(.37-v*.81,0.,1.),1.8)*.63;}
+            float sill=.273+.025*v*v;
+            float height=.15+.32*building.y;
+            float capheight=.18+.20*(1.-building.y);
+            if(hub) height+=.045;
+            float e=sill+height*(1.-carve*.47);
+            float brim=e-.045-.012*v*v;
+            float top=e+capheight*shape;
+            float wallWidth=.95-.07*smoothstep(sill,e,y);
+            float wall=min((wallWidth-abs(v))*.60,min(brim-y,y-sill));
+            float roofMask=min((1.-abs(v))*.60,min(top-y,y-brim+.009));
+            housing=smoothstep(-aa,aa,wall);
+            roof=smoothstep(-aa,aa,roofMask);
+            float rear=clamp(building.w,0.,1.);
+            float sunlight=clamp(.53+.38*site_light.x*x+.12*(y-sill),0.,1.);
+            float roofT=clamp((y-brim)/max(.04,top-brim),0.,1.);
+            float peak=hub?0.:kind>0.5&&kind<1.5?.27:-.34;
+            float grooves=(v-peak)*(2.1+.36*kind)/(1.33-.58*roofT)+k*.38;
+            float rib=sin(grooves*6.28318+roofT*1.6);
+            float fold=smoothstep(-.86,.80,rib);
+            float stratum=sin((roofT*(2.5+kind)+v*v*.87+v*.21+k*.23)*6.28318);
+            vec3 clay = kind<.5 ? vec3(.43,.58,.54) : kind<1.5 ? vec3(.48,.58,.49):vec3(.62,.44,.28);
+            vec3 pale = kind<.5 ? vec3(.72,.79,.69):kind<1.5 ? vec3(.78,.76,.60):vec3(.84,.71,.47);
+            float l=clamp(.18+.34*sunlight+.28*fold+.16*roofT+.09*grain,0.,1.);
+            glaze=mix(clay*.53,pale,l)*(.88+.12*grain+.08*tooth);
+            glaze*=.92+.08*smoothstep(-.3,.5,stratum);
+            glaze=mix(glaze,clay*.37,.74*(1.-smoothstep(.0,.075,y-brim)));
+            glaze=mix(glaze,pale,.20*(1.-smoothstep(.012,.065,top-y))*sunlight);
+            // Recesses follow the existing three shell_opening families:
+            // broad, narrow or paired oval. No artificial luminous windows.
+            float wallT=clamp((y-sill)/max(.05,brim-sill),0.,1.);
+            float center=kind<.5?-.10:kind<1.5?.06:-.30;
+            float wide=kind<.5?.57:kind<1.5?.25:.29;
+            if(kind<.5 && v>.14){center=.37;wide=.20;}
+            if(kind>.5 && kind<1.5 && v<-.19){center=-.46;wide=.11;}
+            if(kind>.5 && kind<1.5 && v>.31){center=.48;wide=.13;}
+            if(kind>1.5 && v>.05){center=.34;wide=.26;}
+            if(hub){center=-.10;wide=.69;}
+            float u=(v-center)/wide;
+            float apertureY=.43+.055*v*v;
+            float apertureH=.23;
+            if(!hub && kind>1.5 && v>.05){apertureY+=.045;apertureH=.19;}
+            if(hub){apertureY=.44+.034*v*v;apertureH=.20;}
+            float dy=(wallT-apertureY)/apertureH;
+            float opening=!hub && kind>1.5 ? u*u*.86+dy*dy:max(abs(u),abs(dy))+abs(u*dy)*.17;
+            float recess=1.-smoothstep(.76,1.08+ax,opening);
+            float trim=1.-smoothstep(.05,.20+ax,abs(opening-1.10));
+            float course=fract((wallT*3.1+.31*v*v+k*.20));
+            vec3 stone=mix(clay*.57,pale*.73,.20+.48*sunlight+.10*grain);
+            stone*=.86+.14*smoothstep(.04,.21,course)+.06*tooth;
+            // The upper belt follows the actual formerly tall wall/crown;
+            // the older stage has one and the second era a finer double seam.
+            float belt=1.-smoothstep(.016,.052+aa,abs(wallT-.79));
+            if(era>1.5)belt=max(belt,.68*(1.-smoothstep(.015,.048+aa,abs(wallT-.68))));
+            back=mix(stone,clay*.69,belt*.73);
+            back=mix(back,pale*.77,trim*.31);
+            vec3 inner=mix(vec3(.073,.148,.176),clay*.49,clamp(.22+.28*u*angle*site_light.x-.19*dy,0.,1.));
+            // Reuse a broad opening with a single offset support on the
+            // high lot rather than a pair of identical circular apertures.
+            if(hub)inner=mix(inner,stone*.72,(1.-smoothstep(.030,.082+ax,abs(v-.19)))*.88);
+            back=mix(back,inner,recess);
+            back=mix(back,clay*.38,.62*(1.-smoothstep(.018,.083,brim-y)));
+            vec3 air=vec3(.34,.46,.47);
+            glaze=mix(glaze,air,.20*rear);
+            back=mix(back,air,.15*rear);
+            // Same platform mask and open central pool: only its facing
+            // pigment follows the hull instead of an unrelated gold trim.
+            vec3 stoneRim=mix(clay*.60,pale*.76,.21+.38*grain+.18*sunlight);
+            stoneRim*=.89+.10*tooth;
+            apron=mix(stoneRim,stoneRim*.57,.56*(1.-smoothstep(-.16,.22,yy)));
+            apron=mix(apron,pale*.83,.22*(1.-smoothstep(.028,.090,centerline))*sunlight);
+            plate=mix(apron,basin,hole);
+        }
+        if(shell_group) {
+            // Same shell-platform and same entry masks. Paint broad, worn
+            // shell/vault pigments instead of bright metallic strips. This
+            // shares the actual ocean plate light with the foreground canopy.
+            float rear=clamp(building.w,0.,1.);
+            float lit=clamp(.53+.33*site_light.x*x+.15*(y-.42),.0,1.);
+            float phase=(gx+.065*grain+.05*curve)*15.+9.*(y-eave)+k*3.;
+            float fold=smoothstep(-.88,.75,sin(phase));
+            float crest=smoothstep(.15,.83,sin(phase+.95));
+            float chalk=wash(vec2(gx*9.-y*6.+k*8.,y*22.));
+            vec3 umber=mix(vec3(.25,.22,.17),pigment.rgb,.32);
+            vec3 limestone=mix(vec3(.86,.76,.58),pigment.rgb,.39);
+            float volume=clamp(.25+.37*fold+.20*lit+.16*crest+.12*grain,.0,1.);
+            glaze=mix(umber,limestone,volume)*(.91+.14*chalk+.09*tooth);
+            // Broad shade at the eave with a soft, directional crest.
+            glaze=mix(glaze,umber*.67,.56*(1.-smoothstep(.0,.072,y-eave)));
+            glaze=mix(glaze,limestone, .19*(1.-smoothstep(.014,.064,ridge-y))*lit);
+            float worn=smoothstep(.22,.80,wash(vec2(gx*11.+y*4.,y*18.+k*5.)));
+            // Retreat the thin rail/palisade visually into the recess. The
+            // original coverage and actual water opening stay unchanged.
+            vec3 innerShade=vec3(.105,.191,.209);
+            vec3 innerRib=mix(vec3(.43,.35,.25),pigment.rgb,.24);
+            float support=fract((gx+.055*curve)*3.9+.38*k);
+            float ribLight=smoothstep(.24,.42,support)*(1.-smoothstep(.60,.82,support));
+            back=mix(innerShade,innerRib,.11+.66*ribLight*(.72+.28*worn));
+            back=mix(back,innerShade,.62*(1.-smoothstep(.0,.08,eave-y)));
+            vec3 weathered=mix(vec3(.28,.28,.22),vec3(.67,.58,.40),.28+.44*grain+.16*tooth+.12*lit);
+            footing=mix(weathered,deep,.34);
+            apron=weathered;
+            apron=mix(apron,weathered*.68, .47*(1.-smoothstep(-.06,.22,yy)));
+            apron=mix(apron,limestone,.27*(1.-smoothstep(.018,.11,centerline))*lit);
+            apron*=.86+.15*worn+.14*grain;
+            basin=mix(vec3(.075,.279,.321),vec3(.16,.42,.421),grain*.70+.12*tooth);
+            plate=mix(apron,basin,hole);
+            vec3 air=vec3(.35,.47,.47);
+            glaze=mix(glaze,air,.23*rear);
+            back=mix(back,air,.14*rear);
+            footing=mix(footing,air,.12*rear);
+            plate=mix(plate,air,.16*rear);
+        }
         vec4 paint=vec4(0.);
         paint=mix(paint,vec4(footing,1.),supports);
         paint=mix(paint,vec4(footing*(.96+.12*tooth),1.),bulwark);

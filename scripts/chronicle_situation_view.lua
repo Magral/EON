@@ -243,6 +243,7 @@ end
 function M.draw(s,x,y,w,h,o,u)
     local C=u.colors
     local wide=w>310 and h>180
+    if o.expansion_entry and require("scripts.chronicle_aquatic_houses").draw(s,x,y,w,h,o,u) then return end
     if wide and o.alliance and require("scripts.chronicle_alliance").draw(s,x,y,w,h,o.alliance,u) then return end
     local places=wide and h>=250 and o.expansion_entry and M.expansion_landscapes(s.world,o.expansion_entry)
     if places then return draw_expansion_landscapes(s,x,y,w,h,places,o,u) end

@@ -28,6 +28,7 @@ local env=setmetatable({hash=function(v)return v end,EON=E,FiguresReader=F,Chron
  add_button=function(s,x,y,w,h,t,a)s.buttons[#s.buttons+1]={node={},action=a,x=x,y=y,w=w,h=h}end,
  draw_history_event=function(s,g,e)s.drawn=e.id end}, {__index=_G})
 env.require=function(k)
+ if k=="scripts.chronicle_engineering_art" then return {draw=function()return false end}end
  if k=="scripts.chronicle_situation_view" then return setmetatable({draw=blank},{__index=require(k)})end
  if k=="pixel.scene" then return {enabled=function()return false end}end
  if k=="scripts.chronicle_succession_art" then return {draw=function()return false end}end

@@ -109,6 +109,34 @@ t=repl(t,a,a+"""
 """)
 recovery.write_text(t)
 
+# Read back only native nodes created by the actual famine card. Capture-only
+# references carry no new state, behavior, chosen action, or substitute art.
+famine=src/"scripts/creator_famine_plate.lua"
+t=famine.read_text()
+a='    if o.id=="relief" then'
+t=repl(t,a,a+"""
+        host.proof_famine={record=record,world=host.world,boxes={}}
+""")
+a='            box=function(_,...) return ui.box(host,...) end,'
+t=repl(t,a,"""            box=function(_,...) local n=ui.box(host,...)
+                host.proof_famine.boxes[#host.proof_famine.boxes+1]=n;return n end,""")
+a='        if record.body=="grazer_upright" then Civic.paint_grazer'
+t=repl(t,a,'        local before=#host.nodes\n'+a)
+a='        if icon then'
+t=repl(t,a,"""        if host.proof_famine then host.proof_famine.specimen=host.nodes[before+1] end
+"""+a)
+a='            gui.set_texture(node,icon)'
+t=repl(t,a,a+"""
+            if host.proof_famine then host.proof_famine.icon=node end
+""")
+a='        Art.habitat(host,record.region,x,ay,w,ah,'
+t=repl(t,a,'        local before=#host.nodes\n'+a)
+a='            {box=ui.box,text=ui.text,colors=c,panorama=true,local_climate=true,meadow_bank=true},false)'
+t=repl(t,a,a+"""
+        if host.proof_famine then host.proof_famine.habitat=host.nodes[before+1] end
+""")
+famine.write_text(t)
+
 # Instrument only the disposable proof build: verify the actual uploaded
 # present-day globe and the dated archival portrait node, not an image proxy.
 a='        if self.android_probe then\n            if job.slot==0 then print("EON ANDROID OUTCOME PORTRAIT seed="..target.seed)'

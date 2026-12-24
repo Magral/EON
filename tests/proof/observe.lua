@@ -13,7 +13,7 @@ do (function()
         _G.eon_proof_shell_homes={}
 
         s.proof_outcome_founder=nil
-        s.proof_recovery=nil
+        s.proof_recovery=nil;s.proof_famine=nil
         original(s)
         local ww,hh=window.get_size()
         if not s.world or not ww or ww<1 or hh<1 then return end
@@ -404,6 +404,53 @@ do (function()
                         and near(view.x,(key%179)/23) and near(view.y,sun) and near(view.w,0)
                         and near(land.x,.52) and near(land.y,.73) and near(land.z,.27) and near(land.w,.87) then
                         extra="creator-recovery:10:r110:storm4/149:spore_fern:producer"
+                    end
+                end
+            end
+        end
+        do
+            local r=s.proof_famine;local p=s.world.creator.pending
+            local function visible(n)
+                if not n or not gui.is_enabled(n,true) or not gui.get_visible(n) then return end
+                local at,size=gui.get_screen_position(n),gui.get_size(n)
+                if at.x>=0 and at.x<ww and at.y>=0 and at.y<hh and size.x>0 and size.y>0 then return at,size end
+            end
+            local function near(a,b)return math.abs(a-b)<.0001 end
+            if s.world.meta.seed==69651375 and s.world.meta.year==150 and s.creator_modal and s.paused
+                and p and p.id==10 and p.kind=="famine" and p.region_id==40 and r and r.world==s.world
+                and r.record.region==s.world.planet.map.regions[40] and r.record.town.id=="settlement_1"
+                and r.record.society.id=="civilization_1" and r.record.species.id=="grazer"
+                and r.record.species.role=="herbivore" and r.record.body=="grazer_hump" and near(r.record.ratio,.8)
+                and r.record.town.food==0 and near(r.record.town.food_security,.49354707050316)
+                and found.creator_choice_10_relief and found.creator_choice_10_conserve and found.creator_choice_10_observe
+                and count(words,"ХОД ОСТАНОВЛЕН")==1
+                and count(words,"Аролдар · регион 40 · запас пищи 0,00 ед. · обеспеченность рациона 49,4%")==1
+                and count(words,"ПОСЕЛЕНИЕ СЕЙЧАС · ИЛЛЮСТРАЦИЯ")==1
+                and count(words,"Аролдар · МЕСТНЫЙ ВИД · РЕКОНСТРУКЦИЯ")==1
+                and count(words,"РЕГИОН 40 · СРЕДА СЕЙЧАС · ИЛЛЮСТРАЦИЯ")==1
+                and count(words,"УСЛОВНЫЙ ОБРАЗ")==1 and count(words,"ЗАПАС, НЕ ПЕРЕСЧЁТ РАЦИОНА")==1
+                and count(words,"Пища: 0,65 ед./100 жит. за год (лимит)")==1
+                and count(words,"Почитание до +2,5 п. п. за год")==1
+                and count(words,"ЗА ГОД · ПИЩА НЕ СОЗДАЁТСЯ")==1
+                and count(words,"Охрана природы до +1,8 п. п.")==1 and count(words,"Сотрудничество до +0,9 п. п.")==1
+                and count(words,"10 ЭХО СРАЗУ · 3 ГОДА")==1 and count(words,"9 ЭХО СРАЗУ · 6 ЛЕТ")==1
+                and count(words,"БЕЗ ЗАТРАТ")==1 then
+                local b,size=visible(r.specimen);local c=visible(r.habitat);local i=visible(r.icon)
+                if b and c and i and b.x<i.x and i.x<c.x and math.abs(size.x/size.y-.8)<.001
+                    and gui.get_texture(r.specimen)==hash("figure_grazer_hump") and gui.get_flipbook(r.specimen)==hash("grazer_hump")
+                    and gui.get_texture(r.icon)==hash("eon_creator_choice_2") and gui.get_material(r.habitat)==hash("chronicle_plate") then
+                    local count_homes=0
+                    for _,n in ipairs(r.boxes) do
+                        local a=visible(n)
+                        if a and a.x<b.x and gui.get_material(n)==hash("civic_home")
+                            and near(gui.get(n,"building").z,0) then count_homes=count_homes+1 end
+                    end
+                    local view=gui.get(r.habitat,"plate_view");local land=gui.get(r.habitat,"plate_land")
+                    local key,_,sun=require("scripts.chronicle_art").land_light(s.world.meta.seed,40)
+                    if count_homes==4 and near(view.x,(key%179)/23) and near(view.y,sun)
+                        and near(view.w,-2.857760621447) and near(land.x,.5951339545277)
+                        and near(land.y,.74631457641138) and near(land.z,.27644661025712) and near(land.w,.0084120796991468) then
+                        extra="creator-famine:10:r40:settlement_1:grazer_hump:4:0:49.4"
                     end
                 end
             end

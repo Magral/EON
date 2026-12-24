@@ -12,8 +12,8 @@ def frame(line):
         if b:
             k,x,y=b.rsplit(":",2);actions[k]=(int(x),int(y))
     return dict(seed=int(a[0]),year=int(a[1]),season=int(a[2]),view=a[3],record=int(a[4]),person=a[5],prose=a[6],gallery=a[7],archive=a[8],stamp=a[9],w=int(a[10]),h=int(a[11]),resident=a[12],colony=a[13],extra=a[14],actions=actions)
-def ready(r,seed):
-    year,stamp,width=C[seed]
+def ready(r,seed,checkpoint=False):
+    year,stamp,width=(150,'35f6f5c8',1200) if checkpoint else C[seed]
     assert (r['seed'],r['year'],r['season'],r['stamp'],r['w'],r['h'])==(seed,year,1,stamp,width,540),r
 def shell_pixels(png,info,width,height):
     # A real screenshot must contain both coloured feet and the water
@@ -43,22 +43,36 @@ def shell_pixels(png,info,width,height):
                 source_resolution=[512,249],settlement="settlement_5",species="filter_feeder_s12",
                 body="filter_branch_upright",lots=9,primary_frame=list(info),feet=[left,right],open_water=gap)
 
-def one(exe,out,tmp,seed,head,tree,relief_proof=False):
-    year,stamp,width=C[seed]
-    d=tmp/str(seed);d.mkdir();log=out/f"{seed}-ui.log";prep=out/f"{seed}-prepare.log"
+def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None):
+    year,stamp,width=(150,'35f6f5c8',1200) if checkpoint else C[seed]
+    label=f"{seed}-famine" if checkpoint else str(seed)
+    d=tmp/label;d.mkdir();log=out/f"{label}-ui.log";prep=out/f"{label}-prepare.log"
     # Defold 1.14.1 GetApplicationSupportPath creates only the app child.
     # An explicit XDG_DATA_HOME must already exist, including for crash init.
     for folder in (d/'data',d/'cache'):
         folder.mkdir(mode=0o700)
     env=dict(os.environ,DM_SAVE_HOME=str(d),HOME=str(d),XDG_DATA_HOME=str(d/'data'),XDG_CACHE_HOME=str(d/'cache'),LIBGL_ALWAYS_SOFTWARE='1')
     argv=[str(exe),f'--config=display.width={width}','--config=display.height=540','--config=display.high_dpi=0']
-    try:
-        with prep.open('w') as f: sp.run(argv+['--config=eon.qa_make_save=1',f'--config=eon.qa_seed={seed}'],env=env,cwd=exe.parent,stdout=f,stderr=sp.STDOUT,timeout=420 if seed==20841071 else 270,check=True)
-    except (sp.CalledProcessError,sp.TimeoutExpired):
-        print(prep.read_text(errors='replace')[-6000:],flush=True)
-        raise
-    s=prep.read_text(errors='replace'); expected=f'OUTCOME NORMAL FIRST {seed} {year} sustainable 75 39 22 046d14b7' if seed==20841071 else f'TWO-WORLDS OK {seed} {year} '
-    assert expected in s and 'PROOF SAVE OK' in s and 'ERROR:SCRIPT' not in s,s[-2500:]
+    if checkpoint:
+        # Same actual bytes saved by this already-existing normal path. Only
+        # the disposable proof home differs; no world generation/step/choice.
+        original=tmp/str(seed)
+        assert seed==69651375 and checkpoint.name=='eon_proof_famine' and checkpoint.is_file()
+        assert checkpoint==next(original.rglob('eon_proof_famine'))
+        canonical=d/checkpoint.relative_to(original).with_name('eon_world')
+        canonical.parent.mkdir(parents=True,exist_ok=True)
+        canonical.write_bytes(checkpoint.read_bytes())
+        assert sha(canonical)==sha(checkpoint)
+    else:
+        try:
+            with prep.open('w') as f: sp.run(argv+['--config=eon.qa_make_save=1',f'--config=eon.qa_seed={seed}'],env=env,cwd=exe.parent,stdout=f,stderr=sp.STDOUT,timeout=420 if seed==20841071 else 270,check=True)
+        except (sp.CalledProcessError,sp.TimeoutExpired):
+            print(prep.read_text(errors='replace')[-6000:],flush=True)
+            raise
+        s=prep.read_text(errors='replace'); expected=f'OUTCOME NORMAL FIRST {seed} {year} sustainable 75 39 22 046d14b7' if seed==20841071 else f'TWO-WORLDS OK {seed} {year} '
+        assert expected in s and 'PROOF SAVE OK' in s and 'ERROR:SCRIPT' not in s,s[-2500:]
+        if seed==69651375:
+            assert s.count('FAMINE EXISTING STOP 69651375 150 12 10 40 35f6f5c8')==1
     saves=list(d.rglob('eon_world'));assert len(saves)==1,saves
     before=sha(saves[0])
     rows=lambda:log.read_text(errors='replace').splitlines()
@@ -81,7 +95,7 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False):
         def current(lines):
             hit=next((x for x in reversed(lines) if 'PROOF FRAME ' in x),None)
             if hit:
-                r=frame(hit);ready(r,seed);return r
+                r=frame(hit);ready(r,seed,checkpoint is not None);return r
         try:
             r=until(current,'no verified initial frame',100)
             ids=sh('xdotool','search','--onlyvisible','--all','--pid',str(p.pid),'--name','^EON$').split()
@@ -131,11 +145,29 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False):
                           world_stamp=stamp,save_before=before,save_after=sha(saves[0]),actions=list(order),scene=scene,
                           view=r['view'],current_chapter=r['record'],person=r['person'],png_sha256=sha(png),scene_flags={k:r[k] for k in ("prose","gallery","archive","resident","colony","extra")},
                           proof=('Defold Linux Xvfb; 16 ordinary Turn API stops, 9 explicit earlier observe choices, cold restored pending natural recovery; no decision or clock action during capture' if seed==1466206 else 'Defold Linux Xvfb; ordinary Turn API staged simulation with explicit decisions, 75 saved stops, cold restored first outcome and real read-only UI actions' if seed==20841071 else 'Defold Linux Xvfb; normal Turn API bootstrap, fresh process and real UI clicks from saved stop' if seed!=87867631 else 'Defold Linux Xvfb; seeded ecological/paid-project fixture, normal project turn, cold restored and real read-only UI clicks'))
+                if checkpoint:
+                    meta['proof']='Defold Linux Xvfb; existing y246 fixture pass, natural Turn 12, pending event 10 saved before original observe; cold restored identical bytes into isolated proof home; no choice or clock action during capture'
+                    meta['checkpoint_source']={'seed':69651375,'turn':12,'event':10,'region':40,'save_sha256':sha(checkpoint),
+                            'final_fixture_year':246,'final_fixture_stamp':'47c75b3a'}
+                    assert meta['checkpoint_source']['save_sha256']==before
                 if evidence is not None:meta['material_native']=evidence
                 if shell is not None:meta['shell_native']=shell_pixels(png,shell,width,540)
                 assert before==meta['save_after']
                 export=out/f"{seed}-{scene}.png";export.write_bytes(png.read_bytes())
                 (out/f"{seed}-{scene}-manifest.json").write_text(json.dumps(meta,ensure_ascii=False,indent=2))
+
+            if checkpoint:
+                # The ordinary loader opens a pending sign. No forced modal,
+                # clicks, no read changing the exact serialized world.
+                def rich_famine(lines):
+                    k=current(lines)
+                    return k if k and k['view']=='map' and k['extra']=='creator-famine:10:r40:settlement_1:grazer_hump:4:0:49.4' else None
+                r=until(rich_famine,'no witnessed natural famine composition',120)
+                assert all('creator_choice_10_'+v in r['actions'] for v in ('relief','conserve','observe'))
+                assert not order and before==sha(checkpoint)==sha(saves[0])
+                snapshot('creator-natural-famine')
+                assert not order and before==sha(checkpoint)==sha(saves[0])
+                return
 
             if seed==1466206:
                 # Restore the actual pending tenth sign. The observer checks
@@ -460,7 +492,15 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False):
 if __name__=='__main__':
     a=argparse.ArgumentParser();a.add_argument("game",type=Path);a.add_argument("out",type=Path)
     a.add_argument("head");a.add_argument("tree");a.add_argument("--relief-proof",action="store_true");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='1bba6beff2faf5e24431eafaa08ae968639fd6c4'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='65fb8027daf32a1cab6046cba167045a25b97267'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
-        for seed in C:one(o.game.resolve(),out,Path(t),seed,o.head,o.tree,o.relief_proof)
+        for seed in C:
+            one(o.game.resolve(),out,Path(t),seed,o.head,o.tree,o.relief_proof)
+            if seed==69651375:
+                original=Path(t)/str(seed)
+                checks=list(original.rglob('eon_proof_famine')); finals=list(original.rglob('eon_world'))
+                assert len(checks)==len(finals)==1 and checks[0].parent==finals[0].parent
+                final_sha=sha(finals[0]); checkpoint_sha=sha(checks[0]);assert final_sha!=checkpoint_sha
+                one(o.game.resolve(),out,Path(t),seed,o.head,o.tree,checkpoint=checks[0])
+                assert final_sha==sha(finals[0]) and checkpoint_sha==sha(checks[0])

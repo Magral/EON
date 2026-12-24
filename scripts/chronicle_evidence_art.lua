@@ -71,6 +71,7 @@ local function draw_transition(self,s,year,x,y,w,h,ui)
  ui.text(self,x,y+5,"→",.65,ui.colors.muted)
 end
 function M.draw(self,e,x,y,w,h,ui)
+ if e.kind=="scientific_discovery" and require("scripts.chronicle_engineering_art").draw(self,e,x,y,w,h,ui) then return true end
  local s=M.pick(self.world,e);if not s then return false end
  -- For a verified revival, show both dated founding records and only
  -- an attested first member. The chapter's prose and inheritance links stay.

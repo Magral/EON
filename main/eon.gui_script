@@ -5297,6 +5297,9 @@ local function draw_history(self, g)
         elseif filter~="prologue" and event.kind=="revival" and require("scripts.chronicle_succession_art").draw(
             self,event,x,iy,card_width-12,image_height,{box=add_box,text=add_text,colors=COLORS}) then
             -- Two archived sites and years; not a simulated migration.
+        elseif filter~="prologue" and event.kind=="scientific_discovery" and require("scripts.chronicle_engineering_art").draw(
+            self,event,x,iy,card_width-12,image_height,{box=add_box,text=add_text,colors=COLORS}) then
+            -- Earlier archived equipment, never the inventor or scene of discovery.
         elseif filter~="prologue" and event.kind=="technology" and require("scripts.chronicle_equipment_art").draw(
             self,event,x,iy,card_width-12,image_height,{box=add_box,text=add_text,colors=COLORS}) then
             -- Same dated equipment reconstruction as in the detailed chapter.
@@ -6446,7 +6449,9 @@ local function draw_creator_decision_modal(self,g)
     local recovery=w>=760 and h>=440 and recovery_plate.read(self.world,event,situation,options)
     local insight_plate=require "scripts.creator_insight_plate"
     local insight=not recovery and w>=760 and h>=448 and insight_plate.cached(self,event,situation,options)
-    local extra=recovery and 34 or insight and 30 or 0
+    local famine_plate=require "scripts.creator_famine_plate"
+    local famine=not recovery and not insight and w>=760 and h>=440 and famine_plate.read(self.world,event,situation,options)
+    local extra=(recovery or famine) and 34 or insight and 30 or 0
     local card_h=math.min(154,h*.34)+extra
     local card_y=y-h*.238+extra*.5
     local goals=require "scripts.creator_civic_goal"
@@ -6527,7 +6532,7 @@ local function draw_creator_decision_modal(self,g)
         end
     end
 
-    local caption=sheet.context(situation,Story.names.context(self.world,event),self.world)
+    local caption=famine and famine_plate.context(self,famine) or sheet.context(situation,Story.names.context(self.world,event),self.world)
     if goal then
         local top=facts_bottom+facts_h
         add_box(self,x,top-facts_h*.5,banner_w,facts_h,vmath.vector4(.035,.075,.095,.98))
@@ -6581,7 +6586,7 @@ local function draw_creator_decision_modal(self,g)
     local count=math.max(1,#options)
     local gap=12
     local card_w=(w-48-gap*(count-1))/count
-    local art_h=card_h*((recovery or insight) and .49 or .40)
+    local art_h=card_h*((recovery or insight or famine) and .49 or .40)
     local accents={
         vmath.vector4(.12,.45,.40,1),
         vmath.vector4(.52,.32,.13,1),
@@ -6622,6 +6627,9 @@ local function draw_creator_decision_modal(self,g)
         elseif insight then
             insight_plate.draw(self,insight,o,cx,art_y,card_w-4,art_h,
                 {box=add_box,text=add_text,colors=COLORS},ready and name or nil,available)
+        elseif famine then
+            famine_plate.draw(self,famine,o,cx,art_y,card_w-4,art_h,
+                {box=add_box,text=add_text,shadow=species_contact_shadow,colors=COLORS},ready and name or nil,available)
         else
             local preview=add_box(self,cx,art_y,card_w-4,art_h,
                 tone and vmath.vector4(tone,tone,tone,1) or accent)
@@ -6648,10 +6656,12 @@ local function draw_creator_decision_modal(self,g)
         local detail=self.turn_clock and o.id=="observe" and "Без вмешательства. Время продолжится в следующем ходе."
             or sheet.delta_line(o) or o.description
         local ink=affordable and COLORS.text or COLORS.muted
-        if rows and #rows==2 and card_h>=146 then
+        if famine and o.id=="relief" then
+            famine_plate.relief_terms(self,{text=add_text,colors=COLORS},cx,bottom,card_w-8,ink)
+        elseif rows and #rows==2 and card_h>=146 then
             -- The exact same deltas and upper-bound wording as the former
             -- paragraph. Two aligned rows, not a forecast or progress meter.
-            add_text(self,cx,bottom+58,"ЗА ГОД ДЕЙСТВИЯ",.34,COLORS.muted)
+            add_text(self,cx,bottom+58,famine and o.id=="conserve" and "ЗА ГОД · ПИЩА НЕ СОЗДАЁТСЯ" or "ЗА ГОД ДЕЙСТВИЯ",.34,COLORS.muted)
             local font=gui.get_font_resource(self.view=="map" and "planet" or "default")
             local px=self.view=="map" and 1.20 or 1.30
             for k,v in ipairs(rows) do

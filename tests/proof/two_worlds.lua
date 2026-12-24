@@ -130,6 +130,40 @@ function M.play(seed,native)
         local r=assert(T.start(w)); turns=turns+1;assert(turns<=expected[2])
         while r.phase=="seeking" do w,r=T.advance_detached(w,save);assert(w,r) end
         if r.choice_kind=="creator" then
+            if seed==69651375 and turns==12 then
+                -- This pending sign is already on the path to the exact y246
+                -- final fixture. Save its actual bytes, before the existing
+                -- observe, under a proof-only name outside the three slots.
+                local function famine(z)
+                    local p=assert(z.creator.pending);local choice=assert(T.status(z))
+                    local q=assert(E.Creator.situation(z));local panel=require "scripts.situation_panel_view"
+                    local o=panel.options(q,E.Creator.options(z))
+                    local art=assert(require("scripts.creator_famine_plate").read(z,p,q,o))
+                    assert(z.meta.year==150 and z.planet.climate.season_index==1 and E.Save.boundary_stamp(z)=="35f6f5c8"
+                        and choice.phase=="choice" and choice.choice_kind=="creator" and choice.choice_id==10
+                        and p.kind=="famine" and p.id==10 and p.region_id==40
+                        and p.society_id=="civilization_1" and p.settlement_id=="settlement_1")
+                    assert(art.town.id==p.settlement_id and art.society.id==p.society_id and art.region.id==40
+                        and art.region.biome=="grassland" and art.species.id=="grazer" and art.species.role=="herbivore"
+                        and art.body=="grazer_hump" and math.abs(art.ratio-.8)<1e-8
+                        and math.abs(art.town.population-25.209129019766)<1e-8 and art.town.food==0
+                        and math.abs(art.town.food_security-.49354707050316)<1e-8
+                        and art.society.technology.era==0 and art.society.subsistence=="pastoral")
+                    local profile=assert(require("scripts.civic_illustration").profile(z,art.region,art.town,art.society))
+                    assert(#profile.lots==4)
+                    assert(o[1].id=="relief" and o[1].cost==10 and o[1].duration==3 and o[1].available
+                        and o[2].id=="conserve" and o[2].cost==9 and o[2].duration==6 and o[2].available
+                        and o[3].id=="observe" and o[3].cost==0 and o[3].duration==0 and o[3].available)
+                end
+                famine(w)
+                if native then
+                    assert(E.Save.can_write_new("eon_proof_famine"))
+                    assert(E.Save.save(w,"eon_proof_famine"))
+                    famine(assert(E.Save.load("eon_proof_famine")))
+                    famine(w)
+                end
+                print("FAMINE EXISTING STOP 69651375 150 12 10 40 35f6f5c8")
+            end
             assert(E.Creator.choose(w,r.choice_id,"observe"));E.Chronicle.collect(w)
         elseif r.choice_kind=="community" then w=assert(T.resolve_community(w,r.choice_id,"delegate",save))
         else assert(r.phase=="chapter" or r.phase=="limit" or r.phase=="quiet",r.phase) end
