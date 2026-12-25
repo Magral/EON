@@ -235,6 +235,55 @@ do (function()
         print("PROOF MATURE MEADOW r29 steppe_clump",tufts)
         return "mature:r29:pastoral:9:"..table.concat(values,";")
     end
+    -- Same archive route, no extra navigation. Require the actual visible
+    -- native text and the separately placed absence-of-work status.
+    local function shelun_biography(s,v,ww,hh)
+        if not(v and ww==960 and hh==540 and gui.get_width()==960 and gui.get_height()==540
+            and s.world.meta.seed==3874973 and s.world.meta.year==182
+            and s.world.planet.climate.season_index==1 and v.person.id=="lineage.civilization_1.2"
+            and v.person.birth_year==93 and v.person.death_year==125 and v.parent==1 and v.child==4) then return false end
+        local parent,child=v.line.people[v.parent],v.line.people[v.child]
+        if not(parent.name=="Ориель" and child.name=="Реиор" and child.birth_year==108) then return false end
+        local note,site,household,empty=require("scripts.figure_biography").read(s,v,true)
+        if not(empty==true and not site and not household
+            and note=="О делах этого жителя в Хронике нет подтверждённых записей.") then return false end
+        local long="В 93-м рождается Шелун. В 108-м это имя уже стоит в строке «Родитель». Имя ребёнка — Реиор. В 125-м Шелун умирает."
+        local short="Родитель: Ориель. Ребёнок: Реиор, 108-й год."
+        if FiguresReader.story(v)~=long then return false end
+        -- Independent exact strings tied to the fixture. The real Defold
+        -- font, not a Lua mock or a pixel guess, decides which one fits.
+        local x,width,top,bottom=714.13632,427.72,212,150
+        local label="ЛИЧНЫЕ ДЕЛА НЕ ЗАПИСАНЫ"
+        local font=gui.get_font_resource("default")
+        local function height(text,scale)
+            return math.ceil(resource.get_text_metrics(font,text,
+                {width=width/(scale*1.3),line_break=true,leading=1}).height*scale*1.3)
+        end
+        local ch=height(label,.43)
+        local room=top-bottom-ch-8
+        local body,bscale,bh
+        for _,text in ipairs{long,short} do
+            for _,scale in ipairs{.53,.50} do
+                local actual=height(text,scale)
+                if actual<=room then body,bscale,bh=text,scale,actual;break end
+            end
+            if body then break end
+        end
+        if not body then return false end
+        local function visible(text,y,scale,h)
+            local count=0
+            for _,n in ipairs(s.proof_texts) do
+                if gui.is_enabled(n,true) and gui.get_visible(n) and gui.get_text(n)==text then
+                    local pt,sz,k=gui.get_screen_position(n),gui.get_size(n),gui.get_scale(n)
+                    if math.abs(pt.x-x)<1 and math.abs(pt.y-y)<1 and math.abs(k.x-scale*1.3)<.001
+                        and math.abs(sz.x*k.x-width)<1 and math.abs(sz.y*k.y-h)<1 then count=count+1 end
+                end
+            end
+            return count==1
+        end
+        return visible(body,top,bscale,bh) and visible(label,bottom+ch,.43,ch)
+            and top-bh>=bottom+ch+8
+    end
     local original=render
     render=function(s)
         s.proof_mature=s.world and s.world.meta.seed==20841071 and s.world.meta.year==627
@@ -315,7 +364,8 @@ do (function()
             and count(columns,"L:Ориель")==1 and count(columns,"L:Шелун")==1
             and count(columns,"L:Первая запись: 88   ·   Смерть: 119")==1
             and count(columns,"L:Рождение: 93   ·   Смерть: 125")==1
-            and count(columns,"R:РЕКОНСТРУКЦИЯ · 119 Г.")==1) and 1 or 0
+            and count(columns,"R:РЕКОНСТРУКЦИЯ · 119 Г.")==1
+            and shelun_biography(s,v,ww,hh)) and 1 or 0
         local local_plates=_G.eon_proof_plates;_G.eon_proof_plates=nil
         if s.creator_modal or s.legacy_modal or s.outcome_modal then s1,s2,s3=0,0,0 end
         local resident="-"

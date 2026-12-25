@@ -1,4 +1,5 @@
 local Tiles=require "pixel.tiles"
+local Pigment=require "pixel.material_palette"
 local M={WIDTH=1024,HEIGHT=512,SLICE=.002}
 local sin,cos,pi,sqrt,floor=math.sin,math.cos,math.pi,math.sqrt,math.floor
 local function clamp(v,a,b)return math.max(a,math.min(b,v))end
@@ -8,7 +9,7 @@ function M.build(seed,snapshot)
  local rgba=buffer.create(w*h,{{name=hash("rgba"),type=buffer.VALUE_TYPE_UINT8,count=4}})
  local out=buffer.get_stream(rgba,hash("rgba"))
  coroutine.yield() -- allocation is isolated from first sampling unit
- local sample=Tiles.material_sampler(seed,snapshot)
+ local sample,color=Tiles.relief_material_sampler(seed,snapshot)
  local lx,lz={},{}
  for i=0,w-1 do
   local a=((i+.5)/w-.5)*2*pi
@@ -19,18 +20,25 @@ function M.build(seed,snapshot)
  local function row(i)return rows[1+i%3]end
  local function shade(j,before,center,after)
   local a=((j+.5)/h-.5)*pi
-  local east=w/(4*pi*math.max(.15,cos(a)))
+  local y,ct=sin(a),cos(a)
+  local east=w/(4*pi*math.max(.15,ct))
   local north=h/(2*pi)
   for i=0,w-1 do
    local k=j*w+i
-   local l,r,u,d=center[(i-1)%w],center[(i+1)%w],before[i],after[i]
-   if center[i]>0 and math.min(l,r,u,d)>0 then
+   local p=i*9
+   local elevation=center[p]
+   local l,r,u,d=center[((i-1)%w)*9],center[((i+1)%w)*9],before[p],after[p]
+   local grade=Pigment.grade(elevation,l,r,u,d,east,north)
+   local red,green,blue,mask=color(elevation,center[p+1],center[p+2],center[p+3],center[p+4],center[p+5],
+    center[p+6],center[p+7],center[p+8],lx[i]*ct,y,lz[i]*ct,grade,true)
+   out[k*4+1],out[k*4+2],out[k*4+3],out[k*4+4]=byte(red),byte(green),byte(blue),byte(mask)
+   if elevation>0 and math.min(l,r,u,d)>0 then
     local x=(r-l)*east
     local y=(d-u)*north
-    local p=clamp(1+(x*.046+y*.054)/sqrt(1+(x*x+y*y)*.085),.86,1.14)
-    for c=1,3 do out[k*4+c]=byte(out[k*4+c]/255*p)end
+    local light=clamp(1+(x*.046+y*.054)/sqrt(1+(x*x+y*y)*.085),.86,1.14)
+    for c=1,3 do out[k*4+c]=byte(out[k*4+c]/255*light)end
    end
-   if i%128==127 then coroutine.yield() end
+   if i%64==63 then coroutine.yield() end
   end
  end
  for j=0,h-1 do
@@ -38,10 +46,9 @@ function M.build(seed,snapshot)
   local y,ct=sin(a),cos(a)
   local z=row(j)
   for i=0,w-1 do
-   local r,g,b,mask,height=sample(lx[i]*ct,y,lz[i]*ct)
-   local k=j*w+i
-   out[k*4+1],out[k*4+2],out[k*4+3],out[k*4+4]=byte(r),byte(g),byte(b),byte(mask)
-   z[i]=height
+   local p=i*9
+   local a,b,c,d,e,f,g,ridge,frost=sample(lx[i]*ct,y,lz[i]*ct)
+   z[p],z[p+1],z[p+2],z[p+3],z[p+4],z[p+5],z[p+6],z[p+7],z[p+8]=a,b,c,d,e,f,g,ridge,frost
    if i%64==63 then coroutine.yield() end
   end
   -- Derivative from genuine signed elevation only. Three rows bound
@@ -78,12 +85,7 @@ function M.build_relief(seed,snapshot)
    local k=(j*w+i)*4
    local elevation=center[p]
    local l,r,u,d=center[((i-1)%w)*9],center[((i+1)%w)*9],before[p],after[p]
-   local gx,gy=(r-l)*east,(d-u)*north
-   local valid=elevation>0 and math.min(l,r,u,d)>0
-   local slope=valid and sqrt(gx*gx+gy*gy)*.21 or 0
-   local grade=clamp(slope,0,1)
-   if valid then local c=1/math.max(1,slope);gx,gy=gx*.21*c,gy*.21*c
-   else gx,gy=0,0 end
+   local grade,gx,gy,valid=Pigment.grade(elevation,l,r,u,d,east,north)
    local red,green,blue,a=color(elevation,center[p+1],center[p+2],center[p+3],center[p+4],center[p+5],
     center[p+6],center[p+7],center[p+8],lx[i]*cy[j],sy[j],lz[i]*cy[j],grade)
    local alpha=byte(a)

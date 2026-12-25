@@ -165,6 +165,8 @@ local function archive_entry(world, reason, active, preparing)
         preview = {
             regions = regions,
             profile = world.planet.profile,
+            portrait_source = "world_current_map",
+            portrait_year = world.meta.year,
             ocean_share = #regions > 0 and ocean / #regions or nil,
             living_species = world.planet.biosphere.living_species or 0,
             population = population,

@@ -1,5 +1,6 @@
 local E=require "scripts.eon"
 local Surface=require "pixel.surface_climate"
+local Pigment=require "pixel.material_palette"
 local CoastCut=require "pixel.coast_cut"
 local M={RES=120}
 local clamp=function(x,a,b)return math.max(a,math.min(b,x))end
@@ -142,7 +143,7 @@ local function field(seed,world)
  return w,sample
 end
 M.field=field
-local function look(seed,w,sample)
+local function look(seed,w,sample,checkpoint)
  local best=-1
  local land_score=0
  local yaw,pitch=0,.34
@@ -163,10 +164,15 @@ local function look(seed,w,sample)
   end
   local score=1-abs(count/49-.61)+change*.034
   if score>best then best=score; yaw=a;land_score=count/49 end
+  if checkpoint then checkpoint() end
  end
  return yaw,pitch,land_score
 end
-local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost,grade)
+function M.portrait_pose(seed,snapshot,checkpoint)
+ local w,sample=field(seed,snapshot)
+ return look(seed,w,sample,checkpoint)
+end
+local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost,grade,pigment_grade)
  local p=palette
  if h<=0 then
   -- Keep the orbit-scale shelf close to land. Broad patches of turquoise
@@ -201,6 +207,7 @@ local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost,grade)
  else rock=clamp((h-.19)*1.74+(ridge-.32)*1.22+(n2-.49)*.27,0,.91) end
  local rr,rg,rb=tri_blend(p.shale,p.stone,.25+.58*n4)
  r,g,b=mix(r,rr,rock),mix(g,rg,rock),mix(b,rb,rock)
+ r,g,b=Pigment.apply(r,g,b,h,wet,temp,frost,pigment_grade)
  local snow=frost
  r,g,b=mix(r,p.snow[1],snow),mix(g,p.snow[2],snow),mix(b,p.snow[3],snow)
  if h<.019 and temp>.4 then
@@ -213,10 +220,10 @@ end
 -- as the mesh. Material relief must not alter signed coastline geometry.
 function M.material_sampler(seed,snapshot)
  local _,sample=field(seed,snapshot)
- return function(x,y,z)
+ return function(x,y,z,grade)
   local h,wet,temp,n1,n2,n3,n4,ridge,_,_,annual=sample(x,y,z)
   local frost=Surface.cover(h,wet,temp,annual,n2,ridge)
-  local r,g,b,a=color(h,wet,temp,n1,n2,mix(.5,n3,.85),mix(.5,n4,.74),mix(.49,ridge,.65),x,y,z,seed,frost)
+  local r,g,b,a=color(h,wet,temp,n1,n2,mix(.5,n3,.85),mix(.5,n4,.74),mix(.49,ridge,.65),x,y,z,seed,frost,nil,grade)
   return r,g,b,a,h
  end
 end
@@ -229,8 +236,10 @@ function M.relief_material_sampler(seed,snapshot)
   local frost=Surface.cover(h,wet,temp,annual,n2,ridge)
   return h,wet,temp,n1,n2,n3,n4,ridge,frost
  end,
- function(h,wet,temp,n1,n2,n3,n4,ridge,frost,x,y,z,grade)
-  return color(h,wet,temp,n1,n2,mix(.5,n3,.85),mix(.5,n4,.74),mix(.49,ridge,.65),x,y,z,seed,frost,grade)
+ function(h,wet,temp,n1,n2,n3,n4,ridge,frost,x,y,z,grade,field_only)
+  local rock_grade=grade
+  if field_only then rock_grade=nil end
+  return color(h,wet,temp,n1,n2,mix(.5,n3,.85),mix(.5,n4,.74),mix(.49,ridge,.65),x,y,z,seed,frost,rock_grade,grade)
  end
 end
 function M.generate(seed,world,quick,previous,legacy)

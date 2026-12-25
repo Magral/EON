@@ -208,15 +208,15 @@ function M.read(self,v,include_home)
     local r=archive.stories[p.id]
     if r then return r.body,r.region end
     if p.status=="untraced" then
-        return "Запись об этой жизни обрывается. Что было дальше, Хроника не знает."
+        return "Запись об этой жизни обрывается. Что было дальше, Хроника не знает.",nil,nil,true
     end
     if include_home then
         archive.home=archive.home or {}
         if archive.home[p.id]==nil then
             archive.home[p.id]=require("scripts.figure_home_year").read(self.world,v) or false
         end
-        if archive.home[p.id] then return archive.home[p.id],nil,true end
+        if archive.home[p.id] then return archive.home[p.id],nil,true,true end
     end
-    return "О делах этого жителя в Хронике нет подтверждённых записей."
+    return "О делах этого жителя в Хронике нет подтверждённых записей.",nil,nil,true
 end
 return M

@@ -6,7 +6,14 @@ local I=require "scripts.procedural_identity"
 local f=assert(io.open("main/eon.gui_script"));local body=f:read("*a");f:close()
 local i=assert(body:find("local ARCHIVE_PORTRAIT_SIZE",1,true))
 local j=assert(body:find("local function draw_outcome",i,true))
+local A=require "scripts.archive_hemisphere"
 local calls,fail={},false
+local real_raster=A.raster
+A.raster=function(seed,snapshot,size,checkpoint)
+    for row=1,size do checkpoint() end
+    return seed..":"..size..":"..tostring(snapshot.planet.map.regions[1].moisture)
+end
+local tick_clock=0
 local last_node
 local function node(_,x,y,w,h,t)
     last_node={x=x,y=y,w=w,h=h,t=t,visible=true};return last_node
@@ -16,6 +23,7 @@ local env=setmetatable({
         for row=1,h do checkpoint(row,h) end
         return seed..":"..w..":"..P.surface_signature(regions,colors,ocean,true)
     end},{__index=P}),ProceduralIdentity=I,
+    socket={gettime=function()tick_clock=tick_clock+.00005;return tick_clock end},
     vmath={vector4=function(...)return {...}end},COLORS={text={}},add_pie=node,add_box=node,
     add_text=function(_,x,y,value)return {x=x,y=y,text=value,visible=true}end,
     gui={set_texture=function(n,t)n.texture=t end,set_enabled=function(n,v)n.visible=v end,set_text=function(n,t)n.text=t end},
@@ -27,7 +35,8 @@ local env=setmetatable({
     end,
     release_texture=function(s,name)calls[#calls+1]={release=name}end}, {__index=_G})
 local draw,tick=setfenv(assert(loadstring(body:sub(i,j-1).."\nreturn draw_world_preview,advance_archive_portrait")),env)()
-local function entry(w)return {seed=w.meta.seed,year=w.meta.year,preview={regions=w.planet.map.regions}}end
+local function entry(w)return {seed=w.meta.seed,year=w.meta.year,preview={regions=w.planet.map.regions,profile=w.planet.profile,
+    portrait_source="world_current_map",portrait_year=w.meta.year}}end
 local a,b=E.WorldGen.generate(1466206),E.WorldGen.generate(77)
 local e1,e2=entry(a),entry(b)
 local initial1,initial2=E.Save.boundary_stamp(a),E.Save.boundary_stamp(b)
@@ -62,7 +71,7 @@ assert(detail.node.texture=="eon_archive_surface_2" and detail.node.visible and 
 -- already show the correct 160px surface on its very first draw.
 local before=#calls
 for _,width in ipairs({960,1200}) do
-    for _,slot in ipairs({2,1}) do
+    for _,slot in ipairs({2,1,2}) do
         draw(s,s.world_slots[slot],4,width*.75,240,173,slot)
         assert(last_node.visible and last_node.texture=="eon_archive_surface_"..slot and last_node.w==173)
         assert(drained() and #calls==before)
@@ -76,26 +85,32 @@ s.archive_portrait_targets=nil
 -- witnessed regional climate must cancel the old pending texture.
 s.archive_portrait_targets=nil;local old=#calls
 draw(s,e1,1,100,100,130);draw(s,e2,2,260,100,130);assert(drained() and #calls==old)
-local r=e1.preview.regions[1];local old_biomass=r.biomass;r.biomass=(r.biomass or 0)+.01
+local r=e1.preview.regions[1];local old_moisture=r.climate_mean_moisture
+r.climate_mean_moisture=old_moisture>.90 and old_moisture-.03 or old_moisture+.01
 draw(s,e1,1,100,100,130);local stale=s.archive_portrait_targets[1];tick(s);assert(s.archive_portrait_job.quick)
 draw(s,e1,4,500,130,174,1)
 local obsolete=assert(stale.companion);assert(not obsolete.node.visible and not s.archive_portrait_targets[4])
-r.biomass=r.biomass+.01
+r.climate_mean_moisture=r.climate_mean_moisture+.01
 s.archive_portrait_targets=nil;draw(s,e1,1,100,100,130);local new=s.archive_portrait_targets[1]
 draw(s,e1,4,500,130,174,1)
 assert(new.companion and not new.companion.node.visible and new.companion~=obsolete)
-assert(stale.key~=new.key and new.node.visible==false and stale.regions[1].biomass~=new.regions[1].biomass)
+assert(stale.key~=new.key and new.node.visible==false and stale.regions[1].moisture~=new.regions[1].moisture)
 run_until(drained);assert(s.archive_textures[1]==new.key)
 assert(not obsolete.node.visible and new.companion.node.visible and new.companion.node.texture=="eon_archive_surface_1")
 for i=old+1,#calls do assert(calls[i].key~=stale.key) end
 -- A failed low-resolution upload must not loop forever or block full art.
-fail=true;r.biomass=r.biomass+.01;draw(s,e1,1,100,100,130);local fallback=s.archive_portrait_targets[1]
+fail=true;r.climate_mean_moisture=r.climate_mean_moisture+.01;draw(s,e1,1,100,100,130);local fallback=s.archive_portrait_targets[1]
 run_until(drained);assert(s.archive_textures[1]==fallback.key and fallback.node.visible and not fallback.loading.visible)
 -- Outcome still follows its independent previous-world path and 288px queue.
 fail=false;s.archive_portrait_targets=nil;local n=#calls;draw(s,e2,0,100,100,130);run_until(drained)
 assert(#calls==n+1 and calls[#calls].size==288 and calls[#calls].name=="eon_archive_surface_0")
 -- Controlled test changed one input above; untouched second world stays exact.
-r.biomass=old_biomass
+r.climate_mean_moisture=old_moisture
+-- Unsupported historic record has no borrowed texture, even with cached slot.
+local wrong=entry(b);wrong.preview.portrait_source="historical_record"
+draw(s,wrong,2,260,100,130)
+assert(not s.archive_portrait_targets[2] and last_node.texture==nil)
+A.raster=real_raster
 assert(initial2==E.Save.boundary_stamp(b) and initial1==E.Save.boundary_stamp(a))
 print("PASS archive progressive: both quick previews first, sharp replace/release, exact snapshot cancellation, cached reopen, quick failure fallback, outcome independent")
 

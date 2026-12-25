@@ -5219,11 +5219,11 @@ local function draw_figures_reader(self,g)
         if portrait then print(("EON FIGURE EPOCH id=%s y=%d style=%d form=%d proof=%d"):format(
             person.id,when and when.year or 0,epoch and epoch.kit or 0,epoch and epoch.form or 0,epoch and epoch.source or 0)) end
     end
-    local note,place,later,household
+    local note,place,later,household,no_personal
     if not linked then
         local biography=require "scripts.figure_biography"
         if origin then note,place,later=biography.from_founding(self,v)
-        else note,place,household=biography.read(self,v,true) end
+        else note,place,household,no_personal=biography.read(self,v,true) end
     end
     note=note or (linked and FiguresReader.keeper_story(v) or FiguresReader.story(v))
     local dates=not linked and FiguresReader.life_labels(v,self.world.meta.year) or {}
@@ -5240,7 +5240,36 @@ local function draw_figures_reader(self,g)
         add_text(self,info_x,note_top+3,label,.43,COLORS.accent)
         note_top=note_top-12
     end
-    if household then
+    if no_personal then
+        -- Absence of named work is a status, not the resident's biography.
+        -- Use only archived kin and dates; a home observation is a separate
+        -- block, available here only if there is measured room.
+        local font=gui.get_font_resource("default")
+        local function height(value,scale)
+            local m=resource.get_text_metrics(font,value,
+                {width=info_w/(scale*1.3),line_break=true,leading=1})
+            return math.ceil(m.height*scale*1.3)
+        end
+        local bottom=heading-312
+        local caption="ЛИЧНЫЕ ДЕЛА НЕ ЗАПИСАНЫ"
+        local caption_h=height(caption,.43)
+        local preview=require("scripts.figure_archive_biography").fit(v,self.world.meta.year,
+            household and note or nil,note_top-bottom-caption_h-8,height)
+        if preview then
+            local function item(value,top,h,scale,color)
+                local node=history_wrap(self,info_x,top,info_w,value,scale,color)
+                gui.set_size(node,vmath.vector3(info_w/(scale*1.3),h/(scale*1.3),0))
+                gui.set_leading(node,1)
+            end
+            item(preview.body,note_top,preview.height,preview.scale,COLORS.text)
+            if preview.context then
+                item(preview.context,note_top-preview.height-4,preview.context_height,.50,COLORS.muted)
+            end
+            item(caption,bottom+caption_h,caption_h,.43,COLORS.muted)
+        else
+            history_wrap(self,info_x,bottom+caption_h,info_w,caption,.43,COLORS.muted)
+        end
+    elseif household then
         -- Only this optional context uses the space above the kin buttons.
         -- Never cut a sentence in half or let it cover a family navigation target.
         local scale=.53
@@ -5604,6 +5633,18 @@ end
 
 local function draw_world_preview(self, entry, slot, x, y, diameter, source_slot)
     local regions = entry.preview.regions
+    local portrait,portrait_key
+    if slot>0 then
+        portrait,portrait_key=require("scripts.archive_hemisphere").snapshot(entry)
+        if not portrait then
+            -- Missing or historical data cannot borrow a living world's
+            -- conditions, a stale texture or the misleading all-longitude globe.
+            if self.archive_portrait_targets then self.archive_portrait_targets[slot]=nil end
+            add_pie(self,x,y,diameter,diameter,vmath.vector4(.08,.14,.20,1))
+            add_text(self,x,y,"НЕТ ОБЛИКА",.44,COLORS.muted)
+            return
+        end
+    end
     local color_set = ProceduralIdentity.planet({
         meta = { seed = entry.seed },
         planet = { map = { regions = regions } }
@@ -5612,13 +5653,10 @@ local function draw_world_preview(self, entry, slot, x, y, diameter, source_slot
     local name = "eon_archive_surface_" .. slot
     local quick_name=slot>0 and slot<ARCHIVE_DOSSIER_SLOT and ("eon_archive_quick_"..slot) or nil
     local key = table.concat({ entry.seed, entry.year or 0, color_set.signature }, ":")
-    if slot>0 and #regions==128 then
-        local colors={}
-        for i,r in ipairs(regions) do colors[i]=biome_colors[r.biome] or biome_colors.ocean end
-        -- Same seed/year may contain a different biome or climate snapshot.
-        -- Both resolutions share the exact renderer input identity, not only
-        -- the coarse palette signature. Outcome's existing cadence stays intact.
-        key=key..":"..PlanetMap.surface_signature(regions,colors,biome_colors.ocean,true)
+    if portrait then
+        -- Seed fixes pose; profile and exact annual map fix the material.
+        -- Seasonal values and unrelated simulation data do not invalidate it.
+        key=table.concat({entry.seed,entry.year,portrait_key},":")
     end
     self.archive_textures = self.archive_textures or {}
     self.archive_quick_textures=self.archive_quick_textures or {}
@@ -5664,19 +5702,12 @@ local function draw_world_preview(self, entry, slot, x, y, diameter, source_slot
                 return
             end
             self.archive_portrait_targets = self.archive_portrait_targets or {}
-            local snapshot=regions
-            if slot>0 then
-                snapshot={}
-                for i,r in ipairs(regions) do
-                    snapshot[i]={biome=r.biome,elevation=r.elevation,temperature=r.temperature,
-                        moisture=r.moisture,biomass=r.biomass,climate_mean_temperature=r.climate_mean_temperature}
-                end
-            end
+            local snapshot=portrait and portrait.planet.map.regions or regions
             local loading=quick_name and add_text(self,x,y-diameter*.5+9,
                 quick_ready and "ДЕТАЛИЗАЦИЯ" or "ЗАГРУЗКА ОБЛИКА",.32,COLORS.text)
             self.archive_portrait_targets[slot] = {node=node, placeholder=placeholder, seed=entry.seed,year=entry.year,
                 loading=loading,quick_name=quick_name,key=key,texture=name,size=size,regions=snapshot,
-                biome_colors=biome_colors,world=outcome_world,dossier=dossier,entry=entry}
+                portrait=portrait,biome_colors=biome_colors,world=outcome_world,dossier=dossier,entry=entry}
         end
     end
 end
@@ -5709,6 +5740,17 @@ local function advance_archive_portrait(self)
             local rows=quick and 16 or (slot==0 and 4 or (slot<ARCHIVE_DOSSIER_SLOT and 9 or 16))
             job={slot=slot,key=target.key,world=target.world,dossier=target.dossier,quick=quick,
                 worker=coroutine.create(function()
+                    if target.portrait then
+                        -- Sample small continuation units; spend at most
+                        -- 2.5 ms plus one bounded unit per ordinary worker tick.
+                        local deadline=socket.gettime()+.0025
+                        return require("scripts.archive_hemisphere").raster(seed,target.portrait,size,function()
+                            if socket.gettime()>=deadline then
+                                coroutine.yield()
+                                deadline=socket.gettime()+.0025
+                            end
+                        end)
+                    end
                     return rasterize_world_preview(regions,seed,biome_colors,size,function(row,height)
                         if row<height and row%rows==0 then coroutine.yield() end
                     end)
