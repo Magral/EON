@@ -1,0 +1,15 @@
+[android]
+package = com.magral.eon.smoke
+
+[eon]
+android_probe = 1
+android_seed = 87867631
+android_mature_year = 222
+creator_modal_probe = 0
+pixel_climate_probe = 1
+test_stock_cull = 1
+experimental_material_field = 1
+experimental_relief_field = 1
+android_relief_probe = 1
+android_valley_schedule_probe = 1
+android_continuous_ground_probe = 1

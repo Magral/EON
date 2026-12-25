@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="484" height="418" viewBox="108 203 484 418">
+ <title>Высокий пастбищник · металлургия: длинный нагрудник и ручной калибр</title>
+ <defs>
+  <linearGradient id="twill" x2="95%" y2="100%"><stop stop-color="#508083"/><stop offset=".46" stop-color="#3b646d"/><stop offset="1" stop-color="#263d4c"/></linearGradient>
+  <linearGradient id="inner" x2="100%" y2="80%"><stop stop-color="#72938f"/><stop offset=".42" stop-color="#497477"/><stop offset="1" stop-color="#365563"/></linearGradient>
+  <linearGradient id="strap" x2="95%" y2="100%"><stop stop-color="#e2bb79"/><stop offset=".46" stop-color="#b78756"/><stop offset="1" stop-color="#745343"/></linearGradient>
+  <linearGradient id="edge" x2="90%" y2="100%"><stop stop-color="#fff0bd"/><stop offset=".32" stop-color="#bbbd9e"/><stop offset=".70" stop-color="#8b9b8e"/><stop offset="1" stop-color="#576c6a"/></linearGradient>
+  <linearGradient id="steel" x2="93%" y2="100%"><stop stop-color="#e2e8d2"/><stop offset=".45" stop-color="#9ab4ab"/><stop offset="1" stop-color="#566970"/></linearGradient>
+ </defs>
+ <!-- Back shoulder follows the broad feather base. Blank center of the
+      chest collar preserves the throat; the old green route shield is absent. -->
+ <path d="M132 256Q161 231 196 224Q221 218 239 229L248 249L240 263Q222 258 214 270L196 301L187 333L174 351L153 341L135 355L134 334L122 339L126 316L115 318Q116 281 132 256Z"
+       fill="url(#twill)" stroke="#2e4b54" stroke-width="3.3" stroke-linejoin="round"/>
+ <path d="M120 311Q136 286 166 271Q184 257 207 252L224 242L238 247L237 254L215 266L198 271Q172 280 139 310L126 321Z"
+       fill="url(#inner)" stroke="#5b7d7a" stroke-width="1.8"/>
+ <path d="M128 319Q147 303 161 292Q184 276 203 273 M129 328L154 315L168 305L178 303 M155 336Q164 321 177 314 M138 263Q164 246 189 241"
+       stroke="#91aaa0" fill="none" stroke-width="2.1" stroke-linecap="round" opacity=".77"/>
+ <!-- Neck drape only, without sleeves on the raised manipulating arm. -->
+ <path d="M247 231Q259 246 266 264L266 289Q284 296 300 292Q318 286 334 269L346 271Q353 294 349 318L341 344L331 365L344 390L321 408L304 391Q278 380 266 395L239 385Q218 378 195 373L200 352L212 333L205 317Q211 302 226 289Q235 269 232 251Z"
+       fill="url(#twill)" stroke="#2e4b54" stroke-width="3.2" stroke-linejoin="round"/>
+ <path d="M241 248Q253 265 250 287L239 324Q251 337 277 338Q319 327 343 296L340 317Q319 345 283 357Q252 359 231 343L226 328L234 306L244 278Z"
+       fill="url(#inner)" stroke="#60817c" stroke-width="1.8" opacity=".91"/>
+ <path d="M212 358Q235 351 254 365Q269 375 276 383 M235 336L252 346L273 346 M298 344L313 336L338 310"
+       stroke="#97aca0" fill="none" stroke-width="2.3" stroke-linecap="round" opacity=".85"/>
+ <path d="M144 278Q174 259 197 246L211 234L218 233L228 241L219 251L197 262L184 274L164 287L150 294Z"
+       fill="url(#strap)" stroke="#685142" stroke-width="2.5"/>
+ <path d="M149 283L175 265L194 255L211 243 M158 284L177 274L190 266" stroke="#f1d29a" fill="none" stroke-width="2.1" stroke-linecap="round"/>
+ <!-- The sweeping apron falls below the bent forearm. No seams are painted
+      across either hand, hooves or jaw. Side folds do not masquerade as legs. -->
+ <path d="M190 419Q206 431 226 437L250 450L261 469L281 475L301 466L321 455L338 428L358 439L367 460
+          Q377 480 372 502L355 525L375 551L365 583L353 602L326 592L314 611L285 603L268 613L247 600L224 604
+          L220 578L199 586L200 560L176 565L179 538L154 538L169 511L151 507L167 488L159 478Z"
+       fill="url(#twill)" stroke="#324f57" stroke-width="3.1" stroke-linejoin="round"/>
+ <path d="M186 456Q215 461 232 477L259 507L262 534L248 589L238 591L236 572L220 574L224 549L205 552L204 529
+          L186 530L192 507L177 508L185 488L175 485Z"
+       fill="#527c7e" opacity=".92"/>
+ <path d="M297 482Q328 471 349 458L358 466L350 485Q345 505 345 519L356 542L352 570L339 588L326 583L314 601L302 592L285 597
+          Q295 569 296 547Q300 509 287 486Z" fill="#355b66"/>
+ <path d="M177 508L191 483 M198 519L213 491 M217 539Q222 513 228 500 M237 562Q247 538 243 518
+          M309 486Q312 531 308 552L302 578 M335 476Q326 503 326 526Q327 545 340 562 M335 569L328 586L317 593"
+       fill="none" stroke="#8da89f" stroke-width="2.35" stroke-linecap="round" opacity=".74"/>
+ <path d="M192 421Q209 428 223 431L251 448L254 457L246 465Q217 449 194 445L179 446L179 435Z
+          M299 456L320 442L337 426L347 430L353 440L332 458L313 469L302 475L284 474L287 466Z"
+       fill="url(#strap)" stroke="#645344" stroke-width="2.5" stroke-linejoin="round"/>
+ <path d="M184 440L199 434L216 442L239 454 M304 465L324 454L346 435" fill="none" stroke="#f5d399" stroke-width="2.4" stroke-linecap="round"/>
+ <path d="M221 440L235 445L231 458L217 454Z M320 444L333 434L341 442L329 453Z"
+       fill="url(#edge)" stroke="#60665a" stroke-width="2.2"/>
+ <circle cx="226" cy="450" r="2.4" fill="#40595d"/><circle cx="331" cy="443" r="2.4" fill="#40595d"/>
+ <path d="M259 507L294 502L289 539Q274 550 260 538Z" fill="#405d67" stroke="#6b827c" stroke-width="2.1"/>
+ <path d="M260 507L292 502L290 509L277 516L259 514Z" fill="#a18b64" stroke="#806d55" stroke-width="1.8"/>
+ <!-- The wooden grip crosses the upper claw's natural opening. Its gate
+      omits the span touching the visible middle digit. Blunt jaws hold a
+      small stock sample; they are not a weapon or personal task receipt. -->
+ <path d="M510 207L520 209L524 220L521 241L512 250L504 249L501 241L505 227Z
+          M502 251L511 252L516 261L514 267L506 269L498 266L497 258Z
+          M505 287L512 288L516 300L515 318L509 327L501 325L498 316L500 304Z"
+       fill="url(#strap)" stroke="#514641" stroke-width="2.7" stroke-linejoin="round"/>
+ <path d="M513 211L516 222L511 237 M504 258L508 263 M507 291L509 306L505 320" fill="none" stroke="#f7db9e" stroke-width="2.35" stroke-linecap="round"/>
+ <path d="M511 304L524 301L539 306L552 320L565 319L570 311L579 310L582 317L574 327L560 335L548 333L533 319L519 314L509 317Z"
+       fill="url(#steel)" stroke="#465b5c" stroke-width="2.75" stroke-linejoin="round"/>
+ <path d="M516 290L524 285L537 286L553 295L568 297L575 292L584 293L585 300L575 307L562 310L546 307L530 299L522 300L512 307L507 303Z"
+       fill="url(#steel)" stroke="#495e5c" stroke-width="2.75" stroke-linejoin="round"/>
+ <path d="M566 303L576 300L578 304L576 318L563 322L561 310Z" fill="#a58d63" stroke="#625c4b" stroke-width="2"/>
+ <path d="M566 304L568 317L573 315L576 304Z" fill="#d2b37d"/>
+ <path d="M521 295L529 291L548 301L563 305 M520 309L536 313L550 326L561 329L575 320" stroke="#dfebd1" fill="none" stroke-width="2.15" stroke-linecap="round"/>
+ <circle cx="519" cy="307" r="5.6" fill="url(#edge)" stroke="#4f5c52" stroke-width="2.1"/>
+ <circle cx="519" cy="307" r="2.1" fill="#435b59"/>
+</svg>

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="510" height="330" viewBox="258 101 510 330">
+ <title>Городское хозяйство · распределитель для двух секций фильтрационного сада и мягкий наплечный чехол</title>
+ <defs>
+  <linearGradient id="strap" x2=".8" y2="1"><stop stop-color="#dfb388"/><stop offset=".4" stop-color="#a26458"/><stop offset="1" stop-color="#674749"/></linearGradient>
+  <linearGradient id="edge" x2=".7" y2="1"><stop stop-color="#f8d59b"/><stop offset=".5" stop-color="#bc966d"/><stop offset="1" stop-color="#726556"/></linearGradient>
+  <linearGradient id="shell" x2=".25" y2="1"><stop stop-color="#c5cec0"/><stop offset=".5" stop-color="#88a99e"/><stop offset="1" stop-color="#4c7776"/></linearGradient>
+ </defs>
+ <!-- Strap lies below the eye on one lateral shield; head, feeding collar and two working limbs remain uncovered. -->
+ <path d="M398 128Q425 122 451 109L467 114Q455 134 439 151Q425 168 420 187L401 197L392 219L373 235L373 207Q375 183 387 162Z" fill="url(#strap)" stroke="#654e4b" stroke-width="2.2"/>
+ <path d="M399 135Q423 137 451 119M384 180Q412 180 434 151M377 204Q392 202 417 185" fill="none" stroke="#e2bb8a" stroke-width="1.8"/>
+ <path d="M402 148L414 146L410 163L397 166Z" fill="none" stroke="#dfc499" stroke-width="3"/>
+ <path d="M381 192Q393 194 412 187L405 210L383 222L377 215Z" fill="#806460" stroke="#a98971" stroke-width="2"/>
+ <!-- Seamed layered folds, offset stitches, and shield-matching highlights. -->
+ <path d="M398 137Q389 162 380 182L377 199 M404 135Q397 163 389 175 M409 137Q398 166 393 177 M438 133L449 122 M409 193L400 205L383 216" fill="none" stroke="#62494a" stroke-width="1.8" stroke-opacity="0.74" stroke-linecap="round"/>
+ <path d="M398 139L395 148M392 154L388 164M385 171L383 177 M379 210L377 224 M422 140L432 137 M433 148L421 159" fill="none" stroke="#e4ba89" stroke-width="1.45" stroke-opacity="0.76" stroke-linecap="round"/>
+ <path d="M378 202Q389 201 398 197M380 206Q390 204 398 200M383 211L390 207" fill="none" stroke="#cca07e" stroke-width="1" stroke-opacity="0.84" stroke-linecap="round"/>
+ <path d="M383 184Q404 182 419 172 M382 187Q402 185 417 175" fill="none" stroke="#d8b287" stroke-width="0.9" stroke-opacity="0.8" stroke-linecap="round"/>
+ <!-- Fore-lobe jaw (x707,y198..227) cradles a broad valve tongue, lower jaw (x684,y342..351) braces the lower splitting body.
+      These are short local handles, not human hands or four fingers. -->
+ <path d="M699 203Q703 196 710 200L718 203L728 213L724 221L715 224Q706 227 700 222L693 216Z" fill="url(#edge)" stroke="#5f514c" stroke-width="2.8"/>
+ <path d="M678 344L692 342Q700 340 709 344L723 344L727 351L718 358L699 352L684 351Z" fill="url(#edge)" stroke="#5c5650" stroke-width="2.8"/>
+ <path d="M721 213L733 210L742 227L739 255L748 278L748 301L740 320L733 350L717 356L710 346L721 319L724 289L717 253L728 229Z" fill="url(#edge)" stroke="#405651" stroke-width="3.2" stroke-linejoin="round"/>
+ <!-- Removable paired flat mouths. Each mouth routes a separate flow; no powered pump or machinery is implied. -->
+ <path d="M726 246Q706 217 681 223L671 240L681 255L712 260L723 274L735 268Z" fill="url(#shell)" stroke="#405b59" stroke-width="2.8"/>
+ <path d="M738 269Q750 243 763 240L765 246L763 270L752 286L741 290Z" fill="url(#shell)" stroke="#405b59" stroke-width="2.8"/>
+ <path d="M672 236Q674 218 690 225L707 239L699 250L680 250Z" fill="#395f60" stroke="#e1c298" stroke-width="2.5"/>
+ <path d="M745 266L758 245L763 247L759 264L749 278Z" fill="#406765" stroke="#d3bd96" stroke-width="2.2"/>
+ <path d="M678 232l21 8m-21-3l19 8 M752 262l7-1m-10 7l7-1" fill="none" stroke="#99b7aa" stroke-width="2.3"/>
+ <path d="M723 279Q736 273 744 282L741 307L728 315L720 304Z" fill="url(#shell)" stroke="#526963" stroke-width="2.4"/>
+ <path d="M726 282L740 280M726 288L740 286M726 294L739 292M726 300L737 298" fill="none" stroke="#416769" stroke-width="2.7"/>
+ <path d="M723 321L735 325L727 341L716 344" fill="none" stroke="#e3c28f" stroke-width="2.2"/>
+ <circle cx="729" cy="266" r="4.3" fill="#e1b178" stroke="#516762" stroke-width="2"/>
+ <path d="M727 218L731 215L737 226 M727 252L730 257 M737 274L742 277 M727 312L734 311 M720 342L719 347 M707 208Q710 206 715 207 M681 346L691 345" fill="none" stroke="#f1d9a6" stroke-width="1.5" stroke-opacity="0.9" stroke-linecap="round"/>
+ <path d="M675 228Q687 220 701 238 M741 263Q747 250 755 245 M725 285L723 299" fill="none" stroke="#dbdcc3" stroke-width="1.35" stroke-opacity="0.8" stroke-linecap="round"/>
+</svg>

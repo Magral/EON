@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="368" height="307" viewBox="0 100 368 307">
+ <title>Ранние орудия: каменный тесак на расщеплённой рукояти</title>
+ <defs>
+   <linearGradient id="stone" x2="95%" y2="100%"><stop stop-color="#e7d6ac"/><stop offset=".37" stop-color="#a8aca0"/><stop offset=".70" stop-color="#728184"/><stop offset="1" stop-color="#485a60"/></linearGradient>
+   <linearGradient id="wood" x2="70%" y2="100%"><stop stop-color="#e4bc81"/><stop offset=".42" stop-color="#ae7247"/><stop offset="1" stop-color="#614b3f"/></linearGradient>
+   <linearGradient id="mantle" x2="95%" y2="100%"><stop stop-color="#e3c18e"/><stop offset=".18" stop-color="#9a9f6b"/><stop offset=".51" stop-color="#5a7662"/><stop offset="1" stop-color="#334e50"/></linearGradient>
+   <pattern id="lining" width="6" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)"><path d="M1 0v7m2-2v2" stroke="#ffe2b2" stroke-width=".6" opacity=".34"/></pattern>
+ </defs>
+ <!-- Wrapped tab lies below the face, on the side of two intact shield plates. -->
+ <path d="M257 167Q272 147 290 144L308 153Q305 172 315 195L335 217L321 232L324 249L303 246L296 254Q273 241 264 224L253 207L235 204Q242 182 257 167Z" fill="url(#mantle)" stroke="#4d554c" stroke-width="2.6" stroke-linejoin="round"/>
+ <path d="M257 167Q272 147 290 144L308 153Q305 172 315 195L335 217L321 232L324 249L303 246L296 254Q273 241 264 224L253 207L235 204Q242 182 257 167Z" fill="url(#lining)"/>
+ <path d="M245 200Q249 184 266 178Q287 171 296 152 M257 202L265 215Q280 233 302 244 M270 195Q287 185 300 164" fill="none" stroke="#cac199" stroke-width="2.4" stroke-linecap="round"/>
+ <path d="M271 180l13-8 9 2l-3 8-12 8-8-4z" fill="#b7a577" stroke="#565445" stroke-width="1.8"/>
+ <path d="M275 184l11-8" stroke="#f4d4a0" stroke-width="2"/>
+ <!-- The upper span lies in the hollow between thumb and finger. The
+      covered section is omitted, so the real claw remains in front. -->
+ <path d="M40 143L52 140Q66 165 80 192L88 213L81 217Q75 206 71 195L46 155Z M66 226L73 224L85 247Q87 254 82 261L75 259Q76 255 74 250Z" fill="url(#wood)" stroke="#55483d" stroke-width="2.5" stroke-linejoin="round"/>
+ <path d="M50 153l26 47m-6 28l7 17" fill="none" stroke="#e8c389" stroke-width="2" stroke-linecap="round"/>
+ <path d="M18 127L33 114L44 106L57 115L59 128L51 146L40 156L26 150L16 141Z" fill="url(#stone)" stroke="#49565a" stroke-width="2.6" stroke-linejoin="round"/>
+ <path d="M21 127L34 118L42 122L39 132L27 140L19 140Z M43 126L54 119L56 129L48 144L39 150L42 142Z" fill="#c6c0a3"/>
+ <path d="M23 130Q28 138 39 135L49 131 M27 146l10 4 10-5" fill="none" stroke="#ede2bc" stroke-width="2.1" stroke-linecap="round"/>
+ <path d="M44 145l12-6m-9 12l12-6m-9 13l11-6" fill="none" stroke="#684e39" stroke-width="3.1" stroke-linecap="round"/>
+ <path d="M44 143l12-6m-9 12l12-6m-9 13l11-6" fill="none" stroke="#e5c180" stroke-width="1.7" stroke-linecap="round"/>
+</svg>

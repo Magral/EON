@@ -1,0 +1,4 @@
+images { image: "/hybrid/story_fauna/citizen_grazer_hump_city.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1

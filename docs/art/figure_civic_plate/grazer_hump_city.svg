@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="236" height="244" viewBox="333 271 236 244">
+ <title>Горбатый пастбищник: широкая перевязь с пришивной застёжкой и открытый двухсекционный мерный короб</title>
+ <defs>
+  <linearGradient id="linen" x1="0%" y1="8%" x2="95%" y2="100%"><stop stop-color="#f0cf89"/><stop offset=".23" stop-color="#c5a873"/><stop offset=".59" stop-color="#749487"/><stop offset=".84" stop-color="#53796f"/><stop offset="1" stop-color="#364e4b"/></linearGradient>
+  <linearGradient id="tab" x2="82%" y2="100%"><stop stop-color="#efcf8e"/><stop offset=".47" stop-color="#c18d54"/><stop offset="1" stop-color="#855c4a"/></linearGradient>
+  <linearGradient id="wood" x2="16%" y2="100%"><stop stop-color="#ddb276"/><stop offset=".37" stop-color="#bb885a"/><stop offset=".77" stop-color="#967053"/><stop offset="1" stop-color="#6c574d"/></linearGradient>
+  <linearGradient id="pot" x2="73%" y2="100%"><stop stop-color="#ecd8ae"/><stop offset=".33" stop-color="#b6bc9d"/><stop offset=".7" stop-color="#8a9b88"/><stop offset="1" stop-color="#5a786b"/></linearGradient>
+  <pattern id="basket" width="8" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(13)"><path d="M0 1h8M2 3h4" stroke="#674a42" stroke-width=".8" opacity=".48"/></pattern>
+ </defs>
+ <!-- The collar starts below the beard. It sits on the chest, not on the animal's
+      prehistoric back. Light rippled hems let the broad load pads flex freely. -->
+ <path d="M357 322Q377 307 385 278L393 275Q392 304 378 330L369 345L359 345Z M457 321Q476 308 484 286L491 282Q490 308 470 332L458 338Z" fill="url(#linen)" stroke="#6b7058" stroke-width="2"/>
+ <path d="M362 326Q377 309 386 283 M462 326Q480 310 486 293" fill="none" stroke="#d3bd8f" stroke-width="2" stroke-dasharray="3 2.8"/>
+ <path d="M364 338Q388 341 421 331Q444 324 456 314L471 316Q460 338 439 351L421 370L415 387L393 400L367 405L347 397Q366 377 373 359Z" fill="url(#linen)" stroke="#5b6552" stroke-width="2.6" stroke-linejoin="round"/>
+ <path d="M365 340Q389 348 426 335Q446 329 458 318M354 393Q374 401 391 393L411 383" fill="none" stroke="#f0ce94" stroke-width="3"/>
+ <path d="M375 351Q392 353 411 347M369 379Q388 379 411 362M367 387Q385 388 401 379M421 368Q431 349 450 340" fill="none" stroke="#5c7d70" stroke-width="1.8"/>
+ <path d="M369 395Q388 398 408 385" fill="none" stroke="#d8c99e" stroke-width="1.7" stroke-dasharray="3 3"/>
+ <path d="M402 347L417 341L424 348L416 358L403 361L398 357Z" fill="url(#tab)" stroke="#80694f" stroke-width="2"/>
+ <path d="M404 352L414 348L417 349L412 354L404 357Z" fill="#546751"/>
+ <!-- Broad grips rest between the opposed native pads at x398/y439 and x538/y487.
+      No projecting handles requiring human fingers, electronics, written numbers or personal trade badge. -->
+ <path d="M387 436Q394 431 404 435L416 443L425 442L430 449L422 457L408 454L397 449L387 447Z" fill="url(#tab)" stroke="#695442" stroke-width="2.7"/>
+ <path d="M392 437Q399 434 408 440L415 445" fill="none" stroke="#f4d398" stroke-linecap="round" stroke-width="2"/>
+ <path d="M498 470Q520 475 534 480L550 480Q557 481 558 487L555 493L537 495L524 490L497 486Z" fill="url(#tab)" stroke="#695442" stroke-width="2.5"/>
+ <path d="M505 476L533 486L549 484" fill="none" stroke="#eed5a3" stroke-width="2"/>
+ <path d="M420 442L451 435L513 456L507 501L480 512L427 486Z" fill="url(#wood)" stroke="#62564a" stroke-width="3.1" stroke-linejoin="round"/>
+ <path d="M421 446L480 468L508 459L513 458L508 478L478 487L426 465Z" fill="url(#basket)"/>
+ <path d="M422 443L449 434L514 455L481 469Z" fill="#564c41" stroke="#dbb17c" stroke-width="3.3" stroke-linejoin="round"/>
+ <path d="M454 439L470 444L468 446L447 452L436 447Z M480 449L501 455L484 462L464 455Z" fill="#403f39"/>
+ <path d="M473 441L480 444L452 455L447 453Z" fill="#d0a578" stroke="#a57f57" stroke-width="1.1"/>
+ <path d="M431 460L476 478L505 468M432 476L478 494L505 484" fill="none" stroke="#e0b481" stroke-width="1.9"/>
+ <path d="M436 453L441 455L447 491L440 489Z M495 462L501 460L497 504L491 507Z" fill="url(#tab)" stroke="#776148" stroke-width="1.5"/>
+ <path d="M472 466L486 462L481 505L476 509Z" fill="url(#pot)"/>
+ <ellipse cx="451" cy="447" rx="8" ry="3" fill="#74775f" stroke="#d8cb9e" stroke-width="1.6"/>
+ <path d="M447 447L443 434L445 432L452 444" fill="#a28158" stroke="#715e48" stroke-width="1.3"/>
+ <path d="M441 463L446 465M438 459L443 460M493 483l4-1M493 487l4-1" fill="none" stroke="#f0d4a0" stroke-width="1.3"/>
+</svg>

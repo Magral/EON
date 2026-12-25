@@ -1,0 +1,4 @@
+images { image: "/hybrid/civic_art/aquatic_shell_canopy.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1

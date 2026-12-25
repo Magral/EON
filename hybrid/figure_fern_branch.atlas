@@ -1,0 +1,8 @@
+images { image: "/hybrid/story_fauna/fern_branch_walker.png" }
+images { image: "/hybrid/story_fauna/citizen_fern_branch_tools.png" }
+images { image: "/hybrid/story_fauna/citizen_fern_branch_field.png" }
+images { image: "/hybrid/story_fauna/citizen_fern_branch_metal.png" }
+images { image: "/hybrid/story_fauna/citizen_fern_branch_city.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1

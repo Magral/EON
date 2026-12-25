@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="760" viewBox="0 0 720 760">
+<title>Ранние орудия: каменный резец на тонкой рукояти в нижнем хвате</title>
+<defs>
+ <linearGradient id="spool" x2="95%" y2="100%"><stop stop-color="#edd398"/><stop offset=".4" stop-color="#ac8359"/><stop offset=".76" stop-color="#8d604d"/><stop offset="1" stop-color="#64483d"/></linearGradient>
+ <linearGradient id="wood" x2="100%" y2="60%"><stop stop-color="#8d583a"/><stop offset=".33" stop-color="#f2d89e"/><stop offset=".58" stop-color="#bc9562"/><stop offset="1" stop-color="#77523b"/></linearGradient>
+ <linearGradient id="stone" x2="85%" y2="100%"><stop stop-color="#e4b587"/><stop offset=".22" stop-color="#ac8b74"/><stop offset=".54" stop-color="#797671"/><stop offset="1" stop-color="#544c52"/></linearGradient>
+ <pattern id="burl" width="7" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-20)"><path d="M0 1h7 M1 0v5 M4 0v5" stroke="#f8dda6" stroke-width=".58" opacity=".27"/></pattern>
+ <path id="band" d="M270 467 Q282 453 304 449 Q330 451 356 465 Q376 473 397 481 L401 508 Q374 508 354 499 Q335 486 310 482 Q290 482 274 489 Z"/>
+</defs>
+<!-- A narrow fiber wrapping only on the flexible base, well below the bud. -->
+<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#band" transform="translate(0 3)" fill="#332734" stroke="#332734" stroke-width="4" opacity=".62"/>
+<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#band" fill="url(#spool)" stroke="#84634d" stroke-width="2"/>
+<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#band" fill="url(#burl)"/>
+<path d="M275 467 Q307 453 331 464 L365 481 Q382 488 396 487 M278 483 Q305 472 329 483 Q350 495 361 498 Q378 505 399 504"
+ fill="none" stroke="#f2cc91" stroke-width="2" stroke-linecap="round"/>
+<path d="M316 470 Q325 461 334 468 Q345 478 334 481 Q320 482 316 477z" fill="#c59259" stroke="#785c51" stroke-width="2"/>
+<path d="M323 475l10-6 M331 479l5-3" stroke="#f0c687" stroke-width="1.5"/>
+<!-- Haft through the open low pinch; the flake is lashed to its end. -->
+<path d="M50 464 Q56 480 59 494 Q67 517 75 539 L90 579" fill="none" stroke="#553d38" stroke-width="11" stroke-linecap="round"/>
+<path d="M50 464 Q56 480 59 494 Q67 517 75 539 L90 579" fill="none" stroke="url(#wood)" stroke-width="7.5" stroke-linecap="round"/>
+<path d="M50 463 Q59 488 62 501 Q75 531 88 573" fill="none" stroke="#f4d39b" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M77 560L91 557l17 11 14 29-8 26-11 13-21-19-9-33z" fill="url(#stone)" stroke="#493f43" stroke-width="3" stroke-linejoin="round"/>
+<path d="M90 563l14 17 10 16-6 15-7 11 2-23-14-10-11-3 M89 574l-11 7 11 11 5 16"
+ fill="none" stroke="#d4b8a1" stroke-width="1.9" stroke-linecap="round"/>
+<path d="M102 567l7 14 13 16-8 22 M87 617l-8-23" fill="none" stroke="#675f62" stroke-width="2.1"/>
+<path d="M77 561l17 8-17-1 18 7-16-2 17 8" fill="none" stroke="#72543b" stroke-width="4.3" stroke-linecap="round"/>
+<path d="M77 560l17 8-17-1 18 7-16-2 17 8" fill="none" stroke="#d4ae7e" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

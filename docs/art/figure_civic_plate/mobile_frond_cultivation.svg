@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="760" viewBox="0 0 720 760">
+<title>Земледелие: лёгкий лоток с влажным субстратом под верхним хватом</title>
+<defs>
+ <linearGradient id="cloth" x2="100%" y2="100%"><stop stop-color="#d2cd90"/><stop offset=".32" stop-color="#7eab79"/><stop offset=".65" stop-color="#3d7d69"/><stop offset="1" stop-color="#325b5c"/></linearGradient>
+ <linearGradient id="reed" x2="0%" y2="100%"><stop stop-color="#efcd89"/><stop offset=".29" stop-color="#c5a165"/><stop offset=".65" stop-color="#a57847"/><stop offset="1" stop-color="#6b4c42"/></linearGradient>
+ <linearGradient id="soil" x2="100%" y2="90%"><stop stop-color="#94705a"/><stop offset=".45" stop-color="#62473f"/><stop offset="1" stop-color="#443835"/></linearGradient>
+ <linearGradient id="leaf" x2="67%" y2="100%"><stop stop-color="#d4d795"/><stop offset=".68" stop-color="#8cae67"/><stop offset="1" stop-color="#4f8663"/></linearGradient>
+ <pattern id="dyed" width="7" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-21)"><path d="M0 1h7 M3 0v6" stroke="#dfe0ab" stroke-width=".72" opacity=".22"/></pattern>
+ <path id="jacket" d="M252 448 Q282 421 309 426 Q339 440 363 447 Q391 446 408 438 L435 444 Q431 468 419 486 L427 507 L409 511 L401 505 L384 521 Q367 512 351 505 Q341 505 331 515 L319 500 L302 506 L291 490 L272 492 L275 470 L259 465 Z"/>
+ <pattern id="specks" width="17" height="12" patternUnits="userSpaceOnUse"><path d="M0 4h3m8 3h4m-6-4l1-2m4 10l2-1" stroke="#c69a6d" stroke-width="1" opacity=".45"/></pattern>
+</defs>
+<!-- Different shaped woven carrier: all working leaf pairs and roots remain free. -->
+<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#jacket" transform="translate(0 4)" fill="#26353b" opacity=".7" stroke="#233d3a" stroke-width="5"/>
+<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#jacket" fill="url(#cloth)" stroke="#547c60" stroke-width="2"/>
+<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#jacket" fill="url(#dyed)"/>
+<path d="M260 450 Q284 429 306 431 Q338 443 361 451 Q392 450 412 442l18 3 M276 481 Q315 467 344 485 Q381 506 410 491"
+ fill="none" stroke="#d1d7a1" stroke-width="2.7" stroke-linecap="round"/>
+<path d="M279 479 Q317 466 343 483 Q374 502 409 490" fill="none" stroke="#fae1ac" stroke-width="1.6" stroke-dasharray="2 4"/>
+<path d="M296 446 Q299 457 296 469 M397 446 Q403 456 398 472" fill="none" stroke="#e1c889" stroke-width="4" stroke-linecap="round"/>
+<path d="M352 473l17-4 9 6-7 8-17 1z" fill="#9d9160" stroke="#596759" stroke-width="2"/>
+<path d="M356 473l11-2 6 3" fill="none" stroke="#eacb87" stroke-width="1.3"/>
+<!-- Rounded bent-wood handle under the high pinch, visually supported at both rims. -->
+<path d="M567 426 Q592 380 623 322 Q632 305 647 311 Q660 318 664 335 L686 417" fill="none" stroke="#4c4839" stroke-width="9.5" stroke-linecap="round"/>
+<path d="M567 426 Q592 380 623 322 Q632 305 647 311 Q660 318 664 335 L686 417" fill="none" stroke="url(#reed)" stroke-width="6.8" stroke-linecap="round"/>
+<path d="M572 415 Q593 369 623 321 Q632 303 647 310 Q658 318 662 333 L684 413" fill="none" stroke="#efd6a4" stroke-width="1.35" stroke-linecap="round"/>
+<!-- Open cultivation bed: visibly sifted dark substrate and three generic shoots. -->
+<path d="M550 434 L577 412 Q616 398 665 405 L709 422 L698 449 Q652 470 591 468 L560 459 Z"
+ fill="url(#reed)" stroke="#594d42" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M550 434 L577 412 Q616 398 665 405 L709 422 L673 437 Q630 450 582 451z" fill="url(#soil)" stroke="#d2aa70" stroke-width="5" stroke-linejoin="round"/>
+<path d="M550 434 L577 412 Q616 398 665 405 L709 422 L673 437 Q630 450 582 451z" fill="url(#specks)" stroke="#e5c28d" stroke-width="1.2"/>
+<path d="M558 445 Q610 465 665 448 L700 435 M561 453 Q617 474 686 448" fill="none" stroke="#5d503e" stroke-width="1.8"/>
+<path d="M572 455l-2-9m15 15l-1-11m12 13l-1-11m13 13v-11m13 10l2-12m10 11l2-12m12 9l2-10m11 7l4-11m10 7l4-12m10 6l4-12"
+ stroke="#ebc68a" stroke-width="1.65" opacity=".84"/>
+<path d="M605 428q-1-14-7-24 M634 424q2-22-5-26 M662 420q2-9 13-15" fill="none" stroke="#abc589" stroke-width="2.4" stroke-linecap="round"/>
+<path d="M599 408q-13-3-15-9q10-2 16 8m25 1q-10-5-11-11q10-2 14 9q2-10 14-13q0 11-11 14m38 3q2-12 15-12q-1 10-13 13"
+ fill="url(#leaf)" stroke="#5d8966" stroke-width="1" stroke-linejoin="round"/>
+<path d="M564 420l8 9m-6-11l8 9 M681 415l-6 10m8-9l-5 10" stroke="#e5c58b" stroke-width="1.65"/>
+</svg>

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="146" height="190" viewBox="574 296 146 190">
+ <title>Городской подвесной просев: верхняя листовая лопасть удерживает рукоять, под решёткой сборник.</title>
+ <defs>
+ <linearGradient id="frame" x2=".8" y2="1"><stop stop-color="#f8cc83"/><stop offset=".47" stop-color="#bd8051"/><stop offset="1" stop-color="#714d3f"/></linearGradient>
+ <linearGradient id="bowl" x2=".25" y2="1"><stop stop-color="#c1b893"/><stop offset=".55" stop-color="#648884"/><stop offset="1" stop-color="#345a60"/></linearGradient>
+ <pattern id="grid" width="9" height="8" patternUnits="userSpaceOnUse" patternTransform="skewX(-18)"><path d="M0 8V0H9" fill="none" stroke="#cfbb91" stroke-width="2"/></pattern>
+ </defs>
+ <!-- Native lobe opening at (589,310); frame hangs beyond the plate without replacing any anatomy. -->
+ <path d="M589 308 Q609 303 628 313 L655 328 L656 336 L649 338 L623 320 Q608 315 591 315Z" fill="url(#frame)" stroke="#584437" stroke-width="2"/>
+ <path d="M595 309Q610 306 630 316L648 326" fill="none" stroke="#f8e1ae" stroke-width="2"/>
+ <path d="M650 337L617 380 M655 336L697 372 M618 384L628 440 M700 377L689 438" fill="none" stroke="#4a4941" stroke-width="5" stroke-linecap="round"/>
+ <path d="M650 337L617 380 M655 336L697 372 M618 384L628 440 M700 377L689 438" fill="none" stroke="#d7bb8d" stroke-width="2"/>
+ <path d="M609 379L686 362L713 376L635 396Z" fill="#435555" stroke="#705742" stroke-width="3"/>
+ <path d="M613 379L686 365L707 376L635 392Z" fill="url(#grid)" stroke="#c1b78c" stroke-width="1.7"/>
+ <path d="M609 379L635 392L712 374L710 383L636 403L611 391Z" fill="url(#frame)" stroke="#5b4b42" stroke-width="2"/>
+ <path d="M636 395L700 380M616 386l12 6" fill="none" stroke="#eed39b" stroke-width="1.8"/>
+ <path d="M703 370l6-3 7 3-10 5" fill="none" stroke="#dec998" stroke-width="2"/>
+ <path d="M622 438Q650 452 695 433L691 447Q676 466 653 465Q632 461 625 451Z" fill="url(#bowl)" stroke="#475752" stroke-width="2.4"/>
+ <path d="M624 439Q660 423 694 432Q665 452 624 439Z" fill="#4a605b" stroke="#c8b68c" stroke-width="3"/>
+ <path d="M638 453Q653 465 672 457M681 450l5-4" fill="none" stroke="#95aaa1" stroke-width="2"/>
+</svg>

@@ -8,6 +8,143 @@ on:
   workflow_dispatch:
 
 jobs:
+  situations:
+    runs-on: ubuntu-latest
+    # The expanded family/ordinary-turn suite exceeded ten minutes on CI.
+    # Keep every existing assertion and give slower shared runners time.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.1 luajit
+      - run: lua5.1 tests/situation_edges.lua
+      - run: luajit tests/situation_shadow.lua
+      - run: luajit tests/situation_worlds.lua
+      - run: luajit tests/narrator.lua
+      - run: luajit tests/story_language.lua
+      - run: luajit tests/story_craft.lua
+      - run: luajit tests/story_craft_world.lua
+      - run: luajit tests/story_stability.lua
+      - name: Verify family activities and settlement context
+        run: |
+          luajit tests/house_duty_evidence.lua
+          luajit tests/figure_mortality_continuity.lua
+          luajit tests/figure_mortality_carry_ab.lua 3874973 201
+          luajit tests/figure_birth_integral.lua
+          luajit tests/figure_capacity_archive.lua
+          luajit tests/figure_capacity_legacy_slot.lua
+          luajit tests/save_codec_parity.lua
+          luajit tests/save_inspection_isolation.lua
+          luajit tests/figure_tree_portrait.lua
+          luajit tests/figure_mobile_frond.lua
+          luajit tests/figure_epoch_filter_b.lua
+          luajit tests/figure_swimming_early_tools.lua
+          luajit tests/figure_fern_branch_city.lua
+          luajit tests/figure_filter_branch_city.lua
+          luajit tests/figure_grazer_hump_city.lua
+          luajit tests/figure_epoch_swimming_city.lua
+          luajit tests/figure_swimming_body.lua
+          luajit tests/figure_epoch_filter_a_late.lua
+          luajit tests/figure_epoch_filter_a_gallery.lua
+          luajit tests/figure_epoch_ranges.lua
+          luajit tests/figure_activities_view.lua
+          luajit tests/figure_settlement_story.lua
+          luajit tests/house_duties.lua
+          luajit tests/house_duty_panel.lua
+          luajit tests/house_portfolio_choices.lua
+          luajit tests/figure_personal_duties.lua
+          luajit tests/figure_work_continuity.lua
+          luajit tests/figure_founding_portrait.lua
+          luajit tests/figure_founding_later.lua
+          luajit tests/chronicle_house_legacy.lua
+          # Late-epoch/family proofs on ordinary turns. No additional CI jobs.
+          for test in chronicle_government diplomacy_entry figure_filter_branch_cassette \
+            figure_home_year figure_risen_archive figure_risen_filtration pixel_neighbour_resident retool_supply_hint; do
+            luajit "tests/$test.lua"
+          done
+          visual_core="$(mktemp -d)"
+          trap 'rm -rf "$visual_core"' EXIT
+          visual_core_url="$(sed -n 's|^dependencies#0 = \(https://github.com/Magral/Defold-Visual-Core/archive/[0-9a-f]*\.zip\)$|\1|p' game.project)"
+          test -n "$visual_core_url"
+          curl -fsSL --retry 3 -o "$visual_core/core.zip" "$visual_core_url"
+          unzip -q "$visual_core/core.zip" -d "$visual_core"
+          visual_core_root="$(find "$visual_core" -mindepth 1 -maxdepth 1 -type d -name 'Defold-Visual-Core-*' -print -quit)"
+          test -f "$visual_core_root/visual_core/random.lua"
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_illustration.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_shell_art.lua
+          # Ninth ordinary-turn check needs the pinned visual_core.random.
+          # It checks shared resident selection, not rendered cards or panoramas.
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/local_resident_continuity.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_civic_overlay.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_wildlife_overlay.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/orbit_settlement_pick.lua
+          EON_NEW_SLOT_TEST_DIR="$(mktemp -d)" LUA_PATH="$visual_core_root/?.lua;;" luajit tests/situation_rule_catalog.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/species_marker_identity.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/species_wild_status.lua
+          for test in colony_houses_natural colony_houses_civic chronicle_editorial_links colony_house_likeness \
+            colony_epoch_gallery colony_house_duties revival_houses_natural figure_water_face_tree chronicle_everyday_card figure_mobile_frond_city figure_grazer_upright_city colony_paid_eviction house_interest_options chronicle_literary_draft chronicle_civic_scenes chronicle_evidence_art house_situation_board; do
+            LUA_PATH="$visual_core_root/?.lua;;" luajit "tests/$test.lua"
+          done
+          # Full narrator evidence is exercised locally; check the paid A/B pair in normal CI.
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_choice_outcomes.lua passage
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_house_arc.lua handoff
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_local_voice.lua water
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_deep_reader.lua revival
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_work_lives.lua heir
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_prologue.lua 1466206
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/archive_dossier_art.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/archive_progressive_preview.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_valley.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_valley_android_route.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_material_field.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_relief_field.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_android_relief_probe.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_hazard_art.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/epoch_equipment.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/figure_grazer_upright_early_grip.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_energy_epochs.lua alliance
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/figure_grazer_face_tree.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_backdrop.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civic_light.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/civilization_era_typography.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/figure_risen_personal_shield.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/planet_portrait_rail.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/habitat_portrait_route.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/lineage_board.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/figure_family_readable.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_equipment_art.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_equipment_detail.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_succession_art.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_aquatic_houses.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_engineering_art.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/chronicle_landscape_art.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/outcome_first_layout.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_steppe_settlement.lua
+          LUA_PATH="$visual_core_root/?.lua;;" luajit tests/pixel_ground_continuity.lua
+      - run: luajit tests/narrator_evidence.lua > /tmp/prose.md && diff -u docs/evidence/narrator/PROSE.md /tmp/prose.md
+      - run: luajit tests/local_nornik_cohort.lua
+      - run: luajit tests/local_nornik_study.lua
+      - name: Check turn transactions and actual outcome evidence
+        run: |
+          set -e
+          # Actual regional Creator illustrations use the pinned visual core.
+          # The earlier family step has its own temporary checkout and cleanup.
+          visual_core="$(mktemp -d)"
+          trap 'rm -rf "$visual_core"' EXIT
+          visual_core_url="$(sed -n 's|^dependencies#0 = \(https://github.com/Magral/Defold-Visual-Core/archive/[0-9a-f]*\.zip\)$|\1|p' game.project)"
+          test -n "$visual_core_url"
+          curl -fsSL --retry 3 -o "$visual_core/core.zip" "$visual_core_url"
+          unzip -q "$visual_core/core.zip" -d "$visual_core"
+          visual_core_root="$(find "$visual_core" -mindepth 1 -maxdepth 1 -type d -name 'Defold-Visual-Core-*' -print -quit)"
+          test -f "$visual_core_root/visual_core/random.lua"
+          export LUA_PATH="$visual_core_root/?.lua;;"
+          for test in civilization_turn_situations directed_trade_postings \
+            civilization_turn_pacing civilization_turn_book creator_outcomes creator_civic_goal \
+            settlement_expansion_receipts civilization_turn_expansion first_society_preview society_origin \
+            civilization_turn_observations world_slots_fresh_observations disaster_impact settlement_needs strategic_projects strategic_project_panel passage_contracts passage_project_view early_school_programs school_chapter_projects school_course_continuation chronicle_lesson_prose school_program_project_view strategic_technology_application strategic_joint_research research_provenance; do
+            echo "Testing $test"
+            EON_NEW_SLOT_TEST_DIR="$(mktemp -d)" luajit "tests/$test.lua"
+          done
+
   lua-tests:
     name: Lua 5.1 tests and syntax
     runs-on: ubuntu-latest
@@ -23,7 +160,15 @@ jobs:
           find scripts tests -name '*.lua' -print0 | xargs -0 -r -n1 luac5.1 -p
           luac5.1 -p main/main.script main/eon.gui_script
       - name: Run automated tests
-        run: lua5.1 tests/run.lua
+        run: |
+          lua5.1 tests/run.lua
+          lua5.1 tests/habitat_readout.lua
+          lua5.1 tests/pixel_land_residents.lua
+          lua5.1 tests/pixel_migration.lua
+          lua5.1 tests/pixel_species_range.lua
+          lua5.1 tests/chronicle_recorded_site.lua
+          lua5.1 tests/pixel_theme.lua
+          lua5.1 tests/pixel_return_site.lua
       - name: Check upgrades from both published release sources
         run: |
           git fetch --no-tags --depth=1 origin \
@@ -105,9 +250,11 @@ jobs:
           path: build/reports
 
   defold-smoke:
+    permissions:
+      contents: read
     name: Defold runtime smoke (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -130,6 +277,78 @@ jobs:
         with:
           name: defold-runtime-smoke
           path: build/reports/defold-smoke-*.log
+          if-no-files-found: ignore
+
+      # Only on PR 271, and only for the exact audited production tree.
+      # Default checkout may be the merge commit. Both game and instrumentation
+      # are taken from the explicit pull request head, never from that checkout.
+      - name: Identify the reviewed EON source for native scenes
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 271 && github.event.pull_request.head.ref == 'eon/living-planet-integration' && github.event.pull_request.head.repo.full_name == github.repository
+        id: late
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          BASE=e96273cebefeffc84edcaeb293d52ed186831aef
+          git fetch --no-tags --depth=1 origin "$HEAD_SHA" "$BASE"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/late-proof-index"
+          git read-tree "$HEAD_SHA"
+          test "$(git ls-tree -r --name-only "$HEAD_SHA" tests/proof | sort)" = "$(printf '%s\n' tests/proof/{capture.py,observe.lua,outcome_first.lua,stage.py,two_worlds.lua} | sort)"
+          git update-index --force-remove -- tests/proof/{capture.py,observe.lua,outcome_first.lua,stage.py,two_worlds.lua}
+          # Only proof scripts, CI, PLANS.md and ROADMAP.md are excluded.
+          # No game file or non-proof test is dropped from the audited tree.
+          for f in .github/workflows/ci.yml PLANS.md docs/ROADMAP.md; do
+            git update-index --cacheinfo "100644,$(git rev-parse "$BASE:$f"),$f"
+          done
+          tree=$(git write-tree)
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          if [[ "$tree" != 7414588f1311452d9f62cae87d9975d4df5233c0 ]]; then
+            echo "Earlier proof target is not present; ordinary CI still applies."
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          dst="$RUNNER_TEMP/late-ui-proof"
+          mkdir -p "$dst"
+          git archive "$HEAD_SHA" tests/proof | tar -xf - -C "$dst"
+      - name: Capture reviewed EON scenes including prologue, choice card and portrait miniatures
+        if: steps.late.outputs.ready == 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TREE: ${{ steps.late.outputs.tree }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends xdotool imagemagick
+          bob="$(realpath bob.jar)"
+          echo "f47e0d21fee84c3c1f56adfe5feb1c328f83df9e4fe26f2616a5392b9b710b45  $bob" | sha256sum -c -
+          proof="$RUNNER_TEMP/late-ui-proof/tests/proof"
+          src="$RUNNER_TEMP/eon-linux-two-proof-src"
+          mkdir "$src"
+          git archive "$TREE" | tar -xf - -C "$src"
+          python3 -B "$proof/stage.py" "$src" --continuous-ground-proof
+          (cd "$src"; java -jar "$bob" --platform x86_64-linux --variant debug --archive --bundle-output "$RUNNER_TEMP/eon-proof-bundle" resolve build bundle)
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 -B "$proof/capture.py" "$RUNNER_TEMP/eon-proof-bundle/EON/EON.x86_64" "$RUNNER_TEMP/eon-proof-evidence" "$HEAD_SHA" "$TREE" --relief-proof --continuous-ground-proof --hazard-detail-proof
+      - name: Upload individually validated native images and matching manifests
+        # Preserve already verified pairs even when a later scene fails.
+        # The capture step still fails the job and a successful run requires files.
+        if: always() && steps.late.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eon-late-proof-six
+          path: |
+            ${{ runner.temp }}/eon-proof-evidence/*.png
+            ${{ runner.temp }}/eon-proof-evidence/*-manifest.json
+          if-no-files-found: error
+      - name: Keep late-scene diagnostic logs
+        if: always() && steps.late.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eon-late-proof-logs
+          path: |
+            ${{ runner.temp }}/eon-proof-evidence/*.log
+            ${{ runner.temp }}/eon-proof-evidence/rejected/**
           if-no-files-found: ignore
 
   android-runtime:

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="265" viewBox="0 0 600 265">
+<defs>
+<linearGradient id="copper" x2=".8" y2="1"><stop stop-color="#f8d59e"/><stop offset=".23" stop-color="#eab287"/><stop offset=".52" stop-color="#b96947"/><stop offset=".81" stop-color="#934f46"/><stop offset="1" stop-color="#583f48"/></linearGradient>
+<linearGradient id="plate" x2=".25" y2="1"><stop stop-color="#ffe2a8"/><stop offset=".22" stop-color="#edb879"/><stop offset=".53" stop-color="#c7804f"/><stop offset=".7" stop-color="#df9c67"/><stop offset="1" stop-color="#825347"/></linearGradient>
+<linearGradient id="cloth" x1="0" x2=".88" y2="1"><stop stop-color="#dd9369"/><stop offset=".22" stop-color="#c07456"/><stop offset=".47" stop-color="#914f50"/><stop offset=".74" stop-color="#6b4050"/><stop offset="1" stop-color="#493a48"/></linearGradient>
+<linearGradient id="linen" x1="0" x2=".9" y2="1"><stop stop-color="#e0b896"/><stop offset=".25" stop-color="#87bdad"/><stop offset=".58" stop-color="#448e89"/><stop offset=".84" stop-color="#32666c"/><stop offset="1" stop-color="#254858"/></linearGradient>
+<linearGradient id="stone" x2=".4" y2="1"><stop stop-color="#c6bdab"/><stop offset=".42" stop-color="#a8a095"/><stop offset="1" stop-color="#697179"/></linearGradient>
+<linearGradient id="water" x2=".1" y2="1"><stop stop-color="#b3daca"/><stop offset=".48" stop-color="#6ca9a5"/><stop offset="1" stop-color="#436e7b"/></linearGradient>
+</defs><g stroke-linecap="round" stroke-linejoin="round">
+<path d="M104 71Q152 62 191 39Q234 16 283 9Q300 8 313 14Q299 24 297 46Q291 62 276 78L254 84L245 98L225 93L211 105L194 96L176 110L157 99L139 104L132 92L116 93Z" fill="url(#cloth)" stroke="#4e4046" stroke-width="3"/>
+<path d="M129 74Q175 67 210 42Q247 20 288 16L279 24Q239 30 215 49Q186 75 140 85Z" fill="#cc8a64"/>
+<path d="M149 93Q168 87 189 76L178 104L157 95Z" fill="#754655"/>
+<path d="M186 92Q213 75 233 55Q226 82 211 99L195 92Z" fill="#5d3c4b"/>
+<path d="M220 87Q256 69 276 40Q268 63 244 92Z" fill="#6d4550"/>
+<path d="M115 73Q163 68 208 39Q245 19 288 14" fill="none" stroke="#e6b487" stroke-width="2"/>
+<path d="M140 98l15 -5 22 10 16 -14 18 8 13 -12 19 5 10 -13" fill="none" stroke="#efc493" stroke-width="2.4"/>
+<path d="M168 67q11 -8 19 -10l-6 14 -14 8 -6 -3z" fill="url(#copper)" stroke="#684d4b" stroke-width="1.8"/>
+<circle cx="173" cy="66" r="1.35" fill="#f9d99d"/>
+<path d="M193 55q11 -8 19 -10l-6 14 -14 8 -6 -3z" fill="url(#copper)" stroke="#684d4b" stroke-width="1.8"/>
+<circle cx="198" cy="54" r="1.35" fill="#f9d99d"/>
+<path d="M218 42q11 -8 19 -10l-6 14 -14 8 -6 -3z" fill="url(#copper)" stroke="#684d4b" stroke-width="1.8"/>
+<circle cx="223" cy="41" r="1.35" fill="#f9d99d"/>
+<path d="M243 32q11 -8 19 -10l-6 14 -14 8 -6 -3z" fill="url(#copper)" stroke="#684d4b" stroke-width="1.8"/>
+<circle cx="248" cy="31" r="1.35" fill="#f9d99d"/>
+<path d="M398 193Q392 186 402 174L422 161Q437 152 465 153L495 156Q508 160 508 169L496 187L488 196L487 207Q466 216 444 209L433 200L412 202Z" fill="url(#stone)" stroke="#4f555b" stroke-width="3.3"/>
+<path d="M403 177Q426 156 450 156L484 158Q495 158 503 164Q489 174 469 179Q445 180 419 185Z" fill="#cbbeab"/>
+<path d="M413 185Q445 175 467 178Q490 174 500 168" fill="none" stroke="#73767a" stroke-width="2.2"/>
+<path d="M420 165Q438 158 460 158Q481 159 500 169L513 177Q519 184 511 188L505 188Q506 181 500 177L488 170Q470 165 452 166L427 172Z" fill="url(#plate)" stroke="#8a5847" stroke-width="2.5"/>
+<path d="M432 164Q462 155 488 166Q506 172 510 181" fill="none" stroke="#ffe0a6" stroke-width="2.4"/>
+<path d="M413 91Q426 98 437 98L454 103 450 111L433 106Q420 106 409 100Z" fill="#96614c" stroke="#654b49" stroke-width="2"/>
+<path d="M422 117Q435 123 445 118L454 115 457 120L446 125Q431 131 419 124Z" fill="#bf875b" stroke="#6d4e46" stroke-width="1.8"/>
+<path d="M449 94Q460 90 466 97L465 105 457 117L449 143 448 155L442 156L439 149 445 128 451 107Q446 105 444 101Z" fill="url(#copper)" stroke="#624849" stroke-width="2.7"/>
+<path d="M439 149Q446 144 452 149L457 157Q459 163 454 167Q446 171 441 165L436 159Q433 153 439 149Z" fill="url(#plate)" stroke="#6f4f45" stroke-width="3"/>
+<circle cx="447" cy="157" r="2.4" fill="#805341"/>
+<path d="M450 103l10 3m-12 5 9 2" fill="none" stroke="#fbd297" stroke-width="2.4"/>
+</g></svg>

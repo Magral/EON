@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="365" viewBox="0 0 540 365"><defs>
+<linearGradient id="dye" x2=".75" y2=".95"><stop stop-color="#ca9760"/><stop offset=".3" stop-color="#af6249"/><stop offset=".66" stop-color="#80524d"/><stop offset="1" stop-color="#533f4e"/></linearGradient>
+<linearGradient id="wood" x2=".2" y2="1"><stop stop-color="#deb985"/><stop offset=".4" stop-color="#a98158"/><stop offset="1" stop-color="#77614e"/></linearGradient></defs>
+<!-- Cape tailored with open gullies between the lower fronds. It never gives an eye or a human arm to this plant. -->
+<path d="M143 289Q166 288 179 270L193 277 202 298 215 303 223 288 236 303 246 304 262 282 276 287 291 270 302 277 315 299 347 326 319 331 303 326 281 337 260 327 238 340 217 331 193 337 173 326 148 327 134 319 113 319Z" fill="url(#dye)" stroke="#513e47" stroke-width="4" stroke-linejoin="round"/>
+<g fill="none" stroke-linecap="round"><path d="M166 300l-14 17m35 -23 -12 28m32 -21 -12 23m33 -15 -9 18m37 -20 -10 19m31 -24 7 25m12 -31 12 23" stroke="#74464a" stroke-width="6"/>
+<path d="M124 314l15 -1 13 7 22 -3 18 11 22 -6 21 8 23 -11 22 9 20 -10 18 6 16 -2" stroke="#e9b879" stroke-width="5"/>
+<!-- A free-standing fork held in the soil rather than a suspended badge.
+Two separate feet, posts and negative space establish a shared ground. -->
+<path d="M37 321L54 298 63 294 66 306 60 324zM131 322L147 296 157 296 158 308 150 327z" fill="#705742" stroke="#483e37" stroke-width="4"/>
+<path d="M45 323L61 313 78 318 81 324 65 328zM137 326L150 315 168 324 173 330 154 331z" fill="#bb9268" stroke="#574837" stroke-width="3"/>
+<path d="M57 312L57 177 63 166 69 175 66 312zM146 314L149 191 153 178 161 188 157 315z" fill="url(#wood)" stroke="#594a3e" stroke-width="3"/>
+<path d="M52 182l8 -7 102 11 -3 9 -9 2 -94 -11zM58 287l95 8 -1 9 -93 -8z" fill="#987855" stroke="#5b4b3b" stroke-width="3"/>
+<path d="M74 186L74 286M93 188L92 288M112 190L110 290M132 191L128 292" stroke="#edc492" stroke-width="4"/>
+<path d="M72 251l59 8m-59 0 59 7m-59 2 58 5" stroke="#b37c55" stroke-width="4"/>
+<path d="M74 188l-3 -7m22 9 -3 -8m22 10 -3 -8m22 10 -4 -8" stroke="#edd2a1" stroke-width="4"/>
+<path d="M57 185l9 1m-9 5 9 2m83 2 9 1m-9 5 9 1" stroke="#efbc7c" stroke-width="4"/>
+<!-- Supported frame: high loose end loops through the central coiled
+frond and pulls a tension peg; a second curl closes round the shuttle tip.
+The fibre is painted below the closing inner lips, not stuck to the canopy. -->
+<path d="M153 190Q162 174 180 167Q193 161 208 173Q216 177 209 185Q203 190 195 183" stroke="#594438" stroke-width="8"/>
+<path d="M153 190Q162 175 180 169Q194 164 207 174Q213 178 208 184Q202 188 197 184" stroke="#f1b85e" stroke-width="4"/>
+<path d="M199 170Q218 165 217 180Q215 190 201 189" stroke="#53604b" stroke-width="9"/><path d="M200 170Q215 166 215 178Q214 185 206 186" stroke="#b09a60" stroke-width="5"/>
+<path d="M83 250l25 -13 21 -4 17 2 -21 15 -37 6z" fill="#a14d37" stroke="#554239" stroke-width="4"/>
+<path d="M93 249l21 -9 14 -4" stroke="#e5b474" stroke-width="4"/>
+<path d="M126 241Q121 233 132 228Q145 223 149 231Q150 239 138 245" stroke="#54644f" stroke-width="10"/>
+<path d="M128 238Q124 234 132 230Q142 226 146 232Q146 237 140 241" stroke="#c3a86d" stroke-width="6"/>
+<path d="M134 240Q151 253 131 258" stroke="#eeb763" stroke-width="4"/>
+<path d="M130 258l-4 3" stroke="#805842" stroke-width="6"/></g></svg>

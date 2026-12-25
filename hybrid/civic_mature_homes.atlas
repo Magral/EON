@@ -1,0 +1,6 @@
+images { image: "/hybrid/civic_art/mature_home_a.png" }
+images { image: "/hybrid/civic_art/mature_home_b.png" }
+images { image: "/hybrid/civic_art/mature_home_c.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1

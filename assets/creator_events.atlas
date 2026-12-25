@@ -43,3 +43,6 @@ images {
 images {
   image: "/assets/technology/space.jpg"
 }
+images {
+  image: "/assets/settlement_pin.png"
+}

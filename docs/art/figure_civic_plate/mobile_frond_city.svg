@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="630" height="330" viewBox="25 275 630 330">
+  <title>Городские рассадники — переносная рама со сменными лотками, крепления под листовые хваты</title>
+  <defs>
+    <linearGradient id="stone" x2=".35" y2="1"><stop stop-color="#f8cc84"/><stop offset=".48" stop-color="#d68b55"/><stop offset="1" stop-color="#874a35"/></linearGradient>
+    <linearGradient id="rim" x2=".2" y2="1"><stop stop-color="#b9e2d6"/><stop offset=".45" stop-color="#629c96"/><stop offset="1" stop-color="#35565d"/></linearGradient>
+    <linearGradient id="cord" x2=".7" y2="1"><stop stop-color="#d0aa72"/><stop offset=".6" stop-color="#836041"/><stop offset="1" stop-color="#423827"/></linearGradient>
+    <g id="bed" stroke-linejoin="round">
+      <path d="M0 9 10 0 101 0 91 9z" fill="#513e30" stroke="#354341" stroke-width="4"/>
+      <path d="M2 9h89l-7 32-66 1z" fill="url(#stone)" stroke="#4c4037" stroke-width="4"/>
+      <path d="M91 9l10-9-5 35-12 6z" fill="#995d40" stroke="#504137" stroke-width="3"/>
+      <path d="M8 11h81" fill="none" stroke="#ffdaad" stroke-width="3"/>
+      <path d="M18 22h58m-55 7h53" fill="none" stroke="#b8774b" stroke-width="2.5"/>
+      <path d="M38 12h20v7H38z" fill="#b9d1c5" stroke="#345150" stroke-width="2"/>
+    </g>
+    <mask id="foliarContact" maskUnits="userSpaceOnUse" x="25" y="275" width="630" height="330">
+      <path d="M25 275h630v330H25z" fill="#fff"/>
+      <!-- Only hide metal behind the existing grasping edges. No duplicate limbs. -->
+      <path d="M45 465q16 -13 46 -11 16 1 36 7l-4 9q-22 -4 -36 2l-15 6z
+               M57 519q9 5 24 1 22 -6 37 -17l12 5-9 13q-19 16 -45 15-12 -1 -26 -7z
+               M583 284q22 -16 53 -12l10 11-2 8q-12 -3 -20 -6-17 -2 -32 10z
+               M571 333q12 -10 32 -13 18 2 38 -9l4 4q-3 15 -17 22-18 10 -41 11z" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#foliarContact)" stroke-linejoin="round" stroke-linecap="round">
+    <!-- The lower left leaf holds a padded bent grip, the upper right leaf the sling. -->
+    <path d="M69 471q-2 23 14 51l44 16 81-2-2 13-84 4-49-20q-21-26-22-57z" fill="url(#rim)" stroke="#354b4a" stroke-width="4.5"/>
+    <path d="M55 468l20-4 9 40-17 8q-8-19-12-44z" fill="url(#cord)" stroke="#423e30" stroke-width="4"/>
+    <path d="M59 478l17-4m-13 16 16-5m-13 16 15-6" fill="none" stroke="#d7bb8d" stroke-width="3"/>
+    <path d="M620 288q-20 45-47 107l-39 121-13-4 36-126 43-107z" fill="url(#cord)" stroke="#463d32" stroke-width="4.5"/>
+    <path d="M615 288l-41 101-26 87" fill="none" stroke="#e9c68a" stroke-width="3"/>
+    <path d="M591 332l20 8m-23-1 20 9" fill="none" stroke="#4d655f" stroke-width="5"/>
+    <!-- A braced communal rack, not the two jaws of the metal-era hand clamp. -->
+    <path d="M172 526 481 502 544 534 544 551 230 581 170 549z" fill="url(#rim)" stroke="#354b4a" stroke-width="5"/>
+    <path d="M174 527l54 27 311-20-58-32z" fill="#385450" stroke="#73998c" stroke-width="3"/>
+    <path d="M230 554v23l310-29v-14z" fill="#66968d" stroke="#344f50" stroke-width="3"/>
+    <g transform="translate(193 504) rotate(-5)"><use href="#bed" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#bed"/></g>
+    <g transform="translate(302 495) rotate(-5)"><use href="#bed" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#bed"/></g>
+    <g transform="translate(410 486) rotate(-5)"><use href="#bed" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#bed"/></g>
+    <path d="M230 566l306-27" fill="none" stroke="#b9d4c6" stroke-width="3"/>
+    <path d="M263 558v11m110-22v11m100-19v11" stroke="#455d58" stroke-width="6"/>
+    <g fill="#e1c487" stroke="#4a4937" stroke-width="2.3"><circle cx="181" cy="539" r="5"/><circle cx="528" cy="513" r="6"/><circle cx="235" cy="570" r="3.7"/><circle cx="527" cy="543" r="3.7"/></g>
+  </g>
+</svg>

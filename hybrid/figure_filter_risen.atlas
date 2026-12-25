@@ -1,0 +1,13 @@
+images { image: "/hybrid/story_fauna/filter_a_risen.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_risen_tools.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_risen_metal.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_risen_city.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_risen_net.png" }
+images { image: "/hybrid/story_fauna/filter_branch_upright.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_branch_tools.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_branch_bed.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_branch_metal.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_branch_divider.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="840" viewBox="0 0 620 840">
+ <title>Раннее ремесло: каменный тесак на деревянной рукояти</title>
+ <defs>
+  <linearGradient id="wood" x1="0%" y1="0%" x2="95%" y2="10%"><stop stop-color="#443525"/><stop offset=".24" stop-color="#ba8759"/><stop offset=".52" stop-color="#dfb47a"/><stop offset=".75" stop-color="#9c6945"/><stop offset="1" stop-color="#543c2c"/></linearGradient>
+  <linearGradient id="stone" x1="0%" y1="10%" x2="90%" y2="85%"><stop stop-color="#acb2a1"/><stop offset=".42" stop-color="#65787c"/><stop offset="1" stop-color="#34484f"/></linearGradient>
+  <linearGradient id="edge" x1="0%" y1="0%" x2="100%" y2="95%"><stop stop-color="#e0dac3"/><stop offset=".48" stop-color="#a8b7b2"/><stop offset="1" stop-color="#586f72"/></linearGradient>
+  <mask id="fingers" maskUnits="userSpaceOnUse" x="0" y="0" width="620" height="840">
+   <path d="M0 0H620V840H0Z" fill="#fff"/>
+   <!-- Trace the three native claws, not the silhouette of another species. -->
+   <path d="M476 225Q488 219 496 228Q502 234 495 242Q486 249 476 244Q468 241 472 233Z M471 260Q490 253 511 258Q526 262 524 274Q520 282 505 281Q486 279 470 274Z M471 287Q483 283 497 290Q514 300 510 310Q507 320 497 316Q483 308 474 301Z" fill="#000"/>
+  </mask>
+ </defs>
+ <g stroke-linecap="round" stroke-linejoin="round" mask="url(#fingers)">
+  <!-- A deliberately broad wood grip spans the palm. Where fingers cross,
+       the underlying body remains visible. Stone and lashings are separate. -->
+  <path d="M482 194Q485 186 493 186Q502 186 504 195L507 223 516 354Q518 370 514 377Q509 383 501 379Q495 376 495 368L486 244Z" fill="url(#wood)" stroke="#4a382c" stroke-width="2.8"/>
+  <path d="M491 218Q496 273 498 322L501 357M500 223 503 251M505 323 509 367" fill="none" stroke="#e0b67d" stroke-width="2.2" opacity=".8"/>
+  <path d="M498 359l17 -2m-17 8 18 -3" fill="none" stroke="#be8b59" stroke-width="2.3"/>
+  <!-- Faceted flint: blunt socket, recognisable knapped working edge.
+       Held by leather lashings, before any use of metal. -->
+  <path d="M447 168L455 153 486 148 516 140 545 140 572 159 574 171 564 188 536 205 509 209 486 199 455 189 445 180Z" fill="url(#stone)" stroke="#3b4c4a" stroke-width="2.8"/>
+  <path d="M450 169l15 -10 23 -4 28 -12 27 1 11 8 -31 8 -22 18 -26 0 -18 -3Z" fill="#b9c4b8"/>
+  <path d="M508 182l28 -17 22 -6 15 11 -10 17 -29 17 -25 4 -14 -7Z" fill="#496365"/>
+  <path d="M545 143l27 17 2 11 -9 16 -18 13 -15 5 7 -12 18 -13 7 -11 -5 -8Z" fill="url(#edge)" stroke="#81948e" stroke-width="1.7"/>
+  <path d="M555 149l-4 9m15 -1 -7 8m13 4 -9 1m5 7 -10 -2m3 11 -8 -3m-1 9 -5 -4m-3 10 -5 -5" fill="none" stroke="#d7ddc9" stroke-width="2" opacity=".86"/>
+  <path d="M480 161Q491 159 504 156L507 165 508 188 505 203Q495 205 486 200L481 190Z" fill="#946644" stroke="#513e2e" stroke-width="2.4"/>
+  <path d="M484 165l22 4m-23 3 24 6m-23 1 24 7m-23 2 21 5m-18 2 17 4" fill="none" stroke="#e2bb8a" stroke-width="3.3"/>
+  <path d="M484 168l21 24m-19 4 18 -32" fill="none" stroke="#a57e54" stroke-width="3.6"/>
+  <path d="M485 210l20 -3m-19 10 20 -4m-20 11 20 -4m-20 11 20 -4" fill="none" stroke="#6b4d34" stroke-width="3.4"/>
+  <path d="M485 211l20 -3m-19 10 20 -4m-20 11 20 -4" fill="none" stroke="#d7b17e" stroke-width="2.1"/>
+ </g>
+</svg>

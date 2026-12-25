@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="368" height="307" viewBox="0 100 368 307">
+ <title>Земледелие и разведение: двухточечная плетёная переноска и мерный совок</title>
+ <defs>
+   <linearGradient id="weave" x2="78%" y2="100%"><stop stop-color="#e4be6c"/><stop offset=".26" stop-color="#b39157"/><stop offset=".68" stop-color="#896445"/><stop offset="1" stop-color="#5d4e3e"/></linearGradient>
+   <linearGradient id="sash" x2="77%" y2="100%"><stop stop-color="#f8d7a3"/><stop offset=".17" stop-color="#a97253"/><stop offset=".47" stop-color="#855c66"/><stop offset="1" stop-color="#57495c"/></linearGradient>
+   <linearGradient id="wood" x1="5%" x2="80%" y2="90%"><stop stop-color="#f2d394"/><stop offset=".30" stop-color="#bc8f55"/><stop offset="1" stop-color="#71503d"/></linearGradient>
+   <pattern id="grain" width="12" height="7" patternUnits="userSpaceOnUse"><path d="M0 4h12M3 0l3 7m3-7l3 7" stroke="#ebc784" stroke-width=".7" opacity=".44"/></pattern>
+   <pattern id="cloth" width="5" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(22)"><path d="M0 0v9m2-6v4" stroke="#dfae9b" stroke-width=".6" opacity=".40"/></pattern>
+ </defs>
+ <!-- Two straps lie along the intact plate shoulder; no face or claws covered. -->
+ <path d="M233 164Q269 156 298 170Q313 183 315 198Q280 194 265 207Q255 219 245 238L235 249L220 239L230 220Q248 196 252 185Q232 188 214 207L210 188Z" fill="url(#sash)" stroke="#554753" stroke-width="2.4"/>
+ <path d="M233 164Q269 156 298 170Q313 183 315 198Q280 194 265 207Q255 219 245 238L235 249L220 239L230 220Q248 196 252 185Q232 188 214 207L210 188Z" fill="url(#cloth)"/>
+ <path d="M220 189Q249 170 269 171Q296 171 305 184 M226 234L251 196Q270 180 299 187" stroke="#e7be9a" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+ <path d="M251 204L261 190L275 191L277 202L268 219L255 222L249 215Z" fill="url(#wood)" stroke="#574641" stroke-width="2"/>
+ <path d="M256 209l10 2 7-14-10-2z" fill="#655c59"/><path d="M255 207l7-12 12 1" stroke="#f0cd93" stroke-width="1.7" fill="none"/>
+ <!-- Raised claw takes the scoop at the inner opening. Clip the covered
+      section rather than painting a substitute set of fingers. -->
+ <path d="M32 177Q39 177 45 183L71 197L87 211L82 217L61 208L41 199Z" fill="url(#wood)" stroke="#634939" stroke-width="2.2"/>
+ <path d="M31 158Q23 158 16 168Q9 178 17 194Q31 201 43 198Q47 192 44 182L39 172Z" fill="url(#wood)" stroke="#644c3c" stroke-width="2.6"/>
+ <path d="M30 166Q21 168 17 180Q21 193 35 191Q39 185 34 174Z" fill="#8a6142"/><path d="M17 183Q19 172 28 168" fill="none" stroke="#eed397" stroke-width="2.3" stroke-linecap="round"/>
+ <!-- A low basket is braced by the second claw. The top rail is interrupted
+      precisely where the original knuckle and claws cross it. -->
+ <path d="M155 335Q148 350 158 372L171 390Q207 404 245 385Q255 370 259 346L249 334L235 338Q219 332 207 341L188 340L172 335Z" fill="url(#weave)" stroke="#5d5040" stroke-width="2.7"/>
+ <path d="M155 335Q148 350 158 372L171 390Q207 404 245 385Q255 370 259 346L249 334L235 338Q219 332 207 341L188 340L172 335Z" fill="url(#grain)"/>
+ <path d="M154 334Q165 324 175 328L180 332Q171 333 165 339L155 342Z M208 339Q220 331 239 328L249 330L260 343L253 349Q240 340 234 339L212 346Z" fill="url(#wood)" stroke="#614d3a" stroke-width="2"/>
+ <path d="M158 351Q188 368 220 355L254 347 M163 370Q193 380 221 370L248 359 M170 382Q205 390 244 374 M165 339Q172 336 181 338 M220 339Q238 333 248 340" fill="none" stroke="#dbb875" stroke-width="2.6" stroke-linecap="round"/>
+ <path d="M172 354l6 30m13-28l5 34m14-32l2 31m15-33l-4 30m18-35l-7 29" stroke="#735d45" stroke-width="2" fill="none"/>
+</svg>

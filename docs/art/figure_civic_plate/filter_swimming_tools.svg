@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="152" height="88" viewBox="624 302 152 88">
+ <title>Ранние орудия · расщеплённый ручной скребок, без ткани, металла и плетёного экрана</title>
+ <defs><linearGradient id="stick" x2=".2" y2="1"><stop stop-color="#efd6a4"/><stop offset=".48" stop-color="#b18c64"/><stop offset="1" stop-color="#716351"/></linearGradient>
+ <linearGradient id="flake" x2=".8" y2="1"><stop stop-color="#e0ddd0"/><stop offset=".46" stop-color="#9da99e"/><stop offset="1" stop-color="#5a787b"/></linearGradient></defs>
+ <!-- The flared butt rests between the measured contact faces at (669,302) and (653,330); the outer shank remains clear of the food fringe. -->
+ <path d="M647 319Q657 307 669 302Q677 302 682 308L685 314L712 331L726 340L720 348L704 341L677 326Q665 326 652 331Q646 327 647 319Z" fill="url(#stick)" stroke="#544b40" stroke-width="2.4"/>
+ <path d="M651 320Q661 307 670 306L679 310M673 318L708 334" fill="none" stroke="#e9c995" stroke-linecap="round" stroke-width="1.8"/>
+ <path d="M708 328L719 318L735 319L754 326L765 337L759 345L764 352L755 355L752 361L739 352L729 343L717 342Z" fill="url(#flake)" stroke="#485a58" stroke-width="2.8" stroke-linejoin="round"/>
+ <path d="M717 329L725 322L738 323L728 331Z" fill="#cbd3c4"/>
+ <path d="M729 332L737 324L756 332L762 338L754 342Z" fill="#869b94"/>
+ <path d="M737 339L752 345L758 352L752 356Z" fill="#b5c6b6"/>
+ <path d="M703 329L712 328L721 336L728 341L724 347L711 337L704 336Z" fill="url(#stick)" stroke="#695343" stroke-width="1.7"/>
+ <path d="M707 328l-3 8m8-6l-3 8m8-5l-3 8" fill="none" stroke="#d7bd85" stroke-width="2"/>
+</svg>

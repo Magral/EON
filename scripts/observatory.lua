@@ -1,3 +1,4 @@
+local SpeciesNames=require "scripts.species_names"
 local M = {}
 local Civilization = require "scripts.civilization"
 local Politics = require "scripts.politics"
@@ -160,6 +161,38 @@ function M.diplomacy_pairs(world)
     return out
 end
 
+-- Entry from a settlement panorama, not a claim that two polities met.
+-- Stay with the pictured polity. Among its existing pairs prefer the most
+-- recently recorded exchange/treaty event; stable pair order breaks ties.
+function M.diplomacy_entry(list, id, year)
+    if type(id)~="string" or id=="" then return 1 end
+    local best,recent=nil,-1
+    local function dated(n)
+        if type(n)=="number" and n%1==0 and n>=1 and type(year)=="number" and n<=year then return n end
+        return 0
+    end
+    for i,pair in ipairs(list) do
+        if pair.a.id==id or pair.b.id==id then
+            local date=math.max(dated(pair.trade_year),dated(pair.event and pair.event.year))
+            if date>recent then best,recent=i,date end
+        end
+    end
+    return best or 1 -- the existing planet-wide directory stays available
+end
+
+-- Use only recorded history and current life in an empty society view.
+-- Neither an extinct polity nor a legacy headcount can prove the fate of a species.
+function M.civilization_empty(world)
+    local c=world.civilization or {}
+    if #(c.societies or {})>0 then return "historical" end
+    if (c.legacy_population or 0)>0 then return "legacy" end
+    if world.planetary and world.planetary.had_civilization==true then return "historical" end
+    for _,species in ipairs(world.planet.biosphere.species or {}) do
+        if not species.extinct and (species.total_population or 0)>0 then return "biosphere" end
+    end
+    return "unobserved"
+end
+
 function M.civilization_summary(world, region_index)
     local c = world.civilization
     local region = world.planet.map.regions[region_index]
@@ -171,6 +204,33 @@ function M.civilization_summary(world, region_index)
         politics=settlement and Politics.summary(world,society.id) or nil,
         trade_routes=#(c.politics and c.politics.trade_routes or {}),
         diplomatic_events=#(c.politics and c.politics.events or {})}
+end
+
+-- Read-only current membership for the pictured society. No new map
+-- sites, inferred density or historical/empty colonies enter this list.
+function M.civilization_sites(world,society,region_id)
+    local rows={}
+    if not society or society.extinct or not (society.population and society.population>0) then return rows end
+    local c,regions=world.civilization,world.planet.map.regions
+    -- Match Civilization.region's current positive record/owner in one pass.
+    local owner
+    for _,v in ipairs(c.societies or {}) do if v.id==society.id then owner=v;break end end
+    if owner~=society then return rows end
+    local current={}
+    for _,town in ipairs(c.settlements or {}) do
+        if town.population>0 and regions[town.region_id] then current[town.region_id]=town end
+    end
+    for id,town in pairs(current) do
+        if town.civilization_id==society.id then
+            rows[#rows+1]={region=regions[id],town=town,selected=id==region_id}
+        end
+    end
+    table.sort(rows,function(a,b)
+        if a.selected~=b.selected then return a.selected end
+        if a.town.population~=b.town.population then return a.town.population>b.town.population end
+        return a.region.id<b.region.id
+    end)
+    return rows
 end
 
 function M.region_summary(world, region_index, species_id)
@@ -191,7 +251,7 @@ function M.region_summary(world, region_index, species_id)
         capacity = region.capacity or 0,
         total_population = sum_population(biosphere, region_index),
         species_id = species and species.id or nil,
-        species_name = species and species.name or nil,
+        species_name = species and SpeciesNames.display(world.meta.seed,species) or nil,
         species_population = species and (species.populations[region_index] or 0) or 0,
         migration_in = species and species.migration_in and (species.migration_in[region_index] or 0) or 0,
         migration_out = species and species.migration_out and (species.migration_out[region_index] or 0) or 0,
@@ -224,6 +284,32 @@ function M.species_home(world, species)
         end
     end
     return best_region
+end
+
+-- One representative per occupied biome, ranked by local population.
+-- Keep the home region available even for a sparse remnant below the UI threshold.
+function M.species_habitats(world, species)
+    local home = M.species_home(world, species)
+    if not home then return {} end
+    local regions = world.planet.map.regions
+    local by_biome = { [home.biome] = home }
+    local populations = species.populations
+    for index, population in ipairs(populations) do
+        local region = regions[index]
+        if population > .5 and region and region.biome then
+            local prior = by_biome[region.biome]
+            if not prior or population > populations[prior.id] then
+                by_biome[region.biome] = region
+            end
+        end
+    end
+    local result = {}
+    for _, region in pairs(by_biome) do result[#result+1] = region end
+    table.sort(result, function(a,b)
+        local pa,pb = populations[a.id],populations[b.id]
+        return pa > pb or (pa == pb and a.id < b.id)
+    end)
+    return result
 end
 
 function M.population_series(world, species_id, limit)
@@ -271,7 +357,7 @@ function M.evolution_tree(world, species_id, limit)
                 lineage_id = species.lineage_id or species.id,
                 generation = species.generation or 0,
                 year = species.origin_year or 0,
-                label = species.name or species.id
+                label = SpeciesNames.display(world.meta.seed,species)
             }
         end
     end
@@ -294,7 +380,7 @@ function M.evolution_tree(world, species_id, limit)
                 trait = event.trait or "unknown",
                 from = event.from or 0,
                 to = event.to or 0,
-                label = (species.name or species.id) .. " · " .. tostring(event.trait or "признак")
+                label = SpeciesNames.display(world.meta.seed,species) .. " · " .. tostring(event.trait or "признак")
             }
         end
     end
@@ -314,7 +400,7 @@ function M.evolution_tree(world, species_id, limit)
                 year = event.year or 0,
                 transferred_population = event.transferred_population or 0,
                 reason = event.reason or "разделение линии",
-                label = child and child.name or tostring(event.child_species_id)
+                label = SpeciesNames.display(world.meta.seed,child or event.child_species_id)
             }
         end
     end

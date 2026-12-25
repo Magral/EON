@@ -1,0 +1,81 @@
+name: "globe"
+tags: "eon_pixel_terrain"
+vertex_program: "/pixel/globe.vp"
+fragment_program: "/pixel/globe.fp"
+vertex_space: VERTEX_SPACE_LOCAL
+vertex_constants {
+ name: "world"
+ type: CONSTANT_TYPE_WORLD
+}
+vertex_constants {
+ name: "view_proj"
+ type: CONSTANT_TYPE_VIEWPROJ
+}
+fragment_constants {
+ name: "focus"
+ type: CONSTANT_TYPE_USER
+ value { x: 0.0 y: 0.0 z: 1.0 w: 0.0 }
+}
+vertex_constants {
+ name: "orbit"
+ type: CONSTANT_TYPE_USER
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+}
+fragment_constants {
+ name: "sector_mode"
+ type: CONSTANT_TYPE_USER
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+}
+fragment_constants {
+ name: "sector_colors"
+ type: CONSTANT_TYPE_USER
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+ value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 }
+}
+
+fragment_constants { name: "material_field" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }
+samplers {
+ name: "geographic_material"
+ wrap_u: WRAP_MODE_REPEAT
+ wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+ filter_min: FILTER_MODE_MIN_LINEAR
+ filter_mag: FILTER_MODE_MAG_LINEAR
+}
+
+samplers {
+ name: "geographic_relief"
+ wrap_u: WRAP_MODE_REPEAT
+ wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+ filter_min: FILTER_MODE_MIN_LINEAR
+ filter_mag: FILTER_MODE_MAG_LINEAR
+}

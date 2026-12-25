@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="476" height="294" viewBox="420 126 476 294">
+  <title>Металлургия: зажим для заготовки</title>
+  <defs>
+    <linearGradient id="metal" x2="88%" y2="100%"><stop stop-color="#f8d493"/><stop offset=".24" stop-color="#deae74"/><stop offset=".62" stop-color="#b47249"/><stop offset="1" stop-color="#74483b"/></linearGradient>
+    <linearGradient id="mineral" x2="100%" y2="90%"><stop stop-color="#d0cfc5"/><stop offset=".48" stop-color="#8ca09a"/><stop offset="1" stop-color="#46666b"/></linearGradient>
+    <linearGradient id="woven" x2="95%" y2="100%"><stop stop-color="#f8d49f"/><stop offset=".18" stop-color="#aa654b"/><stop offset=".50" stop-color="#854a55"/><stop offset="1" stop-color="#4b3949"/></linearGradient>
+  </defs>
+  <!-- A segmented mantle runs on the dorsal shell, ending before the front plate. -->
+  <path d="M491 158 Q511 142 530 136 Q539 140 547 154 Q530 174 526 200 L521 223 L509 240 L497 239 L488 253 L474 248 L459 258 L450 254 L434 264 Q452 241 453 212 Q462 186 491 158Z" fill="url(#woven)" stroke="#4d4748" stroke-width="2.3" stroke-linejoin="round"/>
+  <path d="M444 252 Q470 232 477 210 Q479 190 500 169 M470 246 Q494 228 498 204 Q507 164 535 146 M493 244 Q512 226 516 207" fill="none" stroke="#cf9473" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M462 204 Q481 187 489 188 L488 201L467 216L461 214Z M489 177L508 162L516 167L511 175L493 188L488 185Z M506 205L519 183L525 181L522 199L511 215L506 214Z" fill="url(#metal)" stroke="#69484b" stroke-width="1.6"/>
+  <path d="M467 209l15-11 M496 179l12-10 M511 208l7-14" fill="none" stroke="#f8d29b" stroke-width="1.5" stroke-linecap="round"/>
+  <g transform="translate(775 350) scale(1.30 1.33) translate(-775 -350)">
+  <!-- Lower pinch holds the axis, the dark inner bridge is a visible gap. -->
+  <path d="M771 347 Q787 341 801 347L846 360L850 374L839 378L805 362L776 354Z" fill="url(#metal)" stroke="#5d423a" stroke-width="2.4"/>
+  <path d="M801 350L830 361 M794 354L816 363" fill="none" stroke="#ffdfa1" stroke-linecap="round" stroke-width="2"/>
+  <path d="M822 348L851 358Q867 365 861 386L853 401Q846 410 833 406L799 390L804 379L833 394Q840 397 844 390L851 376Q854 371 845 367L818 357Z" fill="url(#metal)" stroke="#5e4239" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M829 353L848 360Q862 366 856 382L848 398Q842 405 834 402L815 393" fill="none" stroke="#f6ddb1" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M807 374L823 368L845 376L840 390L812 385Z" fill="url(#mineral)" stroke="#42585a" stroke-width="2.2"/>
+  <path d="M806 385L824 360L830 363L814 390Z" fill="url(#metal)" stroke="#604939" stroke-width="2"/>
+  <path d="M808 374l8 3m-12 3 8 3m-12 3 8 3" fill="none" stroke="#80614d" stroke-width="1.2"/>
+  </g>
+</svg>

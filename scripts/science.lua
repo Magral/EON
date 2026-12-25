@@ -1,5 +1,9 @@
 -- Autonomous scientific networks, energy transitions and urban society (Lua 5.1).
+local Projects=require "scripts.strategic_projects"
+local Passages=require "scripts.passage_contracts"
+local Ready=require "scripts.research_readiness"
 local M={}
+local TOWN_KNOWLEDGE_CAP=Ready.TOWN_KNOWLEDGE_CAP
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local function n(x,d) return tonumber(x) or d or 0 end
 local function unit(x,d) return clamp(n(x,d),0,1) end
@@ -8,7 +12,7 @@ local FIELDS={
     {id="energy",name="Энергетика",threshold=1.8,discovery="Эффективные энергосети"},
     {id="engineering",name="Инженерия",threshold=2.0,discovery="Точное производство"},
     {id="biology",name="Биология",threshold=1.6,discovery="Устойчивая агротехника"},
-    {id="information",name="Информатика",threshold=2.3,discovery="Системы обмена знаниями"}
+    {id="information",name="Информатика",threshold=Ready.INFORMATION_THRESHOLD,discovery="Системы обмена знаниями"}
 }
 local function noise(seed,i,k)
     local x=(math.abs(math.floor(n(seed,1)))%2147483646+i*7919+k*104729)%2147483646+1
@@ -16,9 +20,10 @@ local function noise(seed,i,k)
     x=(x*48271)%2147483647
     return (x-1)/2147483646
 end
-local function log(world,year,kind,v,region,detail)
+local function log(world,year,kind,v,region,detail,institution)
     local c=world.civilization
-    local e={domain="science",kind=kind,year=year,civilization_id=v.id,region_id=region or 0,detail=detail}
+    local e={domain="science",kind=kind,year=year,civilization_id=v.id,region_id=region or 0,
+        detail=detail,institution=institution}
     for _,list in ipairs({c.science.events,c.events}) do
         local copy={}
         for k,value in pairs(e) do copy[k]=value end
@@ -57,7 +62,7 @@ local function town_state(s)
     s.science=s.science or {}
     local q=s.science
     q.institute=clamp(math.floor(n(q.institute)),0,2)
-    q.knowledge=clamp(n(q.knowledge),0,12)
+    q.knowledge=clamp(n(q.knowledge),0,TOWN_KNOWLEDGE_CAP)
     q.clean_capacity=clamp(n(q.clean_capacity,.02),0,20)
     q.urban=unit(q.urban)
     q.imported=positive(q.imported)
@@ -81,7 +86,7 @@ local function spend(s,amount)
     s.materials=positive(s.materials)-used
     return used
 end
-local function focus(v,s,r)
+local function focus(v,s,r,institute,grid,mature_research)
     local t=v.technology
     local scores={
         energy=.15+.55*(1-s.energy_coverage)+.40*(v.culture.conservation or 0),
@@ -93,8 +98,8 @@ local function focus(v,s,r)
     for _,f in ipairs(FIELDS) do
         local score=scores[f.id]+s.bias[f.id]*.50
         if s.discoveries[f.id] then score=score-.35 end
-        if f.id=="information" and t.era<2 and s.progress[f.id]>=f.threshold then score=score-2 end
-        if score>value then best,value=f.id,score end
+        if f.id=="information" and Ready.information_paused(v) then score=score-2 end
+        if (not mature_research or Ready.institution(f.id,{institute=institute},grid)) and score>value then best,value=f.id,score end
     end
     return best
 end
@@ -106,6 +111,7 @@ local function pair_key(a,b) if a<b then return a.."|"..b end return b.."|"..a e
 local function exchange(world,towns,by_id)
     local c,map=world.civilization,world.planet.map
     local snapshot,delta={},{}
+    local links=Projects.has_transfer(world) and {}
     for i,s in ipairs(towns) do snapshot[i]=s.science.knowledge; delta[i]=0; s.science.imported=0 end
     for i=1,#towns do
         local a=towns[i]
@@ -121,17 +127,24 @@ local function exchange(world,towns,by_id)
                 local from,to=i,j
                 if snapshot[j]>snapshot[i] then from,to=j,i end
                 local gap=snapshot[from]-snapshot[to]
-                local rate=same and .12 or .06
-                if va.science.discoveries.information or vb.science.discoveries.information then rate=rate*1.5 end
                 -- Knowledge is copied, not consumed. Use a snapshot and cap total imports.
-                delta[to]=delta[to]+math.min(.18,gap*rate)
+                delta[to]=delta[to]+Ready.ordinary_town_study(gap,same,
+                    va.science.discoveries.information or vb.science.discoveries.information)
+                if links and gap>=Ready.DIRECTED_STUDY_GAP then links[#links+1]={from,to,gap} end
             end
+        end
+    end
+    if links then
+        for _,link in ipairs(links) do
+            local from,to,gap=link[1],link[2],link[3]
+            local room=math.min(Ready.TOWN_STUDY_IMPORT_LIMIT,TOWN_KNOWLEDGE_CAP-snapshot[to])-delta[to]
+            delta[to]=delta[to]+Projects.dissemination(world,towns[from],towns[to],gap,room,world.meta.year)
         end
     end
     for i,s in ipairs(towns) do
         local q=s.science
         local before=q.knowledge
-        q.knowledge=math.min(12,before+math.min(.30,delta[i]))
+        q.knowledge=math.min(TOWN_KNOWLEDGE_CAP,before+math.min(Ready.TOWN_STUDY_IMPORT_LIMIT,delta[i]))
         q.imported=q.knowledge-before
         local v=by_id[s.civilization_id]
         v.science.exchange=v.science.exchange+q.imported
@@ -166,14 +179,52 @@ local function urban_migration(world,towns,by_id)
         end
     end
 end
+local SCHOOL_TECH,SCHOOL_POPULATION,SCHOOL_LITERACY,SCHOOL_SECURITY,SCHOOL_MATERIALS=2,35,.12,.75,.8
+
+-- The preview and the annual decision use the same thresholds.
+local function school_ready(tech,population,literacy,security,materials)
+    return tech>=SCHOOL_TECH and population>=SCHOOL_POPULATION and literacy>=SCHOOL_LITERACY
+        and security>=SCHOOL_SECURITY and materials>=SCHOOL_MATERIALS
+end
+function M.school_requirements(world,region)
+    local c=world.civilization
+    local site=world.planet.map.regions[region]
+    if not site or site.id~=region then return end
+    local town,society
+    for _,candidate in ipairs(c.settlements) do
+        if candidate.region_id==region and candidate.population>0 then
+            for _,v in ipairs(c.societies) do
+                if candidate.civilization_id==v.id and not v.extinct and v.population>0
+                    and (not town or candidate.id<town.id) then
+                    town,society=candidate,v
+                end
+            end
+        end
+    end
+    if not town or n(town.science and town.science.institute)>0 then return end
+    local literacy=n(society.technology and society.technology.literacy)
+    local security=unit(town.food_security,1)
+    local stock=n(town.materials)
+    local tech=n(society.tech_level)
+    return {
+        ready=school_ready(tech,town.population,literacy,security,stock),
+        tech=tech,population=town.population,literacy=literacy,security=security,materials=stock,
+        min_tech=SCHOOL_TECH,min_population=SCHOOL_POPULATION,min_literacy=SCHOOL_LITERACY,
+        min_security=SCHOOL_SECURITY,min_materials=SCHOOL_MATERIALS,
+    }
+end
+
 function M.step(world,year)
     local c=world.civilization
     local state=M.initialize(world)
     if year<=state.last_year then return false end
     state.last_year=year
-    local by_id,towns={},{}
+    -- Pre-project saves continue under their original science rules. No rules migrate on load.
+    local mature_research=Projects.enabled(world)
+    local by_id,towns,grid={},{},{}
     for _,v in ipairs(c.societies) do
         if not v.extinct and v.population>0 then
+            if mature_research then grid[v.id]=Ready.measured_grid(v) end
             by_id[v.id]=v
             local s=v.science
             s.schools,s.universities,s.exchange=0,0,0
@@ -185,6 +236,7 @@ function M.step(world,year)
     end
     -- Stable order; energy and institute investments draw on actual settlement stocks.
     local clean,weighted,contributions={},{},{}
+    local school_work=Projects.has_joint_research(world) and {}
     for _,v in ipairs(c.societies) do
         if by_id[v.id] then clean[v.id]=0; weighted[v.id]=0; contributions[v.id]={} end
     end
@@ -194,15 +246,15 @@ function M.step(world,year)
         local r=world.planet.map.regions[town.region_id]
         local security=unit(town.food_security,1)
         local conservation=unit(v.culture.conservation)
-        if v.tech_level>=2 and q.institute==0 and town.population>=35 and t.literacy>=.12
-            and security>=.75 and town.materials>=.8 then
-            spend(town,.8); q.institute=1
-            q.focus=focus(v,s,r)
-            log(world,year,"school",v,town.region_id,"Открыта научная школа")
+        local institution
+        if q.institute==0 and school_ready(v.tech_level,town.population,t.literacy,security,town.materials) then
+            local paid=spend(town,SCHOOL_MATERIALS); q.institute=1
+            q.focus=focus(v,s,r,q.institute,grid[v.id],mature_research)
+            institution={settlement=town.id,from=0,to=1,paid=paid}
         elseif q.institute==1 and t.era>=1 and town.population>=80 and t.literacy>=.32
             and security>=.8 and town.materials>=2 then
-            spend(town,2); q.institute=2
-            log(world,year,"university",v,town.region_id,"Основан университет")
+            local paid=spend(town,2); q.institute=2
+            institution={settlement=town.id,from=1,to=2,paid=paid}
         end
         if q.institute>=1 then s.schools=s.schools+1 end
         if q.institute==2 then s.universities=s.universities+1 end
@@ -210,13 +262,32 @@ function M.step(world,year)
         if q.institute>0 then
             local need=.015*q.institute
             local funding=spend(town,need)/need
-            q.focus=q.focus or focus(v,s,r)
-            if s.discoveries[q.focus] or (q.focus=="information" and t.era<2 and s.progress.information>=2.3) then q.focus=focus(v,s,r) end
+            if not q.focus or (mature_research and not Ready.institution(q.focus,q,grid[v.id]))
+                or s.discoveries[q.focus] or (q.focus=="information" and Ready.information_paused(v)) then
+                q.focus=focus(v,s,r,q.institute,grid[v.id],mature_research)
+            end
             local gain=(.012+.035*t.literacy+.025*unit(v.culture.curiosity))*
                 q.institute*security*funding*(.5+.5*s.energy_coverage)
-            q.knowledge=math.min(12,q.knowledge+gain)
+            local before=q.knowledge
+            local ordinary_gain=gain
+            if school_work then
+                school_work[town.id]={field=q.focus,gain=math.min(ordinary_gain,math.max(0,TOWN_KNOWLEDGE_CAP-before))}
+            end
+            gain=gain+Projects.research(world,town,q,gain,year,grid[v.id])
+            q.knowledge=math.min(TOWN_KNOWLEDGE_CAP,q.knowledge+gain)
+            if institution and q.knowledge>before then
+                -- Measure the institution's own work before inter-town copying.
+                institution.work=q.knowledge-before
+                institution.field=q.focus
+            end
             local list=contributions[v.id]
             list[q.focus]=n(list[q.focus])+gain
+            Projects.school_program(world,town,ordinary_gain,year)
+        end
+        if institution then
+            local school=institution.to==1
+            log(world,year,school and "school" or "university",v,town.region_id,
+                school and "Открыта научная школа" or "Основан университет",institution)
         end
         local target=clamp(t.infrastructure*.48+t.industry*.32+math.min(1,town.population/400)*.20,0,1)
         local urban_spend=spend(town,math.min(.06,math.max(0,target-q.urban)*.10)*security)
@@ -280,7 +351,7 @@ function M.step(world,year)
                     if town.population>=100 and town.science.urban>=.35 then urban_pop=urban_pop+town.population end
                     if town.science.institute>0 and town.science.focus then
                         local id=town.science.focus
-                        list[id]=n(list[id])+town.science.imported*.14
+                        if not mature_research or id~="energy" then list[id]=n(list[id])+town.science.imported*.14 end
                     end
                 end
             end
@@ -295,9 +366,17 @@ function M.step(world,year)
             local highest=0
             for _,f in ipairs(FIELDS) do
                 local gain=n(list[f.id])
+                local learning=.012+.035*t.literacy+.025*unit(v.culture.curiosity)
+                if not mature_research or f.id~="energy" or (grid[v.id] and s.energy_demand>0 and s.energy_supply>0) then
+                    gain=gain+Passages.teach(world,v,f.id,12-s.progress[f.id]-gain,year,learning)
+                end
+                if school_work and not s.discoveries[f.id] and s.progress[f.id]+gain<f.threshold then
+                    gain=gain+Projects.joint_research(world,v,f.id,school_work,12-s.progress[f.id]-gain,year,grid[v.id])
+                end
                 if gain>highest then highest=gain; s.focus=f.id end
                 s.progress[f.id]=clamp(s.progress[f.id]+gain,0,12)
-                if not s.discoveries[f.id] and s.progress[f.id]>=f.threshold and (f.id~="information" or t.era>=2) then
+                if not s.discoveries[f.id] and s.progress[f.id]>=f.threshold and (f.id~="information" or t.era>=Ready.INFORMATION_RESUME_ERA)
+                    and (not mature_research or f.id~="energy" or (grid[v.id] and s.energy_demand>0 and s.energy_supply>0 and s.universities>0 and gain>0)) then
                     s.discoveries[f.id]=year
                     log(world,year,"scientific_discovery",v,0,f.discovery)
                 end

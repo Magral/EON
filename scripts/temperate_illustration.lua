@@ -11,6 +11,9 @@ local function unit(x) return max(0,min(1,x)) end
 local function pixel(r,g,b)
     return string.char(floor(unit(r)*255+.5),floor(unit(g)*255+.5),floor(unit(b)*255+.5),255)
 end
+local function alpha_pixel(r,g,b,a)
+    return string.char(floor(unit(r)*255+.5),floor(unit(g)*255+.5),floor(unit(b)*255+.5),floor(unit(a)*255+.5))
+end
 local function fleck(x,y,salt)
     local q=(x*374761+y*668265+salt)%65521
     return ((q*(q+7919))%65521)/65521-.5
@@ -56,18 +59,27 @@ function M.supports(biome)
     return HabitatRecipe.supports(biome)
 end
 
-function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid, close, biome)
+-- Keep the depicted channel inside one bank envelope independently of
+-- settlement population; this is framing, not new geographic data.
+function M.story_channel(frame,side,curve,phase,y,depth,width,wet)
+    local bend=side*curve*.32+sin(phase+y*18)*(.003+depth*.020)
+    return frame.channel+bend,min(.079,width*(wet and .83 or .34))
+end
+
+function M.rasterize(seed, region_id, width, height, aspect, light, elevation, moisture, life, checkpoint, season, arid, close, biome, story_frame)
     local pause=checkpoint or no_checkpoint
+    local civic=story_frame and story_frame.civic_foreground
     local recipe=HabitatRecipe.land(biome or (arid and "desert" or season~=nil and "boreal_forest" or "temperate_forest"),
         season,moisture,elevation,life)
-    local boreal,openland=recipe.boreal,recipe.open
+    local boreal,openland,treeless=recipe.boreal,recipe.open,recipe.treeless
     arid=recipe.arid
     local frost=recipe.frost
     local rng=Random.new((seed+region_id*371)%2147483647):fork(
         openland and "eon.valley.open.v1" or arid and "eon.valley.desert.v1" or (boreal and "eon.forest.boreal.v1" or "eon.forest.valley.v1"))
     local phase,weather=rng:float(0,6.283),rng:float(0,6.283)
     local side=rng:integer(0,1)==0 and -1 or 1
-    local sun=.5+side*.26
+    if civic then side=story_frame.sun_side end
+    local sun=civic and story_frame.sun or .5+side*.26
     local solar=unit((light-3)/10)
     -- Same light field for the valley, cast shadows, foliage and the river.
     local function sunfield(x,y)
@@ -75,8 +87,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         return unit(1-abs(d)*1.6)^2
     end
     local gain=.59+solar*.45
+    if civic then gain=.79+solar*.27 end
     local ridge_gain=.74+elevation*.39
-    local wet=recipe.runoff
+    local wet=recipe.runoff and not civic
     -- A wet region has runoff, but an exposed, steep face is needed
     -- for a visible falling sheet; shallow faces keep the river only.
     local steep_drop=boreal or (elevation*.42+abs(sin(phase))*.44)>.43
@@ -95,6 +108,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local width=boreal and (.006+.093*d^1.42) or (.006+.129*d^1.57)
         if close then width=width*(.72+.28*d) end
         local x=.48+side*curve+sin(phase+y*18)*(.005+d*.081)
+        if story_frame then
+            return M.story_channel(story_frame,side,curve,phase,y,d,width,wet)
+        end
         if arid then
             return x+side*.048*d, (.006+.149*d*d)*(.72+salt_dry*.22)
         end
@@ -131,7 +147,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local composition=(openland or not arid and not boreal) and Composition.new(
         rng,gorge,side,aspect,elevation,openland)
     local skyline={}
-    for i=0,width-1 do
+    for i=0,(civic and -1 or width-1) do
         local x=(i+.5)/width
         local v=(x-.5)*aspect
         local slopes,faces,runnels={},{},{}
@@ -163,7 +179,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         skyline[i]={slopes=slopes,faces=faces,runnels=runnels}
         if i%64==0 then pause() end
     end
-    for j=0,height-1 do
+    -- In a civic foreground the old sky and distant ridges are transparent.
+    -- Composition.bank is bounded by its raised, drift and strata terms:
+    -- raised/base <= 1, |drift*bend| <= 1, |strata| <= .89. Thus rows
+    -- above this conservative ceiling are exactly transparent before the
+    -- same later sprite/vegetation passes, with no change in their ordering.
+    local civic_ceiling=civic and composition and
+        channel_top-.057+.090+.064*composition.lift+.026+.013
+    local paint_rows=civic_ceiling and math.min(height,math.ceil(civic_ceiling*height)) or height
+    for j=0,paint_rows-1 do
         local y=(j+.5)/height
         local open,w=course(y)
         local terrain_depth,terrain_bend,terrain_cut,terrain_shelf
@@ -172,6 +196,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             terrain_depth,scale,terrain_bend,terrain_cut,terrain_shelf=Composition.section(composition,y,channel_top)
         end
         for i=0,width-1 do
+            if civic and i%96==0 then pause() end
             local x=(i+.5)/width
             local v=(x-.5)*aspect
             local seam=fleck(i,j,salt)
@@ -191,6 +216,8 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local r,g,b=.14+.46*(1-y)+glow*.28+cloud+shaft*.068,
                 .32+.49*(1-y)+glow*.23+cloud+shaft*.054,
                 .52+.36*(1-y)+glow*.13+cloud+shaft*.032
+            if civic then r,g,b=.38,.51,.44
+            else
             if openland then
                 local amber=unit(1-abs(y-.62)*2.8)*(.24+heat*.26)
                 r,g,b=r+(.86-r)*amber,g+(.64-g)*amber,b+(.49-b)*amber
@@ -263,6 +290,12 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         lb=.113+light*.22+shelf*.17+strata*.050
                     elseif boreal then
                         local snow=unit((frost*.84+rock*.39+rim*.55-below*2.7-.41)*2.65)
+                        if treeless then
+                            lr=.17+illumination*.45+rock*.19+grain
+                            lg=.20+illumination*.47+rock*.16+grain
+                            lb=.25+illumination*.48+rock*.12+grain
+                            snow=snow*unit(frost*2.7)
+                        end
                         local ice_light=.55+face*.26
                         lr,lg,lb=lr+(ice_light-lr)*snow,lg+(ice_light+.10-lg)*snow,lb+(ice_light+.20-lb)*snow
                     end
@@ -285,6 +318,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     r,g,b=r+(lr-r)*cover,g+(lg-g)*cover,b+(lb-b)*cover
                 end
             end
+            end -- existing opaque sky and far-ridge painter
             local bank=.418+.060*sin(v*1.49+phase)+.017*sin(v*10.4)+strata*.0045
             local grade,terrain_sun,ledge,talus
             if composition then
@@ -295,6 +329,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 bank=bank-.057+sin(v*4+phase)*.036
             end
             local land=unit((bank-y)*height)
+            local fr,fg,fb=0,0,0
             if land>0 then
                 local damp=unit(1-abs(x-open)/(w*2.7+.05))
                 local d=unit((bank-y)*3.2)
@@ -322,8 +357,17 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     lg=.138+slope*.37+mineral*.095+grit
                     lb=.085+slope*.28+mineral*.075+grit
                 elseif boreal then
-                    -- Snow belongs on cold exposed patches, not all surfaces.
+                    -- Match the bare high-country floor to the distant cliffs:
+                    -- talus first, with low growth and snow in separate patches.
+                    if treeless then
+                        local scree=unit(.5+strata*.58+seam*.45)
+                        local low=unit(patch*.74+.36)*recipe.growth
+                        lr=.21+lit*.23+scree*.105+grit*.58
+                        lg=.24+lit*.20+scree*.063+grit*.55+low*.09
+                        lb=.29+lit*.17+scree*.070+grit*.48-low*.052
+                    end
                     local cover=unit((frost*.73+patch*.47+strata*.57-damp*.11-.31)*4.3)
+                    if treeless then cover=cover*unit(frost*2.7) end
                     local ice_light=.48+lit*.31+grit*.77
                     lr,lg,lb=lr+(ice_light-lr)*cover,lg+(ice_light+.085-lg)*cover,lb+(ice_light+.17-lb)*cover
                 end
@@ -367,6 +411,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local oxide=recipe.geology.oxide
                     local dust=unit((1-grade)*.66+patch*.28)
                     local noise=seam*(.031+.021*grade)*(1-terrain_depth*.68)+strata*.043
+                    if civic then noise=noise*.48 end
                     local soil_r=(.27+oxide*.15+light*.23+dust*.061)*gain
                     local soil_g=(.18+oxide*.075+light*.20+dust*.073)*gain
                     local soil_b=(.14+light*.153+dust*.066)*gain
@@ -378,6 +423,13 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     lb=soil_b+(veg_b-soil_b)*cover+stone*(.11+light*.11)+noise
                     local air=terrain_depth*.25
                     lr,lg,lb=lr+(r-lr)*air,lg+(g-lg)*air,lb+(b-lb)*air
+                end
+                if civic then
+                    -- The transparent horizon has its own atmospheric color,
+                    -- not baked-in blue sky from a second landscape.
+                    local haze=unit(1-d)*.27
+                    lr,lg,lb=lr+(.38-lr)*haze,lg+(.51-lg)*haze,lb+(.44-lb)*haze
+                    fr,fg,fb=lr*land*gain,lg*land*gain,lb*land*gain
                 end
                 local veil=unit(1-d)*mist*.36
                 lr,lg,lb=lr+(r-lr)*veil,lg+(g-lg)*veil,lb+(b-lb)*veil
@@ -413,7 +465,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     local cover=unit(fan*1.17)*(.56+plume*.39)
                     r,g,b=r+(lr-r)*cover,g+(lg-g)*cover,b+(lb-b)*cover
                 end
-            elseif y<channel_top then
+            elseif y<channel_top and (not treeless or wet) and not civic then
                 local edge=abs(x-open)-w*(1+.11*strata)
                 local channel=unit(.5-edge*width*.85)*unit((channel_top-y)*38)
                 local d=unit((channel_top-y)/channel_top)
@@ -478,19 +530,33 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                     r,g,b=r+(lr-r)*channel,g+(lg-g)*channel,b+(lb-b)*channel
                 end
             end
-            cloth[j*width+i+1]=pixel(r*gain,g*gain,b*gain)
+            cloth[j*width+i+1]=civic and alpha_pixel(fr,fg,fb,land) or pixel(r*gain,g*gain,b*gain)
         end
         pause()
+    end
+    if paint_rows<height then
+        local empty=alpha_pixel(0,0,0,0)
+        for j=paint_rows,height-1 do
+            local base=j*width
+            for i=1,width do cloth[base+i]=empty end
+            pause()
+        end
     end
     local function blend(x,y,r,g,b,a)
         if x<0 or y<0 or x>=width or y>=height or a<=0 then return end
         local idx=y*width+x+1
-        local br,bg,bb=cloth[idx]:byte(1,3)
-        cloth[idx]=pixel(br/255+(r*gain-br/255)*a,bg/255+(g*gain-bg/255)*a,bb/255+(b*gain-bb/255)*a)
+        local br,bg,bb,ba=cloth[idx]:byte(1,4)
+        if civic then
+            local opacity=a+ba/255*(1-a)
+            cloth[idx]=alpha_pixel(min(br/255*(1-a)+gain*r*a,opacity),
+                min(bg/255*(1-a)+gain*g*a,opacity),min(bb/255*(1-a)+gain*b*a,opacity),opacity)
+        else
+            cloth[idx]=pixel(br/255+(r*gain-br/255)*a,bg/255+(g*gain-bg/255)*a,bb/255+(b*gain-bb/255)*a)
+        end
     end
-    if not arid and not openland and trees==nil then trees=load_elements("trees",{"ridgewood","fernwood"}) end
-    if not arid and not openland and undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
-    if boreal and conifers==nil then conifers=load_elements("boreal",{"firs","canopy"}) end
+    if not arid and not openland and not treeless and trees==nil then trees=load_elements("trees",{"ridgewood","fernwood"}) end
+    if not arid and not openland and not treeless and undergrowth==nil then undergrowth=load_elements("undergrowth",{"shale","silverfrond"}) end
+    if boreal and not treeless and conifers==nil then conifers=load_elements("boreal",{"firs","canopy"}) end
     local botanical=not boreal and not openland and trees
     local function composite_element(q,source,mirror,haze,tint,shadow)
         local sh,sw=source.height,source.width
@@ -543,11 +609,15 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                         (b1*p+b2*s+b3*t+b4*u)*blend_base/255
                     local front=1-haze
                     local i=y*width+x+1
-                    local br,bg,bb=cloth[i]:byte(1,3)
+                    local br,bg,bb,ba=cloth[i]:byte(1,4)
                     local rim=unit(.52+side*((x+.5-left)/w-.5)*.51+sy/sh*.50)*cast
-                    cloth[i]=pixel(br/255*(1-a)+gain*(r*front*(tint+rim*.48)+a*haze*.26),
-                        bg/255*(1-a)+gain*(g*front*(.89+moisture*.14+rim*.39)+a*haze*.41),
-                        bb/255*(1-a)+gain*(b*front*(.95+rim*.22)+a*haze*.47))
+                    local rr=br/255*(1-a)+gain*(r*front*(tint+rim*.48)+a*haze*.26)
+                    local gg=bg/255*(1-a)+gain*(g*front*(.89+moisture*.14+rim*.39)+a*haze*.41)
+                    local bbb=bb/255*(1-a)+gain*(b*front*(.95+rim*.22)+a*haze*.47)
+                    if civic then
+                        local opacity=a+ba/255*(1-a)
+                        cloth[i]=alpha_pixel(min(rr,opacity),min(gg,opacity),min(bbb,opacity),opacity)
+                    else cloth[i]=pixel(rr,gg,bbb) end
                 end
             end
         end
@@ -585,9 +655,9 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
                 end
             end
         end
-    elseif midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
+    elseif not treeless and midland==nil then midland=load_elements("middle-ground",{"terrace","grove"}) end
     local falls_head,falls_foot,falls_window
-    if not arid and not openland and midland then
+    if not arid and not openland and not treeless and midland then
         local placement=rng:fork("valley.landmarks.v1")
         local source=course(channel_top)
         if not boreal and basalt_asset==nil then
@@ -601,7 +671,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         local bank=cliff_waterfall and -side or side
         -- A distant flank, then the main escarpment. Bases are occluded by
         -- the middle canopy; sprites are profiles, not premade landscapes.
-        if elevation>.28 then
+        if elevation>.28 and not civic then
             local x=source-bank*placement:float(.26,.35)
             composite_element({x=x*width,y=.40*height,h=(.15+elevation*.14)*height,v=1.27,soft_base=.18},
                 basalt or midland[1],side==1,.56,.77,0)
@@ -618,14 +688,25 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
         -- Several offset faces make a connected shelf rather than a single
         -- freestanding spike, with the ground transition behind vegetation.
-        if elevation>.20 and not slope_face then
+        if elevation>.20 and not slope_face and not civic then
             local shoulder=x+bank*(.050+elevation*.045)
             composite_element({x=shoulder*width,y=(cliff_y+.022)*height,h=cliff_h*height*.84,
                 v=basalt and 1.17 or 1.51,soft_base=.20},basalt or midland[1],side~=1,.35,.77,0)
         end
-        local l,w=composite_element({x=x*width,y=cliff_y*height,h=cliff_h*height,
-            v=slope_face and (1.21+elevation*.45) or (1.31+elevation*.35),soft_base=.18},
-            slope_face and basalt or midland[1],side==1,slope_face and .17 or .21,.85,0)
+        local l,w
+        if civic then
+            local relief=story_frame.local_rise or 0
+            if relief>=.07 then
+                local large=relief>=.16 and basalt
+                composite_element({x=(source+bank*.09)*width,y=.36*height,
+                    h=(large and .24+relief*.22 or .12+relief*.30)*height,v=large and 1.24 or .97,
+                    soft_base=.23},large or midland[1],side==1,.24,.87,0)
+            end
+        else
+            l,w=composite_element({x=x*width,y=cliff_y*height,h=cliff_h*height,
+                v=slope_face and (1.21+elevation*.45) or (1.31+elevation*.35),soft_base=.18},
+                slope_face and basalt or midland[1],side==1,slope_face and .17 or .21,.85,0)
+        end
         -- Seasonal spring veils only appear in wet, elevated regions.
         -- The sheet disappears into the canopy over the base.
         if cliff_waterfall then
@@ -715,7 +796,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         -- scale increase as distance decreases, leaving a gap for the river.
         for band=2,1,-1 do
             local trees_per_bank=2+floor(life*2.7+moisture*.9)
-            if boreal and not conifers then break end
+            if treeless or (boreal and not conifers) then break end
             local ybase=band==2 and .401 or .329
             if ravine_style then ybase=band==2 and .426 or .315 end
             for bank_side=-1,1,2 do
@@ -764,7 +845,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         end
     end
     local shore=rng:fork("shore.pebbles")
-    for k=1,(arid and 0 or 36) do
+    for k=1,((arid or civic) and 0 or 36) do
         local t=1-(k-1)/35
         local yn=.025+t*t*.345
         local open,w=course(yn)
@@ -811,7 +892,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     local framed=close and not boreal and not arid and life>.06
     local density=floor(4+life*16)
     -- Far crowns mix with fog; the same valley opens between the closer banks.
-    for layer=(arid and 0 or 3),1,-1 do
+    for layer=((arid or treeless) and 0 or 3),1,-1 do
         local dist=(layer-1)*.34
         local trees={}
         local count=density+layer*5-(framed and layer==1 and 5 or 0)
@@ -833,6 +914,11 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
             local clearing=hero and layer==1 and abs(x-hero.x)<.115 and abs(y-hero.y)<.105
             clearing=clearing or (falls_head and y+yr*1.52>.34 and
                 abs(x-(falls_foot+falls_head)*.5)<falls_window+yr*.11)
+            clearing=clearing or (story_frame and layer<3 and abs(x-story_frame.center)<.245)
+            if civic and layer==1 then
+                local reach=yr*1.52*.78/aspect
+                clearing=clearing or x+reach>.22 and x-reach<.78
+            end
             if not clearing and abs(x-open)>w+.045+yr/aspect*.25 then
                 trees[#trees+1]={x=x*width,y=y*height,h=yr*height,v=rng:float(.7,1.38)}
             end
@@ -840,6 +926,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
         table.sort(trees,function(a,b) return a.y>b.y or a.y==b.y and a.x<b.x end)
         local placement=rng:fork("detailed.specimens."..layer)
         for _,q in ipairs(trees) do
+            if story_frame then pause() end
             if boreal and conifers then
                 composite_element({x=q.x,y=q.y,h=q.h*(layer==1 and 1.57 or 1.18),v=q.v},
                     conifers[layer==1 and 1 or 2],side==1,dist*.72,
@@ -945,7 +1032,7 @@ function M.rasterize(seed, region_id, width, height, aspect, light, elevation, m
     -- Frame the valley with nearby botanical shapes, leaving the central
     -- water passage open. Rocks are more frequent on exposed high slopes;
     -- plant clumps expand toward wet ground in biologically rich regions.
-    if undergrowth and not arid and not openland then
+    if undergrowth and not arid and not openland and not treeless then
         local parcels={}
         local layout=rng:fork("undergrowth.parcels.v1")
         local function place(kind,x,y,h,squash)

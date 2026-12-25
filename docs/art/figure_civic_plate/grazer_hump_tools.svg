@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="704" height="880" viewBox="0 0 704 880">
+<title>Короткий дорожный покров и кремнёвый скребок, ранние орудия</title>
+<defs>
+ <linearGradient id="hide" x1="25%" y1="0%" x2="95%" y2="100%"><stop stop-color="#6e817e"/><stop offset=".35" stop-color="#485f64"/><stop offset=".66" stop-color="#30444e"/><stop offset="1" stop-color="#344b42"/></linearGradient>
+ <linearGradient id="crease" x1="0%" y1="0%" x2="80%" y2="100%"><stop stop-color="#9ca69a"/><stop offset=".55" stop-color="#4c5c53"/><stop offset="1" stop-color="#303838"/></linearGradient>
+ <linearGradient id="leather" x1="6%" y1="25%" x2="100%" y2="60%"><stop stop-color="#282123"/><stop offset=".35" stop-color="#987050"/><stop offset=".61" stop-color="#a5835a"/><stop offset="1" stop-color="#44312c"/></linearGradient>
+ <linearGradient id="flint" x1="8%" y1="4%" x2="88%" y2="97%"><stop stop-color="#c5c5b7"/><stop offset=".41" stop-color="#7d8b8b"/><stop offset=".68" stop-color="#50656b"/><stop offset="1" stop-color="#324149"/></linearGradient>
+ <pattern id="grain" width="11" height="13" patternUnits="userSpaceOnUse" patternTransform="rotate(19)"><path d="M1 3l2 -1m3 8l3 -1M7 1l2 -.3" fill="none" stroke="#ded6ac" stroke-width="1" opacity=".27"/><path d="M2 7l4 1m1 4l1 -1" stroke="#151e22" opacity=".24"/></pattern>
+ <path id="cape" d="M207 157 Q254 119 310 117 Q340 113 357 124 Q332 145 315 168 Q290 191 251 202 Q213 221 200 266 Q201 292 189 319 Q180 345 170 371 Q171 356 155 360 L145 367 L140 350 L126 352 Q127 340 119 331 Q128 306 125 288 Q133 261 153 240 Q172 212 207 157Z"/>
+ <clipPath id="w"><use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#cape"/></clipPath>
+ <!-- Small unpainted interruptions leave the original pads in front
+      of the bound handle. Head, crest, body pigment and pose aren't painted. -->
+ <mask id="grip"><path d="M0 0H704V880H0Z" fill="white"/><path d="M376 427Q386 411 400 414Q415 420 415 435Q410 447 392 441Q382 438 376 427Z M386 477Q410 475 430 469L436 478Q438 493 409 504Q389 503 385 492Z" fill="black"/></mask>
+</defs>
+<g stroke-linecap="round" stroke-linejoin="round">
+ <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#cape" x="3" y="4" fill="#22292a" opacity=".68"/>
+ <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#cape" fill="url(#hide)" stroke="#252d2d" stroke-width="3"/>
+ <g clip-path="url(#w)">
+   <path d="M150 345Q152 272 197 246Q228 204 225 168Q208 212 179 231Q150 258 145 297Z M166 355Q177 297 196 286Q182 321 177 363Z" fill="#18282b" opacity=".54"/>
+   <path d="M161 291Q165 251 201 219Q220 191 229 166Q232 193 205 232Q185 251 161 291Z M197 212 Q216 175 261 147 Q301 121 336 123Q306 129 267 154 Q223 186 197 212Z" fill="url(#crease)" opacity=".74"/>
+   <path d="M124 328Q135 339 156 339Q167 343 174 338L190 348" fill="none" stroke="#cda677" stroke-width="8" opacity=".55"/>
+   <path d="M119 329Q144 351 157 343Q170 345 177 346" fill="none" stroke="#e0b985" stroke-width="2.1" stroke-dasharray="4.3 7"/>
+   <path d="M111 111h250v270H111Z" fill="url(#grain)"/>
+ </g>
+ <path d="M340 124Q306 140 280 166Q254 185 223 194L217 206Q252 199 277 179Q306 151 347 134Z" fill="url(#leather)" stroke="#3b342e" stroke-width="2"/>
+ <path d="M334 129Q297 145 278 166Q252 186 228 195" stroke="#d7bb8d" stroke-width="2" fill="none" stroke-dasharray="2 6" opacity=".75"/>
+ <path d="M221 196q9 -7 17 2l-3 9q-10 5 -19 0Z" fill="#a58958" stroke="#4d4334" stroke-width="2"/>
+ <path d="M221 200l13 0m-16 3 14 2m-11 0-5 18m10-15-2 12" fill="none" stroke="#d5bb86" stroke-width="2.4"/>
+ <g mask="url(#grip)">
+   <path d="M362 411Q379 441 386 466Q395 491 411 548Q419 556 429 550Q433 546 429 535L409 460Q401 431 388 401Z" fill="url(#leather)" stroke="#3c3028" stroke-width="3.1"/>
+   <path d="M377 421Q395 461 405 508L419 544" fill="none" stroke="#ddba88" stroke-width="2.4" opacity=".78"/>
+   <path d="M369 430l26-8m-23 16 26-8m-22 16 23-7m0 73 23-8m-20 15 22-8" stroke="#d2af7b" stroke-width="3" fill="none"/>
+   <!-- Rounded working edge with chipped facets; the wrap is at the
+        narrow end, within the native paw's open pinch. -->
+   <path d="M377 428Q359 420 344 408Q332 396 324 372Q324 357 336 351Q355 339 370 347Q392 353 400 365Q409 378 398 398L389 426Z" fill="url(#flint)" stroke="#3b4949" stroke-width="3.2"/>
+   <path d="M335 356Q348 348 367 350L390 361L371 362L357 380L342 383L347 397L339 396Q328 379 329 370Z" fill="#bbc2b3" opacity=".73"/>
+   <path d="M379 365L392 365L399 375L389 386L378 417L365 406L373 392L367 385Z" fill="#52696d"/>
+   <path d="M333 365l8 -4m-10 14 12 2m-9 7 11 2m-7 8 11 0m-4 8 10 -1m1 8 8 -4" fill="none" stroke="#e9ddbd" stroke-width="2" opacity=".65"/>
+   <path d="M365 410Q376 420 391 409L388 419Q378 429 368 422Z" fill="#a88762" stroke="#4b463d" stroke-width="1.7"/>
+   <path d="M367 413q10 6 22 0m-21 4q10 6 19 0" fill="none" stroke="#e2bf8e" stroke-width="2"/>
+ </g>
+</g>
+</svg>

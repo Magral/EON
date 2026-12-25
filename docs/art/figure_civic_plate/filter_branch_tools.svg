@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="246" viewBox="630 173 132 246">
+ <title>Ранние орудия · каменный резец в расщеплённой рукояти</title>
+ <defs>
+  <linearGradient id="wood" x2="90%" y2="100%"><stop stop-color="#f6ce8f"/><stop offset=".44" stop-color="#b48353"/><stop offset="1" stop-color="#79503d"/></linearGradient>
+  <linearGradient id="stone" x2="95%" y2="85%"><stop stop-color="#dbd0b1"/><stop offset=".42" stop-color="#81918a"/><stop offset="1" stop-color="#435b60"/></linearGradient>
+ </defs>
+ <!-- Shaft lies in the existing lower opening, not on the eye or feeding fringe. -->
+ <path d="M673 343Q681 340 689 343L724 366L734 380L726 384L710 376L690 357L673 350Z" fill="url(#wood)" stroke="#4b3935" stroke-width="2.1"/>
+ <path d="M688 346L712 362L722 372" fill="none" stroke="#f1c58b" stroke-width="2.1" stroke-linecap="round"/>
+ <path d="M715 365L734 367L751 381L753 392L733 407L710 398L706 385Z" fill="url(#stone)" stroke="#3b5358" stroke-width="2.6" stroke-linejoin="round"/>
+ <path d="M712 392L734 387L750 388L733 403Z" fill="#728681"/>
+ <path d="M734 372L741 381L738 385 M721 372L728 383L725 391" fill="none" stroke="#e6c58e" stroke-width="3" stroke-linecap="round"/>
+ <path d="M750 392L733 404L715 397" fill="none" stroke="#d7dfca" stroke-width="2.7" stroke-linejoin="round"/>
+</svg>

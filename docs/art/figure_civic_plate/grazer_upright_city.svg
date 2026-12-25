@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="398" viewBox="108 203 500 398">
+ <title>Городское хозяйство прямостоящего пастбищника: открытая сбруя для мерных гирь, складные равноплечие весы</title>
+ <defs>
+  <linearGradient id="fabric" x1="13%" y1="0%" x2="90%" y2="100%"><stop stop-color="#f8c575"/><stop offset=".39" stop-color="#d89a50"/><stop offset=".72" stop-color="#b77449"/><stop offset="1" stop-color="#885341"/></linearGradient>
+  <linearGradient id="turn" x2="82%" y2="96%"><stop stop-color="#e3c18a"/><stop offset=".55" stop-color="#aa8261"/><stop offset="1" stop-color="#775c52"/></linearGradient>
+  <linearGradient id="pouch" x2="52%" y2="100%"><stop stop-color="#558c82"/><stop offset=".55" stop-color="#416e70"/><stop offset="1" stop-color="#304f59"/></linearGradient>
+  <linearGradient id="brass" x2="31%" y2="100%"><stop stop-color="#fff0b9"/><stop offset=".47" stop-color="#dcba78"/><stop offset="1" stop-color="#92744d"/></linearGradient>
+  <linearGradient id="bowl" x2="52%" y2="100%"><stop stop-color="#dfd5ad"/><stop offset=".42" stop-color="#aaad91"/><stop offset="1" stop-color="#668681"/></linearGradient>
+  <!-- Do not paint over the existing forearm in front of the side harness. -->
+  <mask id="arm"><rect x="108" y="203" width="500" height="398" fill="#fff"/><path d="M92 344q18-20 45-18 25 14 54 22l75 32 27 17 10 21-10 6-14-17-35-9 24 31 16 15-2 17-11-3-24-25-30-29-47-10-28-9-33-4-17-13z" fill="#000"/></mask>
+ </defs>
+ <g stroke-linecap="round" stroke-linejoin="round">
+ <!-- An open shoulder yoke, not a human sleeve: the collar ends on the near
+      shoulder, the carrier rests against the flank, leaving the raised claw free. -->
+ <g mask="url(#arm)">
+ <path d="M132 274q35-39 77-51l29-5 12 14-13 10-12 30-28 44-23 27-23 8-8-12-17 1 5-23-15 6z" fill="url(#fabric)" stroke="#765646" stroke-width="3.3"/>
+ <path d="M125 304q39-27 56-49 14-19 42-26-22 18-31 45l-34 47-16 13 3-16-18 5z" fill="#cd894b"/>
+ <path d="M136 283q40-36 74-48m-77 78q34-20 54-52" fill="none" stroke="#f6cf86" stroke-width="3"/>
+ <path d="M201 249q14-18 30-23l13 7q-20 25-35 62-22 51-29 122l-14 3q8-101 26-145z" fill="url(#turn)" stroke="#725546" stroke-width="3"/>
+ <path d="M168 412q8-7 18-8l41 2q20 13 28 36l-9 38-41 24-37-4-19-19 4-44z" fill="url(#pouch)" stroke="#354d50" stroke-width="3.7"/>
+ <path d="M156 433q12-22 29-24l39 3q13 6 21 21l-33 12-36-2-22-5z" fill="#6d9d90" stroke="#405c58" stroke-width="3"/>
+ <path d="M160 449q36 12 79-2m-71 36q12 11 35 9" fill="none" stroke="#87afa1" stroke-width="2.5"/>
+ <path d="M186 436l18 1-1 22-13-1z" fill="url(#brass)" stroke="#655d45" stroke-width="2.4"/>
+ <path d="M188 416q-7-13 1-18t13 3l2 13m0 1q-2-18 9-16 6 2 6 15" fill="none" stroke="#a2aaa0" stroke-width="4"/>
+ </g>
+ <!-- The finger is the pivot. The two discontinuous sides leave its visible
+      middle digit in front. Loose chains support separate opposing bowls. -->
+ <path d="M503 266q-9-13-.5-28 6-12 14-12 10 4 9 18l-3 9m-19 36q3 10 9 9l8-10" fill="none" stroke="#655840" stroke-width="6.8"/>
+ <path d="M503 266q-9-13-.5-28 6-12 14-12 10 4 9 18l-3 9m-19 36q3 10 9 9l8-10" fill="none" stroke="url(#brass)" stroke-width="4.3"/>
+ <path d="M511 298l-.5 17" stroke="#776447" stroke-width="6"/>
+ <path d="M508 299l-.2 13" stroke="#efda9c" stroke-width="2"/>
+ <path d="M441 326l67-18 7-1 57 7 11 4-4 5-64-6-71 17z" fill="url(#brass)" stroke="#6b654e" stroke-width="3"/>
+ <path d="M446 327l61-15 7-1 62 8" fill="none" stroke="#f5e3a9" stroke-width="1.8"/>
+ <path d="M509 304l-7 20 12 0 2-17z" fill="#688987" stroke="#4d6661" stroke-width="2"/>
+ <circle cx="511" cy="315" r="3.3" fill="#f3cb84"/>
+ <path d="M445 330l-24 64 49-2z M579 321l-21 62 45-2z" fill="none" stroke="#544f45" stroke-width="4"/>
+ <path d="M445 330l-24 64 49-2z M579 321l-21 62 45-2z" fill="none" stroke="#d4ba84" stroke-width="2.15"/>
+ <path d="M419 393q23 7 53-2-4 17-25 19-16 0-28-17zM556 383q18 5 48-3-4 16-22 18-16 1-26-15z" fill="url(#bowl)" stroke="#4d625b" stroke-width="2.8"/>
+ <path d="M423 395q22 5 44-2m94-9q18 3 38-2" fill="none" stroke="#f6dfaa" stroke-width="2"/>
+ </g>
+</svg>

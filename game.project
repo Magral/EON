@@ -5,6 +5,7 @@ version = 0.2.1
 custom_resources = assets/fonts/LICENSE-DejaVu.txt,assets/landscape/trees/ridgewood.png,assets/landscape/trees/fernwood.png,assets/landscape/undergrowth/shale.png,assets/landscape/undergrowth/silverfrond.png,assets/landscape/middle-ground/terrace.png,assets/landscape/middle-ground/grove.png,assets/landscape/middle-ground/basalt-slope.png,assets/landscape/boreal/firs.png,assets/landscape/boreal/canopy.png,assets/landscape/desert/arches.png,assets/landscape/desert/talus.png,assets/landscape/riverbank/archwood.png,assets/landscape/riverbank/lacefern.png,assets/landscape/riverbank/canopy.png,assets/landscape/riverbank/umbrella.png,assets/landscape/riverbank/glassfern.png,assets/landscape/orbital/canopy.r8
 
 [bootstrap]
+render = /pixel/eon_map.renderc
 main_collection = /main/main.collectionc
 
 [input]
@@ -23,3 +24,6 @@ immersive_mode = 1
 display_cutout = 0
 package = com.magral.eon
 version_code = 2
+
+[eon]
+pixel_globe = 1

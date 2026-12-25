@@ -10,6 +10,10 @@ fonts {
   font: "/assets/fonts/eon_planet_ui.font"
 }
 textures {
+  name: "editorial_joint_study"
+  texture: "/hybrid/editorial_joint_study.atlas"
+}
+textures {
   name: "eon_art"
   texture: "/assets/creator_events.atlas"
 }
@@ -28,3 +32,107 @@ layouts {
 layouts {
   name: "WideLandscape"
 }
+
+textures {
+  name: "species_bank"
+  texture: "/hybrid/bank.atlas"
+}
+textures {
+  name: "story_fauna"
+  texture: "/hybrid/story_fauna.atlas"
+}
+textures {
+  name: "civic_mature_homes"
+  texture: "/hybrid/civic_mature_homes.atlas"
+}
+textures {
+  name: "neutral_science_bench"
+  texture: "/hybrid/neutral_science_bench.atlas"
+}
+textures {
+  name: "civic_shell_canopy"
+  texture: "/hybrid/civic_shell_canopy.atlas"
+}
+textures {
+  name: "figure_filter_risen"
+  texture: "/hybrid/figure_filter_risen.atlas"
+}
+textures {
+  name: "figure_burrow_era"
+  texture: "/hybrid/figure_burrow_era.atlas"
+}
+textures {
+  name: "figure_swimming"
+  texture: "/hybrid/figure_swimming.atlas"
+}
+textures {
+  name: "figure_mobile_frond"
+  texture: "/hybrid/figure_mobile_frond.atlas"
+}
+textures {
+  name: "figure_fern_branch"
+  texture: "/hybrid/figure_fern_branch.atlas"
+}
+textures {
+  name: "figure_grazer_upright"
+  texture: "/hybrid/figure_grazer_upright.atlas"
+}
+textures {
+  name: "figure_grazer_tall_metal"
+  texture: "/hybrid/figure_grazer_tall_metal.atlas"
+}
+textures {
+  name: "figure_grazer_hump"
+  texture: "/hybrid/figure_grazer_hump.atlas"
+}
+textures {
+  name: "figure_grazer_hump_metal"
+  texture: "/hybrid/figure_grazer_hump_metal.atlas"
+}
+textures {
+  name: "figure_hump_city"
+  texture: "/hybrid/figure_hump_city.atlas"
+}
+textures {
+  name: "ocean_sprites"
+  texture: "/hybrid/species_seabed.atlas"
+}
+materials {
+  name: "story_ocean_floor"
+  material: "/hybrid/story_ocean_floor.material"
+}
+
+materials {
+  name: "pixel_present"
+  material: "/pixel/present.material"
+}
+materials {
+  name: "chronicle_plate"
+  material: "/hybrid/chronicle_plate.material"
+}
+
+materials {
+  name: "chronicle_hazard"
+  material: "/hybrid/chronicle_hazard.material"
+}
+
+textures {
+  name: "alpine_kit"
+  texture: "/hybrid/alpine_kit.atlas"
+}
+materials {
+  name: "alpine_backdrop"
+  material: "/hybrid/alpine_backdrop.material"
+}
+materials {
+  name: "civic_home"
+  material: "/hybrid/civic_home.material"
+}
+
+materials { name: "figure_paint" material: "/hybrid/figure_paint.material" }
+materials { name: "civic_swimmer" material: "/hybrid/civic_swimmer.material" }
+materials { name: "civic_painted_home" material: "/hybrid/civic_painted_home.material" }
+materials { name: "civic_shell_contact" material: "/hybrid/civic_shell_contact.material" }
+
+materials { name: "figure_epoch_kit" material: "/hybrid/figure_epoch_kit.material" }
+materials { name: "figure_epoch_plant" material: "/hybrid/figure_epoch_plant.material" }

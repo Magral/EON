@@ -1,0 +1,8 @@
+images { image: "/hybrid/story_fauna/filter_b_swimming.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_swimming_bed.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_swimming_metal.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_swimming_sluice.png" }
+images { image: "/hybrid/story_fauna/citizen_filter_swimming_tools.png" }
+margin: 2
+extrude_borders: 3
+inner_padding: 1
