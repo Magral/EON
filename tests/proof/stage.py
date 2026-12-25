@@ -126,16 +126,21 @@ recovery.write_text(t)
 # references carry no new state, behavior, chosen action, or substitute art.
 famine=src/"scripts/creator_famine_plate.lua"
 t=famine.read_text()
-a='    if o.id=="relief" then'
+a='function M.banner(host,record,x,y,w,h,ui)'
 t=repl(t,a,a+"""
-        host.proof_famine={record=record,world=host.world,boxes={}}
+    host.proof_famine={record=record,world=host.world,boxes={}}
 """)
-a='            box=function(_,...) return ui.box(host,...) end,'
-t=repl(t,a,"""            box=function(_,...) local n=ui.box(host,...)
-                host.proof_famine.boxes[#host.proof_famine.boxes+1]=n;return n end,""")
+a='        box=function(_,...) return ui.box(host,...) end,\n        text='
+t=repl(t,a,"""        box=function(_,...) local n=ui.box(host,...)
+            host.proof_famine.boxes[#host.proof_famine.boxes+1]=n;return n end,
+        text=""")
+a='            gui.set_texture(gift,icon)'
+t=repl(t,a,a+"""
+            if host.proof_famine then host.proof_famine.gift=gift end
+""")
 a='        if record.body=="grazer_upright" then Civic.paint_grazer'
 t=repl(t,a,'        local before=#host.nodes\n'+a)
-a='        if icon then'
+a='        if icon then\n            local ix='
 t=repl(t,a,"""        if host.proof_famine then host.proof_famine.specimen=host.nodes[before+1] end
 """+a)
 a='            gui.set_texture(node,icon)'

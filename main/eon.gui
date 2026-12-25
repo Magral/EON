@@ -10,6 +10,10 @@ fonts {
   font: "/assets/fonts/eon_planet_ui.font"
 }
 textures {
+  name: "editorial_joint_study"
+  texture: "/hybrid/editorial_joint_study.atlas"
+}
+textures {
   name: "eon_art"
   texture: "/assets/creator_events.atlas"
 }
@@ -40,6 +44,10 @@ textures {
 textures {
   name: "civic_mature_homes"
   texture: "/hybrid/civic_mature_homes.atlas"
+}
+textures {
+  name: "neutral_science_bench"
+  texture: "/hybrid/neutral_science_bench.atlas"
 }
 textures {
   name: "civic_shell_canopy"

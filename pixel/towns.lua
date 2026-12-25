@@ -241,10 +241,11 @@ function M.step(cam,world)
    slab(wx,z+d+.055,y+h*.35,k,.043,profile==3 and .28 or .19,light,{.67,.43,.20})
   end
  end
- local function platform(p,proof)
+ local function platform(p,proof,earth_arch)
   local _,_,_,ground=bed(p.x,p.z)
   ground=ground or {.52,.40,.25}
-  local stone={ground[1]*.70+.14,ground[2]*.74+.10,ground[3]*.71+.078}
+  local stone=earth_arch and {.43+.14*ground[1],.35+.10*ground[2],.235+.22*ground[3]}
+     or {ground[1]*.70+.14,ground[2]*.74+.10,ground[3]*.71+.078}
   local y=p.hi+.09
   local border={{-1,-1},{1,-1},{1,1},{-1,1}}
   for j,pt in ipairs(border) do
@@ -397,7 +398,7 @@ function M.step(cam,world)
   elseif surface and x and bed(x,z) then
    local rooted=rooted_lineage(resident and species[resident.species_id],region)
    local count=math.min(24,math.max(1,floor(math.sqrt(t.population)*.93+.01)))
-   -- Retain the same illustrative steppe gables and lot count. Scale the
+   -- Retain the same supported steppe lots and their count. Scale the
    -- openings and common approach to the established standing silhouette.
    local court=region.biome=="grassland" and resident and resident.species_id=="burrower"
         and world.civilization.founding_families_version==1 and resident.technology and resident.technology.era==0
@@ -407,7 +408,7 @@ function M.step(cam,world)
    local function build(i,p,compact)
      placed[#placed+1]=p
      local ink=rooted and paint({.67,.45,.245},.89+.08*(i%3)) or {.80,.68,.44}
-     local y,stone=platform(p,foot)
+     local y,stone=platform(p,foot,court and not compact)
      local h=i==1 and 2.92 or 1.94+(i%4)*.26
      if compact then
       -- Reserve the front of this enclosed foundation for the entrance.

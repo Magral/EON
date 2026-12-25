@@ -105,7 +105,28 @@ do (function()
             if not(a and a.full and a.grip and same(a.full,a.grip,"figure_ink")
                 and same(a.full,a.grip,"family_ink") and same(a.full,a.grip,"figure_mark")) then return end
         end
-        return "equipment:lineage.civilization_1.17:163+177"
+        -- The same existing technology route now has a real current-site
+        -- illustration, separate from both previously accepted historical plates.
+        local cx=612.4642144
+        local t,site_soc=EON.Civilization.region(w,97)
+        if not (t and site_soc and t.id=="settlement_1" and site_soc.id==c.society.id
+            and t.population>93.08 and t.population<93.10 and text("ПОСЕЛЕНИЕ СЕЙЧАС · ИЛЛ.",cx,326)) then return end
+        local land,bed,homes=0,0,0
+        for _,n in ipairs(s.nodes) do
+            if active(n) then
+                local x,y,bw,bh=bounds(n)
+                if math.abs(x-cx)<82.44 and math.abs(y-382)<44 and inside(x,y,bw,bh) then
+                    local mat=gui.get_material(n)
+                    if mat==hash("chronicle_plate") and near(x,cx) and near(y,382) and near(bw,164.8625088) and near(bh,88) then land=land+1 end
+                    if mat==hash("civic_home") then
+                        local f=gui.get(n,"building")
+                        if near(f.z,-1,.0001) then bed=bed+1 elseif near(f.z,1,.0001) then homes=homes+1 end
+                    end
+                end
+            end
+        end
+        if land~=1 or bed~=1 or homes~=9 then return end
+        return "equipment:lineage.civilization_1.17:163+177:r97:9"
     end
     -- Read the real retained buildings, not a reconstruction rendered by the observer.
     -- Place ids are from the draw entry point. The expected identities below were
@@ -771,6 +792,10 @@ do (function()
                 and count(words,"ХОД ОСТАНОВЛЕН")==1
                 and count(words,"Аролдар · регион 40 · запас пищи 0,00 ед. · обеспеченность рациона 49,4%")==1
                 and count(words,"ПОСЕЛЕНИЕ СЕЙЧАС · ИЛЛЮСТРАЦИЯ")==1
+                and count(words,"НЕХВАТКА ПИЩИ · РЕГИОН 40")==1
+                and count(words,"0,00 ед.")==1 and count(words,"49,4%")==1
+                and count(words,"ДАР · УСЛОВНЫЙ ОБРАЗ")==1
+                and count(words,"+0,164 ед.")==1 and count(words,"ПРИ ВЫБОРЕ СЕЙЧАС")==1
                 and count(words,"Аролдар · МЕСТНЫЙ ВИД · РЕКОНСТРУКЦИЯ")==1
                 and count(words,"РЕГИОН 40 · СРЕДА СЕЙЧАС · ИЛЛЮСТРАЦИЯ")==1
                 and count(words,"УСЛОВНЫЙ ОБРАЗ")==1 and count(words,"ЗАПАС, НЕ ПЕРЕСЧЁТ РАЦИОНА")==1
@@ -781,13 +806,15 @@ do (function()
                 and count(words,"10 ЭХО СРАЗУ · 3 ГОДА")==1 and count(words,"9 ЭХО СРАЗУ · 6 ЛЕТ")==1
                 and count(words,"БЕЗ ЗАТРАТ")==1 then
                 local b,size=visible(r.specimen);local c=visible(r.habitat);local i=visible(r.icon)
-                if b and c and i and b.x<i.x and i.x<c.x and math.abs(size.x/size.y-.8)<.001
+                local gift=visible(r.gift)
+                if gift and b and c and i and gift.x<b.x and b.x<i.x and i.x<c.x and math.abs(size.x/size.y-.8)<.001
+                    and gui.get_texture(r.gift)==hash("eon_creator_choice_1")
                     and gui.get_texture(r.specimen)==hash("figure_grazer_hump") and gui.get_flipbook(r.specimen)==hash("grazer_hump")
                     and gui.get_texture(r.icon)==hash("eon_creator_choice_2") and gui.get_material(r.habitat)==hash("chronicle_plate") then
                     local count_homes=0
                     for _,n in ipairs(r.boxes) do
                         local a=visible(n)
-                        if a and a.x<b.x and gui.get_material(n)==hash("civic_home")
+                        if a and a.y>b.y and gui.get_material(n)==hash("civic_home")
                             and near(gui.get(n,"building").z,0) then count_homes=count_homes+1 end
                     end
                     local view=gui.get(r.habitat,"plate_view");local land=gui.get(r.habitat,"plate_land")

@@ -110,6 +110,50 @@ local function overlap(a,b)
  return math.abs(a.position.x-b.position.x)<(a.size.x+b.size.x)*.5-.001
   and math.abs(a.position.y-b.position.y)<(a.size.y+b.size.y)*.5-.001
 end
+-- Selected filterer: the old 14 targets remain; a later confirmed split
+-- outside that overview leads through the existing focus control.
+for _,year in ipairs({117,134})do
+ local w=standard(1466206,year)
+ local bio=w.planet.biosphere;local idx
+ for i,s in ipairs(bio.species)do if s.id=="filter_feeder" then idx=i end end
+ local graph=Board.graph(bio);local cid="filter_feeder_s21"
+ local split=graph.records[cid]
+ assert((split~=nil)==(year==134))
+ if split then assert(split.parent_species_id=="filter_feeder" and split.year==127)end
+ local stamp=E.Save.boundary_stamp(w)
+ local function probe(width,focus,expected)
+  W=width
+  local h=host(w,idx,focus,false);local original=Board.layout;local plan
+  Board.layout=function(...)plan=original(...);return plan end
+  panel(h,geometry(h));Board.layout=original
+  local tag,focus_button,atlas_button
+  for _,n in ipairs(h.nodes)do
+   if n.text=="ОТДЕЛЕНИЕ · Г. 127" then tag=n end
+  end
+  for _,b in ipairs(h.buttons)do
+   if b.action=="tree_toggle_focus" then assert(not focus_button);focus_button=b.node
+   elseif b.action=="tree_show_atlas" then atlas_button=b.node end
+  end
+  assert((tag~=nil)==expected and not overlap(focus_button,atlas_button))
+  assert(plan.points.filter_feeder and (plan.points[cid]~=nil)==(focus and split~=nil))
+  if not focus then
+   local prior=before(bio,bio.species[idx],false);local ct=0
+   for id in pairs(plan.points)do assert(prior[id]);ct=ct+1 end
+   assert(ct==14)
+  elseif split then
+   assert(#plan.edges==1 and plan.edges[1].parent=="filter_feeder" and plan.edges[1].child==cid)
+  end
+ end
+ for _,size in ipairs({960,1200})do
+  probe(size,false,split~=nil);probe(size,true,false)
+ end
+ if split then
+  bio.speciation_log[#bio.speciation_log+1]=split
+  assert(not Board.graph(bio).records[cid]);probe(960,false,false)
+  bio.speciation_log[#bio.speciation_log]=nil
+ end
+ assert(E.Save.boundary_stamp(w)==stamp)
+end
 local routes={{3874973,182},{69651375,246},{1466206,149}}
 local maxlinks,nevermiss,checked,oldedges,newedges=0,0,0,0,0
 local ratios={overview={},focus={}}

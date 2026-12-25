@@ -346,6 +346,9 @@ for _,p in ipairs({{1047290,134,9,93,.33918097288873},{16619,166,11,46,.06162488
         for _,v in ipairs(high.civilization.settlements) do if v.id==town.id then reserve=v;break end end
         local cap=reserve.population/100*2+1
         reserve.food=cap+1
+        local high_q=assert(E.Creator.situation(high))
+        local high_scene=assert(plate.read(high,high.creator.pending,high_q,panel.options(high_q,E.Creator.options(high))))
+        assert(near(high_scene.first_stock,cap) and plate.stock_quote(high_scene)=="−1,000 ед.")
         local spent,loss=choose(high,q,"relief")
         assert(loss and near(loss.before.settlement.food,cap+1) and near(loss.after.settlement.food,cap)
             and loss.costs[1].amount==10)
@@ -364,6 +367,7 @@ for _,p in ipairs({{1047290,134,9,93,.33918097288873},{16619,166,11,46,.06162488
         assert(r.before.settlement.food==town.food and r.after.settlement.food==changed.food)
         assert(r.costs[1].amount==(first and 10 or 9))
         if first then
+            assert(near(changed.food,scene.first_stock))
             assert(near(changed.food-town.food,quantity)
                 and near(r.after.society.reverence-r.before.society.reverence,.025))
         else

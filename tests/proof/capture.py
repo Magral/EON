@@ -450,7 +450,7 @@ def one(exe,out,tmp,seed,head,tree,relief_proof=False,checkpoint=None,continuous
                     assert r['extra']=='prologue:19+55+98+118' and sha(saves[0])==before,r
                 # Actual attained equipment of one adult; no future-era card.
                 tap('view_technology')
-                assert r['extra']=='equipment:lineage.civilization_1.17:163+177',r
+                assert r['extra']=='equipment:lineage.civilization_1.17:163+177:r97:9',r
                 snapshot('attained-epoch-equipment')
                 tap('view_history')
                 tap('history_filter_all')
@@ -591,7 +591,7 @@ if __name__=='__main__':
     a.add_argument("--continuous-ground-proof",action="store_true")
     a.add_argument("--hazard-detail-proof",action="store_true")
     a.add_argument("head");a.add_argument("tree");a.add_argument("--relief-proof",action="store_true");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='e46183111ee3d6280f6645b2ddfeea117a23aad9'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='1102cbcd76aef0135dd65095ac62149120de3f4f'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:

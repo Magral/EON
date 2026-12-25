@@ -74,6 +74,14 @@ end
 local function relief_stock(population,food,rate)
     return math.min(population/100*2+1,num(food)+population/100*rate)
 end
+-- Read-only quote of the same capped stock calculation used by relief.
+-- Not a proposed ration or reward. No annual projection.
+function M.relief_stock_now(population,food,rate)
+    if type(population)~="number" or population<=0 or population>=math.huge
+        or type(food)~="number" or food<0 or food>=math.huge or population~=population or food~=food then return end
+    if type(rate)~="number" or rate~=rate or rate<0 or rate>=math.huge then return end
+    return relief_stock(population,food,rate)
+end
 local function relief(w,e,d)
     local t=town(w,e.settlement_id)
     local v=society(w,e.society_id)

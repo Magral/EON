@@ -86,7 +86,50 @@ function M.rail(self,v,t,eras,g,ui)
 end
 
 local field_marks={energy="scientific",engineering="industrial",biology="biosphere",information="information"}
-function M.science(self,info,focus,x,w,top,bottom,ui)
+-- An artistic symbol of an actual current research topic, not a local
+-- invention, historical scene or evidence of particular equipment.
+local Readiness=require "scripts.research_readiness"
+function M.energy_research(world,society,info,focus)
+    local science=society and society.science
+    if not (world and society and not society.extinct and type(society.population)=="number" and society.population>0
+        and science and science.focus=="energy" and info and info.focus=="energy"
+        and focus and focus.id=="energy" and not focus.year
+        and science.discoveries and not science.discoveries.energy
+        and Readiness.measured_grid(society)) then return false end
+    for _,town in ipairs(world.civilization.settlements or {}) do
+        local q=town.science
+        local region=world.planet.map.regions[town.region_id]
+        if town.civilization_id==society.id and town.population>0
+            and region and region.id==town.region_id and q and q.institute==2
+            and q.focus=="energy" and Readiness.institution("energy",q,true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function energy_card(self,field,cx,cy,width,height,ui)
+    local c=ui.colors
+    local left=cx-width*.5
+    local upper=cy+height*.5-8
+    local lower=cy-height*.5+8
+    ui.box(self,cx,upper,width-6,14,vmath.vector4(.025,.055,.085,.88))
+    fit(ui,self,cx,upper,width-12,"ПРИОРИТЕТ ОБЩЕСТВА",.36,c.selected)
+    local art_w=width*.56-9
+    local art_h=math.min(height-35,art_w/1.5165876777251184)
+    art_w=art_h*1.5165876777251184
+    local art=ui.box(self,left+width*.28,cy,art_w,art_h,vmath.vector4(1,1,1,1))
+    gui.set_texture(art,"neutral_science_bench")
+    gui.play_flipbook(art,"neutral_measurement_bench")
+    local text_w=width*.44-10
+    local tx=left+width*.78
+    fit(ui,self,tx,cy+11,text_w,field.name,.54,c.text)
+    fit(ui,self,tx,cy-11,text_w,"Готовность · "..string.format("%.0f",field.progress*100).."%",.44,c.muted)
+    ui.box(self,cx,lower,width-6,14,vmath.vector4(.025,.055,.085,.88))
+    fit(ui,self,cx,lower,width-12,"УСЛОВНЫЙ ОБРАЗ ИССЛЕДОВАНИЯ",.34,c.muted)
+end
+
+function M.science(self,info,focus,x,w,top,bottom,ui,society)
     local c=ui.colors
     local gap=7
     local width=(w-20-gap)/2
@@ -95,22 +138,27 @@ function M.science(self,info,focus,x,w,top,bottom,ui)
     local ordered={}
     if focus then ordered[1]=focus end
     for _,field in ipairs(info.fields)do if field~=focus then ordered[#ordered+1]=field end end
+    local energy=M.energy_research(self.world,society,info,focus)
     for i,field in ipairs(ordered)do
         local col=(i-1)%2; local row=math.floor((i-1)/2)
         local cx=left+col*(width+gap);local cy=top-39-height*.5-row*(height+gap)
         local lead=focus and field==focus
         ui.box(self,cx,cy,width,height,lead and c.selected or c.border)
         ui.box(self,cx,cy,width-2,height-2,c.panel_alt)
-        local art_h=height*.53;local art_top=cy+height*.5-2
-        Art.epoch_topic(self,field_marks[field.id] or "science_unlocated",cx,art_top-art_h*.5,width-4,art_h,ui,field.year~=nil or lead,true)
-        ui.box(self,cx,art_top-7,width-6,14,vmath.vector4(.025,.055,.085,.88))
-        fit(ui,self,cx,art_top-7,width-12,lead and "ПРИОРИТЕТ ОБЩЕСТВА" or "УСЛОВНЫЙ ЗНАК",.36,lead and c.selected or c.muted)
-        fit(ui,self,cx,cy-12,width-9,field.name,.54,c.text)
-        if field.year then
-            fit(ui,self,cx,cy-29,width-9,field.discovery,.39,c.selected)
-            ui.text(self,cx,cy-43,"ГОД "..field.year,.35,c.text)
+        if energy and lead and width>=180 and height>=96 then
+            energy_card(self,field,cx,cy,width,height,ui)
         else
-            fit(ui,self,cx,cy-32,width-9,"Готовность · "..string.format("%.0f",field.progress*100).."%",.44,c.muted)
+            local art_h=height*.53;local art_top=cy+height*.5-2
+            Art.epoch_topic(self,field_marks[field.id] or "science_unlocated",cx,art_top-art_h*.5,width-4,art_h,ui,field.year~=nil or lead,true)
+            ui.box(self,cx,art_top-7,width-6,14,vmath.vector4(.025,.055,.085,.88))
+            fit(ui,self,cx,art_top-7,width-12,lead and "ПРИОРИТЕТ ОБЩЕСТВА" or "УСЛОВНЫЙ ЗНАК",.36,lead and c.selected or c.muted)
+            fit(ui,self,cx,cy-12,width-9,field.name,.54,c.text)
+            if field.year then
+                fit(ui,self,cx,cy-29,width-9,field.discovery,.39,c.selected)
+                ui.text(self,cx,cy-43,"ГОД "..field.year,.35,c.text)
+            else
+                fit(ui,self,cx,cy-32,width-9,"Готовность · "..string.format("%.0f",field.progress*100).."%",.44,c.muted)
+            end
         end
     end
 end

@@ -2635,8 +2635,34 @@ local function draw_tree(self, g)
     end
     local title=add_text(self,left+7,g.height-76,"ЭВОЛЮЦИЯ",.70,COLORS.text)
     gui.set_pivot(title,gui.PIVOT_W)
-    add_button(self,left+width-226,g.height-76,174,28,
-        focused and "← ВСЕ ВЕТВИ" or "К ВЕТВИ", "tree_toggle_focus", focused)
+    -- The overview is capped at 14. When it isolates the selected species,
+    -- preview one recorded off-board split without evicting any of its hits.
+    -- The family view admits every member of groups of at most eight.
+    local hidden
+    if not focused and not visible_by_id[graph.parents[selected.id]] then
+        local size,has_child=0,false
+        for _,item in ipairs(all)do
+            if graph.root(item.id)==selected_root then size=size+1 end
+            if graph.parents[item.id]==selected.id then
+                if visible_by_id[item.id] then has_child=true
+                else hidden=item end -- sorted by year, then id: newest
+            end
+        end
+        if has_child or size>8 then hidden=nil end
+    end
+    if hidden and width>=556 and graph.records[hidden.id].year<=self.world.meta.year and StoryFauna.shape(hidden,self.world.meta.seed) then
+        local x,y=left+width-273,g.height-76
+        add_button(self,x,y,268,28,nil,"tree_toggle_focus",false)
+        board.portrait(self,hidden,x-99,y,54,22,hidden.extinct,ui)
+        local tag=add_text(self,x-63,y+6,"ОТДЕЛЕНИЕ · Г. "..graph.records[hidden.id].year,.41,COLORS.accent)
+        gui.set_pivot(tag,gui.PIVOT_W)
+        local name=add_text(self,x-63,y-5,compact_species_name(Story.names.display(self.world.meta.seed,hidden),115,.52),.52,COLORS.text)
+        gui.set_pivot(name,gui.PIVOT_W)
+        add_text(self,x+89,y,"К ВЕТВИ ›",.49,COLORS.selected)
+    else
+        add_button(self,left+width-226,g.height-76,174,28,
+            focused and "← ВСЕ ВЕТВИ" or "К ВЕТВИ", "tree_toggle_focus", focused)
+    end
     add_button(self,left+width-70,g.height-76,124,28,"АТЛАС ВИДОВ","tree_show_atlas",false)
     local habitats=not self.species_details and not focused and species_habitat(self,selected) or {}
     local top_y,bottom_y=g.height-(#habitats>1 and 127 or 98),83
@@ -3796,28 +3822,57 @@ local function draw_technology_panel(self,g)
         gui.set_size(node,vmath.vector3(width/(scale*1.3),35,0))
         gui.set_line_break(node,true)
     end
-    -- One visual lead: the actual current era, above the chronological rail.
-    life_frame(self,x_right,401,info_w,58,COLORS.selected)
-    local icon_w=math.min(108,info_w*.24)
-    ChronicleArt.topic(self,read.current.id,left_edge+icon_w*.5+7,401,icon_w,48,art,true)
-    local text_w=info_w-icon_w-22
-    local text_x=left_edge+icon_w+13+text_w*.5
-    add_text(self,text_x,417,"ТЕКУЩАЯ ЭПОХА · "..read.stage.."/"..#eras,.47,COLORS.selected)
-    named(text_x,400,text_w,read.current.name,.71,COLORS.text)
-    add_text(self,text_x,383,read.year and "ПЕРЕХОД ЗАПИСАН · ГОД "..read.year
-        or (read.stage==1 and "ИСХОДНАЯ ЭПОХА" or "ГОД ПЕРЕХОДА НЕ ЗАПИСАН"),.37,COLORS.muted)
-    -- Wide, stacked rows keep the completed discovery and the next goal
-    -- visually distinct even when a native technology name wraps.
     local detail=provenance.target(self,v)
-    local action_w=detail and 120 or 0
-    local discovery_x=x_right-action_w*.5
-    add_box(self,x_right,346,info_w,48,COLORS.panel_alt)
-    add_box(self,x_right,370,info_w,1.5,COLORS.accent)
-    add_text(self,discovery_x,359,"ОСВОЕННАЯ ТЕХНОЛОГИЯ",.42,COLORS.accent)
-    named(discovery_x,338,info_w-action_w-14,read.mastered or "Подтверждённых записей нет",.53,
-        read.mastered and COLORS.text or COLORS.muted)
-    if detail then
-        add_button(self,left_edge+info_w-70,340,120,26,"КАК ОТКРЫЛИ","technology_provenance_open",false)
+    -- In an equipment dossier both sides tell the same society's story:
+    -- dated reconstructions on the left, its living settlement on the right.
+    -- The latter is not evidence that an invention was discovered there.
+    local present=attained and region and not require("pixel.observations").k2_habitat(leading,v)
+    if present then
+        local art_w=math.min(197,info_w*.395)
+        local art_x=left_edge+art_w*.5+7
+        local text_w=info_w-art_w-25
+        local text_x=left_edge+art_w+16+text_w*.5
+        add_box(self,x_right,373.5,info_w,113,COLORS.panel_alt)
+        add_box(self,x_right,430,info_w,1.5,COLORS.selected)
+        draw_settlement_scene(self,region,leading,v,art_x,382,art_w,88)
+        add_text(self,art_x,326,"ПОСЕЛЕНИЕ СЕЙЧАС · ИЛЛ.",.39,COLORS.accent)
+        add_text(self,text_x,419,"ТЕКУЩАЯ ЭПОХА · "..read.stage.."/"..#eras,.47,COLORS.selected)
+        local function fitted(cy,value,scale,tint)
+            local length=0
+            for _ in value:gmatch("[^\128-\191]") do length=length+1 end
+            add_text(self,text_x,cy,value,math.min(scale,(text_w-5)/math.max(1,length*14.1)),tint)
+        end
+        fitted(402,read.current.name,.66,COLORS.text)
+        add_text(self,text_x,384,read.year and "ПЕРЕХОД ЗАПИСАН · ГОД "..read.year
+            or (read.stage==1 and "ИСХОДНАЯ ЭПОХА" or "ГОД ПЕРЕХОДА НЕ ЗАПИСАН"),.37,COLORS.muted)
+        add_box(self,text_x,374,text_w,1,COLORS.border)
+        add_text(self,text_x,364,"ОСВОЕННАЯ ТЕХНОЛОГИЯ",.42,COLORS.accent)
+        fitted(350,read.mastered or "Подтверждённых записей нет",.53,
+            read.mastered and COLORS.text or COLORS.muted)
+        if detail then add_button(self,text_x,329,120,23,"КАК ОТКРЫЛИ","technology_provenance_open",false) end
+    else
+        -- One visual lead: the actual current era, above the chronological rail.
+        life_frame(self,x_right,401,info_w,58,COLORS.selected)
+        local icon_w=math.min(108,info_w*.24)
+        ChronicleArt.topic(self,read.current.id,left_edge+icon_w*.5+7,401,icon_w,48,art,true)
+        local text_w=info_w-icon_w-22
+        local text_x=left_edge+icon_w+13+text_w*.5
+        add_text(self,text_x,417,"ТЕКУЩАЯ ЭПОХА · "..read.stage.."/"..#eras,.47,COLORS.selected)
+        named(text_x,400,text_w,read.current.name,.71,COLORS.text)
+        add_text(self,text_x,383,read.year and "ПЕРЕХОД ЗАПИСАН · ГОД "..read.year
+            or (read.stage==1 and "ИСХОДНАЯ ЭПОХА" or "ГОД ПЕРЕХОДА НЕ ЗАПИСАН"),.37,COLORS.muted)
+        -- Wide, stacked rows keep the completed discovery and the next goal
+        -- visually distinct even when a native technology name wraps.
+        local action_w=detail and 120 or 0
+        local discovery_x=x_right-action_w*.5
+        add_box(self,x_right,346,info_w,48,COLORS.panel_alt)
+        add_box(self,x_right,370,info_w,1.5,COLORS.accent)
+        add_text(self,discovery_x,359,"ОСВОЕННАЯ ТЕХНОЛОГИЯ",.42,COLORS.accent)
+        named(discovery_x,338,info_w-action_w-14,read.mastered or "Подтверждённых записей нет",.53,
+            read.mastered and COLORS.text or COLORS.muted)
+        if detail then
+            add_button(self,left_edge+info_w-70,340,120,26,"КАК ОТКРЫЛИ","technology_provenance_open",false)
+        end
     end
 
     local target=read.target
@@ -4044,7 +4099,7 @@ local function draw_science_panel(self,g)
     end
     if #info.fields==4 then
         require("scripts.epoch_visual_cards").science(self,info,lead,right_x,right_w,top,bottom,
-            {box=add_box,text=add_text,colors=COLORS})
+            {box=add_box,text=add_text,colors=COLORS},v)
     else
     if lead then
         local yy=top-74
@@ -4448,6 +4503,9 @@ local function draw_history_event(self, g, event, cause, effect, era, focus)
     elseif chapter_inheritance and require("scripts.chronicle_inheritance").draw(self,chapter_inheritance,ix,heading-192,image_width,287,
         {box=add_box,text=add_text,colors=COLORS}) then
         -- Terrain depicts the archived locations today, never a migration.
+    elseif project and require("scripts.chronicle_joint_study_art").draw(self,event,ix,heading-192,image_width,287,
+        {box=add_box,text=add_text,colors=COLORS}) then
+        -- Earlier taught knowledge, now actual work by both settlements.
     elseif project_places then
         passage_sites.draw(self,project_places,ix,heading-192,image_width,287,
             {box=add_box,text=add_text,colors=COLORS},lesson_places~=nil)
@@ -6725,6 +6783,8 @@ local function draw_creator_decision_modal(self,g)
         -- location of the unassigned diplomatic sign.
         relations_plate.banner(self,relations,x,banner_y,banner_w,banner_h,art_ui)
         regional_art=false
+    elseif famine and roomy then
+        regional_art=famine_plate.banner(self,famine,x,banner_y,banner_w,banner_h,art_ui)
     elseif famine then
         -- All three views of this confirmed local shortage use the same
         -- present-day material inputs. An unchosen option cannot recolour it.

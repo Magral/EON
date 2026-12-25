@@ -48,7 +48,7 @@ end
 function M.context(seed,d,snapshot)
  local _,sample=Tiles.field(seed,snapshot)
  local smooth_ground=sys and sys.get_config_int and sys.get_config_int("eon.experimental_continuous_ground",0)==1
- return {continuous_ground=smooth_ground,seed=seed,kind=snapshot and "temperate" or Tiles.kind(seed),dir=d,sample=sample,cache={},cached=0}
+ return {continuous_ground=smooth_ground,live_climate=snapshot~=nil,seed=seed,kind=snapshot and "temperate" or Tiles.kind(seed),dir=d,sample=sample,cache={},cached=0}
 end
 function M.direction(ctx,x,z)
  local d=ctx.dir
@@ -153,7 +153,33 @@ function M.chunk(ctx,cx,cz)
     base=color(base,color(c_sand,c_shingle,grade*.91),beach)
    end
    local light=.86+.13*var+.09*n4
-   if h>=.027 and ice<.70 then
+   if ctx.live_climate and h>.008 and ice<.70 then
+    -- Inland living cover: cool sparse steppe is straw and sage, not the
+    -- brilliant green of a warm wet canopy. Colour only; retain every
+    -- terraced height, shoreline, plant root and vertex.
+    -- The inland palette must fade into the existing nearshore material.
+    local living=clamp((1-ice)*(.96-stone)*(1-Surface.aridity(m,t)),0,1)
+      *clamp((h-.008)/.038,0,1)
+    local humidity=clamp((m-.32)/.44,0,1)
+    local growing=clamp((t-.30)/.44,0,1)
+    local steppe=color({.55,.61,.255},{.38,.60,.25},growing)
+    local leaf=color({.235,.393,.235},{.11,.36,.19},growing)
+    local soil=color(steppe,leaf,humidity)
+    local litter=color({.46,.407,.275},{.305,.335,.20},humidity)
+    -- Light genuine interpolated slope, even where individual terraces are
+    -- shallow. Central differences in the same height field, shared across
+    -- chunk borders, not another decorated ridge or noise octave.
+    local sl0,sl1,sl2,sl3=slope_at(bi,bj,nw),slope_at(bi+1,bj,ne),
+      slope_at(bi,bj+1,sw),slope_at(bi+1,bj+1,se)
+    local gx=sl0[1]*U+sl1[1]*V+sl2[1]*W+sl3[1]*Z
+    local gz=sl0[2]*U+sl1[2]*V+sl2[2]*W+sl3[2]*Z
+    local norm=1/sqrt(1+gx*gx+gz*gz)
+    local sun=clamp((.72+gx*.62-gz*.53)*norm,0,1)
+    local exposure=clamp((1-norm)*1.48+(.57-n3)*.65,0,.68)
+    soil=color(soil,litter,exposure)
+    base=color(base,soil,living*.88)
+    light=mix(light,.62+sun*.47+.025*(var-.5),living)
+   elseif not ctx.live_climate and h>=.027 and ice<.70 then
     -- Connected swaths of damp understory and clearer, warmer ground.
     -- World coordinates keep this pattern coherent across streamed chunks.
     local warp=sin(z*.134+x*.067+n2*4.2)
@@ -385,11 +411,45 @@ function M.chunk(ctx,cx,cz)
   local scale,slender,ht=pine_dimensions(a,i,j)
   local width=(.78-.24*slender)*scale
   local leanx,leanz=(r(i,j,36)-.52)*.44*scale,(r(i,j,37)-.50)*.46*scale
-  local tint=color({.063,.294,.154},{.344,.626,.168},a[6]*.76)
-  top(x-.27,y+.012,z-.29,.54,.58,shade(a[2],.82))
-  crown(x,y+.04,z,width,width*.94,y+ht*.72,nil,leanx*.63,leanz*.63,tint,i,j,80)
-  crown(x+leanx*.35,y+ht*.41,z+leanz*.35,width*.61,width*.55,y+ht,nil,leanx,leanz,
-   shade(tint,1.10),i,j,90)
+  if not ctx.live_climate then
+   local tint=color({.063,.294,.154},{.344,.626,.168},a[6]*.76)
+   top(x-.27,y+.012,z-.29,.54,.58,shade(a[2],.82))
+   crown(x,y+.04,z,width,width*.94,y+ht*.72,nil,leanx*.63,leanz*.63,tint,i,j,80)
+   crown(x+leanx*.35,y+ht*.41,z+leanz*.35,width*.61,width*.55,y+ht,nil,leanx,leanz,
+    shade(tint,1.10),i,j,90)
+   return
+  end
+  local tint=color({.105,.245,.173},{.335,.453,.235},a[6]*.76)
+  -- Same anchor, tip and twelve crown triangles. Three overlapping
+  -- bough tiers with rotated, uneven edges, instead of two
+  -- nested cones. Two former ground-patch triangles expose a woody stem;
+  -- the existing canopy shadow stays.
+  local bark={.245,.203,.129}
+  local stem=.085*scale
+  v(x-stem,y,z,bark);v(x+stem,y,z,bark);v(x+leanx*.32,y+ht*.43,z+leanz*.32,bark)
+  v(x,y,z-stem,shade(bark,.85));v(x,y,z+stem,shade(bark,.85));v(x+leanx*.32,y+ht*.43,z+leanz*.32,bark)
+  local phase=r(i,j,78)*math.pi*2
+  local function tier(offset,radius,tip,dx,dz,key,green,turn)
+   local points={}
+   for edge=1,4 do
+    local branch=r(i,j,key+edge)
+    local angle=phase+turn+(edge-1)*math.pi*.5
+    local wide=.86+branch*.27
+    local px,pz=x+dx+math.cos(angle)*radius*wide,z+dz+math.sin(angle)*radius*wide*.93
+    local py=y+ht*(offset+branch*.055)
+    points[edge]={px,py,pz}
+   end
+   for edge=1,4 do
+    local p,q=points[edge],points[edge%4+1]
+    local sun=clamp(.90+((p[1]+q[1]-2*x)/radius)*-.10+((p[3]+q[3]-2*z)/radius)*-.13,.62,1.16)
+    local face=shade(green,sun)
+    v(p[1],p[2],p[3],shade(face,.91));v(q[1],q[2],q[3],shade(face,.86))
+    v(x+dx+leanx*.4,tip,z+dz+leanz*.4,shade(face,1.20))
+   end
+  end
+  tier(.09,width*1.12,y+ht*.51,leanx*.12,leanz*.12,80,tint,0)
+  tier(.34,width*.81,y+ht*.78,leanx*.35,leanz*.35,90,shade(tint,1.07),.74)
+  tier(.59,width*.48,y+ht,leanx*.60,leanz*.60,110,shade(tint,1.15),1.41)
  end
  local function broad_dimensions(a,i,j)
   local scale=.72+.58*r(i,j,29)

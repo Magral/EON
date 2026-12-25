@@ -102,8 +102,55 @@ for _,r in ipairs(routes)do
       if l==proof.line then assert(node and f and p==proof.person); calls[#calls+1]={x=x,y=y,fit=fit,art=outfit,node=node,body=f} end
       return node,f
   end
+  -- Exercise the real procedural settlement renderer, not a stand-in.
+  local Civic=require "scripts.civic_illustration"
+  local paint=Civic.draw;local scene
+  Civic.draw=function(h,region,town,soc,x,y,w0,h0,ui)
+      assert(not scene and h.world==w and soc==v and town.civilization_id==v.id)
+      assert(town.region_id==region.id and town.population>0)
+      for _,t in ipairs(w.civilization.settlements)do
+          if t.civilization_id==v.id then
+              assert(t.population<town.population or t.population==town.population and t.region_id>=town.region_id)
+          end
+      end
+      scene={x=x,y=y,w=w0,h=h0,site=region.id,biome=region.biome}
+      local before=#h.nodes
+      paint(h,region,town,soc,x,y,w0,h0,ui)
+      scene.draws=#h.nodes-before
+      for i=before+1,#h.nodes do
+          local n=h.nodes[i]
+          if not n.parent and not n.text and n.position and n.size then
+              assert(math.abs(n.position.x-x)+n.size.x*.5<=w0*.5+2,"settlement art outside horizontal aperture")
+              assert(math.abs(n.position.y-y)+n.size.y*.5<=h0*.5+2,"settlement art outside vertical aperture")
+          end
+      end
+  end
   panel(self,g)
+  Civic.draw=paint
   Portrait.draw=original
+  assert(scene and scene.draws>0 and scene.x-scene.w/2>size/2 and scene.y==382 and scene.h==88)
+  local caption=assert(get(self,"ПОСЕЛЕНИЕ СЕЙЧАС · ИЛЛ."))
+  assert(caption.position.y<scene.y-scene.h/2 and caption.position.x==scene.x)
+  assert(get(self,"ТЕКУЩАЯ ЭПОХА · "..(v.technology.era+1).."/5"))
+  -- The rail repeats the era name, so verify the upper docket independently.
+  local current,mastered
+  for _,n in ipairs(self.nodes)do
+      if n.text and n.position.y==402 then current=n
+      elseif n.text and n.position.y==350 then mastered=n end
+  end
+  assert(current and mastered and current.text==E.Technology.eras()[v.technology.era+1].name and mastered.text==label)
+  for _,n in ipairs{current,mastered}do
+      local textw=(glyphs(n.text)*10.84375+1)*n.scale.x
+      assert(n.position.x-textw*.5>scene.x+scene.w*.5+3 and n.position.x+textw*.5<size-g.margin)
+  end
+  local target=require("scripts.technology_provenance").target(self,v)
+  local actions={}
+  for _,button in ipairs(self.buttons)do actions[button.action]=true end
+  assert(actions.view_science and actions.technology_next and (not not actions.technology_provenance_open)==(not not target))
+  assert(get(self,"ТЕКУЩЕЕ / ТРЕБУЕТСЯ") or get(self,"УСЛОВИЯ ВЫПОЛНЕНЫ ПО ТЕКУЩИМ ДАННЫМ") or (v.technology.era==4)
+      or get(self,"УСЛОВИЯ СЛЕДУЮЩЕЙ ЭПОХИ"))
+  print("CURRENT SETTLEMENT",size,scene.site,scene.biome,scene.draws,scene.w,scene.h)
+
   local enhanced=Portrait.civic_image(proof.line,proof.person,a.outfit)=="citizen_filter_risen_metal"
       and Portrait.civic_image(proof.line,proof.person,b.outfit)=="citizen_filter_risen_city"
   if enhanced then

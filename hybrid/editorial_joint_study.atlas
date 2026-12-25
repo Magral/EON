@@ -1,0 +1,4 @@
+images { image: "/hybrid/civic_art/joint_study.png" }
+margin: 2
+extrude_borders: 2
+inner_padding: 1

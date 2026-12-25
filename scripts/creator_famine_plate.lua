@@ -44,7 +44,9 @@ function M.read(w,event,q,options)
     local ratio,body=profile and profile.grazer_body_ratio,"grazer_upright"
     if not ratio then ratio,body=profile and profile.grazer_hump_ratio,"grazer_hump" end
     if not (ratio and ratio>0 and #profile.lots>0) then return end
-    return {town=t,society=s,region=r,species=p,ratio=ratio,body=body}
+    local stock=require("scripts.situation_rule_catalog").relief_stock_now(t.population,t.food,ae[1].amount)
+    if not finite(stock) then return end
+    return {town=t,society=s,region=r,species=p,ratio=ratio,body=body,first_stock=stock}
 end
 function M.context(host,r)
     local function num(v,d)return (("%."..d.."f"):format(v)):gsub("%.",",") end
@@ -58,12 +60,67 @@ local function caption(host,ui,x,y,w,text,scale,color)
     local m=resource.get_text_metrics(f,text)
     ui.text(host,x,y,text,math.min(scale,(w-10)/(math.max(1,m.width)*px)),color)
 end
+-- These values describe stock, not rations or objects in the settlement.
+local function decimal(n,d)
+    local q=(("%."..d.."f"):format(n)):gsub("%.",",")
+    if n>0 and tonumber((q:gsub(",",".")))==0 then return "<0,"..string.rep("0",d-1).."1" end
+    return q
+end
+
+function M.stock_quote(r)
+    local delta=r.first_stock-r.town.food
+    if delta==0 then return "0,000 ед." end
+    return (delta>0 and "+" or "−")..decimal(math.abs(delta),3).." ед."
+end
+
+function M.banner(host,record,x,y,w,h,ui)
+    local c=ui.colors
+    local scene=math.floor(w*.55)
+    local left=x-w*.5
+    local cx=left+scene*.5
+    local foot=18
+    local viewport={world=host.world,view="settlement",nodes=host.nodes}
+    local scene_ui={colors=c,compact_preview=true,local_climate=true,
+        box=function(_,...) return ui.box(host,...) end,
+        text=function(_,...) return ui.text(host,...) end,
+        shadow=function(_,...) return ui.shadow(host,...) end}
+    Civic.draw(viewport,record.region,record.town,record.society,cx,y+foot*.5,scene,h-foot,scene_ui)
+    ui.box(host,cx,y-h*.5+foot*.5,scene,foot,vmath.vector4(.025,.055,.075,.94))
+    caption(host,ui,cx,y-h*.5+foot*.5,scene,"ПОСЕЛЕНИЕ СЕЙЧАС · ИЛЛЮСТРАЦИЯ",.47,c.text)
+    local nw=w-scene-4
+    local right=left+scene+4+nw*.5
+    ui.box(host,right,y,nw,h,vmath.vector4(.039,.081,.112,1))
+    caption(host,ui,right,y+h*.34,nw,"НЕХВАТКА ПИЩИ · РЕГИОН "..record.region.id,.57,c.selected)
+    local half=nw*.5
+    local a,b=right-half*.5,right+half*.5
+    ui.box(host,right,y-h*.01,1,h*.43,vmath.vector4(.14,.25,.32,1))
+    caption(host,ui,a,y+h*.10,half,"ЗАПАС ПОСЕЛЕНИЯ",.47,c.muted)
+    caption(host,ui,a,y-h*.10,half,decimal(record.town.food,2).." ед.",.91,c.text)
+    caption(host,ui,b,y+h*.10,half,"ОБЕСПЕЧЕННОСТЬ РАЦИОНА",.44,c.muted)
+    caption(host,ui,b,y-h*.10,half,decimal(record.town.food_security*100,1).."%",.91,c.selected)
+    caption(host,ui,right,y-h*.36,nw,"Решение о запасе не пересчитывает рацион.",.53,c.text)
+    return true
+end
 function M.draw(host,record,o,x,y,w,h,ui,icon,available)
     local c=ui.colors
     local foot=ui.roomy and 18 or 14
     local ah=h-foot
     local ay=y+foot*.5
-    if o.id=="relief" then
+    if o.id=="relief" and ui.roomy then
+        -- Shared actual settlement scene is already at the top. The food
+        -- emblem is editorial, with an explicit first-application quote.
+        ui.box(host,x,ay,w,ah,vmath.vector4(.039,.081,.112,1))
+        local ih=math.min(ah*.40,54)
+        local aspect=math.max(280/88,math.floor(w/h*8+.5)/8)
+        local iw=math.min(w*.90,ih*aspect)
+        if icon then
+            local gift=ui.box(host,x,ay+ah*.27,iw,ih,vmath.vector4(1,1,1,1))
+            gui.set_texture(gift,icon)
+        end
+        caption(host,ui,x,ay-ah*.03,w,"ПРИ ВЫБОРЕ СЕЙЧАС",.43,c.muted)
+        caption(host,ui,x,ay-ah*.23,w,M.stock_quote(record),.88,c.selected)
+        caption(host,ui,x,ay-ah*.40,w,"ИЗМЕНЕНИЕ ЗАПАСА · ОКРУГЛЕНО",.37,c.text)
+    elseif o.id=="relief" then
         -- The approved settlement composer uses its true site, era and
         -- population. A presentation-only view supplies the established
         -- grounded resident rather than a wild-fauna proxy.
@@ -93,7 +150,7 @@ function M.draw(host,record,o,x,y,w,h,ui,icon,available)
             {box=ui.box,text=ui.text,colors=c,panorama=true,local_climate=true,meadow_bank=true},false)
     end
     ui.box(host,x,y-h*.5+foot*.5,w,foot,vmath.vector4(.025,.055,.075,.94))
-    local value=o.id=="relief" and "ПОСЕЛЕНИЕ СЕЙЧАС · ИЛЛЮСТРАЦИЯ"
+    local value=o.id=="relief" and (ui.roomy and "ДАР · УСЛОВНЫЙ ОБРАЗ" or "ПОСЕЛЕНИЕ СЕЙЧАС · ИЛЛЮСТРАЦИЯ")
         or o.id=="conserve" and (Names.display(host.world.meta.seed,record.species).." · МЕСТНЫЙ ВИД · РЕКОНСТРУКЦИЯ")
         or ("РЕГИОН "..record.region.id.." · СРЕДА СЕЙЧАС · ИЛЛЮСТРАЦИЯ")
     caption(host,ui,x,y-h*.5+foot*.5,w,value,ui.roomy and .47 or .41,c.text)
