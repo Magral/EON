@@ -9,9 +9,13 @@ local j=assert(body:find("local function draw_outcome",i,true))
 local A=require "scripts.archive_hemisphere"
 local calls,fail={},false
 local real_raster=A.raster
-A.raster=function(seed,snapshot,size,checkpoint)
+local poses={}
+A.raster=function(seed,snapshot,size,checkpoint,pose)
     for row=1,size do checkpoint() end
-    return seed..":"..size..":"..tostring(snapshot.planet.map.regions[1].moisture)
+    local yaw=seed%31+snapshot.planet.map.regions[1].moisture
+    local pitch=.34
+    if pose then assert(size==160 and pose.yaw==yaw and pose.pitch==pitch);poses[#poses+1]=seed end
+    return seed..":"..size..":"..tostring(snapshot.planet.map.regions[1].moisture),yaw,pitch
 end
 local tick_clock=0
 local last_node
@@ -67,6 +71,7 @@ assert(t1.node.texture=="eon_archive_surface_1" and t2.node.texture=="eon_archiv
 assert(not t1.loading.visible and not t2.loading.visible and not next(s.archive_quick_textures))
 assert(calls[3].size==160 and calls[4].release=="eon_archive_quick_1" and calls[5].size==160 and calls[6].release=="eon_archive_quick_2")
 assert(detail.node.texture=="eon_archive_surface_2" and detail.node.visible and not s.archive_textures[4])
+assert(#poses==2 and poses[1]==1466206 and poses[2]==77)
 -- Focus 2 -> 1 with a populated card. The enlarged selection must
 -- already show the correct 160px surface on its very first draw.
 local before=#calls
@@ -95,12 +100,14 @@ s.archive_portrait_targets=nil;draw(s,e1,1,100,100,130);local new=s.archive_port
 draw(s,e1,4,500,130,174,1)
 assert(new.companion and not new.companion.node.visible and new.companion~=obsolete)
 assert(stale.key~=new.key and new.node.visible==false and stale.regions[1].moisture~=new.regions[1].moisture)
+assert(not new.pose)
 run_until(drained);assert(s.archive_textures[1]==new.key)
 assert(not obsolete.node.visible and new.companion.node.visible and new.companion.node.texture=="eon_archive_surface_1")
 for i=old+1,#calls do assert(calls[i].key~=stale.key) end
 -- A failed low-resolution upload must not loop forever or block full art.
 fail=true;r.climate_mean_moisture=r.climate_mean_moisture+.01;draw(s,e1,1,100,100,130);local fallback=s.archive_portrait_targets[1]
 run_until(drained);assert(s.archive_textures[1]==fallback.key and fallback.node.visible and not fallback.loading.visible)
+assert(not fallback.pose and #poses==3)
 -- Outcome still follows its independent previous-world path and 288px queue.
 fail=false;s.archive_portrait_targets=nil;local n=#calls;draw(s,e2,0,100,100,130);run_until(drained)
 assert(#calls==n+1 and calls[#calls].size==288 and calls[#calls].name=="eon_archive_surface_0")

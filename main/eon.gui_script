@@ -5749,7 +5749,7 @@ local function advance_archive_portrait(self)
                                 coroutine.yield()
                                 deadline=socket.gettime()+.0025
                             end
-                        end)
+                        end,target.pose)
                     end
                     return rasterize_world_preview(regions,seed,biome_colors,size,function(row,height)
                         if row<height and row%rows==0 then coroutine.yield() end
@@ -5759,7 +5759,7 @@ local function advance_archive_portrait(self)
         self.archive_portrait_job=job
     end
     if not job then return end
-    local ok,pixels=coroutine.resume(job.worker)
+    local ok,pixels,yaw,pitch=coroutine.resume(job.worker)
     if ok and coroutine.status(job.worker)~="dead" then return end
     self.archive_portrait_job=nil
     local function present(view,texture)
@@ -5770,6 +5770,11 @@ local function advance_archive_portrait(self)
     if job.quick then
         if ok and upload_texture(self,target.quick_name,ARCHIVE_QUICK_SIZE,ARCHIVE_QUICK_SIZE,pixels,job.key) then
             self.archive_quick_textures[job.slot]=job.key
+            -- The completed quick worker belongs to this exact slot/key.
+            -- Reuse its heading for the full portrait, never another card.
+            if target.portrait and type(yaw)=="number" and type(pitch)=="number" then
+                target.pose={yaw=yaw,pitch=pitch}
+            end
             present(target,target.quick_name)
             if target.companion then present(target.companion,target.quick_name) end
             if target.loading then gui.set_text(target.loading,"ДЕТАЛИЗАЦИЯ") end

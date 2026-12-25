@@ -9,16 +9,33 @@ local tau=math.pi*2
 local function fract(x)return x-floor(x)end
 local function mix(a,b,t)return a+(b-a)*t end
 local function fade(t)return t*t*(3-2*t)end
-local function hash3(x,y,z,s)
- local n=(x*13007+y*19309+z*18913+s*12457)%65521
+local function lattice_base(x,y,z,s)
+ return (x*13007+y*19309+z*18913+s*12457)%65521
+end
+local function lattice_hash(n)
  return (n*(n+21911)%65521)/65521
+end
+local function hash3(x,y,z,s)
+ return lattice_hash(lattice_base(x,y,z,s))
 end
 local function noise(x,y,z,s)
  local a,b,c=floor(x),floor(y),floor(z)
  local u,v,w=fade(x-a),fade(y-b),fade(z-c)
- local v1=mix(mix(hash3(a,b,c,s),hash3(a+1,b,c,s),u),mix(hash3(a,b+1,c,s),hash3(a+1,b+1,c,s),u),v)
- local v2=mix(mix(hash3(a,b,c+1,s),hash3(a+1,b,c+1,s),u),mix(hash3(a,b+1,c+1,s),hash3(a+1,b+1,c+1,s),u),v)
- return mix(v1,v2,w)
+ -- Same trilinear interpolation, same operation order; avoid seven
+ -- Lua calls for every exact geographic noise sample.
+ -- Integer lattice: component sums remain exactly representable and
+ -- modular addition yields the same corner hashes as hash3 individually.
+ local n=lattice_base(a,b,c,s)
+ local p,q=lattice_hash(n),lattice_hash((n+13007)%65521)
+ local r,t=lattice_hash((n+19309)%65521),lattice_hash((n+32316)%65521)
+ local e,f=p+(q-p)*u,r+(t-r)*u
+ local v1=e+(f-e)*v
+ n=(n+18913)%65521
+ p,q=lattice_hash(n),lattice_hash((n+13007)%65521)
+ r,t=lattice_hash((n+19309)%65521),lattice_hash((n+32316)%65521)
+ e,f=p+(q-p)*u,r+(t-r)*u
+ local v2=e+(f-e)*v
+ return v1+(v2-v1)*w
 end
 local function cube(face,u,v)
  local x,y,z
@@ -79,32 +96,39 @@ local function field(seed,world)
  local kind=world and "temperate" or M.kind(seed)
  local craters=kind=="dry" and impacts(seed) or nil
  local m=w.planet.map
- local function row(i,j)
-  return m.regions[clamp(j,0,m.height-1)*m.width+i%m.width+1]
- end
  local function lonlat(x,y,z)
   local lon=math.atan2(x,z)
   return fract(lon/tau+.5),.5-math.asin(clamp(y,-1,1))/math.pi
  end
  local salt=seed%65521
  local function mean(r)return r.climate_mean_temperature or r.temperature end
- local function mean4(a,b,c,d,sx,sy)return mix(mix(a,b,sx),mix(c,d,sx),sy) end
- local function sample(x,y,z)
+ local function mean4(a,b,c,d,sx,sy)
+  local left,right=a+(b-a)*sx,c+(d-c)*sx
+  return left+(right-left)*sy
+ end
+ local function sample(x,y,z,height_only)
   local u,v=lonlat(x,y,z)
   local mx,my=u*m.width-.5,v*m.height-.5
   local ix,iy=floor(mx),floor(my)
   local sx,sy=mx-ix,my-iy
-  local a,b,c,d=row(ix,iy),row(ix+1,iy),row(ix,iy+1),row(ix+1,iy+1)
+  local top=clamp(iy,0,m.height-1)*m.width
+  local bottom=clamp(iy+1,0,m.height-1)*m.width
+  local left,right=ix%m.width+1,(ix+1)%m.width+1
+  local a,b,c,d=m.regions[top+left],m.regions[top+right],m.regions[bottom+left],m.regions[bottom+right]
   local base=mean4(a.elevation,b.elevation,c.elevation,d.elevation,sx,sy)-(a.ocean_threshold or .43)
-  local wet=mean4(a.moisture,b.moisture,c.moisture,d.moisture,sx,sy)
-  local temp=mean4(a.temperature,b.temperature,c.temperature,d.temperature,sx,sy)
-  local annual=mean4(mean(a),mean(b),mean(c),mean(d),sx,sy)
+  local wet,temp,annual
+  if not height_only or kind~="temperate" then
+   wet=mean4(a.moisture,b.moisture,c.moisture,d.moisture,sx,sy)
+   temp=mean4(a.temperature,b.temperature,c.temperature,d.temperature,sx,sy)
+   annual=mean4(mean(a),mean(b),mean(c),mean(d),sx,sy)
+  end
   local n1=noise(x*17+2.4,y*17-4,z*17+2,salt)
   local n2=noise(x*33,y*33,z*33,salt+113)
   local n3=noise(x*69,y*69,z*69,salt+199)
   local n4=noise(x*123,y*123,z*123,salt+251)
   local coast=(n1-.5)*.117+(n2-.5)*.065+(n3-.5)*.033+(n4-.5)*.019
   local h=base+coast
+  if height_only and kind=="temperate" then return h end
   if kind=="dry" then
    h=.20+base*.38+coast*.39+.041*(n2-.5)
    local floor_color=0
@@ -168,9 +192,14 @@ local function look(seed,w,sample,checkpoint)
  end
  return yaw,pitch,land_score
 end
+function M.portrait_height_sampler(seed,snapshot)
+ assert(snapshot)
+ local _,sample=field(seed,snapshot)
+ return function(x,y,z) return sample(x,y,z,true) end
+end
 function M.portrait_pose(seed,snapshot,checkpoint)
  local w,sample=field(seed,snapshot)
- return look(seed,w,sample,checkpoint)
+ return look(seed,w,function(x,y,z)return sample(x,y,z,true)end,checkpoint)
 end
 local function color(h,wet,temp,n1,n2,n3,n4,ridge,x,y,z,seed,frost,grade,pigment_grade)
  local p=palette

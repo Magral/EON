@@ -34,10 +34,13 @@ local function point(lon,lat)
  local c=cos(lat);return sin(lon)*c,sin(lat),cos(lon)*c
 end
 local DL,DP=2*pi/1024,pi/512
-function M.raster(seed,snapshot,size,checkpoint)
+function M.raster(seed,snapshot,size,checkpoint,pose)
  assert(size>=1 and size<=400 and size%1==0)
- local yaw,pitch=Tiles.portrait_pose(seed,snapshot,checkpoint)
+ local yaw,pitch
+ if pose then yaw,pitch=pose.yaw,pose.pitch
+ else yaw,pitch=Tiles.portrait_pose(seed,snapshot,checkpoint) end
  local read,color=Tiles.relief_material_sampler(seed,snapshot)
+ local signed_height=Tiles.portrait_height_sampler(seed,snapshot)
  local sy,cy,sp,cp=sin(yaw),cos(yaw),sin(pitch),cos(pitch)
  -- Coordinates and illumination mirror ordinary Pixel orbit. No camera state is changed.
  local sunx,suny,sunz=-.84,.97*cp,.68+.97*sp
@@ -45,7 +48,7 @@ function M.raster(seed,snapshot,size,checkpoint)
  sunx,suny,sunz=sunx/sl,suny/sl,sunz/sl
  local out,blank={},string.char(0,0,0,0)
  local function height(lon,lat)
-  return read(point(lon,clamp(lat,-pi/2,pi/2)))
+  return signed_height(point(lon,clamp(lat,-pi/2,pi/2)))
  end
  local at=0
  for py=0,size-1 do
