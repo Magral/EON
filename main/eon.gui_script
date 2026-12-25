@@ -7229,6 +7229,20 @@ local function render(self)
             panel.draw(self,g,self.legacy_modal.quote,u)
         end
     end
+    -- Prove completed native return, not merely a generic navigation log.
+    local returned=self.android_settlement_return
+    if returned then
+        self.android_settlement_return=nil
+        if self.android_probe and returned.world==self.world and returned.slot==self.world_index
+            and self.view=="civilization" and not self.settlement_return_view and not self.creator_modal then
+            for _,button in ipairs(self.buttons) do
+                if button.action=="settlement_region_"..returned.region and gui.is_enabled(button.node,true) and gui.get_visible(button.node) then
+                    print("EON ANDROID SETTLEMENT RETURN civilization region="..returned.region)
+                    break
+                end
+            end
+        end
+    end
     if profile then
         profile.gui_calls = profile.gui_calls + 1
         profile.gui_time = profile.gui_time + socket.gettime() - started
@@ -8311,7 +8325,14 @@ local function apply_action(self, action)
     elseif self.view == "civilization" and string.sub(action,1,18) == "settlement_region_" then
         Navigation.open_settlement(self,tonumber(string.sub(action,19)))
     elseif action == "settlement_back" then
-        Navigation.close_settlement(self)
+        local origin,region=self.settlement_return_view,self.settlement_region
+        local closed=Navigation.close_settlement(self)
+        if self.android_probe then
+            self.android_settlement_return=nil
+            if closed and origin=="civilization" and self.view==origin and region then
+                self.android_settlement_return={world=self.world,slot=self.world_index,region=region}
+            end
+        end
     elseif action == "technology_provenance_open" then
         local p=require("scripts.technology_provenance").open(self)
         if p and self.android_probe then

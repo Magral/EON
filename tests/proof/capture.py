@@ -591,7 +591,7 @@ if __name__=='__main__':
     a.add_argument("--continuous-ground-proof",action="store_true")
     a.add_argument("--hazard-detail-proof",action="store_true")
     a.add_argument("head");a.add_argument("tree");a.add_argument("--relief-proof",action="store_true");o=a.parse_args()
-    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='1102cbcd76aef0135dd65095ac62149120de3f4f'
+    assert re.fullmatch('[a-f0-9]{40}',o.head) and o.tree=='2be410cb1365faac5612198a811ecb5a6cb9e677'
     out=o.out.resolve();out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory() as t:
         for seed in C:

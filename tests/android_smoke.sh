@@ -390,9 +390,11 @@ PYRAINFOREST
     tap_and_wait "$civ_settlement_x" "$civ_settlement_y" "EON ANDROID VIEW settlement" "$((settlement_views + 1))"
     sleep 1
     adb exec-out screencap -p > "$reports/$phase-settlement.png"
-    local city_views
-    city_views=$(grep -Fc "EON ANDROID VIEW civilization" "$reports/$phase.log")
-    tap_and_wait "$settlement_back_x" "$settlement_back_y" "EON ANDROID VIEW civilization" "$((city_views + 1))"
+    # Require the actual Back action, restored origin, and rendered entrance
+    # to the same settlement; an ordinary Civilization redraw cannot pass.
+    local city_returns
+    city_returns=$(grep -Fc "EON ANDROID SETTLEMENT RETURN civilization region=75" "$reports/$phase.log" || true)
+    tap_and_wait "$settlement_back_x" "$settlement_back_y" "EON ANDROID SETTLEMENT RETURN civilization region=75" "$((city_returns + 1))"
     tap_and_wait "$founder_x" "$founder_y" "EON ANDROID FOUNDER SPECIES"
     wait_log "EON ANDROID VIEW tree"
     wait_log "EON ANDROID TREE PORTRAITS "
